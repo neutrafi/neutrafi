@@ -12,7 +12,7 @@ configuration surface.
 | `crates/nf-apo` | Equalizer APO-compatible parser/exporter for the supported IIR subset |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON |
 | `apps/desktop` | Tauri 2 shell + static EQ UI (see `ui/`) |
-| `crates/nf-audio-macos` | Minimal live macOS tap/aggregate backend (work in progress; optional) |
+| `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
 ## Quick start
 
@@ -70,10 +70,33 @@ Channel: L | R | L R | Both
 bands. Unsupported Equalizer APO features (Convolution, VST, Delay, Copy,
 Includes) are intentionally rejected, not silently ignored.
 
-## Current boundary
+## Live macOS path
 
-This slice is the EQ engine, APO compatibility, CLI and Tauri control surface.
-The live system-audio backend is being ported separately; the long-term plan
-keeps the macOS synchronized tap/aggregate path and uses the shared Windows/Linux
-`nf-graph` engine. Until that backend is integrated, the Tauri UI previews the
-response curve but does not process system audio.
+`crates/nf-audio-macos` contains a small Objective-C shim that creates a private
+system tap, a private aggregate and one IOProc, then calls a Rust
+`StereoProcessor`. The Tauri app uses it from the **Start system audio** button.
+
+```sh
+CARGO_HOME=/tmp/nf-cargo cargo run -p nf-audio-macos --example probe
+CARGO_HOME=/tmp/nf-cargo cargo run -p nf-audio-macos --example live_eq
+```
+
+**Gate:** macOS must grant **System Audio Recording**, and Core Audio can wait
+for the first tapped frame when the system is idle. Start playback before
+pressing Start. The shim is transitional; the migration plan replaces it with
+`objc2-core-audio` once the DSP/UI slice is stable. The Windows/Linux
+`nf-graph` engine remains the next backend milestone, not part of this slice.
+
+## Verification
+
+```sh
+CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-cli
+CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
+CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
+```
+
+Current tests: 33 core tests (15 EQ, 13 APO, 5 CLI) + 3 desktop tests. A
+generated 1 kHz tone through a 10-band +6 dB graphic EQ produces +6.0 dB at the
+output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with arbitrary points is
+interpolated onto the 10 ISO bands; it is an approximation, not bit-identical to
+Equalizer APO's arbitrary-band engine.
