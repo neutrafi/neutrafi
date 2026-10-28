@@ -1,0 +1,14 @@
+# Neutrafi global EQ — Equalizer APO compatible example
+Preamp: -6.0 dB
+
+# 10-band graphic EQ (ISO centres)
+GraphicEQ: 31 0; 62 1.5; 125 2; 250 0.5; 500 -1; 1000 -2; 2000 0; 4000 1; 8000 1.5; 16000 0.5
+
+# Parametric corrections
+Filter: ON PK Fc 105 Hz Gain -3.5 dB Q 1.2
+Filter: ON LS Fc 45 Hz Gain 2.0 dB Q 0.707
+Filter: ON HS Fc 12000 Hz Gain -1.5 dB Q 0.707
+Filter: ON PK Fc 3150 Hz Gain 2.5 dB Q 2.0
+Channel: L
+Filter: ON PK Fc 6300 Hz Gain -1.0 dB Q 3.0
+Channel: Both

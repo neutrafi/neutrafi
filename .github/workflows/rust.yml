@@ -1,0 +1,40 @@
+name: Rust global EQ
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - ".github/workflows/rust.yml"
+
+jobs:
+  test:
+    name: test / ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all --manifest-path rust/Cargo.toml -- --check
+      - name: Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml -p nf-eq -p nf-apo -p nf-cli -- -D warnings
+      - name: Test
+        run: cargo test --manifest-path rust/Cargo.toml -p nf-eq -p nf-apo -p nf-cli
+
+  desktop:
+    name: desktop check / macOS
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build check
+        run: cargo check --manifest-path rust/Cargo.toml -p neutrafi-desktop
