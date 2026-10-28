@@ -1,3 +1,348 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use nf_apo::{export, parse};
+use nf_eq::{response_frequencies, EqEngine, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT};
+use serde::Serialize;
+use std::sync::Mutex;
+use tauri::State;
+
+#[cfg(target_os = "macos")]
+use nf_audio_macos::{MacAudioSession, StereoProcessor};
+
+const SAMPLE_RATE: u32 = 48_000;
+const RESPONSE_POINTS: usize = 192;
+
+struct AppState {
+    settings: Mutex<GlobalEq>,
+    #[cfg(target_os = "macos")]
+    live: Mutex<Option<MacAudioSession>>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self {
+            settings: Mutex::new(GlobalEq::default()),
+            #[cfg(target_os = "macos")]
+            live: Mutex::new(None),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ResponsePoint {
+    hz: f32,
+    db: f32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UiState {
+    settings: GlobalEq,
+    suggested_preamp_db: f32,
+    sample_rate: u32,
+    response: Vec<ResponsePoint>,
+    stage_count: usize,
+    band_count: usize,
+    graphic_band_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioStatus {
+    running: bool,
+    sample_rate: f64,
+    buffer_frames: u32,
+    message: String,
+}
+
+fn engine(settings: &GlobalEq) -> Result<EqEngine, String> {
+    EqEngine::new(SAMPLE_RATE, 2, settings.clone()).map_err(|error| error.to_string())
+}
+
+fn ui_state(settings: GlobalEq) -> Result<UiState, String> {
+    let suggested_preamp_db = settings.suggested_preamp_db();
+    let engine = engine(&settings)?;
+    let frequencies = response_frequencies(20.0, 20_000.0, RESPONSE_POINTS);
+    let response = frequencies
+        .iter()
+        .map(|hz| ResponsePoint {
+            hz: *hz,
+            db: engine.response_db(*hz),
+        })
+        .collect();
+    Ok(UiState {
+        stage_count: engine.stage_count(),
+        band_count: settings.parametric.bands.len(),
+        graphic_band_count: GRAPHIC_BAND_COUNT,
+        suggested_preamp_db,
+        sample_rate: SAMPLE_RATE,
+        settings,
+        response,
+    })
+}
+
+fn current_settings(state: &State<'_, AppState>) -> Result<GlobalEq, String> {
+    state
+        .settings
+        .lock()
+        .map_err(|_| "EQ state lock poisoned".to_string())
+        .map(|settings| settings.clone())
+}
+
+fn replace_settings(state: &State<'_, AppState>, settings: GlobalEq) -> Result<UiState, String> {
+    settings.validate().map_err(|error| error.to_string())?;
+    let mut guard = state
+        .settings
+        .lock()
+        .map_err(|_| "EQ state lock poisoned".to_string())?;
+    *guard = settings.clone();
+    drop(guard);
+    ui_state(settings)
+}
+
+#[tauri::command]
+fn get_state(state: State<'_, AppState>) -> Result<UiState, String> {
+    ui_state(current_settings(&state)?)
+}
+
+#[tauri::command]
+fn set_settings(settings: GlobalEq, state: State<'_, AppState>) -> Result<UiState, String> {
+    replace_settings(&state, settings)
+}
+
+#[tauri::command]
+fn apply_apo(text: String, state: State<'_, AppState>) -> Result<UiState, String> {
+    let parsed = parse(&text).map_err(|error| error.to_string())?;
+    replace_settings(&state, parsed)
+}
+
+#[tauri::command]
+fn export_apo(state: State<'_, AppState>) -> Result<String, String> {
+    Ok(export(&current_settings(&state)?))
+}
+
+#[tauri::command]
+fn reset(state: State<'_, AppState>) -> Result<UiState, String> {
+    replace_settings(&state, GlobalEq::default())
+}
+
+#[tauri::command]
+fn preview_response(frequencies: Vec<f32>, state: State<'_, AppState>) -> Result<Vec<f32>, String> {
+    let settings = current_settings(&state)?;
+    let engine = engine(&settings)?;
+    Ok(frequencies
+        .into_iter()
+        .map(|hz| engine.response_db(hz))
+        .collect())
+}
+
+#[tauri::command]
+fn make_band(
+    type_name: String,
+    frequency_hz: Option<f32>,
+    gain_db: Option<f32>,
+    q: Option<f32>,
+) -> Result<ParametricBand, String> {
+    let kind = match type_name.to_ascii_lowercase().as_str() {
+        "peaking" | "pk" => nf_eq::FilterKind::Peaking,
+        "lowShelf" | "lowshelf" | "ls" => nf_eq::FilterKind::LowShelf,
+        "highShelf" | "highshelf" | "hs" => nf_eq::FilterKind::HighShelf,
+        "lowPass" | "lowpass" | "lp" => nf_eq::FilterKind::LowPass,
+        "highPass" | "highpass" | "hp" => nf_eq::FilterKind::HighPass,
+        "notch" | "no" => nf_eq::FilterKind::Notch,
+        "bandPass" | "bandpass" | "bp" => nf_eq::FilterKind::BandPass,
+        "allPass" | "allpass" | "ap" => nf_eq::FilterKind::AllPass,
+        other => return Err(format!("unknown filter type {other}")),
+    };
+    let mut band = ParametricBand {
+        kind,
+        ..ParametricBand::default()
+    };
+    if let Some(frequency) = frequency_hz {
+        band.frequency_hz = frequency;
+    }
+    if let Some(gain) = gain_db {
+        band.gain_db = gain;
+    }
+    if let Some(q) = q {
+        band.q = q;
+    }
+    Ok(band)
+}
+
+#[cfg(target_os = "macos")]
+struct LiveEqProcessor {
+    settings: GlobalEq,
+    engine: Option<EqEngine>,
+    scratch: Vec<f32>,
+}
+
+#[cfg(target_os = "macos")]
+impl LiveEqProcessor {
+    fn new(settings: GlobalEq) -> Self {
+        Self {
+            settings,
+            engine: None,
+            scratch: Vec::new(),
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl StereoProcessor for LiveEqProcessor {
+    fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
+        self.engine = EqEngine::new(sample_rate.round() as u32, 2, self.settings.clone()).ok();
+        self.scratch = vec![0.0; max_frames.max(4096) * 2];
+    }
+
+    fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
+        let count = frames * 2;
+        if count > self.scratch.len() {
+            output[..count].copy_from_slice(&input[..count]);
+            return;
+        }
+        self.scratch[..count].copy_from_slice(&input[..count]);
+        if let Some(engine) = self.engine.as_mut() {
+            let _ = engine.process_interleaved(&mut self.scratch[..count]);
+        }
+        output[..count].copy_from_slice(&self.scratch[..count]);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_audio_status(state: &State<'_, AppState>) -> Result<AudioStatus, String> {
+    let live = state
+        .live
+        .lock()
+        .map_err(|_| "live audio lock poisoned".to_string())?;
+    match live.as_ref() {
+        Some(session) => {
+            let info = session.info();
+            Ok(AudioStatus {
+                running: session.is_running(),
+                sample_rate: info.sample_rate,
+                buffer_frames: info.buffer_frames,
+                message: "System audio is routed through Neutrafi.".to_string(),
+            })
+        }
+        None => Ok(AudioStatus {
+            running: false,
+            sample_rate: 0.0,
+            buffer_frames: 0,
+            message: "Preview only — start system audio to apply EQ to playback.".to_string(),
+        }),
+    }
+}
+
+#[tauri::command]
+async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if state
+            .live
+            .lock()
+            .map_err(|_| "live audio lock poisoned".to_string())?
+            .is_some()
+        {
+            return mac_audio_status(&state);
+        }
+        let settings = current_settings(&state)?;
+        let session = tauri::async_runtime::spawn_blocking(move || {
+            MacAudioSession::start(Box::new(LiveEqProcessor::new(settings)))
+        })
+        .await
+        .map_err(|error| format!("audio worker failed: {error}"))?
+        .map_err(|error| format!("{error}"))?;
+        *state
+            .live
+            .lock()
+            .map_err(|_| "live audio lock poisoned".to_string())? = Some(session);
+        mac_audio_status(&state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("Live system audio is implemented for macOS in this slice.".to_string())
+    }
+}
+
+#[tauri::command]
+fn stop_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(session) = state
+            .live
+            .lock()
+            .map_err(|_| "live audio lock poisoned".to_string())?
+            .take()
+        {
+            session.stop();
+        }
+        mac_audio_status(&state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("Live system audio is implemented for macOS in this slice.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn restart_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(session) = state
+            .live
+            .lock()
+            .map_err(|_| "live audio lock poisoned".to_string())?
+            .take()
+        {
+            session.stop();
+        }
+        start_audio(state).await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Err("Live system audio is implemented for macOS in this slice.".to_string())
+    }
+}
+
+#[tauri::command]
+fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        mac_audio_status(&state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Ok(AudioStatus {
+            running: false,
+            sample_rate: 0.0,
+            buffer_frames: 0,
+            message: "Live system audio is implemented for macOS in this slice.".to_string(),
+        })
+    }
+}
+
 fn main() {
-    println!("Neutrafi desktop shell is implemented in the next milestone");
+    tauri::Builder::default()
+        .manage(AppState::default())
+        .invoke_handler(tauri::generate_handler![
+            get_state,
+            set_settings,
+            apply_apo,
+            export_apo,
+            reset,
+            preview_response,
+            make_band,
+            start_audio,
+            stop_audio,
+            restart_audio,
+            audio_status
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Neutrafi EQ");
 }

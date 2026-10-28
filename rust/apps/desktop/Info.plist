@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>Neutrafi processes system playback locally to apply your global EQ. Audio stays in memory and is never uploaded.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Neutrafi needs System Audio Recording access to apply the global EQ to audio other apps are playing.</string>
+  <key>NSInputMonitoringUsageDescription</key>
+  <string>Neutrafi can use volume-key events to adjust the selected monitor route. Other key content is not stored.</string>
+</dict>
+</plist>

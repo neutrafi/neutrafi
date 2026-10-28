@@ -4,9 +4,17 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+description = "Neutrafi global EQ Tauri desktop shell"
 
 [dependencies]
-nf-eq.workspace = true
-nf-apo.workspace = true
+tauri = { version = "2", features = [] }
 serde.workspace = true
 serde_json.workspace = true
+nf-eq.workspace = true
+nf-apo.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nf-audio-macos = { path = "../../crates/nf-audio-macos" }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
