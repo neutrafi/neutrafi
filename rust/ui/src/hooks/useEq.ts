@@ -1,0 +1,272 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AudioStatus, GlobalEq, ParametricBand, ToastMessage, UiState } from '../types'
+import { defaultBand, defaultUiState, responsePoints, suggestedPreamp } from '../lib/eq'
+import * as api from '../lib/api'
+
+const initialAudio: AudioStatus = {
+  running: false,
+  sampleRate: 0,
+  bufferFrames: 0,
+  message: 'Preview only',
+}
+
+export function useEq() {
+  const [snapshot, setSnapshot] = useState<UiState>(defaultUiState)
+  const [audio, setAudio] = useState<AudioStatus>(initialAudio)
+  const [toast, setToast] = useState<ToastMessage>({ text: 'Loading…', tone: 'muted' })
+  const [busy, setBusy] = useState(false)
+  const settingsRef = useRef<GlobalEq>(snapshot.settings)
+  const audioRef = useRef<AudioStatus>(initialAudio)
+  const pending = useRef<GlobalEq | null>(null)
+  const timer = useRef<number | null>(null)
+
+  useEffect(() => {
+    settingsRef.current = snapshot.settings
+  }, [snapshot.settings])
+
+  useEffect(() => {
+    audioRef.current = audio
+  }, [audio])
+
+  const load = useCallback(async () => {
+    try {
+      const state = await api.getState()
+      setSnapshot(state)
+      settingsRef.current = state.settings
+      try {
+        const status = await api.audioStatus()
+        setAudio(status)
+        audioRef.current = status
+      } catch {
+        // Older backends may not expose audio_status; keep preview mode.
+      }
+      setToast({
+        text: api.isTauri ? 'EQ engine ready' : 'Preview mode — open the desktop app',
+        tone: 'muted',
+      })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+    }
+  }, [])
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      void load()
+    }, 0)
+    return () => window.clearTimeout(handle)
+  }, [load])
+
+  const flush = useCallback(async () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    const next = pending.current
+    if (!next) return
+    pending.current = null
+    try {
+      const state = await api.setSettings(next)
+      setSnapshot(state)
+      settingsRef.current = state.settings
+      setToast({
+        text: audioRef.current.running ? 'Applied — click Apply live to hear it.' : 'Applied',
+        tone: 'good',
+      })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+    }
+  }, [])
+
+  const schedule = useCallback(() => {
+    if (timer.current !== null) window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => {
+      timer.current = null
+      void flush()
+    }, 140)
+  }, [flush])
+
+  const mutate = useCallback(
+    (updater: (settings: GlobalEq) => GlobalEq, immediate = false) => {
+      const next = updater(settingsRef.current)
+      settingsRef.current = next
+      pending.current = next
+      setSnapshot((previous) => ({
+        ...previous,
+        settings: next,
+        suggestedPreampDb: suggestedPreamp(next),
+        response: responsePoints(next),
+      }))
+      if (immediate) void flush()
+      else schedule()
+    },
+    [flush, schedule],
+  )
+
+  const setEnabled = useCallback(
+    (enabled: boolean) => {
+      mutate((settings) => ({ ...settings, enabled }))
+    },
+    [mutate],
+  )
+
+  const setPreamp = useCallback(
+    (preampDb: number) => {
+      mutate((settings) => ({ ...settings, preampDb }))
+    },
+    [mutate],
+  )
+
+  const setGraphicBand = useCallback(
+    (index: number, gainDb: number) => {
+      mutate((settings) => ({
+        ...settings,
+        graphic: {
+          ...settings.graphic,
+          bandsDb: settings.graphic.bandsDb.map((value, bandIndex) =>
+            bandIndex === index ? gainDb : value,
+          ),
+        },
+      }))
+    },
+    [mutate],
+  )
+
+  const setBand = useCallback(
+    (index: number, patch: Partial<ParametricBand>) => {
+      mutate((settings) => ({
+        ...settings,
+        parametric: {
+          ...settings.parametric,
+          bands: settings.parametric.bands.map((band, bandIndex) =>
+            bandIndex === index ? { ...band, ...patch } : band,
+          ),
+        },
+      }))
+    },
+    [mutate],
+  )
+
+  const addBand = useCallback(() => {
+    mutate((settings) => {
+      if (settings.parametric.bands.length >= 16) return settings
+      return {
+        ...settings,
+        parametric: {
+          ...settings.parametric,
+          bands: [...settings.parametric.bands, defaultBand()],
+        },
+      }
+    })
+  }, [mutate])
+
+  const removeBand = useCallback(
+    (index: number) => {
+      mutate((settings) => ({
+        ...settings,
+        parametric: {
+          ...settings.parametric,
+          bands: settings.parametric.bands.filter((_, bandIndex) => bandIndex !== index),
+        },
+      }))
+    },
+    [mutate],
+  )
+
+  const applyApoText = useCallback(async (text: string) => {
+    try {
+      const state = await api.applyApo(text)
+      setSnapshot(state)
+      settingsRef.current = state.settings
+      setToast({ text: 'Equalizer APO config applied.', tone: 'good' })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+      throw error
+    }
+  }, [])
+
+  const exportApoText = useCallback(async () => {
+    try {
+      return await api.exportApo()
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+      return ''
+    }
+  }, [])
+
+  const resetAll = useCallback(async () => {
+    try {
+      const state = await api.reset()
+      setSnapshot(state)
+      settingsRef.current = state.settings
+      setToast({ text: 'Reset to flat.', tone: 'good' })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+    }
+  }, [])
+
+  const toggleAudio = useCallback(async () => {
+    if (busy) return
+    setBusy(true)
+    setToast({
+      text: audio.running
+        ? 'Stopping system audio…'
+        : 'Starting system audio… grant System Audio Recording if prompted, and start playback if idle.',
+      tone: 'muted',
+    })
+    try {
+      const status = audio.running ? await api.stopAudio() : await api.startAudio()
+      setAudio(status)
+      audioRef.current = status
+      setToast({
+        text: status.running ? 'Live system audio active.' : status.message,
+        tone: status.running ? 'good' : 'muted',
+      })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }, [audio.running, busy])
+
+  const applyLive = useCallback(async () => {
+    if (!audio.running) return
+    setBusy(true)
+    try {
+      const status = await api.restartAudio()
+      setAudio(status)
+      audioRef.current = status
+      setToast({ text: 'Live EQ updated.', tone: 'good' })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }, [audio.running])
+
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current)
+    },
+    [],
+  )
+
+  return {
+    snapshot,
+    audio,
+    toast,
+    busy,
+    isTauri: api.isTauri,
+    setEnabled,
+    setPreamp,
+    setGraphicBand,
+    setBand,
+    addBand,
+    removeBand,
+    applyApoText,
+    exportApoText,
+    resetAll,
+    toggleAudio,
+    applyLive,
+    refresh: load,
+  }
+}

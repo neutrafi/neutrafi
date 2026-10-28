@@ -1,0 +1,34 @@
+import { invoke } from '@tauri-apps/api/core'
+import type { AudioStatus, GlobalEq, ResponsePoint, UiState } from '../types'
+import { mockInvoke } from './mock'
+
+export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauri) return mockInvoke<T>(command, args)
+  return invoke<T>(command, args)
+}
+
+export const getState = (): Promise<UiState> => call<UiState>('get_state')
+
+export const setSettings = (settings: GlobalEq): Promise<UiState> =>
+  call<UiState>('set_settings', { settings })
+
+export const applyApo = (text: string): Promise<UiState> => call<UiState>('apply_apo', { text })
+
+export const exportApo = (): Promise<string> => call<string>('export_apo')
+
+export const reset = (): Promise<UiState> => call<UiState>('reset')
+
+export const previewResponse = (frequencies: number[]): Promise<number[]> =>
+  call<number[]>('preview_response', { frequencies })
+
+export const audioStatus = (): Promise<AudioStatus> => call<AudioStatus>('audio_status')
+
+export const startAudio = (): Promise<AudioStatus> => call<AudioStatus>('start_audio')
+
+export const stopAudio = (): Promise<AudioStatus> => call<AudioStatus>('stop_audio')
+
+export const restartAudio = (): Promise<AudioStatus> => call<AudioStatus>('restart_audio')
+
+export type { GlobalEq, ResponsePoint }

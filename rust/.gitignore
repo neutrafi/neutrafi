@@ -1,2 +1,6 @@
 /target
 /apps/desktop/gen/
+/ui/node_modules/
+/ui/dist/
+/ui/coverage/
+/ui/*.tsbuildinfo

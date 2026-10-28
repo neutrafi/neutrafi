@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest'
+import {
+  approximateResponse,
+  defaultSettings,
+  formatHz,
+  responseFrequencies,
+  suggestedPreamp,
+} from './eq'
+
+describe('EQ helpers', () => {
+  it('reports flat response and zero headroom for the default EQ', () => {
+    const settings = defaultSettings()
+    expect(approximateResponse(settings, 1000)).toBe(0)
+    expect(suggestedPreamp(settings)).toBe(0)
+  })
+
+  it('suggests preamp from the largest boost', () => {
+    const settings = defaultSettings()
+    settings.graphic.bandsDb[5] = 6
+    settings.parametric.bands.push({
+      enabled: true,
+      kind: 'peaking',
+      frequencyHz: 2000,
+      gainDb: 9,
+      q: 1,
+      channel: 'both',
+    })
+    expect(suggestedPreamp(settings)).toBe(-9)
+  })
+
+  it('produces a log-spaced response grid', () => {
+    const frequencies = responseFrequencies(5)
+    expect(frequencies).toHaveLength(5)
+    expect(frequencies[0]).toBeCloseTo(20)
+    expect(frequencies[4]).toBeCloseTo(20000)
+    expect(frequencies[1]).toBeGreaterThan(frequencies[0])
+  })
+
+  it('formats ISO frequencies', () => {
+    expect(formatHz(31)).toBe('31')
+    expect(formatHz(1000)).toBe('1k')
+    expect(formatHz(16000)).toBe('16k')
+  })
+
+  it('is bypassed exactly when disabled', () => {
+    const settings = defaultSettings()
+    settings.enabled = false
+    settings.graphic.bandsDb[5] = 12
+    expect(approximateResponse(settings, 1000)).toBe(0)
+  })
+})
