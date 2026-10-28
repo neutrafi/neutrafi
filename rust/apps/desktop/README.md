@@ -1,20 +1,55 @@
 # Neutrafi EQ desktop shell
 
-Tauri 2 shell for the Rust global EQ.
+Tauri 2 shell for the Rust global EQ. The frontend is React 19 + TypeScript +
+Vite in `rust/ui`.
+
+## Development
 
 ```sh
-cd rust
-CARGO_HOME=/tmp/nf-cargo cargo run -p neutrafi-desktop
+cd rust/ui
+npm install
+npm run tauri:dev
 ```
 
-- `ui/index.html` + `ui/app.js` are the static frontend (no npm build).
-- Commands: `get_state`, `set_settings`, `apply_apo`, `export_apo`, `reset`,
-  `preview_response`, `start_audio`, `stop_audio`, `restart_audio`,
-  `audio_status`.
-- The macOS live path uses `nf-audio-macos`; other platforms currently expose
-  the EQ preview only.
-- macOS will prompt for System Audio Recording. If the engine starts while the
-  system is idle, Core Audio may wait for playback; start playback before
-  pressing **Start system audio**.
-- `tauri.conf.json` has `bundle.active: false` for the development slice; it is
-  not a release packaging configuration yet.
+`npm run tauri:dev` starts the Vite dev server and the Tauri window. You can
+also run the two sides separately:
+
+```sh
+cd rust/ui && npm run dev
+cd rust && cargo run -p neutrafi-desktop
+```
+
+The second command uses the `devUrl` from `tauri.conf.json`, so Vite must be
+running. For a production-style run, build the frontend first and use the
+embedded assets:
+
+```sh
+cd rust/ui && npm run build
+cd rust && cargo build -p neutrafi-desktop
+cd rust/ui && npm run tauri:build
+```
+
+## Tooling
+
+```sh
+cd rust/ui
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run format:check
+```
+
+## Commands
+
+`get_state`, `set_settings`, `apply_apo`, `export_apo`, `reset`,
+`preview_response`, `make_band`, `start_audio`, `stop_audio`, `restart_audio`,
+`audio_status`.
+
+The macOS live path uses `nf-audio-macos`; other platforms currently expose the
+EQ preview only. macOS prompts for System Audio Recording. If the engine starts
+while the system is idle, Core Audio may wait for playback; start playback
+before pressing **Start system audio**.
+
+`tauri.conf.json` has `bundle.active: false` for the development slice; it is
+not a release packaging configuration yet.

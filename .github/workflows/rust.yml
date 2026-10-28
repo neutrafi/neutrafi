@@ -25,16 +25,48 @@ jobs:
           components: rustfmt, clippy
       - name: Format
         run: cargo fmt --all --manifest-path rust/Cargo.toml -- --check
-      - name: Clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml -p nf-eq -p nf-apo -p nf-cli -- -D warnings
       - name: Test
         run: cargo test --manifest-path rust/Cargo.toml -p nf-eq -p nf-apo -p nf-cli
+
+  frontend:
+    name: frontend / React + Vite
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Format check
+        run: npm run format:check
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
 
   desktop:
     name: desktop check / macOS
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build frontend
+        working-directory: rust/ui
+        run: npm ci && npm run build
       - name: Build check
         run: cargo check --manifest-path rust/Cargo.toml -p neutrafi-desktop

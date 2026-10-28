@@ -11,7 +11,7 @@ configuration surface.
 | `crates/nf-eq` | Sample-rate-aware global EQ engine: 10-band graphic EQ, up to 16 parametric bands, preamp, response calculation |
 | `crates/nf-apo` | Equalizer APO-compatible parser/exporter for the supported IIR subset |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON |
-| `apps/desktop` | Tauri 2 shell + static EQ UI (see `ui/`) |
+| `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite UI in `ui/` |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
 ## Quick start
@@ -24,6 +24,15 @@ cargo test -p nf-eq -p nf-apo -p nf-cli
 cargo run -p nf-cli -- response --config fixtures/global-eq.apo --points 32
 cargo run -p nf-cli -- process-wav --config fixtures/global-eq.apo \
   --input input.wav --output equalized.wav
+```
+
+Desktop UI:
+
+```sh
+cd rust/ui
+npm install
+npm run typecheck && npm test && npm run lint && npm run build
+npm run tauri:dev
 ```
 
 On this machine cargo cannot write `~/.cargo`; use a writable Cargo home:
@@ -95,8 +104,12 @@ CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
 CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
 ```
 
-Current tests: 33 core tests (15 EQ, 13 APO, 5 CLI) + 3 desktop tests. A
-generated 1 kHz tone through a 10-band +6 dB graphic EQ produces +6.0 dB at the
-output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with arbitrary points is
-interpolated onto the 10 ISO bands; it is an approximation, not bit-identical to
-Equalizer APO's arbitrary-band engine.
+Current tests: 33 core tests (15 EQ, 13 APO, 5 CLI) + 3 desktop tests + 9
+frontend tests. A generated 1 kHz tone through a 10-band +6 dB graphic EQ
+produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
+arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
+not bit-identical to Equalizer APO's arbitrary-band engine.
+
+Frontend tooling: React 19, TypeScript, Vite, ESLint, Prettier, Vitest,
+Testing Library and the Tauri CLI. `npm run build` writes `ui/dist`, which is
+embedded by the Tauri build.
