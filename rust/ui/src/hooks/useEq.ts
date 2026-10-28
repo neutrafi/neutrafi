@@ -19,6 +19,7 @@ export function useEq() {
   const audioRef = useRef<AudioStatus>(initialAudio)
   const pending = useRef<GlobalEq | null>(null)
   const timer = useRef<number | null>(null)
+  const generation = useRef(0)
 
   useEffect(() => {
     settingsRef.current = snapshot.settings
@@ -64,8 +65,10 @@ export function useEq() {
     const next = pending.current
     if (!next) return
     pending.current = null
+    const requestGeneration = generation.current
     try {
       const state = await api.setSettings(next)
+      if (requestGeneration !== generation.current) return
       setSnapshot(state)
       settingsRef.current = state.settings
       setToast({
@@ -73,6 +76,7 @@ export function useEq() {
         tone: 'good',
       })
     } catch (error) {
+      if (requestGeneration !== generation.current) return
       setToast({ text: String(error), tone: 'error' })
     }
   }, [])
@@ -89,6 +93,7 @@ export function useEq() {
     (updater: (settings: GlobalEq) => GlobalEq, immediate = false) => {
       const next = updater(settingsRef.current)
       settingsRef.current = next
+      generation.current += 1
       pending.current = next
       setSnapshot((previous) => ({
         ...previous,
@@ -173,6 +178,12 @@ export function useEq() {
   )
 
   const applyApoText = useCallback(async (text: string) => {
+    generation.current += 1
+    pending.current = null
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
     try {
       const state = await api.applyApo(text)
       setSnapshot(state)
@@ -185,15 +196,22 @@ export function useEq() {
   }, [])
 
   const exportApoText = useCallback(async () => {
+    await flush()
     try {
       return await api.exportApo()
     } catch (error) {
       setToast({ text: String(error), tone: 'error' })
       return ''
     }
-  }, [])
+  }, [flush])
 
   const resetAll = useCallback(async () => {
+    generation.current += 1
+    pending.current = null
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
     try {
       const state = await api.reset()
       setSnapshot(state)
