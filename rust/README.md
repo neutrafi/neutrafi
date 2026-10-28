@@ -11,7 +11,7 @@ configuration surface.
 | `crates/nf-eq` | Sample-rate-aware global EQ engine: 10-band graphic EQ, up to 16 parametric bands, preamp, response calculation |
 | `crates/nf-apo` | Equalizer APO-compatible parser/exporter for the supported IIR subset |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON |
-| `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite UI in `ui/` |
+| `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/` |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
 ## Quick start
@@ -110,8 +110,9 @@ produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
 arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.
 
-Frontend tooling: React 19, TypeScript, Vite, ESLint, Prettier, Vitest,
-Testing Library, Playwright and the Tauri CLI. `npm run build` writes
+Frontend tooling: React 19, TypeScript, Vite, Tailwind CSS, shadcn/ui, ESLint,
+Prettier, Vitest, Testing Library, Playwright and the Tauri CLI. IBM Plex Sans
+and IBM Plex Mono are self-hosted. `npm run build` writes
 `ui/dist`, which is embedded by the Tauri build.
 
 The full local gate is `rust/scripts/test-all.sh` (Rust, TypeScript, component,
