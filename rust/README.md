@@ -115,6 +115,7 @@ Prettier, Vitest, Testing Library, Playwright and the Tauri CLI. IBM Plex Sans
 and IBM Plex Mono are self-hosted. `npm run build` writes
 `ui/dist`, which is embedded by the Tauri build.
 
+
 The full local gate is `rust/scripts/test-all.sh` (Rust, TypeScript, component,
 Playwright and Tauri build). Install the browser once with
 `cd rust/ui && npx playwright install chromium`.
