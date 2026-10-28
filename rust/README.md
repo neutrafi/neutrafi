@@ -105,11 +105,15 @@ CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
 ```
 
 Current tests: 33 core tests (15 EQ, 13 APO, 5 CLI) + 3 desktop tests + 9
-frontend tests. A generated 1 kHz tone through a 10-band +6 dB graphic EQ
+frontend component tests + 8 Playwright E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic EQ
 produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
 arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.
 
 Frontend tooling: React 19, TypeScript, Vite, ESLint, Prettier, Vitest,
-Testing Library and the Tauri CLI. `npm run build` writes `ui/dist`, which is
-embedded by the Tauri build.
+Testing Library, Playwright and the Tauri CLI. `npm run build` writes
+`ui/dist`, which is embedded by the Tauri build.
+
+The full local gate is `rust/scripts/test-all.sh` (Rust, TypeScript, component,
+Playwright and Tauri build). Install the browser once with
+`cd rust/ui && npx playwright install chromium`.

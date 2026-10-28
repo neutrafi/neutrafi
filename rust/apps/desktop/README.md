@@ -38,6 +38,9 @@ npm run lint
 npm test
 npm run build
 npm run format:check
+npm test
+npx playwright install chromium
+npm run test:e2e
 ```
 
 ## Commands
