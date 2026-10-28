@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Textarea } from '@/components/ui/textarea'
 
 interface ApoPanelProps {
   onApply: (text: string) => Promise<void>
@@ -15,7 +17,7 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
     try {
       await onApply(text)
     } catch {
-      // The hook already surfaces the error toast.
+      // The hook surfaces the error toast.
     } finally {
       setWorking(false)
     }
@@ -33,12 +35,12 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
   }
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Equalizer APO</h2>
-        <span className="meta">import / export</span>
+    <section className="flex flex-1 flex-col p-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[13px] font-medium tracking-[-0.01em]">APO config</h2>
       </div>
-      <textarea
+
+      <Textarea
         aria-label="Equalizer APO configuration"
         spellCheck={false}
         value={text}
@@ -46,19 +48,22 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
           'Preamp: -3 dB\nGraphicEQ: 31 0; 62 0; 125 0; ...\nFilter: ON PK Fc 1000 Hz Gain -2 dB Q 1.0'
         }
         onChange={(event) => setText(event.target.value)}
+        className="mt-4 min-h-[132px] flex-1 resize-y bg-[#080907] font-mono text-[10px] leading-relaxed"
       />
-      <div className="apo-actions">
-        <button className="btn primary" onClick={apply} disabled={working || !text.trim()}>
+
+      <div className="mt-2 flex gap-2">
+        <Button variant="outline" size="sm" onClick={apply} disabled={working || !text.trim()}>
           Apply APO
-        </button>
-        <button className="btn" onClick={exportConfig} disabled={working}>
+        </Button>
+        <Button variant="ghost" size="sm" onClick={exportConfig} disabled={working}>
           Export
-        </button>
+        </Button>
       </div>
-      <div className="note">
-        Supported: <code>Preamp</code>, <code>GraphicEQ</code>, <code>Filter</code>{' '}
-        PK/LS/HS/LP/HP/NO/BP/AP, <code>Channel</code>. Convolution/VST/Include are rejected.
-      </div>
+
+      <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+        Preamp, GraphicEQ and Filter PK/LS/HS/LP/HP/NO/BP/AP. Convolution, VST and Include are
+        rejected.
+      </p>
     </section>
   )
 }

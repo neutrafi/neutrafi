@@ -1,4 +1,9 @@
-import type { AudioStatus } from '../types'
+import { RotateCcw } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { cn } from '@/lib/utils'
+import type { AudioStatus } from '@/types'
 
 interface HeaderProps {
   audio: AudioStatus
@@ -19,67 +24,62 @@ export function Header({
   onApplyLive,
   onReset,
 }: HeaderProps) {
-  const rate =
-    audio.sampleRate > 0 ? `${(audio.sampleRate / 1000).toFixed(1)} kHz` : 'No system tap'
+  const rate = audio.sampleRate > 0 ? `${(audio.sampleRate / 1000).toFixed(1)} kHz` : ''
 
   return (
-    <header className="masthead">
-      <div className="brand-block">
-        <div className="monogram" aria-hidden="true">
-          <span>OV</span>
-          <i />
-        </div>
-        <div className="brand-copy">
-          <div className="eyebrow">Neutrafi Audio / System Tools</div>
-          <h1>Neutrafi</h1>
-          <div className="brand-sub">
-            Global Equalizer <span>·</span> 10-band graphic <span>/</span> 16 parametric
-          </div>
-        </div>
+    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h1 className="text-[28px] font-semibold leading-none tracking-[-0.035em]">Neutrafi</h1>
+        <p className="mt-1 text-xs text-muted-foreground">Global equalizer</p>
       </div>
 
-      <div className="masthead-controls">
+      <div className="flex flex-wrap items-center gap-2">
         <div
-          className={`session ${audio.running ? 'session-live' : ''}`}
+          className="mr-1 inline-flex items-center gap-2 text-[11px] text-muted-foreground"
           data-testid="audio-status"
         >
-          <span className="led" aria-hidden="true" />
-          <div>
-            <div className="session-label">{audio.running ? `Live · ${rate}` : 'Preview'}</div>
-            <div className="session-meta">{audio.running ? 'SYSTEM TAP ENGAGED' : rate}</div>
-          </div>
+          <span
+            className={cn(
+              'h-1.5 w-1.5 rounded-full bg-muted-foreground',
+              audio.running && 'bg-emerald-400',
+            )}
+            aria-hidden="true"
+          />
+          <span>{audio.running ? `Live · ${rate}` : 'Preview'}</span>
         </div>
 
-        <button
-          className={`btn ${audio.running ? 'btn-quiet' : 'btn-brass'}`}
+        <Button
+          variant={audio.running ? 'outline' : 'default'}
+          size="sm"
           data-testid="audio-toggle"
           disabled={busy}
           onClick={onToggleAudio}
         >
           {audio.running ? 'Stop system audio' : 'Start system audio'}
-        </button>
+        </Button>
 
         {audio.running && (
-          <button className="btn btn-quiet" onClick={onApplyLive} disabled={busy}>
+          <Button variant="outline" size="sm" onClick={onApplyLive} disabled={busy}>
             Apply live
-          </button>
+          </Button>
         )}
 
-        <label className="power-switch">
-          <input
-            type="checkbox"
+        <div className="flex items-center gap-2 pl-1">
+          <Switch
+            id="eq-enabled"
             checked={enabled}
-            onChange={(event) => onToggleEnabled(event.target.checked)}
+            onCheckedChange={onToggleEnabled}
+            aria-label="EQ on"
           />
-          <span className="power-track" aria-hidden="true">
-            <span />
-          </span>
-          <span className="power-label">EQ on</span>
-        </label>
+          <Label htmlFor="eq-enabled" className="text-xs font-normal text-muted-foreground">
+            EQ on
+          </Label>
+        </div>
 
-        <button className="btn btn-ghost" onClick={onReset} disabled={busy}>
+        <Button variant="ghost" size="sm" onClick={onReset} disabled={busy}>
+          <RotateCcw className="h-3 w-3" aria-hidden="true" />
           Reset
-        </button>
+        </Button>
       </div>
     </header>
   )

@@ -14,63 +14,62 @@ export default function App() {
   const suggestion = suggestedPreamp(settings)
 
   return (
-    <div className="app">
-      <Header
-        audio={audio}
-        enabled={settings.enabled}
-        busy={busy}
-        onToggleEnabled={eq.setEnabled}
-        onToggleAudio={() => void eq.toggleAudio()}
-        onApplyLive={() => void eq.applyLive()}
-        onReset={() => void eq.resetAll()}
-      />
+    <div className="min-h-screen bg-background">
+      <div className="mx-auto max-w-[1240px] px-6 py-7">
+        <Header
+          audio={audio}
+          enabled={settings.enabled}
+          busy={busy}
+          onToggleEnabled={eq.setEnabled}
+          onToggleAudio={() => void eq.toggleAudio()}
+          onApplyLive={() => void eq.applyLive()}
+          onReset={() => void eq.resetAll()}
+        />
 
-      <div className="console-bar">
-        <span>OV–1 / Global Equalizer</span>
-        <span>
-          {snapshot.sampleRate / 1000} kHz <i /> {snapshot.stageCount} stages <i />{' '}
-          {snapshot.graphicBandCount} graphic
-        </span>
-      </div>
+        <main className="mt-5 overflow-hidden rounded-[14px] border bg-card">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px]">
+            <div className="divide-y">
+              <ResponseCurve
+                settings={settings}
+                response={snapshot.response}
+                headroomLabel={`${snapshot.stageCount} stages · ${snapshot.sampleRate / 1000} kHz`}
+              />
+              <GraphicEq
+                settings={settings.graphic}
+                enabled={settings.enabled}
+                onChange={eq.setGraphicBand}
+              />
+            </div>
 
-      <div className="layout">
-        <main className="left">
-          <ResponseCurve
-            settings={settings}
-            response={snapshot.response}
-            headroomLabel={`${snapshot.stageCount} stages · ${snapshot.sampleRate / 1000} kHz`}
-          />
-          <GraphicEq
-            settings={settings.graphic}
-            enabled={settings.enabled}
-            onChange={eq.setGraphicBand}
-          />
+            <aside className="flex flex-col divide-y border-t lg:border-l lg:border-t-0">
+              <PreampPanel
+                preampDb={settings.preampDb}
+                suggestedDb={snapshot.suggestedPreampDb || suggestion}
+                onChange={eq.setPreamp}
+                onAuto={() => eq.setPreamp(suggestion)}
+              />
+              <ParametricPanel
+                bands={settings.parametric.bands}
+                onChange={eq.setBand}
+                onAdd={eq.addBand}
+                onRemove={eq.removeBand}
+              />
+              <ApoPanel onApply={eq.applyApoText} onExport={eq.exportApoText} />
+            </aside>
+          </div>
         </main>
 
-        <aside className="right">
-          <PreampPanel
-            preampDb={settings.preampDb}
-            suggestedDb={snapshot.suggestedPreampDb || suggestion}
-            onChange={eq.setPreamp}
-            onAuto={() => eq.setPreamp(suggestion)}
-          />
-          <ParametricPanel
-            bands={settings.parametric.bands}
-            onChange={eq.setBand}
-            onAdd={eq.addBand}
-            onRemove={eq.removeBand}
-          />
-          <ApoPanel onApply={eq.applyApoText} onExport={eq.exportApoText} />
-        </aside>
+        <footer className="flex items-center justify-between gap-4 pt-3 text-[10.5px] text-muted-foreground">
+          <span>Local processing only</span>
+          <span
+            className={`text-right ${toast.tone === 'good' ? 'text-emerald-400' : toast.tone === 'error' ? 'text-destructive' : ''}`}
+            data-testid="toast"
+            role="status"
+          >
+            {toast.text}
+          </span>
+        </footer>
       </div>
-
-      <footer className="footer">
-        <span className="footer-rule" aria-hidden="true" />
-        <span>Neutrafi EQ · Rust engine · Tauri 2 · React</span>
-        <span className={`toast toast-${toast.tone}`} data-testid="toast" role="status">
-          {toast.text}
-        </span>
-      </footer>
     </div>
   )
 }

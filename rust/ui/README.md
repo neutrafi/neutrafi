@@ -1,6 +1,8 @@
 # Neutrafi EQ frontend
 
-React 19 + TypeScript + Vite frontend for the Tauri global EQ.
+React 19 + TypeScript + Vite frontend for the Tauri global EQ, styled with
+**Tailwind CSS** and **shadcn/ui** primitives (Button, Slider, Switch, Select,
+Input, Checkbox, Textarea). IBM Plex Sans and IBM Plex Mono are self-hosted.
 
 ```sh
 npm install
@@ -24,4 +26,6 @@ The suite includes an axe serious/critical accessibility gate.
 is desktop-only.
 
 The response canvas, graphic sliders, parametric editor, preamp, APO panel and
-live system-audio controls are React components under `src/`.
+live system-audio controls are React components under `src/`. Shared Tailwind
+tokens live in `src/styles.css`; `components.json` is the shadcn registry config.
+The UI is one surface with section dividers — no nested card grid.

@@ -14,15 +14,18 @@ test('loads the console with ten graphic bands and flat response', async ({ page
 })
 
 test('bypass disables the graphic faders and re-enables them', async ({ page }) => {
-  const eqOn = page.getByRole('checkbox', { name: 'EQ on' })
-  await eqOn.uncheck()
+  const eqOn = page.getByRole('switch', { name: 'EQ on' })
+  await eqOn.click()
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeDisabled()
-  await eqOn.check()
+  await eqOn.click()
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeEnabled()
 })
 
 test('graphic band, preamp auto and reset round-trip through the backend', async ({ page }) => {
-  await page.getByLabel('1k Hz gain').fill('6')
+  const fader = page.getByRole('slider', { name: '1k Hz gain' })
+  await fader.focus()
+  await page.keyboard.press('End')
+  for (let index = 0; index < 6; index += 1) await page.keyboard.press('PageDown')
   await expect(page.getByTestId('graphic-value-5')).toHaveText('6.0')
   await page.getByRole('button', { name: 'Auto' }).click()
   await expect(page.getByLabel('Preamp dB')).toHaveValue('-6.0')
@@ -32,9 +35,10 @@ test('graphic band, preamp auto and reset round-trip through the backend', async
 })
 
 test('adds, edits and removes a parametric band', async ({ page }) => {
-  await page.getByRole('button', { name: '+ Add band' }).click()
+  await page.getByRole('button', { name: 'Add band' }).click()
   await expect(page.getByLabel('Band 1 type')).toBeVisible()
-  await page.getByLabel('Band 1 type').selectOption('lowShelf')
+  await page.getByLabel('Band 1 type').click()
+  await page.getByRole('option', { name: 'LS' }).click()
   await page.getByLabel('Band 1 frequency').fill('80')
   await page.getByLabel('Band 1 gain').fill('3')
   await expect(page.getByLabel('Band 1 frequency')).toHaveValue('80')

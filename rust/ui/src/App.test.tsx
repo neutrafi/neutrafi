@@ -12,8 +12,8 @@ describe('App', () => {
 
   it('adds a parametric band from the empty state', async () => {
     render(<App />)
-    await screen.findByText('+ Add band')
-    fireEvent.click(screen.getByText('+ Add band'))
+    await screen.findByRole('button', { name: /add band/i })
+    fireEvent.click(screen.getByRole('button', { name: /add band/i }))
     expect(await screen.findByLabelText('Band 1 type')).toBeInTheDocument()
   })
 })

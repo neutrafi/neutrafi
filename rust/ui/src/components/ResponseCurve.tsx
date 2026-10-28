@@ -143,16 +143,18 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
   }, [response, settings])
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h2>Combined response</h2>
-        <span className="meta">20 Hz – 20 kHz</span>
+    <section className="p-6">
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-[13px] font-medium tracking-[-0.01em]">Response</h2>
       </div>
-      <div className="canvas-wrap">
-        <canvas ref={canvasRef} aria-label="EQ frequency response" />
+      <div className="mt-4 h-[250px] overflow-hidden rounded-lg border bg-[#080907]">
+        <canvas
+          ref={canvasRef}
+          aria-label="EQ frequency response"
+          className="block h-full w-full"
+        />
       </div>
-      <div className="curve-foot">
-        <span>GRID 20 · 50 · 100 · 200 · 500 · 1k · 2k · 5k · 10k · 20k</span>
+      <div className="mt-2 flex justify-end font-mono text-[9px] text-muted-foreground">
         <span>{headroomLabel}</span>
       </div>
     </section>
