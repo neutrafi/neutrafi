@@ -1,0 +1,15 @@
+[package]
+name = "nf-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Neutrafi global EQ command-line tool"
+
+[dependencies]
+nf-eq.workspace = true
+nf-apo.workspace = true
+clap.workspace = true
+hound.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

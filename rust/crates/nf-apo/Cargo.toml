@@ -1,0 +1,15 @@
+[package]
+name = "nf-apo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Equalizer APO-compatible parser for Neutrafi"
+
+[dependencies]
+nf-eq.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

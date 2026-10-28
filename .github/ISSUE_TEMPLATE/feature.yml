@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest an improvement to monitor control.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What workflow should improve?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposed behavior

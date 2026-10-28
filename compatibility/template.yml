@@ -1,0 +1,15 @@
+name: Example device
+transport: [usb]
+outputs: 2
+routes: [[1, 2]]
+status: detected-untested
+tested:
+  macos: []
+  architecture: []
+  driver: []
+volume_keys: untested
+route_switching: untested
+sample_rate_change: untested
+sleep_wake: untested
+daw_bypass: untested
+tested_by: []

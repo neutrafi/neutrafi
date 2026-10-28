@@ -1,0 +1,28 @@
+name: Audio or device issue
+description: Report a dropout, crash, routing problem, or device qualification result.
+body:
+  - type: textarea
+    id: system
+    attributes:
+      label: Mac and audio hardware
+      description: Mac model, macOS version, interface model and driver version.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and expected behavior
+      description: Include sample rate, buffer frames, selected output pair, and whether a DAW was active.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Neutrafi diagnostics
+      description: Copy from Settings. Review device names before sharing; do not attach audio.
+      render: json
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options: [Audio dropout, Device compatibility, Crash, Routing, Recovery, Other]
