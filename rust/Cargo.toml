@@ -4,6 +4,7 @@ members = [
     "crates/nf-eq",
     "crates/nf-apo",
     "crates/nf-cli",
+    "crates/nf-audio-macos",
     "apps/desktop",
 ]
 default-members = ["crates/nf-eq", "crates/nf-apo", "crates/nf-cli"]
