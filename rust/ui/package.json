@@ -15,7 +15,10 @@
     "format:check": "prettier --check .",
     "tauri": "tauri",
     "tauri:dev": "cd ../apps/desktop && tauri dev",
-    "tauri:build": "cd ../apps/desktop && tauri build"
+    "tauri:build": "cd ../apps/desktop && tauri build",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:all": "cd ../.. && bash rust/scripts/test-all.sh"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",
@@ -23,7 +26,9 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.64.1",
     "@tauri-apps/cli": "^2.12.4",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",

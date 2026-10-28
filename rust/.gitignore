@@ -4,3 +4,6 @@
 /ui/dist/
 /ui/coverage/
 /ui/*.tsbuildinfo
+/ui/test-results/
+/ui/playwright-report/
+/ui/blob-report/

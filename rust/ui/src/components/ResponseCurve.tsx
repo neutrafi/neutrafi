@@ -32,7 +32,7 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
       if (!ctx) return
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, height)
-      ctx.fillStyle = '#0d1116'
+      ctx.fillStyle = '#0b0c09'
       ctx.fillRect(0, 0, width, height)
 
       const pad = { left: 36, right: 14, top: 18, bottom: 24 }
@@ -51,13 +51,13 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
       ctx.textBaseline = 'middle'
       for (const db of [18, 12, 6, 0, -6, -12, -18]) {
         const yy = y(db)
-        ctx.strokeStyle = db === 0 ? '#3a4654' : '#1e252d'
+        ctx.strokeStyle = db === 0 ? '#5a503b' : '#25241d'
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(pad.left, yy)
         ctx.lineTo(width - pad.right, yy)
         ctx.stroke()
-        ctx.fillStyle = db === 0 ? '#9fb0c3' : '#5c6877'
+        ctx.fillStyle = db === 0 ? '#c1b394' : '#746b58'
         ctx.fillText(`${db > 0 ? '+' : ''}${db}`, pad.left - 7, yy)
       }
 
@@ -65,12 +65,12 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
       ctx.textBaseline = 'top'
       for (const frequency of [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
         const xx = x(frequency)
-        ctx.strokeStyle = '#1a2027'
+        ctx.strokeStyle = '#211f18'
         ctx.beginPath()
         ctx.moveTo(xx, pad.top)
         ctx.lineTo(xx, height - pad.bottom)
         ctx.stroke()
-        ctx.fillStyle = '#5c6877'
+        ctx.fillStyle = '#746b58'
         ctx.fillText(formatHz(frequency), xx, height - pad.bottom + 5)
       }
 
@@ -83,8 +83,8 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
             })
 
       const gradient = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom)
-      gradient.addColorStop(0, 'rgba(103,212,255,.24)')
-      gradient.addColorStop(1, 'rgba(103,212,255,0)')
+      gradient.addColorStop(0, 'rgba(205,165,96,.22)')
+      gradient.addColorStop(1, 'rgba(205,165,96,0)')
       ctx.beginPath()
       ctx.moveTo(x(points[0].hz), y(clamp(points[0].db)))
       for (const point of points.slice(1)) ctx.lineTo(x(point.hz), y(clamp(point.db)))
@@ -101,9 +101,9 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
         if (index === 0) ctx.moveTo(xx, yy)
         else ctx.lineTo(xx, yy)
       })
-      ctx.strokeStyle = 'rgba(103,212,255,.95)'
+      ctx.strokeStyle = 'rgba(224,184,111,.96)'
       ctx.lineWidth = 1.8
-      ctx.shadowColor = 'rgba(103,212,255,.45)'
+      ctx.shadowColor = 'rgba(224,184,111,.38)'
       ctx.shadowBlur = 8
       ctx.stroke()
       ctx.shadowBlur = 0
@@ -113,18 +113,18 @@ export function ResponseCurve({ settings, response, headroomLabel }: ResponseCur
           const db = approximateResponse(settings, frequency)
           ctx.beginPath()
           ctx.arc(x(frequency), y(clamp(db)), 2.2, 0, Math.PI * 2)
-          ctx.fillStyle = '#0d1116'
+          ctx.fillStyle = '#0b0c09'
           ctx.fill()
-          ctx.strokeStyle = 'rgba(103,212,255,.8)'
+          ctx.strokeStyle = 'rgba(224,184,111,.8)'
           ctx.lineWidth = 1.2
           ctx.stroke()
         }
       }
 
       if (!settings.enabled) {
-        ctx.fillStyle = 'rgba(11,13,16,.55)'
+        ctx.fillStyle = 'rgba(8,8,6,.62)'
         ctx.fillRect(0, 0, width, height)
-        ctx.fillStyle = '#9fb0c3'
+        ctx.fillStyle = '#d6c9ad'
         ctx.font = '600 12px ui-sans-serif, system-ui'
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'

@@ -25,6 +25,14 @@ export default function App() {
         onReset={() => void eq.resetAll()}
       />
 
+      <div className="console-bar">
+        <span>OV–1 / Global Equalizer</span>
+        <span>
+          {snapshot.sampleRate / 1000} kHz <i /> {snapshot.stageCount} stages <i />{' '}
+          {snapshot.graphicBandCount} graphic
+        </span>
+      </div>
+
       <div className="layout">
         <main className="left">
           <ResponseCurve
@@ -32,7 +40,11 @@ export default function App() {
             response={snapshot.response}
             headroomLabel={`${snapshot.stageCount} stages · ${snapshot.sampleRate / 1000} kHz`}
           />
-          <GraphicEq settings={settings.graphic} onChange={eq.setGraphicBand} />
+          <GraphicEq
+            settings={settings.graphic}
+            enabled={settings.enabled}
+            onChange={eq.setGraphicBand}
+          />
         </main>
 
         <aside className="right">
@@ -53,8 +65,11 @@ export default function App() {
       </div>
 
       <footer className="footer">
+        <span className="footer-rule" aria-hidden="true" />
         <span>Neutrafi EQ · Rust engine · Tauri 2 · React</span>
-        <span className={`toast toast-${toast.tone}`}>{toast.text}</span>
+        <span className={`toast toast-${toast.tone}`} data-testid="toast" role="status">
+          {toast.text}
+        </span>
       </footer>
     </div>
   )

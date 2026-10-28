@@ -19,57 +19,65 @@ export function Header({
   onApplyLive,
   onReset,
 }: HeaderProps) {
+  const rate =
+    audio.sampleRate > 0 ? `${(audio.sampleRate / 1000).toFixed(1)} kHz` : 'No system tap'
+
   return (
-    <header className="header">
-      <div className="brand">
-        <div className="mark" aria-hidden="true">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          >
-            <path d="M3 12h2l2-7 3 14 3-11 2 7 2-3h4" stroke="#67d4ff" />
-          </svg>
+    <header className="masthead">
+      <div className="brand-block">
+        <div className="monogram" aria-hidden="true">
+          <span>OV</span>
+          <i />
         </div>
-        <div>
-          <h1>
-            Neutrafi <span className="brand-muted">· Global EQ</span>
-          </h1>
-          <div className="subtle">
-            System-wide equalization · 10-band graphic · 16 parametric bands
+        <div className="brand-copy">
+          <div className="eyebrow">Neutrafi Audio / System Tools</div>
+          <h1>Neutrafi</h1>
+          <div className="brand-sub">
+            Global Equalizer <span>·</span> 10-band graphic <span>/</span> 16 parametric
           </div>
         </div>
       </div>
-      <div className="header-actions">
-        <span className={`status ${audio.running ? 'status-live' : ''}`}>
-          <span className="dot" aria-hidden="true" />
-          <span>
-            {audio.running ? `Live · ${(audio.sampleRate / 1000).toFixed(1)} kHz` : 'Preview'}
-          </span>
-        </span>
+
+      <div className="masthead-controls">
+        <div
+          className={`session ${audio.running ? 'session-live' : ''}`}
+          data-testid="audio-status"
+        >
+          <span className="led" aria-hidden="true" />
+          <div>
+            <div className="session-label">{audio.running ? `Live · ${rate}` : 'Preview'}</div>
+            <div className="session-meta">{audio.running ? 'SYSTEM TAP ENGAGED' : rate}</div>
+          </div>
+        </div>
+
         <button
-          className={`btn ${audio.running ? '' : 'primary'}`}
+          className={`btn ${audio.running ? 'btn-quiet' : 'btn-brass'}`}
+          data-testid="audio-toggle"
           disabled={busy}
           onClick={onToggleAudio}
         >
           {audio.running ? 'Stop system audio' : 'Start system audio'}
         </button>
+
         {audio.running && (
-          <button className="btn" onClick={onApplyLive} disabled={busy}>
+          <button className="btn btn-quiet" onClick={onApplyLive} disabled={busy}>
             Apply live
           </button>
         )}
-        <label className="switch">
+
+        <label className="power-switch">
           <input
             type="checkbox"
             checked={enabled}
             onChange={(event) => onToggleEnabled(event.target.checked)}
           />
-          EQ on
+          <span className="power-track" aria-hidden="true">
+            <span />
+          </span>
+          <span className="power-label">EQ on</span>
         </label>
-        <button className="btn ghost" onClick={onReset} disabled={busy}>
+
+        <button className="btn btn-ghost" onClick={onReset} disabled={busy}>
           Reset
         </button>
       </div>

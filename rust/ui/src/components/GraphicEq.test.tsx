@@ -8,6 +8,7 @@ describe('GraphicEq', () => {
     render(
       <GraphicEq
         settings={{ enabled: true, bandsDb: new Array(10).fill(0) }}
+        enabled
         onChange={onChange}
       />,
     )
