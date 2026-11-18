@@ -1,0 +1,72 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Outputs' }).click()
+  await expect(page.getByRole('heading', { name: 'Outputs', exact: true })).toBeVisible()
+})
+
+test('opens the route editor and saves a renamed route', async ({ page }) => {
+  await page.getByRole('button', { name: 'Routes & A/B' }).click()
+  await page.getByRole('button', { name: 'Edit Main Monitors' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Edit route' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByLabel('Name').fill('Main Monitors A')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+
+  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('route-row-route-main')).toContainText('Main Monitors A')
+  await expect(page.getByText(/Route saved/)).toBeVisible()
+})
+
+test('sample-rate sheet warns on macOS and is disabled on Windows', async ({ page }) => {
+  const open = page.getByRole('button', {
+    name: /Change sample rate for Main Output/,
+  })
+  await open.click()
+
+  const dialog = page.getByRole('dialog', { name: 'Change output sample rate?' })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('affects every app')
+  await expect(dialog).toContainText('Change Main Output from 48.0 kHz to 96.0 kHz?')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+
+  await page.goto('/?platform=win')
+  await page.getByRole('tab', { name: 'Outputs' }).click()
+  const disabled = page.getByRole('button', {
+    name: /Change sample rate for Main Output/,
+  })
+  await expect(disabled).toBeDisabled()
+  await expect(page.getByText('Change this in the OS sound settings.').first()).toBeVisible()
+})
+
+test('device-lost state opens the recovery dialog and routes can be rebound', async ({ page }) => {
+  await page.goto('/?outputs=missing')
+  await page.getByRole('tab', { name: 'Outputs' }).click()
+
+  const lost = page.getByRole('dialog', { name: 'Main Output disconnected' })
+  await expect(lost).toBeVisible()
+  await expect(lost).toContainText('Playback moved to MacBook Pro Speakers')
+  await lost.getByRole('button', { name: 'Keep playing' }).click()
+  await expect(lost).toBeHidden()
+
+  await page.getByRole('button', { name: 'Routes & A/B' }).click()
+  await page.getByRole('button', { name: 'Rebind Main Monitors' }).click()
+  const rebind = page.getByRole('dialog', {
+    name: 'This route was made for a different output',
+  })
+  await expect(rebind).toBeVisible()
+  await expect(rebind).toContainText('Never guesses channel numbers')
+  await rebind.getByRole('button', { name: 'Cancel' }).click()
+})
+
+test('outputs surface has no serious or critical accessibility violations', async ({ page }) => {
+  const devices = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
+  expect(
+    devices.violations.filter(
+      (violation) => violation.impact === 'serious' || violation.impact === 'critical',
+    ),
+  ).toEqual([])
+})

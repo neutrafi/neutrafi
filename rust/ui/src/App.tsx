@@ -23,7 +23,8 @@ import {
 import { CalibratePage } from '@/pages/calibrate/CalibratePage'
 import { CheckPage } from '@/pages/check/CheckPage'
 import { HomePage } from '@/pages/HomePage'
-import { PLACEHOLDERS, PlaceholderPage } from '@/pages/PlaceholderPage'
+import { AppsPage } from '@/pages/apps/AppsPage'
+import { OutputsPage } from '@/pages/outputs/OutputsPage'
 import { PopoverPage } from '@/pages/PopoverPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SoundPage } from '@/pages/SoundPage'
@@ -351,9 +352,8 @@ function MainShell({
         />
       )}
       {activeTab === 'check' && <CheckPage />}
-      {(activeTab === 'apps' || activeTab === 'outputs') && (
-        <PlaceholderPage {...PLACEHOLDERS[activeTab]} />
-      )}
+      {activeTab === 'apps' && <AppsPage />}
+      {activeTab === 'outputs' && <OutputsPage />}
       {activeTab === 'settings' && <SettingsPage />}
     </AppShell>
   )

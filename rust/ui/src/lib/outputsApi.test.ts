@@ -1,0 +1,196 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  changeSampleRate,
+  createGroup,
+  deleteGroup,
+  deleteRoute,
+  getOutputsState,
+  resetOutputsMock,
+  saveRoute,
+  selectOutput,
+  setAbPair,
+  setActiveRoute,
+  setDefaultProfile,
+  setGroupDestinationMuted,
+  setGroupDestinationTrim,
+  setGroupPlaying,
+  switchAb,
+} from './outputsApi'
+
+beforeEach(() => {
+  resetOutputsMock('mac', 'default')
+})
+
+describe('outputs mock', () => {
+  it('seeds devices, routes, A/B pair and the experimental group', async () => {
+    const state = await getOutputsState()
+    expect(state.platform).toBe('mac')
+    expect(state.devices.map((device) => device.name)).toEqual([
+      'Main Output',
+      'MacBook Pro Speakers',
+      'HDMI Display Audio',
+      'Volt 2 Input',
+    ])
+    expect(state.routes.map((route) => route.name)).toEqual([
+      'Main Monitors',
+      'Nearfields',
+      'Cue Mix',
+    ])
+    expect(state.abPair).toEqual(['route-main', 'route-near'])
+    expect(state.groups[0]).toMatchObject({ name: 'Studio pair', playing: true })
+  })
+
+  it('selects an output and auto-creates a stereo 1–2 route when needed', async () => {
+    const state = await selectOutput('out-builtin')
+    expect(state.activeOutputId).toBe('out-builtin')
+    const created = state.routes.find((route) => route.deviceId === 'out-builtin')
+    expect(created).toMatchObject({ leftChannel: 1, rightChannel: 2, mode: 'stereo' })
+    expect(state.activeRouteId).toBe(created?.id)
+  })
+
+  it('stores a per-output default profile and allows Flat', async () => {
+    const withProfile = await setDefaultProfile('out-builtin', 'studio')
+    expect(
+      withProfile.devices.find((device) => device.id === 'out-builtin')?.defaultProfileId,
+    ).toBe('studio')
+    const flat = await setDefaultProfile('out-builtin', null)
+    expect(flat.devices.find((device) => device.id === 'out-builtin')?.defaultProfileId).toBeNull()
+  })
+
+  it('changes the sample rate on macOS only', async () => {
+    const state = await changeSampleRate('out-main', 96_000)
+    expect(state.devices.find((device) => device.id === 'out-main')?.sampleRate).toBe(96_000)
+
+    resetOutputsMock('win', 'default')
+    await expect(changeSampleRate('out-main', 96_000)).rejects.toThrow(/OS sound settings/)
+
+    resetOutputsMock('mac', 'survey')
+    await expect(changeSampleRate('out-main', 96_000)).rejects.toThrow('Exit the survey first.')
+  })
+
+  it('validates and saves route edits', async () => {
+    await expect(
+      saveRoute({
+        id: 'route-main',
+        name: '  ',
+        deviceId: 'out-main',
+        leftChannel: 1,
+        rightChannel: 2,
+        mode: 'stereo',
+        trimDb: 0,
+        balance: 0,
+      }),
+    ).rejects.toThrow('Give the route a name.')
+
+    await expect(
+      saveRoute({
+        id: 'route-main',
+        name: 'Main Monitors',
+        deviceId: 'out-main',
+        leftChannel: 2,
+        rightChannel: 2,
+        mode: 'stereo',
+        trimDb: 0,
+        balance: 0,
+      }),
+    ).rejects.toThrow('Choose different channels')
+
+    const edited = await saveRoute({
+      id: 'route-main',
+      name: 'Main Monitors A',
+      deviceId: 'out-main',
+      leftChannel: 1,
+      rightChannel: 2,
+      mode: 'mono',
+      trimDb: 40,
+      balance: 100,
+    })
+    const route = edited.routes.find((entry) => entry.id === 'route-main')
+    expect(route).toMatchObject({ name: 'Main Monitors A', mode: 'mono', trimDb: 12, balance: 50 })
+  })
+
+  it('creates a route and refuses to delete the last one', async () => {
+    const created = await saveRoute({
+      name: 'Cue B',
+      deviceId: 'out-main',
+      leftChannel: 7,
+      rightChannel: 8,
+      mode: 'stereo',
+      trimDb: -2.5,
+      balance: 12,
+    })
+    expect(created.routes).toHaveLength(4)
+
+    await deleteRoute('route-near')
+    await deleteRoute('route-cue')
+    const state = await deleteRoute('route-main')
+    expect(state.routes).toHaveLength(1)
+    await expect(deleteRoute(state.routes[0].id)).rejects.toThrow('last route')
+  })
+
+  it('switches the A/B pair and reports a disconnected member', async () => {
+    const switched = await switchAb()
+    expect(switched.activeRouteId).toBe('route-near')
+
+    await expect(setAbPair(['route-main'])).rejects.toThrow('Select exactly two routes.')
+    await expect(setActiveRoute('route-cue')).resolves.toBeTruthy()
+
+    resetOutputsMock('mac', 'missing')
+    await expect(switchAb()).rejects.toThrow(/disconnected/)
+  })
+
+  it('mutates group destination mute and trim', async () => {
+    const muted = await setGroupDestinationMuted('group-studio', 'route-near', true)
+    expect(
+      muted.groups[0].destinations.find((entry) => entry.routeId === 'route-near')?.muted,
+    ).toBe(true)
+
+    const trimmed = await setGroupDestinationTrim('group-studio', 'route-near', 30)
+    expect(
+      trimmed.groups[0].destinations.find((entry) => entry.routeId === 'route-near')?.trimDb,
+    ).toBe(12)
+  })
+
+  it('blocks group playback on a clock mismatch and deletes groups', async () => {
+    resetOutputsMock('mac', 'group-error')
+    await expect(setGroupPlaying('group-studio', true)).rejects.toThrow(/sample rate/)
+    const removed = await deleteGroup('group-studio')
+    expect(removed.groups).toEqual([])
+  })
+
+  it('creates groups only on macOS with a shared clock', async () => {
+    const created = await createGroup('Studio pair 2', ['route-main', 'route-near'])
+    expect(created.groups.at(-1)).toMatchObject({ name: 'Studio pair 2', sampleRate: 48_000 })
+
+    resetOutputsMock('win', 'default')
+    await expect(createGroup('Nope', ['route-main', 'route-near'])).rejects.toThrow(/macOS-only/)
+
+    resetOutputsMock('mac', 'default')
+    const withBuiltin = await selectOutput('out-builtin')
+    const builtinRoute = withBuiltin.routes.find((route) => route.deviceId === 'out-builtin')
+    expect(builtinRoute).toBeDefined()
+    if (!builtinRoute) return
+    await changeSampleRate('out-builtin', 44_100)
+    await expect(createGroup('Mixed clock', ['route-main', builtinRoute.id])).rejects.toThrow(
+      /disagree on sample rate/,
+    )
+  })
+
+  it('models empty, missing and error states', async () => {
+    resetOutputsMock('mac', 'empty')
+    const empty = await getOutputsState()
+    expect(empty.devices).toEqual([])
+    expect(empty.routes).toEqual([])
+    expect(empty.activeOutputId).toBeNull()
+
+    resetOutputsMock('mac', 'missing')
+    const missing = await getOutputsState()
+    expect(missing.devices.find((device) => device.id === 'out-main')?.connected).toBe(false)
+    expect(missing.activeOutputId).toBe('out-builtin')
+    expect(missing.routes.every((route) => route.unavailable)).toBe(true)
+
+    resetOutputsMock('mac', 'error')
+    await expect(getOutputsState()).rejects.toThrow(/Couldn’t enumerate audio devices/)
+    await expect(getOutputsState()).resolves.toBeTruthy()
+  })
+})

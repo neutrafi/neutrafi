@@ -1,0 +1,97 @@
+/**
+ * Platform gating for the browser mock.
+ *
+ * The desktop host reports the real platform. In browser preview the same page
+ * can demonstrate the platform-honest states with `?platform=mac|win|linux`.
+ * Default is macOS because that is the only tier that currently implements the
+ * per-app tap, exclusions, sample-rate writes and output groups.
+ */
+export type Platform = 'mac' | 'win' | 'linux'
+
+export const PLATFORM_QUERY = 'platform'
+
+export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; short: string }> = [
+  { id: 'mac', label: 'macOS', short: 'mac' },
+  { id: 'win', label: 'Windows', short: 'win' },
+  { id: 'linux', label: 'Linux', short: 'linux' },
+]
+
+export function parsePlatform(value: string | null | undefined): Platform | null {
+  switch ((value ?? '').trim().toLowerCase()) {
+    case 'mac':
+    case 'macos':
+    case 'osx':
+      return 'mac'
+    case 'win':
+    case 'windows':
+      return 'win'
+    case 'linux':
+      return 'linux'
+    default:
+      return null
+  }
+}
+
+export function resolvePlatform(search?: string): Platform {
+  const query = search ?? (typeof window === 'undefined' ? '' : window.location.search)
+  return parsePlatform(new URLSearchParams(query).get(PLATFORM_QUERY)) ?? 'mac'
+}
+
+export function platformLabel(platform: Platform): string {
+  return PLATFORMS.find((entry) => entry.id === platform)?.label ?? 'macOS'
+}
+
+/** DAW bypass needs a private process tap, which is macOS-only in v1. */
+export function supportsExclusions(platform: Platform): boolean {
+  return platform === 'mac'
+}
+
+/** Explicit rate writes are a Core Audio flow; Windows/Linux stay read-only. */
+export function supportsSampleRateChange(platform: Platform): boolean {
+  return platform === 'mac'
+}
+
+/** Multi-device aggregates are macOS-only and experimental. */
+export function supportsGroups(platform: Platform): boolean {
+  return platform === 'mac'
+}
+
+export function perAppCaptureMode(platform: Platform): 'tap' | 'session' | 'node' {
+  if (platform === 'mac') return 'tap'
+  if (platform === 'win') return 'session'
+  return 'node'
+}
+
+export function perAppNote(platform: Platform): string | null {
+  if (platform === 'mac') return null
+  if (platform === 'win') {
+    return 'Windows session volume also changes this app outside Neutrafi. Per-app levels are coarse on this platform.'
+  }
+  return 'PipeWire node volume is system-wide: changing a level here also changes it outside Neutrafi.'
+}
+
+export function exclusionsNote(platform: Platform): string | null {
+  if (platform === 'mac') return null
+  if (platform === 'win') {
+    return 'Arbitrary app exclusion is not possible on Windows A/B. Tier C, which bypasses by selecting the real device, is not in v1.'
+  }
+  return 'Linux app exclusions need PipeWire link management. They are not in v1.'
+}
+
+export function groupsNote(platform: Platform): string | null {
+  if (platform === 'mac') return 'Experimental: long-run stability is not qualified yet.'
+  if (platform === 'win') {
+    return 'Multi-device output groups are macOS-only. Windows needs independent clock and delay alignment.'
+  }
+  return 'Multi-device output groups are macOS-only. Linux needs independent clock and delay alignment.'
+}
+
+export function sampleRateNote(platform: Platform): string {
+  return platform === 'mac'
+    ? 'Changing the rate here affects every app using the device.'
+    : 'Change this in the OS sound settings.'
+}
+
+export function hardwareVolumeLabel(volume: 'hardware' | 'software'): string {
+  return volume === 'hardware' ? 'Hardware volume' : 'Software only'
+}
