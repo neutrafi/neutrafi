@@ -1,0 +1,333 @@
+//! Core Audio and AVFoundation bindings for the measurement session.
+//!
+//! Everything device-specific lives here. The rest of the measurement module is
+//! platform-neutral and hardware-free so it can be unit tested.
+
+use super::{
+    CapturePlan, CaptureSink, InputDevice, MeasureError, MeasurementBackend, PermissionStatus,
+    TransportType,
+};
+use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+const UID_MAX: usize = 256;
+const NAME_MAX: usize = 256;
+const RATE_MAX: usize = 16;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FfiDeviceInfo {
+    uid: [c_char; UID_MAX],
+    name: [c_char; NAME_MAX],
+    input_channels: u32,
+    output_channels: u32,
+    transport: u32,
+    nominal_sample_rate: f64,
+    sample_rates: [f64; RATE_MAX],
+    sample_rate_count: u32,
+    is_default_input: bool,
+}
+
+impl Default for FfiDeviceInfo {
+    fn default() -> Self {
+        Self {
+            uid: [0; UID_MAX],
+            name: [0; NAME_MAX],
+            input_channels: 0,
+            output_channels: 0,
+            transport: 255,
+            nominal_sample_rate: 0.0,
+            sample_rates: [0.0; RATE_MAX],
+            sample_rate_count: 0,
+            is_default_input: false,
+        }
+    }
+}
+
+#[repr(C)]
+struct FfiRequest {
+    output_uid: *const c_char,
+    input_uid: *const c_char,
+    output_channel: u32,
+    input_channel: u32,
+    loopback_channel: i32,
+    sample_rate: f64,
+    playback: *const f32,
+    total_frames: u32,
+    record_channels: u32,
+}
+
+unsafe extern "C" {
+    fn nf_measure_list_inputs(
+        out: *mut FfiDeviceInfo,
+        capacity: u32,
+        count: *mut u32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_measure_default_output_uid(
+        out: *mut c_char,
+        out_len: usize,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_measure_permission_status() -> i32;
+    fn nf_measure_request_permission(timeout_ms: i32) -> i32;
+    fn nf_measure_start(
+        request: *const FfiRequest,
+        sink: Option<unsafe extern "C" fn(*mut c_void, *const f32, u32)>,
+        sink_ctx: *mut c_void,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_measure_stop();
+    fn nf_measure_is_running() -> bool;
+    fn nf_measure_overran() -> bool;
+}
+
+fn last_error(buffer: &[c_char]) -> String {
+    unsafe {
+        CStr::from_ptr(buffer.as_ptr())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn c_string(value: &[c_char]) -> String {
+    unsafe {
+        CStr::from_ptr(value.as_ptr())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn transport_from_code(code: u32) -> TransportType {
+    match code {
+        0 => TransportType::BuiltIn,
+        1 => TransportType::Usb,
+        2 => TransportType::Bluetooth,
+        3 => TransportType::Virtual,
+        4 => TransportType::Aggregate,
+        5 => TransportType::Hdmi,
+        6 => TransportType::DisplayPort,
+        7 => TransportType::AirPlay,
+        8 => TransportType::Thunderbolt,
+        9 => TransportType::FireWire,
+        10 => TransportType::Pci,
+        _ => TransportType::Unknown,
+    }
+}
+
+fn permission_from_code(code: i32) -> PermissionStatus {
+    match code {
+        0 => PermissionStatus::NotDetermined,
+        1 => PermissionStatus::Restricted,
+        2 => PermissionStatus::Denied,
+        3 => PermissionStatus::Authorized,
+        _ => PermissionStatus::Unknown,
+    }
+}
+
+/// Enumerate every Core Audio device that exposes input channels.
+pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
+    let mut capacity = 16_u32;
+    loop {
+        let mut items = vec![FfiDeviceInfo::default(); capacity as usize];
+        let mut count = 0_u32;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_measure_list_inputs(
+                items.as_mut_ptr(),
+                capacity,
+                &mut count,
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            return Err(MeasureError::CoreAudio(last_error(&err)));
+        }
+        if count <= capacity {
+            items.truncate(count as usize);
+            return Ok(items
+                .into_iter()
+                .map(|item| InputDevice {
+                    uid: c_string(&item.uid),
+                    name: c_string(&item.name),
+                    input_channels: item.input_channels,
+                    output_channels: item.output_channels,
+                    transport: transport_from_code(item.transport),
+                    nominal_sample_rate: item.nominal_sample_rate,
+                    available_sample_rates: item.sample_rates
+                        [..item.sample_rate_count.min(RATE_MAX as u32) as usize]
+                        .to_vec(),
+                    is_default: item.is_default_input,
+                })
+                .collect());
+        }
+        capacity = count.saturating_add(8);
+    }
+}
+
+/// UID of the current default output device.
+pub fn default_output_uid() -> Result<String, MeasureError> {
+    let mut out = [0_i8; UID_MAX];
+    let mut err = [0_i8; 512];
+    let code = unsafe {
+        nf_measure_default_output_uid(out.as_mut_ptr(), out.len(), err.as_mut_ptr(), err.len())
+    };
+    if code != 0 {
+        return Err(MeasureError::CoreAudio(last_error(&err)));
+    }
+    Ok(c_string(&out))
+}
+
+/// Current microphone TCC status.
+pub fn permission_status() -> PermissionStatus {
+    permission_from_code(unsafe { nf_measure_permission_status() })
+}
+
+/// Ask macOS for microphone access, blocking up to `timeout`.
+pub fn request_permission(timeout: Duration) -> PermissionStatus {
+    let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    permission_from_code(unsafe { nf_measure_request_permission(timeout_ms) })
+}
+
+/// Real Core Audio duplex backend.
+pub struct MacMeasurementBackend {
+    output_uid: CString,
+    input_uid: CString,
+    playback: Vec<f32>,
+    total_frames: u32,
+    sink: Option<Arc<CaptureSink>>,
+    running: bool,
+}
+
+impl MacMeasurementBackend {
+    pub fn new() -> Self {
+        Self {
+            output_uid: CString::new("").expect("empty CString"),
+            input_uid: CString::new("").expect("empty CString"),
+            playback: Vec::new(),
+            total_frames: 0,
+            sink: None,
+            running: false,
+        }
+    }
+}
+
+impl Default for MacMeasurementBackend {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MeasurementBackend for MacMeasurementBackend {
+    fn start(&mut self, plan: &CapturePlan, sink: Arc<CaptureSink>) -> Result<(), MeasureError> {
+        self.stop();
+        self.output_uid = CString::new(plan.output_uid.as_str())
+            .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".to_string()))?;
+        self.input_uid = CString::new(plan.input_uid.as_str())
+            .map_err(|_| MeasureError::InvalidConfig("input UID contains a NUL".to_string()))?;
+        self.playback = plan.playback.clone();
+        self.total_frames = plan.total_frames as u32;
+        let loopback = plan
+            .loopback_channel
+            .map(|channel| channel as i32)
+            .unwrap_or(-1);
+        let request = FfiRequest {
+            output_uid: self.output_uid.as_ptr(),
+            input_uid: self.input_uid.as_ptr(),
+            output_channel: plan.output_channel,
+            input_channel: plan.input_channel,
+            loopback_channel: loopback,
+            sample_rate: f64::from(plan.sample_rate),
+            playback: self.playback.as_ptr(),
+            total_frames: self.total_frames,
+            record_channels: plan.record_channels as u32,
+        };
+        let context = Arc::as_ptr(&sink) as *mut c_void;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_measure_start(
+                &request,
+                Some(capture_sink_callback),
+                context,
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            self.stop();
+            return Err(MeasureError::CoreAudio(last_error(&err)));
+        }
+        self.sink = Some(sink);
+        self.running = true;
+        Ok(())
+    }
+
+    fn wait(
+        &mut self,
+        cancel: &super::CancelToken,
+        monitor: &mut dyn FnMut(&CaptureSink),
+    ) -> Result<(), MeasureError> {
+        let Some(sink) = self.sink.clone() else {
+            return Err(MeasureError::Backend(
+                "measurement backend was not started".to_string(),
+            ));
+        };
+        let mut last_monitor = Instant::now() - Duration::from_secs(1);
+        loop {
+            if cancel.is_cancelled() {
+                self.stop();
+                return Err(MeasureError::Cancelled);
+            }
+            if last_monitor.elapsed() >= Duration::from_millis(25) {
+                monitor(&sink);
+                last_monitor = Instant::now();
+            }
+            if sink.frames() >= self.total_frames as usize {
+                self.stop();
+                return Ok(());
+            }
+            if unsafe { nf_measure_overran() } {
+                self.stop();
+                return Err(MeasureError::RingOverflow);
+            }
+            if !unsafe { nf_measure_is_running() } {
+                self.stop();
+                return Err(MeasureError::Backend(
+                    "Core Audio stopped the measurement capture".to_string(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn stop(&mut self) {
+        if self.running {
+            unsafe { nf_measure_stop() };
+            self.running = false;
+        }
+        self.sink = None;
+    }
+}
+
+impl Drop for MacMeasurementBackend {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32, count: u32) {
+    if ctx.is_null() || frames.is_null() || count == 0 {
+        return;
+    }
+    // SAFETY: `ctx` is an `Arc<CaptureSink>` pointer held alive by the backend
+    // and the session for the whole capture.
+    let sink = &*(ctx as *const CaptureSink);
+    let channels = sink.channels();
+    let samples = std::slice::from_raw_parts(frames, count as usize * channels);
+    sink.push_interleaved(samples);
+}

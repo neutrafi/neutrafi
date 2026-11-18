@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod measure_commands;
 mod profile_store;
 
 use nf_apo::{export, parse};
@@ -510,7 +511,13 @@ fn main() {
             profile_activate,
             target_sample,
             headphone_import,
-            headphone_import_text
+            headphone_import_text,
+            measure_commands::measure_list_inputs,
+            measure_commands::measure_permission_status,
+            measure_commands::measure_request_permission,
+            measure_commands::measure_level_check,
+            measure_commands::measure_start,
+            measure_commands::measure_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

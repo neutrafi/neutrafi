@@ -5,6 +5,21 @@
 //! realtime DSP remains Rust: the shim calls `StereoProcessor::process` with
 //! interleaved stereo scratch buffers. This is intentionally a first vertical
 //! slice; the rest of the product plan moves this adapter to objc2.
+//!
+//! [`measurement`] is the exclusive room-measurement backend: device
+//! enumeration, microphone permission, an aggregate-device duplex capture and
+//! `nf-room` deconvolution. It is deliberately separate from the live tap.
+
+pub mod measurement;
+
+pub use measurement::{
+    default_output_uid, level_check, list_input_devices, permission_status, request_permission,
+    AnalysisSummary, CancelToken, CapturePlan, CaptureSink, InputDevice, LevelCheckConfig,
+    LevelCheckResult, LiveTapHook, MeasureConfig, MeasureError, MeasureStage, MeasureWarning,
+    MeasurementResult, MeasurementSession, PermissionStatus, SessionControl, SessionEvent,
+    SessionOptions, SpectrumPoint, TakeResult, TransportType,
+};
+pub use nf_room::SweepSpec;
 
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicBool, Ordering};

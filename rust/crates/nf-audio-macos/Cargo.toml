@@ -3,10 +3,11 @@ name = "nf-audio-macos"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Minimal live macOS Core Audio tap backend for Neutrafi"
+description = "Minimal live macOS Core Audio tap backend and room-measurement backend for Neutrafi"
 
 [dependencies]
 thiserror = "2"
+nf-room = { path = "../nf-room" }
 
 [dev-dependencies]
 nf-eq = { path = "../nf-eq" }
