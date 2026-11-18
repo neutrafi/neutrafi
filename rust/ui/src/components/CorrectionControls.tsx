@@ -70,18 +70,24 @@ export function CorrectionControls({
             else latchBypass()
           }}
           className={cn(
-            'inline-flex items-center justify-center rounded-control border px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
-            compact ? 'h-7' : 'h-8',
+            'inline-flex min-w-0 items-center justify-center whitespace-nowrap rounded-control border px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+            compact ? 'h-7 flex-1' : 'h-8',
             bypassed
               ? 'border-transparent bg-primary text-primary-foreground hover:bg-brand-hover'
               : 'border-[var(--nf-color-border-strong)] bg-transparent text-foreground hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
           )}
         >
-          {bypassed ? 'Bypassed · click to release' : 'Hold to bypass'}
+          {bypassed
+            ? compact
+              ? 'Bypassed · release'
+              : 'Bypassed · click to release'
+            : 'Hold to bypass'}
         </button>
-        <span className="nf-keycap" aria-hidden="true">
-          Space
-        </span>
+        {!compact && (
+          <span className="nf-keycap" aria-hidden="true">
+            Space
+          </span>
+        )}
       </div>
     </div>
   )
