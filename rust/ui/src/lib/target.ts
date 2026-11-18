@@ -3,11 +3,16 @@
  *
  * Coefficients (the licence policy §A.7):
  *   Bass   low shelf  105 Hz  Q 0.70  default +6 dB
- *   Tilt   1 kHz-anchored high shelf, default −6 dB at 20 kHz
+ *   Tilt   1 kHz-anchored high shelf, default −6 dB at 20 kHz; the stage is
+ *          faded in above 1 kHz so it never lifts the bass shelf
  *   Treble high shelf  10 kHz Q 0.70  default 0 dB
- *   Ear gain bell 3 kHz Q 0.90 fixed +4 dB for the Preference preset
+ *   Ear gain bell 3 kHz Q 0.90 fixed +4 dB for the Preference preset; the
+ *          bell rolls off below 1 kHz so its skirt does not offset the bass
  *
- * The curve is normalised to 0 dB at 1 kHz. No published curve points are used.
+ * The curve is normalised to 0 dB at 1 kHz. With the default Preference
+ * values the 20 Hz response is therefore the +6 dB bass shelf alone, not the
+ * ~+11.4 dB produced when the tilt is applied full-band. No published curve
+ * points are used.
  */
 
 export type TargetPresetId = 'preference' | 'flat' | 'gentle-tilt' | 'bass-forward'
@@ -42,7 +47,7 @@ export const TARGET_PRESETS: ReadonlyArray<TargetPreset> = [
   {
     id: 'gentle-tilt',
     name: 'Gentle tilt',
-    description: 'Half the preference tilt, with a light bass lift.',
+    description: 'Half the preference tilt above 1 kHz, with a light bass lift.',
     values: { bassDb: 3, tiltDb: -3, trebleDb: 0, earGainDb: 2 },
   },
   {
@@ -130,6 +135,21 @@ function magnitudeDb(biquad: Biquad, frequencyHz: number, sampleRate: number): n
   return 20 * Math.log10(ratio)
 }
 
+// Keep these in sync with `nf-target`: the tilt is faded in over 1–4 kHz and
+// the ear-gain bell rolls off over 500 Hz–1 kHz, both with a smoothstep in log
+// frequency so the curve has no kink at either edge.
+const TILT_GATE_START_HZ = 1000
+const TILT_GATE_END_HZ = 4000
+const EAR_GAIN_GATE_START_HZ = 500
+const EAR_GAIN_GATE_END_HZ = 1000
+
+function smoothGate(frequencyHz: number, startHz: number, endHz: number): number {
+  if (frequencyHz <= startHz) return 0
+  if (frequencyHz >= endHz) return 1
+  const position = Math.log(frequencyHz / startHz) / Math.log(endHz / startHz)
+  return position * position * (3 - 2 * position)
+}
+
 function rawTarget(frequencyHz: number, values: TargetValues): number {
   const sampleRate = 48000
   let db = 0
@@ -137,29 +157,25 @@ function rawTarget(frequencyHz: number, values: TargetValues): number {
     db += magnitudeDb(lowShelf(sampleRate, 105, values.bassDb, 0.7), frequencyHz, sampleRate)
   }
   if (values.tiltDb) {
-    const shelfAtFrequency = magnitudeDb(
-      highShelf(sampleRate, 1000, values.tiltDb, 0.5),
-      frequencyHz,
-      sampleRate,
-    )
-    const shelfAtOneK = magnitudeDb(
-      highShelf(sampleRate, 1000, values.tiltDb, 0.5),
-      1000,
-      sampleRate,
-    )
-    const shelfAtTwentyK = magnitudeDb(
-      highShelf(sampleRate, 1000, values.tiltDb, 0.5),
-      20000,
-      sampleRate,
-    )
+    const shelf = highShelf(sampleRate, 1000, values.tiltDb, 0.5)
+    const shelfAtFrequency = magnitudeDb(shelf, frequencyHz, sampleRate)
+    const shelfAtOneK = magnitudeDb(shelf, 1000, sampleRate)
+    const shelfAtTwentyK = magnitudeDb(shelf, 20000, sampleRate)
     const span = shelfAtTwentyK - shelfAtOneK
-    db += Math.abs(span) < 1e-6 ? 0 : ((shelfAtFrequency - shelfAtOneK) / span) * values.tiltDb
+    const tiltAtFrequency =
+      Math.abs(span) < 1e-6 ? 0 : ((shelfAtFrequency - shelfAtOneK) / span) * values.tiltDb
+    db += smoothGate(frequencyHz, TILT_GATE_START_HZ, TILT_GATE_END_HZ) * tiltAtFrequency
   }
   if (values.trebleDb) {
     db += magnitudeDb(highShelf(sampleRate, 10000, values.trebleDb, 0.7), frequencyHz, sampleRate)
   }
   if (values.earGainDb) {
-    db += magnitudeDb(peaking(sampleRate, 3000, values.earGainDb, 0.9), frequencyHz, sampleRate)
+    const bell = peaking(sampleRate, 3000, values.earGainDb, 0.9)
+    const earAtFrequency = magnitudeDb(bell, frequencyHz, sampleRate)
+    const earAtOneK = magnitudeDb(bell, 1000, sampleRate)
+    db +=
+      smoothGate(frequencyHz, EAR_GAIN_GATE_START_HZ, EAR_GAIN_GATE_END_HZ) *
+      (earAtFrequency - earAtOneK)
   }
   return db
 }

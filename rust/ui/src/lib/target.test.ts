@@ -16,6 +16,22 @@ describe('Preference target', () => {
     )
   })
 
+  it('keeps the default 20 Hz response at the bass-shelf level', () => {
+    const value = targetResponseDb(20, presetById('preference').values)
+    expect(value).toBeGreaterThan(5.5)
+    expect(value).toBeLessThan(6.5)
+  })
+
+  it('does not apply the tilt below 1 kHz', () => {
+    const values = presetById('preference').values
+    const withoutTilt = { ...values, tiltDb: 0 }
+    for (const hz of [20, 50, 100, 200, 400]) {
+      expect(
+        Math.abs(targetResponseDb(hz, values) - targetResponseDb(hz, withoutTilt)),
+      ).toBeLessThan(0.3)
+    }
+  })
+
   it('is flat for the Flat preset', () => {
     const values = presetById('flat').values
     for (const hz of [20, 50, 100, 1000, 10000, 20000]) {

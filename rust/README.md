@@ -126,11 +126,15 @@ valid synthetic example.
 ## Preference target
 
 `nf-target` generates Neutrafi's own curve from parametric stages: 105 Hz
-low shelf, 1 kHz tilt (−6 dB at 20 kHz by default), 10 kHz treble shelf, and a
-+4 dB broad 3 kHz ear-gain placeholder. The complete curve is 0 dB at 1 kHz and
-contains **no published Harman/AutoEQ curve points**. The ear-gain magnitude is
-configurable (`TargetShape`) and remains pending rig-specific acoustic
-validation. Slider ranges: bass −6…+12 dB, tilt −12…+6 dB, treble −6…+6 dB.
+low shelf, a 1 kHz-anchored tilt that acts **only above 1 kHz** (−6 dB at
+20 kHz by default; flat below 1 kHz with a smooth 1–4 kHz fade-in), a 10 kHz
+treble shelf, and a +4 dB broad 3 kHz ear-gain placeholder whose lower skirt is
+rolled off below 1 kHz. The complete curve is 0 dB at 1 kHz, so the default
+20 Hz response is the ≈+6 dB bass shelf alone rather than the old ≈+11.4 dB
+produced by a full-band tilt. The curve contains **no published Harman/AutoEQ
+curve points**. The ear-gain magnitude is configurable (`TargetShape`) and
+remains pending rig-specific acoustic validation. Slider ranges: bass
+−6…+12 dB, tilt −12…+6 dB, treble −6…+6 dB.
 
 ## Headphone import (v1 is import-only)
 

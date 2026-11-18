@@ -20,6 +20,14 @@ use nf_eq::GlobalEq;
 pub const CORRECTION_KIND: &str = "neutrafi.correction";
 /// Current correction document schema version.
 pub const CORRECTION_SCHEMA_VERSION: u32 = 1;
+/// Upper bound for a persisted correction document.
+///
+/// A valid document has at most 26 bands (10 graphic + 16 parametric) and is
+/// a few kilobytes at most, so 64 KiB leaves ample headroom while ensuring an
+/// untrusted state blob can never make this parser walk or copy an unbounded
+/// string. This guards our own deserialisation; it cannot guard nih-plug's
+/// outer state-length prefix (see the crate README).
+pub const MAX_CORRECTION_JSON_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CorrectionError {
@@ -31,6 +39,8 @@ pub enum CorrectionError {
     UnsupportedKind(String),
     #[error("unsupported correction schema version {0} (expected {CORRECTION_SCHEMA_VERSION})")]
     UnsupportedSchema(u32),
+    #[error("correction JSON is {len} bytes, above the {max}-byte limit")]
+    TooLarge { len: usize, max: usize },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -52,7 +62,17 @@ pub fn default_correction_json() -> String {
 }
 
 /// Parse a stored correction document into an `nf-eq` configuration.
+///
+/// Documents larger than [`MAX_CORRECTION_JSON_BYTES`] are rejected before any
+/// JSON parsing or allocation proportional to the input.
 pub fn parse_correction_json(json: &str) -> Result<GlobalEq, CorrectionError> {
+    if json.len() > MAX_CORRECTION_JSON_BYTES {
+        return Err(CorrectionError::TooLarge {
+            len: json.len(),
+            max: MAX_CORRECTION_JSON_BYTES,
+        });
+    }
+
     let value: serde_json::Value = serde_json::from_str(json)?;
 
     if value.get("kind").is_some() || value.get("eq").is_some() {
@@ -127,6 +147,26 @@ mod tests {
             parse_correction_json(&json),
             Err(CorrectionError::UnsupportedSchema(99))
         ));
+    }
+
+    #[test]
+    fn oversized_documents_are_rejected_before_parsing() {
+        let oversized = "x".repeat(MAX_CORRECTION_JSON_BYTES + 1);
+        let error = parse_correction_json(&oversized).expect_err("oversized document must fail");
+        assert!(matches!(
+            error,
+            CorrectionError::TooLarge { len, max }
+                if len == MAX_CORRECTION_JSON_BYTES + 1 && max == MAX_CORRECTION_JSON_BYTES
+        ));
+    }
+
+    #[test]
+    fn a_document_at_the_size_limit_still_parses() {
+        let mut padded = default_correction_json();
+        padded.push_str(&" ".repeat(MAX_CORRECTION_JSON_BYTES - padded.len()));
+        assert_eq!(padded.len(), MAX_CORRECTION_JSON_BYTES);
+        let eq = parse_correction_json(&padded).expect("a document at the limit is still valid");
+        assert!(eq.is_flat());
     }
 
     #[test]

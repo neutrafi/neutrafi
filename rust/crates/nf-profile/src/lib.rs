@@ -1239,7 +1239,10 @@ mod tests {
         assert!(flat.response_db(3_000.0).abs() < 1e-9);
 
         let preference = TargetRef::from_preset(TargetPreset::Preference);
-        assert!(preference.response_db(20.0) > 10.0);
+        // The tilt and ear-gain stages are gated below 1 kHz, so the default
+        // 20 Hz response is the +6 dB bass shelf alone (not the old ~+11.4 dB
+        // produced by the full-band tilt).
+        assert!((preference.response_db(20.0) - 6.0).abs() < 0.5);
         assert!(preference.response_db(1_000.0).abs() < 1e-9);
 
         let custom = TargetRef::with_params(

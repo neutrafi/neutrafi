@@ -8,9 +8,9 @@
 //! | Stage | Filter | Frequency | Q | Default |
 //! |---|---|---:|---:|---:|
 //! | Bass | low shelf | 105 Hz | 0.707 | +6 dB |
-//! | Tilt | high shelf | 1 kHz | 0.5 | −6 dB at 20 kHz |
+//! | Tilt | high shelf, gated above 1 kHz | 1 kHz | 0.5 | −6 dB at 20 kHz |
 //! | Treble | high shelf | 10 kHz | 0.707 | 0 dB |
-//! | Ear gain | broad bell | 3 kHz | 0.9 | +4 dB, fixed placeholder |
+//! | Ear gain | broad bell, rolled off below 1 kHz | 3 kHz | 0.9 | +4 dB, fixed placeholder |
 //!
 //! The complete curve is normalised to 0 dB at 1 kHz. The tilt stage is
 //! calibrated so that its own response at 20 kHz relative to 1 kHz equals
@@ -18,6 +18,16 @@
 //! the (small) tail of the ear-gain stage and any treble shelf, so it is not
 //! exactly equal to the tilt value; the documented tilt endpoint refers to the
 //! tilt stage.
+//!
+//! The tilt stage only acts **above** the 1 kHz anchor. Its magnitude is faded
+//! in with a smooth (log-frequency smoothstep) transition between
+//! [`TILT_GATE_START_HZ`] and [`TILT_GATE_END_HZ`], so it is exactly 0 dB at
+//! 1 kHz and below, and reaches its full 20 kHz value. The 3 kHz ear-gain bell
+//! is likewise rolled off below 1 kHz ([`EAR_GAIN_GATE_START_HZ`]); otherwise
+//! its lower skirt would subtract about 0.6 dB at 20 Hz from the bass shelf.
+//! With the default Preference parameters the 20 Hz response is therefore the
+//! 105 Hz shelf alone, about +6 dB, instead of the ~+11.4 dB produced when the
+//! tilt was applied full-band.
 //!
 //! **Acoustic validation pending.** The +4 dB ear-gain stage is a placeholder
 //! for preference research; one target cannot be lab-accurate across 711, 5128
@@ -35,7 +45,9 @@ use std::f64::consts::PI;
 pub const BASS_SHELF_HZ: f64 = 105.0;
 /// Bass shelf Q. A broad shelf keeps the transition smooth.
 pub const BASS_SHELF_Q: f64 = 0.707;
-/// Tilt shelf frequency (the 0 dB anchor of the tilt stage before normalisation).
+/// Tilt shelf frequency and the 0 dB anchor of the tilt stage. The stage is
+/// faded in above this frequency (see [`TILT_GATE_START_HZ`]), so it does not
+/// change the bass shelf below.
 pub const TILT_SHELF_HZ: f64 = 1_000.0;
 /// Tilt shelf Q.
 pub const TILT_SHELF_Q: f64 = 0.5;
@@ -58,6 +70,16 @@ pub const MAX_EAR_GAIN_DB: f64 = 12.0;
 pub const REFERENCE_HZ: f64 = 1_000.0;
 /// Frequency at which the tilt parameter is specified.
 pub const TILT_REFERENCE_HZ: f64 = 20_000.0;
+/// Lower edge of the tilt stage's smooth fade-in. The tilt is flat below this.
+pub const TILT_GATE_START_HZ: f64 = REFERENCE_HZ;
+/// Upper edge of the tilt stage's fade-in. The tilt is at full strength here
+/// and above, so its 20 kHz calibration is unaffected.
+pub const TILT_GATE_END_HZ: f64 = 4_000.0;
+/// Lower edge of the ear-gain stage's low-frequency roll-off.
+pub const EAR_GAIN_GATE_START_HZ: f64 = 500.0;
+/// Upper edge of the ear-gain roll-off: at and above 1 kHz the bell is at full
+/// strength, so the presence region is unchanged.
+pub const EAR_GAIN_GATE_END_HZ: f64 = REFERENCE_HZ;
 
 /// Lowest frequency the target is defined for.
 pub const MIN_FREQ_HZ: f64 = 20.0;
@@ -165,7 +187,8 @@ pub enum TargetPreset {
     Preference,
     /// A literal 0 dB curve, including no ear-gain placeholder.
     Flat,
-    /// A softer version of the default tilt.
+    /// A softer version of the default tilt. It keeps the same 1 kHz anchor
+    /// and only acts above 1 kHz; its stage gain at 20 kHz is −3 dB.
     GentleTilt,
     /// More low-frequency shelf than the default.
     BassForward,
@@ -305,8 +328,9 @@ fn raw_response_db(params: &TargetParams, shape: &TargetShape, frequency: f64) -
         - low_shelf_db(REFERENCE_HZ, BASS_SHELF_HZ, params.bass_db, BASS_SHELF_Q);
 
     let tilt_gain_db = tilt_shelf_gain_db(params.tilt_db_at_20k);
-    let tilt = high_shelf_db(frequency, TILT_SHELF_HZ, tilt_gain_db, TILT_SHELF_Q)
-        - high_shelf_db(REFERENCE_HZ, TILT_SHELF_HZ, tilt_gain_db, TILT_SHELF_Q);
+    let tilt = smooth_gate(frequency, TILT_GATE_START_HZ, TILT_GATE_END_HZ)
+        * (high_shelf_db(frequency, TILT_SHELF_HZ, tilt_gain_db, TILT_SHELF_Q)
+            - high_shelf_db(REFERENCE_HZ, TILT_SHELF_HZ, tilt_gain_db, TILT_SHELF_Q));
 
     let treble = high_shelf_db(frequency, TREBLE_SHELF_HZ, params.treble_db, TREBLE_SHELF_Q)
         - high_shelf_db(
@@ -316,10 +340,28 @@ fn raw_response_db(params: &TargetParams, shape: &TargetShape, frequency: f64) -
             TREBLE_SHELF_Q,
         );
 
-    let ear = peaking_db(frequency, EAR_GAIN_HZ, shape.ear_gain_db, EAR_GAIN_Q)
-        - peaking_db(REFERENCE_HZ, EAR_GAIN_HZ, shape.ear_gain_db, EAR_GAIN_Q);
+    let ear = smooth_gate(frequency, EAR_GAIN_GATE_START_HZ, EAR_GAIN_GATE_END_HZ)
+        * (peaking_db(frequency, EAR_GAIN_HZ, shape.ear_gain_db, EAR_GAIN_Q)
+            - peaking_db(REFERENCE_HZ, EAR_GAIN_HZ, shape.ear_gain_db, EAR_GAIN_Q));
 
     bass + tilt + treble + ear
+}
+
+/// Smooth 0→1 fade over `start`…`end` in log frequency.
+///
+/// Using log frequency keeps the transition perceptually even, and the
+/// smoothstep has zero slope at both edges, so the gated stage never introduces
+/// a kink in the curve. At and below `start` the weight is exactly 0; at and
+/// above `end` it is exactly 1.
+fn smooth_gate(frequency: f64, start: f64, end: f64) -> f64 {
+    if frequency <= start {
+        return 0.0;
+    }
+    if frequency >= end {
+        return 1.0;
+    }
+    let position = (frequency / start).ln() / (end / start).ln();
+    position * position * (3.0 - 2.0 * position)
 }
 
 /// A high-shelf's asymptotic gain is the requested tilt, but the shelf reaches
@@ -441,7 +483,10 @@ mod tests {
         let p = TargetParams::default();
         assert!(response_db(&p, REFERENCE_HZ).abs() < 1e-9);
         let bass = response_db(&p, 20.0);
-        assert!(bass > 10.0, "default 20 Hz response {bass}");
+        assert!(
+            (bass - 6.0).abs() < 0.5,
+            "default 20 Hz response {bass} should be the +6 dB bass shelf"
+        );
         let presence = response_db(&p, 3_000.0);
         let without_ear = response_db_with_shape(&p, &TargetShape { ear_gain_db: 0.0 }, 3_000.0);
         assert!(
@@ -453,6 +498,45 @@ mod tests {
             (-7.0..=-5.5).contains(&high),
             "default 20 kHz response {high}"
         );
+    }
+
+    #[test]
+    fn tilt_does_not_lift_the_bass() {
+        // Below 500 Hz the tilt must be inaudible: only the bass shelf and the
+        // (rolled-off) ear-gain bell may contribute there. Compare the same
+        // parameters with the tilt off so every other stage cancels out.
+        for frequency in [20.0, 50.0, 100.0, 200.0, 400.0, 499.0] {
+            for tilt in [MIN_TILT_DB, -6.0, MAX_TILT_DB] {
+                let with = response_db(&params(0.0, tilt, 0.0), frequency);
+                let without = response_db(&params(0.0, 0.0, 0.0), frequency);
+                assert!(
+                    (with - without).abs() < 0.3,
+                    "tilt {tilt} changed {frequency} Hz by {} dB",
+                    with - without
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tilt_fades_in_above_one_khz() {
+        let no_ear = TargetShape { ear_gain_db: 0.0 };
+        let tilted = params(0.0, -6.0, 0.0);
+        let flat = params(0.0, 0.0, 0.0);
+        for frequency in [REFERENCE_HZ, 1_200.0, 2_000.0, 3_000.0] {
+            let with = response_db_with_shape(&tilted, &no_ear, frequency);
+            let without = response_db_with_shape(&flat, &no_ear, frequency);
+            assert!(
+                without.abs() < 1e-9,
+                "the untilted reference should be flat at {frequency} Hz, got {without}"
+            );
+            assert!(
+                with <= 1e-9,
+                "the tilt should only attenuate above 1 kHz, got {with} at {frequency} Hz"
+            );
+        }
+        let high = response_db_with_shape(&tilted, &no_ear, TILT_REFERENCE_HZ);
+        assert!((high + 6.0).abs() < 0.01, "full tilt at 20 kHz, got {high}");
     }
 
     #[test]
