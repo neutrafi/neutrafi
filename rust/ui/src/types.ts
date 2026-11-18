@@ -53,6 +53,95 @@ export interface AudioStatus {
   message: string
 }
 
+export type ProfileKind = 'room' | 'headphone' | 'flat'
+
+export interface ProfileSummary {
+  id: string
+  name: string
+  kind: ProfileKind
+  meta: string
+}
+
+export interface ProfileList {
+  profiles: ProfileSummary[]
+  activeId: string | null
+}
+
+export type ProfileTargetPreset = 'preference' | 'flat' | 'gentleTilt' | 'bassForward'
+
+export interface TargetParams {
+  bassDb: number
+  tiltDbAt20k: number
+  trebleDb: number
+}
+
+export interface TargetShape {
+  earGainDb: number
+}
+
+export interface TargetRef {
+  preset: ProfileTargetPreset
+  params?: TargetParams
+  shape?: TargetShape
+}
+
+export interface Tone {
+  target: TargetRef
+  userEq: GlobalEq
+}
+
+export type HeadphoneCorrectionKind = 'parametric' | 'graphic' | 'response'
+
+export interface HeadphoneCorrection {
+  modelName: string
+  source: string
+  fileSha256: string
+  kind: HeadphoneCorrectionKind
+  bands: ParametricBand[]
+  points: ResponsePoint[]
+  preampDb: number
+}
+
+export type Correction =
+  | { mode: 'none' }
+  | ({ mode: 'headphone' } & HeadphoneCorrection)
+  | { mode: 'room'; profileId: string; path: string; sha256: string }
+
+export interface OutputBinding {
+  platform: string
+  deviceUid: string
+  sampleRate: number
+  channelMap: string[]
+}
+
+export interface Safety {
+  headroomDb: number
+  autoGain: boolean
+  limiterCeilingDbfs: number
+}
+
+export type LatencyMode = 'zeroLatency' | 'balanced' | 'linearPhase'
+
+export interface ProvenanceEntry {
+  source: string
+  licence: string
+  retrievedAt: string
+  sha256: string
+}
+
+export interface Profile {
+  schemaVersion: 1
+  kind: 'neutrafi.profile'
+  id: string
+  name: string
+  output: OutputBinding
+  correction: Correction
+  tone: Tone
+  safety: Safety
+  latencyMode: LatencyMode
+  provenance: ProvenanceEntry[]
+}
+
 export interface ToastMessage {
   text: string
   tone: 'muted' | 'good' | 'error'

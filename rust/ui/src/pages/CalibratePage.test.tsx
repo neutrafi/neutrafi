@@ -1,0 +1,75 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppearanceProvider } from '@/components/AppearanceProvider'
+import { CalibratePage } from './CalibratePage'
+import { resetMockBackend } from '@/lib/mock'
+import { seedProfiles } from '@/lib/profiles'
+import type { HeadphoneCorrection, Profile } from '@/types'
+
+const synthetic = `Preamp: -6.0 dB
+Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.700
+Filter 2: ON PK Fc 3000 Hz Gain 3.0 dB Q 1.200`
+
+beforeEach(() => {
+  resetMockBackend()
+})
+
+function upload(text: string, name = 'synthetic-parametric.txt') {
+  const input = screen.getByTestId('headphone-file') as HTMLInputElement
+  fireEvent.change(input, {
+    target: { files: [new File([text], name, { type: 'text/plain' })] },
+  })
+}
+
+describe('CalibratePage headphone import', () => {
+  it('renders line-numbered import errors', async () => {
+    render(
+      <AppearanceProvider>
+        <CalibratePage onSaveAsProfile={vi.fn()} />
+      </AppearanceProvider>,
+    )
+
+    upload('Filter 1: ON PK Fc nope Hz Gain 3 dB Q 1.0', 'broken.txt')
+
+    const errors = await screen.findByTestId('import-errors')
+    expect(errors).toHaveTextContent('Could not import this file')
+    expect(errors).toHaveTextContent('Line 1')
+    expect(errors).toHaveTextContent('missing or invalid Fc frequency')
+    expect(screen.queryByTestId('import-preview')).not.toBeInTheDocument()
+  })
+
+  it('previews a valid import and saves it as a profile', async () => {
+    const onSaveAsProfile = vi.fn(async (correction: HeadphoneCorrection): Promise<Profile> => ({
+      ...seedProfiles()[0],
+      id: 'headphone-test',
+      name: `Headphones · ${correction.modelName}`,
+      correction: { mode: 'headphone', ...correction },
+    }))
+    render(
+      <AppearanceProvider>
+        <CalibratePage onSaveAsProfile={onSaveAsProfile} />
+      </AppearanceProvider>,
+    )
+
+    fireEvent.change(screen.getByLabelText('Model name'), {
+      target: { value: 'Synthetic Import' },
+    })
+    upload(synthetic)
+
+    expect(await screen.findByTestId('import-preview')).toBeInTheDocument()
+    expect(screen.getByText('2 parametric bands')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Imported headphone correction' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save as profile' }))
+
+    expect(await screen.findByTestId('import-saved')).toHaveTextContent(
+      'Headphones · Synthetic Import',
+    )
+    expect(onSaveAsProfile).toHaveBeenCalledTimes(1)
+    expect(onSaveAsProfile.mock.calls[0][0]).toMatchObject({
+      modelName: 'Synthetic Import',
+      kind: 'parametric',
+      source: 'synthetic-parametric.txt',
+    })
+  })
+})

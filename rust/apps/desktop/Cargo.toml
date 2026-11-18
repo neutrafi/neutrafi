@@ -10,8 +10,12 @@ description = "Neutrafi global EQ Tauri desktop shell"
 tauri = { version = "2", features = [] }
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
 nf-eq.workspace = true
 nf-apo.workspace = true
+nf-profile.workspace = true
+nf-target.workspace = true
+nf-headphone.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }

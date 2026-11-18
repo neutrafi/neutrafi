@@ -15,6 +15,8 @@
  * points are used.
  */
 
+import type { TargetParams, TargetShape } from '../types'
+
 export type TargetPresetId = 'preference' | 'flat' | 'gentle-tilt' | 'bass-forward'
 
 export interface TargetValues {
@@ -60,10 +62,22 @@ export const TARGET_PRESETS: ReadonlyArray<TargetPreset> = [
 
 export const DEFAULT_TARGET_VALUES: TargetValues = { ...TARGET_PRESETS[0].values }
 
-const CORE_FREQUENCIES = [
+export const TARGET_FREQUENCIES = [
   20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600,
   2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
 ]
+
+export function targetParams(values: TargetValues): TargetParams {
+  return {
+    bassDb: values.bassDb,
+    tiltDbAt20k: values.tiltDb,
+    trebleDb: values.trebleDb,
+  }
+}
+
+export function targetShape(values: TargetValues): TargetShape {
+  return { earGainDb: values.earGainDb }
+}
 
 interface Biquad {
   b0: number
@@ -192,7 +206,7 @@ export interface TargetPoint {
 }
 
 export function targetResponsePoints(values: TargetValues = DEFAULT_TARGET_VALUES): TargetPoint[] {
-  return CORE_FREQUENCIES.map((hz) => ({ hz, db: targetResponseDb(hz, values) }))
+  return TARGET_FREQUENCIES.map((hz) => ({ hz, db: targetResponseDb(hz, values) }))
 }
 
 export function presetById(id: TargetPresetId): TargetPreset {

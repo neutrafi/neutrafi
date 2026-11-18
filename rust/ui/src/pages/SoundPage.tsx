@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { Header } from '@/components/Header'
 import { ApoPanel } from '@/components/ApoPanel'
@@ -6,15 +6,11 @@ import { GraphicEq } from '@/components/GraphicEq'
 import { ParametricPanel } from '@/components/ParametricPanel'
 import { PreampPanel } from '@/components/PreampPanel'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { suggestedPreamp } from '@/lib/eq'
-import {
-  TARGET_PRESETS,
-  targetResponsePoints,
-  type TargetPresetId,
-  type TargetValues,
-} from '@/lib/target'
-import type { AudioStatus, GlobalEq, UiState } from '@/types'
+import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
+import type { AudioStatus, GlobalEq, ResponsePoint, UiState } from '@/types'
 import { cn } from '@/lib/utils'
 
 interface SoundPageProps {
@@ -36,8 +32,12 @@ interface SoundPageProps {
   onExportApo: () => Promise<string>
   targetPreset: TargetPresetId
   targetValues: TargetValues
+  targetPoints: ResponsePoint[]
+  targetDirty: boolean
+  profileName: string
   onTargetPreset: (id: TargetPresetId) => void
   onTargetValues: (values: TargetValues) => void
+  onSaveTarget: () => Promise<void>
 }
 
 export function SoundPage({
@@ -59,12 +59,29 @@ export function SoundPage({
   onExportApo,
   targetPreset,
   targetValues,
+  targetPoints,
+  targetDirty,
+  profileName,
   onTargetPreset,
   onTargetValues,
+  onSaveTarget,
 }: SoundPageProps) {
   const { settings } = snapshot
   const suggestion = suggestedPreamp(settings)
-  const targetPoints = useMemo(() => targetResponsePoints(targetValues), [targetValues])
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [saveError, setSaveError] = useState('')
+
+  const saveTarget = async () => {
+    setSaveState('saving')
+    setSaveError('')
+    try {
+      await onSaveTarget()
+      setSaveState('saved')
+    } catch (error) {
+      setSaveState('error')
+      setSaveError(error instanceof Error ? error.message : String(error))
+    }
+  }
 
   return (
     <div className="nf-page">
@@ -159,7 +176,7 @@ export function SoundPage({
               <div>
                 <p className="nf-eyebrow">Target curve</p>
                 <h2 id="target-presets-title" className="mt-1 text-[17px] font-semibold">
-                  Preference
+                  {presetById(targetPreset).name}
                 </h2>
               </div>
               <span className="nf-meta">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
@@ -229,15 +246,42 @@ export function SoundPage({
           </section>
 
           <section className="nf-card p-5" aria-labelledby="target-fine-title">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Fine tune</p>
                 <h2 id="target-fine-title" className="mt-1 text-[15px] font-semibold">
                   Bass · Tilt · Treble
                 </h2>
               </div>
-              <span className="nf-meta">Saved to Studio room · preview</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="nf-meta">
+                  {targetDirty ? `Unsaved changes · ${profileName}` : `Saved to ${profileName}`}
+                </span>
+                <Button
+                  size="sm"
+                  onClick={() => void saveTarget()}
+                  disabled={!targetDirty || saveState === 'saving'}
+                >
+                  {saveState === 'saving' ? 'Saving…' : 'Save to profile'}
+                </Button>
+              </div>
             </div>
+
+            {((saveState === 'saved' && !targetDirty) || saveState === 'error') && (
+              <p
+                role={saveState === 'error' ? 'alert' : 'status'}
+                className={cn(
+                  'mt-2 font-mono text-[10px]',
+                  saveState === 'error'
+                    ? 'text-[var(--nf-color-feedback-danger)]'
+                    : 'text-[var(--nf-color-feedback-live)]',
+                )}
+              >
+                {saveState === 'error'
+                  ? `Could not save: ${saveError}`
+                  : `Saved to ${profileName}.`}
+              </p>
+            )}
 
             <div className="mt-4 grid gap-4 md:grid-cols-3">
               <FineTune

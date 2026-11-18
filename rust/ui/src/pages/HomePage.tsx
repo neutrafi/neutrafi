@@ -6,7 +6,7 @@ import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
 import { approximateResponse } from '@/lib/eq'
-import { targetResponsePoints, type TargetValues } from '@/lib/target'
+import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
 import type { AppTabId } from '@/components/TabBar'
 import type { GlobalEq, ResponsePoint } from '@/types'
 
@@ -15,7 +15,10 @@ interface HomePageProps {
   volume: number
   onVolumeChange: (value: number) => void
   targetValues: TargetValues
+  targetPoints: ResponsePoint[]
+  targetPreset: TargetPresetId
   profileName: string
+  profileMeta: string
   onTabChange: (tab: AppTabId) => void
   sampleRate: number
 }
@@ -34,13 +37,15 @@ export function HomePage({
   volume,
   onVolumeChange,
   targetValues,
+  targetPoints,
+  targetPreset,
   profileName,
+  profileMeta,
   onTabChange,
   sampleRate,
 }: HomePageProps) {
   const { enabled, bypassed, releaseBypass, latchBypass } = useCorrection()
 
-  const targetPoints = useMemo(() => targetResponsePoints(targetValues), [targetValues])
   const measuredPoints = useMemo<ResponsePoint[]>(
     () => targetPoints.map((point) => ({ hz: point.hz, db: point.db + measuredError(point.hz) })),
     [targetPoints],
@@ -60,7 +65,7 @@ export function HomePage({
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Home</h1>
           <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-            {profileName} · Main Output · {(sampleRate / 1000).toFixed(0)} kHz · hardware volume
+            {profileName} · {profileMeta} · {(sampleRate / 1000).toFixed(0)} kHz · hardware volume
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -92,7 +97,7 @@ export function HomePage({
                   {profileName}
                 </h2>
                 <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-                  Speaker &amp; room · verified 41 days ago
+                  {profileMeta} · active profile
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -129,7 +134,7 @@ export function HomePage({
             <section className="nf-card p-4" aria-labelledby="home-target-title">
               <p className="nf-eyebrow">Target</p>
               <h2 id="home-target-title" className="mt-1 text-[15px] font-semibold leading-5">
-                Preference
+                {presetById(targetPreset).name}
               </h2>
               <dl className="mt-3 space-y-1.5">
                 {[

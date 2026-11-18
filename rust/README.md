@@ -46,6 +46,14 @@ npm run typecheck && npm test && npm run lint && npm run build
 npm run tauri:dev
 ```
 
+The desktop shell persists profiles through `nf-profile` under the Tauri app
+data directory (`profiles/<id>.json` plus `active.json`), samples the
+Preference target through `target_sample` (`nf-target`) and imports user
+headphone files through `headphone_import` / `headphone_import_text`
+(`nf-headphone`). Command errors are `{ code, message, line? }`. The browser
+mock keeps an in-memory profile store and parser so `npm run dev` works without
+Tauri.
+
 On this machine cargo cannot write `~/.cargo`; use a writable Cargo home:
 
 ```sh
@@ -179,8 +187,8 @@ CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
 ```
 
 Current tests: 92 core tests (15 EQ, 13 APO, 8 CLI, 15 target, 23 profile,
-18 headphone) + 3 desktop tests + 9 frontend component tests + 8 Playwright
-E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic
+18 headphone) + 8 desktop tests + 49 frontend unit/component tests + 20
+Playwright E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic
 EQ produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
 arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.

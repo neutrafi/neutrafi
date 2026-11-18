@@ -1,0 +1,257 @@
+import { useRef, useState } from 'react'
+import { ResponseCurve } from '@/components/ResponseCurve'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { ApiError } from '@/lib/api'
+import * as api from '@/lib/api'
+import {
+  correctionFrequencyRange,
+  correctionKindLabel,
+  correctionPreviewPoints,
+} from '@/lib/headphone'
+import type { HeadphoneCorrection, Profile } from '@/types'
+
+interface ImportErrorRow {
+  code: string
+  message: string
+  line?: number
+}
+
+interface CalibratePageProps {
+  onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
+}
+
+function toImportErrors(error: unknown): ImportErrorRow[] {
+  if (error instanceof ApiError) {
+    return [{ code: error.code, message: error.message, line: error.line }]
+  }
+  return [
+    {
+      code: 'error',
+      message: error instanceof Error ? error.message : String(error),
+    },
+  ]
+}
+
+async function readFileText(file: File): Promise<string> {
+  if (typeof file.text === 'function') return file.text()
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(reader.error ?? new Error('Could not read the file'))
+    reader.onload = () => resolve(String(reader.result ?? ''))
+    reader.readAsText(file)
+  })
+}
+
+function fileStem(name: string): string {
+  return name.replace(/\.[^.]+$/, '')
+}
+
+export function CalibratePage({ onSaveAsProfile }: CalibratePageProps) {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [modelName, setModelName] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [correction, setCorrection] = useState<HeadphoneCorrection | null>(null)
+  const [errors, setErrors] = useState<ImportErrorRow[]>([])
+  const [busy, setBusy] = useState(false)
+  const [savedName, setSavedName] = useState('')
+
+  const importFile = async (file: File) => {
+    setFileName(file.name)
+    setCorrection(null)
+    setErrors([])
+    setSavedName('')
+    setBusy(true)
+    try {
+      const text = await readFileText(file)
+      const requestedName = modelName.trim() || fileStem(file.name)
+      if (!modelName.trim()) setModelName(requestedName)
+      const imported = await api.headphoneImportText(text, requestedName)
+      setCorrection(imported)
+    } catch (error) {
+      setErrors(toImportErrors(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveProfile = async () => {
+    if (!correction) return
+    setBusy(true)
+    setErrors([])
+    try {
+      const profile = await onSaveAsProfile({
+        ...correction,
+        modelName: modelName.trim() || correction.modelName,
+        source: fileName || correction.source,
+      })
+      setSavedName(profile.name)
+    } catch (error) {
+      setErrors(toImportErrors(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const previewPoints = correction ? correctionPreviewPoints(correction) : []
+
+  return (
+    <div className="nf-page">
+      <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Calibrate</h1>
+      <p className="mt-1 max-w-[76ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+        Measure speakers and rooms, import headphone profiles, and verify the result. The guided
+        room survey, headphone import and verification flow are specified in the Daylight Studio
+        design; v1 imports the headphone file you downloaded yourself.
+      </p>
+
+      <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <section className="nf-card p-5" aria-labelledby="headphone-import-title">
+          <p className="nf-eyebrow text-[var(--accent)]">Headphones</p>
+          <h2 id="headphone-import-title" className="mt-1 text-[17px] font-semibold">
+            Import a correction file
+          </h2>
+          <p className="mt-1 max-w-[68ch] text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            Neutrafi v1 bundles no headphone profiles. Use an AutoEQ ParametricEQ or GraphicEQ
+            file, or a two-column frequency/gain text file you obtained yourself. Nothing is fetched
+            or uploaded.
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-end gap-3">
+            <div className="min-w-[220px] flex-1">
+              <label
+                htmlFor="headphone-model"
+                className="text-[11px] font-medium text-[var(--nf-color-text-primary)]"
+              >
+                Model name
+              </label>
+              <Input
+                id="headphone-model"
+                className="mt-1.5"
+                placeholder="My HD 600"
+                value={modelName}
+                onChange={(event) => {
+                  setModelName(event.target.value)
+                  setSavedName('')
+                }}
+              />
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".txt,.csv,text/plain,text/csv"
+              className="sr-only"
+              aria-label="Headphone correction file"
+              data-testid="headphone-file"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                if (file) void importFile(file)
+                event.target.value = ''
+              }}
+            />
+            <Button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={busy}
+              data-testid="import-headphone-button"
+            >
+              Import headphone file
+            </Button>
+          </div>
+
+          {fileName && (
+            <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              Selected {fileName}
+            </p>
+          )}
+
+          {errors.length > 0 && (
+            <div
+              role="alert"
+              aria-label="Import errors"
+              data-testid="import-errors"
+              className="mt-4 rounded-panel border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] p-3"
+            >
+              <p className="text-[11px] font-medium text-[var(--nf-color-feedback-danger)]">
+                Could not import this file
+              </p>
+              <ul className="mt-1.5 space-y-1">
+                {errors.map((error, index) => (
+                  <li
+                    key={`${error.code}-${error.line ?? index}-${index}`}
+                    className="font-mono text-[10px] leading-4 text-[var(--nf-color-feedback-danger)]"
+                  >
+                    {error.line !== undefined ? `Line ${error.line}: ` : ''}
+                    {error.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {correction && (
+            <div className="mt-4" data-testid="import-preview">
+              <dl className="grid gap-x-4 gap-y-1 text-[11px] sm:grid-cols-2">
+                {[
+                  ['Model', correction.modelName],
+                  ['Format', correctionKindLabel(correction)],
+                  ['Range', correctionFrequencyRange(correction)],
+                  ['Preamp', `${correction.preampDb.toFixed(1)} dB`],
+                  ['SHA-256', `${correction.fileSha256.slice(0, 16)}…`],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-2">
+                    <dt className="text-[var(--nf-color-text-secondary)]">{label}</dt>
+                    <dd className="truncate font-mono text-[10px] tabular-nums text-foreground">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+
+              <div className="mt-3">
+                <ResponseCurve
+                  response={previewPoints}
+                  height={220}
+                  showLegend={false}
+                  ariaLabel="Imported headphone correction"
+                />
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button type="button" onClick={() => void saveProfile()} disabled={busy}>
+                  {busy ? 'Saving…' : 'Save as profile'}
+                </Button>
+                {savedName && (
+                  <span
+                    role="status"
+                    data-testid="import-saved"
+                    className="font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
+                  >
+                    Saved {savedName}.
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <aside className="nf-card p-5" aria-labelledby="headphone-rules-title">
+          <p className="nf-eyebrow">Import rules</p>
+          <h2 id="headphone-rules-title" className="mt-1 text-[15px] font-semibold">
+            What Neutrafi accepts
+          </h2>
+          <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            <li>ParametricEQ with a Preamp line and PK, LSC or HSC filters.</li>
+            <li>GraphicEQ kept as a response table; no fitting or extrapolation.</li>
+            <li>Two-column frequency/gain rows; raw tables normalise to 0 dB at 1 kHz.</li>
+            <li>Correction gain caps are +6 dB boost and −12 dB cut.</li>
+            <li>Duplicate or non-monotonic frequencies are rejected with the line number.</li>
+          </ul>
+          <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            Your file stays on this machine. Licence and attribution for the data are your
+            responsibility; Neutrafi stores the file’s SHA-256 and does not ship headphone curves.
+          </p>
+        </aside>
+      </div>
+    </div>
+  )
+}

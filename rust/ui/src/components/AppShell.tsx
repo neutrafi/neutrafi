@@ -4,14 +4,15 @@ import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
 import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
-import type { MockProfile } from '@/lib/profiles'
+import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
 interface AppShellProps {
   activeTab: AppTabId
   onTabChange: (tab: AppTabId) => void
-  profile: MockProfile
-  onProfileSelect: (profile: MockProfile) => void
+  profile: ProfileSummary
+  profiles?: ReadonlyArray<ProfileSummary>
+  onProfileSelect: (profile: ProfileSummary) => void
   statusLabel: string
   statusTone: StatusTone
   signalActive?: boolean
@@ -80,6 +81,7 @@ export function AppShell({
   activeTab,
   onTabChange,
   profile,
+  profiles,
   onProfileSelect,
   statusLabel,
   statusTone,
@@ -118,7 +120,7 @@ export function AppShell({
           </div>
 
           <div className="ml-auto flex items-center gap-2">
-            <ProfileChip activeId={profile.id} onSelect={onProfileSelect} />
+            <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
             <StatusBadge label={statusLabel} tone={statusTone} />
             <button
               type="button"

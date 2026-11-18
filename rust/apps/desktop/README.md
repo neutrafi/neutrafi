@@ -47,7 +47,15 @@ npm run test:e2e
 
 `get_state`, `set_settings`, `apply_apo`, `export_apo`, `reset`,
 `preview_response`, `make_band`, `start_audio`, `stop_audio`, `restart_audio`,
-`audio_status`.
+`audio_status`, `profile_list`, `profile_get`, `profile_save`, `profile_delete`,
+`profile_activate`, `target_sample`, `headphone_import`,
+`headphone_import_text`.
+
+Profiles are validated `nf-profile` documents written to the app data
+directory as `profiles/<id>.json`, with the active id in
+`profiles/active.json`. A fresh install seeds **Studio room** and **Flat**.
+`target_sample` calls `nf-target`; headphone imports call `nf-headphone`.
+Command failures are serialised as `{ code, message, line? }`.
 
 The macOS live path uses `nf-audio-macos`; other platforms currently expose the
 EQ preview only. macOS prompts for System Audio Recording. If the engine starts

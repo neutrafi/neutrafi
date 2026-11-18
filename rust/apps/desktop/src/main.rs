@@ -1,10 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod profile_store;
+
 use nf_apo::{export, parse};
 use nf_eq::{response_frequencies, EqEngine, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT};
+use nf_headphone::ImportError;
+use nf_profile::{HeadphoneCorrection, Profile};
+use nf_target::{TargetParams, TargetShape};
+use profile_store::{ProfileList, ProfileStore, StoreError};
 use serde::Serialize;
 use std::sync::Mutex;
-use tauri::State;
+use tauri::{Manager, State};
 
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
@@ -54,6 +60,79 @@ struct AudioStatus {
     sample_rate: f64,
     buffer_frames: u32,
     message: String,
+}
+
+/// Structured command error. The UI shows `message` and, for import failures,
+/// the offending `line` next to the file picker.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CommandError {
+    code: String,
+    message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<usize>,
+}
+
+impl CommandError {
+    fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            line: None,
+        }
+    }
+
+    fn internal(message: impl Into<String>) -> Self {
+        Self::new("internal", message)
+    }
+}
+
+impl From<StoreError> for CommandError {
+    fn from(error: StoreError) -> Self {
+        let code = match &error {
+            StoreError::InvalidId(_) => "profile.invalid_id",
+            StoreError::NotFound(_) => "profile.not_found",
+            StoreError::Profile(_) => "profile.invalid",
+            StoreError::Io(_) => "io",
+            StoreError::Json(_) => "profile.active_pointer",
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+impl From<ImportError> for CommandError {
+    fn from(error: ImportError) -> Self {
+        match error {
+            ImportError::Line { line, message } => Self {
+                code: "headphone.import.line".to_string(),
+                message,
+                line: Some(line),
+            },
+            ImportError::Apo(nf_apo::ApoError::Line { line, message }) => Self {
+                code: "headphone.import.line".to_string(),
+                message,
+                line: Some(line),
+            },
+            ImportError::Apo(other) => Self::new("headphone.import", other.to_string()),
+            ImportError::Profile(other) => Self::new("profile.invalid", other.to_string()),
+            ImportError::Message(message) => Self::new("headphone.import", message),
+            ImportError::Io(other) => Self::new("io", other.to_string()),
+            ImportError::Utf8(other) => Self::new("headphone.import.encoding", other.to_string()),
+        }
+    }
+}
+
+/// Run blocking filesystem/parsing work off the async runtime.
+async fn offload<T, E, F>(task: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    E: Send + 'static + Into<CommandError>,
+    F: FnOnce() -> Result<T, E> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(task)
+        .await
+        .map_err(|error| CommandError::internal(format!("worker failed: {error}")))?
+        .map_err(Into::into)
 }
 
 fn engine(settings: &GlobalEq) -> Result<EqEngine, String> {
@@ -327,8 +406,90 @@ fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
     }
 }
 
+#[tauri::command]
+async fn profile_list(store: State<'_, ProfileStore>) -> Result<ProfileList, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.list()).await
+}
+
+#[tauri::command]
+async fn profile_get(id: String, store: State<'_, ProfileStore>) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.get(&id)).await
+}
+
+#[tauri::command]
+async fn profile_save(
+    profile: Profile,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.save(&profile)).await
+}
+
+#[tauri::command]
+async fn profile_delete(
+    id: String,
+    store: State<'_, ProfileStore>,
+) -> Result<ProfileList, CommandError> {
+    let store = store.inner().clone();
+    offload(move || {
+        store.delete(&id)?;
+        store.list()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn profile_activate(
+    id: String,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.activate(&id)).await
+}
+
+/// Sample the authored Preference target through `nf-target`. The UI sends the
+/// slider params plus the displayed frequencies; this command owns no target
+/// math of its own.
+#[tauri::command]
+fn target_sample(
+    params: TargetParams,
+    points: Vec<f64>,
+    shape: Option<TargetShape>,
+) -> Result<Vec<f64>, CommandError> {
+    params
+        .validate()
+        .map_err(|error| CommandError::new("target.invalid", error.to_string()))?;
+    let shape = shape.unwrap_or_default();
+    shape
+        .validate()
+        .map_err(|error| CommandError::new("target.invalid", error.to_string()))?;
+    Ok(nf_target::sample_with_shape(&params, &shape, &points))
+}
+
+#[tauri::command]
+async fn headphone_import(path: String, name: String) -> Result<HeadphoneCorrection, CommandError> {
+    offload(move || nf_headphone::import_file(&path, &name)).await
+}
+
+/// Import correction text from a browser file picker. The UI falls back to this
+/// command because the desktop shell does not bundle the Tauri dialog plugin.
+#[tauri::command]
+fn headphone_import_text(text: String, name: String) -> Result<HeadphoneCorrection, CommandError> {
+    let sha256 = nf_headphone::sha256_hex(text.as_bytes());
+    nf_headphone::import_text(&text, &name, "imported file", &sha256).map_err(CommandError::from)
+}
+
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            let root = app.path().app_data_dir()?.join("profiles");
+            let store = ProfileStore::new(root);
+            store.ensure_seeded()?;
+            app.manage(store);
+            Ok(())
+        })
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -341,7 +502,15 @@ fn main() {
             start_audio,
             stop_audio,
             restart_audio,
-            audio_status
+            audio_status,
+            profile_list,
+            profile_get,
+            profile_save,
+            profile_delete,
+            profile_activate,
+            target_sample,
+            headphone_import,
+            headphone_import_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

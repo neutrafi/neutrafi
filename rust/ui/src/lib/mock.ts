@@ -1,15 +1,34 @@
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from './eq'
+import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from './profiles'
+import { targetResponseDb } from './target'
 import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
   type AudioStatus,
   type GlobalEq,
+  type HeadphoneCorrection,
+  type HeadphoneCorrectionKind,
   type ParametricBand,
+  type Profile,
+  type ProfileList,
+  type ResponsePoint,
+  type TargetParams,
+  type TargetShape,
   type UiState,
 } from '../types'
 
 let settings = defaultSettings()
 let audioRunning = false
+let profiles: Profile[] = seedProfiles()
+let activeProfileId: string | null = DEFAULT_PROFILE_ID
+
+/** Reset all in-memory backend state (used by Vitest between cases). */
+export function resetMockBackend(): void {
+  settings = defaultSettings()
+  audioRunning = false
+  profiles = seedProfiles()
+  activeProfileId = DEFAULT_PROFILE_ID
+}
 
 function state(): UiState {
   return {
@@ -21,6 +40,10 @@ function state(): UiState {
     bandCount: settings.parametric.bands.length,
     graphicBandCount: 10,
   }
+}
+
+function mockError(code: string, message: string, line?: number): never {
+  throw { code, message, ...(line === undefined ? {} : { line }) }
 }
 
 function exportApo(value: GlobalEq): string {
@@ -136,6 +159,197 @@ function parseMockApo(text: string): GlobalEq {
   return next
 }
 
+function clone<T>(value: T): T {
+  return structuredClone(value)
+}
+
+function profileList(): ProfileList {
+  const rows = profiles
+    .map(profileSummary)
+    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
+  return {
+    profiles: rows,
+    activeId: rows.some((row) => row.id === activeProfileId) ? activeProfileId : null,
+  }
+}
+
+function findProfile(id: string): Profile {
+  const profile = profiles.find((candidate) => candidate.id === id)
+  if (!profile) mockError('profile.not_found', `profile \`${id}\` not found`)
+  return profile
+}
+
+function fakeSha256(text: string): string {
+  let hash = 0x811c9dc5
+  let output = ''
+  for (let round = 0; round < 8; round += 1) {
+    for (let index = 0; index < text.length; index += 1) {
+      hash ^= text.charCodeAt(index) ^ (round * 0x9e3779b9)
+      hash = Math.imul(hash, 0x01000193) >>> 0
+    }
+    output += hash.toString(16).padStart(8, '0')
+  }
+  return output.slice(0, 64)
+}
+
+function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrection {
+  if (!name.trim()) mockError('headphone.import', 'model name must not be empty')
+
+  const bands: ParametricBand[] = []
+  const points: ResponsePoint[] = []
+  let preampDb = 0
+  let hasFilter = false
+  let hasGraphic = false
+  let hasCsv = false
+
+  const lines = text.split(/\r?\n/)
+  lines.forEach((raw, index) => {
+    const lineNumber = index + 1
+    const line = raw.replace(/#.*/, '').trim()
+    if (!line) return
+
+    const preamp = /^preamp\s*:\s*(-?\d+(?:\.\d+)?)/i.exec(line)
+    if (preamp) {
+      preampDb = Math.max(-24, Math.min(0, Number(preamp[1])))
+      return
+    }
+
+    const graphic = /^graphiceq\s*:\s*(.+)$/i.exec(line)
+    if (graphic) {
+      hasGraphic = true
+      for (const rawPoint of graphic[1].split(';')) {
+        const [hzRaw, gainRaw] = rawPoint.trim().split(/\s+/)
+        const hz = Number(hzRaw)
+        const gain = Number(gainRaw)
+        if (!Number.isFinite(hz) || !Number.isFinite(gain) || hz <= 0) {
+          mockError('headphone.import.line', 'invalid GraphicEQ point', lineNumber)
+        }
+        if (points.length > 0 && hz <= points[points.length - 1].hz) {
+          mockError('headphone.import.line', 'frequencies must be strictly increasing', lineNumber)
+        }
+        if (gain < -12 || gain > 6) {
+          mockError(
+            'headphone.import.line',
+            `gain ${gain} dB is outside the correction range -12..+6 dB`,
+            lineNumber,
+          )
+        }
+        points.push({ hz, db: gain })
+      }
+      return
+    }
+
+    if (/^filter\b/i.test(line)) {
+      const match = /^filter\s*\d*\s*:\s*(on|off)?\s*([a-z]+)?(.*)$/i.exec(line)
+      if (!match) mockError('headphone.import.line', 'malformed Filter line', lineNumber)
+      hasFilter = true
+      const type = (match[2] ?? '').toUpperCase()
+      const kind =
+        type === 'PK' || type === 'PEQ'
+          ? 'peaking'
+          : type === 'LS' || type === 'LSC'
+            ? 'lowShelf'
+            : type === 'HS' || type === 'HSC'
+              ? 'highShelf'
+              : type === 'LP'
+                ? 'lowPass'
+                : type === 'HP'
+                  ? 'highPass'
+                  : type === 'NO'
+                    ? 'notch'
+                    : type === 'BP'
+                      ? 'bandPass'
+                      : type === 'AP'
+                        ? 'allPass'
+                        : null
+      if (!kind) {
+        mockError(
+          'headphone.import.line',
+          `unsupported filter type ${type || '(missing)'}`,
+          lineNumber,
+        )
+      }
+      const rest = match[3] ?? ''
+      const frequency = /fc\s+(-?\d+(?:\.\d+)?)/i.exec(rest)
+      if (!frequency || Number(frequency[1]) <= 0) {
+        mockError('headphone.import.line', 'missing or invalid Fc frequency', lineNumber)
+      }
+      const gain = /gain\s+(-?\d+(?:\.\d+)?)/i.exec(rest)
+      const q = /q\s+(-?\d+(?:\.\d+)?)/i.exec(rest)
+      const gainDb = gain ? Number(gain[1]) : 0
+      if (gainDb < -12 || gainDb > 6) {
+        mockError(
+          'headphone.import.line',
+          `gain ${gainDb} dB is outside the correction range -12..+6 dB`,
+          lineNumber,
+        )
+      }
+      bands.push({
+        enabled: match[1]?.toLowerCase() !== 'off',
+        kind,
+        frequencyHz: Number(frequency[1]),
+        gainDb,
+        q: q ? Number(q[1]) : 0.707,
+        channel: 'both',
+      })
+      return
+    }
+
+    const csv = line.split(/[,\s]+/).filter(Boolean)
+    if (csv.length >= 2 && Number.isFinite(Number(csv[0])) && Number.isFinite(Number(csv[1]))) {
+      hasCsv = true
+      const hz = Number(csv[0])
+      const db = Number(csv[1])
+      if (points.length > 0 && hz <= points[points.length - 1].hz) {
+        mockError('headphone.import.line', 'frequencies must be strictly increasing', lineNumber)
+      }
+      if (db < -12 || db > 6) {
+        mockError(
+          'headphone.import.line',
+          `gain ${db} dB is outside the correction range -12..+6 dB`,
+          lineNumber,
+        )
+      }
+      points.push({ hz, db })
+      return
+    }
+
+    mockError('headphone.import.line', 'unsupported command', lineNumber)
+  })
+
+  if (hasGraphic && hasFilter) {
+    mockError('headphone.import', 'file mixes GraphicEQ and parametric Filter commands')
+  }
+  if (!hasFilter && !hasGraphic && !hasCsv) {
+    mockError(
+      'headphone.import',
+      'unrecognized file: expected AutoEQ ParametricEQ, GraphicEQ, or two-column CSV/text',
+    )
+  }
+  if (hasFilter) {
+    if (bands.length === 0) mockError('headphone.import', 'no parametric bands found')
+    return {
+      modelName: name.trim(),
+      source: 'imported file',
+      fileSha256: fakeSha256(text),
+      kind: 'parametric',
+      bands,
+      points: [],
+      preampDb,
+    }
+  }
+  if (points.length < 2) mockError('headphone.import', 'response table needs at least 2 points')
+  return {
+    modelName: name.trim(),
+    source: 'imported file',
+    fileSha256: fakeSha256(text),
+    kind: (hasGraphic ? 'graphic' : 'response') as HeadphoneCorrectionKind,
+    bands: [],
+    points,
+    preampDb,
+  }
+}
+
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   switch (command) {
     case 'get_state':
@@ -166,7 +380,66 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'apply_apo':
       settings = parseMockApo(String(args?.text ?? ''))
       return state() as T
+    case 'profile_list':
+      return profileList() as T
+    case 'profile_get':
+      return clone(findProfile(String(args?.id ?? ''))) as T
+    case 'profile_save': {
+      const profile = args?.profile as Profile | undefined
+      if (!profile) mockError('profile.invalid', 'missing profile document')
+      const index = profiles.findIndex((candidate) => candidate.id === profile.id)
+      const saved = clone(profile)
+      if (index >= 0) profiles[index] = saved
+      else profiles = [...profiles, saved]
+      return clone(saved) as T
+    }
+    case 'profile_delete': {
+      const id = String(args?.id ?? '')
+      findProfile(id)
+      profiles = profiles.filter((profile) => profile.id !== id)
+      if (activeProfileId === id) {
+        activeProfileId =
+          profiles.find((profile) => profile.id === DEFAULT_PROFILE_ID)?.id ??
+          profiles[0]?.id ??
+          null
+      }
+      return profileList() as T
+    }
+    case 'profile_activate': {
+      const id = String(args?.id ?? '')
+      const profile = findProfile(id)
+      activeProfileId = id
+      return clone(profile) as T
+    }
+    case 'target_sample': {
+      const params = (args?.params as TargetParams | undefined) ?? {
+        bassDb: 6,
+        tiltDbAt20k: -6,
+        trebleDb: 0,
+      }
+      const shape = args?.shape as TargetShape | undefined
+      const points = (args?.points as number[] | undefined) ?? []
+      const values = {
+        bassDb: params.bassDb,
+        tiltDb: params.tiltDbAt20k,
+        trebleDb: params.trebleDb,
+        earGainDb: shape?.earGainDb ?? 4,
+      }
+      return points.map((hz) => targetResponseDb(hz, values)) as T
+    }
+    case 'headphone_import':
+      return mockError(
+        'headphone.import.unsupported',
+        'File-path import is only available in the desktop app; use text import.',
+      )
+    case 'headphone_import_text': {
+      const correction = parseHeadphoneCorrection(
+        String(args?.text ?? ''),
+        String(args?.name ?? ''),
+      )
+      return clone(correction) as T
+    }
     default:
-      throw new Error(`unknown command: ${command}`)
+      throw { code: 'error', message: `unknown command: ${command}` }
   }
 }

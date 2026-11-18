@@ -1,21 +1,30 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { MOCK_PROFILES, type MockProfile } from '@/lib/profiles'
+import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
+import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
 interface ProfileChipProps {
   activeId: string
-  onSelect: (profile: MockProfile) => void
+  profiles?: ReadonlyArray<ProfileSummary>
+  onSelect: (profile: ProfileSummary) => void
   className?: string
   compact?: boolean
 }
 
-export function ProfileChip({ activeId, onSelect, className, compact = false }: ProfileChipProps) {
+export function ProfileChip({
+  activeId,
+  profiles,
+  onSelect,
+  className,
+  compact = false,
+}: ProfileChipProps) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
-  const active = MOCK_PROFILES.find((profile) => profile.id === activeId) ?? MOCK_PROFILES[0]
+  const list = profiles && profiles.length > 0 ? profiles : FALLBACK_PROFILE_SUMMARIES
+  const active = list.find((profile) => profile.id === activeId) ?? list[0]
 
   useEffect(() => {
     if (!open) return
@@ -78,7 +87,7 @@ export function ProfileChip({ activeId, onSelect, className, compact = false }: 
           className="absolute right-0 z-50 mt-1.5 w-[286px] rounded-control border border-[var(--nf-color-border-strong)] bg-popover p-1 shadow-overlay animate-nf-rise-in"
         >
           <p className="nf-eyebrow px-2.5 pb-1 pt-1.5">Profiles</p>
-          {MOCK_PROFILES.map((profile) => {
+          {list.map((profile) => {
             const selected = profile.id === active.id
             return (
               <button

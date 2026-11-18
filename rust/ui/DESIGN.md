@@ -49,8 +49,9 @@ always include text (`Corrected`, `Bypassed`, `Correction off`).
 **Components.**
 
 - `AppShell` + `TabBar` — title bar, top tabs, signal strip, skip link.
-- `ProfileChip` — mock profiles: Studio room, Headphones · My HD 600
-  (imported), Flat.
+- `ProfileChip` — the active profile from `profile_list`, with a seeded
+  Studio room and Flat on a fresh install; imported headphone profiles are
+  added through Calibrate. The browser mock keeps the same in-memory list.
 - `StatusBadge` — live/bypassed/danger text badges.
 - `VolumeKnob` — SVG arc, ticks, pointer, editable numeric readout; arrows ±1,
   PageUp/Down ±5, Home/End, digit typing; `role="slider"` with
@@ -63,7 +64,12 @@ always include text (`Corrected`, `Bypassed`, `Correction off`).
 - `HeadroomMeter` / `StereoMeter` — numeric and role="meter" readouts.
 - `SettingsPage` — Appearance is implemented; General, Shortcuts, HUD,
   Permissions, Privacy, Diagnostics and About are stubs that point at the
-  design. Calibrate, Check, Apps and Outputs are clean placeholder pages.
+  design. Calibrate implements the headphone import flow; Check, Apps and
+  Outputs are clean placeholder pages.
+- `CalibratePage` — file picker, model name, line-numbered import errors,
+  imported-correction preview and **Save as profile**. The target page sends
+  slider values to `target_sample` and saves them to the active profile's
+  `tone.target`.
 - `/popover` (or `?view=popover`) renders the 360×520 dense console with the
   knob, stereo meter, correction/bypass, safety, bass/tilt, mini spectrum,
   next-step strip and signal mini-row. It uses mock data for later use as the
@@ -71,8 +77,10 @@ always include text (`Corrected`, `Bypassed`, `Correction off`).
 
 **Persistence.** Appearance is stored under
 `neutrafi.appearance.v1`; localStorage access is guarded with try/catch so a
-disabled store never breaks the app.
+disabled store never breaks the app. Profiles live in the Tauri app data
+directory (`profiles/<id>.json` plus `active.json`); the browser mock keeps the
+same documents in memory so preview mode remains interactive.
 
 **Verification.** `npm run typecheck`, `npm run lint`, `npm run format:check`,
-`npm test` (40 unit tests), `npm run build`, `npm run test:e2e` (16 Playwright
+`npm test` (49 unit tests), `npm run build`, `npm run test:e2e` (20 Playwright
 flows, including axe serious/critical checks).

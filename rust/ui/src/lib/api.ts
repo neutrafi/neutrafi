@@ -1,12 +1,60 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { AudioStatus, GlobalEq, ResponsePoint, UiState } from '../types'
+import type {
+  AudioStatus,
+  GlobalEq,
+  HeadphoneCorrection,
+  Profile,
+  ProfileList,
+  ResponsePoint,
+  TargetParams,
+  TargetShape,
+  UiState,
+} from '../types'
 import { mockInvoke } from './mock'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
+/** Structured backend error (`{ code, message, line? }`). */
+export interface ApiErrorPayload {
+  code: string
+  message: string
+  line?: number
+}
+
+export class ApiError extends Error {
+  readonly code: string
+  readonly line?: number
+
+  constructor(payload: ApiErrorPayload) {
+    super(payload.message)
+    this.name = 'ApiError'
+    this.code = payload.code
+    this.line = payload.line
+  }
+}
+
+function normalizeError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error
+  if (typeof error === 'object' && error !== null) {
+    const payload = error as Partial<ApiErrorPayload>
+    const message =
+      typeof payload.message === 'string' && payload.message ? payload.message : String(error)
+    return new ApiError({
+      code: typeof payload.code === 'string' && payload.code ? payload.code : 'error',
+      message,
+      line: typeof payload.line === 'number' ? payload.line : undefined,
+    })
+  }
+  return new ApiError({ code: 'error', message: String(error) })
+}
+
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  if (!isTauri) return mockInvoke<T>(command, args)
-  return invoke<T>(command, args)
+  try {
+    if (!isTauri) return await mockInvoke<T>(command, args)
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw normalizeError(error)
+  }
 }
 
 export const getState = (): Promise<UiState> => call<UiState>('get_state')
@@ -31,4 +79,29 @@ export const stopAudio = (): Promise<AudioStatus> => call<AudioStatus>('stop_aud
 
 export const restartAudio = (): Promise<AudioStatus> => call<AudioStatus>('restart_audio')
 
-export type { GlobalEq, ResponsePoint }
+export const profileList = (): Promise<ProfileList> => call<ProfileList>('profile_list')
+
+export const profileGet = (id: string): Promise<Profile> => call<Profile>('profile_get', { id })
+
+export const profileSave = (profile: Profile): Promise<Profile> =>
+  call<Profile>('profile_save', { profile })
+
+export const profileDelete = (id: string): Promise<ProfileList> =>
+  call<ProfileList>('profile_delete', { id })
+
+export const profileActivate = (id: string): Promise<Profile> =>
+  call<Profile>('profile_activate', { id })
+
+export const targetSample = (
+  params: TargetParams,
+  points: number[],
+  shape?: TargetShape,
+): Promise<number[]> => call<number[]>('target_sample', { params, points, shape })
+
+export const headphoneImport = (path: string, name: string): Promise<HeadphoneCorrection> =>
+  call<HeadphoneCorrection>('headphone_import', { path, name })
+
+export const headphoneImportText = (text: string, name: string): Promise<HeadphoneCorrection> =>
+  call<HeadphoneCorrection>('headphone_import_text', { text, name })
+
+export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }

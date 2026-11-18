@@ -1,21 +1,32 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
 import { CorrectionProvider, useCorrection } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
-import { profileById, type MockProfile } from '@/lib/profiles'
+import { useTargetCurve } from '@/hooks/useTargetCurve'
+import * as api from '@/lib/api'
+import {
+  applyTargetValues,
+  FALLBACK_PROFILE_SUMMARIES,
+  makeHeadphoneProfile,
+  profileSummary,
+  targetPresetIdFromProfile,
+  targetValuesFromProfile,
+} from '@/lib/profiles'
 import {
   DEFAULT_TARGET_VALUES,
   presetById,
   type TargetPresetId,
   type TargetValues,
 } from '@/lib/target'
+import { CalibratePage } from '@/pages/CalibratePage'
 import { HomePage } from '@/pages/HomePage'
 import { PLACEHOLDERS, PlaceholderPage } from '@/pages/PlaceholderPage'
 import { PopoverPage } from '@/pages/PopoverPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SoundPage } from '@/pages/SoundPage'
+import type { HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
 function isPopoverRoute(): boolean {
@@ -23,6 +34,19 @@ function isPopoverRoute(): boolean {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   if (path === '/popover') return true
   return new URLSearchParams(window.location.search).get('view') === 'popover'
+}
+
+function mergeProfileSummary(profiles: ProfileSummary[], profile: Profile): ProfileSummary[] {
+  const next = profiles.filter((row) => row.id !== profile.id)
+  next.push(profileSummary(profile))
+  next.sort((left, right) =>
+    left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }),
+  )
+  return next
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 export default function App() {
@@ -33,47 +57,129 @@ export default function App() {
 
 function MainWindow() {
   const eq = useEq()
-  const { snapshot, audio, toast, busy } = eq
+  const { snapshot, audio, toast, busy, setEnabled } = eq
   const [activeTab, setActiveTab] = useState<AppTabId>('home')
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
-  const [profileId, setProfileId] = useState('studio-room')
+  const [profiles, setProfiles] = useState<ProfileSummary[]>([])
+  const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
   const [volume, setVolume] = useState(68)
   const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
+  const [targetDirty, setTargetDirty] = useState(false)
+  const enabledRef = useRef(snapshot.settings.enabled)
+  const targetPoints = useTargetCurve(targetValues)
+
+  useEffect(() => {
+    enabledRef.current = snapshot.settings.enabled
+  }, [snapshot.settings.enabled])
+
+  const applyProfile = useCallback((profile: Profile) => {
+    setActiveProfile(profile)
+    setTargetPreset(targetPresetIdFromProfile(profile))
+    setTargetValues(targetValuesFromProfile(profile))
+    setTargetDirty(false)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const list = await api.profileList()
+        if (cancelled) return
+        setProfiles(list.profiles)
+        const id = list.activeId ?? list.profiles[0]?.id
+        if (!id) return
+        const profile = await api.profileGet(id)
+        if (cancelled) return
+        applyProfile(profile)
+        const shouldEnable = profileSummary(profile).kind !== 'flat'
+        if (enabledRef.current !== shouldEnable) setEnabled(shouldEnable)
+      } catch (error) {
+        if (!cancelled) setProfileError(errorMessage(error))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [applyProfile, setEnabled])
 
   const onProfileSelect = useCallback(
-    (profile: MockProfile) => {
-      setProfileId(profile.id)
-      eq.setEnabled(profile.kind !== 'flat')
+    async (profile: ProfileSummary) => {
+      try {
+        const activated = await api.profileActivate(profile.id)
+        applyProfile(activated)
+        setProfiles((previous) => mergeProfileSummary(previous, activated))
+        setEnabled(profile.kind !== 'flat')
+        setProfileError(null)
+      } catch (error) {
+        setProfileError(errorMessage(error))
+      }
     },
-    [eq],
+    [applyProfile, setEnabled],
   )
 
   const onTargetPreset = useCallback((id: TargetPresetId) => {
     const preset = presetById(id)
     setTargetPreset(id)
     setTargetValues({ ...preset.values })
+    setTargetDirty(true)
   }, [])
 
   const onTargetValues = useCallback((values: TargetValues) => {
     setTargetValues(values)
+    setTargetDirty(true)
   }, [])
+
+  const onSaveTarget = useCallback(async () => {
+    if (!activeProfile) throw new Error('No active profile to save')
+    const saved = await api.profileSave(
+      applyTargetValues(activeProfile, targetPreset, targetValues),
+    )
+    applyProfile(saved)
+    setProfiles((previous) => mergeProfileSummary(previous, saved))
+    setProfileError(null)
+  }, [activeProfile, applyProfile, targetPreset, targetValues])
+
+  const onSaveHeadphoneProfile = useCallback(
+    async (correction: HeadphoneCorrection) => {
+      const profile = makeHeadphoneProfile(correction)
+      const saved = await api.profileSave(profile)
+      const activated = await api.profileActivate(saved.id)
+      applyProfile(activated)
+      setProfiles((previous) => mergeProfileSummary(previous, activated))
+      setEnabled(true)
+      setProfileError(null)
+      return activated
+    },
+    [applyProfile, setEnabled],
+  )
+
+  const activeSummary =
+    profiles.find((profile) => profile.id === activeProfile?.id) ??
+    (activeProfile ? profileSummary(activeProfile) : FALLBACK_PROFILE_SUMMARIES[0])
 
   return (
     <CorrectionProvider enabled={snapshot.settings.enabled} onEnabledChange={eq.setEnabled}>
       <MainShell
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        profile={profileById(profileId)}
+        profile={activeSummary}
+        profiles={profiles}
         onProfileSelect={onProfileSelect}
+        profileError={profileError}
         volume={volume}
         onVolumeChange={setVolume}
         soundView={soundView}
         onSoundViewChange={setSoundView}
         targetPreset={targetPreset}
         targetValues={targetValues}
+        targetPoints={targetPoints}
+        targetDirty={targetDirty}
         onTargetPreset={onTargetPreset}
         onTargetValues={onTargetValues}
+        onSaveTarget={onSaveTarget}
+        onSaveHeadphoneProfile={onSaveHeadphoneProfile}
         eq={eq}
         audio={audio}
         busy={busy}
@@ -89,15 +195,21 @@ function MainShell({
   activeTab,
   onTabChange,
   profile,
+  profiles,
   onProfileSelect,
+  profileError,
   volume,
   onVolumeChange,
   soundView,
   onSoundViewChange,
   targetPreset,
   targetValues,
+  targetPoints,
+  targetDirty,
   onTargetPreset,
   onTargetValues,
+  onSaveTarget,
+  onSaveHeadphoneProfile,
   eq,
   audio,
   busy,
@@ -105,16 +217,22 @@ function MainShell({
 }: {
   activeTab: AppTabId
   onTabChange: (tab: AppTabId) => void
-  profile: MockProfile
-  onProfileSelect: (profile: MockProfile) => void
+  profile: ProfileSummary
+  profiles: ReadonlyArray<ProfileSummary>
+  onProfileSelect: (profile: ProfileSummary) => void
+  profileError: string | null
   volume: number
   onVolumeChange: (value: number) => void
   soundView: 'eq' | 'target'
   onSoundViewChange: (view: 'eq' | 'target') => void
   targetPreset: TargetPresetId
   targetValues: TargetValues
+  targetPoints: ReturnType<typeof useTargetCurve>
+  targetDirty: boolean
   onTargetPreset: (id: TargetPresetId) => void
   onTargetValues: (values: TargetValues) => void
+  onSaveTarget: () => Promise<void>
+  onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<Profile>
   eq: EqController
   audio: ReturnType<typeof useEq>['audio']
   busy: boolean
@@ -155,6 +273,7 @@ function MainShell({
       activeTab={activeTab}
       onTabChange={onTabChange}
       profile={profile}
+      profiles={profiles}
       onProfileSelect={onProfileSelect}
       statusLabel={statusLabel}
       statusTone={statusTone}
@@ -162,13 +281,24 @@ function MainShell({
       sampleRate={snapshot.sampleRate}
       toast={<Toast toast={toast} />}
     >
+      {profileError && (
+        <div
+          role="alert"
+          className="mx-4 mt-3 rounded-control border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] px-3 py-2 text-[11px] text-[var(--nf-color-feedback-danger)]"
+        >
+          {profileError}
+        </div>
+      )}
       {activeTab === 'home' && (
         <HomePage
           settings={snapshot.settings}
           volume={volume}
           onVolumeChange={onVolumeChange}
           targetValues={targetValues}
+          targetPoints={targetPoints}
+          targetPreset={targetPreset}
           profileName={profile.name}
+          profileMeta={profile.meta}
           onTabChange={onTabChange}
           sampleRate={snapshot.sampleRate}
         />
@@ -193,14 +323,18 @@ function MainShell({
           onExportApo={eq.exportApoText}
           targetPreset={targetPreset}
           targetValues={targetValues}
+          targetPoints={targetPoints}
+          targetDirty={targetDirty}
+          profileName={profile.name}
           onTargetPreset={onTargetPreset}
           onTargetValues={onTargetValues}
+          onSaveTarget={onSaveTarget}
         />
       )}
-      {(activeTab === 'calibrate' ||
-        activeTab === 'check' ||
-        activeTab === 'apps' ||
-        activeTab === 'outputs') && <PlaceholderPage {...PLACEHOLDERS[activeTab]} />}
+      {activeTab === 'calibrate' && <CalibratePage onSaveAsProfile={onSaveHeadphoneProfile} />}
+      {(activeTab === 'check' || activeTab === 'apps' || activeTab === 'outputs') && (
+        <PlaceholderPage {...PLACEHOLDERS[activeTab]} />
+      )}
       {activeTab === 'settings' && <SettingsPage />}
     </AppShell>
   )

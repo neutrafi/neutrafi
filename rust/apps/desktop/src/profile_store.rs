@@ -1,0 +1,431 @@
+//! On-disk profile storage for the desktop shell.
+//!
+//! Profiles live as individual JSON documents under `<app data>/profiles/`:
+//!
+//! ```text
+//! profiles/
+//!   studio-room.json
+//!   flat.json
+//!   active.json        # { "id": "studio-room" }
+//! ```
+//!
+//! The store is deliberately small and synchronous. Tauri commands run these
+//! methods on a blocking worker so filesystem I/O never blocks the UI thread.
+//! All documents are validated by [`nf_profile::Profile::load`] /
+//! [`nf_profile::Profile::save`] before they reach the UI.
+
+use nf_eq::GlobalEq;
+use nf_profile::{
+    Correction, LatencyMode, OutputBinding, Profile, ProfileError, Safety, TargetRef, Tone,
+    PROFILE_KIND, SCHEMA_VERSION,
+};
+use nf_target::TargetPreset;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
+
+/// File name of the active-profile pointer inside the profiles directory.
+pub const ACTIVE_FILE: &str = "active.json";
+
+/// Error returned by the storage layer.
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("invalid profile id `{0}`")]
+    InvalidId(String),
+    #[error("profile `{0}` not found")]
+    NotFound(String),
+    #[error(transparent)]
+    Profile(#[from] ProfileError),
+    #[error("I/O error: {0}")]
+    Io(#[from] io::Error),
+    #[error("active profile pointer: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Lightweight profile row used by the profile chip and list views.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSummary {
+    pub id: String,
+    pub name: String,
+    /// `room`, `headphone`, or `flat`.
+    pub kind: String,
+    pub meta: String,
+}
+
+/// A list plus the current active id. The active id is `None` when the pointer
+/// is missing, unreadable, or points at a document that no longer exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileList {
+    pub profiles: Vec<ProfileSummary>,
+    pub active_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivePointer {
+    id: String,
+}
+
+/// Profile documents rooted at one directory.
+#[derive(Debug, Clone)]
+pub struct ProfileStore {
+    root: PathBuf,
+}
+
+impl ProfileStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    #[cfg(test)]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Create the directory, two starter profiles and an active pointer on a
+    /// fresh install. Existing files are never overwritten.
+    pub fn ensure_seeded(&self) -> Result<(), StoreError> {
+        self.ensure_root()?;
+        let list = self.list()?;
+        if list.profiles.is_empty() {
+            self.save(&seed_profile(
+                "studio-room",
+                "Studio room",
+                TargetPreset::Preference,
+            ))?;
+            self.save(&seed_profile("flat", "Flat", TargetPreset::Flat))?;
+        }
+        let list = self.list()?;
+        if list.active_id.is_none() {
+            if let Some(id) = preferred_active_id(&list.profiles) {
+                self.activate(id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Every valid profile document, sorted by display name. Corrupt documents
+    /// are skipped (and reported to stderr) so one bad file cannot brick the UI.
+    pub fn list(&self) -> Result<ProfileList, StoreError> {
+        self.ensure_root()?;
+        let mut profiles = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) != Some("json") {
+                continue;
+            }
+            if path.file_name().and_then(|value| value.to_str()) == Some(ACTIVE_FILE) {
+                continue;
+            }
+            match Profile::load(&path) {
+                Ok(profile) => profiles.push(summarize(&profile)),
+                Err(error) => eprintln!("skipping unreadable profile {}: {error}", path.display()),
+            }
+        }
+        profiles.sort_by(|left, right| {
+            left.name
+                .to_lowercase()
+                .cmp(&right.name.to_lowercase())
+                .then_with(|| left.id.cmp(&right.id))
+        });
+        let active_id = self
+            .active_id()?
+            .filter(|id| profiles.iter().any(|profile| &profile.id == id));
+        Ok(ProfileList {
+            profiles,
+            active_id,
+        })
+    }
+
+    pub fn get(&self, id: &str) -> Result<Profile, StoreError> {
+        let path = self.profile_path(id)?;
+        if !path.exists() {
+            return Err(StoreError::NotFound(id.to_string()));
+        }
+        Profile::load(path).map_err(StoreError::from)
+    }
+
+    /// Validate and persist a document, replacing a file with the same id.
+    pub fn save(&self, profile: &Profile) -> Result<Profile, StoreError> {
+        self.ensure_root()?;
+        let path = self.profile_path(&profile.id)?;
+        profile.save(path)?;
+        Ok(profile.clone())
+    }
+
+    pub fn delete(&self, id: &str) -> Result<(), StoreError> {
+        let path = self.profile_path(id)?;
+        if !path.exists() {
+            return Err(StoreError::NotFound(id.to_string()));
+        }
+        fs::remove_file(path)?;
+        if self.active_id()?.as_deref() == Some(id) {
+            let remaining = self.list()?.profiles;
+            self.set_active(preferred_active_id(&remaining))?;
+        }
+        Ok(())
+    }
+
+    /// Point `active.json` at an existing profile and return that document.
+    pub fn activate(&self, id: &str) -> Result<Profile, StoreError> {
+        let profile = self.get(id)?;
+        self.set_active(Some(id))?;
+        Ok(profile)
+    }
+
+    /// Raw pointer contents. A missing or malformed pointer counts as none.
+    pub fn active_id(&self) -> Result<Option<String>, StoreError> {
+        match fs::read_to_string(self.root.join(ACTIVE_FILE)) {
+            Ok(text) => Ok(serde_json::from_str::<ActivePointer>(&text)
+                .ok()
+                .map(|pointer| pointer.id)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(StoreError::Io(error)),
+        }
+    }
+
+    fn set_active(&self, id: Option<&str>) -> Result<(), StoreError> {
+        self.ensure_root()?;
+        let path = self.root.join(ACTIVE_FILE);
+        match id {
+            Some(id) => {
+                validate_id(id)?;
+                let text = serde_json::to_string_pretty(&ActivePointer { id: id.to_string() })?;
+                fs::write(path, format!("{text}\n"))?;
+            }
+            None => match fs::remove_file(path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(StoreError::Io(error)),
+            },
+        }
+        Ok(())
+    }
+
+    fn ensure_root(&self) -> Result<(), StoreError> {
+        fs::create_dir_all(&self.root)?;
+        Ok(())
+    }
+
+    fn profile_path(&self, id: &str) -> Result<PathBuf, StoreError> {
+        validate_id(id)?;
+        Ok(self.root.join(format!("{id}.json")))
+    }
+}
+
+fn preferred_active_id(profiles: &[ProfileSummary]) -> Option<&str> {
+    profiles
+        .iter()
+        .find(|profile| profile.id == "studio-room")
+        .or_else(|| profiles.first())
+        .map(|profile| profile.id.as_str())
+}
+
+fn validate_id(id: &str) -> Result<(), StoreError> {
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|character| {
+            character.is_ascii_alphanumeric() || character == '-' || character == '_'
+        });
+    if valid {
+        Ok(())
+    } else {
+        Err(StoreError::InvalidId(id.to_string()))
+    }
+}
+
+fn summarize(profile: &Profile) -> ProfileSummary {
+    let (kind, meta) = match &profile.correction {
+        Correction::Headphone(_) => ("headphone", "Headphone · import only"),
+        Correction::Room(_) => ("room", "Speaker & room"),
+        Correction::None => match profile.tone.target.preset {
+            TargetPreset::Flat => ("flat", "No correction"),
+            _ => ("room", "Speaker & room"),
+        },
+    };
+    ProfileSummary {
+        id: profile.id.clone(),
+        name: profile.name.clone(),
+        kind: kind.to_string(),
+        meta: meta.to_string(),
+    }
+}
+
+fn seed_profile(id: &str, name: &str, preset: TargetPreset) -> Profile {
+    Profile {
+        schema_version: SCHEMA_VERSION,
+        kind: PROFILE_KIND.to_string(),
+        id: id.to_string(),
+        name: name.to_string(),
+        output: OutputBinding::portable(48_000),
+        correction: Correction::None,
+        tone: Tone {
+            target: TargetRef::with_params(preset, preset.params()),
+            user_eq: GlobalEq::default(),
+        },
+        safety: Safety::default(),
+        latency_mode: LatencyMode::ZeroLatency,
+        provenance: Vec::new(),
+        extra: Default::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> Self {
+            let unique = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock after epoch")
+                .as_nanos();
+            let path = std::env::temp_dir().join(format!(
+                "nf-desktop-profile-store-{}-{unique}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("temp dir");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn temp_store() -> (TempDir, ProfileStore) {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        (temp, store)
+    }
+
+    #[test]
+    fn seeds_studio_room_and_flat_with_studio_room_active() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+
+        let list = store.list().expect("list");
+        let ids: Vec<&str> = list
+            .profiles
+            .iter()
+            .map(|profile| profile.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["flat", "studio-room"]);
+        assert_eq!(list.active_id.as_deref(), Some("studio-room"));
+        assert!(store.root().join("studio-room.json").exists());
+        assert!(store.root().join(ACTIVE_FILE).exists());
+
+        let studio = store.get("studio-room").expect("studio room");
+        assert_eq!(studio.tone.target.preset, TargetPreset::Preference);
+        let flat = store.get("flat").expect("flat");
+        assert_eq!(flat.tone.target.preset, TargetPreset::Flat);
+
+        // Seeding twice is a no-op, not a duplicate.
+        store.ensure_seeded().expect("seed again");
+        assert_eq!(store.list().expect("list").profiles.len(), 2);
+    }
+
+    #[test]
+    fn saves_gets_lists_and_deletes_a_profile() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+
+        let mut profile = store.get("studio-room").expect("studio room");
+        profile.id = "my-room".to_string();
+        profile.name = "My treated room".to_string();
+        profile.tone.target =
+            TargetRef::with_params(TargetPreset::GentleTilt, TargetPreset::GentleTilt.params());
+        store.save(&profile).expect("save");
+
+        let saved = store.get("my-room").expect("get saved");
+        assert_eq!(saved.name, "My treated room");
+        assert!(store
+            .list()
+            .expect("list")
+            .profiles
+            .iter()
+            .any(|row| row.id == "my-room"));
+
+        let activated = store.activate("my-room").expect("activate");
+        assert_eq!(activated.id, "my-room");
+        assert_eq!(
+            store.list().expect("list").active_id.as_deref(),
+            Some("my-room")
+        );
+        assert_eq!(
+            store.active_id().expect("pointer").as_deref(),
+            Some("my-room")
+        );
+
+        store.delete("my-room").expect("delete");
+        assert!(matches!(store.get("my-room"), Err(StoreError::NotFound(_))));
+        assert_eq!(
+            store.list().expect("list").active_id.as_deref(),
+            Some("studio-room")
+        );
+    }
+
+    #[test]
+    fn rejects_ids_that_could_escape_the_profiles_directory() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+
+        for id in ["", "..", "../escape", "a/b", "a\\b", "with space"] {
+            assert!(
+                matches!(store.get(id), Err(StoreError::InvalidId(_))),
+                "expected `{id}` to be rejected"
+            );
+        }
+
+        let mut profile = store.get("flat").expect("flat");
+        profile.id = "../flat".to_string();
+        assert!(matches!(
+            store.save(&profile),
+            Err(StoreError::InvalidId(_))
+        ));
+    }
+
+    #[test]
+    fn missing_or_corrupt_active_pointer_is_treated_as_none() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        assert_eq!(
+            store.active_id().expect("pointer").as_deref(),
+            Some("studio-room")
+        );
+
+        fs::write(store.root().join(ACTIVE_FILE), "not json").expect("write pointer");
+        assert!(store.active_id().expect("corrupt pointer").is_none());
+
+        fs::remove_file(store.root().join(ACTIVE_FILE)).expect("remove pointer");
+        assert!(store.active_id().expect("missing pointer").is_none());
+    }
+
+    #[test]
+    fn activation_of_unknown_profile_fails_without_moving_the_pointer() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+
+        assert!(matches!(
+            store.activate("missing"),
+            Err(StoreError::NotFound(_))
+        ));
+        assert_eq!(
+            store.active_id().expect("pointer").as_deref(),
+            Some("studio-room")
+        );
+    }
+}

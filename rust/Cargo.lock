@@ -2548,10 +2548,14 @@ dependencies = [
  "nf-apo",
  "nf-audio-macos",
  "nf-eq",
+ "nf-headphone",
+ "nf-profile",
+ "nf-target",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
