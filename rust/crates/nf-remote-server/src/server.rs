@@ -1,0 +1,1619 @@
+//! The NFRP v1 WebSocket-over-TLS server.
+//!
+//! One [`RemoteServer`] owns:
+//! * the listener, TLS acceptor and mDNS advertisement;
+//! * the pairing window and paired-device store;
+//! * a broadcast channel that mirrors accepted state mutations to every
+//!   authenticated phone.
+//!
+//! Connections are independent tasks. The server is authoritative: it applies
+//! a command through [`RemoteBackend`], acknowledges it, then publishes one new
+//! `state` snapshot.
+
+use crate::advertise::{AdvertiseError, Advertisement, AdvertisementConfig};
+use crate::backend::{BackendError, CapturedPoint, RemoteBackend};
+use crate::config::{self, ConfigError, RemoteServerConfig};
+use crate::pairing::{PairingManager, PairingTicket, VerifyResult};
+use crate::rate::{SlidingWindow, TokenBucket};
+use crate::store::{
+    constant_time_eq, format_unix_ms, now_unix_ms, sha256_hex, DeviceStore, PairedDevice,
+    StoreError,
+};
+use crate::tls::{self, TlsError, TlsIdentity};
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use nf_remote_proto::{
+    Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureUpload,
+    DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody, SetCorrection,
+    SetMute, SetVolume, State, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
+    PROTOCOL_VERSION,
+};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{broadcast, Notify};
+use tokio_rustls::server::TlsStream;
+use tokio_rustls::TlsAcceptor;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
+use tokio_tungstenite::{accept_hdr_async_with_config, WebSocketStream};
+
+/// Maximum control text frame from protocol §11.1.
+const MAX_TEXT_BYTES: usize = 256 * 1024;
+/// Hard cap for one decoded capture chunk.
+const MAX_CAPTURE_BYTES: usize = 128 * 1024;
+/// Capture chunks accepted per second per connection.
+const CAPTURE_CHUNKS_PER_SEC: f64 = 32.0;
+
+struct Inner {
+    config: RemoteServerConfig,
+    backend: Arc<dyn RemoteBackend>,
+    identity: TlsIdentity,
+    acceptor: TlsAcceptor,
+    devices: DeviceStore,
+    pairing: PairingManager,
+    advertisement: Mutex<Option<Advertisement>>,
+    advertisement_error: Mutex<Option<String>>,
+    advertised_host: String,
+    state_tx: broadcast::Sender<State>,
+    seq: AtomicU64,
+    message_seq: AtomicU64,
+    survey_connections: AtomicU64,
+    shutdown: AtomicBool,
+    shutdown_notify: Notify,
+    auth_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
+    hello_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
+    sessions: Mutex<HashMap<String, SessionToken>>,
+}
+
+#[derive(Debug, Clone)]
+struct SessionToken {
+    device_id: String,
+    expires_at: Instant,
+}
+
+/// A running remote server.
+///
+/// `start` binds, generates/loads the TLS identity, opens the device store and
+/// (optionally) advertises over mDNS. It is always an explicit user action.
+pub struct RemoteServer {
+    inner: Arc<Inner>,
+    local_addr: SocketAddr,
+}
+
+impl std::fmt::Debug for RemoteServer {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RemoteServer")
+            .field("local_addr", &self.local_addr)
+            .field("pin", &self.pin())
+            .finish_non_exhaustive()
+    }
+}
+
+impl RemoteServer {
+    /// Start the server. The caller must stop it with [`RemoteServer::shutdown`]
+    /// (or drop the process).
+    pub async fn start(
+        config: RemoteServerConfig,
+        backend: Arc<dyn RemoteBackend>,
+    ) -> Result<Arc<Self>, ServerError> {
+        config.validate()?;
+        tls::install_crypto_provider();
+
+        let bind_ip = config.bind_addr.unwrap_or_else(|| match config.bind {
+            config::BindMode::Loopback => IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
+            config::BindMode::Lan => config::first_private_ipv4()
+                .map(IpAddr::from)
+                .unwrap_or_else(|| IpAddr::from(std::net::Ipv4Addr::LOCALHOST)),
+            config::BindMode::Any => IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED),
+        });
+        let listener = TcpListener::bind(SocketAddr::new(bind_ip, config.port)).await?;
+        let local_addr = listener.local_addr()?;
+
+        let identity = TlsIdentity::load_or_generate(&config.data_dir, &config::local_ipv4s())?;
+        let acceptor = TlsAcceptor::from(identity.server_config()?);
+        let devices = DeviceStore::open(&config.data_dir)?;
+        let advertised_host = config::advertised_host(&config, local_addr.ip());
+
+        let advertisement = if config.advertise {
+            Advertisement::start(AdvertisementConfig {
+                desktop_name: config.desktop_name.clone(),
+                app_version: config.app_version.clone(),
+                port: local_addr.port(),
+                path: config.path.clone(),
+                fingerprint: format!("sha256:{}", identity.fingerprint_hex()),
+            })
+            .ok()
+        } else {
+            None
+        };
+        let advertisement_error = Mutex::new(None);
+        if config.advertise && advertisement.is_none() {
+            if let Ok(mut slot) = advertisement_error.lock() {
+                *slot = Some("mDNS advertisement could not start".to_string());
+            }
+        }
+
+        let (state_tx, _) = broadcast::channel(64);
+        let inner = Arc::new(Inner {
+            pairing: PairingManager::new(config.pairing_window),
+            config,
+            backend,
+            identity,
+            acceptor,
+            devices,
+            advertisement: Mutex::new(advertisement),
+            advertisement_error,
+            advertised_host,
+            state_tx,
+            seq: AtomicU64::new(0),
+            message_seq: AtomicU64::new(0),
+            survey_connections: AtomicU64::new(0),
+            shutdown: AtomicBool::new(false),
+            shutdown_notify: Notify::new(),
+            auth_windows: Mutex::new(HashMap::new()),
+            hello_windows: Mutex::new(HashMap::new()),
+            sessions: Mutex::new(HashMap::new()),
+        });
+        let server = Arc::new(Self { inner, local_addr });
+        let accept_server = server.clone();
+        tokio::spawn(async move {
+            accept_server.accept_loop(listener).await;
+        });
+        Ok(server)
+    }
+
+    /// Bound listener address (port may be ephemeral when configured as 0).
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// `sha256:<64 lowercase hex>` pin for the QR/TXT.
+    pub fn pin(&self) -> String {
+        self.inner.identity.pin()
+    }
+
+    /// WebSocket path, normally `/v1`.
+    pub fn path(&self) -> &str {
+        &self.inner.config.path
+    }
+
+    /// Name shown on the phone.
+    pub fn desktop_name(&self) -> &str {
+        &self.inner.config.desktop_name
+    }
+
+    /// Host a phone should use. This is the same value placed in the QR URI.
+    pub fn advertised_host(&self) -> &str {
+        &self.inner.advertised_host
+    }
+
+    /// Arm a new 120 s pairing window and return its code/token.
+    ///
+    /// Returns [`ServerError::PairingUnavailable`] after 10 sessions in an
+    /// hour, or when the OS RNG fails closed.
+    pub fn start_pairing(&self) -> Result<PairingTicket, ServerError> {
+        let ticket = self
+            .inner
+            .pairing
+            .arm()
+            .ok_or(ServerError::PairingUnavailable)?;
+        self.update_advertisement(true, self.survey_active());
+        Ok(ticket)
+    }
+
+    /// Current pairing ticket while the window is open.
+    pub fn pairing_status(&self) -> Option<PairingTicket> {
+        let ticket = self.inner.pairing.current();
+        if ticket.is_none() {
+            self.update_advertisement(false, self.survey_active());
+        }
+        ticket
+    }
+
+    /// Whether a pairing window is currently armed.
+    pub fn pairing_armed(&self) -> bool {
+        self.inner.pairing.is_armed()
+    }
+
+    /// Absolute URI the QR encodes (`neutrafi://pair?...`).
+    pub fn pairing_uri(&self, ticket: &PairingTicket) -> String {
+        let mut uri = format!(
+            "neutrafi://pair?v=1&host={}&port={}&fp={}&token={}",
+            percent_encode(&self.inner.advertised_host),
+            self.local_addr.port(),
+            percent_encode(&self.pin()),
+            percent_encode(&ticket.token),
+        );
+        let name = percent_encode(&self.inner.config.desktop_name);
+        uri.push_str("&name=");
+        uri.push_str(&name);
+        uri
+    }
+
+    /// Paired devices, without their token hashes.
+    pub fn devices(&self) -> Result<Vec<PairedDevice>, ServerError> {
+        Ok(self.inner.devices.list()?)
+    }
+
+    /// Forget a device. `true` means a row was removed.
+    pub fn revoke_device(&self, id: &str) -> Result<bool, ServerError> {
+        Ok(self.inner.devices.revoke(id)?)
+    }
+
+    /// Whether mDNS is currently registered.
+    pub fn advertised(&self) -> bool {
+        self.inner
+            .advertisement
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Last mDNS failure, for diagnostics. Contains no secrets.
+    pub fn advertisement_error(&self) -> Option<String> {
+        self.inner
+            .advertisement_error
+            .lock()
+            .ok()
+            .and_then(|slot| slot.clone())
+    }
+
+    /// Stop accepting new connections and close the mDNS registration.
+    pub fn shutdown(&self) {
+        self.inner.shutdown.store(true, Ordering::SeqCst);
+        self.inner.shutdown_notify.notify_waiters();
+        if let Ok(mut advertisement) = self.inner.advertisement.lock() {
+            *advertisement = None;
+        }
+    }
+
+    async fn accept_loop(self: Arc<Self>, listener: TcpListener) {
+        loop {
+            tokio::select! {
+                _ = self.inner.shutdown_notify.notified() => break,
+                accepted = listener.accept() => {
+                    let (stream, peer) = match accepted {
+                        Ok(value) => value,
+                        Err(_) => continue,
+                    };
+                    if self.inner.shutdown.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    if self.inner.config.lan_only && !config::is_lan_peer(peer.ip()) {
+                        drop(stream);
+                        continue;
+                    }
+                    let server = self.clone();
+                    tokio::spawn(async move {
+                        server.handle_connection(stream, peer).await;
+                    });
+                }
+            }
+        }
+    }
+
+    #[allow(clippy::result_large_err)] // tungstenite's handshake callback shape
+    async fn handle_connection(self: Arc<Self>, stream: TcpStream, peer: SocketAddr) {
+        let acceptor = self.inner.acceptor.clone();
+        let tls = match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream)).await
+        {
+            Ok(Ok(tls)) => tls,
+            _ => return,
+        };
+
+        let expected_path = self.inner.config.path.clone();
+        let mut websocket_config = WebSocketConfig::default();
+        websocket_config.max_message_size = Some(MAX_TEXT_BYTES);
+        websocket_config.max_frame_size = Some(MAX_TEXT_BYTES);
+        let websocket_config = Some(websocket_config);
+        let callback = move |request: &Request, response: Response| {
+            if request.headers().contains_key("origin") {
+                return Err(rejection(403, "Origin headers are not allowed."));
+            }
+            if request.uri().path() != expected_path {
+                return Err(rejection(404, "Unknown WebSocket path."));
+            }
+            Ok(response)
+        };
+        let websocket = match accept_hdr_async_with_config(tls, callback, websocket_config).await {
+            Ok(websocket) => websocket,
+            Err(_) => return,
+        };
+        self.connection_loop(websocket, peer).await;
+    }
+
+    async fn connection_loop(
+        &self,
+        mut websocket: WebSocketStream<TlsStream<TcpStream>>,
+        peer: SocketAddr,
+    ) {
+        let mut state_rx = self.inner.state_tx.subscribe();
+        let mut ping = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(30),
+            Duration::from_secs(30),
+        );
+        ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut connection = ConnectionState::new();
+
+        loop {
+            if self.inner.shutdown.load(Ordering::SeqCst) {
+                let _ = websocket.close(None).await;
+                break;
+            }
+            tokio::select! {
+                _ = self.inner.shutdown_notify.notified() => {
+                    let _ = websocket.close(None).await;
+                    break;
+                }
+                incoming = websocket.next() => {
+                    let Some(incoming) = incoming else { break };
+                    match incoming {
+                        Ok(WsMessage::Text(text)) => {
+                            match self.handle_text(&mut websocket, &mut connection, peer, text.as_str()).await {
+                                HandleOutcome::Continue => {}
+                                HandleOutcome::Close => break,
+                            }
+                        }
+                        Ok(WsMessage::Ping(payload)) => {
+                            if websocket.send(WsMessage::Pong(payload)).await.is_err() {
+                                break;
+                            }
+                        }
+                        Ok(WsMessage::Close(_)) => break,
+                        Ok(_) => {}
+                        Err(WsError::Capacity(_)) => {
+                            let _ = self.send_error(
+                                &mut websocket,
+                                None,
+                                ErrorCode::MessageTooLarge,
+                                "That message is larger than the 256 KiB limit.",
+                                false,
+                                None,
+                            ).await;
+                            let _ = websocket.close(Some(close_frame(1009, "message too large"))).await;
+                            break;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                changed = state_rx.recv() => {
+                    if let Ok(mut state) = changed {
+                        if connection.authenticated() {
+                            state.survey = connection.joined_status();
+                            if state.updated_at.is_none() {
+                                state.updated_at = Some(format_unix_ms(now_unix_ms()));
+                            }
+                            if self.send_message(&mut websocket, MessageBody::State(state)).await.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ = ping.tick() => {
+                    if websocket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if connection.joined.is_some() {
+            let previous = self
+                .inner
+                .survey_connections
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
+                    Some(count.saturating_sub(1))
+                })
+                .unwrap_or(0);
+            if previous <= 1 {
+                self.update_advertisement(self.inner.pairing.is_armed(), false);
+            }
+        }
+    }
+
+    async fn handle_text(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        peer: SocketAddr,
+        raw: &str,
+    ) -> HandleOutcome {
+        let message = match Message::parse_json(raw) {
+            Ok(message) => message,
+            Err(error) => return self.handle_parse_error(websocket, raw, error).await,
+        };
+
+        if !is_client_body(&message.body) {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&message.id),
+                    ErrorCode::InvalidArgument,
+                    "That message type is sent by the desktop, not the phone.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+
+        match message.body {
+            MessageBody::Hello(hello) => {
+                self.handle_hello(websocket, connection, peer, message.id, hello)
+                    .await
+            }
+            MessageBody::Auth(auth) => {
+                self.handle_auth(websocket, connection, peer, message.id, auth)
+                    .await
+            }
+            body => {
+                let Some(device_id) = connection.device_id().map(str::to_string) else {
+                    let _ = self
+                        .send_error(
+                            websocket,
+                            Some(&message.id),
+                            ErrorCode::NotAuthenticated,
+                            "Pair with the desktop before sending commands.",
+                            false,
+                            None,
+                        )
+                        .await;
+                    return HandleOutcome::Continue;
+                };
+                self.handle_command(websocket, connection, &device_id, message.id, body)
+                    .await
+            }
+        }
+    }
+
+    async fn handle_parse_error(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        raw: &str,
+        error: nf_remote_proto::ProtocolError,
+    ) -> HandleOutcome {
+        let value: Value = serde_json::from_str(raw).unwrap_or(Value::Null);
+        let id = value
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|id| valid_message_id(id));
+        let version = value.get("version").and_then(Value::as_u64);
+        if let Some(version) = version {
+            if version != u64::from(PROTOCOL_VERSION) {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        id,
+                        ErrorCode::UnsupportedVersion,
+                        "Neutrafi Remote supports protocol version 1.",
+                        false,
+                        None,
+                    )
+                    .await;
+                let _ = websocket
+                    .close(Some(close_frame(1002, "unsupported protocol version")))
+                    .await;
+                return HandleOutcome::Close;
+            }
+        }
+        let known_type = value
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(is_known_type);
+        let (code, message) = if known_type {
+            (
+                ErrorCode::InvalidArgument,
+                format!(
+                    "Malformed {} payload.",
+                    value["type"].as_str().unwrap_or("message")
+                ),
+            )
+        } else if value.get("type").and_then(Value::as_str).is_some() {
+            (
+                ErrorCode::UnknownMessage,
+                "That message type is not supported in protocol v1.".to_string(),
+            )
+        } else {
+            (
+                ErrorCode::InvalidArgument,
+                format!("Malformed NFRP message: {error}"),
+            )
+        };
+        let _ = self
+            .send_error(websocket, id, code, &message, false, None)
+            .await;
+        HandleOutcome::Continue
+    }
+
+    async fn handle_hello(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        peer: SocketAddr,
+        id: String,
+        _hello: Hello,
+    ) -> HandleOutcome {
+        if connection.authenticated() || connection.hello_seen {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "hello is only valid once, before auth.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        if let Some(retry_after_ms) = self.allow_hello(peer.ip()) {
+            let _ = self
+                .send_rate_limited(websocket, Some(&id), retry_after_ms)
+                .await;
+            return HandleOutcome::Continue;
+        }
+        connection.hello_seen = true;
+        let ack = HelloAck {
+            server_name: self.inner.config.desktop_name.clone(),
+            desktop_name: self.inner.config.desktop_name.clone(),
+            protocol_version: PROTOCOL_VERSION,
+            auth_methods: vec![
+                AuthMethod::PairingToken,
+                AuthMethod::PairingCode,
+                AuthMethod::SessionToken,
+            ],
+            capabilities: vec![Capability::Control, Capability::SurveyMic],
+        };
+        if self
+            .send_message(websocket, MessageBody::HelloAck(ack))
+            .await
+            .is_err()
+        {
+            return HandleOutcome::Close;
+        }
+        HandleOutcome::Continue
+    }
+
+    async fn handle_auth(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        peer: SocketAddr,
+        id: String,
+        auth: Auth,
+    ) -> HandleOutcome {
+        if connection.authenticated() {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "This connection is already authenticated.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        if !connection.hello_seen {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::NotAuthenticated,
+                    "Send hello before auth.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        if let Some(retry_after_ms) = self.allow_auth(peer.ip()) {
+            let _ = self
+                .send_rate_limited(websocket, Some(&id), retry_after_ms)
+                .await;
+            return HandleOutcome::Continue;
+        }
+
+        let result = match auth.method {
+            AuthMethod::PairingCode => {
+                let code = auth.code.as_deref().unwrap_or_default();
+                match self.inner.pairing.verify_code(code) {
+                    VerifyResult::Accepted => {
+                        let Some(token) = new_token() else {
+                            return self.send_internal(websocket, Some(&id)).await;
+                        };
+                        match self
+                            .inner
+                            .devices
+                            .add(auth.device_name.as_deref().unwrap_or("Phone"), &token)
+                        {
+                            Ok(device) => {
+                                self.update_advertisement(false, self.survey_active());
+                                Ok((device.id, Some(token)))
+                            }
+                            Err(error) => Err(ServerError::from(error)),
+                        }
+                    }
+                    VerifyResult::Expired | VerifyResult::Missing => Err(ServerError::Auth(
+                        ErrorCode::PairingExpired,
+                        "The pairing code expired. Regenerate it on the desktop.",
+                    )),
+                    VerifyResult::Invalid | VerifyResult::Burned => Err(ServerError::Auth(
+                        ErrorCode::PairingInvalid,
+                        "That pairing code is not valid. Regenerate it on the desktop.",
+                    )),
+                }
+            }
+            AuthMethod::PairingToken => {
+                let token = auth.token.as_deref().unwrap_or_default();
+                match self.inner.devices.find_by_token(token) {
+                    Ok(Some(device)) => Ok((device.id, None)),
+                    Ok(None) => {
+                        // The QR token is not stored as a device token. It is
+                        // a one-time first-pairing credential; accepting it
+                        // also mints the long-lived token returned once.
+                        match self.inner.pairing.verify_token(token) {
+                            VerifyResult::Accepted => {
+                                let Some(pairing_token) = new_token() else {
+                                    return self.send_internal(websocket, Some(&id)).await;
+                                };
+                                match self.inner.devices.add(
+                                    auth.device_name.as_deref().unwrap_or("Phone"),
+                                    &pairing_token,
+                                ) {
+                                    Ok(device) => {
+                                        self.update_advertisement(false, self.survey_active());
+                                        Ok((device.id, Some(pairing_token)))
+                                    }
+                                    Err(error) => Err(ServerError::from(error)),
+                                }
+                            }
+                            VerifyResult::Expired | VerifyResult::Missing => {
+                                Err(ServerError::Auth(
+                                    ErrorCode::PairingExpired,
+                                    "The QR code expired. Generate a new one on the desktop.",
+                                ))
+                            }
+                            VerifyResult::Invalid | VerifyResult::Burned => Err(ServerError::Auth(
+                                ErrorCode::PairingInvalid,
+                                "That QR token is not valid. Generate a new one on the desktop.",
+                            )),
+                        }
+                    }
+                    Err(error) => Err(ServerError::from(error)),
+                }
+            }
+            AuthMethod::SessionToken => {
+                let token = auth.token.as_deref().unwrap_or_default();
+                match self.take_session(token) {
+                    Some(device_id) => Ok((device_id, None)),
+                    None => Err(ServerError::Auth(
+                        ErrorCode::NotAuthenticated,
+                        "The session token expired. Re-authenticate with the pairing token.",
+                    )),
+                }
+            }
+        };
+
+        let (device_id, pairing_token) = match result {
+            Ok(value) => value,
+            Err(ServerError::Auth(code, message)) => {
+                let _ = self
+                    .send_error(websocket, Some(&id), code, message, false, None)
+                    .await;
+                return HandleOutcome::Continue;
+            }
+            Err(_) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        ErrorCode::Internal,
+                        "The desktop could not complete pairing.",
+                        true,
+                        None,
+                    )
+                    .await;
+                return HandleOutcome::Continue;
+            }
+        };
+
+        let _ = self.inner.devices.touch(&device_id);
+        let Some(session_token) = new_token() else {
+            return self.send_internal(websocket, Some(&id)).await;
+        };
+        let lifetime = self.inner.config.session_lifetime;
+        if let Ok(mut sessions) = self.inner.sessions.lock() {
+            let now = Instant::now();
+            sessions.retain(|_, session| session.expires_at > now);
+            sessions.insert(
+                session_token.clone(),
+                SessionToken {
+                    device_id: device_id.clone(),
+                    expires_at: now + lifetime,
+                },
+            );
+        }
+        connection.authenticate(&device_id);
+
+        let auth_ok = AuthOk {
+            session_token,
+            pairing_token,
+            expires_in_sec: lifetime.as_secs().min(86_400) as u32,
+            desktop: DesktopInfo {
+                name: self.inner.config.desktop_name.clone(),
+                app_version: self.inner.config.app_version.clone(),
+            },
+            capabilities: vec![Capability::Control, Capability::SurveyMic],
+        };
+        if self
+            .send_message(websocket, MessageBody::AuthOk(auth_ok))
+            .await
+            .is_err()
+        {
+            return HandleOutcome::Close;
+        }
+        let mut state = self.inner.backend.state();
+        state.seq = self.next_seq();
+        state.survey = connection.joined_status();
+        if state.updated_at.is_none() {
+            state.updated_at = Some(format_unix_ms(now_unix_ms()));
+        }
+        let _ = self
+            .send_message(websocket, MessageBody::State(state))
+            .await;
+        HandleOutcome::Continue
+    }
+
+    async fn handle_command(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        _device_id: &str,
+        id: String,
+        body: MessageBody,
+    ) -> HandleOutcome {
+        let request_type = body.type_name().to_string();
+        let now = Instant::now();
+        if !connection.control.allow(now) {
+            let retry_after_ms = connection.control.retry_after_ms();
+            let _ = self
+                .send_rate_limited(websocket, Some(&id), retry_after_ms)
+                .await;
+            return HandleOutcome::Continue;
+        }
+
+        match body {
+            MessageBody::SetVolume(SetVolume { volume }) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.set_volume(volume),
+                )
+                .await
+            }
+            MessageBody::SetMute(SetMute { mute }) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.set_mute(mute),
+                )
+                .await
+            }
+            MessageBody::SetCorrection(SetCorrection { enabled }) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.set_correction(enabled),
+                )
+                .await
+            }
+            MessageBody::BypassHold(BypassHold {}) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.bypass_hold(),
+                )
+                .await
+            }
+            MessageBody::BypassRelease(BypassRelease {}) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.bypass_release(),
+                )
+                .await
+            }
+            MessageBody::SwitchProfile(SwitchProfile { profile_id }) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.switch_profile(&profile_id),
+                )
+                .await
+            }
+            MessageBody::SurveyJoin(join) => {
+                self.handle_survey_join(websocket, connection, id, join)
+                    .await
+            }
+            MessageBody::CaptureUpload(upload) => {
+                self.handle_capture_upload(websocket, connection, id, upload)
+                    .await
+            }
+            _ => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        ErrorCode::InvalidArgument,
+                        "That message cannot be sent by a phone.",
+                        false,
+                        None,
+                    )
+                    .await;
+                HandleOutcome::Continue
+            }
+        }
+    }
+
+    async fn apply(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        _connection: &mut ConnectionState,
+        id: &str,
+        request_type: &str,
+        result: Result<(), BackendError>,
+    ) -> HandleOutcome {
+        match result {
+            Ok(()) => {
+                if self.send_ack(websocket, id, request_type).await.is_err() {
+                    return HandleOutcome::Close;
+                }
+                self.publish_state();
+                HandleOutcome::Continue
+            }
+            Err(error) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(id),
+                        error.code,
+                        &error.message,
+                        error.retryable,
+                        error.details,
+                    )
+                    .await;
+                HandleOutcome::Continue
+            }
+        }
+    }
+
+    async fn handle_survey_join(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        id: String,
+        join: SurveyJoin,
+    ) -> HandleOutcome {
+        if !connection.survey_join.allow(Instant::now()) {
+            let retry_after_ms = connection.survey_join.retry_after_ms();
+            let _ = self
+                .send_rate_limited(websocket, Some(&id), retry_after_ms)
+                .await;
+            return HandleOutcome::Continue;
+        }
+        let result = self
+            .inner
+            .backend
+            .join_survey(join.survey_id.as_deref(), SurveyRole::PhoneMic);
+        let session = match result {
+            Ok(session) => session,
+            Err(error) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        error.code,
+                        &error.message,
+                        error.retryable,
+                        error.details,
+                    )
+                    .await;
+                return HandleOutcome::Continue;
+            }
+        };
+
+        let was_joined = connection.joined.is_some();
+        connection.joined = Some(JoinedSurvey {
+            status: session.status.clone(),
+            max_chunk_bytes: session
+                .capture_request
+                .as_ref()
+                .map(|request| request.max_chunk_bytes)
+                .unwrap_or(65_536),
+            duration_ms: session
+                .capture_request
+                .as_ref()
+                .map(|request| request.duration_ms)
+                .unwrap_or(0),
+        });
+        if !was_joined {
+            self.inner.survey_connections.fetch_add(1, Ordering::SeqCst);
+        }
+        if self.send_ack(websocket, &id, "survey_join").await.is_err() {
+            return HandleOutcome::Close;
+        }
+        if self
+            .send_message(websocket, MessageBody::PositionGuidance(session.guidance))
+            .await
+            .is_err()
+        {
+            return HandleOutcome::Close;
+        }
+        if let Some(request) = session.capture_request {
+            if self
+                .send_message(websocket, MessageBody::CaptureRequest(request))
+                .await
+                .is_err()
+            {
+                return HandleOutcome::Close;
+            }
+        }
+        self.publish_state();
+        self.update_advertisement(self.inner.pairing.is_armed(), true);
+        HandleOutcome::Continue
+    }
+
+    async fn handle_capture_upload(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        id: String,
+        upload: CaptureUpload,
+    ) -> HandleOutcome {
+        if !connection.capture.allow(Instant::now()) {
+            let retry_after_ms = connection.capture.retry_after_ms();
+            let _ = self
+                .send_rate_limited(websocket, Some(&id), retry_after_ms)
+                .await;
+            return HandleOutcome::Continue;
+        }
+        let Some(joined) = connection.joined.as_ref() else {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::SurveyNotActive,
+                    "Join a room survey before uploading a capture.",
+                    true,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        };
+        if joined.status.survey_id != upload.survey_id {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "That survey id does not match the joined survey.",
+                    false,
+                    Some(json!({ "surveyId": upload.survey_id })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        let max_chunk_bytes = joined.max_chunk_bytes as usize;
+        let duration_ms = joined.duration_ms;
+
+        let decoded = match base64::engine::general_purpose::STANDARD.decode(&upload.pcm_base64) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        ErrorCode::InvalidArgument,
+                        "pcmBase64 is not valid standard base64.",
+                        false,
+                        Some(json!({ "field": "pcmBase64" })),
+                    )
+                    .await;
+                return HandleOutcome::Continue;
+            }
+        };
+        let expected = upload.sample_count as usize * 4;
+        if decoded.len() != expected
+            || decoded.len() > max_chunk_bytes
+            || decoded.len() > MAX_CAPTURE_BYTES
+        {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "The capture chunk length does not match sampleCount or maxChunkBytes.",
+                    false,
+                    Some(json!({ "field": "pcmBase64" })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        let digest = sha256_hex(&decoded);
+        if !constant_time_eq(digest.as_bytes(), upload.sha256.as_bytes()) {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "The capture chunk SHA-256 does not match its bytes.",
+                    false,
+                    Some(json!({ "field": "sha256" })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+
+        let key = (upload.survey_id.clone(), upload.point_id.clone());
+        if upload.sequence > connection.next_sequence(&key) {
+            connection.uploads.remove(&key);
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "Capture chunks must arrive in contiguous sequence order.",
+                    false,
+                    Some(json!({ "field": "sequence" })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        if upload.sequence < connection.next_sequence(&key) {
+            let duplicate_matches = connection
+                .upload_hashes
+                .get(&key)
+                .and_then(|hashes| hashes.get(&upload.sequence))
+                .is_some_and(|previous| {
+                    constant_time_eq(previous.as_bytes(), upload.sha256.as_bytes())
+                });
+            if duplicate_matches {
+                // Idempotent duplicate: no per-chunk ack, as §8.2 discourages.
+                return HandleOutcome::Continue;
+            }
+            connection.uploads.remove(&key);
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "A duplicate capture chunk had a different SHA-256.",
+                    false,
+                    Some(json!({ "field": "sequence" })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+
+        let pending = connection.uploads.entry(key.clone()).or_default();
+        pending.bytes.extend_from_slice(&decoded);
+        pending.sample_count += u64::from(upload.sample_count);
+        connection
+            .upload_hashes
+            .entry(key.clone())
+            .or_default()
+            .insert(upload.sequence, digest);
+        connection
+            .next_sequences
+            .insert(key.clone(), upload.sequence + 1);
+
+        if !upload.final_chunk {
+            return HandleOutcome::Continue;
+        }
+
+        let pending = connection.uploads.remove(&key).unwrap_or_default();
+        connection.upload_hashes.remove(&key);
+        connection.next_sequences.remove(&key);
+        if pending.bytes.len() != pending.sample_count as usize * 4 {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "The final capture length is inconsistent.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        if duration_ms > 0 {
+            let expected = u64::from(duration_ms) * 48;
+            let tolerance = (expected / 100).max(1);
+            if pending.sample_count.abs_diff(expected) > tolerance {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        ErrorCode::InvalidArgument,
+                        "The final capture duration does not match capture_request.",
+                        false,
+                        Some(json!({ "field": "sampleCount" })),
+                    )
+                    .await;
+                return HandleOutcome::Continue;
+            }
+        }
+        let samples: Vec<f32> = pending
+            .bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
+            .collect();
+        let total_sha256 = sha256_hex(&pending.bytes);
+        let capture = CapturedPoint {
+            survey_id: upload.survey_id,
+            point_id: upload.point_id,
+            sample_rate_hz: nf_remote_proto::CAPTURE_SAMPLE_RATE_HZ,
+            samples,
+            sha256: total_sha256,
+        };
+        match self.inner.backend.capture_complete(capture) {
+            Ok(outcome) => {
+                if self
+                    .send_ack(websocket, &id, "capture_upload")
+                    .await
+                    .is_err()
+                {
+                    return HandleOutcome::Close;
+                }
+                if self
+                    .send_message(websocket, MessageBody::CaptureResult(outcome.result))
+                    .await
+                    .is_err()
+                {
+                    return HandleOutcome::Close;
+                }
+                if let Some(guidance) = outcome.guidance {
+                    if self
+                        .send_message(websocket, MessageBody::PositionGuidance(guidance))
+                        .await
+                        .is_err()
+                    {
+                        return HandleOutcome::Close;
+                    }
+                }
+                if let Some(request) = outcome.capture_request {
+                    if self
+                        .send_message(websocket, MessageBody::CaptureRequest(request))
+                        .await
+                        .is_err()
+                    {
+                        return HandleOutcome::Close;
+                    }
+                }
+                self.publish_state();
+                HandleOutcome::Continue
+            }
+            Err(error) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        error.code,
+                        &error.message,
+                        error.retryable,
+                        error.details,
+                    )
+                    .await;
+                HandleOutcome::Continue
+            }
+        }
+    }
+
+    fn publish_state(&self) {
+        let mut state = self.inner.backend.state();
+        state.seq = self.next_seq();
+        if state.updated_at.is_none() {
+            state.updated_at = Some(format_unix_ms(now_unix_ms()));
+        }
+        let _ = self.inner.state_tx.send(state);
+    }
+
+    fn next_seq(&self) -> u64 {
+        self.inner.seq.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn next_message_id(&self) -> String {
+        format!(
+            "s-{}",
+            self.inner.message_seq.fetch_add(1, Ordering::SeqCst) + 1
+        )
+    }
+
+    fn take_session(&self, token: &str) -> Option<String> {
+        let mut sessions = self.inner.sessions.lock().ok()?;
+        let now = Instant::now();
+        sessions.retain(|_, session| session.expires_at > now);
+        sessions
+            .remove(token)
+            .filter(|session| session.expires_at > now)
+            .map(|session| session.device_id)
+    }
+
+    fn allow_auth(&self, ip: IpAddr) -> Option<u64> {
+        let mut windows = self.inner.auth_windows.lock().ok()?;
+        let window = windows
+            .entry(ip)
+            .or_insert_with(|| SlidingWindow::new(5, Duration::from_secs(60)));
+        if window.allow(Instant::now()) {
+            None
+        } else {
+            Some(window.retry_after_ms())
+        }
+    }
+
+    fn allow_hello(&self, ip: IpAddr) -> Option<u64> {
+        let mut windows = self.inner.hello_windows.lock().ok()?;
+        let window = windows
+            .entry(ip)
+            .or_insert_with(|| SlidingWindow::new(3, Duration::from_secs(60)));
+        if window.allow(Instant::now()) {
+            None
+        } else {
+            Some(window.retry_after_ms())
+        }
+    }
+
+    fn survey_active(&self) -> bool {
+        self.inner.survey_connections.load(Ordering::SeqCst) > 0
+    }
+
+    fn update_advertisement(&self, pairing_armed: bool, survey_active: bool) {
+        if let Ok(advertisement) = self.inner.advertisement.lock() {
+            if let Some(advertisement) = advertisement.as_ref() {
+                let _ = advertisement.update(pairing_armed, survey_active);
+            }
+        }
+    }
+
+    async fn send_ack(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        reply_to: &str,
+        request_type: &str,
+    ) -> Result<(), ()> {
+        self.send_message(
+            websocket,
+            MessageBody::Ack(Ack {
+                reply_to: reply_to.to_string(),
+                request_type: request_type.to_string(),
+                ok: true,
+            }),
+        )
+        .await
+    }
+
+    async fn send_rate_limited(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        reply_to: Option<&str>,
+        retry_after_ms: u64,
+    ) -> Result<(), ()> {
+        self.send_error(
+            websocket,
+            reply_to,
+            ErrorCode::RateLimited,
+            "Too many requests. Retry shortly.",
+            true,
+            Some(json!({ "retryAfterMs": retry_after_ms })),
+        )
+        .await
+    }
+
+    async fn send_internal(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        reply_to: Option<&str>,
+    ) -> HandleOutcome {
+        let _ = self
+            .send_error(
+                websocket,
+                reply_to,
+                ErrorCode::Internal,
+                "The desktop could not complete that request.",
+                true,
+                None,
+            )
+            .await;
+        HandleOutcome::Continue
+    }
+
+    async fn send_error(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        reply_to: Option<&str>,
+        code: ErrorCode,
+        message: &str,
+        retryable: bool,
+        details: Option<Value>,
+    ) -> Result<(), ()> {
+        self.send_message(
+            websocket,
+            MessageBody::Error(ErrorPayload {
+                code,
+                message: message.chars().take(300).collect(),
+                retryable,
+                reply_to: reply_to.map(str::to_string),
+                details,
+            }),
+        )
+        .await
+    }
+
+    async fn send_message(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        body: MessageBody,
+    ) -> Result<(), ()> {
+        let message = Message::new(self.next_message_id(), body);
+        let text = message.to_json().map_err(|_| ())?;
+        websocket
+            .send(WsMessage::Text(text.into()))
+            .await
+            .map_err(|_| ())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HandleOutcome {
+    Continue,
+    Close,
+}
+
+struct JoinedSurvey {
+    status: SurveyStatus,
+    max_chunk_bytes: u32,
+    duration_ms: u32,
+}
+
+#[derive(Default)]
+struct PendingUpload {
+    bytes: Vec<u8>,
+    sample_count: u64,
+}
+
+struct ConnectionState {
+    hello_seen: bool,
+    device_id: Option<String>,
+    joined: Option<JoinedSurvey>,
+    uploads: HashMap<(String, String), PendingUpload>,
+    upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
+    next_sequences: HashMap<(String, String), u64>,
+    control: TokenBucket,
+    capture: TokenBucket,
+    survey_join: SlidingWindow,
+}
+
+impl ConnectionState {
+    fn new() -> Self {
+        Self {
+            hello_seen: false,
+            device_id: None,
+            joined: None,
+            uploads: HashMap::new(),
+            upload_hashes: HashMap::new(),
+            next_sequences: HashMap::new(),
+            control: TokenBucket::new(20.0, 40.0),
+            capture: TokenBucket::new(CAPTURE_CHUNKS_PER_SEC, CAPTURE_CHUNKS_PER_SEC),
+            survey_join: SlidingWindow::new(3, Duration::from_secs(60)),
+        }
+    }
+
+    fn authenticated(&self) -> bool {
+        self.device_id.is_some()
+    }
+
+    fn device_id(&self) -> Option<&str> {
+        self.device_id.as_deref()
+    }
+
+    fn authenticate(&mut self, device_id: &str) {
+        self.device_id = Some(device_id.to_string());
+    }
+
+    fn joined_status(&self) -> Option<SurveyStatus> {
+        self.joined.as_ref().map(|joined| joined.status.clone())
+    }
+
+    fn next_sequence(&self, key: &(String, String)) -> u64 {
+        self.next_sequences.get(key).copied().unwrap_or(0)
+    }
+}
+
+fn is_client_body(body: &MessageBody) -> bool {
+    matches!(
+        body,
+        MessageBody::Hello(_)
+            | MessageBody::Auth(_)
+            | MessageBody::SetVolume(_)
+            | MessageBody::SetMute(_)
+            | MessageBody::SetCorrection(_)
+            | MessageBody::BypassHold(_)
+            | MessageBody::BypassRelease(_)
+            | MessageBody::SwitchProfile(_)
+            | MessageBody::SurveyJoin(_)
+            | MessageBody::CaptureUpload(_)
+    )
+}
+
+fn is_known_type(value: &str) -> bool {
+    matches!(
+        value,
+        "hello"
+            | "hello_ack"
+            | "auth"
+            | "auth_ok"
+            | "ack"
+            | "error"
+            | "state"
+            | "set_volume"
+            | "set_mute"
+            | "set_correction"
+            | "bypass_hold"
+            | "bypass_release"
+            | "switch_profile"
+            | "survey_join"
+            | "position_guidance"
+            | "capture_request"
+            | "capture_upload"
+            | "capture_result"
+            | "survey_ended"
+    )
+}
+
+fn valid_message_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b':' | b'-'))
+}
+
+fn close_frame(code: u16, reason: &str) -> CloseFrame {
+    CloseFrame {
+        code: CloseCode::from(code),
+        reason: reason.to_string().into(),
+    }
+}
+
+fn rejection(status: u16, body: &str) -> ErrorResponse {
+    let mut response = tokio_tungstenite::tungstenite::http::Response::builder()
+        .status(status)
+        .body(Some(body.to_string()))
+        .unwrap_or_else(|_| {
+            tokio_tungstenite::tungstenite::http::Response::new(Some(body.to_string()))
+        });
+    response
+        .headers_mut()
+        .insert("connection", "close".parse().unwrap());
+    response
+}
+
+fn new_token() -> Option<String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut output = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                output.push(byte as char);
+            }
+            _ => {
+                use std::fmt::Write as _;
+                let _ = write!(output, "%{byte:02X}");
+            }
+        }
+    }
+    output
+}
+
+/// Read-only identity details for the desktop status command.
+#[derive(Debug, Clone)]
+pub struct ServerInfo {
+    /// Bound address.
+    pub local_addr: SocketAddr,
+    /// Certificate pin.
+    pub pin: String,
+    /// WebSocket path.
+    pub path: String,
+    /// Desktop display name.
+    pub desktop_name: String,
+    /// Host to put in the QR URI.
+    pub advertised_host: String,
+    /// Whether mDNS registered successfully.
+    pub advertised: bool,
+}
+
+impl RemoteServer {
+    /// Snapshot of identity fields for the desktop UI.
+    pub fn info(&self) -> ServerInfo {
+        ServerInfo {
+            local_addr: self.local_addr,
+            pin: self.pin(),
+            path: self.path().to_string(),
+            desktop_name: self.desktop_name().to_string(),
+            advertised_host: self.advertised_host().to_string(),
+            advertised: self.advertised(),
+        }
+    }
+}
+
+/// Server startup or administrative failure.
+#[derive(thiserror::Error)]
+pub enum ServerError {
+    /// Invalid configuration.
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    /// Listener or filesystem failure.
+    #[error("remote server I/O: {0}")]
+    Io(#[from] io::Error),
+    /// TLS identity failure.
+    #[error(transparent)]
+    Tls(#[from] TlsError),
+    /// Paired-device persistence failure.
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    /// mDNS failure that did not prevent the WebSocket server from starting.
+    #[error(transparent)]
+    Advertisement(#[from] AdvertiseError),
+    /// Pairing could not be armed (rate limit or RNG failure).
+    #[error("a new pairing session cannot be created right now")]
+    PairingUnavailable,
+    /// Internally mapped authentication error.
+    #[error("{1}")]
+    Auth(ErrorCode, &'static str),
+}
+
+impl std::fmt::Debug for ServerError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(error) => write!(formatter, "Config({error})"),
+            Self::Io(error) => write!(formatter, "Io({error})"),
+            Self::Tls(error) => write!(formatter, "Tls({error})"),
+            Self::Store(error) => write!(formatter, "Store({error})"),
+            Self::Advertisement(error) => write!(formatter, "Advertisement({error})"),
+            Self::PairingUnavailable => write!(formatter, "PairingUnavailable"),
+            Self::Auth(code, message) => write!(formatter, "Auth({code:?}, {message})"),
+        }
+    }
+}

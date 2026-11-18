@@ -1,0 +1,196 @@
+//! Server configuration.
+//!
+//! The remote server is always opt-in. Constructing a [`RemoteServerConfig`]
+//! does not open a socket or advertise anything; [`crate::RemoteServer::start`]
+//! does that when the user enables Remote in the desktop UI.
+
+use std::net::{IpAddr, Ipv4Addr};
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Default NFRP TCP port from the specification (§3.1).
+pub const DEFAULT_PORT: u16 = 47_931;
+/// Default WebSocket path from the specification (§3.2).
+pub const DEFAULT_PATH: &str = "/v1";
+/// Pairing window from the specification (§4.1 / §11.3).
+pub const DEFAULT_PAIRING_WINDOW: Duration = Duration::from_secs(120);
+/// Session-token lifetime from the specification (§4.4 / §11.3).
+pub const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(600);
+
+/// How the listener chooses its bind address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BindMode {
+    /// Bind to a loopback address. Useful for tests and for an explicitly
+    /// local-only session.
+    Loopback,
+    /// Bind to the machine's private LAN address (the default). Connections
+    /// from non-private peers are rejected even if the OS routes them here.
+    Lan,
+    /// Bind every interface. Connections from non-private peers are still
+    /// rejected unless `lan_only` is false.
+    Any,
+}
+
+/// Configuration for one desktop remote server instance.
+#[derive(Debug, Clone)]
+pub struct RemoteServerConfig {
+    /// Human-readable desktop name, shown on the phone and in mDNS TXT.
+    pub desktop_name: String,
+    /// App version string (1–128 bytes).
+    pub app_version: String,
+    /// Directory for the TLS identity and the paired-device store.
+    pub data_dir: PathBuf,
+    /// TCP port. `0` asks the OS for an ephemeral port (tests).
+    pub port: u16,
+    /// Listener bind strategy.
+    pub bind: BindMode,
+    /// Optional explicit bind address, overriding `bind`.
+    pub bind_addr: Option<IpAddr>,
+    /// Reject connections whose peer is not private, loopback or link-local.
+    pub lan_only: bool,
+    /// Advertise `_neutrafi._tcp` over mDNS while running. Even when false,
+    /// the QR/manual path works.
+    pub advertise: bool,
+    /// WebSocket path.
+    pub path: String,
+    /// Pairing window.
+    pub pairing_window: Duration,
+    /// Session-token lifetime.
+    pub session_lifetime: Duration,
+    /// Host placed in the QR URI. When absent the advertised local address is
+    /// used, which is what a phone on the same LAN needs.
+    pub advertised_host: Option<String>,
+}
+
+impl RemoteServerConfig {
+    /// Off-by-default defaults for an install rooted at `data_dir`.
+    pub fn new(data_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            desktop_name: "Neutrafi".to_string(),
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            data_dir: data_dir.into(),
+            port: DEFAULT_PORT,
+            bind: BindMode::Lan,
+            bind_addr: None,
+            lan_only: true,
+            advertise: true,
+            path: DEFAULT_PATH.to_string(),
+            pairing_window: DEFAULT_PAIRING_WINDOW,
+            session_lifetime: DEFAULT_SESSION_LIFETIME,
+            advertised_host: None,
+        }
+    }
+
+    /// Bind to loopback with an ephemeral port and no mDNS. Used by tests.
+    pub fn loopback_for_tests(data_dir: impl Into<PathBuf>) -> Self {
+        let mut config = Self::new(data_dir);
+        config.port = 0;
+        config.bind = BindMode::Loopback;
+        config.bind_addr = Some(IpAddr::V4(Ipv4Addr::LOCALHOST));
+        config.advertise = false;
+        config.lan_only = true;
+        config
+    }
+
+    /// Validate names and path before opening a socket.
+    pub(crate) fn validate(&self) -> Result<(), ConfigError> {
+        let name_len = self.desktop_name.trim().len();
+        if name_len == 0 || name_len > 128 {
+            return Err(ConfigError::InvalidDesktopName);
+        }
+        if self.app_version.is_empty() || self.app_version.len() > 128 {
+            return Err(ConfigError::InvalidAppVersion);
+        }
+        if !self.path.starts_with('/') || self.path.len() > 64 {
+            return Err(ConfigError::InvalidPath(self.path.clone()));
+        }
+        if self.pairing_window < Duration::from_secs(1)
+            || self.pairing_window > Duration::from_secs(600)
+        {
+            return Err(ConfigError::InvalidPairingWindow);
+        }
+        if self.session_lifetime < Duration::from_secs(60)
+            || self.session_lifetime > Duration::from_secs(86_400)
+        {
+            return Err(ConfigError::InvalidSessionLifetime);
+        }
+        Ok(())
+    }
+}
+
+/// Configuration problems that prevent the server from starting.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    /// `desktop_name` was empty or too long.
+    #[error("desktop name must be 1..=128 characters")]
+    InvalidDesktopName,
+    /// `app_version` was empty or too long.
+    #[error("app version must be 1..=128 characters")]
+    InvalidAppVersion,
+    /// The WebSocket path must begin with `/`.
+    #[error("invalid WebSocket path `{0}`")]
+    InvalidPath(String),
+    /// Pairing window outside 1..=600 s.
+    #[error("pairing window must be between 1 and 600 seconds")]
+    InvalidPairingWindow,
+    /// Session lifetime outside the protocol range.
+    #[error("session lifetime must be between 60 and 86400 seconds")]
+    InvalidSessionLifetime,
+}
+
+/// The host a phone should use. Prefers an explicit override, then the bound
+/// address, then the first private local IPv4.
+pub(crate) fn advertised_host(config: &RemoteServerConfig, bound: IpAddr) -> String {
+    if let Some(host) = &config.advertised_host {
+        return host.clone();
+    }
+    match bound {
+        IpAddr::V4(ip) if ip.is_unspecified() => first_private_ipv4()
+            .map(|ip| ip.to_string())
+            .unwrap_or_else(|| Ipv4Addr::LOCALHOST.to_string()),
+        IpAddr::V6(ip) if ip.is_unspecified() => Ipv4Addr::LOCALHOST.to_string(),
+        ip => ip.to_string(),
+    }
+}
+
+/// First non-loopback private IPv4 address, if the host has one.
+pub(crate) fn first_private_ipv4() -> Option<Ipv4Addr> {
+    if_addrs::get_if_addrs()
+        .ok()?
+        .into_iter()
+        .filter_map(|interface| match interface.addr {
+            if_addrs::IfAddr::V4(v4) if !v4.ip.is_loopback() && v4.ip.is_private() => Some(v4.ip),
+            _ => None,
+        })
+        .next()
+}
+
+/// All local addresses useful for mDNS/TXT display and certificate SANs.
+pub(crate) fn local_ipv4s() -> Vec<Ipv4Addr> {
+    let mut addresses = vec![Ipv4Addr::LOCALHOST];
+    if let Ok(interfaces) = if_addrs::get_if_addrs() {
+        for interface in interfaces {
+            if let if_addrs::IfAddr::V4(v4) = interface.addr {
+                if !addresses.contains(&v4.ip) {
+                    addresses.push(v4.ip);
+                }
+            }
+        }
+    }
+    addresses
+}
+
+/// Whether a peer address belongs to the local network classes NFRP allows.
+pub(crate) fn is_lan_peer(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| v4.is_loopback() || v4.is_private() || v4.is_link_local())
+        }
+    }
+}

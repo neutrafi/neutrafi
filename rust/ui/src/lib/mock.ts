@@ -11,6 +11,9 @@ import {
   type ParametricBand,
   type Profile,
   type ProfileList,
+  type RemoteDevice,
+  type RemotePairing,
+  type RemoteStatus,
   type ResponsePoint,
   type TargetParams,
   type TargetShape,
@@ -22,12 +25,65 @@ let audioRunning = false
 let profiles: Profile[] = seedProfiles()
 let activeProfileId: string | null = DEFAULT_PROFILE_ID
 
+const MOCK_REMOTE_PIN = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
+const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
+let remoteOn = false
+let remotePairing: RemotePairing | null = null
+let remoteDevices: RemoteDevice[] = seedRemoteDevices()
+
+function seedRemoteDevices(): RemoteDevice[] {
+  return [
+    {
+      id: 'dev_preview',
+      label: 'Studio iPhone',
+      pairedAt: '2026-11-18T10:00:00Z',
+      lastSeenAt: '2026-11-18T10:05:00Z',
+    },
+  ]
+}
+
 /** Reset all in-memory backend state (used by Vitest between cases). */
 export function resetMockBackend(): void {
   settings = defaultSettings()
   audioRunning = false
   profiles = seedProfiles()
   activeProfileId = DEFAULT_PROFILE_ID
+  remoteOn = false
+  remotePairing = null
+  remoteDevices = seedRemoteDevices()
+}
+
+function currentRemotePairing(): RemotePairing | null {
+  if (remotePairing && remotePairing.expiresAtMs <= Date.now()) remotePairing = null
+  return remotePairing
+}
+
+function remoteStatus(): RemoteStatus {
+  if (!remoteOn) {
+    return { enabled: false, running: false, desktopName: 'Studio Mac', mdns: false }
+  }
+  return {
+    enabled: true,
+    running: true,
+    desktopName: 'Studio Mac',
+    pin: MOCK_REMOTE_PIN,
+    port: 47931,
+    host: '192.168.1.24',
+    path: '/v1',
+    mdns: true,
+    pairing: currentRemotePairing() ?? undefined,
+  }
+}
+
+function startRemotePairing(): RemotePairing {
+  if (!remoteOn) mockError('remote.disabled', 'Turn on Remote before pairing a phone.')
+  const expiresAtMs = Date.now() + 120_000
+  const uri =
+    `neutrafi://pair?v=1&host=192.168.1.24&port=47931` +
+    `&fp=${encodeURIComponent(MOCK_REMOTE_PIN)}&token=${MOCK_REMOTE_TOKEN}` +
+    `&name=Studio%20Mac`
+  remotePairing = { code: '428137', uri, expiresAtMs, expiresInSec: 120 }
+  return remotePairing
 }
 
 function state(): UiState {
@@ -432,6 +488,24 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         'headphone.import.unsupported',
         'File-path import is only available in the desktop app; use text import.',
       )
+    case 'remote_status':
+      return remoteStatus() as T
+    case 'remote_enable':
+      remoteOn = true
+      return remoteStatus() as T
+    case 'remote_disable':
+      remoteOn = false
+      remotePairing = null
+      return remoteStatus() as T
+    case 'remote_pairing_start':
+      return startRemotePairing() as T
+    case 'remote_devices_list':
+      return { devices: clone(remoteDevices) } as T
+    case 'remote_devices_revoke': {
+      const id = String(args?.id ?? '')
+      remoteDevices = remoteDevices.filter((device) => device.id !== id)
+      return { devices: clone(remoteDevices) } as T
+    }
     case 'headphone_import_text': {
       const correction = parseHeadphoneCorrection(
         String(args?.text ?? ''),

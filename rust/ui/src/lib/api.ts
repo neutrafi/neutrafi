@@ -5,6 +5,9 @@ import type {
   HeadphoneCorrection,
   Profile,
   ProfileList,
+  RemoteDevices,
+  RemotePairing,
+  RemoteStatus,
   ResponsePoint,
   TargetParams,
   TargetShape,
@@ -103,5 +106,20 @@ export const headphoneImport = (path: string, name: string): Promise<HeadphoneCo
 
 export const headphoneImportText = (text: string, name: string): Promise<HeadphoneCorrection> =>
   call<HeadphoneCorrection>('headphone_import_text', { text, name })
+
+export const remoteStatus = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_status')
+
+export const remoteEnable = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_enable')
+
+export const remoteDisable = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_disable')
+
+export const remotePairingStart = (): Promise<RemotePairing> =>
+  call<RemotePairing>('remote_pairing_start')
+
+export const remoteDevicesList = (): Promise<RemoteDevices> =>
+  call<RemoteDevices>('remote_devices_list')
+
+export const remoteDevicesRevoke = (id: string): Promise<RemoteDevices> =>
+  call<RemoteDevices>('remote_devices_revoke', { id })
 
 export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }

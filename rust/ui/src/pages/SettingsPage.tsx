@@ -14,9 +14,11 @@ import {
   type ThemePreference,
 } from '@/lib/theme'
 import { cn } from '@/lib/utils'
+import { RemoteDevices } from '@/pages/settings/RemoteDevices'
 
 type SettingsSection =
   | 'appearance'
+  | 'remote'
   | 'general'
   | 'shortcuts'
   | 'hud'
@@ -27,6 +29,7 @@ type SettingsSection =
 
 const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
+  { id: 'remote', label: 'Remote devices' },
   { id: 'general', label: 'General' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'hud', label: 'HUD' },
@@ -37,7 +40,7 @@ const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
 ]
 
 const STUBS: Record<
-  Exclude<SettingsSection, 'appearance'>,
+  Exclude<SettingsSection, 'appearance' | 'remote'>,
   { title: string; purpose: string; body: string; designRef: string }
 > = {
   general: {
@@ -95,7 +98,8 @@ export function SettingsPage({
     <div className="nf-page">
       <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Settings</h1>
       <p className="mt-1 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-        Appearance is live. The rest of the settings surface follows the Daylight Studio design.
+        Appearance and Remote are live. The rest of the settings surface follows the Daylight Studio
+        design.
       </p>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[180px_minmax(0,760px)]">
@@ -124,6 +128,8 @@ export function SettingsPage({
         <div className="min-w-0">
           {section === 'appearance' ? (
             <AppearancePanel />
+          ) : section === 'remote' ? (
+            <RemoteDevices />
           ) : (
             <div data-testid={`settings-${section}`}>
               <h2 className="text-[17px] font-semibold leading-6">{STUBS[section].title}</h2>

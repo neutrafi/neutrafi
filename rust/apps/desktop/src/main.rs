@@ -2,6 +2,7 @@
 
 mod measure_commands;
 mod profile_store;
+mod remote_commands;
 mod room_commands;
 
 use nf_apo::{export, parse};
@@ -523,7 +524,13 @@ fn main() {
             room_commands::room_simulate,
             room_commands::room_design,
             room_commands::room_save_profile,
-            room_commands::room_mic_import
+            room_commands::room_mic_import,
+            remote_commands::remote_enable,
+            remote_commands::remote_disable,
+            remote_commands::remote_status,
+            remote_commands::remote_pairing_start,
+            remote_commands::remote_devices_list,
+            remote_commands::remote_devices_revoke
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

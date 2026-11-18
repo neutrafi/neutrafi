@@ -26,6 +26,12 @@ test('has no serious or critical automated accessibility violations on Home and 
 
   await expectNoSeriousViolations(page)
 
+  await page.getByRole('button', { name: 'Remote devices' }).click()
+  await expect(page.getByTestId('settings-remote')).toBeVisible()
+  await expectNoSeriousViolations(page)
+
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await expect(page.getByRole('button', { name: 'Dark', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
   await page.getByRole('tab', { name: 'Home' }).click()

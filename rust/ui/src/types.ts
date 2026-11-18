@@ -167,3 +167,34 @@ export const CHANNELS: ReadonlyArray<{ value: Channel; label: string }> = [
   { value: 'left', label: 'L' },
   { value: 'right', label: 'R' },
 ]
+
+/** Desktop Remote settings (protocol v1). */
+export interface RemotePairing {
+  code: string
+  uri: string
+  expiresAtMs: number
+  expiresInSec: number
+}
+
+export interface RemoteStatus {
+  enabled: boolean
+  running: boolean
+  desktopName: string
+  pin?: string
+  port?: number
+  host?: string
+  path?: string
+  mdns: boolean
+  pairing?: RemotePairing
+}
+
+export interface RemoteDevice {
+  id: string
+  label: string
+  pairedAt: string
+  lastSeenAt?: string
+}
+
+export interface RemoteDevices {
+  devices: RemoteDevice[]
+}

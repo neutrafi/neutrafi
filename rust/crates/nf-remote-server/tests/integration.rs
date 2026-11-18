@@ -1,0 +1,634 @@
+//! End-to-end NFRP v1 tests against a real loopback TLS/WebSocket listener.
+//!
+//! Every received frame is parsed and validated by `nf-remote-proto`, so the
+//! server cannot accidentally emit a shape the phone would reject.
+
+use base64::Engine as _;
+use futures_util::{SinkExt, StreamExt};
+use nf_remote_proto::{
+    CaptureRequest, CaptureResult, CaptureUpload, ErrorCode, Guidance, GuidanceAction, MapPoint,
+    MapSeat, MapSpeaker, Message, MessageBody, PointStatus, PositionGuidance, ProfileKind,
+    ProfileSummary, SampleEncoding, SetVolume, State, SurveyEndReason, SurveyRole, SurveyStatus,
+    Uncertainty, CAPTURE_SAMPLE_RATE_HZ, PROTOCOL_VERSION,
+};
+use nf_remote_server::{
+    pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
+    RemoteServerConfig, SurveySession,
+};
+use sha2::{Digest, Sha256};
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tokio::net::TcpStream;
+use tokio_rustls::TlsConnector;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::Message as WsMessage;
+use tokio_tungstenite::{client_async, WebSocketStream};
+
+type Socket = WebSocketStream<tokio_rustls::client::TlsStream<TcpStream>>;
+
+fn temp_dir(label: &str) -> PathBuf {
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!(
+        "nf-remote-server-{label}-{}-{now}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+struct TestBackend {
+    state: Mutex<State>,
+    calls: Mutex<Vec<String>>,
+    captured: Mutex<Option<CapturedPoint>>,
+    survey: bool,
+}
+
+impl TestBackend {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(State {
+                seq: 0,
+                volume: 50.0,
+                mute: false,
+                correction_enabled: true,
+                bypassed: false,
+                active_profile_id: Some("prf_studio".to_string()),
+                profiles: vec![
+                    ProfileSummary {
+                        id: "prf_studio".to_string(),
+                        name: "Studio room".to_string(),
+                        kind: ProfileKind::Speaker,
+                        correction_enabled: true,
+                    },
+                    ProfileSummary {
+                        id: "prf_hd600".to_string(),
+                        name: "HD 600".to_string(),
+                        kind: ProfileKind::Headphone,
+                        correction_enabled: false,
+                    },
+                ],
+                output: None,
+                headroom_db: 4.5,
+                survey: None,
+                updated_at: None,
+            }),
+            calls: Mutex::new(Vec::new()),
+            captured: Mutex::new(None),
+            survey: true,
+        })
+    }
+
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl RemoteBackend for TestBackend {
+    fn state(&self) -> State {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
+        self.state.lock().unwrap().volume = volume;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_volume:{volume}"));
+        Ok(())
+    }
+
+    fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
+        self.state.lock().unwrap().mute = mute;
+        self.calls.lock().unwrap().push(format!("set_mute:{mute}"));
+        Ok(())
+    }
+
+    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
+        self.state.lock().unwrap().correction_enabled = enabled;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("set_correction:{enabled}"));
+        Ok(())
+    }
+
+    fn bypass_hold(&self) -> Result<(), BackendError> {
+        let mut state = self.state.lock().unwrap();
+        // Never clears correction_enabled.
+        state.bypassed = state.correction_enabled;
+        self.calls.lock().unwrap().push("bypass_hold".to_string());
+        Ok(())
+    }
+
+    fn bypass_release(&self) -> Result<(), BackendError> {
+        self.state.lock().unwrap().bypassed = false;
+        self.calls
+            .lock()
+            .unwrap()
+            .push("bypass_release".to_string());
+        Ok(())
+    }
+
+    fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError> {
+        let mut state = self.state.lock().unwrap();
+        let profile = state
+            .profiles
+            .iter()
+            .find(|profile| profile.id == profile_id)
+            .cloned()
+            .ok_or_else(|| nf_remote_server::profile_not_available(profile_id))?;
+        state.active_profile_id = Some(profile.id.clone());
+        state.correction_enabled = profile.correction_enabled;
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("switch_profile:{profile_id}"));
+        Ok(())
+    }
+
+    fn join_survey(
+        &self,
+        survey_id: Option<&str>,
+        _role: SurveyRole,
+    ) -> Result<SurveySession, BackendError> {
+        if !self.survey {
+            return Err(BackendError::survey_not_active());
+        }
+        let survey_id = survey_id.unwrap_or("srv_test");
+        if survey_id != "srv_test" {
+            return Err(BackendError::survey_not_active());
+        }
+        let status = SurveyStatus {
+            survey_id: survey_id.to_string(),
+            point_index: 1,
+            point_count: 3,
+            role: SurveyRole::PhoneMic,
+        };
+        Ok(SurveySession {
+            status,
+            guidance: guidance(survey_id, 1),
+            capture_request: Some(CaptureRequest {
+                survey_id: survey_id.to_string(),
+                point_id: "pt_001".to_string(),
+                duration_ms: 1000,
+                sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+                channels: 1,
+                encoding: SampleEncoding::F32le,
+                max_chunk_bytes: 65_536,
+            }),
+        })
+    }
+
+    fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
+        *self.captured.lock().unwrap() = Some(capture.clone());
+        Ok(CaptureOutcome {
+            result: CaptureResult {
+                survey_id: capture.survey_id.clone(),
+                point_id: capture.point_id.clone(),
+                accepted: true,
+                reason: None,
+                metrics: nf_remote_proto::CaptureMetrics {
+                    snr_db: 42.0,
+                    drift_ms: 0.0,
+                    position_uncertainty_m: 0.1,
+                },
+                uncertainty: nf_remote_proto::UncertaintyDelta {
+                    before_radius_m: 0.4,
+                    after_radius_m: 0.1,
+                    improved_pct: 75.0,
+                },
+                response_preview: None,
+            },
+            guidance: None,
+            capture_request: None,
+        })
+    }
+}
+
+fn guidance(survey_id: &str, point_index: u32) -> PositionGuidance {
+    PositionGuidance {
+        survey_id: survey_id.to_string(),
+        point_index,
+        point_count: 3,
+        next_point: MapPoint {
+            id: "pt_001".to_string(),
+            label: "1".to_string(),
+            x_m: 1.5,
+            y_m: 1.0,
+            status: PointStatus::Current,
+            uncertainty_radius_m: Some(0.4),
+        },
+        map: nf_remote_proto::SurveyMap {
+            width_m: 5.0,
+            height_m: 4.0,
+            speakers: vec![
+                MapSpeaker {
+                    id: "spk_l".to_string(),
+                    label: "L".to_string(),
+                    x_m: 1.0,
+                    y_m: 0.8,
+                },
+                MapSpeaker {
+                    id: "spk_r".to_string(),
+                    label: "R".to_string(),
+                    x_m: 4.0,
+                    y_m: 0.8,
+                },
+            ],
+            seat: MapSeat { x_m: 2.5, y_m: 3.0 },
+            points: vec![MapPoint {
+                id: "pt_001".to_string(),
+                label: "1".to_string(),
+                x_m: 1.5,
+                y_m: 1.0,
+                status: PointStatus::Current,
+                uncertainty_radius_m: Some(0.4),
+            }],
+        },
+        uncertainty: Uncertainty {
+            radius_m: 0.4,
+            improved_pct: None,
+        },
+        guidance: Guidance {
+            action: GuidanceAction::Move,
+            direction_deg: Some(90.0),
+            distance_m: Some(0.3),
+            text: "Move 30 cm right".to_string(),
+        },
+        level: None,
+    }
+}
+
+async fn start_server(label: &str) -> (Arc<RemoteServer>, Arc<TestBackend>, PathBuf) {
+    let dir = temp_dir(label);
+    let mut config = RemoteServerConfig::loopback_for_tests(&dir);
+    config.desktop_name = "Studio Mac".to_string();
+    config.app_version = "0.1.0".to_string();
+    config.advertised_host = Some("127.0.0.1".to_string());
+    let backend = TestBackend::new();
+    let server = RemoteServer::start(config, backend.clone()).await.unwrap();
+    (server, backend, dir)
+}
+
+async fn connect(server: &RemoteServer, pin: &str) -> Result<Socket, String> {
+    connect_to(server.local_addr(), pin).await
+}
+
+async fn connect_to(addr: SocketAddr, pin: &str) -> Result<Socket, String> {
+    let tcp = TcpStream::connect(addr)
+        .await
+        .map_err(|error| error.to_string())?;
+    let config = pinned_client_config(pin).map_err(|error| error.to_string())?;
+    let connector = TlsConnector::from(Arc::new(config));
+    let name =
+        rustls::pki_types::ServerName::try_from("127.0.0.1").map_err(|error| error.to_string())?;
+    let tls = connector
+        .connect(name, tcp)
+        .await
+        .map_err(|error| format!("TLS: {error}"))?;
+    let request = format!("wss://127.0.0.1:{}/v1", addr.port())
+        .into_client_request()
+        .map_err(|error| error.to_string())?;
+    let (socket, _) = client_async(request, tls)
+        .await
+        .map_err(|error| format!("WebSocket: {error}"))?;
+    Ok(socket)
+}
+
+async fn send(socket: &mut Socket, id: &str, body: MessageBody) {
+    let message = Message::new(id, body);
+    let text = message.to_json().expect("outgoing message validates");
+    socket
+        .send(WsMessage::Text(text.into()))
+        .await
+        .expect("send");
+}
+
+async fn receive(socket: &mut Socket) -> Message {
+    let next = tokio::time::timeout(Duration::from_secs(5), socket.next())
+        .await
+        .expect("receive timeout")
+        .expect("socket closed")
+        .expect("frame");
+    match next {
+        WsMessage::Text(text) => {
+            Message::parse_json(text.as_str()).expect("server message validates")
+        }
+        other => panic!("expected a text frame, got {other:?}"),
+    }
+}
+
+async fn receive_ack(socket: &mut Socket, request_type: &str) -> Message {
+    for _ in 0..12 {
+        let message = receive(socket).await;
+        if let MessageBody::Ack(ack) = &message.body {
+            if ack.request_type == request_type {
+                return message;
+            }
+        }
+    }
+    panic!("never received ack for {request_type}");
+}
+
+async fn receive_type(socket: &mut Socket, type_name: &str) -> Message {
+    for _ in 0..12 {
+        let message = receive(socket).await;
+        if message.body.type_name() == type_name {
+            return message;
+        }
+    }
+    panic!("never received {type_name}");
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let digest = Sha256::digest(bytes);
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn float_bytes(samples: &[f32]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples.len() * 4);
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
+}
+
+#[tokio::test]
+async fn pair_control_and_three_chunk_capture_round_trip() {
+    let (server, backend, dir) = start_server("round-trip").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    assert_eq!(ticket.code.len(), 6);
+    assert!(ticket.code.bytes().all(|byte| byte.is_ascii_digit()));
+    assert!(ticket.token.len() >= 43);
+    let uri = server.pairing_uri(&ticket);
+    assert!(uri.starts_with("neutrafi://pair?v=1&host=127.0.0.1&port="));
+    assert!(uri.contains("fp=sha256%3A"));
+
+    let mut socket = connect(&server, &server.pin())
+        .await
+        .expect("pinned TLS connect");
+
+    send(
+        &mut socket,
+        "c-1",
+        MessageBody::Hello(nf_remote_proto::Hello {
+            client_name: "Test Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: nf_remote_proto::Platform::Other,
+            capabilities: vec![
+                nf_remote_proto::Capability::Control,
+                nf_remote_proto::Capability::SurveyMic,
+            ],
+        }),
+    )
+    .await;
+    let hello_ack = receive(&mut socket).await;
+    match hello_ack.body {
+        MessageBody::HelloAck(ack) => {
+            assert_eq!(ack.protocol_version, PROTOCOL_VERSION);
+            assert_eq!(ack.desktop_name, "Studio Mac");
+            assert!(ack
+                .auth_methods
+                .contains(&nf_remote_proto::AuthMethod::PairingToken));
+        }
+        other => panic!("expected hello_ack, got {other:?}"),
+    }
+
+    send(
+        &mut socket,
+        "c-2",
+        MessageBody::Auth(nf_remote_proto::Auth {
+            method: nf_remote_proto::AuthMethod::PairingToken,
+            token: Some(ticket.token.clone()),
+            code: None,
+            device_name: Some("Test Phone".to_string()),
+        }),
+    )
+    .await;
+    let auth_ok = receive(&mut socket).await;
+    match auth_ok.body {
+        MessageBody::AuthOk(ack) => {
+            assert!(
+                ack.pairing_token.is_some(),
+                "first pairing returns a long-lived token"
+            );
+            assert!(ack.expires_in_sec >= 60);
+        }
+        other => panic!("expected auth_ok, got {other:?}"),
+    }
+    let initial = receive(&mut socket).await;
+    match initial.body {
+        MessageBody::State(state) => {
+            assert_eq!(state.volume, 50.0);
+            assert!(state.seq >= 1);
+        }
+        other => panic!("expected state, got {other:?}"),
+    }
+    assert_eq!(server.devices().unwrap().len(), 1);
+
+    send(
+        &mut socket,
+        "c-3",
+        MessageBody::SetVolume(SetVolume { volume: 68.0 }),
+    )
+    .await;
+    let ack = receive(&mut socket).await;
+    match ack.body {
+        MessageBody::Ack(ack) => {
+            assert_eq!(ack.reply_to, "c-3");
+            assert_eq!(ack.request_type, "set_volume");
+            assert!(ack.ok);
+        }
+        other => panic!("expected ack, got {other:?}"),
+    }
+    let state = receive(&mut socket).await;
+    match state.body {
+        MessageBody::State(state) => assert_eq!(state.volume, 68.0),
+        other => panic!("expected state, got {other:?}"),
+    }
+    assert!(backend.calls().contains(&"set_volume:68".to_string()));
+
+    send(
+        &mut socket,
+        "c-4",
+        MessageBody::SurveyJoin(nf_remote_proto::SurveyJoin {
+            survey_id: Some("srv_test".to_string()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    let join_ack = receive(&mut socket).await;
+    assert!(matches!(join_ack.body, MessageBody::Ack(_)));
+    let guidance = receive_type(&mut socket, "position_guidance").await;
+    match guidance.body {
+        MessageBody::PositionGuidance(guidance) => {
+            assert_eq!(guidance.point_index, 1);
+            assert_eq!(guidance.guidance.text, "Move 30 cm right");
+        }
+        other => panic!("expected guidance, got {other:?}"),
+    }
+    let request = receive_type(&mut socket, "capture_request").await;
+    let request = match request.body {
+        MessageBody::CaptureRequest(request) => request,
+        other => panic!("expected capture_request, got {other:?}"),
+    };
+    assert_eq!(request.sample_rate_hz, 48_000);
+
+    // Three contiguous chunks, each with a sine and a per-chunk SHA-256.
+    let chunks: Vec<Vec<f32>> = (0..3)
+        .map(|chunk| {
+            (0..16_000)
+                .map(|index| {
+                    let t = (chunk * 16_000 + index) as f32 / 48_000.0;
+                    (2.0 * std::f32::consts::PI * 440.0 * t).sin() * 0.2
+                })
+                .collect()
+        })
+        .collect();
+    let mut all_bytes = Vec::new();
+    for (sequence, chunk) in chunks.iter().enumerate() {
+        let bytes = float_bytes(chunk);
+        all_bytes.extend_from_slice(&bytes);
+        send(
+            &mut socket,
+            &format!("c-up-{sequence}"),
+            MessageBody::CaptureUpload(CaptureUpload {
+                survey_id: "srv_test".to_string(),
+                point_id: "pt_001".to_string(),
+                sequence: sequence as u64,
+                sample_count: chunk.len() as u32,
+                pcm_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                sha256: sha256_hex(&bytes),
+                final_chunk: sequence == 2,
+                captured_at_ms: None,
+            }),
+        )
+        .await;
+    }
+    let upload_ack = receive_ack(&mut socket, "capture_upload").await;
+    assert!(matches!(upload_ack.body, MessageBody::Ack(_)));
+    let result = receive_type(&mut socket, "capture_result").await;
+    match result.body {
+        MessageBody::CaptureResult(result) => {
+            assert!(result.accepted);
+            assert_eq!(result.survey_id, "srv_test");
+        }
+        other => panic!("expected capture_result, got {other:?}"),
+    }
+    let captured = backend
+        .captured
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("capture reached backend");
+    assert_eq!(captured.samples.len(), 48_000);
+    assert_eq!(captured.sha256, sha256_hex(&all_bytes));
+    assert_eq!(
+        sha256_hex(&float_bytes(&captured.samples)),
+        sha256_hex(&all_bytes),
+        "reassembled f32 samples are byte-identical"
+    );
+
+    let _ = receive_type(&mut socket, "state").await;
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn five_wrong_codes_invalidate_the_pairing_session() {
+    let (server, _backend, dir) = start_server("wrong-code").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let wrong = if ticket.code == "000000" {
+        "111111"
+    } else {
+        "000000"
+    };
+    let mut socket = connect(&server, &server.pin())
+        .await
+        .expect("pinned TLS connect");
+    send(
+        &mut socket,
+        "c-1",
+        MessageBody::Hello(nf_remote_proto::Hello {
+            client_name: "Guess Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: nf_remote_proto::Platform::Other,
+            capabilities: vec![],
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::HelloAck(_)
+    ));
+
+    for attempt in 0..5 {
+        send(
+            &mut socket,
+            &format!("c-auth-{attempt}"),
+            MessageBody::Auth(nf_remote_proto::Auth {
+                method: nf_remote_proto::AuthMethod::PairingCode,
+                token: None,
+                code: Some(wrong.to_string()),
+                device_name: None,
+            }),
+        )
+        .await;
+        let error = receive(&mut socket).await;
+        match error.body {
+            MessageBody::Error(error) => {
+                assert_eq!(error.code, ErrorCode::PairingInvalid);
+                assert!(!error.retryable);
+                assert!(error.message.len() < 300);
+            }
+            other => panic!("expected pairing_invalid, got {other:?}"),
+        }
+    }
+    assert!(
+        server.pairing_status().is_none(),
+        "session burned after five failures"
+    );
+    assert!(server.devices().unwrap().is_empty());
+
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_wrong_or_missing_pin_is_rejected_before_any_message() {
+    let (server, _backend, dir) = start_server("pin").await;
+    let wrong_pin = format!("sha256:{}", "0".repeat(64));
+    let result = connect(&server, &wrong_pin).await;
+    assert!(
+        result.is_err(),
+        "a non-matching leaf pin must fail the TLS handshake"
+    );
+    let exposes = format!("{:?}", result.err().unwrap());
+    assert!(exposes.contains("TLS"), "unexpected error: {exposes}");
+
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn survey_ended_is_a_valid_server_event() {
+    // Keeps the `SurveyEndReason` import exercised by a validation check; the
+    // server only emits survey_ended when a backend asks for it in a future
+    // iteration.
+    let message = Message::new(
+        "s-1",
+        MessageBody::SurveyEnded(nf_remote_proto::SurveyEnded {
+            survey_id: "srv_test".to_string(),
+            reason: SurveyEndReason::Completed,
+        }),
+    );
+    assert!(message.to_json().is_ok());
+}
