@@ -10,6 +10,7 @@ use nih_plug::prelude::*;
 
 use crate::correction::default_correction_json;
 use crate::processor::SoloMode;
+use crate::profile::ProfileSelection;
 
 /// Latency modes exposed to the host.
 ///
@@ -102,6 +103,11 @@ pub struct PluginParams {
     /// so a session reopens without sidecar files; it is not a path parameter.
     #[persist = "correction-json"]
     pub correction_json: Mutex<String>,
+
+    /// Which correction source to apply, plus the fixed profile id. Stored as
+    /// a small validated JSON document (see `profile::ProfileSelection`).
+    #[persist = "profile-settings"]
+    pub profile_settings: Mutex<String>,
 }
 
 impl Default for PluginParams {
@@ -143,6 +149,7 @@ impl Default for PluginParams {
             mono: BoolParam::new("Mono check", false),
             solo: EnumParam::new("Solo", SoloModeParam::Off),
             correction_json: Mutex::new(default_correction_json()),
+            profile_settings: Mutex::new(ProfileSelection::default().to_json()),
         }
     }
 }
@@ -160,6 +167,67 @@ impl PluginParams {
             mono: self.mono.value(),
             solo: self.solo.value().into(),
         }
+    }
+
+    /// Copy the stored correction document out of the params lock.
+    ///
+    /// Control thread only. The returned string is handed to the background
+    /// profile worker; the audio thread never sees it.
+    pub fn correction_json_string(&self) -> String {
+        match self.correction_json.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// Parse the persisted profile selection.
+    ///
+    /// An invalid or oversized persisted value falls back to the compatible
+    /// [`ProfileSelection::default`] rather than failing state load.
+    pub fn profile_selection(&self) -> ProfileSelection {
+        let text = match self.profile_settings.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        match ProfileSelection::from_json(&text) {
+            Ok(selection) => selection,
+            Err(error) => {
+                nih_plug::log::error!(
+                    "Neutrafi Monitor Correction: persisted profile settings are invalid \
+                     ({error}); using the stored correction instead"
+                );
+                ProfileSelection::default()
+            }
+        }
+    }
+
+    /// Validate and replace the persisted profile selection.
+    ///
+    /// This is the entry point a future editor will call. The audio thread is
+    /// unaffected; the caller sends the new selection to the profile worker.
+    #[allow(dead_code)] // Reserved for the plugin editor; exercised by unit tests.
+    pub fn set_profile_selection(
+        &self,
+        selection: &ProfileSelection,
+    ) -> Result<(), crate::profile::ProfileLoadError> {
+        let mut selection = selection.clone();
+        selection.validate()?;
+        let text = selection.to_json();
+        if text.len() > crate::profile::MAX_PROFILE_SETTINGS_BYTES {
+            return Err(crate::profile::ProfileLoadError::TooLarge {
+                path: "profile-settings".to_string(),
+                len: text.len(),
+                max: crate::profile::MAX_PROFILE_SETTINGS_BYTES,
+            });
+        }
+        match self.profile_settings.lock() {
+            Ok(mut guard) => *guard = text,
+            Err(poisoned) => {
+                let mut guard = poisoned.into_inner();
+                *guard = text;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -223,5 +291,56 @@ mod tests {
         assert!(LatencyMode::ZeroLatency.is_implemented());
         assert!(!LatencyMode::Balanced.is_implemented());
         assert!(!LatencyMode::LinearPhase.is_implemented());
+    }
+}
+
+#[cfg(test)]
+mod profile_state_tests {
+    use super::*;
+    use crate::profile::{ProfileMode, MAX_PROFILE_SETTINGS_BYTES};
+
+    #[test]
+    fn profile_settings_default_to_the_stored_correction() {
+        let params = PluginParams::default();
+        assert_eq!(params.profile_selection(), ProfileSelection::default());
+        assert_eq!(
+            params.profile_selection().mode,
+            ProfileMode::StoredCorrection
+        );
+    }
+
+    #[test]
+    fn profile_selection_round_trips_through_the_persisted_field() {
+        let params = PluginParams::default();
+        let selection = ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("studio-room".to_string()),
+        };
+        params
+            .set_profile_selection(&selection)
+            .expect("valid selection");
+        assert_eq!(params.profile_selection(), selection);
+    }
+
+    #[test]
+    fn oversized_or_invalid_profile_settings_fall_back_instead_of_panicking() {
+        let params = PluginParams::default();
+        *params.profile_settings.lock().expect("lock") = "x".repeat(MAX_PROFILE_SETTINGS_BYTES + 1);
+        assert_eq!(params.profile_selection(), ProfileSelection::default());
+
+        *params.profile_settings.lock().expect("lock") =
+            r#"{"mode":"fixed","profileId":"../escape"}"#.to_string();
+        assert_eq!(params.profile_selection(), ProfileSelection::default());
+    }
+
+    #[test]
+    fn invalid_selection_is_rejected_by_the_setter() {
+        let params = PluginParams::default();
+        let selection = ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("../escape".to_string()),
+        };
+        assert!(params.set_profile_selection(&selection).is_err());
+        assert_eq!(params.profile_selection(), ProfileSelection::default());
     }
 }

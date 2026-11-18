@@ -16,7 +16,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
 | `crates/nf-room` | Room-correction offline bench (R0): ESS sweep/deconvolution, synthetic image-source rooms, IR analysis, WAV/REW and mic-calibration import, IIR designer preview, versioned room-profile schema |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
-| `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (nih-plug): correction, trim, preamp, dry/wet, mono and L/R solo |
+| `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (vendored, patched nih-plug): desktop-profile loading, correction, trim, preamp, dry/wet, mono and L/R solo |
 | `xtask` | `cargo xtask` alias using `nih_plug_xtask` to bundle the CLAP |
 | `plugin-wrapper` | CMake project wrapping the built CLAP as VST3 + AUv2 via clap-wrapper |
 | `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/` |
@@ -63,7 +63,8 @@ CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq
 
 ### Monitor Correction plugin
 
-The DAW plugin is a CLAP built on nih-plug; VST3 and AUv2 are produced by
+The DAW plugin is a CLAP built on a vendored, locally patched nih-plug
+(pinned revision; see `third_party/nih-plug/PATCHES.md`); VST3 and AUv2 are produced by
 wrapping that CLAP with clap-wrapper (see
 [`crates/nf-plugin/README.md`](crates/nf-plugin/README.md) for the licence
 rationale and realtime contract).

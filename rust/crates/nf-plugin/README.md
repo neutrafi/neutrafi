@@ -95,19 +95,100 @@ document looks like this:
 
 A bare `nf-eq::GlobalEq` JSON object is also accepted for hand-edited/imported
 files. Invalid JSON, an unknown `kind`/`schemaVersion`, or an invalid filter set
-is rejected on the control thread and the plugin falls back to flat rather than
-publishing a partially valid bank. v1 ships **no built-in headphone profiles**
-(import-only per BRIEF §1a).
+is rejected off the audio thread; the plugin keeps the last good correction
+rather than publishing a partially valid bank. v1 ships **no built-in headphone
+profiles** (import-only per BRIEF §1a).
+
+The profile selection (`storedCorrection`, `followActiveDesktop`, or `fixed`
+plus an optional profile id) is persisted as a second, size-capped JSON document
+(`#[persist = "profile-settings"]`, 4 KiB limit). `storedCorrection` is the
+default, so sessions created before profile loading keep their exact correction.
+An invalid or oversized selection falls back to the default instead of failing
+state load.
+
+## Desktop profile loading
+
+The plugin can follow the desktop app's active profile. A background worker
+thread resolves the profile store, reads and validates one `nf-profile`
+document, converts it to an `nf-eq` document, compiles the
+[`CorrectionBank`](src/processor.rs) for the host sample rate, and publishes it
+through the existing triple buffer. `process()` never reads a file, allocates,
+or locks; see the realtime contract below.
+
+**Store location.** The desktop app writes `<app data>/profiles/<id>.json` and
+`active.json` (see `rust/apps/desktop/src/profile_store.rs`). For the identifier
+`org.neutrafi.eq` in `rust/apps/desktop/tauri.conf.json` that is:
+
+| Platform | Directory |
+|---|---|
+| macOS | `~/Library/Application Support/org.neutrafi.eq/profiles/` |
+| Windows | `%APPDATA%\org.neutrafi.eq\profiles\` |
+| Linux | `$XDG_DATA_HOME/org.neutrafi.eq/profiles/` (or `~/.local/share/...`) |
+
+Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
+development. In follow/fixed mode the worker re-reads the pointer and profile
+every 300 ms (the editor spec's refresh budget) and publishes a new bank only
+when the composed correction actually changed, so polling never resets filter
+state or clicks. `storedCorrection` mode never polls; it refreshes on
+`initialize()` and state loads.
+
+**Conversion.** `src/profile.rs` composes one `nf-eq` document:
+
+| Profile input | Plugin conversion |
+|---|---|
+| Headphone correction, parametric | Bands copied directly to `nf-eq` parametric bands |
+| Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
+| `tone.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) |
+| `tone.userEq` | Graphic bands summed; parametric bands appended within the shared 16-band budget |
+| `safety.headroomDb` | Subtracted from the compiled bank preamp (attenuation only) |
+| `headphone.preampDb`, `userEq.preampDb` | Added to the bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
+| Room correction | Rejected: the room document is out of scope for the plugin in v1, and applying only part of the profile would be misleading |
+
+If a parametric headphone correction and the user EQ together exceed 16 bands,
+the remaining user-EQ bands are dropped and the status carries a note rather
+than failing the whole profile.
+
+**Failure behaviour.** A missing `active.json`, an unreadable or invalid
+profile, an id/path mismatch, or an oversized document leaves the last good
+bank published. The status records the error and the last good profile name; the
+plugin never silently switches to flat (except when there is no previous good
+configuration at all).
+
+**Sample-rate mismatch.** A profile records the sample rate it was designed
+for. The plugin recomputes all coefficients at the host rate and still applies
+it, but sets `sample_rate_mismatch` in the status so a future editor can show
+the product copy ("built at 96 kHz, host is 48 kHz. Re-design it in
+Neutrafi."). It does not reject the profile; rejecting would make a 48 kHz
+desktop profile unusable in a 44.1 kHz session.
+
+**Double correction.** The product decision is to warn and offer **Disable
+systemwide**, never to bypass the plugin silently (BRIEF §1a, DECISIONS #16).
+The desktop pointer may grow a `systemwide` (or `systemwideActive`) boolean and
+an `outputDeviceUid`. The plugin sets `ProfileStatus::systemwide_correction`
+whenever that boolean is true. CLAP exposes no host output-device identity, so
+the plugin cannot prove that systemwide correction targets the *same* output:
+the heuristic is deliberately conservative and may warn when systemwide is
+active on another device. It is documented at the top of `src/profile.rs`.
+`outputDeviceUid` is parsed and exposed in the status for the future editor, but
+is not matched yet.
+
+**Host-visible text.** nih-plug has no arbitrary read-only text parameter, so
+the profile name, state, warnings and error detail are exposed through
+`MonitorCorrection::profile_status()` for the future editor, not as a host
+parameter. The values are logged when they change.
 
 ## Realtime contract
 
 `process()` is allocation-free, lock-free, log-free and I/O-free:
 
-- The correction is compiled off the audio thread into a fixed-size,
-  `Copy` [`CorrectionBank`](src/processor.rs) (26 stages max: 10 graphic + 16
-  parametric). The audio thread receives it through a small SPSC triple buffer
-  ([`src/triple.rs`](src/triple.rs)); adopting a new bank is two atomic
-  operations plus a fixed-size copy.
+- The correction is compiled off the audio thread by a background profile
+  worker into a fixed-size, `Copy` [`CorrectionBank`](src/processor.rs) (26
+  stages max: 10 graphic + 16 parametric). The audio thread receives it through
+  a small SPSC triple buffer ([`src/triple.rs`](src/triple.rs)); adopting a new
+  bank is two atomic operations plus a fixed-size copy.
+- The worker owns the triple buffer's producer. The control thread only sends
+  it a request (sample rate, selection, stored correction JSON); profile file
+  I/O and JSON parsing never run on the audio or host thread.
 - Filter state lives in a fixed `[[BiquadState; 2]; 26]` array. `reset()` and
   bank adoption zero it in place; nothing is allocated.
 - Inputs are sanitised before the recursive filters, so a NaN/infinity cannot
@@ -189,78 +270,65 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 27 passed (processing core, JSON state + size guard, params, triple buffer) |
+| `cargo test -p nf-plugin` | 47 passed (processing core, JSON state + size guard, params, triple buffer, profile loading/composition, last-good behaviour) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --no-deps --all-targets -- -D warnings` | clean |
 | `cargo clippy -p nf-plugin -- -D warnings` | currently fails on a pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98; the plugin itself is clean with `--no-deps` |
-| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | 30 passed, 4 failed, 10 skipped (see below) |
+| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | **34 passed, 0 failed, 0 warnings, 10 skipped** (was 30 / 4 / 10 before the vendored nih-plug patches) |
 | `pluginval --validate ".../Neutrafi Monitor Correction.vst3" --strictness-level 5 --skip-gui-tests` | SUCCESS |
-| `auval -v aufx mcor OpVo` | PASS after the deep ad-hoc signature; manufacturer `OpVo`, subtype `mcor`, type `aufx` |
+| `auval -v aufx mcor OpVo` | AU VALIDATION SUCCEEDED after the deep ad-hoc signature; manufacturer `OpVo`, subtype `mcor`, type `aufx` |
 
-`clap-validator` 0.4.1 reports 4 failures (30 passed, 0 warnings, 10 skipped):
+The four previously failing `clap-validator` tests now pass:
 
-- `state-reproducibility-basic`, `-binary` and `-buffered`: after
-  `clap_plugin_state.load` nih-plug restores the parameter atomics but does not
-  request a host parameter rescan. The validator notices that its cached values
-  changed "without a rescan request". This is a nih-plug CLAP wrapper
-  limitation, not a DSP or state bug (pluginval's state test passes).
-- `state-invalid-random`: CRASHED (SIGABRT) because nih-plug's `ext_state_load`
-  trusts an 8-byte state-length prefix and allocates that many bytes before
-  validating it. The validator's random 3 × 1 MB chunks produced a request for
-  ~1.0 EB, which aborts the process. This is an upstream nih-plug robustness
-  issue, not reachable from the audio thread.
+- `state-reproducibility-basic`, `-binary` and `-buffered` pass because the
+  patched `ext_state_load` posts `Task::RescanParamValues` after a successful
+  state load.
+- `state-invalid-random` passes because the patched `ext_state_load` rejects a
+  length prefix above 64 MiB and reads the payload in bounded chunks instead of
+  trusting it for `Vec::with_capacity()`.
 
 ### State load safety
 
-Both remaining failures live in nih-plug's CLAP wrapper, at the pinned revision
-`de421011f41a6d10fc8c7a6084e4f4dee0143683`, which is also upstream `HEAD`.
-`MonitorCorrection` supplies only a `Plugin`/`ClapPlugin` implementation; the
-`clap_plugin_state.load` callback is generated by `nih_export_clap!` around
-`Wrapper<P>`, so this crate cannot replace it. The two required upstream
-changes are:
+The fixes live in the vendored nih-plug copy under
+`rust/third_party/nih-plug/` (upstream ISC, pinned to
+`de421011f41a6d10fc8c7a6084e4f4dee0143683`), wired through the `[patch]` section
+in `rust/Cargo.toml`:
 
-1. In `Wrapper::ext_state_load`, validate the 8-byte length prefix before
-   `Vec::with_capacity(length as usize)` (and cap it, e.g. at 64 MiB).
+1. `Wrapper::ext_state_load` validates the 8-byte length prefix against
+   `MAX_STATE_BYTES` (64 MiB) and reads the payload in 64 KiB chunks. CLAP
+   streams have no size query, so the chunked read also prevents a corrupt but
+   in-range prefix from allocating the full buffer before any bytes arrive.
+2. After a successful `set_state_inner`, it schedules
+   `Task::RescanParamValues` so hosts invalidate their cached parameter values.
 
-   ```rust
-   let length = u64::from_le_bytes(length_bytes);
-   if length > MAX_STATE_BYTES {
-       nih_debug_assert_failure!("State buffer length {length} exceeds the limit");
-       return false;
-   }
-   ```
-
-2. After a successful `set_state_inner(&mut state)`, schedule
-   `Task::RescanParamValues`. `set_state_inner` only posts
-   `Task::ParameterValuesChanged`; the GUI path
-   (`set_state_object_from_gui`) already posts the rescan task.
-
-   ```rust
-   let success = wrapper.set_state_inner(&mut state);
-   if success {
-       let task_posted = wrapper.schedule_gui(Task::RescanParamValues);
-       nih_debug_assert!(task_posted, "The task queue is full, dropping task...");
-   }
-   success
-   ```
-
-Vendoring nih-plug is not acceptable, and a `[patch]` entry would require a
-published fork of this pinned revision, which does not exist. The fixes are
-therefore documented rather than applied here.
-
-What this crate **can** guard is its own persisted correction document:
-`correction.rs` rejects anything above `MAX_CORRECTION_JSON_BYTES` (64 KiB)
-*before* JSON parsing or allocating proportional to the input, with tests for
-both the oversized case and the exact-size boundary. That does not change
-`state-invalid-random`, because the unsafe allocation happens in the wrapper
-before our `#[persist]` string is deserialised.
+The exact diff, provenance, omitted upstream crates (~1.1 MiB vendored of a
+6.7 MiB checkout) and the update procedure are in
+[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md);
+the proposed upstream change is drafted in
+[`PATCHES.md`](../../third_party/nih-plug/PATCHES.md). This crate also
+keeps its own defense-in-depth caps: `correction.rs` rejects correction JSON
+above 64 KiB and `profile.rs` rejects profile selection JSON above 4 KiB and
+profile documents above 1 MiB before parsing.
 
 The 10 skipped tests are for MIDI/note/GUI features this effect does not
 implement.
 
 ## Known limitations
 
-- No plugin GUI/editor yet; host generic UI only.
+- No plugin GUI/editor yet; host generic UI only. Profile modes and a fixed
+  profile id are stored in plugin state and can be set through
+  `PluginParams::set_profile_selection` / `MonitorCorrection::profile_status`,
+  but there is no editor to choose them yet. `storedCorrection` is the default.
+- The profile worker polls `active.json` and the selected profile every 300 ms
+  in follow/fixed mode. It publishes only when the composed correction changed.
+  There is no editor yet to switch modes or force an immediate refresh.
+- Profile sample-rate mismatches are reported, but the profile is still applied
+  with recomputed coefficients rather than rejected.
+- Room profiles are rejected in v1; only headphone correction, tone/target and
+  safety are applied.
+- Graphic/response headphone corrections and the preference target are fitted
+  to the ten-band graphic EQ, so the plugin's response is an approximation at
+  the band centres; parametric headphone corrections are exact `nf-eq` bands.
 - `Balanced` and `LinearPhase` are reserved enum values and currently use the
   zero-latency engine. Latency is always 0.
 - The correction is an IIR bank (`nf-eq` vocabulary), not a convolution engine.
@@ -277,7 +345,9 @@ implement.
 The plugin is **GPL-3.0-or-later**, like the rest of Neutrafi. Third-party
 licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
-- nih-plug — ISC
+- nih-plug — ISC, **vendored and locally patched** at
+  `rust/third_party/nih-plug` (see `PATCHES.md`); the ISC notice is included
+  in `THIRD_PARTY_NOTICES.md`
 - CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys` — MIT
 - AudioUnitSDK — Apache-2.0
 - `vst3-sys` (GPL-3.0) — **not linked**

@@ -47,3 +47,11 @@ nf-headphone = { path = "crates/nf-headphone" }
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# nih-plug is vendored under `third_party/nih-plug` (upstream ISC, pinned to
+# de421011f41a6d10fc8c7a6084e4f4dee0143683) so the two CLAP wrapper state-load
+# fixes in `third_party/nih-plug/PATCHES.md` are part of the build. The
+# `nih_plug_xtask` bundler is still consumed from the pinned git revision; it
+# contains no state-loading code.
+[patch."https://github.com/robbert-vdh/nih-plug.git"]
+nih_plug = { path = "third_party/nih-plug" }

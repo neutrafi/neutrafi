@@ -6,7 +6,7 @@ repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
 
 | Component | Version pinned here | Licence | How it is used |
 |---|---|---|---|
-| [nih-plug](https://github.com/robbert-vdh/nih-plug) | git `de421011f41a6d10fc8c7a6084e4f4dee0143683` | ISC | CLAP wrapper and parameter framework |
+| [nih-plug](https://github.com/robbert-vdh/nih-plug) | git `de421011f41a6d10fc8c7a6084e4f4dee0143683`, **vendored and patched** under `rust/third_party/nih-plug/` | ISC | CLAP wrapper and parameter framework |
 | [CLAP](https://github.com/free-audio/clap) | 1.2.10 (wrapper) / 1.2.2 ABI via nih-plug's `clap-sys` | MIT | C ABI |
 | [clap-wrapper](https://github.com/free-audio/clap-wrapper) | v0.17.0 | MIT | CLAP → VST3 / AUv2 |
 | [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) | v3.8.0_build_66 (3.8.0) | MIT | VST3 wrapper only |
@@ -16,7 +16,22 @@ repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
 
 `vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
 `default-features = false` and this crate does not implement `Vst3Plugin`.
-`nf-eq` is the workspace's own GPL-3.0-or-later DSP crate.
+`nf-eq`, `nf-profile` and `nf-target` are the workspace's own
+GPL-3.0-or-later crates.
+
+## Modifications to nih-plug
+
+Neutrafi vendors only the `nih_plug` crate and its `nih_plug_derive` path
+dependency from the pinned revision. Two local changes in
+`src/wrapper/clap/wrapper.rs` fix CLAP state loading: the state length prefix is
+capped and read in bounded chunks before allocation, and a successful state
+load requests a host parameter rescan. The exact diff, provenance and update
+procedure are in
+[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
+All other vendored files are unchanged; the upstream ISC licence text is
+reproduced below and in `rust/third_party/nih-plug/LICENSE`. A proposed
+upstream change is drafted in
+[`PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
 
 ## ISC — nih-plug
 

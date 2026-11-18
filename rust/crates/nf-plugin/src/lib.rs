@@ -24,28 +24,38 @@
 mod correction;
 mod params;
 mod processor;
+mod profile;
 mod triple;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use nih_plug::prelude::*;
 
-use correction::compile_correction_json;
 use params::PluginParams;
 use processor::{CorrectionBank, MonitorProcessor, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
+use profile::{ProfileWorker, WorkerRequest};
 use triple::{triple_buffer, Consumer, Producer};
+
+pub use profile::{
+    ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
+};
 
 /// The nih-plug plugin instance.
 ///
 /// Real-time discipline: `process()` performs no allocation, deallocation,
-/// locking, logging or I/O. A new correction is compiled by the control thread
-/// and handed over through a lock-free triple buffer; the audio thread adopts
-/// it with a fixed-size copy and clears its fixed-size state array.
+/// locking, logging or I/O. Profile files are read and converted to a
+/// [`CorrectionBank`] by a background worker thread; the audio thread adopts a
+/// published bank with a fixed-size copy and clears its fixed-size state array.
 pub struct MonitorCorrection {
     params: Arc<PluginParams>,
     processor: MonitorProcessor,
-    producer: Producer<CorrectionBank>,
+    /// Kept until `initialize()` starts the profile worker, which owns it.
+    producer: Option<Producer<CorrectionBank>>,
     consumer: Consumer<CorrectionBank>,
+    /// Background profile loader. Owns the triple buffer's producer after
+    /// `initialize()`; the control thread only sends it requests.
+    worker: Option<ProfileWorker>,
+    status: Arc<Mutex<ProfileStatus>>,
     sample_rate: u32,
 }
 
@@ -54,37 +64,76 @@ impl Default for MonitorCorrection {
         let params = Arc::new(PluginParams::default());
         let sample_rate = 48_000;
         let (producer, consumer) = triple_buffer(CorrectionBank::flat(sample_rate));
+        let status = Arc::new(Mutex::new(ProfileStatus::initial(
+            params.profile_selection(),
+        )));
 
         Self {
             params,
             processor: MonitorProcessor::new(sample_rate),
-            producer,
+            producer: Some(producer),
             consumer,
+            worker: None,
+            status,
             sample_rate,
         }
     }
 }
 
 impl MonitorCorrection {
-    /// Read the persisted correction JSON, compile it for the current sample
-    /// rate and publish it to the audio thread. Runs on the control thread.
-    fn publish_stored_correction(&mut self) {
-        let json = match self.params.correction_json.lock() {
+    /// Read-only profile status for the future editor (or diagnostics).
+    ///
+    /// nih-plug does not expose arbitrary host-visible text parameters, so the
+    /// profile name and warnings are published through this accessor for the
+    /// future editor instead of a parameter.
+    pub fn profile_status(&self) -> ProfileStatus {
+        match self.status.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
-        };
+        }
+    }
 
-        match compile_correction_json(self.sample_rate, &json) {
-            Ok(bank) => {
-                let _recycled = self.producer.write(bank);
+    fn profile_request(&self) -> WorkerRequest {
+        WorkerRequest {
+            sample_rate: self.sample_rate,
+            selection: self.params.profile_selection(),
+            fallback_correction_json: self.params.correction_json_string(),
+            profiles_dir: None,
+        }
+    }
+
+    /// Ask the background worker to reload, starting it on first use.
+    ///
+    /// This runs on the control thread during `initialize()` (including the
+    /// re-initialize nih-plug performs after a state load). It never blocks on
+    /// file I/O: the worker does the loading and publishes the bank when it is
+    /// ready.
+    fn refresh_profile(&mut self) {
+        let request = self.profile_request();
+
+        if let Some(worker) = &self.worker {
+            if worker.update(request) {
+                return;
             }
-            Err(error) => {
-                nih_plug::log::error!(
-                    "Neutrafi Monitor Correction: stored correction is invalid ({error}); \
-                     falling back to a flat correction"
-                );
-                let _recycled = self.producer.write(CorrectionBank::flat(self.sample_rate));
-            }
+            nih_plug::log::error!(
+                "Neutrafi Monitor Correction: the profile loader stopped; keeping the last \
+                 published correction"
+            );
+            return;
+        }
+
+        if let Some(producer) = self.producer.take() {
+            let worker = ProfileWorker::start(request, producer);
+            self.status = worker.status();
+            self.worker = Some(worker);
+        }
+    }
+}
+
+impl Drop for MonitorCorrection {
+    fn drop(&mut self) {
+        if let Some(mut worker) = self.worker.take() {
+            worker.stop();
         }
     }
 }
@@ -124,7 +173,7 @@ impl Plugin for MonitorCorrection {
     ) -> bool {
         self.sample_rate =
             (buffer_config.sample_rate.round() as u32).clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
-        self.publish_stored_correction();
+        self.refresh_profile();
 
         // Only the zero-latency mode is implemented; `LatencyMode` reserves
         // the other choices and still maps to this path, so every mode reports
@@ -213,6 +262,19 @@ mod tests {
         assert!(plugin.processor.bank().is_flat());
         assert_eq!(plugin.processor.sample_rate(), 48_000);
         assert_eq!(plugin.sample_rate, 48_000);
+    }
+
+    #[test]
+    fn default_profile_status_is_serialisable_before_the_first_load() {
+        let plugin = MonitorCorrection::default();
+        let status = plugin.profile_status();
+        assert_eq!(status.state, profile::ProfileRuntimeState::Loading);
+        assert_eq!(
+            status.selection.mode,
+            profile::ProfileMode::StoredCorrection
+        );
+        let json = status.to_json();
+        assert!(json.contains("\"state\":\"loading\""));
     }
 
     #[test]
