@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "kind": "neutrafi.roomProfile",
+  "id": "7C9E0000000000000000000000000001",
+  "createdAt": "2026-01-01T00:00:00Z",
+  "device": {
+    "platform": "macos",
+    "uid": "synthetic-device-uid",
+    "sampleRate": 48000,
+    "channelMap": ["L", "R"]
+  },
+  "seatId": "main",
+  "mic": {
+    "model": "UMIK-1",
+    "serial": "0000001",
+    "orientation": "90",
+    "calibration": {
+      "path": "mic/synthetic-umik-90.txt",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "measurements": [
+    {
+      "id": "p0-L",
+      "channel": "left",
+      "ir": {
+        "path": "ir/p0-L.wav",
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "directDelaySamples": 37,
+      "snrDb": 42.0,
+      "calibrationApplied": true
+    },
+    {
+      "id": "p0-R",
+      "channel": "right",
+      "ir": {
+        "path": "ir/p0-R.wav",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "directDelaySamples": 39,
+      "snrDb": 41.0,
+      "calibrationApplied": true
+    }
+  ],
+  "target": {
+    "curve": [
+      { "hz": 20, "db": 6.0 },
+      { "hz": 1000, "db": 0.0 },
+      { "hz": 20000, "db": -6.0 }
+    ],
+    "maxBoostDb": 6.0,
+    "maxCutDb": 12.0,
+    "smoothingOctaves": 0.167
+  },
+  "filter": {
+    "kind": "iir",
+    "sampleRate": 48000,
+    "bands": [
+      { "kind": "peaking", "hz": 63.0, "gainDb": -4.2, "q": 4.0 }
+    ],
+    "preampDb": -3.1
+  },
+  "verification": {
+    "deviationRmsDb": 1.8
+  }
+}

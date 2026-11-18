@@ -1,0 +1,21 @@
+# Synthetic 90-degree microphone calibration file authored for Neutrafi tests.
+# This is NOT a real microphone measurement and must never be shipped as one.
+# Shape only: small low-frequency roll-off, a broad presence lift and a
+# high-frequency roll-off. Frequencies are strictly increasing.
+Sens Factor =1.2345dB, SERNO: 0000001
+20 -1.2
+30 -1.0
+50 -0.7
+80 -0.45
+100 -0.35
+200 -0.15
+500 -0.05
+1000 0.0
+2000 0.1
+4000 0.2
+6000 0.25
+8000 0.2
+10000 0.1
+12000 0.0
+16000 -0.4
+20000 -1.0

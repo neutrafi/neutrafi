@@ -1,0 +1,20 @@
+[package]
+name = "nf-room"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Neutrafi room-correction offline bench: ESS measurement, synthetic rooms, IR analysis, import, mic calibration and IIR design"
+
+[dependencies]
+nf-eq.workspace = true
+nf-target.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+hound.workspace = true
+rustfft = "6"
+realfft = "3"
+
+[dev-dependencies]
+proptest = "1"

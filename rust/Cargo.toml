@@ -7,6 +7,7 @@ members = [
     "crates/nf-profile",
     "crates/nf-headphone",
     "crates/nf-remote-proto",
+    "crates/nf-room",
     "crates/nf-plugin",
     "xtask",
     "crates/nf-cli",

@@ -14,6 +14,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-target` | Neutrafi's authored Preference target curve: bass/tilt/treble parametric stages plus a configurable ear-gain placeholder; presets Preference, Flat, Gentle tilt, Bass-forward |
 | `crates/nf-profile` | Versioned Profile document (output + correction + tone + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
+| `crates/nf-room` | Room-correction offline bench (R0): ESS sweep/deconvolution, synthetic image-source rooms, IR analysis, WAV/REW and mic-calibration import, IIR designer preview, versioned room-profile schema |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
 | `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (nih-plug): correction, trim, preamp, dry/wet, mono and L/R solo |
 | `xtask` | `cargo xtask` alias using `nih_plug_xtask` to bundle the CLAP |
@@ -27,7 +28,7 @@ The workspace is intentionally usable without Tauri:
 
 ```sh
 cd rust
-cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-cli
+cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-room -p nf-cli
 cargo run -p nf-cli -- response --config fixtures/global-eq.apo --points 32
 cargo run -p nf-cli -- process-wav --config fixtures/global-eq.apo \
   --input input.wav --output equalized.wav
@@ -161,6 +162,35 @@ correction caps with line-numbered errors, and never extrapolates outside the
 file's frequency range. `rust/fixtures/headphones/` contains only synthetic
 Neutrafi-authored test files; no AutoEQ results are copied.
 
+## Room-correction offline bench (R0)
+
+`crates/nf-room` is the clean, pure-Rust room-correction core. It has no audio
+I/O, device access or UI: it takes samples, text files and paths and returns
+numbers. The R0 bench is:
+
+```sh
+cd rust
+CARGO_HOME=/tmp/nf-cargo cargo test -p nf-room
+CARGO_HOME=/tmp/nf-cargo cargo run -p nf-room --example bench
+```
+
+It implements a Farina exponential sine sweep and matched inverse, regularised
+FFT deconvolution, deterministic shoebox image-source rooms with per-wall
+absorption or an RT60 target (44.1/48/96 kHz, fractional delays, seeded noise),
+direct-sound detection, frequency-dependent windowing, 1/3–1/48-octave
+smoothing, Schroeder T20/T30 and band RT60, SNR estimation, REW/UMIK-style
+microphone calibration (canonical `-response_db`, normalised at 1 kHz, no
+extrapolation), mono WAV and REW text import with line-numbered errors, a
+1/3-octave deviation scorecard, and a preview of the 16-band minimum-phase IIR
+designer with +6/−12 dB caps and narrow-null protection.
+
+Room data is a separate versioned document (`schemaVersion: 1`,
+`kind: neutrafi.roomProfile`). Sidecars are relative paths plus SHA-256.
+Proprietary REW `.mdat`/`.req` and proprietary project files are
+deliberately rejected. Tests use only synthetic fixtures under
+`fixtures/room/`; no vendor calibration, target curve or room measurement is
+included.
+
 ## Live macOS path
 
 `crates/nf-audio-macos` contains a small Objective-C shim that creates a private
@@ -181,7 +211,7 @@ pressing Start. The shim is transitional; the migration plan replaces it with
 ## Verification
 
 ```sh
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-cli
+CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-room -p nf-cli
 CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
 CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
 ```
