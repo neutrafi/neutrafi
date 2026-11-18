@@ -1,0 +1,13 @@
+# Synthetic Neutrafi test fixture. Not a real headphone measurement.
+frequency,raw
+20,88.5
+50,89.0
+100,89.5
+200,90.0
+500,90.5
+1000,90.0
+2000,89.0
+4000,87.5
+8000,86.0
+16000,84.5
+20000,83.0

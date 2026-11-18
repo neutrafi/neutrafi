@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 nf-eq.workspace = true
 nf-apo.workspace = true
+nf-target.workspace = true
+nf-profile.workspace = true
+nf-headphone.workspace = true
 clap.workspace = true
 hound.workspace = true
 serde.workspace = true

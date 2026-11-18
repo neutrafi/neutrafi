@@ -3,11 +3,21 @@ resolver = "2"
 members = [
     "crates/nf-eq",
     "crates/nf-apo",
+    "crates/nf-target",
+    "crates/nf-profile",
+    "crates/nf-headphone",
     "crates/nf-cli",
     "crates/nf-audio-macos",
     "apps/desktop",
 ]
-default-members = ["crates/nf-eq", "crates/nf-apo", "crates/nf-cli"]
+default-members = [
+    "crates/nf-eq",
+    "crates/nf-apo",
+    "crates/nf-target",
+    "crates/nf-profile",
+    "crates/nf-headphone",
+    "crates/nf-cli",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,8 +32,12 @@ thiserror = "2"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 hound = "3"
+sha2 = "0.10"
 nf-eq = { path = "crates/nf-eq" }
 nf-apo = { path = "crates/nf-apo" }
+nf-target = { path = "crates/nf-target" }
+nf-profile = { path = "crates/nf-profile" }
+nf-headphone = { path = "crates/nf-headphone" }
 
 [profile.release]
 lto = "thin"

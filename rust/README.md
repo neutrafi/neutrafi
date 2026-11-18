@@ -1,8 +1,9 @@
 # Neutrafi Rust core
 
 This is the first Rust vertical slice for the Neutrafi migration. It implements
-the **global equalizer** from the migration plan and an Equalizer APO-compatible
-configuration surface.
+the **global equalizer** from the migration plan, an Equalizer APO-compatible
+configuration surface, the **Profile document**, Neutrafi's authored
+**Preference target**, and **user-initiated headphone import**.
 
 ## Workspace
 
@@ -10,7 +11,10 @@ configuration surface.
 |---|---|
 | `crates/nf-eq` | Sample-rate-aware global EQ engine: 10-band graphic EQ, up to 16 parametric bands, preamp, response calculation |
 | `crates/nf-apo` | Equalizer APO-compatible parser/exporter for the supported IIR subset |
-| `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON |
+| `crates/nf-target` | Neutrafi's authored Preference target curve: bass/tilt/treble parametric stages plus a configurable ear-gain placeholder; presets Preference, Flat, Gentle tilt, Bass-forward |
+| `crates/nf-profile` | Versioned Profile document (output + correction + tone + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
+| `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
+| `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
 | `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/` |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
@@ -20,10 +24,14 @@ The workspace is intentionally usable without Tauri:
 
 ```sh
 cd rust
-cargo test -p nf-eq -p nf-apo -p nf-cli
+cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-cli
 cargo run -p nf-cli -- response --config fixtures/global-eq.apo --points 32
 cargo run -p nf-cli -- process-wav --config fixtures/global-eq.apo \
   --input input.wav --output equalized.wav
+cargo run -p nf-cli -- profile validate fixtures/profiles/example-profile.json
+cargo run -p nf-cli -- target sample --bass 6 --tilt -6 --treble 0 --points 32
+cargo run -p nf-cli -- headphone import fixtures/headphones/synthetic-parametric.txt \
+  --name "My HD 600" --out /tmp/my-hd600-profile.json
 ```
 
 Desktop UI:
@@ -79,6 +87,46 @@ Channel: L | R | L R | Both
 bands. Unsupported Equalizer APO features (Convolution, VST, Delay, Copy,
 Includes) are intentionally rejected, not silently ignored.
 
+## Profile document
+
+A Profile is the recall unit: `output` binding, `correction` (none, headphone,
+or a room reference), `tone` (target + user EQ), `safety`, `latencyMode` and
+`provenance`. It is versioned JSON (`schemaVersion: 1`) with a migration hook;
+newer versions are rejected, never silently reinterpreted. Room data is a
+relative path plus SHA-256; profiles never store absolute paths or audio blobs.
+Correction gains are capped at **+6 dB boost / −12 dB cut**; the user EQ keeps
+the engine's ±24 dB limits. Unknown top-level fields are preserved on save.
+
+The full schema and validation rules are documented in
+`crates/nf-profile/src/lib.rs`; `fixtures/profiles/example-profile.json` is a
+valid synthetic example.
+
+## Preference target
+
+`nf-target` generates Neutrafi's own curve from parametric stages: 105 Hz
+low shelf, 1 kHz tilt (−6 dB at 20 kHz by default), 10 kHz treble shelf, and a
++4 dB broad 3 kHz ear-gain placeholder. The complete curve is 0 dB at 1 kHz and
+contains **no published Harman/AutoEQ curve points**. The ear-gain magnitude is
+configurable (`TargetShape`) and remains pending rig-specific acoustic
+validation. Slider ranges: bass −6…+12 dB, tilt −12…+6 dB, treble −6…+6 dB.
+
+## Headphone import (v1 is import-only)
+
+Neutrafi v1 bundles **no headphone profiles**. `nf-headphone` parses a file
+the user supplies:
+
+- AutoEQ-style `ParametricEQ.txt` (`Preamp:` plus `Filter N: ON PK|LSC|HSC …`);
+  `LSC`/`HSC` map to the engine's `LS`/`HS` vocabulary.
+- AutoEQ-style `GraphicEQ.txt`, kept as a response table.
+- Two-column `frequency,gain` or `frequency,raw` CSV/text. Raw tables are
+  normalised to 0 dB at 1 kHz and must cover 1 kHz.
+
+The import stores the file name and exact SHA-256, rejects duplicate or
+non-monotonic frequencies, NaN/non-finite values and values outside the
+correction caps with line-numbered errors, and never extrapolates outside the
+file's frequency range. `rust/fixtures/headphones/` contains only synthetic
+Neutrafi-authored test files; no AutoEQ results are copied.
+
 ## Live macOS path
 
 `crates/nf-audio-macos` contains a small Objective-C shim that creates a private
@@ -99,14 +147,15 @@ pressing Start. The shim is transitional; the migration plan replaces it with
 ## Verification
 
 ```sh
-CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-cli
+CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-cli
 CARGO_HOME=/tmp/nf-cargo cargo test -p neutrafi-desktop
 CARGO_HOME=/tmp/nf-cargo cargo build -p neutrafi-desktop
 ```
 
-Current tests: 33 core tests (15 EQ, 13 APO, 5 CLI) + 3 desktop tests + 9
-frontend component tests + 8 Playwright E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic EQ
-produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
+Current tests: 92 core tests (15 EQ, 13 APO, 8 CLI, 15 target, 23 profile,
+18 headphone) + 3 desktop tests + 9 frontend component tests + 8 Playwright
+E2E/accessibility tests. A generated 1 kHz tone through a 10-band +6 dB graphic
+EQ produces +6.0 dB at the output (peak 0.1000 -> 0.1995). APO `GraphicEQ` with
 arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.
 

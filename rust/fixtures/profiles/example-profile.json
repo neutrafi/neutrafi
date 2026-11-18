@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "kind": "neutrafi.profile",
+  "id": "prf_example0001",
+  "name": "Example headphone profile",
+  "output": {
+    "platform": "any",
+    "deviceUid": "any",
+    "sampleRate": 48000,
+    "channelMap": ["L", "R"]
+  },
+  "correction": {
+    "mode": "headphone",
+    "modelName": "Neutrafi Synthetic Example",
+    "source": "synthetic-parametric.txt",
+    "fileSha256": "5198418bd1dcdf7d30af7c0fa76932aa7a4334b36c853f622d3cdf678316c189",
+    "kind": "parametric",
+    "bands": [
+      {
+        "enabled": true,
+        "kind": "lowShelf",
+        "frequencyHz": 105.0,
+        "gainDb": 5.5,
+        "q": 0.7,
+        "channel": "both"
+      },
+      {
+        "enabled": true,
+        "kind": "peaking",
+        "frequencyHz": 200.0,
+        "gainDb": -2.0,
+        "q": 1.0,
+        "channel": "both"
+      },
+      {
+        "enabled": true,
+        "kind": "peaking",
+        "frequencyHz": 3000.0,
+        "gainDb": 3.0,
+        "q": 1.2,
+        "channel": "both"
+      },
+      {
+        "enabled": true,
+        "kind": "highShelf",
+        "frequencyHz": 10000.0,
+        "gainDb": -2.5,
+        "q": 0.7,
+        "channel": "both"
+      }
+    ],
+    "points": [],
+    "preampDb": -6.0
+  },
+  "tone": {
+    "target": {
+      "preset": "preference"
+    },
+    "userEq": {
+      "enabled": true,
+      "preampDb": 0.0,
+      "graphic": {
+        "enabled": true,
+        "bandsDb": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      },
+      "parametric": {
+        "enabled": true,
+        "bands": []
+      }
+    }
+  },
+  "safety": {
+    "headroomDb": 5.5,
+    "autoGain": true,
+    "limiterCeilingDbfs": -0.3
+  },
+  "latencyMode": "zeroLatency",
+  "provenance": [
+    {
+      "source": "Neutrafi Synthetic Example (synthetic-parametric.txt)",
+      "licence": "user-supplied; source terms apply",
+      "retrievedAt": "2026-11-18T00:00:00Z",
+      "sha256": "5198418bd1dcdf7d30af7c0fa76932aa7a4334b36c853f622d3cdf678316c189"
+    }
+  ]
+}

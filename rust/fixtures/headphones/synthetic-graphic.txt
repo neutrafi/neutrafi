@@ -1,0 +1,4 @@
+# Synthetic Neutrafi test fixture. Not a real headphone measurement and not
+# copied from any AutoEQ result file. Values are invented for parser tests.
+GraphicEQ: 20 -6.0; 50 -4.0; 100 -2.0; 200 0.0; 500 1.0; 1000 0.0; 2000 -1.0; 4000 -2.0; 8000 -3.0; 16000 -4.0; 20000 -5.0
+Preamp: -1.5 dB
