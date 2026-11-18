@@ -1,0 +1,4 @@
+# nih-plug bundler metadata: maps the Cargo package name to the public plugin
+# name used for the bundle directory and the plugin descriptor.
+[nf-plugin]
+name = "Neutrafi Monitor Correction"

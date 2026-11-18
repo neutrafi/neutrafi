@@ -1,0 +1,102 @@
+# Third-party notices — Neutrafi Monitor Correction
+
+The plugin is part of Neutrafi and is licensed **GPL-3.0-or-later** (see the
+repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
+[`the licence policy`](../../../the licence policy) §C:
+
+| Component | Version pinned here | Licence | How it is used |
+|---|---|---|---|
+| [nih-plug](https://github.com/robbert-vdh/nih-plug) | git `de421011f41a6d10fc8c7a6084e4f4dee0143683` | ISC | CLAP wrapper and parameter framework |
+| [CLAP](https://github.com/free-audio/clap) | 1.2.10 (wrapper) / 1.2.2 ABI via nih-plug's `clap-sys` | MIT | C ABI |
+| [clap-wrapper](https://github.com/free-audio/clap-wrapper) | v0.17.0 | MIT | CLAP → VST3 / AUv2 |
+| [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) | v3.8.0_build_66 (3.8.0) | MIT | VST3 wrapper only |
+| [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) | AudioUnitSDK-1.1.0 | Apache-2.0 | AUv2 wrapper only |
+| [`{fmt}`](https://github.com/fmtlib/fmt) | vendored in clap-wrapper | MIT | clap-wrapper formatting |
+| [PreSonus plugin extensions](https://github.com/fenderdigital/presonus-plugin-extension) | vendored in clap-wrapper | Public domain | clap-wrapper VST3 gain-reduction extension |
+
+`vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
+`default-features = false` and this crate does not implement `Vst3Plugin`.
+`nf-eq` is the workspace's own GPL-3.0-or-later DSP crate.
+
+## ISC — nih-plug
+
+```text
+ISC License
+
+Copyright (c) 2022-2024 Robbert van der Helm
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THIS SOFTWARE.
+```
+
+## MIT — clap-wrapper, CLAP, VST3 SDK, `{fmt}`, `clap-sys`
+
+Copyright holders of the MIT-licensed components:
+
+- clap-wrapper: Copyright (c) 2022 defiantnerd
+- CLAP: Copyright (c) 2021 Alexandre BIQUE
+- VST3 SDK: Copyright (c) 2025 Steinberg Media Technologies GmbH
+- `{fmt}`: Copyright (c) 2012-present, Victor Zverovich and {fmt} contributors
+- `clap-sys`: Copyright (c) 2021 Micah Johnston and contributors
+
+```text
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Apache-2.0 — AudioUnitSDK
+
+AudioUnitSDK is Copyright (c) Apple Inc. and is licensed under the Apache
+License, Version 2.0. AudioUnitSDK is compiled unmodified by clap-wrapper.
+
+```text
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+```
+
+Release artifacts that include the AUv2 wrapper must ship the full Apache-2.0
+text (the pinned SDK contains it at `AudioUnitSDK/LICENSE.txt`) and preserve
+Apple's copyright and attribution notices. No NOTICE file is present in the
+pinned AudioUnitSDK 1.1.0 tree.
+
+## Trademarks
+
+**VST is a trademark of Steinberg Media Technologies GmbH.** It is used here
+only as a descriptive format name. There is no "VST" in the product name,
+company name, bundle name or logo, and no VST logo is used. "CLAP" and
+"Audio Unit" are used descriptively as format names.

@@ -15,6 +15,9 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-profile` | Versioned Profile document (output + correction + tone + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
 | `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
+| `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (nih-plug): correction, trim, preamp, dry/wet, mono and L/R solo |
+| `xtask` | `cargo xtask` alias using `nih_plug_xtask` to bundle the CLAP |
+| `plugin-wrapper` | CMake project wrapping the built CLAP as VST3 + AUv2 via clap-wrapper |
 | `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/` |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
@@ -48,6 +51,25 @@ On this machine cargo cannot write `~/.cargo`; use a writable Cargo home:
 ```sh
 CARGO_HOME=/tmp/nf-cargo cargo test -p nf-eq
 ```
+
+### Monitor Correction plugin
+
+The DAW plugin is a CLAP built on nih-plug; VST3 and AUv2 are produced by
+wrapping that CLAP with clap-wrapper (see
+[`crates/nf-plugin/README.md`](crates/nf-plugin/README.md) for the licence
+rationale and realtime contract).
+
+```sh
+cd rust
+CARGO_HOME=/tmp/nf-cargo cargo xtask bundle nf-plugin --release
+# optional VST3 + AUv2 (macOS, Xcode, CMake >= 3.21, network)
+scripts/build-plugin.sh
+```
+
+Outputs: `target/bundled/Neutrafi Monitor Correction.clap`,
+`target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3` and
+`...component`. The wrappers embed the CLAP; `scripts/build-plugin.sh
+--install` copies all three into `~/Library/Audio/Plug-Ins`.
 
 ## Filter model
 

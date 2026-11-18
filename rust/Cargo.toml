@@ -6,6 +6,8 @@ members = [
     "crates/nf-target",
     "crates/nf-profile",
     "crates/nf-headphone",
+    "crates/nf-plugin",
+    "xtask",
     "crates/nf-cli",
     "crates/nf-audio-macos",
     "apps/desktop",

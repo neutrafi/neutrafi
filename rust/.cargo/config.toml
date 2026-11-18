@@ -1,0 +1,4 @@
+# Convenience alias so the documented command works from `rust/`:
+#   cargo xtask bundle nf-plugin --release
+[alias]
+xtask = "run --package xtask --"
