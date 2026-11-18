@@ -17,6 +17,7 @@ interface AppShellProps {
   statusTone: StatusTone
   signalActive?: boolean
   sampleRate?: number
+  hideTabs?: boolean
   children: ReactNode
   toast?: ReactNode
 }
@@ -87,6 +88,7 @@ export function AppShell({
   statusTone,
   signalActive,
   sampleRate = 48000,
+  hideTabs = false,
   children,
   toast,
 }: AppShellProps) {
@@ -135,20 +137,25 @@ export function AppShell({
           </div>
         </div>
 
-        <div className="border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-appshell-tabbar-bg)] px-3">
-          <TabBar active={activeTab} onChange={onTabChange} idPrefix="shell" />
-        </div>
+        {!hideTabs && (
+          <>
+            <div className="border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-appshell-tabbar-bg)] px-3">
+              <TabBar active={activeTab} onChange={onTabChange} idPrefix="shell" />
+            </div>
 
-        <SignalStrip
-          active={signalActive ?? statusLabel !== 'Correction off'}
-          sampleRate={sampleRate}
-        />
+            <SignalStrip
+              active={signalActive ?? statusLabel !== 'Correction off'}
+              sampleRate={sampleRate}
+            />
+          </>
+        )}
       </header>
 
       <main
         id="main-content"
         role="tabpanel"
-        aria-labelledby={`shell-tab-${activeTab}`}
+        aria-labelledby={hideTabs ? undefined : `shell-tab-${activeTab}`}
+        aria-label={hideTabs ? 'Speaker and room survey' : undefined}
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {children}

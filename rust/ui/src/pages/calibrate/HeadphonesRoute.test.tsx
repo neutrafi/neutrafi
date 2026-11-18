@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
-import { CalibratePage } from './CalibratePage'
+import { HeadphonesRoute } from './HeadphonesRoute'
 import { resetMockBackend } from '@/lib/mock'
 import { seedProfiles } from '@/lib/profiles'
 import type { HeadphoneCorrection, Profile } from '@/types'
@@ -21,11 +21,11 @@ function upload(text: string, name = 'synthetic-parametric.txt') {
   })
 }
 
-describe('CalibratePage headphone import', () => {
+describe('HeadphonesRoute headphone import', () => {
   it('renders line-numbered import errors', async () => {
     render(
       <AppearanceProvider>
-        <CalibratePage onSaveAsProfile={vi.fn()} />
+        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={vi.fn()} />
       </AppearanceProvider>,
     )
 
@@ -47,7 +47,7 @@ describe('CalibratePage headphone import', () => {
     }))
     render(
       <AppearanceProvider>
-        <CalibratePage onSaveAsProfile={onSaveAsProfile} />
+        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={onSaveAsProfile} />
       </AppearanceProvider>,
     )
 

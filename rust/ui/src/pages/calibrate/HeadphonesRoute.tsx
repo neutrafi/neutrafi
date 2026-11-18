@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,7 +18,8 @@ interface ImportErrorRow {
   line?: number
 }
 
-interface CalibratePageProps {
+interface HeadphonesRouteProps {
+  onBack: () => void
   onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
 }
 
@@ -47,7 +49,12 @@ function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '')
 }
 
-export function CalibratePage({ onSaveAsProfile }: CalibratePageProps) {
+/**
+ * `/calibrate/headphones` — W8-2's real import flow, reached from the hub's
+ * Headphones card. Files are parsed, previewed and validated locally, then
+ * saved to the profile store through `onSaveAsProfile`.
+ */
+export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [modelName, setModelName] = useState('')
   const [fileName, setFileName] = useState('')
@@ -97,12 +104,17 @@ export function CalibratePage({ onSaveAsProfile }: CalibratePageProps) {
 
   return (
     <div className="nf-page">
-      <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Calibrate</h1>
-      <p className="mt-1 max-w-[76ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-        Measure speakers and rooms, import headphone profiles, and verify the result. The guided
-        room survey, headphone import and verification flow are specified in the Daylight Studio
-        design; v1 imports the headphone file you downloaded yourself.
-      </p>
+      <Button variant="ghost" size="sm" onClick={onBack}>
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+        Calibrate
+      </Button>
+      <div className="mt-2">
+        <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Headphones</h1>
+        <p className="mt-1 max-w-[76ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+          Import a correction file you downloaded. Neutrafi v1 bundles no headphone profiles; the
+          file is parsed, previewed and saved as a profile on this machine.
+        </p>
+      </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="nf-card p-5" aria-labelledby="headphone-import-title">
@@ -111,9 +123,8 @@ export function CalibratePage({ onSaveAsProfile }: CalibratePageProps) {
             Import a correction file
           </h2>
           <p className="mt-1 max-w-[68ch] text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            Neutrafi v1 bundles no headphone profiles. Use an AutoEQ ParametricEQ or GraphicEQ
-            file, or a two-column frequency/gain text file you obtained yourself. Nothing is fetched
-            or uploaded.
+            Use an AutoEQ ParametricEQ or GraphicEQ file, or a two-column frequency/gain text file
+            you obtained yourself. Nothing is fetched or uploaded.
           </p>
 
           <div className="mt-4 flex flex-wrap items-end gap-3">

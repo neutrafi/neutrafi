@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest'
+import { parseMicCalibration } from '@/lib/micFile'
+
+const VALID = `# UMIK-1 serial 7012345, 90 degrees
+# Sensitivity: -38.0 dB
+20 -0.42
+50 -0.28
+100 -0.11
+1000 0.00
+20000 -1.02`
+
+describe('parseMicCalibration', () => {
+  it('parses a vendor file with header metadata', () => {
+    const result = parseMicCalibration(VALID, 'umik-1_90deg.txt')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.calibration.model).toBe('UMIK-1')
+    expect(result.calibration.serial).toBe('7012345')
+    expect(result.calibration.orientation).toBe(90)
+    expect(result.calibration.sensitivityDb).toBe(-38)
+    expect(result.calibration.rangeLabel).toBe('20 Hz – 20 kHz')
+    expect(result.calibration.pointCount).toBe(5)
+    expect(result.calibration.points[0]).toEqual({ hz: 20, db: -0.42 })
+  })
+
+  it('supports comma and tab columns and Windows newlines', () => {
+    const result = parseMicCalibration('20,-0.5\r\n100\t0.2\r\n20000,-1.1', 'mic.csv')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.calibration.pointCount).toBe(3)
+    expect(result.calibration.orientation).toBeNull()
+    expect(result.calibration.polarity).toBe('ambiguous')
+    expect(result.calibration.model).toBe('mic')
+  })
+
+  it('reports a duplicate frequency with its line number', () => {
+    const result = parseMicCalibration('20 -0.5\n100 0.2\n100 0.1\n200 -1', 'mic.txt')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors).toEqual([{ line: 3, message: 'Duplicate 100 Hz.' }])
+  })
+
+  it('reports a non-monotonic frequency with its line number', () => {
+    const result = parseMicCalibration('20 -0.5\n100 0.2\n50 0.1', 'mic.txt')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0].line).toBe(3)
+    expect(result.errors[0].message).toContain('below the previous')
+  })
+
+  it('reports malformed data rows and fewer than two points', () => {
+    const malformed = parseMicCalibration('20 -0.5\n100\n300 0.1', 'mic.txt')
+    expect(malformed.ok).toBe(false)
+    if (malformed.ok) return
+    expect(malformed.errors.some((error) => error.line === 2)).toBe(true)
+
+    const short = parseMicCalibration('20 -0.5', 'mic.txt')
+    expect(short.ok).toBe(false)
+    if (short.ok) return
+    expect(short.errors[0].message).toContain('at least two points')
+  })
+
+  it('rejects a file with no Hz/dB pairs', () => {
+    const result = parseMicCalibration('Just a note about a microphone', 'notes.txt')
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0].message).toContain('not a frequency response')
+  })
+
+  it('marks a header with an explicit inversion', () => {
+    const result = parseMicCalibration(
+      '# Inverted polarity\n# Model: Test mic\n20 0\n100 1',
+      'x.txt',
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.calibration.polarity).toBe('inverted')
+    expect(result.calibration.model).toBe('Test mic')
+  })
+})

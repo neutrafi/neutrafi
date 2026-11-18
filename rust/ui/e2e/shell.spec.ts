@@ -9,10 +9,8 @@ test('navigates the top tabs by pointer and keyboard', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true')
 
   await page.getByRole('tab', { name: 'Calibrate' }).click()
-  await expect(page.getByRole('heading', { name: 'Calibrate' })).toBeVisible()
-  await expect(
-    page.getByText('The guided room survey, headphone import and verification flow'),
-  ).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Speakers & room' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Home' }).click()
   await page.getByRole('tab', { name: 'Home' }).focus()
@@ -69,17 +67,19 @@ test('bypass keeps Correction on and shows the Bypassed badge', async ({ page })
 
 test('Space holds a momentary bypass and latches after 600 ms', async ({ page }) => {
   await page.getByRole('heading', { name: 'Home', exact: true }).click()
+  // A quick tap must not latch; a 600 ms hold must. Keep both holds short so
+  // the assertion time between down/up cannot itself trip the latch.
   await page.keyboard.down('Space')
-  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
-  await expect(page.getByTestId('correction-status')).toContainText('correction still on')
   await page.keyboard.up('Space')
   await expect(page.getByTestId('status-badge')).toContainText('Corrected')
 
   await page.keyboard.down('Space')
   await page.waitForTimeout(700)
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await expect(page.getByTestId('correction-status')).toContainText('correction still on')
+  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
   await page.keyboard.up('Space')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
-  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
 })
 
 test('appearance changes persist across reload', async ({ page }) => {

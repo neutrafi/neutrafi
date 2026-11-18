@@ -20,7 +20,8 @@ import {
   type TargetPresetId,
   type TargetValues,
 } from '@/lib/target'
-import { CalibratePage } from '@/pages/CalibratePage'
+import { CalibratePage } from '@/pages/calibrate/CalibratePage'
+import { CheckPage } from '@/pages/check/CheckPage'
 import { HomePage } from '@/pages/HomePage'
 import { PLACEHOLDERS, PlaceholderPage } from '@/pages/PlaceholderPage'
 import { PopoverPage } from '@/pages/PopoverPage'
@@ -28,6 +29,16 @@ import { SettingsPage } from '@/pages/SettingsPage'
 import { SoundPage } from '@/pages/SoundPage'
 import type { HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
+
+function initialTab(): AppTabId {
+  if (typeof window === 'undefined') return 'home'
+  const path = window.location.pathname
+  if (path.startsWith('/calibrate')) return 'calibrate'
+  if (path.startsWith('/check')) return 'check'
+  if (path.startsWith('/sound')) return 'sound'
+  if (path.startsWith('/settings')) return 'settings'
+  return 'home'
+}
 
 function isPopoverRoute(): boolean {
   if (typeof window === 'undefined') return false
@@ -58,7 +69,7 @@ export default function App() {
 function MainWindow() {
   const eq = useEq()
   const { snapshot, audio, toast, busy, setEnabled } = eq
-  const [activeTab, setActiveTab] = useState<AppTabId>('home')
+  const [activeTab, setActiveTab] = useState<AppTabId>(initialTab)
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
@@ -239,6 +250,7 @@ function MainShell({
   toast: ReturnType<typeof useEq>['toast']
 }) {
   const { enabled, bypassed, releaseBypass, latchBypass } = useCorrection()
+  const [calibrateImmersive, setCalibrateImmersive] = useState(false)
   const { snapshot } = eq
   const statusLabel = !enabled ? 'Correction off' : bypassed ? 'Bypassed' : 'Corrected'
   const statusTone = !enabled ? 'danger' : bypassed ? 'bypassed' : 'live'
@@ -279,6 +291,7 @@ function MainShell({
       statusTone={statusTone}
       signalActive={enabled}
       sampleRate={snapshot.sampleRate}
+      hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       toast={<Toast toast={toast} />}
     >
       {profileError && (
@@ -331,8 +344,14 @@ function MainShell({
           onSaveTarget={onSaveTarget}
         />
       )}
-      {activeTab === 'calibrate' && <CalibratePage onSaveAsProfile={onSaveHeadphoneProfile} />}
-      {(activeTab === 'check' || activeTab === 'apps' || activeTab === 'outputs') && (
+      {activeTab === 'calibrate' && (
+        <CalibratePage
+          onImmersiveChange={setCalibrateImmersive}
+          onSaveAsProfile={onSaveHeadphoneProfile}
+        />
+      )}
+      {activeTab === 'check' && <CheckPage />}
+      {(activeTab === 'apps' || activeTab === 'outputs') && (
         <PlaceholderPage {...PLACEHOLDERS[activeTab]} />
       )}
       {activeTab === 'settings' && <SettingsPage />}

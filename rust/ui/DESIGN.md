@@ -64,12 +64,18 @@ always include text (`Corrected`, `Bypassed`, `Correction off`).
 - `HeadroomMeter` / `StereoMeter` — numeric and role="meter" readouts.
 - `SettingsPage` — Appearance is implemented; General, Shortcuts, HUD,
   Permissions, Privacy, Diagnostics and About are stubs that point at the
-  design. Calibrate implements the headphone import flow; Check, Apps and
-  Outputs are clean placeholder pages.
-- `CalibratePage` — file picker, model name, line-numbered import errors,
-  imported-correction preview and **Save as profile**. The target page sends
-  slider values to `target_sample` and saves them to the active profile's
-  `tone.target`.
+  design. Apps and Outputs remain clean placeholder pages.
+- `CalibratePage` — hub with done/partly/empty/stale states and the full-window
+  11-step room survey (mock `SurveyEngine`), microphone library and text-file
+  parser, IR/REW import, verification hub, and the `/calibrate/headphones`
+  route. That route is the real import flow: file picker, model name,
+  line-numbered import errors, imported-correction preview and **Save as
+  profile** (written to the profile store and selected in the profile chip).
+  The target page sends slider values to `target_sample` and saves them to the
+  active profile's `tone.target`.
+- `CheckPage` — overview, Translation Check with up to four device cards and
+  level-matched cycling, and Compare with temporary mono, L/R solo, reference
+  level and a local report preview.
 - `/popover` (or `?view=popover`) renders the 360×520 dense console with the
   knob, stereo meter, correction/bypass, safety, bass/tilt, mini spectrum,
   next-step strip and signal mini-row. It uses mock data for later use as the
@@ -82,5 +88,6 @@ directory (`profiles/<id>.json` plus `active.json`); the browser mock keeps the
 same documents in memory so preview mode remains interactive.
 
 **Verification.** `npm run typecheck`, `npm run lint`, `npm run format:check`,
-`npm test` (49 unit tests), `npm run build`, `npm run test:e2e` (20 Playwright
-flows, including axe serious/critical checks).
+`npm test` (80 unit tests), `npm run build`, `npm run test:e2e` (26 Playwright
+flows, including axe serious/critical checks on Home, Settings, Calibrate and
+Check).

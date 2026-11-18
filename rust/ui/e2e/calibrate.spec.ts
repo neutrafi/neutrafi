@@ -6,11 +6,114 @@ Filter 2: ON PK Fc 3000 Hz Gain 3.0 dB Q 1.200`
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
   await page.getByRole('tab', { name: 'Calibrate' }).click()
-  await expect(page.getByRole('heading', { name: 'Calibrate' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
+})
+
+test('completes the mock speaker and room survey end to end', async ({ page }) => {
+  await page.getByRole('button', { name: 'New survey' }).click()
+  await expect(page.getByTestId('room-survey')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
+
+  // The survey hides the tab row; Exit survey is always available.
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(0)
+
+  await page.getByTestId('survey-primary').click()
+  await expect(page.getByRole('heading', { name: 'Microphone' })).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Level & noise' })).toBeVisible()
+  await page.getByRole('button', { name: 'Check level' }).click()
+  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Reference points' })).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Sample points' })).toBeVisible()
+  await expect(page.getByRole('img', { name: /Top-down room map/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Start capturing' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Measuring' })).toBeVisible()
+  for (let index = 0; index < 3; index += 1) {
+    const capture = page.getByRole('button', { name: 'Capture now' })
+    await expect(capture).toBeEnabled()
+    await capture.click()
+    await expect(page.getByTestId('survey-primary')).toBeVisible()
+    await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  }
+  await expect(page.getByTestId('survey-primary')).toHaveText('Finish with 3 points')
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Design' })).toBeVisible()
+  await page.getByRole('button', { name: 'Design correction' }).click()
+  await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
+  await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
+  await expect(page.getByText('Done · verified')).toBeVisible()
+  await expect(page.getByText('No survey in progress')).toBeVisible()
+})
+
+test('opens the phone hand-off sheet from Points onward', async ({ page }) => {
+  await page.getByRole('button', { name: 'New survey' }).click()
+  await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
+  // Go to Points quickly: Setup → Mic → Level → Anchors → Points.
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByTestId('survey-primary').click()
+  }
+  await expect(page.getByRole('heading', { name: 'Sample points' })).toBeVisible()
+  await page.getByRole('button', { name: 'Continue on phone' }).last().click()
+  const sheet = page.getByTestId('phone-handoff-sheet')
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByText('Waiting for your phone…')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Simulate pairing' }).click()
+  await expect(sheet.getByText('Pixel 8 connected')).toBeVisible()
+  await sheet.getByRole('button', { name: 'Continue on desktop' }).click()
+  await expect(sheet).toHaveCount(0)
+})
+
+test('moves the step rail with the keyboard and keeps a cancelled draft', async ({ page }) => {
+  await page.getByRole('button', { name: 'New survey' }).click()
+  await page.getByTestId('survey-primary').click()
+  await expect(page.getByRole('heading', { name: 'Microphone' })).toBeVisible()
+
+  const micStep = page.getByRole('button', { name: /Step 2 of 11: Mic/ })
+  await micStep.focus()
+  await page.keyboard.press('ArrowLeft')
+  await expect(page.getByRole('button', { name: /Step 1 of 11: Setup/ })).toHaveAttribute(
+    'aria-current',
+    'step',
+  )
+
+  await page.getByRole('button', { name: 'Exit survey' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Stop this survey?' })
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Keep draft & exit' }).click()
+  await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
+  await expect(page.getByText('In progress')).toBeVisible()
 })
 
 test('imports a synthetic ParametricEQ file and shows it in the profile chip', async ({ page }) => {
+  await page.getByRole('link', { name: 'Set up headphones' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Headphones' })).toBeVisible()
+
   await page.getByLabel('Model name').fill('Synthetic Import')
   await page.getByTestId('headphone-file').setInputFiles({
     name: 'synthetic-parametric.txt',
@@ -33,6 +136,9 @@ test('imports a synthetic ParametricEQ file and shows it in the profile chip', a
 })
 
 test('shows the line-numbered import error in the browser mock', async ({ page }) => {
+  await page.getByRole('link', { name: 'Set up headphones' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Headphones' })).toBeVisible()
+
   await page.getByLabel('Model name').fill('Broken file')
   await page.getByTestId('headphone-file').setInputFiles({
     name: 'broken.txt',
