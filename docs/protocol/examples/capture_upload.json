@@ -1,0 +1,16 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-021",
+  "type": "capture_upload",
+  "payload": {
+    "surveyId": "srv_room01",
+    "pointId": "pt_003",
+    "sequence": 0,
+    "sampleCount": 8,
+    "pcmBase64": "AAAAAAAAAD4AAIC+AAAAPwAAAL8AAAAAAACAPgAAAL4=",
+    "sha256": "9fe0f7d8d0eb6f2c96de610439c378d4dfb1a63b442fc92399f5e0d78d25af76",
+    "final": true,
+    "capturedAtMs": 1763458860000
+  }
+}

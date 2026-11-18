@@ -1,0 +1,29 @@
+Neutrafi Remote
+Copyright 2026 Neutrafi contributors
+Licensed under MIT OR Apache-2.0. See LICENSE-MIT and LICENSE-APACHE.
+
+This is a separate companion client for the documented Neutrafi Remote
+Protocol (NFRP) v1. It does not link, copy, port or derive from the GPL-3.0
+Neutrafi desktop DSP, profile or plugin code. The desktop remains GPL-3.0;
+this app is permissively licensed so it can ship on the App Store.
+
+Reused project material
+-----------------------
+Colour, spacing, radius and type-size values were transcribed from
+`design/system/tokens.json` (direction B "Daylight Studio"). Those design
+tokens are Neutrafi project material and are reused here by their owner.
+No desktop source code was copied.
+
+Third-party software (all MIT unless noted)
+-------------------------------------------
+Expo and React Native            Meta Platforms / Expo, MIT
+expo-camera                      Expo, MIT
+expo-secure-store                Expo, MIT
+expo-status-bar                  Expo, MIT
+react-native-safe-area-context   MIT
+react-native-svg                 MIT
+Jest, jest-expo, @types/jest     Meta / Callstack / DefinitelyTyped, MIT
+Ajv, ajv-formats                  Evgeny Poberezkin, MIT
+
+Full licence texts ship with the npm packages and are not duplicated here.
+The app bundles no GPL code and no third-party correction data.

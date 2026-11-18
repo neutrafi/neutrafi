@@ -1,0 +1,235 @@
+//! Interoperability fixtures for NFRP v1.
+//!
+//! The Rust crate and the mobile Jest suite both read
+//! `docs/protocol/examples/*.json`. A fixture must parse, validate and
+//! serialise back to the same JSON value.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use nf_remote_proto::{
+    Auth, AuthMethod, AuthOk, CaptureUpload, ErrorCode, ErrorPayload, Message, MessageBody,
+    ProtocolError, SetVolume, State,
+};
+use serde_json::Value;
+
+fn examples_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/protocol/examples")
+}
+
+fn fixtures() -> Vec<(PathBuf, Value)> {
+    let dir = examples_dir();
+    assert!(dir.is_dir(), "missing {dir:?}; run from the workspace root");
+    let mut files: Vec<PathBuf> = fs::read_dir(&dir)
+        .expect("read examples")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    assert!(!files.is_empty(), "no JSON fixtures in {dir:?}");
+    files
+        .into_iter()
+        .map(|path| {
+            let text = fs::read_to_string(&path).expect("read fixture");
+            let value: Value = serde_json::from_str(&text).expect("fixture is JSON");
+            (path, value)
+        })
+        .collect()
+}
+
+#[test]
+fn every_fixture_round_trips() {
+    for (path, original) in fixtures() {
+        let text = serde_json::to_string(&original).unwrap();
+        let message = Message::parse_json(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        let encoded = serde_json::to_value(&message)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert_eq!(
+            encoded,
+            original,
+            "{} did not round-trip exactly",
+            path.display()
+        );
+        assert_eq!(message.protocol, "neutrafi.remote");
+        assert_eq!(message.version, 1);
+    }
+}
+
+#[test]
+fn fixtures_cover_every_message_type() {
+    let mut seen = BTreeSet::new();
+    for (path, value) in fixtures() {
+        let text = serde_json::to_string(&value).unwrap();
+        let message = Message::parse_json(&text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        seen.insert(message.body.type_name());
+    }
+    let expected: BTreeSet<&str> = [
+        "ack",
+        "auth",
+        "auth_ok",
+        "bypass_hold",
+        "bypass_release",
+        "capture_request",
+        "capture_result",
+        "capture_upload",
+        "error",
+        "hello",
+        "hello_ack",
+        "position_guidance",
+        "set_correction",
+        "set_mute",
+        "set_volume",
+        "state",
+        "survey_ended",
+        "survey_join",
+        "switch_profile",
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(seen, expected, "fixtures must cover every v1 message type");
+}
+
+#[test]
+fn new_message_uses_current_protocol() {
+    let message = Message::new("c-999", MessageBody::SetVolume(SetVolume { volume: 72.5 }));
+    assert_eq!(message.protocol, "neutrafi.remote");
+    assert_eq!(message.version, 1);
+    let json = message.to_json().unwrap();
+    assert!(json.contains("\"type\":\"set_volume\""));
+    assert!(json.contains("\"payload\":{\"volume\":72.5}"));
+    let parsed = Message::parse_json(&json).unwrap();
+    assert_eq!(parsed, message);
+    assert_eq!(parsed.body.type_name(), "set_volume");
+}
+
+#[test]
+fn rejects_wrong_protocol_and_version() {
+    let bad_protocol =
+        r#"{"protocol":"not-neutrafi","version":1,"id":"c-1","type":"bypass_hold","payload":{}}"#;
+    assert!(matches!(
+        Message::parse_json(bad_protocol),
+        Err(ProtocolError::InvalidProtocol(_))
+    ));
+
+    let bad_version = r#"{"protocol":"neutrafi.remote","version":2,"id":"c-1","type":"bypass_hold","payload":{}}"#;
+    assert!(matches!(
+        Message::parse_json(bad_version),
+        Err(ProtocolError::UnsupportedVersion(2))
+    ));
+}
+
+#[test]
+fn rejects_invalid_command_values() {
+    for volume in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
+        let message = Message::new("c-1", MessageBody::SetVolume(SetVolume { volume }));
+        assert!(matches!(message.validate(), Err(ProtocolError::Invalid(_))));
+    }
+
+    let bad_id = Message::new("bad id!", MessageBody::BypassHold(Default::default()));
+    assert!(bad_id.validate().is_err());
+}
+
+#[test]
+fn rejects_bad_auth_combinations() {
+    let missing_code = Message::new(
+        "c-1",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingCode,
+            token: None,
+            code: None,
+            device_name: None,
+        }),
+    );
+    assert!(missing_code.validate().is_err());
+
+    let short_token = Message::new(
+        "c-2",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingToken,
+            token: Some("short".into()),
+            code: None,
+            device_name: None,
+        }),
+    );
+    assert!(short_token.validate().is_err());
+
+    let good = Message::new(
+        "c-3",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingCode,
+            token: None,
+            code: Some("428137".into()),
+            device_name: Some("Ada's iPhone".into()),
+        }),
+    );
+    assert!(good.validate().is_ok());
+}
+
+#[test]
+fn rejects_bad_capture_hashes() {
+    let upload = CaptureUpload {
+        survey_id: "srv_room01".into(),
+        point_id: "pt_003".into(),
+        sequence: 0,
+        sample_count: 8,
+        pcm_base64: "AAAAAA==".into(),
+        sha256: "ABC".into(),
+        final_chunk: true,
+        captured_at_ms: None,
+    };
+    let message = Message::new("c-1", MessageBody::CaptureUpload(upload));
+    assert!(matches!(message.validate(), Err(ProtocolError::Invalid(_))));
+}
+
+#[test]
+fn accepts_a_representative_state() {
+    let state = State {
+        seq: 1,
+        volume: 68.0,
+        mute: false,
+        correction_enabled: true,
+        bypassed: false,
+        active_profile_id: Some("prf_studio".into()),
+        profiles: Vec::new(),
+        output: None,
+        headroom_db: 4.5,
+        survey: None,
+        updated_at: None,
+    };
+    let message = Message::new("s-1", MessageBody::State(state));
+    assert!(message.validate().is_ok());
+}
+
+#[test]
+fn auth_ok_token_lengths_are_checked() {
+    let bad = AuthOk {
+        session_token: "too-short".into(),
+        pairing_token: None,
+        expires_in_sec: 600,
+        desktop: nf_remote_proto::DesktopInfo {
+            name: "Studio Mac".into(),
+            app_version: "2.4.0".into(),
+        },
+        capabilities: vec![],
+    };
+    let message = Message::new("s-1", MessageBody::AuthOk(bad));
+    assert!(message.validate().is_err());
+}
+
+#[test]
+fn error_codes_are_stable() {
+    let error = ErrorPayload {
+        code: ErrorCode::PairingInvalid,
+        message: "That code is not valid or has expired.".into(),
+        retryable: false,
+        reply_to: Some("c-2".into()),
+        details: None,
+    };
+    let message = Message::new("s-1", MessageBody::Error(error));
+    let json = message.to_json().unwrap();
+    assert!(json.contains("\"code\":\"pairing_invalid\""));
+    Message::parse_json(&json).unwrap();
+}

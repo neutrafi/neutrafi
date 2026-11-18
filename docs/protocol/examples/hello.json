@@ -1,0 +1,15 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-001",
+  "type": "hello",
+  "payload": {
+    "clientName": "Ada's iPhone",
+    "clientVersion": "1.0.0",
+    "platform": "ios",
+    "capabilities": [
+      "control",
+      "survey_mic"
+    ]
+  }
+}

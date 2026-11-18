@@ -2642,6 +2642,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "nf-remote-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nf-target"
 version = "0.1.0"
 dependencies = [

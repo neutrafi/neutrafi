@@ -1,0 +1,42 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-010",
+  "type": "state",
+  "payload": {
+    "seq": 42,
+    "volume": 68.0,
+    "mute": false,
+    "correctionEnabled": true,
+    "bypassed": false,
+    "activeProfileId": "prf_studio",
+    "profiles": [
+      {
+        "id": "prf_studio",
+        "name": "Studio room",
+        "kind": "speaker",
+        "correctionEnabled": true
+      },
+      {
+        "id": "prf_hd600",
+        "name": "HD 600 (imported)",
+        "kind": "headphone",
+        "correctionEnabled": false
+      }
+    ],
+    "output": {
+      "deviceId": "AppleUSBAudioEngine:RME:Babyface:Pro",
+      "name": "Main Output",
+      "sampleRateHz": 48000,
+      "channels": 2
+    },
+    "headroomDb": 4.5,
+    "survey": {
+      "surveyId": "srv_room01",
+      "pointIndex": 3,
+      "pointCount": 9,
+      "role": "phone_mic"
+    },
+    "updatedAt": "2026-11-18T09:41:00Z"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-020",
+  "type": "survey_join",
+  "payload": {
+    "surveyId": "srv_room01",
+    "role": "phone_mic"
+  }
+}

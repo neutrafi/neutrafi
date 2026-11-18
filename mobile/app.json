@@ -1,0 +1,53 @@
+{
+  "expo": {
+    "name": "Neutrafi Remote",
+    "slug": "neutrafi-remote",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.neutrafi.remote",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Neutrafi Remote uses the camera only to scan the pairing QR code from your Mac.",
+        "NSMicrophoneUsageDescription": "Neutrafi Remote uses the phone microphone only while you join a room survey; captures stay on your local network.",
+        "NSLocalNetworkUsageDescription": "Neutrafi Remote connects to your Mac on the same Wi-Fi network. There is no cloud service.",
+        "NSBonjourServices": [
+          "_neutrafi._tcp"
+        ]
+      }
+    },
+    "android": {
+      "package": "com.neutrafi.remote",
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Neutrafi Remote to scan the pairing QR code from your Mac.",
+          "microphonePermission": "Allow Neutrafi Remote to use the phone microphone during a room survey.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "scheme": "neutrafi"
+  }
+}

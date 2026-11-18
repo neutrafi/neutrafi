@@ -1,0 +1,834 @@
+# Neutrafi Remote Protocol v1
+
+**Status:** stable v1, 2026-11-18. **Protocol name:** `neutrafi.remote`.
+**Wire schema version:** `1`.
+
+**Licence.** This specification prose is licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (SPDX:
+`CC-BY-4.0`). The JSON Schema, example messages and reference code in this
+directory are licensed `MIT OR Apache-2.0` (SPDX:
+`MIT OR Apache-2.0`). You may implement the protocol without a licence from
+the Neutrafi project; the licence grants are for the artefacts here.
+
+The mobile companion is a separate MIT/Apache-2.0 client. Nothing in this
+protocol requires or permits linking GPL-3.0 desktop code into the companion.
+
+---
+
+## 1. Scope
+
+The Neutrafi Remote Protocol (NFRP) lets a phone on the same local network:
+
+* mirror the desktop master volume, mute, Correction state, bypass state,
+  active profile, outputs and headroom;
+* change those controls with explicit commands;
+* join a desktop room survey as a measurement microphone, receive position
+  guidance and upload short PCM captures.
+
+It does **not** carry desktop playback audio, processed audio, profile files,
+measurement data for other devices, accounts, firmware or updates. The phone
+never processes desktop audio.
+
+### 1.1 Conformance language
+
+`MUST`, `MUST NOT`, `SHOULD`, `SHOULD NOT` and `MAY` are used as in RFC 2119.
+A v1 implementation is conformant when it:
+
+1. discovers or accepts a peer endpoint per §3–§4;
+2. completes the TLS, `hello`, `auth` handshake per §6;
+3. parses and emits the JSON envelope in §5 with an unknown-field-tolerant
+   reader;
+4. obeys §9 and the applicable limits in §11;
+5. reports errors per §10.
+
+### 1.2 Design constraints
+
+* **LAN only.** No relay, cloud, account or telemetry.
+* **Explicit pairing.** The desktop shows a QR code and a 6-digit code while
+  pairing is armed. The phone authenticates with that artefact.
+* **Small surface.** Control and survey capture only.
+* **Versioned.** A breaking change bumps the schema and the mDNS TXT `v`.
+* **No silent downgrade.** Unknown versions are rejected, not guessed.
+
+---
+
+## 2. Architecture
+
+```text
+ ┌────────────┐   mDNS _neutrafi._tcp   ┌────────────┐
+ │  Phone app │ ────────────────────────▶ │  Desktop   │
+ │  NFRP v1   │   wss + pinned cert       │  NFRP v1   │
+ │            │ ◀────────────────────────▶ │            │
+ └────────────┘   JSON control / survey    └────────────┘
+                         │
+                         └── capture PCM travels phone → desktop only
+```
+
+The desktop is the WebSocket **server** and the source of truth. The phone is
+the client. Server events are authoritative; client commands are requests and
+always receive an `ack` or `error`.
+
+---
+
+## 3. Discovery
+
+### 3.1 DNS-SD service
+
+The desktop advertises DNS-SD service type:
+
+```text
+_neutrafi._tcp.local.
+```
+
+Suggested instance label: `<desktop name>._neutrafi._tcp.local.` (UTF-8
+allowed). Default port: **47931**. The service is advertised only while
+Neutrafi is running and either pairing is armed or at least one paired phone
+may connect. It MUST NOT be advertised on the public internet.
+
+### 3.2 TXT record fields
+
+| Key | Required | Example | Meaning |
+|---|---|---|---|
+| `v` | yes | `1` | NFRP wire version. |
+| `name` | yes | `Studio Mac` | Human-readable desktop name. |
+| `pair` | yes | `1` | `1` while a pairing window is armed, else `0`. |
+| `fp` | yes | `sha256:9f86d0…` | Lowercase hex SHA-256 of the DER leaf certificate (64 hex chars after the prefix). |
+| `path` | no | `/v1` | WebSocket path. Default `/v1`. |
+| `proto` | no | `wss` | Transport. Only `wss` is valid in v1. |
+| `model` | no | `Neutrafi 2.4.0` | Desktop app version, for display. |
+| `survey` | no | `1` | `1` while a survey accepts a phone mic. |
+
+TXT values are UTF-8 strings. A value longer than 255 bytes is invalid. The
+`fp` value is the pin; see §4.2. Clients SHOULD tolerate unknown TXT keys.
+
+### 3.3 Resolution and fallback
+
+1. Browse `_neutrafi._tcp` and resolve `host`/`port`/TXT.
+2. Prefer the QR payload from §4.1 when the user just scanned it; it carries
+   host, port, pin and a one-time token and does not depend on mDNS.
+3. Manual entry (host or IP + port + 6-digit code) is required when mDNS is
+   blocked, and must be reachable from the Pair screen.
+
+mDNS is convenience discovery, not authentication. The pin and pairing token
+provide the security properties.
+
+---
+
+## 4. Pairing
+
+### 4.1 Desktop display
+
+While pairing is armed (the default window: **120 s**), the desktop displays:
+
+* a QR code containing the pairing URI below;
+* the same 6-digit code for manual entry;
+* the desktop name and the local address(es) currently reachable.
+
+The 6-digit code and the one-time token refer to the **same** pairing session.
+Either may be used once. Regenerating the code invalidates the earlier QR and
+code.
+
+### 4.2 QR payload
+
+The QR encodes an absolute URI (not JSON):
+
+```text
+neutrafi://pair?v=1&host=192.168.1.24&port=47931&fp=sha256%3A9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08&token=2sF9q…
+```
+
+Query parameters (application/x-www-form-urlencoded; percent-encode values):
+
+| Name | Required | Meaning |
+|---|---|---|
+| `v` | yes | `1`. |
+| `host` | yes | IPv4, IPv6 literal, or `.local` host. IPv6 uses bracketed URI form in `host`? Send the bare address; the client brackets it for the URL. |
+| `port` | yes | 1–65535. |
+| `fp` | yes | `sha256:<64 lowercase hex>` of the DER leaf certificate. |
+| `token` | yes | One-time pairing token, ≥ 32 bytes of CSPRNG output, base64url without padding. |
+| `name` | no | Desktop display name. |
+
+Clients MUST reject a URI whose version is not supported, whose `fp` is not a
+pinned-format SHA-256, or whose host resolves outside the local network.
+Clients MUST NOT fetch `http(s)` URLs from a QR payload.
+
+### 4.3 Manual code
+
+The 6-digit decimal code is an *authentication secret*, not an endpoint.
+The phone learns the endpoint from mDNS or manual host entry, then sends the
+code in `auth` with method `pairing_code`. Rules:
+
+* code space is `000000`–`999999` (20 bits of entropy at best);
+* one code per armed pairing session, valid at most **120 s**;
+* at most **5 failed attempts** per source address per minute, then HTTP-like
+  backoff and the pairing session must be re-armed on the desktop;
+* after 5 wrong codes against one session, invalidate that session;
+* a successful use burns the code and the QR token;
+* the desktop MUST show which phone paired and offer **Forget**.
+
+### 4.4 Tokens and storage
+
+On success the server returns:
+
+* `sessionToken` — short-lived (default 600 s), used to resume after a
+  transient disconnect;
+* `pairingToken` — long-lived (until forgotten on either side), returned
+  exactly once. The phone stores it in the platform secure store (iOS
+  Keychain, Android Keystore-backed storage), never in plain `AsyncStorage`.
+
+The desktop stores only a hash (SHA-256) of the pairing token and a label for
+the phone. Tokens are opaque strings of at least 32 bytes CSPRNG, base64url
+without padding, and are compared in constant time.
+
+Forget removes the pairing on both sides. The phone MUST also forget on a
+certificate-pin change (§12).
+
+---
+
+## 5. Message format
+
+All control messages are one UTF-8 JSON object per WebSocket text frame.
+Messages MUST NOT be batched in one frame. Binary frames are reserved for the
+capture transport in §8.3.
+
+### 5.1 Envelope
+
+```json
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-8f0f2d",
+  "type": "set_volume",
+  "payload": { "volume": 68 }
+}
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `protocol` | string | yes | Exactly `neutrafi.remote`. |
+| `version` | integer | yes | Exactly `1` in this document. |
+| `id` | string | yes | Sender-scoped message id, 1–64 chars of `A-Z a-z 0-9 _ . : -`; unique for the connection. |
+| `type` | string | yes | One of the types in §7. |
+| `payload` | object | yes | Type-specific object; `{}` when the type has no arguments. |
+
+The reader MUST ignore unknown object fields (they may be added in a future
+minor revision). It MUST reject unknown `type` values and unknown enum values
+with `unknown_message` / `invalid_argument` rather than guessing. Arrays are
+order-significant only where stated.
+
+The JSON Schema is [`schema.json`](schema.json). Examples are in
+[`examples/`](examples/).
+
+### 5.2 Correlation
+
+* Client request ids are chosen by the client and are not reused on the same
+  connection.
+* Every request receives exactly one `ack` **or** one `error` whose
+  `payload.replyTo` equals the request `id`.
+* Server events (`state`, `position_guidance`, `capture_request`,
+  `capture_result`, `survey_ended`) carry their own unique `id` and no
+  `replyTo`.
+* `state.seq` is a monotonically increasing snapshot number for the desktop
+  session. A gap means the client missed a coalesced event; v1 has no resync
+  message, so the client MUST discard the stale snapshot and use the next
+  `state` it receives. The server sends a fresh `state` after `auth_ok` and
+  after every accepted mutation.
+
+### 5.3 Versioning
+
+`version` is the wire major. Changes that only add optional fields do not bump
+it. A change that removes/renames a field, changes units, or changes command
+semantics bumps it. Version mismatch produces:
+
+```json
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-1",
+  "type": "error",
+  "payload": {
+    "code": "unsupported_version",
+    "message": "Neutrafi Remote supports protocol version 1.",
+    "retryable": false
+  }
+}
+```
+
+The server closes with WebSocket close code `1002` after sending it.
+
+---
+
+## 6. Handshake
+
+```text
+Phone                                          Desktop
+  │ ── TLS connect, verify leaf SHA-256 pin ──▶ │
+  │ ── hello ─────────────────────────────────▶ │
+  │ ◀──────────────────────────── hello_ack ── │
+  │ ── auth (pairing token / code / session) ─▶ │
+  │ ◀─────────────────────────────── auth_ok ── │
+  │ ◀───────────────────────────────── state ── │
+  │ ── set_volume ────────────────────────────▶ │
+  │ ◀────────────────────────────────── ack ─── │
+  │ ◀───────────────────────────────── state ── │
+```
+
+1. Open `wss://<host>:<port><path>` with SNI `<host>` (or the IP). Validate the
+   leaf certificate SHA-256 against the pin before sending anything. See §4.2
+   and §12.3 for TOFU fallback.
+2. Send `hello`. It announces client name, version, platform and capabilities.
+3. Receive `hello_ack`. Verify `protocolVersion` is supported and that the
+   capabilities you need are present.
+4. Send `auth`:
+   * first pairing: `method: "pairing_token"` with the QR `token`, or
+     `method: "pairing_code"` with the 6-digit code;
+   * reconnect: `method: "session_token"` with the last `sessionToken`, or
+     `method: "pairing_token"` with the stored long-lived token.
+5. On `auth_ok`, store the returned tokens as §4.4 requires. If `pairingToken`
+   is present, this was a first pairing.
+6. The server sends a `state` snapshot immediately after `auth_ok`.
+7. Timeouts: **10 s** to `hello_ack`, **10 s** to `auth_ok`, **30 s** idle
+   heartbeat. Either side MAY close with `1001`/`408` semantics when the
+   handshake stalls. A client SHOULD retry once on a transient network error,
+   never on `pairing_invalid` or `unsupported_version`.
+
+`hello_ack` deliberately does not reveal whether a guessed pairing token
+exists beyond the `auth` result.
+
+---
+
+## 7. Messages
+
+### 7.1 Client → server
+
+#### `hello`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `clientName` | string | yes | User-visible phone name, 1–64 chars. |
+| `clientVersion` | string | yes | App version, 1–32 chars. |
+| `platform` | `"ios"` \| `"android"` \| `"other"` | yes | |
+| `capabilities` | array of `"control"` \| `"survey_mic"` | yes | What the app can use. May be empty. |
+
+#### `auth`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `method` | `"pairing_token"` \| `"pairing_code"` \| `"session_token"` | yes | |
+| `token` | string | when method is a token | Pairing token or session token, base64url. |
+| `code` | string | when method is `pairing_code` | Exactly six ASCII digits. |
+| `deviceName` | string | no | Label shown on the desktop for a new pairing. |
+
+An `auth` with an invalid combination is `invalid_argument`. Wrong or expired
+credentials are `pairing_invalid` / `pairing_expired` with `retryable: false`.
+
+#### `set_volume`
+
+```json
+{ "volume": 68 }
+```
+
+`volume` is 0–100 inclusive, linear in the desktop master control, not dB.
+Fractional values are allowed (one decimal shown). The desktop clamps to its
+implementation range and echoes the applied value in the next `state`. This
+command never changes mute.
+
+#### `set_mute`
+
+```json
+{ "mute": true }
+```
+
+Sets mute. When `mute` is true, volume remains unchanged but the output is
+muted. Setting `mute: false` restores volume; it never modifies Correction.
+
+#### `set_correction`
+
+```json
+{ "enabled": true }
+```
+
+Enables or disables the Correction stage. It never changes bypass: disabling
+Correction while bypassed leaves `bypassed` true until release, and the UI
+shows both. A command to disable while a bypass hold is active is rejected with
+`not_available` and `retryable: true` if the desktop enforces hold-to-bypass
+exclusivity; otherwise it succeeds and release restores enabled state.
+
+#### `bypass_hold`
+
+```json
+{}
+```
+
+Momentary A/B. Bypasses Correction while held; it MUST NOT set
+`correctionEnabled` to false. Idempotent: a second hold while already held is
+`ack`ed and does not extend beyond the release.
+
+#### `bypass_release`
+
+```json
+{}
+```
+
+Ends a hold and restores the pre-hold Correction state. If no hold is active,
+`ack` with no state change. Releasing never enables Correction that was off
+before the hold.
+
+#### `switch_profile`
+
+```json
+{ "profileId": "prf_studio" }
+```
+
+Activates an existing profile. Unknown ids are `not_available` and do not
+change the active profile. Switching profiles may change `output`,
+`correctionEnabled` and the active correction as a side effect; the resulting
+`state` shows all of it.
+
+#### `survey_join`
+
+```json
+{ "surveyId": "srv_room01", "role": "phone_mic" }
+```
+
+Joins an in-progress survey. `surveyId` is optional: when omitted the desktop
+assigns its active survey, if exactly one is running. Joining is refused with
+`survey_not_active` when none is running, and with `permission_denied` when
+the desktop's survey does not accept a phone mic. A successful join is
+`ack`ed and followed by `position_guidance`. The phone must not start
+streaming until it receives `capture_request`.
+
+#### `capture_upload`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | Matches the joined survey. |
+| `pointId` | string | yes | Matches `capture_request.pointId`. |
+| `sequence` | integer | yes | 0-based, contiguous per point. |
+| `sampleCount` | integer | yes | Number of f32 samples in this chunk. |
+| `pcmBase64` | string | yes | Standard base64 (with padding) of little-endian f32 samples. |
+| `sha256` | string | yes | Lowercase hex SHA-256 of the **decoded bytes** in this chunk. |
+| `final` | boolean | yes | True on the last chunk for this point. |
+
+Chunks MUST be ≤ `maxChunkBytes` decoded bytes (default 64 KiB) and ≤ 32 768 f32 samples (128 KiB). A point is
+complete when the desktop has a contiguous sequence starting at 0, the declared
+total duration, and the final chunk. Duplicate `sequence` numbers are
+idempotent only when the payload hash matches; a mismatching duplicate is
+`invalid_argument`. Full rules in §8.
+
+### 7.2 Server → client
+
+#### `hello_ack`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `serverName` | string | yes | Desktop/session name. |
+| `desktopName` | string | yes | Same value for display; retained separately for future multi-server use. |
+| `protocolVersion` | integer | yes | Exactly `1`. |
+| `authMethods` | array of auth method names | yes | Advertised methods. |
+| `capabilities` | array of capabilities | yes | Server-side support. |
+
+#### `auth_ok`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `sessionToken` | string | yes | Short-lived resume token. |
+| `pairingToken` | string | no | Present only on first pairing. |
+| `expiresInSec` | integer | yes | Session token lifetime, 60–86400. |
+| `desktop` | object | yes | `{ "name": string, "appVersion": string }`. |
+| `capabilities` | array of capabilities | yes | Effective session capabilities. |
+
+#### `ack`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `replyTo` | string | yes | The request `id`. |
+| `requestType` | string | yes | The request `type`, for logs. |
+| `ok` | boolean | yes | Must be `true`; failures use `error`. |
+
+#### `error`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `code` | string enum | yes | §10. |
+| `message` | string | yes | Human-readable, safe to show on the phone. Never contains secrets. |
+| `retryable` | boolean | yes | Whether an immediate retry can succeed. |
+| `replyTo` | string | no | Present when the error answers a request. |
+| `details` | object | no | Machine-readable context; no secrets. |
+
+#### `state`
+
+Full authoritative snapshot. Broadcast after auth, after every accepted
+mutation, and at most every **500 ms** while values are settling; intermediate
+values are coalesced. `seq` increases by one per emitted snapshot.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `seq` | integer | yes | ≥ 0, monotonic per authenticated session. |
+| `volume` | number | yes | 0–100. |
+| `mute` | boolean | yes | |
+| `correctionEnabled` | boolean | yes | User's Correction switch. |
+| `bypassed` | boolean | yes | True only while a hold is active. |
+| `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
+| `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
+| `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
+| `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
+| `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}` while joined. |
+| `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
+
+A phone MUST render `bypassed` and `correctionEnabled` independently. It MUST
+show mute and volume independently of the desktop's own volume changes.
+
+#### `position_guidance`
+
+Sent after `survey_join`, after a capture result, and when the operator moves
+to another point.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `pointIndex` | integer | yes | 1-based. |
+| `pointCount` | integer | yes | Total points, 1–64. |
+| `nextPoint` | object | yes | `{id, label, xM, yM, status, uncertaintyRadiusM?}`. |
+| `map` | object | yes | Top-down room map, §8.1. |
+| `uncertainty` | object | yes | `{radiusM, improvedPct?}`. |
+| `guidance` | object | yes | `{action, directionDeg?, distanceM?, text}`. |
+| `level` | object \| absent | no | Live `{dbfs, snrDb, clipping}` if the desktop already has a stream. |
+
+`guidance.action`: `"move"`, `"hold"`, `"wait"` or `"done"`.
+`directionDeg`: 0 = up/north on the map, clockwise positive; 0–360.
+`text`: short imperative copy, e.g. `"Move 30 cm left"`. The client may show it
+verbatim; it must also be usable via the map when text is absent? — `text` is
+required in v1.
+
+#### `capture_request`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `pointId` | string | yes | |
+| `durationMs` | integer | yes | 1000–30000. The phone records this long. |
+| `sampleRateHz` | integer | yes | Exactly `48000` in v1. |
+| `channels` | integer | yes | Exactly `1` in v1. |
+| `encoding` | string | yes | Exactly `"f32le"` (32-bit little-endian float, −1…+1 nominal). |
+| `maxChunkBytes` | integer | yes | 4096–131072; decoded chunk payload cap (base64 must fit the 256 KiB text frame). |
+
+The phone SHOULD show a countdown and record with the platform's low-latency
+capture path. It MUST NOT clip: if the signal clips, the phone MUST stop and
+report `capture_result.accepted: false` style local failure, or wait for
+`capture_request` again. A desktop can cancel with `error code:
+"capture_rejected"`.
+
+#### `capture_result`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `pointId` | string | yes | |
+| `accepted` | boolean | yes | |
+| `reason` | string | no | Present when rejected. |
+| `metrics` | object | yes | `{snrDb, driftMs, positionUncertaintyM}`. |
+| `uncertainty` | object | yes | `{beforeRadiusM, afterRadiusM, improvedPct}`. |
+| `responsePreview` | array | no | Up to 64 `{frequencyHz, splDb}` points for display. |
+
+#### `survey_ended`
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `reason` | `"completed"` \| `"cancelled"` \| `"desktop_ended"` | yes | |
+
+After this the phone stops capture, leaves the survey UI and shows a plain
+message. It does not delete already-stored pairing material.
+
+---
+
+## 8. Survey flow
+
+### 8.1 Top-down map units
+
+The map is a right-handed top-down plan in **metres**, origin at the room's
+top-left corner, +x right and +y down. `widthM`/`heightM` bound the room.
+Speakers are point markers with labels (`L`, `R`, …). The listening seat is a
+point. Captured points are markers with a status and an uncertainty radius.
+
+```json
+{
+  "widthM": 6,
+  "heightM": 4,
+  "speakers": [{ "id": "spk_l", "label": "L", "xM": 1.1, "yM": 0.7 }],
+  "seat": { "xM": 3.0, "yM": 2.9 },
+  "points": [
+    {
+      "id": "pt_003",
+      "label": "3",
+      "xM": 3.9,
+      "yM": 1.55,
+      "status": "current",
+      "uncertaintyRadiusM": 0.12
+    }
+  ]
+}
+```
+
+The phone MUST render this map as the fallback when camera permission is
+denied, and SHOULD show it alongside camera guidance. No AR overlay is part of
+v1.
+
+### 8.2 Capture sequence
+
+1. Phone sends `survey_join`; desktop `ack`s and sends `position_guidance`.
+2. Phone moves to `nextPoint`; desktop sends updated `position_guidance` as
+   the estimate improves. The phone may show live `level` when available.
+3. Desktop sends `capture_request` when the point is ready; the phone starts a
+   capture of `durationMs` at 48 kHz mono f32.
+4. Phone sends `capture_upload` chunks in order. Sequence 0 starts the point.
+   `final: true` is the last frame and must carry the total sample count.
+5. Desktop replies with one `ack` for the **final** upload (or an `error`).
+   Per-chunk acks are not required and are discouraged. The `ack` means bytes
+   were accepted for decoding, not that the point was accepted acoustically.
+6. Desktop sends `capture_result` with the acoustic verdict and the updated
+   uncertainty; the next `position_guidance` follows.
+7. Rejected point: desktop sends `capture_result.accepted: false` with
+   `reason`; phone offers **Re-do** and waits for a new `capture_request`.
+8. `survey_ended` ends the flow. The phone MUST stop recording immediately.
+
+If the connection drops during capture, the phone MUST stop recording, discard
+the partial point by default (privacy and determinism), and show "Desktop
+disconnected". A partial upload is not a valid point.
+
+### 8.3 PCM format and binary frames
+
+JSON `capture_upload` is the required v1 encoding. The decoded PCM is:
+
+* 48 000 Hz;
+* mono;
+* IEEE-754 binary32, little-endian (`f32le`);
+* nominal full scale ±1.0, no dithering required;
+* first sample is the first frame of the capture window.
+
+For a JSON upload, `pcmBase64` is the standard RFC 4648 base64 of the decoded
+bytes, with padding. `sha256` is over exactly those decoded bytes. The desktop
+MUST verify length, `sampleCount * 4 == decoded length`, base64 validity and
+hash before accepting.
+
+A binary frame is an optional optimization, negotiated by the server
+advertising capability `binary_capture`. When negotiated, a WebSocket **binary**
+frame carries:
+
+```text
+offset  size  field
+0       4     magic "OVC1" (ASCII)
+4       4     header length, u32 little-endian = 24
+8       8     sequence, u64 little-endian
+16      8     capturedAtUnixMs, i64 little-endian
+24      var   f32le samples (chunk bytes)
+```
+
+The chunk association (`surveyId`, `pointId`, `final`, `sha256`) is carried by
+the preceding JSON `capture_upload` with an empty `pcmBase64` and
+`"binary": true` extension? — v1 does **not** define a binary metadata message,
+so servers MUST NOT advertise `binary_capture` in v1. This section reserves the
+framing for a future minor revision; the JSON path is the only interoperable
+v1 path today.
+
+### 8.4 Phone-mic caveat
+
+Phone microphones are not reference-grade. The app MUST show the
+"Phone mics are not reference-grade" warning before the first capture and
+keep the note visible on the position screen. Phone captures may be used for
+relative position and quick checks; users who keep a correction should use a
+calibrated mic. This is product copy from `the interface spec` §9, not a
+protocol guarantee.
+
+---
+
+## 9. Command semantics
+
+| Command | Applies to | State effect | Never does |
+|---|---|---|---|
+| `set_volume` | master volume | `volume` | Change mute, Correction, profile |
+| `set_mute` | master mute | `mute` | Change volume or Correction |
+| `set_correction` | Correction switch | `correctionEnabled` | Release an active bypass |
+| `bypass_hold` | momentary A/B | `bypassed = true` only while held | Set `correctionEnabled = false` |
+| `bypass_release` | momentary A/B | restores pre-hold Correction | Enable Correction that was off |
+| `switch_profile` | active profile | profile + side effects in one snapshot | Partially apply a profile |
+| `survey_join` | survey | `survey` in state | Start capture without `capture_request` |
+| `capture_upload` | survey point | no control state | Upload desktop audio |
+
+Commands are idempotent where possible. The desktop applies accepted commands
+atomically and publishes one `state` with the resulting values. A command that
+races another is ordered by the desktop; the later `state.seq` wins. The phone
+MUST NOT optimistically show a value as confirmed until it sees a `state` with
+that value or an `ack` for a command whose effect is displayed as pending.
+
+---
+
+## 10. Errors
+
+Error codes:
+
+| Code | Retryable | Meaning |
+|---|---|---|
+| `unsupported_version` | no | Protocol major mismatch. |
+| `not_authenticated` | no* | `auth` required or session expired. Re-handshake once with the pairing token. |
+| `pairing_invalid` | no | Wrong code/token, burned, or forgotten. |
+| `pairing_expired` | no | Pairing window ended; regenerate on desktop. |
+| `rate_limited` | yes | Back off; honor `details.retryAfterMs` if present. |
+| `unknown_message` | no | Unknown `type`. |
+| `invalid_argument` | no | Bad field/range/enum or malformed payload. |
+| `not_available` | yes | Valid request the desktop cannot satisfy now (no output, hold active, survey busy). |
+| `permission_denied` | no | Desktop denied the capability/user action. |
+| `survey_not_active` | yes | No survey to join or it ended. |
+| `capture_rejected` | yes | Desktop refused the capture; see `message`. |
+| `message_too_large` | no | Frame or upload exceeds limits. |
+| `internal` | yes | Unexpected desktop failure; log a correlation id, never secrets. |
+
+`*` A client may retry once after `not_authenticated` by re-running `auth`
+with its stored pairing token; otherwise it must re-pair.
+
+Error messages are user-safe. They never include tokens, certificate bytes,
+file paths or PCM. `details` may include `retryAfterMs`, `field`, `surveyId` or
+`pointId`.
+
+---
+
+## 11. Limits and rate limits
+
+### 11.1 Message limits
+
+| Limit | Value |
+|---|---|
+| WebSocket text message | 256 KiB |
+| WebSocket binary frame | 1 MiB (reserved) |
+| `capture_upload` decoded bytes | `min(maxChunkBytes, 128 KiB)` |
+| Capture duration | 30 s |
+| Points per survey | 64 |
+| `clientName` | 64 chars |
+| Token length | 16–512 chars |
+| JSON nesting | 16 |
+
+A text frame over 256 KiB gets `message_too_large` and MAY be followed by a
+close. A capture chunk over `maxChunkBytes` (or one whose base64 envelope would
+exceed 256 KiB) gets `invalid_argument` and the point is rejected.
+
+### 11.2 Rate limits (per connection unless stated)
+
+| Operation | Limit |
+|---|---|
+| Control commands | 20/s, burst 40 |
+| `state` events emitted | 10/s (coalesced to ≤ 2/s for volume drags) |
+| `hello` | 3/min per source address |
+| `auth` attempts | 5/min per source address; 5 per pairing session |
+| New pairing sessions | 10/hour per desktop |
+| `capture_upload` | 32 chunks/s; chunks ≤ 128 KiB decoded |
+| `survey_join` | 3/min |
+| WebSocket reconnect | 10/min per source address |
+
+Exceeding a limit yields `rate_limited` with `details.retryAfterMs`; repeated
+abuse MAY close with WebSocket code `1013` (Try Again Later).
+
+### 11.3 Timeouts
+
+| Step | Timeout |
+|---|---|
+| TLS handshake | 10 s |
+| `hello_ack` | 10 s |
+| `auth_ok` | 10 s |
+| Idle keepalive (WebSocket ping) | 30 s interval, 10 s pong |
+| Capture chunk gap | 5 s (desktop aborts the point) |
+| Pairing window | 120 s |
+| Session token | 600 s (renewable by pairing token) |
+
+---
+
+## 12. Security considerations
+
+### 12.1 Threat model
+
+| Threat | Mitigation |
+|---|---|
+| Someone on the LAN scans for the service | mDNS only while useful; pairing required; auth attempts limited. |
+| Passive Wi-Fi eavesdropper | TLS 1.2+ (TLS 1.3 preferred), no plaintext mode. |
+| Active MITM with a different cert | SHA-256 pin from the QR/mDNS; mismatch is fatal. |
+| Guessing the 6-digit code | 20-bit code + 120 s window + 5 attempts + per-source rate limit + session invalidation. |
+| Replay of a QR token | One-time token, burned on success, short window. |
+| Stolen phone | Tokens in Keychain/Keystore; desktop can Forget; session tokens expire. |
+| Malicious client sends huge/odd JSON | Size limits, schema validation, unknown-field tolerance, rate limits. |
+| Desktop compromised / cert changed | Pin mismatch; require explicit re-pair, no silent TOFU. |
+| Cross-origin browser attack | Not a browser API; server rejects `Origin` headers and non-`wss` schemes. |
+| Data exfiltration | LAN only; no cloud endpoints; no telemetry; captures never leave the LAN. |
+
+### 12.2 TLS and pinning
+
+* The desktop generates a self-signed ECDSA P-256 (or RSA-3072) key pair on
+  first run, stores the private key in the OS keychain, and exposes only the
+  SHA-256 of the DER leaf certificate in `fp` and the QR.
+* The phone computes SHA-256 over the **DER-encoded leaf certificate** and
+  compares in constant time to the pinned hex.
+* Certificate validity dates are checked, but a self-signed CA chain is
+  trusted only through the pin. Hostname verification still applies to
+  `host`; IP SANs are included for the advertised addresses.
+* TLS 1.2 is the floor; TLS 1.3 is preferred. Weak ciphers are disabled.
+* The certificate is rotated only with an explicit **Re-pair** flow on the
+  desktop. A pin change must invalidate saved tokens on the phone.
+
+### 12.3 TOFU fallback (manual pairing only)
+
+QR and mDNS carry a pin. If a user cannot scan and the network's mDNS is
+blocked, manual entry can use Trust On First Use:
+
+1. The phone connects without a known pin and shows the certificate
+   fingerprint (grouped hex) and desktop name.
+2. The user compares it with the fingerprint shown on the desktop.
+3. Only an explicit confirmation stores the pin; a later different certificate
+   is a hard failure with a **Re-pair** action.
+
+TOFU is never automatic and never downgrades an existing pin.
+
+### 12.4 Pairing-code handling
+
+Codes are displayed only on the desktop, never logged, and entered only on the
+phone. Compare them in constant time; erase them when the window closes. The
+desktop invalidates a code after one success, five failures, or 120 s.
+
+### 12.5 Privacy
+
+* **LAN only.** The app opens no internet connection for control, discovery or
+  capture. There is no cloud relay, account, analytics, crash upload or
+  telemetry.
+* **No desktop audio on the phone.** The phone receives control state and
+  survey guidance; it never receives the desktop's playback stream.
+* **Capture stays on the LAN.** PCM goes phone → desktop only and is used for
+  the survey. Captures are not uploaded; the app must state this in the survey
+  UI. The desktop may keep measurement results but not raw phone audio after
+  the point is processed, subject to the desktop's own retention setting.
+* **Minimal logs.** No tokens, codes, PCM, or full IP addresses in user-facing
+  logs. Diagnostics are opt-in and local.
+* **Forget.** Forgetting removes the pairing token on both devices and the
+  saved pin; the desktop label is deleted.
+
+### 12.6 Out of scope
+
+The protocol does not defend against a compromised desktop or phone OS, a
+malicious local router, or someone with physical access to an unlocked phone.
+It is not designed for WAN use, NAT traversal, multi-user accounts, or
+remote support.
+
+---
+
+## 13. Reference implementation notes
+
+* Server state is authoritative; the phone is a thin client.
+* The mobile app's `src/protocol/` mirrors the schema. The mock server in
+  `src/protocol/mockServer.ts` exercises every screen without a desktop.
+* Rust types live in `rust/crates/nf-remote-proto` under
+  `MIT OR Apache-2.0`; the desktop may use them without affecting the phone's
+  licence.
+* Fixtures in [`examples/`](examples/) are the interoperability tests. Both
+  the Rust crate and the mobile Jest suite read the same files.
+
+## 14. Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 1 | 2026-11-18 | Initial public v1: discovery, pairing, control, survey capture. |

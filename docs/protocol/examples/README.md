@@ -1,0 +1,42 @@
+# Protocol examples
+
+Every file is a complete v1 message: `protocol`, `version`, `id`, `type`,
+`payload`. They are the shared interoperability fixtures for the protocol:
+
+* `rust/crates/nf-remote-proto/tests/fixtures.rs` parses, validates and
+  serialises each file back to the identical JSON value;
+* `mobile/src/protocol/__tests__/fixtures.test.ts` validates each file against
+  [`../schema.json`](../schema.json) with AJV and round-trips it through the
+  typed client.
+
+Files (one per message type):
+
+| File | Direction | Purpose |
+|---|---|---|
+| `hello.json` | phone → desktop | client identity and capabilities |
+| `hello_ack.json` | desktop → phone | auth methods and server capabilities |
+| `auth.json` | phone → desktop | pairing code (QR/token variants use `token`) |
+| `auth_ok.json` | desktop → phone | session token + one-time pairing token |
+| `state.json` | desktop → phone | authoritative volume/mute/Correction/state snapshot |
+| `set_volume.json` | phone → desktop | volume 0–100 |
+| `set_mute.json` | phone → desktop | mute |
+| `set_correction.json` | phone → desktop | Correction switch |
+| `bypass_hold.json` | phone → desktop | momentary A/B (never disables Correction) |
+| `bypass_release.json` | phone → desktop | restore pre-hold state |
+| `switch_profile.json` | phone → desktop | active profile |
+| `ack.json` | desktop → phone | positive command result |
+| `error.json` | desktop → phone | `pairing_invalid` example |
+| `survey_join.json` | phone → desktop | join as phone mic |
+| `position_guidance.json` | desktop → phone | map, next point, uncertainty, level |
+| `capture_request.json` | desktop → phone | 8 s 48 kHz mono f32le |
+| `capture_upload.json` | phone → desktop | tiny final PCM chunk + SHA-256 |
+| `capture_result.json` | desktop → phone | metrics, uncertainty improvement, preview |
+| `survey_ended.json` | desktop → phone | completed/cancelled/desktop-ended |
+
+`capture_upload.json` contains eight float32 samples
+(`0, 0.125, -0.25, 0.5, -0.5, 0, 0.25, -0.125`) encoded as little-endian f32
+and standard base64; the SHA-256 covers the decoded bytes. Do not regenerate
+the hash from the base64 text.
+
+See [`../LOCAL_PROTOCOL.md`](../LOCAL_PROTOCOL.md) for semantics, and
+[`../schema.json`](../schema.json) for strict field definitions.

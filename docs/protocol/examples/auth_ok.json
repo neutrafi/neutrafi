@@ -1,0 +1,19 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-002",
+  "type": "auth_ok",
+  "payload": {
+    "sessionToken": "st_2sF9qZ7mK4pR8vT1xW6yB3nJ5hL0cD9aE2gU4iS7oQ",
+    "pairingToken": "pt_8dH2kL5nP9rT3vX6zB1cF4gJ7mQ0sU2wY5aD8eH1kR",
+    "expiresInSec": 600,
+    "desktop": {
+      "name": "Studio Mac",
+      "appVersion": "2.4.0"
+    },
+    "capabilities": [
+      "control",
+      "survey_mic"
+    ]
+  }
+}

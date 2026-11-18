@@ -1,0 +1,1703 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://neutrafi.local/protocol/v1/schema.json",
+  "title": "Neutrafi Remote Protocol v1 message",
+  "description": "One JSON object per WebSocket text frame. protocol=neutrafi.remote, version=1. See docs/protocol/LOCAL_PROTOCOL.md. Schema licensed MIT OR Apache-2.0; spec prose CC-BY-4.0.",
+  "type": "object",
+  "$defs": {
+    "messageId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_.:-]+$"
+    },
+    "opaqueToken": {
+      "type": "string",
+      "minLength": 16,
+      "maxLength": 512,
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "base64Pcm": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 200000,
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$"
+    },
+    "dateTime": {
+      "type": "string",
+      "format": "date-time",
+      "maxLength": 40
+    },
+    "capability": {
+      "enum": [
+        "control",
+        "survey_mic"
+      ]
+    },
+    "authMethod": {
+      "enum": [
+        "pairing_token",
+        "pairing_code",
+        "session_token"
+      ]
+    },
+    "platform": {
+      "enum": [
+        "ios",
+        "android",
+        "other"
+      ]
+    },
+    "profileKind": {
+      "enum": [
+        "speaker",
+        "headphone",
+        "none"
+      ]
+    },
+    "pointStatus": {
+      "enum": [
+        "pending",
+        "current",
+        "captured"
+      ]
+    },
+    "guidanceAction": {
+      "enum": [
+        "move",
+        "hold",
+        "wait",
+        "done"
+      ]
+    },
+    "surveyEndReason": {
+      "enum": [
+        "completed",
+        "cancelled",
+        "desktop_ended"
+      ]
+    },
+    "errorCode": {
+      "enum": [
+        "unsupported_version",
+        "not_authenticated",
+        "pairing_invalid",
+        "pairing_expired",
+        "rate_limited",
+        "unknown_message",
+        "invalid_argument",
+        "not_available",
+        "permission_denied",
+        "survey_not_active",
+        "capture_rejected",
+        "message_too_large",
+        "internal"
+      ]
+    },
+    "profileSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "kind": {
+          "$ref": "#/$defs/profileKind"
+        },
+        "correctionEnabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "correctionEnabled"
+      ]
+    },
+    "outputInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sampleRateHz": {
+          "type": "integer",
+          "minimum": 8000,
+          "maximum": 384000
+        },
+        "channels": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        }
+      },
+      "required": [
+        "deviceId",
+        "name",
+        "sampleRateHz",
+        "channels"
+      ]
+    },
+    "surveyStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "pointCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "role": {
+          "const": "phone_mic"
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointIndex",
+        "pointCount",
+        "role"
+      ]
+    },
+    "desktopInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "appVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        }
+      },
+      "required": [
+        "name",
+        "appVersion"
+      ]
+    },
+    "mapSpeaker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "xM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "yM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "xM",
+        "yM"
+      ]
+    },
+    "mapSeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "xM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "yM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "required": [
+        "xM",
+        "yM"
+      ]
+    },
+    "mapPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "xM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "yM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "status": {
+          "$ref": "#/$defs/pointStatus"
+        },
+        "uncertaintyRadiusM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "xM",
+        "yM",
+        "status"
+      ]
+    },
+    "surveyMap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "widthM": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1000
+        },
+        "heightM": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 1000
+        },
+        "speakers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mapSpeaker"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "seat": {
+          "$ref": "#/$defs/mapSeat"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/mapPoint"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "widthM",
+        "heightM",
+        "speakers",
+        "seat",
+        "points"
+      ]
+    },
+    "uncertainty": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "radiusM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "improvedPct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "radiusM"
+      ]
+    },
+    "guidance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/guidanceAction"
+        },
+        "directionDeg": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 360
+        },
+        "distanceM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "action",
+        "text"
+      ]
+    },
+    "levelReading": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dbfs": {
+          "type": "number",
+          "minimum": -160,
+          "maximum": 12
+        },
+        "snrDb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        },
+        "clipping": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "dbfs",
+        "snrDb",
+        "clipping"
+      ]
+    },
+    "captureMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "snrDb": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        },
+        "driftMs": {
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000
+        },
+        "positionUncertaintyM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "snrDb",
+        "driftMs",
+        "positionUncertaintyM"
+      ]
+    },
+    "uncertaintyDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "beforeRadiusM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "afterRadiusM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "improvedPct": {
+          "type": "number",
+          "minimum": -100,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "beforeRadiusM",
+        "afterRadiusM",
+        "improvedPct"
+      ]
+    },
+    "responsePoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frequencyHz": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 100000
+        },
+        "splDb": {
+          "type": "number",
+          "minimum": -160,
+          "maximum": 160
+        }
+      },
+      "required": [
+        "frequencyHz",
+        "splDb"
+      ]
+    },
+    "hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clientName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "clientVersion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "platform": {
+          "$ref": "#/$defs/platform"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/capability"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "clientName",
+        "clientVersion",
+        "platform",
+        "capabilities"
+      ]
+    },
+    "helloAck": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "serverName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "desktopName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "protocolVersion": {
+          "const": 1
+        },
+        "authMethods": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/authMethod"
+          },
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/capability"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "serverName",
+        "desktopName",
+        "protocolVersion",
+        "authMethods",
+        "capabilities"
+      ]
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "$ref": "#/$defs/authMethod"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{6}$"
+        },
+        "deviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "pairing_code"
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "enum": [
+                  "pairing_token",
+                  "session_token"
+                ]
+              }
+            },
+            "required": [
+              "method"
+            ]
+          },
+          "then": {
+            "required": [
+              "token"
+            ]
+          }
+        }
+      ]
+    },
+    "authOk": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sessionToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "pairingToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 512,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "expiresInSec": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        },
+        "desktop": {
+          "$ref": "#/$defs/desktopInfo"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/capability"
+          },
+          "minItems": 0,
+          "maxItems": 8,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "sessionToken",
+        "expiresInSec",
+        "desktop",
+        "capabilities"
+      ]
+    },
+    "ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replyTo": {
+          "$ref": "#/$defs/messageId"
+        },
+        "requestType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "replyTo",
+        "requestType",
+        "ok"
+      ]
+    },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/errorCode"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "replyTo": {
+          "$ref": "#/$defs/messageId"
+        },
+        "details": {
+          "type": "object",
+          "maxProperties": 16
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ]
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mute": {
+          "type": "boolean"
+        },
+        "correctionEnabled": {
+          "type": "boolean"
+        },
+        "bypassed": {
+          "type": "boolean"
+        },
+        "activeProfileId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z0-9_.:-]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/profileSummary"
+          },
+          "minItems": 0,
+          "maxItems": 128
+        },
+        "output": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/outputInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headroomDb": {
+          "type": "number",
+          "minimum": -24,
+          "maximum": 24
+        },
+        "survey": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/surveyStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updatedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "seq",
+        "volume",
+        "mute",
+        "correctionEnabled",
+        "bypassed",
+        "profiles",
+        "headroomDb"
+      ]
+    },
+    "setVolume": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "volume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "volume"
+      ]
+    },
+    "setMute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mute": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "mute"
+      ]
+    },
+    "setCorrection": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "bypassHold": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "bypassRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "switchProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        }
+      },
+      "required": [
+        "profileId"
+      ]
+    },
+    "surveyJoin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "role": {
+          "const": "phone_mic"
+        }
+      },
+      "required": [
+        "role"
+      ]
+    },
+    "positionGuidance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "pointCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "nextPoint": {
+          "$ref": "#/$defs/mapPoint"
+        },
+        "map": {
+          "$ref": "#/$defs/surveyMap"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/uncertainty"
+        },
+        "guidance": {
+          "$ref": "#/$defs/guidance"
+        },
+        "level": {
+          "$ref": "#/$defs/levelReading"
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointIndex",
+        "pointCount",
+        "nextPoint",
+        "map",
+        "uncertainty",
+        "guidance"
+      ]
+    },
+    "captureRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 30000
+        },
+        "sampleRateHz": {
+          "const": 48000
+        },
+        "channels": {
+          "const": 1
+        },
+        "encoding": {
+          "const": "f32le"
+        },
+        "maxChunkBytes": {
+          "type": "integer",
+          "minimum": 4096,
+          "maximum": 131072
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointId",
+        "durationMs",
+        "sampleRateHz",
+        "channels",
+        "encoding",
+        "maxChunkBytes"
+      ]
+    },
+    "captureUpload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "sequence": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "sampleCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32768
+        },
+        "pcmBase64": {
+          "$ref": "#/$defs/base64Pcm"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256Hex"
+        },
+        "final": {
+          "type": "boolean"
+        },
+        "capturedAtMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointId",
+        "sequence",
+        "sampleCount",
+        "pcmBase64",
+        "sha256",
+        "final"
+      ]
+    },
+    "captureResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "accepted": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "metrics": {
+          "$ref": "#/$defs/captureMetrics"
+        },
+        "uncertainty": {
+          "$ref": "#/$defs/uncertaintyDelta"
+        },
+        "responsePreview": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/responsePoint"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointId",
+        "accepted",
+        "metrics",
+        "uncertainty"
+      ]
+    },
+    "surveyEnded": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "reason": {
+          "$ref": "#/$defs/surveyEndReason"
+        }
+      },
+      "required": [
+        "surveyId",
+        "reason"
+      ]
+    },
+    "message_hello": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "hello"
+        },
+        "payload": {
+          "$ref": "#/$defs/hello"
+        }
+      }
+    },
+    "message_hello_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "hello_ack"
+        },
+        "payload": {
+          "$ref": "#/$defs/helloAck"
+        }
+      }
+    },
+    "message_auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "auth"
+        },
+        "payload": {
+          "$ref": "#/$defs/auth"
+        }
+      }
+    },
+    "message_auth_ok": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "auth_ok"
+        },
+        "payload": {
+          "$ref": "#/$defs/authOk"
+        }
+      }
+    },
+    "message_ack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "ack"
+        },
+        "payload": {
+          "$ref": "#/$defs/ack"
+        }
+      }
+    },
+    "message_error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "error"
+        },
+        "payload": {
+          "$ref": "#/$defs/error"
+        }
+      }
+    },
+    "message_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "state"
+        },
+        "payload": {
+          "$ref": "#/$defs/state"
+        }
+      }
+    },
+    "message_set_volume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "set_volume"
+        },
+        "payload": {
+          "$ref": "#/$defs/setVolume"
+        }
+      }
+    },
+    "message_set_mute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "set_mute"
+        },
+        "payload": {
+          "$ref": "#/$defs/setMute"
+        }
+      }
+    },
+    "message_set_correction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "set_correction"
+        },
+        "payload": {
+          "$ref": "#/$defs/setCorrection"
+        }
+      }
+    },
+    "message_bypass_hold": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "bypass_hold"
+        },
+        "payload": {
+          "$ref": "#/$defs/bypassHold"
+        }
+      }
+    },
+    "message_bypass_release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "bypass_release"
+        },
+        "payload": {
+          "$ref": "#/$defs/bypassRelease"
+        }
+      }
+    },
+    "message_switch_profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "switch_profile"
+        },
+        "payload": {
+          "$ref": "#/$defs/switchProfile"
+        }
+      }
+    },
+    "message_survey_join": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "survey_join"
+        },
+        "payload": {
+          "$ref": "#/$defs/surveyJoin"
+        }
+      }
+    },
+    "message_position_guidance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "position_guidance"
+        },
+        "payload": {
+          "$ref": "#/$defs/positionGuidance"
+        }
+      }
+    },
+    "message_capture_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "capture_request"
+        },
+        "payload": {
+          "$ref": "#/$defs/captureRequest"
+        }
+      }
+    },
+    "message_capture_upload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "capture_upload"
+        },
+        "payload": {
+          "$ref": "#/$defs/captureUpload"
+        }
+      }
+    },
+    "message_capture_result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "capture_result"
+        },
+        "payload": {
+          "$ref": "#/$defs/captureResult"
+        }
+      }
+    },
+    "message_survey_ended": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "survey_ended"
+        },
+        "payload": {
+          "$ref": "#/$defs/surveyEnded"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/message_hello"
+    },
+    {
+      "$ref": "#/$defs/message_hello_ack"
+    },
+    {
+      "$ref": "#/$defs/message_auth"
+    },
+    {
+      "$ref": "#/$defs/message_auth_ok"
+    },
+    {
+      "$ref": "#/$defs/message_ack"
+    },
+    {
+      "$ref": "#/$defs/message_error"
+    },
+    {
+      "$ref": "#/$defs/message_state"
+    },
+    {
+      "$ref": "#/$defs/message_set_volume"
+    },
+    {
+      "$ref": "#/$defs/message_set_mute"
+    },
+    {
+      "$ref": "#/$defs/message_set_correction"
+    },
+    {
+      "$ref": "#/$defs/message_bypass_hold"
+    },
+    {
+      "$ref": "#/$defs/message_bypass_release"
+    },
+    {
+      "$ref": "#/$defs/message_switch_profile"
+    },
+    {
+      "$ref": "#/$defs/message_survey_join"
+    },
+    {
+      "$ref": "#/$defs/message_position_guidance"
+    },
+    {
+      "$ref": "#/$defs/message_capture_request"
+    },
+    {
+      "$ref": "#/$defs/message_capture_upload"
+    },
+    {
+      "$ref": "#/$defs/message_capture_result"
+    },
+    {
+      "$ref": "#/$defs/message_survey_ended"
+    }
+  ],
+  "$comment": "Neutrafi Remote Protocol v1. Unknown fields must be ignored by readers; schema is strict for the produced fixtures."
+}

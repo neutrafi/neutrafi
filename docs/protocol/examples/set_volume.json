@@ -1,0 +1,9 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-010",
+  "type": "set_volume",
+  "payload": {
+    "volume": 72.5
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-003",
+  "type": "ack",
+  "payload": {
+    "replyTo": "c-010",
+    "requestType": "set_volume",
+    "ok": true
+  }
+}
