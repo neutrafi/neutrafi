@@ -21,7 +21,7 @@ const Slider = React.forwardRef<React.ElementRef<typeof SliderPrimitive.Root>, S
     >
       <SliderPrimitive.Track
         className={cn(
-          'relative grow overflow-hidden rounded-full bg-secondary',
+          'relative grow overflow-hidden rounded-full border border-[var(--nf-color-border-strong)] bg-secondary',
           orientation === 'vertical' ? 'h-full w-1' : 'h-1 w-full',
         )}
       >
@@ -32,7 +32,7 @@ const Slider = React.forwardRef<React.ElementRef<typeof SliderPrimitive.Root>, S
       <SliderPrimitive.Thumb
         aria-label={thumbLabel}
         className={cn(
-          'block h-4 w-4 rounded-full border border-primary/60 bg-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
+          'block h-4 w-4 rounded-full border-2 border-primary bg-card shadow-raised transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--nf-color-surface-base)] disabled:pointer-events-none disabled:opacity-50',
           thumbClassName,
         )}
       />

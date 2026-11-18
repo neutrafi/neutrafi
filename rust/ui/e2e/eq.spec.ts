@@ -2,12 +2,13 @@ import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('tab', { name: 'Sound' }).click()
+  await expect(page.getByRole('heading', { name: 'Sound' })).toBeVisible()
   await expect(page.getByTestId('audio-status')).toContainText('Preview')
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
 
-test('loads the console with ten graphic bands and flat response', async ({ page }) => {
-  await expect(page.getByRole('heading', { name: /Neutrafi/i })).toBeVisible()
+test('loads the EQ console with ten graphic bands and flat response', async ({ page }) => {
   await expect(page.getByRole('slider', { name: /Hz gain/ })).toHaveCount(10)
   await expect(page.getByTestId('graphic-value-5')).toHaveText('0.0')
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
@@ -72,4 +73,25 @@ test('rejects an unsupported APO configuration with a visible error', async ({ p
   await page.getByLabel('Equalizer APO configuration').fill('Convolution: ir.wav')
   await page.getByRole('button', { name: 'Apply APO' }).click()
   await expect(page.getByTestId('toast')).toContainText('No supported Equalizer APO commands found')
+})
+
+test('the target sub-view computes presets and fine-tune values client-side', async ({ page }) => {
+  await page.getByRole('button', { name: 'Target' }).click()
+  await expect(page.getByRole('heading', { name: 'Preference' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Preference/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  await page.getByRole('button', { name: /Bass-forward/ }).click()
+  await expect(page.getByRole('button', { name: /Bass-forward/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByText('+9.0 dB')).toBeVisible()
+
+  const bass = page.getByRole('slider', { name: 'Bass' })
+  await bass.focus()
+  await page.keyboard.press('Home')
+  await expect(page.getByText('+0.0 dB').first()).toBeVisible()
 })

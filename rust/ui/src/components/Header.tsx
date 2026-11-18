@@ -27,27 +27,44 @@ export function Header({
   const rate = audio.sampleRate > 0 ? `${(audio.sampleRate / 1000).toFixed(1)} kHz` : ''
 
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <h1 className="text-[28px] font-semibold leading-none tracking-[-0.035em]">Neutrafi</h1>
-        <p className="mt-1 text-xs text-muted-foreground">Global equalizer</p>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
+    <header className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div
-          className="mr-1 inline-flex items-center gap-2 text-[11px] text-muted-foreground"
+          className="inline-flex items-center gap-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
           data-testid="audio-status"
         >
           <span
             className={cn(
-              'h-1.5 w-1.5 rounded-full bg-muted-foreground',
-              audio.running && 'bg-emerald-400',
+              'h-1.5 w-1.5 rounded-full bg-[var(--nf-color-text-tertiary)]',
+              audio.running && 'bg-[var(--nf-color-feedback-live)]',
             )}
             aria-hidden="true"
           />
           <span>{audio.running ? `Live · ${rate}` : 'Preview'}</span>
         </div>
 
+        <span
+          className="hidden h-4 w-px bg-[var(--nf-color-border-subtle)] sm:block"
+          aria-hidden="true"
+        />
+
+        <div className="flex items-center gap-2">
+          <Switch
+            id="eq-enabled"
+            checked={enabled}
+            onCheckedChange={onToggleEnabled}
+            aria-label="EQ on"
+          />
+          <Label
+            htmlFor="eq-enabled"
+            className="text-[11px] font-normal text-[var(--nf-color-text-secondary)]"
+          >
+            Processing
+          </Label>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           variant={audio.running ? 'outline' : 'default'}
           size="sm"
@@ -63,18 +80,6 @@ export function Header({
             Apply live
           </Button>
         )}
-
-        <div className="flex items-center gap-2 pl-1">
-          <Switch
-            id="eq-enabled"
-            checked={enabled}
-            onCheckedChange={onToggleEnabled}
-            aria-label="EQ on"
-          />
-          <Label htmlFor="eq-enabled" className="text-xs font-normal text-muted-foreground">
-            EQ on
-          </Label>
-        </div>
 
         <Button variant="ghost" size="sm" onClick={onReset} disabled={busy}>
           <RotateCcw className="h-3 w-3" aria-hidden="true" />

@@ -1,0 +1,485 @@
+/**
+ * Daylight Studio theme math.
+ *
+ * Pure colour helpers plus the two derived systems the product owner approved:
+ *   - accent derivation (hover/pressed/foreground/focus/subtle) with a WCAG
+ *     contrast guard, ported from design/figcraft/pages/_ui.mjs;
+ *   - continuous contrast, interpolating the text/border/surface roles from
+ *     Direction B (0) to High Contrast Pro / dirI (100).
+ *
+ * Data-viz colours are deliberately absent: they never follow the accent and
+ * are never interpolated.
+ */
+
+export type ThemePreference = 'system' | 'light' | 'dark'
+export type ResolvedTheme = 'light' | 'dark'
+export type Density = 'comfortable' | 'compact'
+
+export interface AppearanceSettings {
+  theme: ThemePreference
+  /** Canonical accent hex (a preset seed or a custom colour). */
+  accent: string
+  contrast: number
+  density: Density
+}
+
+export interface AccentPreset {
+  name: string
+  hex: string
+  light: string
+  dark: string
+}
+
+export interface DerivedAccent {
+  accent: string
+  hover: string
+  pressed: string
+  fg: string
+  focus: string
+  subtle: string
+  subtleFg: string
+  base: string
+}
+
+interface Rgb {
+  r: number
+  g: number
+  b: number
+  a: number
+}
+
+export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
+  { name: 'Blue', hex: '#1E5AC8', light: '#1E5AC8', dark: '#8AB4FF' },
+  { name: 'Amber', hex: '#E0B86F', light: '#8A5A0B', dark: '#E0B86F' },
+  { name: 'Coral', hex: '#FF6A55', light: '#C2341F', dark: '#FF6A55' },
+  { name: 'Teal', hex: '#1F6F6B', light: '#1F6F6B', dark: '#2DD4BF' },
+  { name: 'Cyan', hex: '#5BE1FF', light: '#0E7490', dark: '#5BE1FF' },
+  { name: 'Terracotta', hex: '#A8431F', light: '#A8431F', dark: '#E08A5E' },
+  { name: 'Signal green', hex: '#0F6B3A', light: '#0F6B3A', dark: '#4ADE9E' },
+  { name: 'Violet', hex: '#6B4BD8', light: '#6B4BD8', dark: '#A78BFA' },
+]
+
+export const DEFAULT_ACCENT = ACCENT_PRESETS[0].hex
+export const WHITE = '#FFFFFF'
+export const INK_DARK = '#0B1220'
+export const STORAGE_KEY = 'neutrafi.appearance.v1'
+
+export const DEFAULT_APPEARANCE: AppearanceSettings = {
+  theme: 'system',
+  accent: DEFAULT_ACCENT,
+  contrast: 0,
+  density: 'comfortable',
+}
+
+export const SURFACE_BY_MODE: Record<ResolvedTheme, string> = {
+  light: '#F7F7F5',
+  dark: '#121413',
+}
+
+/** Text, border and surface roles interpolated by the contrast slider. */
+export const CONTRAST_ROLES = [
+  'surface.base',
+  'surface.raised',
+  'surface.sunken',
+  'surface.overlay',
+  'surface.hud',
+  'border.subtle',
+  'border.default',
+  'border.strong',
+  'text.primary',
+  'text.secondary',
+  'text.tertiary',
+] as const
+
+export type ContrastRole = (typeof CONTRAST_ROLES)[number]
+
+/** Direction B authored values, mirrored from design/system/tokens.css. */
+export const DIRB_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
+  light: {
+    'surface.base': '#F7F7F5',
+    'surface.raised': '#FFFFFF',
+    'surface.sunken': '#EFEFEC',
+    'surface.overlay': '#FFFFFF',
+    'surface.hud': '#FFFFFFF2',
+    'border.subtle': '#ECECE8',
+    'border.default': '#DFDFD9',
+    'border.strong': '#8E8E86',
+    'text.primary': '#1B1D1B',
+    'text.secondary': '#5C605A',
+    'text.tertiary': '#6F736C',
+  },
+  dark: {
+    'surface.base': '#121413',
+    'surface.raised': '#191C1A',
+    'surface.sunken': '#0D0F0E',
+    'surface.overlay': '#1E2220',
+    'surface.hud': '#141715F0',
+    'border.subtle': '#242824',
+    'border.default': '#2C302D',
+    'border.strong': '#626A61',
+    'text.primary': '#F1F2EE',
+    'text.secondary': '#A6ABA2',
+    'text.tertiary': '#8A9087',
+  },
+}
+
+/** High Contrast Pro (dirI) values, mirrored from directions-extra.json. */
+export const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
+  light: {
+    'surface.base': '#FFFFFF',
+    'surface.raised': '#F7F7F7',
+    'surface.sunken': '#EDEDED',
+    'surface.overlay': '#FFFFFF',
+    'surface.hud': '#FFFFFFF2',
+    'border.subtle': '#D6D6D6',
+    'border.default': '#8A8A8A',
+    'border.strong': '#4A4A4A',
+    'text.primary': '#000000',
+    'text.secondary': '#333333',
+    'text.tertiary': '#4F4F4F',
+  },
+  dark: {
+    'surface.base': '#000000',
+    'surface.raised': '#0C0C0C',
+    'surface.sunken': '#000000',
+    'surface.overlay': '#121212',
+    'surface.hud': '#121212F2',
+    'border.subtle': '#2E2E2E',
+    'border.default': '#4A4A4A',
+    'border.strong': '#B8B8B8',
+    'text.primary': '#FFFFFF',
+    'text.secondary': '#E0E0E0',
+    'text.tertiary': '#C8C8C8',
+  },
+}
+
+const ROLE_CSS_VARIABLES: Record<ContrastRole, string> = {
+  'surface.base': '--nf-color-surface-base',
+  'surface.raised': '--nf-color-surface-raised',
+  'surface.sunken': '--nf-color-surface-sunken',
+  'surface.overlay': '--nf-color-surface-overlay',
+  'surface.hud': '--nf-color-surface-hud',
+  'border.subtle': '--nf-color-border-subtle',
+  'border.default': '--nf-color-border-default',
+  'border.strong': '--nf-color-border-strong',
+  'text.primary': '--nf-color-text-primary',
+  'text.secondary': '--nf-color-text-secondary',
+  'text.tertiary': '--nf-color-text-tertiary',
+}
+
+function clamp(value: number, low: number, high: number): number {
+  return Math.min(high, Math.max(low, value))
+}
+
+function clamp01(value: number): number {
+  return clamp(value, 0, 1)
+}
+
+/** Parse #RGB, #RRGGBB or #RRGGBBAA into 0–255 RGB (alpha ignored). */
+export function parseHex(hex: string): Rgb | null {
+  const value = hex.trim().replace(/^#/, '')
+  if (!/^(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return null
+  const expanded =
+    value.length === 3 || value.length === 4
+      ? value
+          .slice(0, 3)
+          .split('')
+          .map((character) => character + character)
+          .join('')
+      : value.slice(0, 6)
+  if (expanded.length !== 6) return null
+  const alpha =
+    value.length === 4
+      ? parseInt(value.slice(3, 4).repeat(2), 16)
+      : value.length === 8
+        ? parseInt(value.slice(6, 8), 16)
+        : 255
+  return {
+    r: parseInt(expanded.slice(0, 2), 16),
+    g: parseInt(expanded.slice(2, 4), 16),
+    b: parseInt(expanded.slice(4, 6), 16),
+    a: alpha,
+  }
+}
+
+export function toHex(rgb: Rgb): string {
+  const channel = (value: number) =>
+    Math.round(clamp(value, 0, 255))
+      .toString(16)
+      .padStart(2, '0')
+      .toUpperCase()
+  const alpha = Math.round(clamp(rgb.a, 0, 255))
+  return `#${channel(rgb.r)}${channel(rgb.g)}${channel(rgb.b)}${alpha < 255 ? channel(alpha) : ''}`
+}
+
+export function normalizeHex(hex: string): string | null {
+  const parsed = parseHex(hex)
+  return parsed ? toHex(parsed) : null
+}
+
+function rgbToHsl({ r, g, b }: Rgb): { h: number; s: number; l: number } {
+  const red = r / 255
+  const green = g / 255
+  const blue = b / 255
+  const max = Math.max(red, green, blue)
+  const min = Math.min(red, green, blue)
+  const l = (max + min) / 2
+  if (max === min) return { h: 0, s: 0, l }
+  const delta = max - min
+  const s = l > 0.5 ? delta / (2 - max - min) : delta / (max + min)
+  let h: number
+  if (max === red) h = (green - blue) / delta + (green < blue ? 6 : 0)
+  else if (max === green) h = (blue - red) / delta + 2
+  else h = (red - green) / delta + 4
+  return { h: h / 6, s, l }
+}
+
+function hslToRgb({ h, s, l }: { h: number; s: number; l: number }): Rgb {
+  if (s === 0) {
+    const value = l * 255
+    return { r: value, g: value, b: value, a: 255 }
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s
+  const p = 2 * l - q
+  const hue = (t: number) => {
+    let value = t
+    if (value < 0) value += 1
+    if (value > 1) value -= 1
+    if (value < 1 / 6) return p + (q - p) * 6 * value
+    if (value < 1 / 2) return q
+    if (value < 2 / 3) return p + (q - p) * (2 / 3 - value) * 6
+    return p
+  }
+  return {
+    r: hue(h + 1 / 3) * 255,
+    g: hue(h) * 255,
+    b: hue(h - 1 / 3) * 255,
+    a: 255,
+  }
+}
+
+function srgbToLinear(channel: number): number {
+  const value = channel / 255
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+}
+
+/** WCAG 2.x relative luminance. */
+export function relativeLuminance(hex: string): number {
+  const rgb = parseHex(hex)
+  if (!rgb) return 0
+  return 0.2126 * srgbToLinear(rgb.r) + 0.7152 * srgbToLinear(rgb.g) + 0.0722 * srgbToLinear(rgb.b)
+}
+
+/** WCAG 2.x contrast ratio, 1–21. Accepts hex colours. */
+export function wcagContrast(a: string, b: string): number {
+  const first = relativeLuminance(a)
+  const second = relativeLuminance(b)
+  const lighter = Math.max(first, second)
+  const darker = Math.min(first, second)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+/** sRGB channel mix, k = 0 returns `from`, k = 1 returns `to`. */
+export function mixHex(from: string, to: string, k: number): string {
+  const a = parseHex(from)
+  const b = parseHex(to)
+  if (!a || !b) return from
+  const t = clamp01(k)
+  return toHex({
+    r: a.r + (b.r - a.r) * t,
+    g: a.g + (b.g - a.g) * t,
+    b: a.b + (b.b - a.b) * t,
+    a: a.a + (b.a - a.a) * t,
+  })
+}
+
+function shiftLightness(hex: string, delta: number): string {
+  const rgb = parseHex(hex)
+  if (!rgb) return hex
+  const hsl = rgbToHsl(rgb)
+  return toHex(hslToRgb({ ...hsl, l: clamp01(hsl.l + delta) }))
+}
+
+function ensureContrast(
+  value: string,
+  against: string,
+  target: number,
+  prefer: 'lighten' | 'darken' | 'auto',
+): string {
+  if (wcagContrast(value, against) >= target) return normalizeHex(value) ?? value
+  const base = parseHex(value) ?? { r: 0, g: 0, b: 0, a: 255 }
+  const hsl = rgbToHsl(base)
+  const againstLuminance = relativeLuminance(against)
+  const directions =
+    prefer === 'lighten'
+      ? [1]
+      : prefer === 'darken'
+        ? [-1]
+        : againstLuminance > 0.18
+          ? [-1, 1]
+          : [1, -1]
+  for (const direction of directions) {
+    for (let step = 1; step <= 60; step += 1) {
+      const lightness = hsl.l + direction * step * 0.02
+      const candidate = toHex(hslToRgb({ ...hsl, l: clamp01(lightness) }))
+      if (wcagContrast(candidate, against) >= target) return candidate
+      if (lightness <= 0 || lightness >= 1) break
+    }
+  }
+  return againstLuminance > 0.18 ? '#000000' : WHITE
+}
+
+function pickOnAccent(accent: string): string {
+  return wcagContrast(WHITE, accent) >= wcagContrast(INK_DARK, accent) ? WHITE : INK_DARK
+}
+
+/** Resolve the per-theme seed for a preset; custom hexes pass through. */
+export function accentSeedFor(hex: string, mode: ResolvedTheme): string {
+  const normalized = normalizeHex(hex) ?? hex
+  const preset = ACCENT_PRESETS.find(
+    (item) =>
+      normalizeHex(item.hex) === normalized ||
+      normalizeHex(item.light) === normalized ||
+      normalizeHex(item.dark) === normalized,
+  )
+  return preset ? (mode === 'light' ? preset.light : preset.dark) : hex
+}
+
+/**
+ * Derive the accent family for one theme. Guarantees >=4.5:1 on-accent text and
+ * >=3:1 accent-vs-surface, matching the design-system rule.
+ */
+export function deriveAccent(
+  baseHex: string,
+  options: { mode?: ResolvedTheme; surface?: string } = {},
+): DerivedAccent {
+  const mode = options.mode ?? 'light'
+  const surface = options.surface ?? SURFACE_BY_MODE[mode]
+  const seed = accentSeedFor(baseHex, mode)
+  let accent = ensureContrast(seed, surface, 3, mode === 'light' ? 'darken' : 'lighten')
+  let fg = pickOnAccent(accent)
+  if (wcagContrast(fg, accent) < 4.5) {
+    accent = ensureContrast(accent, fg, 4.5, fg === WHITE ? 'darken' : 'lighten')
+    fg = pickOnAccent(accent)
+  }
+  accent = ensureContrast(accent, surface, 3, mode === 'light' ? 'darken' : 'lighten')
+  fg = pickOnAccent(accent)
+
+  const tune = (candidate: string): string => {
+    let value = ensureContrast(candidate, surface, 3, mode === 'light' ? 'darken' : 'lighten')
+    if (wcagContrast(fg, value) < 4.5) {
+      value = ensureContrast(value, fg, 4.5, fg === WHITE ? 'darken' : 'lighten')
+    }
+    if (wcagContrast(value, surface) < 3) {
+      value = ensureContrast(value, surface, 3, mode === 'light' ? 'darken' : 'lighten')
+    }
+    return value
+  }
+
+  const hover = tune(shiftLightness(accent, mode === 'light' ? -0.06 : 0.05))
+  const pressed = tune(shiftLightness(accent, mode === 'light' ? -0.12 : -0.04))
+  const focus = ensureContrast(accent, surface, 4.5, mode === 'light' ? 'darken' : 'lighten')
+  const subtle = mixHex(surface, accent, mode === 'light' ? 0.14 : 0.18)
+  const subtleFg = ensureContrast(accent, subtle, 4.5, mode === 'light' ? 'darken' : 'lighten')
+  return { accent, hover, pressed, fg, focus, subtle, subtleFg, base: seed }
+}
+
+/** Interpolate the text/border/surface roles between dirB (0) and dirI (100). */
+export function interpolateThemeTokens(
+  mode: ResolvedTheme,
+  contrast: number,
+): Record<ContrastRole, string> {
+  const ratio = clamp(contrast, 0, 100) / 100
+  const result = {} as Record<ContrastRole, string>
+  for (const role of CONTRAST_ROLES) {
+    result[role] = mixHex(DIRB_TOKENS[mode][role], DIRI_TOKENS[mode][role], ratio)
+  }
+  return result
+}
+
+/** Resolve system preference to a concrete light/dark mode. */
+export function resolveMode(preference: ThemePreference, systemDark: boolean): ResolvedTheme {
+  if (preference === 'light' || preference === 'dark') return preference
+  return systemDark ? 'dark' : 'light'
+}
+
+/** The contrast-derived ratio readout used in Settings › Appearance. */
+export function contrastReadout(mode: ResolvedTheme, contrast: number) {
+  const tokens = interpolateThemeTokens(mode, contrast)
+  return {
+    text: wcagContrast(tokens['text.primary'], tokens['surface.base']),
+    secondaryText: wcagContrast(tokens['text.secondary'], tokens['surface.base']),
+    border: wcagContrast(tokens['border.strong'], tokens['surface.base']),
+  }
+}
+
+/** Hard guard used by the custom accent input and persistence. */
+export function isHexColour(value: string): boolean {
+  return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value.trim())
+}
+
+/** Apply the appearance to a document root and return the resolved values. */
+export function applyAppearance(
+  root: HTMLElement,
+  settings: AppearanceSettings,
+  mode: ResolvedTheme,
+): DerivedAccent {
+  const contrast = clamp(Number.isFinite(settings.contrast) ? settings.contrast : 0, 0, 100)
+  const tokens = interpolateThemeTokens(mode, contrast)
+  const accent = deriveAccent(settings.accent, { mode, surface: tokens['surface.base'] })
+
+  root.dataset.theme = settings.theme
+  root.dataset.mode = mode
+  root.dataset.contrast = String(Math.round(contrast))
+  root.dataset.density = settings.density
+  root.style.colorScheme = mode
+  root.style.setProperty('--nf-contrast', String(contrast))
+  for (const role of CONTRAST_ROLES) {
+    root.style.setProperty(ROLE_CSS_VARIABLES[role], tokens[role])
+  }
+  root.style.setProperty('--accent', accent.accent)
+  root.style.setProperty('--accent-hover', accent.hover)
+  root.style.setProperty('--accent-pressed', accent.pressed)
+  root.style.setProperty('--accent-fg', accent.fg)
+  root.style.setProperty('--accent-subtle', accent.subtle)
+  root.style.setProperty('--accent-subtle-fg', accent.subtleFg)
+  root.style.setProperty('--accent-focus', accent.focus)
+  return accent
+}
+
+function coerceAppearance(value: unknown): AppearanceSettings {
+  if (!value || typeof value !== 'object') return { ...DEFAULT_APPEARANCE }
+  const record = value as Record<string, unknown>
+  const theme =
+    record.theme === 'light' || record.theme === 'dark' || record.theme === 'system'
+      ? record.theme
+      : DEFAULT_APPEARANCE.theme
+  const accent =
+    typeof record.accent === 'string' && isHexColour(record.accent)
+      ? (normalizeHex(record.accent) ?? DEFAULT_ACCENT)
+      : DEFAULT_ACCENT
+  const contrastValue = Number(record.contrast)
+  const contrast = Number.isFinite(contrastValue)
+    ? clamp(Math.round(contrastValue), 0, 100)
+    : DEFAULT_APPEARANCE.contrast
+  const density = record.density === 'compact' ? 'compact' : 'comfortable'
+  return { theme, accent, contrast, density }
+}
+
+export function loadAppearance(): AppearanceSettings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return { ...DEFAULT_APPEARANCE }
+    return coerceAppearance(JSON.parse(raw))
+  } catch {
+    return { ...DEFAULT_APPEARANCE }
+  }
+}
+
+export function saveAppearance(settings: AppearanceSettings): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+  } catch {
+    // Storage can be unavailable (private mode, disabled). The app still works.
+  }
+}

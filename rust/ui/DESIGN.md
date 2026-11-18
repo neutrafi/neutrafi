@@ -1,64 +1,78 @@
-# Neutrafi EQ — interface system
+# Neutrafi — interface system
 
-**Mode:** Operate. The user is mixing, not browsing; precision and low cognitive
-load outrank expression.
+**Direction:** Daylight Studio (design system direction B). Source of truth:
+[`DESIGN_SYSTEM.md`](../../design/system/DESIGN_SYSTEM.md) and
+[`DECISIONS.md`](../../project notes).
 
-**Installed design skill:** `impeccable` 4.8.0 at
-`~/.agents/skills/impeccable`. Mechanical detector: no findings on the changed
-UI files.
+**Surface:** one top-tab application shell. There is no sidebar. The shell is
+`Home · Calibrate · Sound · Check · Apps · Outputs · Settings`; a 28 px signal
+strip under the tabs reports `Apps › Correction › Tone › Safety › Output`. The
+title bar carries the app mark, page title, profile chip, status badge and
+settings gear. `⌘1…7` / `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex
+ARIA tablist.
 
-## Surface
+**Modes.** Light and dark are authored peers and follow
+`prefers-color-scheme` when the preference is `system`. The preference is stored
+as `data-theme="system|light|dark"`; `data-mode="light|dark"` is the resolved
+value used by CSS. The full Daylight Studio token set lives in
+[`src/styles.css`](src/styles.css), mirrored from `design/system/tokens.css`
+with IBM Plex substituted for Inter/Geist Mono (the bundled families).
 
-One bordered console deck (`rounded-[14px]`, `bg-card`, 1px `border`) contains
-all four working areas. Sections are separated by rules, not nested cards. The
-only elevation is the dropdown overlay; inputs and panels are border-led.
+**Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts):
+`deriveAccent()` ports the design-system algorithm and guarantees ≥ 4.5:1
+text-on-accent and ≥ 3:1 accent-vs-surface. Eight presets come from
+`_ui.mjs` (`#1E5AC8` default, amber, coral, teal, cyan, terracotta, signal
+green, violet); a custom hex is accepted and auto-adjusted. The public runtime
+names are `--accent`, `--accent-hover`, `--accent-pressed`, `--accent-fg`,
+`--accent-subtle`, plus `--accent-focus` and `--accent-subtle-fg`.
 
-## Type
+**Contrast.** Settings › Appearance › Contrast is a continuous 0–100 slider.
+The interpolated roles (surface, border, primary/secondary/tertiary text) are
+mixed in sRGB from Daylight Studio (0) to High Contrast Pro / dirI (100) and
+written to `:root` as inline custom properties, so it works without
+`color-mix()` support. Chart series, feedback hues, meter colours, shadows and
+layout are not interpolated.
 
-- **UI:** IBM Plex Sans Variable (self-hosted). One sans family for headings,
-  labels, buttons, and body.
-- **Data/code:** IBM Plex Mono, used only for frequency/gain/rate readouts,
-  fader scales, and APO source text.
-- Scale: 28px product name, 13px section headings, 11–12px body/labels, 9–10px
-  metadata. No display face in controls.
+**Density.** Comfortable is the default; Compact shrinks `--nf-space-page`,
+control heights and row heights without changing type roles, radii or layout.
 
-## Color
+**Type.** IBM Plex Sans Variable for UI and IBM Plex Mono for data, rates,
+frequencies, gain, percentages and keyboard hints. Numbers use tabular figures.
+Sizes follow the design roles: 28 px page title, 17 px card title, 13 px body,
+11 px meta, 9–10 px mono metadata.
 
-| Token                | Role                                   |
-| -------------------- | -------------------------------------- |
-| `--background`       | near-black page                        |
-| `--card`             | console deck                           |
-| `--border`           | quiet separators and control outlines  |
-| `--primary`          | the single action color and fader fill |
-| `--muted-foreground` | secondary labels and data              |
-| `--destructive`      | errors and remove affordances          |
-| emerald              | live-session status only               |
+**Colour.** Paper/graphite surfaces and one accent for action. Data-viz colours
+are fixed (`--nf-color-chart-series-*`) and never follow the accent. Green is
+live, cyan is measuring, violet is uncertainty, red is danger. Status badges
+always include text (`Corrected`, `Bypassed`, `Correction off`).
 
-One amber accent, one green state color, one red error color. No gradients,
-stripes, or decorative glow.
+**Components.**
 
-## Components
+- `AppShell` + `TabBar` — title bar, top tabs, signal strip, skip link.
+- `ProfileChip` — mock profiles: Studio room, Headphones · My HD 600
+  (imported), Flat.
+- `StatusBadge` — live/bypassed/danger text badges.
+- `VolumeKnob` — SVG arc, ticks, pointer, editable numeric readout; arrows ±1,
+  PageUp/Down ±5, Home/End, digit typing; `role="slider"` with
+  `aria-valuenow`/`aria-valuetext` and a circular focus ring.
+- `CorrectionControls` — persistent Correction switch plus momentary
+  hold-to-bypass. **Bypass never turns Correction off**; a 600 ms hold latches
+  and the status badge reads `Bypassed`. `Space` is the global bypass key.
+- `ResponseCurve` — token-aware canvas chart (measured, target, corrected) with
+  log frequency, fixed series colours, legend and bypass/off overlays.
+- `HeadroomMeter` / `StereoMeter` — numeric and role="meter" readouts.
+- `SettingsPage` — Appearance is implemented; General, Shortcuts, HUD,
+  Permissions, Privacy, Diagnostics and About are stubs that point at the
+  design. Calibrate, Check, Apps and Outputs are clean placeholder pages.
+- `/popover` (or `?view=popover`) renders the 360×520 dense console with the
+  knob, stereo meter, correction/bypass, safety, bass/tilt, mini spectrum,
+  next-step strip and signal mini-row. It uses mock data for later use as the
+  menu-bar window.
 
-shadcn/ui primitives: Button, Slider, Switch, Select, Input, Checkbox, Textarea.
-They live in `src/components/ui/`. Tailwind tokens are mapped in
-`tailwind.config.js`; base variables are in `src/styles.css`; the shadcn registry
-config is `components.json`.
+**Persistence.** Appearance is stored under
+`neutrafi.appearance.v1`; localStorage access is guarded with try/catch so a
+disabled store never breaks the app.
 
-## Interaction
-
-- One primary action: **Start system audio**. Apply live is secondary; APO,
-  preamp, and add-band actions are outline/ghost.
-- Every control has hover, focus-visible, disabled, and error/success feedback
-  where applicable.
-- Empty parametric state removes the table header instead of showing an empty
-  grid.
-- Mobile: the console becomes a single column; the ten faders wrap into two
-  five-band rows at ≤720px.
-
-## Verification
-
-- `npm run typecheck`, `npm run lint`, `npm run format:check`
-- `npm test` (9 component tests)
-- `npm run test:e2e` (8 Playwright flows including axe serious/critical)
-- `npm run tauri:build -- --no-bundle` and visual check at 1180×820
-- Impeccable detector: `[]`
+**Verification.** `npm run typecheck`, `npm run lint`, `npm run format:check`,
+`npm test` (40 unit tests), `npm run build`, `npm run test:e2e` (16 Playwright
+flows, including axe serious/critical checks).

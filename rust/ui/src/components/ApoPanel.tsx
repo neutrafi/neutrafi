@@ -48,7 +48,7 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
           'Preamp: -3 dB\nGraphicEQ: 31 0; 62 0; 125 0; ...\nFilter: ON PK Fc 1000 Hz Gain -2 dB Q 1.0'
         }
         onChange={(event) => setText(event.target.value)}
-        className="mt-4 min-h-[132px] flex-1 resize-y bg-[#080907] font-mono text-[10px] leading-relaxed"
+        className="mt-4 min-h-[132px] flex-1 resize-y bg-[var(--nf-color-surface-sunken)] font-mono text-[10px] leading-relaxed text-foreground"
       />
 
       <div className="mt-2 flex gap-2">

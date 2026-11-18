@@ -1,0 +1,326 @@
+import { useMemo } from 'react'
+import { Check } from 'lucide-react'
+import { Header } from '@/components/Header'
+import { ApoPanel } from '@/components/ApoPanel'
+import { GraphicEq } from '@/components/GraphicEq'
+import { ParametricPanel } from '@/components/ParametricPanel'
+import { PreampPanel } from '@/components/PreampPanel'
+import { ResponseCurve } from '@/components/ResponseCurve'
+import { Slider } from '@/components/ui/slider'
+import { suggestedPreamp } from '@/lib/eq'
+import {
+  TARGET_PRESETS,
+  targetResponsePoints,
+  type TargetPresetId,
+  type TargetValues,
+} from '@/lib/target'
+import type { AudioStatus, GlobalEq, UiState } from '@/types'
+import { cn } from '@/lib/utils'
+
+interface SoundPageProps {
+  snapshot: UiState
+  audio: AudioStatus
+  busy: boolean
+  view: 'eq' | 'target'
+  onViewChange: (view: 'eq' | 'target') => void
+  onToggleEnabled: (enabled: boolean) => void
+  onToggleAudio: () => void
+  onApplyLive: () => void
+  onReset: () => void
+  onPreamp: (value: number) => void
+  onGraphicBand: (index: number, gainDb: number) => void
+  onBand: (index: number, patch: Partial<GlobalEq['parametric']['bands'][number]>) => void
+  onAddBand: () => void
+  onRemoveBand: (index: number) => void
+  onApplyApo: (text: string) => Promise<void>
+  onExportApo: () => Promise<string>
+  targetPreset: TargetPresetId
+  targetValues: TargetValues
+  onTargetPreset: (id: TargetPresetId) => void
+  onTargetValues: (values: TargetValues) => void
+}
+
+export function SoundPage({
+  snapshot,
+  audio,
+  busy,
+  view,
+  onViewChange,
+  onToggleEnabled,
+  onToggleAudio,
+  onApplyLive,
+  onReset,
+  onPreamp,
+  onGraphicBand,
+  onBand,
+  onAddBand,
+  onRemoveBand,
+  onApplyApo,
+  onExportApo,
+  targetPreset,
+  targetValues,
+  onTargetPreset,
+  onTargetValues,
+}: SoundPageProps) {
+  const { settings } = snapshot
+  const suggestion = suggestedPreamp(settings)
+  const targetPoints = useMemo(() => targetResponsePoints(targetValues), [targetValues])
+
+  return (
+    <div className="nf-page">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Sound</h1>
+          <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            One signal path · EQ and target live on the same stage
+          </p>
+        </div>
+        <div className="nf-segmented" role="group" aria-label="Sound view">
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={view === 'eq'}
+            onClick={() => onViewChange('eq')}
+          >
+            User EQ
+          </button>
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={view === 'target'}
+            onClick={() => onViewChange('target')}
+          >
+            Target
+          </button>
+        </div>
+      </div>
+
+      {view === 'eq' ? (
+        <div className="mt-5">
+          <Header
+            audio={audio}
+            enabled={settings.enabled}
+            busy={busy}
+            onToggleEnabled={onToggleEnabled}
+            onToggleAudio={onToggleAudio}
+            onApplyLive={onApplyLive}
+            onReset={onReset}
+          />
+
+          <main className="mt-4 overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px]">
+              <div className="divide-y divide-[var(--nf-color-border-subtle)]">
+                <section className="p-5">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h2 className="text-[13px] font-medium tracking-[-0.01em]">Response</h2>
+                    <span className="nf-meta">
+                      {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
+                    </span>
+                  </div>
+                  <div className="mt-3">
+                    <ResponseCurve
+                      settings={settings}
+                      response={snapshot.response}
+                      height={250}
+                      ariaLabel="EQ frequency response"
+                      showLegend
+                    />
+                  </div>
+                </section>
+                <GraphicEq
+                  settings={settings.graphic}
+                  enabled={settings.enabled}
+                  onChange={onGraphicBand}
+                />
+              </div>
+
+              <aside className="flex flex-col divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:border-l lg:border-t-0">
+                <PreampPanel
+                  preampDb={settings.preampDb}
+                  suggestedDb={snapshot.suggestedPreampDb || suggestion}
+                  onChange={onPreamp}
+                  onAuto={() => onPreamp(suggestion)}
+                />
+                <ParametricPanel
+                  bands={settings.parametric.bands}
+                  onChange={onBand}
+                  onAdd={onAddBand}
+                  onRemove={onRemoveBand}
+                />
+                <ApoPanel onApply={onApplyApo} onExport={onExportApo} />
+              </aside>
+            </div>
+          </main>
+        </div>
+      ) : (
+        <div className="mt-5 flex flex-col gap-4">
+          <section className="nf-card p-5" aria-labelledby="target-presets-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="nf-eyebrow">Target curve</p>
+                <h2 id="target-presets-title" className="mt-1 text-[17px] font-semibold">
+                  Preference
+                </h2>
+              </div>
+              <span className="nf-meta">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
+            </div>
+
+            <div
+              className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-4"
+              role="group"
+              aria-label="Target presets"
+            >
+              {TARGET_PRESETS.map((preset) => {
+                const selected = preset.id === targetPreset
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => onTargetPreset(preset.id)}
+                    className={cn(
+                      'flex min-h-[72px] flex-col items-start gap-1 rounded-panel border p-3 text-left transition-colors',
+                      selected
+                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
+                        : 'border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-base)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                    )}
+                  >
+                    <span className="flex w-full items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          'text-[12px] font-semibold',
+                          selected
+                            ? 'text-[var(--accent-subtle-fg)]'
+                            : 'text-[var(--nf-color-text-primary)]',
+                        )}
+                      >
+                        {preset.name}
+                      </span>
+                      {selected && (
+                        <Check className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                      )}
+                    </span>
+                    <span className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+                      {preset.description}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            <div className="mt-4">
+              <ResponseCurve
+                response={targetPoints}
+                height={260}
+                showLegend={false}
+                ariaLabel="Target curve"
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                0 dB at 1 kHz · client-computed from Neutrafi coefficients
+              </span>
+              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                {targetValues.earGainDb > 0
+                  ? `Ear gain +${targetValues.earGainDb.toFixed(1)} dB @ 3 kHz`
+                  : 'No ear-gain bell'}
+              </span>
+            </div>
+          </section>
+
+          <section className="nf-card p-5" aria-labelledby="target-fine-title">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <p className="nf-eyebrow">Fine tune</p>
+                <h2 id="target-fine-title" className="mt-1 text-[15px] font-semibold">
+                  Bass · Tilt · Treble
+                </h2>
+              </div>
+              <span className="nf-meta">Saved to Studio room · preview</span>
+            </div>
+
+            <div className="mt-4 grid gap-4 md:grid-cols-3">
+              <FineTune
+                label="Bass"
+                value={targetValues.bassDb}
+                min={0}
+                max={12}
+                step={0.5}
+                onChange={(bassDb) => onTargetValues({ ...targetValues, bassDb })}
+                format={(value) => `+${value.toFixed(1)} dB`}
+                hint="105 Hz low shelf · Q 0.70"
+              />
+              <FineTune
+                label="Tilt"
+                value={targetValues.tiltDb}
+                min={-9}
+                max={0}
+                step={0.5}
+                onChange={(tiltDb) => onTargetValues({ ...targetValues, tiltDb })}
+                format={(value) => `−${Math.abs(value).toFixed(1)} dB @ 20k`}
+                hint="1 kHz-anchored tilt"
+              />
+              <FineTune
+                label="Treble"
+                value={targetValues.trebleDb}
+                min={-3}
+                max={3}
+                step={0.5}
+                onChange={(trebleDb) => onTargetValues({ ...targetValues, trebleDb })}
+                format={(value) => `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`}
+                hint="10 kHz high shelf · Q 0.70"
+              />
+            </div>
+
+            <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              Our own parametric Preference curve, generated from Neutrafi coefficients. No
+              published target points are bundled. The curve is not a lab-accurate measurement.
+            </p>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function FineTune({
+  label,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+  format,
+  hint,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step: number
+  onChange: (value: number) => void
+  format: (value: number) => string
+  hint: string
+}) {
+  return (
+    <div className="rounded-panel border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <label className="text-[11px] font-medium" htmlFor={`target-${label.toLowerCase()}`}>
+          {label}
+        </label>
+        <span className="font-mono text-[10px] tabular-nums text-foreground">{format(value)}</span>
+      </div>
+      <Slider
+        id={`target-${label.toLowerCase()}`}
+        min={min}
+        max={max}
+        step={step}
+        value={[value]}
+        onValueChange={([next]) => onChange(next)}
+        thumbLabel={label}
+        className="mt-3"
+      />
+      <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">{hint}</p>
+    </div>
+  )
+}

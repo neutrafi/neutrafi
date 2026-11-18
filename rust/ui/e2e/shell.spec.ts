@@ -1,0 +1,142 @@
+import { expect, test } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+})
+
+test('navigates the top tabs by pointer and keyboard', async ({ page }) => {
+  await expect(page.getByRole('tab', { name: 'Home' })).toHaveAttribute('aria-selected', 'true')
+
+  await page.getByRole('tab', { name: 'Calibrate' }).click()
+  await expect(page.getByRole('heading', { name: 'Calibrate' })).toBeVisible()
+  await expect(
+    page.getByText('The guided room survey, headphone import and verification flow'),
+  ).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await page.getByRole('tab', { name: 'Home' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.getByRole('tab', { name: 'Calibrate' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await expect(page.getByRole('tab', { name: 'Calibrate' })).toBeFocused()
+
+  await page.keyboard.press('Control+3')
+  await expect(page.getByRole('heading', { name: 'Sound' })).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Sound' })).toHaveAttribute('aria-selected', 'true')
+
+  await page.keyboard.press('Control+7')
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible()
+})
+
+test('volume knob supports keyboard and the editable readout', async ({ page }) => {
+  const knob = page.getByRole('slider', { name: 'Master volume' })
+  await expect(knob).toHaveAttribute('aria-valuenow', '68')
+  await knob.focus()
+
+  await page.keyboard.press('ArrowUp')
+  await expect(knob).toHaveAttribute('aria-valuenow', '69')
+  await page.keyboard.press('PageUp')
+  await expect(knob).toHaveAttribute('aria-valuenow', '74')
+  await page.keyboard.press('PageDown')
+  await expect(knob).toHaveAttribute('aria-valuenow', '69')
+  await page.keyboard.press('End')
+  await expect(knob).toHaveAttribute('aria-valuenow', '100')
+  await expect(knob).toHaveAttribute('aria-valuetext', '100 percent')
+  await page.keyboard.press('Home')
+  await expect(knob).toHaveAttribute('aria-valuenow', '0')
+
+  const readout = page.getByRole('textbox', { name: 'Master volume value' })
+  await readout.fill('42')
+  await expect(knob).toHaveAttribute('aria-valuenow', '42')
+})
+
+test('bypass keeps Correction on and shows the Bypassed badge', async ({ page }) => {
+  const switchControl = page.getByRole('switch', { name: 'Correction' })
+  await expect(switchControl).toBeChecked()
+
+  const bypass = page.getByTestId('bypass-button')
+  await bypass.hover()
+  await page.mouse.down()
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await expect(switchControl).toBeChecked()
+  await page.mouse.up()
+  await expect(page.getByTestId('status-badge')).toContainText('Corrected')
+  await expect(switchControl).toBeChecked()
+})
+
+test('Space holds a momentary bypass and latches after 600 ms', async ({ page }) => {
+  await page.getByRole('heading', { name: 'Home', exact: true }).click()
+  await page.keyboard.down('Space')
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await expect(page.getByTestId('correction-status')).toContainText('correction still on')
+  await page.keyboard.up('Space')
+  await expect(page.getByTestId('status-badge')).toContainText('Corrected')
+
+  await page.keyboard.down('Space')
+  await page.waitForTimeout(700)
+  await page.keyboard.up('Space')
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+})
+
+test('appearance changes persist across reload', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Settings' }).click()
+  await expect(page.getByTestId('settings-appearance')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Dark', exact: true }).click()
+  await page.getByRole('button', { name: 'Amber accent' }).click()
+  const contrast = page.getByTestId('contrast-slider')
+  await contrast.fill('60')
+
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('data-contrast', '60')
+  await expect(page.getByRole('button', { name: 'Amber accent' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('html')).toHaveAttribute('data-contrast', '60')
+  await expect(page.getByTestId('status-badge')).toBeVisible()
+
+  await page.getByRole('tab', { name: 'Settings' }).click()
+  await expect(page.getByRole('button', { name: 'Amber accent' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByTestId('contrast-slider')).toHaveValue('60')
+})
+
+test('the dense popover renders at 360 by 520 with live controls', async ({ page }) => {
+  await page.goto('/popover')
+  const popover = page.getByTestId('dense-popover')
+  await expect(popover).toBeVisible()
+  const box = await popover.boundingBox()
+  expect(box?.width).toBeCloseTo(360, 0)
+  expect(box?.height).toBeCloseTo(520, 0)
+
+  await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+  await expect(page.getByRole('button', { name: /Hold to bypass/i })).toBeVisible()
+  await expect(page.getByRole('meter', { name: 'Left output level' })).toBeVisible()
+  await expect(page.getByRole('meter', { name: 'Right output level' })).toBeVisible()
+  await expect(page.getByText('Re-verify this room (41 days)')).toBeVisible()
+
+  await page.getByRole('slider', { name: 'Master volume' }).focus()
+  await page.keyboard.press('ArrowUp')
+  await expect(page.getByRole('slider', { name: 'Master volume' })).toHaveAttribute(
+    'aria-valuenow',
+    '69',
+  )
+})
+
+test('query-string popover view also renders', async ({ page }) => {
+  await page.goto('/?view=popover')
+  await expect(page.getByTestId('dense-popover')).toBeVisible()
+})
