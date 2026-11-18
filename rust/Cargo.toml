@@ -42,6 +42,7 @@ nf-apo = { path = "crates/nf-apo" }
 nf-target = { path = "crates/nf-target" }
 nf-profile = { path = "crates/nf-profile" }
 nf-headphone = { path = "crates/nf-headphone" }
+nf-room = { path = "crates/nf-room" }
 
 [profile.release]
 lto = "thin"

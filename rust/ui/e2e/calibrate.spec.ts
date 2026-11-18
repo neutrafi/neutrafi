@@ -53,7 +53,7 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
   await page.getByTestId('survey-primary').click()
 
-  await expect(page.getByRole('heading', { name: 'Design' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Design correction' }).click()
   await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
@@ -151,4 +151,55 @@ test('shows the line-numbered import error in the browser mock', async ({ page }
   await expect(errors).toContainText('Could not import this file')
   await expect(errors).toContainText('Line 1')
   await expect(page.getByTestId('import-preview')).toHaveCount(0)
+})
+
+test('runs the simulated demo room through nf-room and saves it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Demo room (simulated)' }).click()
+  await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(page.getByTestId('room-analysis')).toBeVisible()
+  await expect(page.getByTestId('room-analysis')).toContainText('RT60 bands')
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: /Design correction|Redesign/ }).click()
+  await expect(page.getByTestId('design-room')).toBeVisible()
+  await expect(page.getByTestId('design-bands')).toContainText('Hz')
+  await expect(page.getByTestId('design-room')).toContainText('Boost / cut caps')
+  await expect(page.getByTestId('design-room')).toContainText('Deviation 100–300 Hz')
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
+  await expect(page.getByText('Demo room (simulated)', { exact: true }).first()).toBeVisible()
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
+  await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
+  await page.getByTestId('survey-primary').click()
+
+  await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
+  await expect(page.getByTestId('profile-chip')).toContainText('Demo room (simulated)')
+})
+
+test('analyses an imported REW text export with the room bridge', async ({ page }) => {
+  await page.getByRole('button', { name: 'Import correction…' }).click()
+  await expect(page.getByRole('heading', { name: 'Import correction' })).toBeVisible()
+
+  await page.getByTestId('ir-file-input').setInputFiles({
+    name: 'synthetic-room.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      '20 -12\n50 -4\n100 1.5\n200 -2\n500 -0.5\n1000 0\n2000 0.4\n4000 -1\n8000 -2\n16000 -3\n20000 -4',
+    ),
+  })
+
+  const analysis = page.getByTestId('ir-analysis')
+  await expect(analysis).toBeVisible()
+  await expect(analysis).toContainText('nf-room analysis')
+  await expect(analysis).toContainText('smoothed points')
+  await expect(analysis).toContainText('magnitude only')
 })

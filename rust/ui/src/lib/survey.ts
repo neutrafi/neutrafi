@@ -39,7 +39,7 @@ export const SURVEY_STEPS = [
 
 export type SurveyStepId = (typeof SURVEY_STEPS)[number]['id']
 export type SurveyStatus = 'idle' | 'active' | 'finished'
-export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'verify' | null
+export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 'verify' | null
 export type SurveyBudgetId = 'quick' | 'standard' | 'thorough'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 export type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
@@ -181,6 +181,75 @@ export interface SoundingMode {
   q: number
 }
 
+export interface SurveyRoomDeviation {
+  rms20To200Db: number
+  rms200To10kDb: number
+  rms100To300Db: number
+  maxAbsDb: number
+}
+
+export interface SurveyRoomCaps {
+  maxBoostDb: number
+  maxCutDb: number
+  maxBands: number
+  minHz: number
+  maxHz: number
+  nullDepthDb: number
+  nullWidthOctaves: number
+  maxQ: number
+}
+
+export interface SurveyRoomBand {
+  hz: number
+  gainDb: number
+  q: number
+}
+
+/** The `nf-room` analysis payload attached by the Tauri adapter. */
+export interface SurveyRoomAnalysis {
+  analysisId: string
+  kind: 'wav' | 'rew' | 'simulated' | string
+  source: string
+  sampleRate: number
+  directDelaySamples: number | null
+  directDelayMs: number | null
+  direct: {
+    peakIndex: number
+    delaySamples: number
+    onsetIndex: number
+    peakDb: number
+  } | null
+  snrDb: number | null
+  rt60: { t20S: number | null; t30S: number | null; rt60S: number | null } | null
+  rt60Bands: Array<{
+    centerHz: number
+    t20S: number | null
+    t30S: number | null
+    rt60S: number | null
+  }>
+  magnitude: ResponsePoint[]
+  modes: Array<{ hz: number; gainDb: number; q: number }>
+  irAvailable: boolean
+  notes: string[]
+}
+
+/** The `nf-room` design payload attached by the Tauri adapter. */
+export interface SurveyRoomDesign {
+  designId: string
+  analysisId: string
+  sampleRate: number
+  bands: SurveyRoomBand[]
+  preampDb: number
+  measured: ResponsePoint[]
+  target: ResponsePoint[]
+  corrected: ResponsePoint[]
+  correction: ResponsePoint[]
+  deviationBefore: SurveyRoomDeviation
+  deviationAfter: SurveyRoomDeviation
+  caps: SurveyRoomCaps
+  targetParams: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
+}
+
 export interface AnalysisResult {
   captured: number
   excluded: number
@@ -194,6 +263,8 @@ export interface AnalysisResult {
   average: ResponsePoint[]
   target: ResponsePoint[]
   overfitRisk: boolean
+  /** Present when the analysis came from the Tauri `nf-room` adapter. */
+  room?: SurveyRoomAnalysis
 }
 
 export interface CorrectionDesign {
@@ -207,6 +278,8 @@ export interface CorrectionDesign {
   before: ResponsePoint[]
   after: ResponsePoint[]
   target: ResponsePoint[]
+  /** Present when the design came from the Tauri `nf-room` adapter. */
+  room?: SurveyRoomDesign
 }
 
 export interface VerificationRow {
@@ -240,6 +313,10 @@ export interface SavedRoomProfile {
   latencyMs: number
   safetyGainDb: number
   stale: boolean
+  profileId?: string
+  roomPath?: string
+  analysisId?: string
+  designId?: string
 }
 
 export interface LevelReading {
@@ -300,8 +377,10 @@ export interface SurveyEngine {
   setCorrection(patch: Partial<CorrectionSettings>): void
   designCorrection(): Promise<void>
   togglePreview(active?: boolean): void
-  saveProfile(): void
-  saveAndVerify(): void
+  saveProfile(): void | Promise<void>
+  saveAndVerify(): void | Promise<void>
+  /** Fill the survey with the offline simulated room pipeline. */
+  startDemo(): Promise<void>
   verify(): Promise<void>
   setVerificationOutcome(outcome: VerificationOutcome): void
   acceptVerification(): void
@@ -447,6 +526,26 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       latency: 'minimum',
     },
     ...overrides,
+  }
+}
+
+/**
+ * A draft with captured sample points and the demo name. The Tauri adapter
+ * uses it to drive the offline simulate -> analysis -> design pipeline.
+ */
+export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft {
+  const points = base.points.map((point, index) => ({
+    ...point,
+    captured: index < Math.min(5, base.points.length),
+    skipped: false,
+    active: true,
+  }))
+  return {
+    ...base,
+    name: 'Demo room (simulated)',
+    points,
+    finishedEarly: false,
+    setup: { ...base.setup, timingTested: true },
   }
 }
 
@@ -759,13 +858,19 @@ export type SurveyAction =
   | { type: 'togglePoint'; id: string }
   | { type: 'addPoints' }
   | { type: 'analysisProgress'; progress: number }
-  | { type: 'analysisDone' }
+  | { type: 'analysisDone'; analysis?: AnalysisResult }
   | { type: 'setTargetPreset'; preset: TargetPresetId }
   | { type: 'setTargetValues'; values: TargetValues }
   | { type: 'setCorrection'; patch: Partial<CorrectionSettings> }
   | { type: 'designProgress'; progress: number }
-  | { type: 'designDone' }
-  | { type: 'saveProfile' }
+  | { type: 'designDone'; design?: CorrectionDesign }
+  | { type: 'saveProfile'; saved?: SavedRoomProfile }
+  | {
+      type: 'demoLoaded'
+      draft: SurveyDraft
+      analysis: AnalysisResult
+      design: CorrectionDesign | null
+    }
   | { type: 'verifyProgress'; progress: number }
   | { type: 'verifyDone' }
   | { type: 'setVerificationOutcome'; outcome: VerificationOutcome }
@@ -999,9 +1104,21 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'analysisDone':
       return {
         ...state,
-        analysis: buildAnalysis(state.draft),
+        analysis: action.analysis ?? buildAnalysis(state.draft),
         busy: null,
         progress: 100,
+      }
+    case 'demoLoaded':
+      return {
+        ...state,
+        status: 'active',
+        stepIndex: STEP_INDEX.analyze,
+        draft: { ...action.draft, updatedAt: Date.now() },
+        analysis: action.analysis,
+        design: action.design,
+        busy: null,
+        progress: 100,
+        error: null,
       }
     case 'setTargetPreset': {
       const preset = presetById(action.preset)
@@ -1027,13 +1144,19 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return {
         ...state,
         analysis,
-        design: buildDesign(state.draft, analysis),
+        design: action.design ?? buildDesign(state.draft, analysis),
         busy: null,
         progress: 100,
       }
     }
     case 'saveProfile':
-      return { ...state, savedProfile: makeProfile(state), error: null }
+      return {
+        ...state,
+        savedProfile: action.saved ?? makeProfile(state),
+        error: null,
+        busy: null,
+        progress: 100,
+      }
     case 'verifyProgress':
       return { ...state, busy: 'verify', progress: clamp(action.progress, 0, 100) }
     case 'verifyDone':
@@ -1157,11 +1280,34 @@ export function formatAge(timestamp: number, now = Date.now()): string {
   return `${days} days ago`
 }
 
+export interface SurveyProviderInput {
+  draft: SurveyDraft
+  analysis: AnalysisResult | null
+  design: CorrectionDesign | null
+  verification: VerificationResult | null
+}
+
+/**
+ * Optional real-backend hooks. The mock engine falls back to its deterministic
+ * builders when a hook is absent, so browser mode keeps working unchanged.
+ */
+export interface SurveyProviders {
+  analyze?(
+    draft: SurveyDraft,
+  ): Promise<{ analysis: AnalysisResult; design?: CorrectionDesign | null }>
+  design?(draft: SurveyDraft, analysis: AnalysisResult): Promise<CorrectionDesign>
+  save?(input: SurveyProviderInput): Promise<SavedRoomProfile>
+  demo?(
+    draft: SurveyDraft,
+  ): Promise<{ draft: SurveyDraft; analysis: AnalysisResult; design: CorrectionDesign | null }>
+}
+
 export interface SurveyEngineOptions {
   tickMs?: number
   ticks?: number
   persist?: boolean
   initialDraft?: SurveyDraft | null
+  providers?: SurveyProviders
 }
 
 /**
@@ -1173,6 +1319,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   const tickMs = Math.max(1, options.tickMs ?? 70)
   const ticks = Math.max(2, options.ticks ?? 10)
   const persist = options.persist ?? true
+  const providers = options.providers
   let state = createInitialState(options.initialDraft ?? loadSavedDraft() ?? createDraft())
   const listeners = new Set<(state: SurveyState) => void>()
   let timer: ReturnType<typeof setInterval> | null = null
@@ -1216,11 +1363,66 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         }
       }, tickMs)
     })
-  const autoAnalyze = () => {
-    void run(
+  const providerError = (error: unknown) => (error instanceof Error ? error.message : String(error))
+  const runProvider = <T>(
+    busy: Exclude<SurveyBusy, null>,
+    task: () => Promise<T>,
+    done: (value: T) => void,
+  ) =>
+    new Promise<void>((resolve) => {
+      clearTimer()
+      commit({ type: 'busy', busy, progress: 10 })
+      void task()
+        .then((value) => {
+          done(value)
+          emit()
+          resolve()
+        })
+        .catch((error: unknown) => {
+          commit({ type: 'error', message: providerError(error) })
+          resolve()
+        })
+    })
+  const analyzeWithProvider = () => {
+    if (!providers?.analyze) {
+      return run(
+        'analysis',
+        () => commit({ type: 'analysisDone' }),
+        (progress) => ({ type: 'analysisProgress', progress }),
+      )
+    }
+    return runProvider(
       'analysis',
-      () => commit({ type: 'analysisDone' }),
-      (progress) => ({ type: 'analysisProgress', progress }),
+      () => providers.analyze!(state.draft),
+      (result) => {
+        commit({ type: 'analysisDone', analysis: result.analysis })
+        if (result.design) commit({ type: 'designDone', design: result.design })
+      },
+    )
+  }
+  const autoAnalyze = () => {
+    void analyzeWithProvider()
+  }
+  const persistSaved = (saved: SavedRoomProfile) => {
+    commit({ type: 'saveProfile', saved })
+    saveRoomProfile(saved)
+  }
+  const saveWithProvider = () => {
+    if (!providers?.save) {
+      commit({ type: 'saveProfile' })
+      if (state.savedProfile) saveRoomProfile(state.savedProfile)
+      return
+    }
+    return runProvider(
+      'save',
+      () =>
+        providers.save!({
+          draft: state.draft,
+          analysis: state.analysis,
+          design: state.design,
+          verification: state.verification,
+        }),
+      persistSaved,
     )
   }
   const verifyRun = () =>
@@ -1244,6 +1446,32 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     resumeSurvey() {
       clearTimer()
       commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
+    },
+    async startDemo() {
+      clearTimer()
+      commit({ type: 'start' })
+      if (providers?.demo) {
+        await runProvider(
+          'analysis',
+          () => providers.demo!(state.draft),
+          (result) =>
+            commit({
+              type: 'demoLoaded',
+              draft: result.draft,
+              analysis: result.analysis,
+              design: result.design,
+            }),
+        )
+        return
+      }
+      const draft = createDemoDraft(state.draft)
+      const analysis = buildAnalysis(draft)
+      commit({
+        type: 'demoLoaded',
+        draft,
+        analysis,
+        design: buildDesign(draft, analysis),
+      })
     },
     exitSurvey(keepDraft) {
       clearTimer()
@@ -1317,11 +1545,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'addPoints' })
     },
     analyze() {
-      return run(
-        'analysis',
-        () => commit({ type: 'analysisDone' }),
-        (progress) => ({ type: 'analysisProgress', progress }),
-      )
+      return analyzeWithProvider()
     },
     setTargetPreset(preset) {
       commit({ type: 'setTargetPreset', preset })
@@ -1333,10 +1557,18 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'setCorrection', patch })
     },
     designCorrection() {
-      return run(
+      if (!providers?.design) {
+        return run(
+          'design',
+          () => commit({ type: 'designDone' }),
+          (progress) => ({ type: 'designProgress', progress }),
+        )
+      }
+      const analysis = state.analysis ?? buildAnalysis(state.draft)
+      return runProvider(
         'design',
-        () => commit({ type: 'designDone' }),
-        (progress) => ({ type: 'designProgress', progress }),
+        () => providers.design!(state.draft, analysis),
+        (design) => commit({ type: 'designDone', design }),
       )
     },
     togglePreview(active = true) {
@@ -1346,14 +1578,22 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       })
     },
     saveProfile() {
-      commit({ type: 'saveProfile' })
-      if (state.savedProfile) saveRoomProfile(state.savedProfile)
+      return saveWithProvider()
     },
     saveAndVerify() {
-      commit({ type: 'saveProfile' })
-      if (state.savedProfile) saveRoomProfile(state.savedProfile)
-      commit({ type: 'next' })
-      void verifyRun()
+      if (!providers?.save) {
+        commit({ type: 'saveProfile' })
+        if (state.savedProfile) saveRoomProfile(state.savedProfile)
+        commit({ type: 'next' })
+        void verifyRun()
+        return
+      }
+      return (async () => {
+        await saveWithProvider()
+        if (!state.savedProfile) return
+        commit({ type: 'next' })
+        await verifyRun()
+      })()
     },
     verify: verifyRun,
     setVerificationOutcome(outcome) {

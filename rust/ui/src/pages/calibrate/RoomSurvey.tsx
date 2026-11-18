@@ -7,17 +7,17 @@ import {
   SURVEY_STEPS,
   canContinue,
   continueHint,
-  createMockSurveyEngine,
   currentStep,
   loadSavedDraft,
   type SurveyDraft,
   type SurveyEngine,
 } from '@/lib/survey'
+import { createSurveyEngine } from '@/lib/roomApi'
 import { SurveyStepBody, primaryAction, stepContext } from '@/pages/calibrate/SurveySteps'
 import { cn } from '@/lib/utils'
 
 interface RoomSurveyProps {
-  mode: 'new' | 'resume'
+  mode: 'new' | 'resume' | 'demo'
   initialDraft?: SurveyDraft | null
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
@@ -30,7 +30,7 @@ interface RoomSurveyProps {
  */
 export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
-    createMockSurveyEngine({
+    createSurveyEngine({
       tickMs: 45,
       ticks: 8,
       initialDraft: mode === 'resume' ? (initialDraft ?? loadSavedDraft()) : null,
@@ -45,7 +45,8 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   useEffect(() => {
     if (startedRef.current) return
     startedRef.current = true
-    if (mode === 'resume') engine.resumeSurvey()
+    if (mode === 'demo') void engine.startDemo()
+    else if (mode === 'resume') engine.resumeSurvey()
     else engine.startSurvey()
   }, [engine, mode])
 
@@ -94,7 +95,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
         engine.finishEarly()
         return
       case 'save-verify':
-        engine.saveAndVerify()
+        void engine.saveAndVerify()
         return
       case 'accept':
         engine.acceptVerification()

@@ -16,6 +16,9 @@ nf-apo.workspace = true
 nf-profile.workspace = true
 nf-target.workspace = true
 nf-headphone.workspace = true
+nf-room.workspace = true
+hound.workspace = true
+sha2.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }

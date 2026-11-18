@@ -18,22 +18,23 @@ interface CalibratePageProps {
   onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
 }
 
-function viewFromLocation(): { view: View; resume: boolean } {
-  if (typeof window === 'undefined') return { view: 'hub', resume: false }
+function viewFromLocation(): { view: View; resume: boolean; demo: boolean } {
+  if (typeof window === 'undefined') return { view: 'hub', resume: false, demo: false }
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   const params = new URLSearchParams(window.location.search)
   if (path === '/calibrate/survey') {
     const mode = params.get('mode')
     return {
       view: 'survey',
-      resume: mode === 'resume' || (mode !== 'new' && loadSavedDraft() !== null),
+      resume: mode === 'resume' || (mode === null && loadSavedDraft() !== null),
+      demo: mode === 'demo',
     }
   }
-  if (path === '/calibrate/microphones') return { view: 'microphones', resume: false }
-  if (path === '/calibrate/import-ir') return { view: 'import-ir', resume: false }
-  if (path === '/calibrate/verify') return { view: 'verify', resume: false }
-  if (path === '/calibrate/headphones') return { view: 'headphones', resume: false }
-  return { view: 'hub', resume: false }
+  if (path === '/calibrate/microphones') return { view: 'microphones', resume: false, demo: false }
+  if (path === '/calibrate/import-ir') return { view: 'import-ir', resume: false, demo: false }
+  if (path === '/calibrate/verify') return { view: 'verify', resume: false, demo: false }
+  if (path === '/calibrate/headphones') return { view: 'headphones', resume: false, demo: false }
+  return { view: 'hub', resume: false, demo: false }
 }
 
 function pathForRoute(route: CalibrateRoute): string {
@@ -42,6 +43,8 @@ function pathForRoute(route: CalibrateRoute): string {
       return '/calibrate/survey?mode=new'
     case 'survey-resume':
       return '/calibrate/survey?mode=resume'
+    case 'survey-demo':
+      return '/calibrate/survey?mode=demo'
     case 'microphones':
       return '/calibrate/microphones'
     case 'import-ir':
@@ -90,7 +93,7 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
       case 'survey':
         return (
           <RoomSurvey
-            mode={location.resume ? 'resume' : 'new'}
+            mode={location.demo ? 'demo' : location.resume ? 'resume' : 'new'}
             initialDraft={location.resume ? (loadSavedDraft() ?? mockDraft().draft) : null}
             onExit={(keepDraft) => {
               if (!keepDraft) clearSavedDraft()
@@ -120,7 +123,15 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
           />
         )
     }
-  }, [finishSurvey, location.resume, location.view, navigate, onSaveAsProfile, revision])
+  }, [
+    finishSurvey,
+    location.demo,
+    location.resume,
+    location.view,
+    navigate,
+    onSaveAsProfile,
+    revision,
+  ])
 
   return body
 }

@@ -2,6 +2,7 @@
 
 mod measure_commands;
 mod profile_store;
+mod room_commands;
 
 use nf_apo::{export, parse};
 use nf_eq::{response_frequencies, EqEngine, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT};
@@ -517,7 +518,12 @@ fn main() {
             measure_commands::measure_request_permission,
             measure_commands::measure_level_check,
             measure_commands::measure_start,
-            measure_commands::measure_cancel
+            measure_commands::measure_cancel,
+            room_commands::room_import_ir,
+            room_commands::room_simulate,
+            room_commands::room_design,
+            room_commands::room_save_profile,
+            room_commands::room_mic_import
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

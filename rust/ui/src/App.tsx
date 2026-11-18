@@ -79,12 +79,21 @@ function MainWindow() {
   const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
+  const [profilesRevision, setProfilesRevision] = useState(0)
   const enabledRef = useRef(snapshot.settings.enabled)
   const targetPoints = useTargetCurve(targetValues)
 
   useEffect(() => {
     enabledRef.current = snapshot.settings.enabled
   }, [snapshot.settings.enabled])
+
+  useEffect(() => {
+    // Room save commands persist through the profile store; this event asks the
+    // shell to re-read the list so the new room profile appears in the chip.
+    const onProfilesChanged = () => setProfilesRevision((value) => value + 1)
+    window.addEventListener('neutrafi:profiles-changed', onProfilesChanged)
+    return () => window.removeEventListener('neutrafi:profiles-changed', onProfilesChanged)
+  }, [])
 
   const applyProfile = useCallback((profile: Profile) => {
     setActiveProfile(profile)
@@ -114,7 +123,7 @@ function MainWindow() {
     return () => {
       cancelled = true
     }
-  }, [applyProfile, setEnabled])
+  }, [applyProfile, profilesRevision, setEnabled])
 
   const onProfileSelect = useCallback(
     async (profile: ProfileSummary) => {

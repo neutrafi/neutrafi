@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { mockRoomCurve } from '@/lib/survey'
 import { parseIrFile, type IrSummary } from '@/pages/calibrate/irImport'
+import { roomImportIrFile, type RoomAnalysis } from '@/lib/roomApi'
+import { ApiError, isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 const CHANNELS = ['L+R', 'L', 'R'] as const
@@ -16,6 +18,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [channels, setChannels] = useState<(typeof CHANNELS)[number]>('L+R')
   const [rate, setRate] = useState<(typeof RATES)[number]>('48 kHz')
   const [saved, setSaved] = useState<string | null>(null)
+  const [analysis, setAnalysis] = useState<RoomAnalysis | null>(null)
+  const [busy, setBusy] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -24,6 +28,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const handleFile = async (file: File | null | undefined) => {
     if (!file) return
     setSaved(null)
+    setAnalysis(null)
+    setBusy(true)
     const result = await parseIrFile(file)
     if (result.ok) {
       setSummary(result.summary)
@@ -32,6 +38,20 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
     } else {
       setSummary(null)
       setErrors(result.errors)
+    }
+    try {
+      if (!result.ok && !isTauri) return
+      const room = await roomImportIrFile(file)
+      setAnalysis(room)
+      if (isTauri) setErrors([])
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? `${error.line ? `Line ${error.line}: ` : ''}${error.message}`
+          : String(error)
+      setErrors((current) => [...current, message])
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -108,6 +128,11 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
           Accepts mono or stereo WAV and REW two-column text. Multi-channel, zero-length and NaN
           files are rejected.
         </p>
+        {busy && (
+          <p className="font-mono text-[9px] text-[var(--nf-color-feedback-measuring)]">
+            Analysing with nf-room…
+          </p>
+        )}
         {summary && (
           <p className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
             {summary.fileName} · {summary.format === 'wav' ? 'WAV' : 'REW text'}
@@ -227,18 +252,77 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 {channels} · {rate}
               </span>
             </div>
+            {analysis && (
+              <div
+                className="mt-3 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-2.5"
+                data-testid="ir-analysis"
+              >
+                <p className="nf-eyebrow">nf-room analysis</p>
+                <dl className="mt-1.5">
+                  {[
+                    [
+                      'Direct',
+                      analysis.directDelayMs === null
+                        ? 'unavailable (magnitude only)'
+                        : `${analysis.directDelayMs.toFixed(2)} ms`,
+                    ],
+                    ['SNR', analysis.snrDb === null ? '—' : `${analysis.snrDb.toFixed(0)} dB`],
+                    [
+                      'RT60',
+                      analysis.rt60?.rt60S === null || analysis.rt60?.rt60S === undefined
+                        ? '—'
+                        : `${analysis.rt60.rt60S.toFixed(2)} s`,
+                    ],
+                    ['Magnitude', `${analysis.magnitude.length} smoothed points`],
+                    ['Source', analysis.source],
+                  ].map(([label, value]) => (
+                    <div
+                      key={label}
+                      className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1 last:border-b-0"
+                    >
+                      <dt className="text-[9px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+                      <dd className="font-mono text-[9px] tabular-nums">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {analysis.rt60Bands.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {analysis.rt60Bands.map((band) => (
+                      <span
+                        key={band.centerHz}
+                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]"
+                      >
+                        {band.centerHz} Hz ·{' '}
+                        {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {analysis.notes.map((note) => (
+                  <p
+                    key={note}
+                    className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                  >
+                    {note}
+                  </p>
+                ))}
+              </div>
+            )}
             <div className="mt-3">
               <ResponseCurve
-                response={preview}
+                response={analysis?.magnitude ?? preview}
                 height={228}
                 showLegend={false}
-                ariaLabel="Imported correction preview"
+                ariaLabel={
+                  analysis ? 'Measured room magnitude from nf-room' : 'Imported correction preview'
+                }
               />
             </div>
             <p className="mt-2 rounded-field bg-[var(--nf-color-feedback-info-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-info)]">
               <Info className="mr-1 inline h-3 w-3" aria-hidden="true" />
-              Live convolution needs the FIR engine (R2). You can export this now and activate it
-              later.
+              {isTauri
+                ? 'The desktop app analyses and saves room profiles through nf-room. Live convolution still needs the FIR engine (R2).'
+                : 'Browser preview shows mock analysis. In the desktop app the same screen calls room_import_ir.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <Button size="sm" onClick={() => setSaved(`Correction saved: ${summary.fileName}`)}>

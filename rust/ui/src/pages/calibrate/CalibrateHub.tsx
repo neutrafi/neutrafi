@@ -22,7 +22,14 @@ import {
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 
 export type CalibrateRoute =
-  'hub' | 'survey' | 'survey-resume' | 'microphones' | 'import-ir' | 'verify' | 'headphones'
+  | 'hub'
+  | 'survey'
+  | 'survey-resume'
+  | 'survey-demo'
+  | 'microphones'
+  | 'import-ir'
+  | 'verify'
+  | 'headphones'
 
 interface CalibrateHubProps {
   onNavigate: (route: CalibrateRoute) => void
@@ -173,7 +180,10 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           <Button size="sm" onClick={() => onNavigate('survey')}>
             New survey
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('verify')}>
+          <Button variant="secondary" size="sm" onClick={() => onNavigate('survey-demo')}>
+            Demo room (simulated)
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => onNavigate('verify')}>
             {room.stale ? 'Re-verify now' : 'Quick re-verify'}
           </Button>
         </HubCard>

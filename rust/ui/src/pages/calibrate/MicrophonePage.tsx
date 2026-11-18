@@ -10,6 +10,8 @@ import {
   type MicParseError,
 } from '@/lib/micFile'
 import { defaultMicrophone } from '@/pages/calibrate/calibrateMock'
+import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
+import { ApiError, isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 interface StoredMic {
@@ -74,6 +76,24 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
     setFileName(file.name)
     try {
       const text = await readTextFile(file)
+      if (isTauri) {
+        try {
+          const summary = await roomMicImport(text)
+          const calibration = micCalibrationFromSummary(summary, file.name, text)
+          setCalibration(calibration)
+          setOrientation(calibration.orientation ?? 0)
+          setErrors([])
+        } catch (error) {
+          setCalibration(null)
+          setErrors([
+            {
+              line: error instanceof ApiError ? (error.line ?? 1) : 1,
+              message: error instanceof Error ? error.message : String(error),
+            },
+          ])
+        }
+        return
+      }
       const result = parseMicCalibration(text, file.name)
       if (result.ok) {
         setCalibration(result.calibration)

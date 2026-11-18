@@ -913,6 +913,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
 
 function AnalysisStep({ state, engine }: StepProps) {
   const analysis = state.analysis
+  const room = analysis?.room
   const active = activePoints(state).length
   if (!analysis) {
     return (
@@ -959,7 +960,7 @@ function AnalysisStep({ state, engine }: StepProps) {
       </Panel>
 
       <div className="flex flex-col gap-4">
-        <Panel title="Impulse response" right="direct 3.2 ms">
+        <Panel title="Impulse response" right={room ? room.source : 'direct 3.2 ms'}>
           <div className="flex h-16 items-end gap-0.5" aria-hidden="true">
             {Array.from({ length: 40 }, (_, index) => {
               const tail = Math.exp(-index / 9)
@@ -980,14 +981,21 @@ function AnalysisStep({ state, engine }: StepProps) {
             })}
           </div>
           <dl className="mt-2">
-            <KV label="Direct" value="3.2 ms" />
-            <KV label="Drift" value="0.2 ms" />
-            <KV label="Window" value="18 ms" />
-            <KV label="SNR" value="46 dB" />
-            <KV label="RT60" value={`${analysis.rt60S.toFixed(2)} s`} />
+            <KV
+              label="Direct"
+              value={
+                room?.directDelayMs !== null && room?.directDelayMs !== undefined
+                  ? `${room.directDelayMs.toFixed(2)} ms`
+                  : '3.2 ms'
+              }
+            />
+            {!room && <KV label="Drift" value="0.2 ms" />}
+            {!room && <KV label="Window" value="18 ms" />}
+            <KV label="SNR" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '46 dB'} />
+            <KV label="RT60" value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`} />
           </dl>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            {analysis.modes.map((mode) => (
+            {(room?.modes ?? analysis.modes).map((mode) => (
               <span
                 key={mode.hz}
                 className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-warning)]"
@@ -996,6 +1004,32 @@ function AnalysisStep({ state, engine }: StepProps) {
               </span>
             ))}
           </div>
+          {room && room.rt60Bands.length > 0 && (
+            <div
+              className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2"
+              data-testid="room-analysis"
+            >
+              <p className="nf-eyebrow">RT60 bands</p>
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {room.rt60Bands.map((band) => (
+                  <span
+                    key={band.centerHz}
+                    className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]"
+                  >
+                    {band.centerHz} Hz · {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
+                  </span>
+                ))}
+              </div>
+              {room.notes.map((note) => (
+                <p
+                  key={note}
+                  className="mt-1.5 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                >
+                  {note}
+                </p>
+              ))}
+            </div>
+          )}
           {analysis.overfitRisk && (
             <Hint warn>
               Held-out error is higher than training error. Add points before designing.
@@ -1202,7 +1236,16 @@ function DesignStep({ state, engine }: StepProps) {
   const setCorrection = (patch: Partial<typeof correction>) => engine.setCorrection(patch)
   return (
     <div className="space-y-4">
-      <Panel title="Predicted" right={design ? 'preview only, not saved' : 'not designed yet'}>
+      <Panel
+        title="Predicted"
+        right={
+          design?.room
+            ? `${design.room.bands.length} bands · nf-room`
+            : design
+              ? 'preview only, not saved'
+              : 'not designed yet'
+        }
+      >
         <ResponseCurve
           measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
           target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
@@ -1335,10 +1378,11 @@ function DesignStep({ state, engine }: StepProps) {
               Minimum phase
             </span>
           </div>
-          <dl className="mt-2">
+          <dl className="mt-2" data-testid="design-summary">
             <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
             <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
-            <KV label="Abstained" value="60–90 Hz" warn />
+            <KV label="Abstained" value={design?.room ? 'none' : '60–90 Hz'} warn={!design?.room} />
+            <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
             <KV label="CPU" value="1.8%" />
           </dl>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1370,6 +1414,57 @@ function DesignStep({ state, engine }: StepProps) {
           </div>
         </Panel>
       </div>
+
+      {design?.room && (
+        <div data-testid="design-room">
+          <Panel
+            title="nf-room design"
+            right={`${design.room.bands.length} bands · preamp ${design.room.preampDb.toFixed(1)} dB`}
+          >
+            <div className="grid gap-4 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+              <dl>
+                <KV
+                  label="Boost / cut caps"
+                  value={`+${design.room.caps.maxBoostDb.toFixed(1)} / −${design.room.caps.maxCutDb.toFixed(1)} dB`}
+                />
+                <KV
+                  label="Design range"
+                  value={`${design.room.caps.minHz.toFixed(0)} – ${design.room.caps.maxHz.toFixed(0)} Hz`}
+                />
+                <KV label="Max bands" value={`${design.room.caps.maxBands}`} />
+                <KV
+                  label="Deviation 100–300 Hz"
+                  value={`${design.room.deviationBefore.rms100To300Db.toFixed(2)} → ${design.room.deviationAfter.rms100To300Db.toFixed(2)} dB`}
+                />
+                <KV
+                  label="Deviation 20–200 Hz"
+                  value={`${design.room.deviationBefore.rms20To200Db.toFixed(2)} → ${design.room.deviationAfter.rms20To200Db.toFixed(2)} dB`}
+                />
+                <KV
+                  label="Deviation 200 Hz–10 kHz"
+                  value={`${design.room.deviationBefore.rms200To10kDb.toFixed(2)} → ${design.room.deviationAfter.rms200To10kDb.toFixed(2)} dB`}
+                />
+              </dl>
+              <div>
+                <p className="nf-eyebrow">Bands</p>
+                <div className="mt-1 flex flex-wrap gap-1.5" data-testid="design-bands">
+                  {design.room.bands.map((band, index) => (
+                    <span
+                      key={`${band.hz}-${index}`}
+                      className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]"
+                    >
+                      {band.hz.toFixed(0)} Hz · {band.gainDb.toFixed(1)} dB · Q {band.q.toFixed(1)}
+                    </span>
+                  ))}
+                </div>
+                <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  Caps are enforced on the summed correction. Narrow nulls are never boosted.
+                </p>
+              </div>
+            </div>
+          </Panel>
+        </div>
+      )}
     </div>
   )
 }
@@ -1402,6 +1497,9 @@ function ApplyStep({ state }: StepProps) {
         state.draft.orientation
       }° · ${MIC_FILES.find((mic) => mic.id === state.draft.micId)?.serial ?? '—'}`,
     ],
+    ['Profile ID', state.savedProfile?.profileId ?? 'assigned on save'],
+    ['Room document', state.savedProfile?.roomPath ?? 'room/<id>/profile.json · IR sidecar'],
+    ['Analysis', state.analysis?.room?.analysisId ?? 'simulated / mock'],
   ]
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
