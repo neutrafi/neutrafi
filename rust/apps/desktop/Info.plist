@@ -6,6 +6,8 @@
   <string>Neutrafi processes system playback locally to apply your global EQ. Audio stays in memory and is never uploaded.</string>
   <key>NSScreenCaptureUsageDescription</key>
   <string>Neutrafi needs System Audio Recording access to apply the global EQ to audio other apps are playing.</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Neutrafi records your measurement microphone only while you run a speaker and room survey. Recordings stay on this Mac and are never uploaded.</string>
   <key>NSInputMonitoringUsageDescription</key>
   <string>Neutrafi can use volume-key events to adjust the selected monitor route. Other key content is not stored.</string>
 </dict>
