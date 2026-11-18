@@ -291,8 +291,12 @@ mod tests {
                 .duration_since(UNIX_EPOCH)
                 .expect("clock after epoch")
                 .as_nanos();
+            // Parallel tests can observe the same clock reading; the counter
+            // keeps each directory unique.
+            static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let path = std::env::temp_dir().join(format!(
-                "nf-desktop-profile-store-{}-{unique}",
+                "nf-desktop-profile-store-{}-{unique}-{seq}",
                 std::process::id()
             ));
             fs::create_dir_all(&path).expect("temp dir");
