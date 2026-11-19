@@ -52,6 +52,12 @@ test('volume knob supports keyboard and the editable readout', async ({ page }) 
 })
 
 test('bypass keeps Correction on and shows the Bypassed badge', async ({ page }) => {
+  // Freeze timers while the pointer is held so a slow assertion under parallel
+  // load cannot cross the 600 ms latch threshold and turn the hold into a latch.
+  await page.clock.install()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  await page.clock.pauseAt(new Date(Date.now() + 1_000))
   const switchControl = page.getByRole('switch', { name: 'Correction' })
   await expect(switchControl).toBeChecked()
 
