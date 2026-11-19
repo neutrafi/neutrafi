@@ -228,3 +228,59 @@ export interface RemoteDevice {
 export interface RemoteDevices {
   devices: RemoteDevice[]
 }
+
+/** One phone capture after deconvolution into a room IR. */
+export interface RemoteSurveyCapture {
+  pointId: string
+  sampleCount: number
+  sha256: string
+  snrDb?: number
+  directDelaySamples?: number
+  irPath?: string
+  irSha256?: string
+  analysisId?: string
+  capturedAtMs: number
+}
+
+export type RemoteSurveyPointStatus = 'pending' | 'current' | 'captured'
+
+export interface RemoteSurveyPoint {
+  id: string
+  label: string
+  xM: number
+  yM: number
+  note: string
+  status: RemoteSurveyPointStatus
+  captured: boolean
+  capture?: RemoteSurveyCapture
+}
+
+export interface RemoteSurveySweep {
+  startHz: number
+  endHz: number
+  durationS: number
+  fadeS: number
+  sampleRateHz: number
+  tailMs: number
+}
+
+export interface RemoteSurveySnapshot {
+  surveyId: string
+  name: string
+  pointIndex: number
+  pointCount: number
+  phoneJoined: boolean
+  completed: boolean
+  startedAtMs: number
+  sweep: RemoteSurveySweep
+  points: RemoteSurveyPoint[]
+  captures: RemoteSurveyCapture[]
+}
+
+/** Result of the remote-survey Tauri commands. */
+export interface RemoteSurveyStatus {
+  active: boolean
+  survey?: RemoteSurveySnapshot
+  pairing?: RemotePairing
+  remote: RemoteStatus
+}

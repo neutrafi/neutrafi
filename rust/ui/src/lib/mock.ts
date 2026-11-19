@@ -16,6 +16,10 @@ import {
   type RemoteDevice,
   type RemotePairing,
   type RemoteStatus,
+  type RemoteSurveyPoint,
+  type RemoteSurveySnapshot,
+  type RemoteSurveyStatus,
+  type RemoteSurveySweep,
   type ResponsePoint,
   type TargetParams,
   type TargetShape,
@@ -33,6 +37,121 @@ const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
 let remoteOn = false
 let remotePairing: RemotePairing | null = null
 let remoteDevices: RemoteDevice[] = seedRemoteDevices()
+let remoteSurvey: RemoteSurveySnapshot | null = null
+
+const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
+  { xM: 3.0, yM: 2.76, note: 'Seat centre' },
+  { xM: 2.05, yM: 2.52, note: 'Left of seat' },
+  { xM: 3.92, yM: 2.58, note: 'Right of seat' },
+  { xM: 2.32, yM: 2.16, note: 'Front left' },
+  { xM: 3.62, yM: 2.1, note: 'Front right' },
+  { xM: 2.2, yM: 3.4, note: 'Back left' },
+  { xM: 3.8, yM: 3.42, note: 'Back right' },
+  { xM: 3.0, yM: 1.72, note: 'Front centre' },
+  { xM: 3.0, yM: 3.5, note: 'Back centre' },
+  { xM: 1.55, yM: 2.95, note: 'Far left' },
+  { xM: 4.5, yM: 2.98, note: 'Far right' },
+  { xM: 2.4, yM: 1.35, note: 'Front far left' },
+  { xM: 3.6, yM: 1.35, note: 'Front far right' },
+  { xM: 2.4, yM: 3.9, note: 'Rear far left' },
+  { xM: 3.6, yM: 3.9, note: 'Rear far right' },
+]
+
+const MOCK_SURVEY_SWEEP: RemoteSurveySweep = {
+  startHz: 20,
+  endHz: 20000,
+  durationS: 4,
+  fadeS: 0.01,
+  sampleRateHz: 48000,
+  tailMs: 1000,
+}
+
+function makeSurveyPoints(count: number): RemoteSurveyPoint[] {
+  return MOCK_SURVEY_POSITIONS.slice(0, Math.min(15, Math.max(3, count))).map(
+    (position, index) => ({
+      id: `pt_${String(index + 1).padStart(3, '0')}`,
+      label: String(index + 1),
+      xM: position.xM,
+      yM: position.yM,
+      note: position.note,
+      status: index === 0 ? 'current' : 'pending',
+      captured: false,
+    }),
+  )
+}
+
+function surveySnapshot(name: string, count: number): RemoteSurveySnapshot {
+  const points = makeSurveyPoints(count)
+  return {
+    surveyId: `srv_browser_${Date.now().toString(36)}`,
+    name,
+    pointIndex: 1,
+    pointCount: points.length,
+    phoneJoined: false,
+    completed: false,
+    startedAtMs: Date.now(),
+    sweep: { ...MOCK_SURVEY_SWEEP },
+    points,
+    captures: [],
+  }
+}
+
+function remoteSurveyStatus(): RemoteSurveyStatus {
+  return {
+    active: remoteSurvey !== null,
+    survey: remoteSurvey ? clone(remoteSurvey) : undefined,
+    pairing: currentRemotePairing() ?? undefined,
+    remote: remoteStatus(),
+  }
+}
+
+function startRemoteSurvey(name = 'Phone measurement', pointCount = 9): RemoteSurveyStatus {
+  if (!remoteOn) mockError('remote.disabled', 'Turn on Remote before starting a phone survey.')
+  if (!remoteSurvey) remoteSurvey = surveySnapshot(name, pointCount)
+  return remoteSurveyStatus()
+}
+
+function stopRemoteSurvey(): RemoteSurveyStatus {
+  remoteSurvey = null
+  return remoteSurveyStatus()
+}
+
+/** Browser-mock only: a phone joins the active survey. */
+export function simulateRemotePhoneJoin(): void {
+  if (!remoteSurvey) return
+  remoteSurvey.phoneJoined = true
+}
+
+/** Browser-mock only: accept the current point and move to the next one. */
+export function simulateRemoteCapture(): void {
+  if (!remoteSurvey) return
+  const index = remoteSurvey.points.findIndex((point) => point.status === 'current')
+  if (index < 0) return
+  const point = remoteSurvey.points[index]
+  const captured = {
+    pointId: point.id,
+    sampleCount: MOCK_SURVEY_SWEEP.durationS * 48000,
+    sha256: '0'.repeat(64),
+    snrDb: 42,
+    directDelaySamples: 168,
+    irPath: `room/${remoteSurvey.surveyId}/ir/${point.id}.wav`,
+    irSha256: '1'.repeat(64),
+    analysisId: 'analysis-browser-survey',
+    capturedAtMs: Date.now(),
+  }
+  point.captured = true
+  point.status = 'captured'
+  point.capture = captured
+  remoteSurvey.captures = [...remoteSurvey.captures, captured]
+  const next = remoteSurvey.points.findIndex((candidate) => !candidate.captured)
+  if (next < 0) {
+    remoteSurvey.completed = true
+    remoteSurvey.pointIndex = remoteSurvey.points.length
+  } else {
+    remoteSurvey.points[next].status = 'current'
+    remoteSurvey.pointIndex = next + 1
+  }
+}
 
 function seedRemoteDevices(): RemoteDevice[] {
   return [
@@ -143,6 +262,7 @@ export function resetMockBackend(): void {
   remoteOn = false
   remotePairing = null
   remoteDevices = seedRemoteDevices()
+  remoteSurvey = null
 }
 
 function currentRemotePairing(): RemotePairing | null {
@@ -615,6 +735,15 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       remoteDevices = remoteDevices.filter((device) => device.id !== id)
       return { devices: clone(remoteDevices) } as T
     }
+    case 'remote_survey_start':
+      return startRemoteSurvey(
+        typeof args?.name === 'string' ? args.name : undefined,
+        typeof args?.pointCount === 'number' ? args.pointCount : undefined,
+      ) as T
+    case 'remote_survey_stop':
+      return stopRemoteSurvey() as T
+    case 'remote_survey_status':
+      return remoteSurveyStatus() as T
     case 'headphone_import_text': {
       const correction = parseHeadphoneCorrection(
         String(args?.text ?? ''),

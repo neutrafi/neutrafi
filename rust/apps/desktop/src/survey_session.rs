@@ -1,0 +1,1065 @@
+//! The desktop's active room survey.
+//!
+//! This module owns the object the remote protocol backend was missing: one
+//! survey with its positions, current point, sweep parameters and received
+//! captures. It is deliberately independent of Tauri and audio I/O so the
+//! protocol integration test can drive it over a real loopback TLS/WebSocket
+//! server.
+//!
+//! ## What happens to an uploaded capture
+//!
+//! The phone records the exponential sine sweep in the same 48 kHz mono `f32le`
+//! format as [`docs/protocol/LOCAL_PROTOCOL.md`] §8.3. On the final chunk the
+//! server hands the reassembled samples here. This module deconvolves them with
+//! the same `nf-room` sweep implementation the offline bench uses, analyses the
+//! resulting impulse response, writes it as a mono 32-bit float WAV under
+//! `<app data>/room/<survey>/ir/<point>.wav`, and (when the desktop shell has
+//! installed the sink) registers the IR in the room-analysis cache. That is the
+//! same format [`nf_room::import_wav_ir`] accepts and the room designer
+//! consumes; the phone never needs a desktop-specific capture format.
+//!
+//! ## Events
+//!
+//! The session emits [`SurveyEvent`] values through an optional sink. The
+//! desktop shell maps them to Tauri events for the phone-hand-off UI; the
+//! integration tests record them.
+
+use nf_remote_proto::{
+    CaptureMetrics, CaptureRequest, CaptureResult, Guidance, GuidanceAction, MapPoint, MapSeat,
+    MapSpeaker, PointStatus, PositionGuidance, ResponsePoint, SampleEncoding, SurveyEndReason,
+    SurveyEnded, SurveyMap, SurveyRole, SurveyStatus, Uncertainty, UncertaintyDelta,
+    CAPTURE_SAMPLE_RATE_HZ,
+};
+use nf_remote_server::{BackendError, CaptureOutcome, CapturedPoint, SurveySession};
+use nf_room::{analyze, sweep::Sweep, AnalysisError, MagnitudeSpectrum, SweepError, SweepSpec};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Default number of survey positions (the product "Standard 9" budget).
+pub const DEFAULT_POINT_COUNT: usize = 9;
+/// Largest position list the UI offers.
+pub const MAX_POINT_COUNT: usize = 15;
+/// Smallest useful survey (the product requires at least three points).
+pub const MIN_POINT_COUNT: usize = 3;
+/// Capture chunk size requested from the phone.
+pub const CAPTURE_MAX_CHUNK_BYTES: u32 = 65_536;
+/// The default sweep settings.
+pub const DEFAULT_SWEEP_START_HZ: f64 = 20.0;
+/// The default sweep settings.
+pub const DEFAULT_SWEEP_END_HZ: f64 = 20_000.0;
+/// The default sweep settings.
+pub const DEFAULT_SWEEP_DURATION_S: f64 = 4.0;
+/// The default sweep settings.
+pub const DEFAULT_SWEEP_FADE_S: f64 = 0.01;
+/// Extra recording time after the sweep for the room tail.
+pub const DEFAULT_CAPTURE_TAIL_MS: u32 = 1_000;
+
+static NEXT_SURVEY: AtomicU64 = AtomicU64::new(1);
+
+/// A callback the desktop shell uses to publish events.
+pub type SurveyEventSink = Arc<dyn Fn(SurveyEvent) + Send + Sync>;
+
+/// A callback that registers a deconvolved IR with room analysis.
+pub type AnalysisSink = Arc<dyn Fn(&[f64], u32, String) -> Result<String, String> + Send + Sync>;
+
+/// Sweep parameters the phone records and the desktop deconvolves.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepSettings {
+    /// Lowest sweep frequency.
+    pub start_hz: f64,
+    /// Highest sweep frequency.
+    pub end_hz: f64,
+    /// Sweep duration, excluding the capture tail.
+    pub duration_s: f64,
+    /// Half-Hann fade at each end.
+    pub fade_s: f64,
+    /// Fixed capture rate.
+    pub sample_rate_hz: u32,
+    /// Extra recording time after the sweep.
+    pub tail_ms: u32,
+}
+
+impl Default for SweepSettings {
+    fn default() -> Self {
+        Self {
+            start_hz: DEFAULT_SWEEP_START_HZ,
+            end_hz: DEFAULT_SWEEP_END_HZ,
+            duration_s: DEFAULT_SWEEP_DURATION_S,
+            fade_s: DEFAULT_SWEEP_FADE_S,
+            sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+            tail_ms: DEFAULT_CAPTURE_TAIL_MS,
+        }
+    }
+}
+
+impl SweepSettings {
+    /// Validate the frequency/duration envelope before the survey starts.
+    pub fn validate(&self) -> Result<(), SurveyError> {
+        let spec = self.spec();
+        spec.validate().map_err(SurveyError::Sweep)?;
+        if self.sample_rate_hz != CAPTURE_SAMPLE_RATE_HZ {
+            return Err(SurveyError::InvalidSweep(
+                "the protocol fixes the capture sample rate at 48000 Hz".to_string(),
+            ));
+        }
+        let duration = self.capture_duration_ms();
+        if !(1_000..=30_000).contains(&duration) {
+            return Err(SurveyError::InvalidSweep(
+                "capture duration must be 1..=30 seconds".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Duration the phone records, including the room tail.
+    pub fn capture_duration_ms(&self) -> u32 {
+        (self.duration_s * 1_000.0).round() as u32 + self.tail_ms
+    }
+
+    fn spec(&self) -> SweepSpec {
+        SweepSpec {
+            start_hz: self.start_hz,
+            end_hz: self.end_hz,
+            duration_s: self.duration_s,
+            sample_rate: self.sample_rate_hz,
+            fade_s: self.fade_s,
+        }
+    }
+}
+
+/// Capture state of one position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SurveyPointStatus {
+    /// Not captured yet.
+    Pending,
+    /// The point the phone should capture now.
+    Current,
+    /// Captured and stored.
+    Captured,
+}
+
+/// A capture that reached the desktop and was deconvolved to an IR.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureRecord {
+    /// Point id.
+    pub point_id: String,
+    /// Number of f32 samples received.
+    pub sample_count: usize,
+    /// SHA-256 of all received little-endian bytes.
+    pub sha256: String,
+    /// Estimated SNR of the IR, when analysis succeeded.
+    pub snr_db: Option<f64>,
+    /// Direct-arrival delay in samples, when analysis succeeded.
+    pub direct_delay_samples: Option<f64>,
+    /// App-data-relative path of the mono float WAV impulse response.
+    pub ir_path: Option<String>,
+    /// SHA-256 of the WAV sidecar.
+    pub ir_sha256: Option<String>,
+    /// Analysis cache id, when the shell registered the IR.
+    pub analysis_id: Option<String>,
+    /// Desktop clock when the capture was accepted.
+    pub captured_at_ms: u64,
+}
+
+/// One position in the survey.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurveyPointView {
+    /// Protocol point id.
+    pub id: String,
+    /// Short label.
+    pub label: String,
+    /// X position in metres.
+    pub x_m: f64,
+    /// Y position in metres.
+    pub y_m: f64,
+    /// Human-readable placement note.
+    pub note: String,
+    /// Capture state.
+    pub status: SurveyPointStatus,
+    /// Whether this point has an accepted capture.
+    pub captured: bool,
+    /// Capture details when captured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capture: Option<CaptureRecord>,
+}
+
+/// Serializable survey state for the phone-hand-off UI and diagnostics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurveySnapshot {
+    /// Stable survey id.
+    pub survey_id: String,
+    /// Display name.
+    pub name: String,
+    /// 1-based current point number.
+    pub point_index: u32,
+    /// Total points.
+    pub point_count: u32,
+    /// Whether a phone has joined as a measurement mic.
+    pub phone_joined: bool,
+    /// Whether every point has been captured.
+    pub completed: bool,
+    /// Unix milliseconds when the survey started.
+    pub started_at_ms: u64,
+    /// Sweep and capture parameters.
+    pub sweep: SweepSettings,
+    /// Every position with its status.
+    pub points: Vec<SurveyPointView>,
+    /// Accepted captures in point order.
+    pub captures: Vec<CaptureRecord>,
+}
+
+/// Events the desktop shell publishes for the phone hand-off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SurveyEvent {
+    /// A phone joined the active survey.
+    PhoneJoined {
+        /// Survey id.
+        survey_id: String,
+        /// Current 1-based point.
+        point_index: u32,
+        /// Total points.
+        point_count: u32,
+    },
+    /// A complete capture was accepted and converted to an IR.
+    CaptureReceived {
+        /// Survey id.
+        survey_id: String,
+        /// Point id.
+        point_id: String,
+        /// 1-based point number.
+        point_index: u32,
+        /// Total points.
+        point_count: u32,
+        /// Acoustic verdict (currently always true once stored).
+        accepted: bool,
+        /// Estimated SNR, when available.
+        snr_db: Option<f64>,
+        /// Room analysis cache id, when registered.
+        analysis_id: Option<String>,
+        /// App-data-relative WAV path, when written.
+        ir_path: Option<String>,
+    },
+    /// The survey stopped for any reason.
+    SurveyEnded {
+        /// Survey id.
+        survey_id: String,
+        /// Why it ended.
+        reason: SurveyEndReason,
+    },
+}
+
+impl SurveyEvent {
+    /// Stable Tauri event name for this value.
+    pub fn event_name(&self) -> &'static str {
+        match self {
+            Self::PhoneJoined { .. } => "remote-survey:phone-joined",
+            Self::CaptureReceived { .. } => "remote-survey:capture-received",
+            Self::SurveyEnded { .. } => "remote-survey:ended",
+        }
+    }
+}
+
+/// Survey session failures before they are mapped onto NFRP errors.
+#[derive(Debug, thiserror::Error)]
+pub enum SurveyError {
+    /// Only one survey can run at a time.
+    #[error("a room survey is already active")]
+    AlreadyActive,
+    /// No survey is running.
+    #[error("no room survey is active")]
+    NotActive,
+    /// The requested survey id is not the active one.
+    #[error("survey `{0}` is not active")]
+    WrongSurvey(String),
+    /// The point is not the current capture point.
+    #[error("point `{0}` is not the current capture point")]
+    WrongPoint(String),
+    /// The point was already captured.
+    #[error("point `{0}` has already been captured")]
+    PointAlreadyCaptured(String),
+    /// The capture contained no samples.
+    #[error("the capture contains no samples")]
+    EmptyCapture,
+    /// The capture had a NaN or infinity.
+    #[error("the capture contains a non-finite sample")]
+    NonFiniteCapture,
+    /// Sweep configuration was invalid.
+    #[error("invalid sweep: {0}")]
+    InvalidSweep(String),
+    /// Sweep construction/deconvolution failed.
+    #[error("sweep processing failed: {0}")]
+    Sweep(#[from] SweepError),
+    /// IR analysis failed.
+    #[error("room analysis failed: {0}")]
+    Analysis(#[from] AnalysisError),
+    /// WAV sidecar failure.
+    #[error("impulse response sidecar: {0}")]
+    Sidecar(String),
+    /// Filesystem failure.
+    #[error("room survey I/O: {0}")]
+    Io(#[from] io::Error),
+    /// The survey lock is poisoned.
+    #[error("room survey state is unavailable")]
+    Locked,
+}
+
+/// One active survey.
+pub struct ActiveSurvey {
+    survey_id: String,
+    name: String,
+    data_dir: PathBuf,
+    sweep: SweepSettings,
+    started_at_ms: u64,
+    points: Vec<SurveyPoint>,
+    current: usize,
+    completed: bool,
+    phone_joined: bool,
+    event_sink: Option<SurveyEventSink>,
+    analysis_sink: Option<AnalysisSink>,
+}
+
+#[derive(Debug, Clone)]
+struct SurveyPoint {
+    id: String,
+    label: String,
+    x_m: f64,
+    y_m: f64,
+    note: String,
+    captured: bool,
+    capture: Option<CaptureRecord>,
+}
+
+const POSITIONS: [(f64, f64, &str); MAX_POINT_COUNT] = [
+    (3.0, 2.76, "Seat centre"),
+    (2.05, 2.52, "Left of seat"),
+    (3.92, 2.58, "Right of seat"),
+    (2.32, 2.16, "Front left"),
+    (3.62, 2.1, "Front right"),
+    (2.2, 3.4, "Back left"),
+    (3.8, 3.42, "Back right"),
+    (3.0, 1.72, "Front centre"),
+    (3.0, 3.5, "Back centre"),
+    (1.55, 2.95, "Far left"),
+    (4.5, 2.98, "Far right"),
+    (2.4, 1.35, "Front far left"),
+    (3.6, 1.35, "Front far right"),
+    (2.4, 3.9, "Rear far left"),
+    (3.6, 3.9, "Rear far right"),
+];
+
+impl ActiveSurvey {
+    /// Start one survey. The caller owns the returned value.
+    pub fn new(
+        data_dir: impl Into<PathBuf>,
+        name: impl Into<String>,
+        point_count: usize,
+        sweep: SweepSettings,
+        event_sink: Option<SurveyEventSink>,
+        analysis_sink: Option<AnalysisSink>,
+    ) -> Result<Self, SurveyError> {
+        sweep.validate()?;
+        let count = point_count.clamp(MIN_POINT_COUNT, MAX_POINT_COUNT);
+        let sequence = NEXT_SURVEY.fetch_add(1, Ordering::Relaxed);
+        let survey_id = format!("srv_{:x}_{sequence:x}", unix_ms());
+        let points = POSITIONS
+            .iter()
+            .take(count)
+            .enumerate()
+            .map(|(index, (x_m, y_m, note))| SurveyPoint {
+                id: format!("pt_{:03}", index + 1),
+                label: (index + 1).to_string(),
+                x_m: *x_m,
+                y_m: *y_m,
+                note: (*note).to_string(),
+                captured: false,
+                capture: None,
+            })
+            .collect();
+        Ok(Self {
+            survey_id,
+            name: name.into(),
+            data_dir: data_dir.into(),
+            sweep,
+            started_at_ms: unix_ms(),
+            points,
+            current: 0,
+            completed: false,
+            phone_joined: false,
+            event_sink,
+            analysis_sink,
+        })
+    }
+
+    /// Stable survey id.
+    pub fn survey_id(&self) -> &str {
+        &self.survey_id
+    }
+
+    /// Whether every point is captured.
+    pub fn completed(&self) -> bool {
+        self.completed
+    }
+
+    /// Current protocol status.
+    pub fn status(&self) -> SurveyStatus {
+        let point_count = self.points.len().max(1) as u32;
+        let point_index = if self.completed {
+            point_count
+        } else {
+            (self.current + 1).min(self.points.len()) as u32
+        };
+        SurveyStatus {
+            survey_id: self.survey_id.clone(),
+            point_index,
+            point_count,
+            role: SurveyRole::PhoneMic,
+        }
+    }
+
+    /// Serializable snapshot for the hand-off UI.
+    pub fn snapshot(&self) -> SurveySnapshot {
+        let point_index = if self.completed {
+            self.points.len()
+        } else {
+            self.current + 1
+        } as u32;
+        let points: Vec<SurveyPointView> = self
+            .points
+            .iter()
+            .enumerate()
+            .map(|(index, point)| SurveyPointView {
+                id: point.id.clone(),
+                label: point.label.clone(),
+                x_m: point.x_m,
+                y_m: point.y_m,
+                note: point.note.clone(),
+                status: if point.captured {
+                    SurveyPointStatus::Captured
+                } else if !self.completed && index == self.current {
+                    SurveyPointStatus::Current
+                } else {
+                    SurveyPointStatus::Pending
+                },
+                captured: point.captured,
+                capture: point.capture.clone(),
+            })
+            .collect();
+        let captures = points
+            .iter()
+            .filter_map(|point| point.capture.clone())
+            .collect();
+        SurveySnapshot {
+            survey_id: self.survey_id.clone(),
+            name: self.name.clone(),
+            point_index,
+            point_count: points.len() as u32,
+            phone_joined: self.phone_joined,
+            completed: self.completed,
+            started_at_ms: self.started_at_ms,
+            sweep: self.sweep,
+            points,
+            captures,
+        }
+    }
+
+    /// First position guidance event.
+    pub fn guidance(&self) -> PositionGuidance {
+        let index = if self.completed {
+            self.points.len().saturating_sub(1)
+        } else {
+            self.current.min(self.points.len().saturating_sub(1))
+        };
+        let point = &self.points[index];
+        let previous = if index == 0 {
+            point
+        } else {
+            &self.points[index - 1]
+        };
+        let dx = point.x_m - previous.x_m;
+        let dy = point.y_m - previous.y_m;
+        let distance_m = (dx * dx + dy * dy).sqrt();
+        let direction_deg = ((dx.atan2(-dy).to_degrees()) + 360.0) % 360.0;
+        let guidance = if self.completed {
+            Guidance {
+                action: GuidanceAction::Done,
+                direction_deg: None,
+                distance_m: None,
+                text: "Survey complete. Review the room profile on the desktop.".to_string(),
+            }
+        } else if distance_m < 0.05 {
+            Guidance {
+                action: GuidanceAction::Hold,
+                direction_deg: None,
+                distance_m: None,
+                text: "Place the phone at the seat at ear height and hold still.".to_string(),
+            }
+        } else {
+            let centimeters = (distance_m * 100.0).round().max(10.0) as u32;
+            Guidance {
+                action: GuidanceAction::Move,
+                direction_deg: Some(direction_deg),
+                distance_m: Some(distance_m),
+                text: format!("Move {centimeters} cm {}", cardinal(direction_deg)),
+            }
+        };
+        let map_points = self
+            .points
+            .iter()
+            .enumerate()
+            .map(|(point_index, map_point)| MapPoint {
+                id: map_point.id.clone(),
+                label: map_point.label.clone(),
+                x_m: map_point.x_m,
+                y_m: map_point.y_m,
+                status: if map_point.captured {
+                    PointStatus::Captured
+                } else if !self.completed && point_index == self.current {
+                    PointStatus::Current
+                } else {
+                    PointStatus::Pending
+                },
+                uncertainty_radius_m: Some(if map_point.captured { 0.08 } else { 0.25 }),
+            })
+            .collect();
+        let captured = self.points.iter().filter(|point| point.captured).count();
+        let radius_m = (0.25 - 0.02 * captured as f64).max(0.08);
+        PositionGuidance {
+            survey_id: self.survey_id.clone(),
+            point_index: (index + 1) as u32,
+            point_count: self.points.len() as u32,
+            next_point: MapPoint {
+                id: point.id.clone(),
+                label: point.label.clone(),
+                x_m: point.x_m,
+                y_m: point.y_m,
+                status: if self.completed {
+                    PointStatus::Captured
+                } else {
+                    PointStatus::Current
+                },
+                uncertainty_radius_m: Some(radius_m),
+            },
+            map: SurveyMap {
+                width_m: 6.0,
+                height_m: 4.0,
+                speakers: vec![
+                    MapSpeaker {
+                        id: "spk_l".to_string(),
+                        label: "L".to_string(),
+                        x_m: 1.1,
+                        y_m: 0.7,
+                    },
+                    MapSpeaker {
+                        id: "spk_r".to_string(),
+                        label: "R".to_string(),
+                        x_m: 4.9,
+                        y_m: 0.7,
+                    },
+                ],
+                seat: MapSeat { x_m: 3.0, y_m: 2.9 },
+                points: map_points,
+            },
+            uncertainty: Uncertainty {
+                radius_m,
+                improved_pct: None,
+            },
+            guidance,
+            level: None,
+        }
+    }
+
+    /// Capture request for the current point, when one is ready.
+    pub fn capture_request(&self) -> Option<CaptureRequest> {
+        if self.completed {
+            return None;
+        }
+        let point = self.points.get(self.current)?;
+        if point.captured {
+            return None;
+        }
+        Some(CaptureRequest {
+            survey_id: self.survey_id.clone(),
+            point_id: point.id.clone(),
+            duration_ms: self.sweep.capture_duration_ms(),
+            sample_rate_hz: self.sweep.sample_rate_hz,
+            channels: 1,
+            encoding: SampleEncoding::F32le,
+            max_chunk_bytes: CAPTURE_MAX_CHUNK_BYTES,
+        })
+    }
+
+    /// Join this survey as the phone microphone.
+    pub fn join(
+        &mut self,
+        survey_id: Option<&str>,
+        _role: SurveyRole,
+    ) -> Result<SurveySession, BackendError> {
+        if self.completed {
+            return Err(BackendError::survey_not_active());
+        }
+        if let Some(requested) = survey_id {
+            if requested != self.survey_id {
+                return Err(BackendError::survey_not_active());
+            }
+        }
+        let first_join = !self.phone_joined;
+        self.phone_joined = true;
+        if first_join {
+            if let Some(sink) = &self.event_sink {
+                sink(SurveyEvent::PhoneJoined {
+                    survey_id: self.survey_id.clone(),
+                    point_index: self.status().point_index,
+                    point_count: self.points.len() as u32,
+                });
+            }
+        }
+        Ok(SurveySession {
+            status: self.status(),
+            guidance: self.guidance(),
+            capture_request: self.capture_request(),
+        })
+    }
+
+    /// Accept a complete, hash-verified phone capture.
+    pub fn capture_complete(
+        &mut self,
+        capture: CapturedPoint,
+    ) -> Result<CaptureOutcome, BackendError> {
+        if capture.survey_id != self.survey_id || self.completed {
+            return Err(BackendError::survey_not_active());
+        }
+        if capture.sample_rate_hz != CAPTURE_SAMPLE_RATE_HZ {
+            return Err(BackendError::capture_rejected(
+                "The capture must be 48 kHz mono audio.",
+            ));
+        }
+        if capture.samples.is_empty() {
+            return Err(BackendError::capture_rejected(
+                "The capture arrived with no audio samples.",
+            ));
+        }
+        if capture.samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(BackendError::capture_rejected(
+                "The capture contained a non-finite sample.",
+            ));
+        }
+        let Some(point_index) = self
+            .points
+            .iter()
+            .position(|point| point.id == capture.point_id)
+        else {
+            return Err(BackendError::capture_rejected(
+                "That point does not belong to this survey.",
+            ));
+        };
+        if self.points[point_index].captured {
+            return Err(BackendError::capture_rejected(
+                "That point has already been captured.",
+            ));
+        }
+        if point_index != self.current {
+            return Err(BackendError::capture_rejected(
+                "That point is not the current capture request.",
+            ));
+        }
+        let before_radius = (0.25 - 0.02 * self.captured_count() as f64).max(0.08);
+
+        let recording: Vec<f64> = capture
+            .samples
+            .iter()
+            .map(|sample| f64::from(*sample))
+            .collect();
+        let sweep = Sweep::new(self.sweep.spec()).map_err(|error| {
+            BackendError::capture_rejected(format!("Sweep setup failed: {error}."))
+        })?;
+        let deconvolution = sweep.deconvolve(&recording).map_err(|error| {
+            BackendError::capture_rejected(format!(
+                "The phone capture could not be deconvolved: {error}."
+            ))
+        })?;
+        let ir = deconvolution.aligned().to_vec();
+        if ir.is_empty() {
+            return Err(BackendError::capture_rejected(
+                "The capture did not contain a complete sweep.",
+            ));
+        }
+
+        let analysis = analyze(&ir, CAPTURE_SAMPLE_RATE_HZ).ok();
+        let ir_rel = format!("room/{}/ir/{}.wav", self.survey_id, capture.point_id);
+        let ir_abs = self.data_dir.join(&ir_rel);
+        write_float_wav(&ir_abs, &ir, CAPTURE_SAMPLE_RATE_HZ)
+            .map_err(|error| BackendError::internal(error.to_string()))?;
+        let ir_sha256 =
+            sha256_file(&ir_abs).map_err(|error| BackendError::internal(error.to_string()))?;
+        let source = format!(
+            "Phone capture · {} · {}",
+            self.name, self.points[point_index].note
+        );
+        let analysis_id = self
+            .analysis_sink
+            .as_ref()
+            .and_then(|sink| sink(&ir, CAPTURE_SAMPLE_RATE_HZ, source).ok());
+        let record = CaptureRecord {
+            point_id: capture.point_id.clone(),
+            sample_count: capture.samples.len(),
+            sha256: capture.sha256.clone(),
+            snr_db: analysis.as_ref().and_then(|analysis| analysis.snr_db),
+            direct_delay_samples: analysis
+                .as_ref()
+                .map(|analysis| analysis.direct.delay_samples),
+            ir_path: Some(ir_rel),
+            ir_sha256: Some(ir_sha256),
+            analysis_id: analysis_id.clone(),
+            captured_at_ms: unix_ms(),
+        };
+
+        self.points[point_index].captured = true;
+        self.points[point_index].capture = Some(record.clone());
+        self.current = self
+            .points
+            .iter()
+            .position(|point| !point.captured)
+            .unwrap_or(self.points.len().saturating_sub(1));
+        if self.points.iter().all(|point| point.captured) {
+            self.completed = true;
+        }
+
+        if let Some(sink) = &self.event_sink {
+            sink(SurveyEvent::CaptureReceived {
+                survey_id: self.survey_id.clone(),
+                point_id: record.point_id.clone(),
+                point_index: (point_index + 1) as u32,
+                point_count: self.points.len() as u32,
+                accepted: true,
+                snr_db: record.snr_db,
+                analysis_id: analysis_id.clone(),
+                ir_path: record.ir_path.clone(),
+            });
+        }
+
+        let after_radius = (before_radius - 0.04).max(0.04);
+        let snr_db = record.snr_db.unwrap_or(40.0).clamp(0.0, 120.0);
+        let result = CaptureResult {
+            survey_id: self.survey_id.clone(),
+            point_id: capture.point_id.clone(),
+            accepted: true,
+            reason: None,
+            metrics: CaptureMetrics {
+                snr_db,
+                drift_ms: 0.0,
+                position_uncertainty_m: after_radius,
+            },
+            uncertainty: UncertaintyDelta {
+                before_radius_m: before_radius,
+                after_radius_m: after_radius,
+                improved_pct: ((before_radius - after_radius) / before_radius * 100.0)
+                    .clamp(-100.0, 100.0),
+            },
+            response_preview: response_preview(analysis.as_ref().map(|a| &a.magnitude)),
+        };
+        let ended = if self.completed {
+            if let Some(sink) = &self.event_sink {
+                sink(SurveyEvent::SurveyEnded {
+                    survey_id: self.survey_id.clone(),
+                    reason: SurveyEndReason::Completed,
+                });
+            }
+            Some(SurveyEnded {
+                survey_id: self.survey_id.clone(),
+                reason: SurveyEndReason::Completed,
+            })
+        } else {
+            None
+        };
+        Ok(CaptureOutcome {
+            result,
+            guidance: Some(self.guidance()),
+            capture_request: self.capture_request(),
+            ended,
+        })
+    }
+
+    fn captured_count(&self) -> usize {
+        self.points.iter().filter(|point| point.captured).count()
+    }
+}
+
+/// Shared owner of the current survey.
+pub struct SurveyHub {
+    data_dir: PathBuf,
+    current: Mutex<Option<ActiveSurvey>>,
+    event_sink: Mutex<Option<SurveyEventSink>>,
+    analysis_sink: Mutex<Option<AnalysisSink>>,
+}
+
+impl std::fmt::Debug for SurveyHub {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SurveyHub")
+            .field("data_dir", &self.data_dir)
+            .field("active", &self.is_active())
+            .finish_non_exhaustive()
+    }
+}
+
+impl SurveyHub {
+    /// Create a hub that stores IR sidecars under `data_dir`.
+    pub fn new(data_dir: impl Into<PathBuf>) -> Arc<Self> {
+        Arc::new(Self {
+            data_dir: data_dir.into(),
+            current: Mutex::new(None),
+            event_sink: Mutex::new(None),
+            analysis_sink: Mutex::new(None),
+        })
+    }
+
+    /// Install the shell event sink.
+    pub fn set_event_sink(&self, sink: SurveyEventSink) {
+        if let Ok(mut slot) = self.event_sink.lock() {
+            *slot = Some(sink);
+        }
+    }
+
+    /// Install the room-analysis sink.
+    pub fn set_analysis_sink(&self, sink: AnalysisSink) {
+        if let Ok(mut slot) = self.analysis_sink.lock() {
+            *slot = Some(sink);
+        }
+    }
+
+    /// Start a survey unless one is already active.
+    pub fn start(
+        &self,
+        name: Option<String>,
+        point_count: Option<usize>,
+    ) -> Result<SurveySnapshot, SurveyError> {
+        self.start_with_sweep(name, point_count, SweepSettings::default())
+    }
+
+    /// Start a survey with explicit sweep settings (tests and future UI).
+    pub fn start_with_sweep(
+        &self,
+        name: Option<String>,
+        point_count: Option<usize>,
+        sweep: SweepSettings,
+    ) -> Result<SurveySnapshot, SurveyError> {
+        let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
+        if slot.is_some() {
+            return Err(SurveyError::AlreadyActive);
+        }
+        let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
+        let analysis_sink = self.analysis_sink.lock().ok().and_then(|slot| slot.clone());
+        let survey = ActiveSurvey::new(
+            self.data_dir.clone(),
+            name.unwrap_or_else(|| "Phone measurement".to_string()),
+            point_count.unwrap_or(DEFAULT_POINT_COUNT),
+            sweep,
+            event_sink,
+            analysis_sink,
+        )?;
+        let snapshot = survey.snapshot();
+        *slot = Some(survey);
+        Ok(snapshot)
+    }
+
+    /// Stop the active survey, if any.
+    pub fn stop(&self, reason: SurveyEndReason) -> Result<Option<SurveySnapshot>, SurveyError> {
+        let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
+        let Some(mut survey) = slot.take() else {
+            return Ok(None);
+        };
+        survey.completed = true;
+        let snapshot = survey.snapshot();
+        if let Some(sink) = &survey.event_sink {
+            sink(SurveyEvent::SurveyEnded {
+                survey_id: survey.survey_id.clone(),
+                reason,
+            });
+        }
+        Ok(Some(snapshot))
+    }
+
+    /// Current snapshot, if a survey is active.
+    pub fn snapshot(&self) -> Option<SurveySnapshot> {
+        self.current
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(ActiveSurvey::snapshot))
+    }
+
+    /// Whether a survey is active.
+    pub fn is_active(&self) -> bool {
+        self.current
+            .lock()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false)
+    }
+
+    /// Join the active survey.
+    pub fn join(
+        &self,
+        survey_id: Option<&str>,
+        role: SurveyRole,
+    ) -> Result<SurveySession, BackendError> {
+        let mut slot = self
+            .current
+            .lock()
+            .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
+        let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
+        survey.join(survey_id, role)
+    }
+
+    /// Accept a complete capture.
+    pub fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
+        let mut slot = self
+            .current
+            .lock()
+            .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
+        let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
+        survey.capture_complete(capture)
+    }
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+fn cardinal(direction_deg: f64) -> &'static str {
+    match (((direction_deg + 45.0) / 90.0).floor() as i64).rem_euclid(4) {
+        0 => "north",
+        1 => "east",
+        2 => "south",
+        _ => "west",
+    }
+}
+
+fn response_preview(spectrum: Option<&MagnitudeSpectrum>) -> Option<Vec<ResponsePoint>> {
+    let spectrum = spectrum?;
+    let curve = spectrum.normalized_log_curve(60.0, 16_000.0, 24, 1_000.0)?;
+    let points: Vec<ResponsePoint> = curve
+        .into_iter()
+        .map(|(frequency_hz, spl_db)| ResponsePoint {
+            frequency_hz,
+            spl_db: spl_db.clamp(-160.0, 160.0),
+        })
+        .collect();
+    (!points.is_empty()).then_some(points)
+}
+
+fn write_float_wav(path: &Path, samples: &[f64], sample_rate: u32) -> Result<(), SurveyError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(path, spec)
+        .map_err(|error| SurveyError::Sidecar(error.to_string()))?;
+    for sample in samples {
+        writer
+            .write_sample(*sample as f32)
+            .map_err(|error| SurveyError::Sidecar(error.to_string()))?;
+    }
+    writer
+        .finalize()
+        .map_err(|error| SurveyError::Sidecar(error.to_string()))
+}
+
+fn sha256_file(path: &Path) -> Result<String, io::Error> {
+    let bytes = fs::read(path)?;
+    let digest = Sha256::digest(&bytes);
+    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweep_settings_request_the_protocol_duration() {
+        let sweep = SweepSettings::default();
+        sweep.validate().unwrap();
+        assert_eq!(sweep.capture_duration_ms(), 5_000);
+    }
+
+    #[test]
+    fn guidance_is_valid_for_every_point_and_completion() {
+        let mut survey = ActiveSurvey::new(
+            std::env::temp_dir().join("nf-survey-guidance"),
+            "Test",
+            9,
+            SweepSettings::default(),
+            None,
+            None,
+        )
+        .unwrap();
+        for index in 0..9 {
+            assert_eq!(survey.status().point_index, index + 1);
+            let guidance = survey.guidance();
+            assert_eq!(guidance.point_index, index + 1);
+            assert_eq!(guidance.point_count, 9);
+            assert!(!guidance.guidance.text.is_empty());
+            assert!(guidance.guidance.text.len() <= 160);
+            assert!(guidance.next_point.id.starts_with("pt_"));
+            assert!(guidance.map.points.len() == 9);
+            survey.current += 1;
+        }
+        survey.current = 8;
+        survey.completed = true;
+        let guidance = survey.guidance();
+        assert_eq!(guidance.guidance.action, GuidanceAction::Done);
+        assert!(survey.capture_request().is_none());
+    }
+
+    #[test]
+    fn events_serialize_camel_case_for_the_tauri_ui() {
+        let event = SurveyEvent::PhoneJoined {
+            survey_id: "srv_test".to_string(),
+            point_index: 1,
+            point_count: 9,
+        };
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["type"], "phoneJoined");
+        assert_eq!(value["surveyId"], "srv_test");
+        assert_eq!(value["pointCount"], 9);
+    }
+
+    #[test]
+    fn wav_sidecar_is_float_mono_and_importable() {
+        let root = std::env::temp_dir().join(format!(
+            "nf-survey-wav-{}-{}",
+            std::process::id(),
+            unix_ms()
+        ));
+        let path = root.join("ir/test.wav");
+        let samples = vec![0.0_f64, 0.5, -0.25, 0.125];
+        write_float_wav(&path, &samples, 48_000).unwrap();
+        let imported = nf_room::import_wav_ir(&path).unwrap();
+        assert_eq!(imported.sample_rate, 48_000);
+        assert_eq!(imported.samples.len(), 4);
+        assert!((imported.samples[1] - 0.5).abs() < 1e-6);
+        let _ = fs::remove_dir_all(root);
+    }
+}

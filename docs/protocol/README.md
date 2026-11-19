@@ -10,7 +10,8 @@
   the Rust crate tests and the mobile Jest suite.
 * `../../rust/crates/nf-remote-proto/` — Serde model under
   `MIT OR Apache-2.0`.
-* `../../mobile/` — separate MIT/Apache-2.0 Expo client with a mock desktop.
+* `../../mobile/` — separate MIT/Apache-2.0 Expo client: mock desktop by default,
+  pinned-TLS/microphone development build for a real desktop.
 
 **Licensing.** Prose is CC-BY-4.0. The schema, examples and reference code are
 `MIT OR Apache-2.0`. The protocol is documented so the permissively licensed

@@ -1,0 +1,80 @@
+/**
+ * Thin JS edge over the local Expo module `neutrafi-pinned-ws`.
+ *
+ * The module exists because React Native's WebSocket cannot inspect the peer
+ * certificate (protocol §12.2). It performs the leaf SHA-256 pin check before
+ * the socket is handed to `ProtocolClient`, and it captures float32 PCM for
+ * survey uploads.
+ *
+ * Expo Go does not contain this module. Every entry point degrades to a clear
+ * error, and the app stays on the mock transport unless
+ * `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned` is set.
+ */
+import { EventEmitter, requireNativeModule } from 'expo'
+
+// Expo native modules are emitter instances at runtime; `requireNativeModule`
+// returns `any`, which keeps both method calls and `EventEmitter` construction
+// correctly typed without inventing a second interface.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let nativeModule: any = null
+try {
+  nativeModule = requireNativeModule('NeutrafiPinnedWs')
+} catch {
+  nativeModule = null
+}
+
+export function isNativeTransportAvailable(): boolean {
+  return nativeModule !== null
+}
+
+export interface PinnedMessageEvent {
+  id: string
+  data: string
+}
+
+export interface PinnedCloseEvent {
+  id: string
+  reason?: string
+}
+
+export function addPinnedListener<T>(event: string, handler: (payload: T) => void): () => void {
+  if (!nativeModule) return () => undefined
+  const emitter = new EventEmitter<Record<string, (payload: T) => void>>(nativeModule)
+  const subscription = emitter.addListener(event, handler)
+  return () => subscription.remove()
+}
+
+export function connectPinnedSocket(
+  id: string,
+  url: string,
+  fingerprint: string,
+): Promise<void> {
+  if (!nativeModule) {
+    return Promise.reject(
+      new Error('The pinned transport is not in this build. Use an Expo development build.'),
+    )
+  }
+  return nativeModule.connect(id, url, fingerprint)
+}
+
+export function sendPinnedSocket(id: string, text: string): void {
+  nativeModule?.send(id, text)
+}
+
+export function closePinnedSocket(id: string): void {
+  nativeModule?.close(id)
+}
+
+/** Record 48 kHz mono float32; the module returns base64 of little-endian f32. */
+export function recordPcmBase64(id: string, durationMs: number): Promise<string> {
+  if (!nativeModule) {
+    return Promise.reject(
+      new Error('Microphone capture is not in this build. Use an Expo development build.'),
+    )
+  }
+  return nativeModule.record(id, durationMs)
+}
+
+export function stopPcmRecording(id: string): void {
+  nativeModule?.stopRecording(id)
+}

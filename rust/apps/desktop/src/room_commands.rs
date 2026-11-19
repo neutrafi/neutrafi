@@ -656,6 +656,12 @@ fn build_analysis(
             "Import a mono WAV impulse response to save a room profile with an IR sidecar."
                 .to_string(),
         ],
+        "survey" => vec![
+            "Captured with the phone microphone during a room survey; the phone is not reference-grade."
+                .to_string(),
+            "The deconvolved impulse response is stored under room/<survey>/ir/ in the app data folder."
+                .to_string(),
+        ],
         _ => Vec::new(),
     };
     let summary = RoomAnalysis {
@@ -689,6 +695,19 @@ fn build_analysis(
         summary: summary.clone(),
     });
     Ok(summary)
+}
+
+/// Register an IR produced by the remote survey in the same analysis cache the
+/// import/simulation commands use, so the survey result can go straight into
+/// the room designer.
+pub(crate) fn ingest_survey_capture(
+    ir: &[f64],
+    sample_rate: u32,
+    source: String,
+) -> Result<String, String> {
+    build_analysis(ir, sample_rate, "survey", source, true)
+        .map(|analysis| analysis.analysis_id)
+        .map_err(|error| error.message)
 }
 
 fn analyze_rew_text(text: &str, source: String) -> Result<RoomAnalysis, RoomCommandError> {

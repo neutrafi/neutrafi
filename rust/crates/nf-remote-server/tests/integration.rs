@@ -209,6 +209,7 @@ impl RemoteBackend for TestBackend {
             },
             guidance: None,
             capture_request: None,
+            ended: None,
         })
     }
 }

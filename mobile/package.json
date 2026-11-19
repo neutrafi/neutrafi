@@ -27,7 +27,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "test": "jest",
+    "test": "jest --no-watchman",
     "test:watch": "jest --watch",
     "typecheck": "tsc --noEmit"
   },

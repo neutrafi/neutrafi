@@ -1,0 +1,7 @@
+//! Library surface for integration tests.
+//!
+//! The desktop binary keeps its Tauri commands in `main.rs`. The room-survey
+//! state machine lives here so integration tests can exercise the real NFRP
+//! server against an active survey without starting a GUI or an audio device.
+
+pub mod survey_session;

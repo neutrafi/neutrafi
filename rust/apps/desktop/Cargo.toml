@@ -29,3 +29,11 @@ nf-audio-macos = { path = "../../crates/nf-audio-macos" }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+rustls = "0.23"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio-rustls = "0.26"
+tokio-tungstenite = "0.30"

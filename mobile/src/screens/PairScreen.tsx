@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CodeInput } from '../components/CodeInput';
 import { QrScannerCard } from '../components/QrScannerCard';
 import { Button, Card, Meta, SectionTitle, StatusBadge, Title } from '../components/ui';
+import { TRANSPORT_MODE } from '../config';
 import { parsePairUri } from '../protocol/pairing';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { useApp } from '../state/AppState';
@@ -16,12 +17,19 @@ export function PairScreen() {
   const [code, setCode] = useState('');
   const [host, setHost] = useState('192.168.1.24');
   const [port, setPort] = useState('47931');
+  const [fingerprint, setFingerprint] = useState('');
   const [manualOpen, setManualOpen] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const paired = phase === 'ready';
 
   const connectWithCode = () => {
-    void pair({ code, host: host.trim() });
+    const parsedPort = Number(port);
+    void pair({
+      code,
+      host: host.trim(),
+      port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined,
+      fingerprint: fingerprint.trim() || undefined,
+    });
   };
 
   const onScanned = (value: string) => {
@@ -30,7 +38,13 @@ export function PairScreen() {
       const intent = parsePairUri(value);
       setHost(intent.host);
       setPort(String(intent.port));
-      void pair({ host: intent.host, token: intent.token });
+      setFingerprint(intent.fingerprint);
+      void pair({
+        host: intent.host,
+        port: intent.port,
+        fingerprint: intent.fingerprint,
+        token: intent.token,
+      });
     } catch (error) {
       setScanError(error instanceof Error ? error.message : 'That QR code is not valid.');
     }
@@ -187,7 +201,31 @@ export function PairScreen() {
                         }}
                       />
                     </View>
-                    <Meta>Pairing uses the 6-digit code above. TLS is pinned to the certificate shown on the desktop.</Meta>
+                    <Meta>Certificate pin</Meta>
+                    <TextInput
+                      value={fingerprint}
+                      onChangeText={setFingerprint}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      placeholder="sha256:…"
+                      placeholderTextColor={theme.color.inkTertiary}
+                      style={{
+                        minHeight: 44,
+                        borderRadius: theme.radius.control,
+                        borderWidth: 1,
+                        borderColor: theme.color.border,
+                        backgroundColor: theme.color.base,
+                        color: theme.color.ink,
+                        paddingHorizontal: 12,
+                        fontFamily: theme.font.mono,
+                        fontSize: 11,
+                      }}
+                    />
+                    <Meta>
+                      {TRANSPORT_MODE === 'pinned'
+                        ? 'Required for the real transport: the leaf SHA-256 shown in Settings → Remote devices on the desktop. A scanned QR fills it in.'
+                        : 'Required when you run a development build with the pinned transport; the demo desktop does not use it.'}
+                    </Meta>
                   </Card>
                 ) : null}
               </View>

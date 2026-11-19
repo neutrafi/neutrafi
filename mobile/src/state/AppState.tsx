@@ -1,9 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
+import { ensureMicPermission } from '../protocol/audio';
+import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture';
 import { makeMessage } from '../protocol/messages';
-import { MockServer, MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN } from '../protocol/mockServer';
+import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
+import { createSession, type PairOptions, type RemoteSession } from '../protocol/session';
 import type {
   CaptureRequest,
   CaptureResult,
@@ -14,7 +17,11 @@ import type {
 } from '../protocol/types';
 
 const TOKEN_KEY = 'neutrafi.remote.pairingToken';
+const SESSION_KEY = 'neutrafi.remote.sessionToken';
 const DESKTOP_KEY = 'neutrafi.remote.desktopName';
+const HOST_KEY = 'neutrafi.remote.host';
+const PORT_KEY = 'neutrafi.remote.port';
+const PIN_KEY = 'neutrafi.remote.certificatePin';
 const MOCK_SURVEY_ID = 'srv_room01';
 
 export type Phase = 'boot' | 'pair' | 'connecting' | 'ready';
@@ -33,7 +40,7 @@ interface AppContextValue {
   openPair: () => void;
   closePair: () => void;
   pairingError: string | null;
-  pair: (options: { code?: string; host?: string; token?: string; demo?: boolean }) => Promise<void>;
+  pair: (options: PairOptions) => Promise<void>;
   forget: () => Promise<void>;
 
   surveyView: SurveyView;
@@ -65,9 +72,10 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const serverRef = useRef<MockServer | null>(null);
-  if (!serverRef.current) serverRef.current = new MockServer();
-  const server = serverRef.current;
+  const sessionRef = useRef<RemoteSession | null>(null);
+  if (!sessionRef.current) sessionRef.current = createSession();
+  const session = sessionRef.current;
+  const captureBackendRef = useRef<CaptureBackend | null>(null);
 
   const [phase, setPhase] = useState<Phase>('boot');
   const [tab, setTabState] = useState<Tab>('home');
@@ -86,6 +94,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const captureTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const uploadedPoint = useRef<string | null>(null);
   const messageSeq = useRef(0);
+  const captureCancelled = useRef(false);
 
   const nextId = useCallback((prefix: string) => `${prefix}-${(messageSeq.current += 1)}`, []);
 
@@ -96,10 +105,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => () => clearCaptureTimer(), [clearCaptureTimer]);
+  useEffect(
+    () => () => {
+      clearCaptureTimer();
+      captureBackendRef.current?.cancel();
+      captureBackendRef.current = null;
+    },
+    [clearCaptureTimer],
+  );
 
   useEffect(() => {
-    return server.onMessage((event: ServerEvent) => {
+    return session.onMessage((event: ServerEvent) => {
       switch (event.type) {
         case 'auth_ok':
           setDesktopName(event.payload.desktop.name);
@@ -142,19 +158,33 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           return;
       }
     });
-  }, [server]);
+  }, [session]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const storedToken = await SecureStore.getItemAsync(TOKEN_KEY);
-        const storedName = await SecureStore.getItemAsync(DESKTOP_KEY);
+        const [storedToken, storedSession, storedName, storedHost, storedPort, storedPin] =
+          await Promise.all([
+            SecureStore.getItemAsync(TOKEN_KEY),
+            SecureStore.getItemAsync(SESSION_KEY),
+            SecureStore.getItemAsync(DESKTOP_KEY),
+            SecureStore.getItemAsync(HOST_KEY),
+            SecureStore.getItemAsync(PORT_KEY),
+            SecureStore.getItemAsync(PIN_KEY),
+          ]);
         if (cancelled) return;
         if (storedToken) {
           setDesktopName(storedName ?? MOCK_DESKTOP_NAME);
           setPhase('connecting');
-          await server.connect({ token: storedToken });
+          const port = storedPort ? Number(storedPort) : undefined;
+          await session.connect({
+            token: storedToken,
+            sessionToken: storedSession ?? undefined,
+            host: storedHost ?? undefined,
+            port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
+            fingerprint: storedPin ?? undefined,
+          });
           if (!cancelled) setPhase('ready');
         } else {
           setPhase('pair');
@@ -166,19 +196,28 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [server]);
+  }, [session]);
 
-  const rememberPairing = useCallback(async (name: string) => {
-    try {
-      await SecureStore.setItemAsync(TOKEN_KEY, MOCK_PAIRING_TOKEN);
-      await SecureStore.setItemAsync(DESKTOP_KEY, name);
-    } catch {
-      // The demo still works if the platform secure store is unavailable.
-    }
-  }, []);
+  const rememberPairing = useCallback(
+    async (info: { desktopName: string; pairingToken?: string; sessionToken?: string }, options: PairOptions) => {
+      try {
+        if (info.pairingToken) await SecureStore.setItemAsync(TOKEN_KEY, info.pairingToken);
+        if (info.sessionToken) await SecureStore.setItemAsync(SESSION_KEY, info.sessionToken);
+        await SecureStore.setItemAsync(DESKTOP_KEY, info.desktopName);
+        if (options.host) await SecureStore.setItemAsync(HOST_KEY, options.host);
+        if (options.port) await SecureStore.setItemAsync(PORT_KEY, String(options.port));
+        if (options.fingerprint) {
+          await SecureStore.setItemAsync(PIN_KEY, options.fingerprint.toLowerCase());
+        }
+      } catch {
+        // The demo still works if the platform secure store is unavailable.
+      }
+    },
+    [],
+  );
 
   const pair = useCallback(
-    async (options: { code?: string; host?: string; token?: string; demo?: boolean }) => {
+    async (options: PairOptions) => {
       setPairingError(null);
       const code = options.code?.trim() ?? '';
       if (!options.demo && !options.token && code.length > 0 && !/^[0-9]{6}$/.test(code)) {
@@ -189,11 +228,22 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setPairingError('Enter the six-digit code, or scan the QR code.');
         return;
       }
+      if (
+        session.mode === 'network' &&
+        !options.demo &&
+        !options.fingerprint &&
+        !options.token
+      ) {
+        setPairingError(
+          'Enter the desktop certificate pin (sha256:…) shown under Settings → Remote devices.',
+        );
+        return;
+      }
       setPhase('connecting');
       try {
-        await server.connect({ code, host: options.host });
-        await rememberPairing(MOCK_DESKTOP_NAME);
-        setDesktopName(MOCK_DESKTOP_NAME);
+        const info = await session.connect({ ...options, code, deviceName: 'Neutrafi Remote' });
+        await rememberPairing(info, options);
+        setDesktopName(info.desktopName);
         setPhase('ready');
         setShowPair(false);
         setTabState('home');
@@ -202,14 +252,20 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setPairingError(error instanceof Error ? error.message : 'Could not reach that desktop.');
       }
     },
-    [rememberPairing, server],
+    [rememberPairing, session],
   );
 
   const forget = useCallback(async () => {
-    server.disconnect();
+    session.disconnect();
     try {
-      await SecureStore.deleteItemAsync(TOKEN_KEY);
-      await SecureStore.deleteItemAsync(DESKTOP_KEY);
+      await Promise.all([
+        SecureStore.deleteItemAsync(TOKEN_KEY),
+        SecureStore.deleteItemAsync(SESSION_KEY),
+        SecureStore.deleteItemAsync(DESKTOP_KEY),
+        SecureStore.deleteItemAsync(HOST_KEY),
+        SecureStore.deleteItemAsync(PORT_KEY),
+        SecureStore.deleteItemAsync(PIN_KEY),
+      ]);
     } catch {
       // Best effort.
     }
@@ -220,7 +276,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSurveyView('idle');
     setGuidance(null);
     setCaptureResult(null);
-  }, [server]);
+  }, [session]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -236,55 +292,118 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const setVolume = useCallback(
     (volume: number) => {
-      server.send(makeMessage(nextId('c'), 'set_volume', { volume }));
+      session.send(makeMessage(nextId('m'), 'set_volume', { volume }));
     },
-    [nextId, server],
+    [nextId, session],
   );
 
   const setMute = useCallback(
     (mute: boolean) => {
-      server.send(makeMessage(nextId('c'), 'set_mute', { mute }));
+      session.send(makeMessage(nextId('m'), 'set_mute', { mute }));
     },
-    [nextId, server],
+    [nextId, session],
   );
 
   const setCorrection = useCallback(
     (enabled: boolean) => {
-      server.send(makeMessage(nextId('c'), 'set_correction', { enabled }));
+      session.send(makeMessage(nextId('m'), 'set_correction', { enabled }));
     },
-    [nextId, server],
+    [nextId, session],
   );
 
   const bypassHold = useCallback(() => {
-    server.send(makeMessage(nextId('c'), 'bypass_hold', {}));
-  }, [nextId, server]);
+    session.send(makeMessage(nextId('m'), 'bypass_hold', {}));
+  }, [nextId, session]);
 
   const bypassRelease = useCallback(() => {
-    server.send(makeMessage(nextId('c'), 'bypass_release', {}));
-  }, [nextId, server]);
+    session.send(makeMessage(nextId('m'), 'bypass_release', {}));
+  }, [nextId, session]);
 
   const switchProfile = useCallback(
     (profileId: string) => {
-      server.send(makeMessage(nextId('c'), 'switch_profile', { profileId }));
+      session.send(makeMessage(nextId('m'), 'switch_profile', { profileId }));
     },
-    [nextId, server],
+    [nextId, session],
   );
 
   const joinSurvey = useCallback(() => {
     if (phase !== 'ready') return;
-    server.send(makeMessage(nextId('c'), 'survey_join', { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }));
+    session.send(
+      makeMessage(
+        nextId('m'),
+        'survey_join',
+        session.mode === 'mock'
+          ? { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }
+          : { role: 'phone_mic' },
+      ),
+    );
     setSurveyView('position');
-  }, [nextId, phase, server]);
+  }, [nextId, phase, session]);
+
+  const uploadNetworkCapture = useCallback(
+    async (request: CaptureRequest) => {
+      captureCancelled.current = false;
+      if (!(await ensureMicPermission())) {
+        setNotice('Microphone permission is needed to capture this point.');
+        setSurveyView('position');
+        return;
+      }
+      const backend = createCaptureBackend();
+      captureBackendRef.current = backend;
+      setCaptureProgress(0);
+      setSurveyView('capturing');
+      clearCaptureTimer();
+      const started = Date.now();
+      captureTimer.current = setInterval(() => {
+        const elapsed = Date.now() - started;
+        setCaptureProgress(Math.min(99, (elapsed / request.durationMs) * 100));
+      }, 100);
+      try {
+        const samples = await backend.record(request.durationMs);
+        clearCaptureTimer();
+        captureBackendRef.current = null;
+        if (captureCancelled.current) return;
+        if (samples.length === 0) throw new Error('The microphone returned no audio.');
+        const chunks = buildUploadChunks(samples, request.maxChunkBytes);
+        for (const chunk of chunks) {
+          session.send(
+            makeMessage(nextId('m'), 'capture_upload', {
+              surveyId: request.surveyId,
+              pointId: request.pointId,
+              sequence: chunk.sequence,
+              sampleCount: chunk.sampleCount,
+              pcmBase64: chunk.pcmBase64,
+              sha256: chunk.sha256,
+              final: chunk.final,
+              capturedAtMs: Date.now(),
+            }),
+          );
+        }
+        setCaptureProgress(100);
+      } catch (error) {
+        clearCaptureTimer();
+        captureBackendRef.current = null;
+        setSurveyView('position');
+        setCaptureProgress(0);
+        setNotice(error instanceof Error ? error.message : 'The capture could not be recorded.');
+      }
+    },
+    [clearCaptureTimer, nextId, session],
+  );
 
   const beginCapture = useCallback(() => {
     if (!captureRequest || surveyView !== 'position') return;
     setCaptureProgress(0);
-    setSurveyView('capturing');
     clearCaptureTimer();
-    captureTimer.current = setInterval(() => {
-      setCaptureProgress((value) => Math.min(100, value + 5));
-    }, 400);
-  }, [captureRequest, clearCaptureTimer, surveyView]);
+    if (session.mode === 'mock') {
+      setSurveyView('capturing');
+      captureTimer.current = setInterval(() => {
+        setCaptureProgress((value) => Math.min(100, value + 5));
+      }, 400);
+      return;
+    }
+    void uploadNetworkCapture(captureRequest);
+  }, [captureRequest, clearCaptureTimer, session.mode, surveyView, uploadNetworkCapture]);
 
   const uploadMockCapture = useCallback(() => {
     if (!captureRequest) return;
@@ -293,8 +412,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const chunks = 8;
     for (let sequence = 0; sequence < chunks; sequence += 1) {
       const chunk = pcmChunk(demoPcm(48000, 100));
-      server.send(
-        makeMessage(nextId('c'), 'capture_upload', {
+      session.send(
+        makeMessage(nextId('m'), 'capture_upload', {
           surveyId: captureRequest.surveyId,
           pointId: captureRequest.pointId,
           sequence,
@@ -306,21 +425,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }),
       );
     }
-  }, [captureRequest, nextId, server]);
+  }, [captureRequest, nextId, session]);
 
   useEffect(() => {
+    if (session.mode !== 'mock') return;
     if (surveyView === 'capturing' && captureProgress >= 100) {
       clearCaptureTimer();
       uploadMockCapture();
     }
-  }, [captureProgress, surveyView, clearCaptureTimer, uploadMockCapture]);
+  }, [captureProgress, session.mode, surveyView, clearCaptureTimer, uploadMockCapture]);
 
   const cancelCapture = useCallback(() => {
     clearCaptureTimer();
+    captureCancelled.current = true;
+    captureBackendRef.current?.cancel();
+    captureBackendRef.current = null;
     setCaptureProgress(0);
     setSurveyView('position');
-    server.requestCapture();
-  }, [clearCaptureTimer, server]);
+    if (session.mode === 'mock') session.requestCapture();
+  }, [clearCaptureTimer, session]);
 
   const dismissSurvey = useCallback(() => {
     clearCaptureTimer();
@@ -334,23 +457,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const nextPoint = useCallback(() => {
     setCaptureResult(null);
     setCaptureProgress(0);
-    server.nextPoint();
-  }, [server]);
+    session.nextPoint();
+  }, [session]);
 
   const redoPoint = useCallback(() => {
     setCaptureResult(null);
     setCaptureProgress(0);
-    server.redoPoint();
-  }, [server]);
+    session.redoPoint();
+  }, [session]);
 
   const leaveSurvey = useCallback(() => {
     clearCaptureTimer();
-    server.endSurvey('desktop_ended');
+    session.endSurvey('desktop_ended');
     setSurveyView('idle');
     setGuidance(null);
     setCaptureResult(null);
     setTabState('home');
-  }, [clearCaptureTimer, server]);
+  }, [clearCaptureTimer, session]);
 
   const profiles = snapshot?.profiles ?? [];
   const activeProfile = profiles.find((profile) => profile.id === snapshot?.activeProfileId) ?? null;

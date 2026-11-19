@@ -1,0 +1,21 @@
+apply plugin: 'com.android.library'
+
+group = 'expo.modules.pinnedws'
+version = '0.1.0'
+
+def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
+apply from: expoModulesCorePlugin
+applyKotlinExpoModulesCorePlugin()
+useExpoModules()
+
+android {
+  namespace "expo.modules.pinnedws"
+
+  defaultConfig {
+    minSdkVersion 24
+  }
+}
+
+dependencies {
+  implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}

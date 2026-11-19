@@ -1217,6 +1217,18 @@ impl RemoteServer {
                         return HandleOutcome::Close;
                     }
                 }
+                if let Some(ended) = outcome.ended {
+                    if self
+                        .send_message(websocket, MessageBody::SurveyEnded(ended))
+                        .await
+                        .is_err()
+                    {
+                        return HandleOutcome::Close;
+                    }
+                    // The phone leaves the survey after `survey_ended`; the
+                    // next state snapshot must not claim it is still joined.
+                    connection.joined = None;
+                }
                 self.publish_state();
                 HandleOutcome::Continue
             }

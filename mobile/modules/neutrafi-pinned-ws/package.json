@@ -1,0 +1,13 @@
+{
+  "name": "neutrafi-pinned-ws",
+  "version": "0.1.0",
+  "description": "Pinned TLS WebSocket and float32 microphone capture for Neutrafi Remote",
+  "main": "index.ts",
+  "license": "MIT",
+  "private": true,
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  }
+}

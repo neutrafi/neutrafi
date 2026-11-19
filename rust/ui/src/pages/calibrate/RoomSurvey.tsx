@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft, CircleAlert, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { PhoneMicHandoff } from '@/components/calibrate/PhoneMicHandoff'
-import { QrSheet } from '@/components/calibrate/QrSheet'
 import { StepRail } from '@/components/calibrate/StepRail'
 import {
   SURVEY_STEPS,
@@ -14,6 +12,7 @@ import {
   type SurveyEngine,
 } from '@/lib/survey'
 import { createSurveyEngine } from '@/lib/roomApi'
+import { PhoneHandoff } from '@/pages/calibrate/PhoneHandoff'
 import { SurveyStepBody, primaryAction, stepContext } from '@/pages/calibrate/SurveySteps'
 import { cn } from '@/lib/utils'
 
@@ -22,8 +21,6 @@ interface RoomSurveyProps {
   initialDraft?: SurveyDraft | null
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
-  /** Hook for the phone-as-microphone track; the survey never owns that transport. */
-  onPhoneMicRequest?: () => void
 }
 
 /**
@@ -36,7 +33,6 @@ export function RoomSurvey({
   initialDraft,
   onExit,
   onComplete,
-  onPhoneMicRequest,
 }: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
@@ -234,7 +230,6 @@ export function RoomSurvey({
                   Continue on phone
                 </Button>
               </div>
-              <PhoneMicHandoff onRequest={onPhoneMicRequest} />
             </div>
           )}
         </div>
@@ -277,14 +272,11 @@ export function RoomSurvey({
         </div>
       </div>
 
-      {phoneOpen && state.phone !== 'closed' && (
-        <QrSheet
-          state={state.phone}
-          code={state.phoneCode}
-          onPair={() => engine.pairPhone()}
-          onFail={() => engine.failPhone()}
+      {phoneOpen && (
+        <PhoneHandoff
+          name={state.draft.name}
+          pointCount={state.draft.points.length}
           onClose={closePhone}
-          onContinue={closePhone}
         />
       )}
 

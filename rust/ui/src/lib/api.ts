@@ -10,6 +10,7 @@ import type {
   RemoteDevices,
   RemotePairing,
   RemoteStatus,
+  RemoteSurveyStatus,
   ResponsePoint,
   TargetParams,
   TargetShape,
@@ -147,5 +148,17 @@ export const remoteDevicesList = (): Promise<RemoteDevices> =>
 
 export const remoteDevicesRevoke = (id: string): Promise<RemoteDevices> =>
   call<RemoteDevices>('remote_devices_revoke', { id })
+
+export const remoteSurveyStart = (
+  name?: string,
+  pointCount?: number,
+): Promise<RemoteSurveyStatus> =>
+  call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount })
+
+export const remoteSurveyStop = (): Promise<RemoteSurveyStatus> =>
+  call<RemoteSurveyStatus>('remote_survey_stop')
+
+export const remoteSurveyStatus = (): Promise<RemoteSurveyStatus> =>
+  call<RemoteSurveyStatus>('remote_survey_status')
 
 export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }

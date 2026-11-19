@@ -6,9 +6,10 @@
 //! state seam and Tauri command shapes.
 
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
+use neutrafi_desktop::survey_session::{SurveyError, SurveyEvent, SurveyHub, SurveySnapshot};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, State as RemoteState,
-    SurveyRole,
+    SurveyEndReason, SurveyRole,
 };
 use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, PairedDevice,
@@ -17,7 +18,7 @@ use nf_remote_server::{
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Default remote data directory under the app-data folder.
 const REMOTE_DIR: &str = "remote";
@@ -51,6 +52,19 @@ pub struct RemoteStatus {
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDevices {
     pub devices: Vec<PairedDevice>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSurveyStatus {
+    /// Whether a survey is accepting phone captures.
+    pub active: bool,
+    /// Current survey snapshot, when active.
+    pub survey: Option<SurveySnapshot>,
+    /// Arming details while a pairing window is open.
+    pub pairing: Option<RemotePairing>,
+    /// The remote listener status this survey belongs to.
+    pub remote: RemoteStatus,
 }
 
 /// Structured command error, matching the `{ code, message }` shape the UI
@@ -89,6 +103,19 @@ impl From<std::io::Error> for RemoteError {
     }
 }
 
+impl From<SurveyError> for RemoteError {
+    fn from(error: SurveyError) -> Self {
+        let code = match error {
+            SurveyError::AlreadyActive => "remote.survey.active",
+            SurveyError::NotActive => "remote.survey.not_active",
+            SurveyError::InvalidSweep(_) => "remote.survey.sweep",
+            SurveyError::Io(_) | SurveyError::Sidecar(_) => "remote.survey.io",
+            _ => "remote.survey",
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
 /// In-memory control state. There is no shared desktop volume object in this
 /// slice; when one exists, replace this struct rather than layering another
 /// source of truth on top.
@@ -123,13 +150,15 @@ impl Default for AudioState {
 struct DesktopRemoteBackend {
     store: ProfileStore,
     audio: Arc<Mutex<AudioState>>,
+    surveys: Arc<SurveyHub>,
 }
 
 impl DesktopRemoteBackend {
-    fn new(store: ProfileStore) -> Self {
+    fn new(store: ProfileStore, surveys: Arc<SurveyHub>) -> Self {
         Self {
             store,
             audio: Arc::new(Mutex::new(AudioState::default())),
+            surveys,
         }
     }
 
@@ -240,19 +269,14 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn join_survey(
         &self,
-        _survey_id: Option<&str>,
-        _role: SurveyRole,
+        survey_id: Option<&str>,
+        role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
-        // The desktop survey lives in the calibrate UI and does not yet expose
-        // an active survey object to the shell. Reporting "not active" is the
-        // honest v1 behaviour; the protocol server itself is fully implemented.
-        Err(BackendError::survey_not_active())
+        self.surveys.join(survey_id, role)
     }
 
-    fn capture_complete(&self, _capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
-        Err(BackendError::capture_rejected(
-            "This desktop is not accepting survey captures.",
-        ))
+    fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
+        self.surveys.capture_complete(capture)
     }
 }
 
@@ -266,13 +290,23 @@ fn profile_kind(kind: &str) -> ProfileKind {
 
 struct RemoteManager {
     data_dir: PathBuf,
+    surveys: Arc<SurveyHub>,
     server: Mutex<Option<Arc<RemoteServer>>>,
 }
 
 impl RemoteManager {
-    fn new(data_dir: PathBuf) -> Self {
+    fn new(data_dir: PathBuf, app_data_dir: PathBuf, app: &AppHandle) -> Self {
+        let surveys = SurveyHub::new(app_data_dir);
+        let event_app = app.clone();
+        surveys.set_event_sink(Arc::new(move |event: SurveyEvent| {
+            let _ = event_app.emit(event.event_name(), &event);
+        }));
+        surveys.set_analysis_sink(Arc::new(|ir, sample_rate, source| {
+            crate::room_commands::ingest_survey_capture(ir, sample_rate, source)
+        }));
         Self {
             data_dir,
+            surveys,
             server: Mutex::new(None),
         }
     }
@@ -294,13 +328,13 @@ fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
     if let Some(manager) = MANAGER.get() {
         return Ok(manager.clone());
     }
-    let data_dir = app
+    let app_data_dir = app
         .path()
         .app_data_dir()
-        .map_err(|error| RemoteError::new("remote.path", error.to_string()))?
-        .join(REMOTE_DIR);
+        .map_err(|error| RemoteError::new("remote.path", error.to_string()))?;
+    let data_dir = app_data_dir.join(REMOTE_DIR);
     std::fs::create_dir_all(&data_dir)?;
-    let created = Arc::new(RemoteManager::new(data_dir));
+    let created = Arc::new(RemoteManager::new(data_dir, app_data_dir, app));
     if MANAGER.set(created.clone()).is_err() {
         return Ok(MANAGER.get().cloned().unwrap_or(created));
     }
@@ -322,7 +356,7 @@ pub async fn remote_enable(
     config.desktop_name = app.package_info().name.clone();
     config.app_version = app.package_info().version.to_string();
     config.advertised_host = None;
-    let backend = Arc::new(DesktopRemoteBackend::new(store));
+    let backend = Arc::new(DesktopRemoteBackend::new(store, manager.surveys.clone()));
     let server = RemoteServer::start(config, backend).await?;
     manager.replace(Some(server.clone()));
     status_for(Some(server), &app)
@@ -352,6 +386,43 @@ pub fn remote_pairing_start(app: AppHandle) -> Result<RemotePairing, RemoteError
     })?;
     let ticket = server.start_pairing()?;
     Ok(pairing_view(&server, ticket))
+}
+
+/// Start a room survey that accepts the phone as a measurement microphone.
+///
+/// The remote listener must already be on. A pairing window is armed when one
+/// is not already open so the hand-off sheet has a code to show.
+#[tauri::command]
+pub fn remote_survey_start(
+    app: AppHandle,
+    name: Option<String>,
+    point_count: Option<usize>,
+) -> Result<RemoteSurveyStatus, RemoteError> {
+    let manager = manager(&app)?;
+    let server = manager.current().ok_or_else(|| {
+        RemoteError::new(
+            "remote.disabled",
+            "Turn on Remote before starting a phone survey.",
+        )
+    })?;
+    if server.pairing_status().is_none() {
+        server.start_pairing()?;
+    }
+    manager.surveys.start(name, point_count)?;
+    survey_status_for(&manager, &app)
+}
+
+#[tauri::command]
+pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
+    let manager = manager(&app)?;
+    manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
+    survey_status_for(&manager, &app)
+}
+
+#[tauri::command]
+pub fn remote_survey_status(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
+    let manager = manager(&app)?;
+    survey_status_for(&manager, &app)
 }
 
 #[tauri::command]
@@ -409,6 +480,27 @@ fn status_for(
     }
 }
 
+fn survey_status_for(
+    manager: &RemoteManager,
+    app: &AppHandle,
+) -> Result<RemoteSurveyStatus, RemoteError> {
+    let (pairing, remote) = match manager.current() {
+        Some(server) => {
+            let pairing = server
+                .pairing_status()
+                .map(|ticket| pairing_view(&server, ticket));
+            (pairing, status_for(Some(server), app)?)
+        }
+        None => (None, status_for(None, app)?),
+    };
+    Ok(RemoteSurveyStatus {
+        active: manager.surveys.is_active(),
+        survey: manager.surveys.snapshot(),
+        pairing,
+        remote,
+    })
+}
+
 fn pairing_view(server: &RemoteServer, ticket: nf_remote_server::PairingTicket) -> RemotePairing {
     RemotePairing {
         uri: server.pairing_uri(&ticket),
@@ -440,7 +532,7 @@ mod tests {
     #[test]
     fn backend_controls_volume_mute_and_bypass_independently() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store);
+        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
         backend.set_volume(72.5).unwrap();
         backend.set_mute(true).unwrap();
         backend.bypass_hold().unwrap();
@@ -466,7 +558,7 @@ mod tests {
     #[test]
     fn backend_switches_profiles_and_maps_protocol_kinds() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store);
+        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
         let before = backend.state();
         assert_eq!(before.active_profile_id.as_deref(), Some("studio-room"));
         assert_eq!(
@@ -487,9 +579,9 @@ mod tests {
     }
 
     #[test]
-    fn survey_join_is_honestly_unavailable_in_this_slice() {
+    fn survey_join_reports_not_active_without_an_active_survey() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store);
+        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
         let error = backend.join_survey(None, SurveyRole::PhoneMic).unwrap_err();
         assert_eq!(error.code, nf_remote_proto::ErrorCode::SurveyNotActive);
         let _ = fs::remove_dir_all(root);

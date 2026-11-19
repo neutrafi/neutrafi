@@ -21,9 +21,13 @@ account, cloud relay or telemetry.
 | `src/components/` | Daylight Studio UI primitives, knob, map, chart, tab bar |
 | `src/protocol/types.ts` | Typed messages mirroring `docs/protocol/schema.json` |
 | `src/protocol/messages.ts` | Parse/encode + shape validation |
-| `src/protocol/client.ts` | Typed WebSocket client + transport seam (pinning caveat) |
+| `src/protocol/client.ts` | Typed WebSocket client + transport seam |
+| `src/protocol/pinnedTransport.ts` | WebSocket transport over the native pinned-TLS module |
+| `src/protocol/session.ts` | Mock/network session switch (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT`) |
+| `src/protocol/capture.ts` | 48 kHz mono f32 microphone capture and chunking |
 | `src/protocol/mockServer.ts` | In-process desktop: handshake, control, nine-point survey |
 | `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests |
+| `modules/neutrafi-pinned-ws/` | Local Expo module: Swift/Kotlin pinned TLS + PCM capture |
 | `src/theme/` | Direction B Daylight Studio tokens (light + dark, system) |
 
 Screens are the S-MOB-* frames from `the interface spec` §9 and the
@@ -47,11 +51,44 @@ npx expo start              # Expo Go on a phone, or a development build
 includes expo-camera on iOS/Android. On a simulator without a camera, use the
 manual six-digit code.
 
-The app works **without a desktop**: the `MockServer` completes the handshake,
-mirrors a realistic state snapshot and runs a nine-point survey. On the Pair
-screen, tap **Try the demo desktop** or enter any six digits. The mock pairing
-token is stored with Expo SecureStore (Keychain / Keystore) so a relaunch keeps
-the paired state; **Forget** removes it.
+The app works **without a desktop** by default: the `MockServer` completes the
+handshake, mirrors a realistic state snapshot and runs a nine-point survey. On
+the Pair screen, tap **Try the demo desktop** or enter any six digits. The mock
+pairing token is stored with Expo SecureStore (Keychain / Keystore) so a
+relaunch keeps the paired state; **Forget** removes it.
+
+## Development build with the real transport
+
+The default `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` never opens a socket and
+never asks for the microphone. To talk to a real desktop you need a development
+build because the pinned transport and the microphone capture live in the local
+Expo module `modules/neutrafi-pinned-ws/` (Swift `URLSessionWebSocketTask` on
+iOS, Kotlin `OkHttp` + `AudioRecord` on Android):
+
+```sh
+cd mobile
+npx expo prebuild --clean                  # generates ios/ and android/ once
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:ios
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:android
+```
+
+The module is linked automatically from `modules/`
+(`npx expo-modules-autolinking search` shows it). It does two things:
+
+* **Pinned TLS.** The QR payload carries `fp=sha256:<64 hex>`; the native side
+  hashes the DER leaf certificate and compares it in constant time before the
+  WebSocket handshake can complete. A mismatch rejects with `pin_mismatch`; the
+  app must be re-paired. Manual six-digit entry also needs the pin shown under
+  **Settings → Remote devices** on the desktop (copy it, or scan the QR).
+* **48 kHz mono float32 capture.** `AudioRecord`/`AVAudioEngine` records the
+  requested `capture_request.durationMs`, returns little-endian f32 base64, and
+  `src/protocol/capture.ts` splits it into protocol chunks with a SHA-256 per
+  chunk. Android requests `RECORD_AUDIO` through React Native; iOS uses the
+  `NSMicrophoneUsageDescription` string and the system prompt.
+
+Pairing and microphone messages are the only network traffic: WSS to the LAN
+desktop, no cloud, account, relay or telemetry. Captures go phone → desktop and
+are deconvolved into room IRs on the desktop.
 
 ## Protocol and license boundary
 
@@ -79,22 +116,21 @@ Jest covers:
 * knob value math (arc mapping, clamping, 200 pt full-range drag, quantisation);
 * SHA-256, base64 and f32le PCM chunk helpers;
 * pairing URI parsing;
+* the mock/network session seam, token selection and pin requirement;
+* native f32 base64 decoding, protocol chunk splitting and WSS URL building;
 * mock control semantics (bypass never disables Correction) and the survey flow.
 
 ## Known gaps / next steps
 
-* **Real network transport.** `src/protocol/client.ts` is typed and tested at
-  the message level, but React Native's WebSocket cannot inspect the peer
-  certificate, so certificate pinning must be provided by a native module
-  before the app talks to a real desktop. The shipped app intentionally uses
-  `MockServer` only. `WebSocketTransport` documents this and refuses to be
-  constructed without a fingerprint.
+* **Real-device verification.** The Swift and Kotlin module sources and the
+  development-build instructions are in this tree, but this checkout cannot
+  compile or run an iOS/Android build without Xcode/Android Studio and a
+  physical device. The TLS-pin path, microphone permission and 48 kHz capture
+  were not exercised on hardware here; the JS seams (`PinnedWebSocketTransport`,
+  `NativeCaptureBackend`, chunking) are unit-tested with fakes.
 * **mDNS/DNS-SD discovery** is specified but not implemented in JS; the QR and
-  manual host fields are the current paths. A native Bonjour/NSD module is the
-  next step.
-* **Microphone capture** is simulated (a deterministic 1 kHz tone hashed and
-  uploaded as f32le chunks). Real capture needs an audio module and the
-  permission flow; the survey UI and protocol path are ready.
+  manual host/pin fields are the current paths. A native Bonjour/NSD module is
+  the next step.
 * Camera QR scanning requires a physical device / development build; the
   manual code path is always available.
 * No App Store metadata, EAS config, screenshots or accessibility audit yet.

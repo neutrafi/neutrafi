@@ -19,6 +19,7 @@ import type {
   ErrorPayload,
   Hello,
   HelloAck,
+  Message,
   MessageType,
   ServerEvent,
 } from './types';
@@ -131,6 +132,11 @@ export class ProtocolClient {
     payload: Extract<ClientMessage, { type: K }>['payload'],
   ): Promise<Ack> {
     return this.request<Ack>(type, payload);
+  }
+
+  /** Send a pre-built client message without registering a reply waiter. */
+  sendRaw(message: ClientMessage): void {
+    this.transport.send(encodeMessage(message as unknown as Message));
   }
 
   close(): void {

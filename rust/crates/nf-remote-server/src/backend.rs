@@ -10,7 +10,8 @@
 //! JSON documents, which is why the desktop backend is synchronous.
 
 use nf_remote_proto::{
-    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, State, SurveyRole, SurveyStatus,
+    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, State, SurveyEnded, SurveyRole,
+    SurveyStatus,
 };
 use serde_json::Value;
 
@@ -91,6 +92,9 @@ pub struct CaptureOutcome {
     pub guidance: Option<PositionGuidance>,
     /// Next capture request for the current/next point.
     pub capture_request: Option<CaptureRequest>,
+    /// Set when this capture completed the survey. The server sends
+    /// `survey_ended` after the result and the final guidance.
+    pub ended: Option<SurveyEnded>,
 }
 
 /// Error mapped directly onto an NFRP `error` payload.

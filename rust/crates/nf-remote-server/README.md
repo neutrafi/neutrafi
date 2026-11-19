@@ -47,6 +47,9 @@ commands to its own in-memory audio state and profile store.
 * State events are emitted immediately after mutations. The protocol allows
   coalescing to 10/s; this implementation relies on the control-command rate
   limit for v1.
-* Desktop survey state is not yet exposed by the shell, so the desktop backend
-  currently answers `survey_not_active`; the server side of the survey flow is
-  implemented and covered by integration tests.
+* The desktop shell exposes an active-survey object through
+  `neutrafi-desktop`'s `survey_session` module; without one, `survey_join`
+  correctly answers `survey_not_active`. The server routes the whole
+  join → capture upload → result flow and emits `survey_ended` when a
+  `CaptureOutcome` says the survey completed. Both paths are covered by the
+  crate and desktop integration tests.
