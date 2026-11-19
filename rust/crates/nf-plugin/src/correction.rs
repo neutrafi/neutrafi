@@ -9,11 +9,11 @@
 //! * a bare `nf_eq::GlobalEq` JSON object, for hand-edited or imported files.
 //!
 //! Everything in this module runs on the control thread. The audio thread only
-//! ever sees a fully compiled [`CorrectionBank`].
+//! ever sees a fully compiled [`ToneBank`].
 
 use serde::{Deserialize, Serialize};
 
-use crate::processor::CorrectionBank;
+use crate::processor::ToneBank;
 use nf_eq::GlobalEq;
 
 /// `kind` marker for the versioned correction document.
@@ -100,12 +100,9 @@ pub fn parse_correction_json(json: &str) -> Result<GlobalEq, CorrectionError> {
 /// and compiles in two steps so it can also build the graph's correction-only
 /// bank.
 #[allow(dead_code)]
-pub fn compile_correction_json(
-    sample_rate: u32,
-    json: &str,
-) -> Result<CorrectionBank, CorrectionError> {
+pub fn compile_correction_json(sample_rate: u32, json: &str) -> Result<ToneBank, CorrectionError> {
     let settings = parse_correction_json(json)?;
-    Ok(CorrectionBank::from_settings(sample_rate, &settings)?)
+    Ok(ToneBank::from_settings(sample_rate, &settings)?)
 }
 
 #[cfg(test)]

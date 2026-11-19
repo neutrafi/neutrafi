@@ -125,4 +125,35 @@ mod tests {
             assert_eq!(*consumer.read(), value);
         }
     }
+
+    #[test]
+    fn every_slot_handoff_is_observed_under_contention() {
+        const PUBLISHED: u32 = 10_000;
+
+        let (mut producer, mut consumer) = triple_buffer(0_u32);
+        let writer = std::thread::spawn(move || {
+            for value in 1..=PUBLISHED {
+                producer.write(value);
+            }
+        });
+
+        let mut last = 0;
+        let mut history = Vec::new();
+        while last < PUBLISHED {
+            let value = *consumer.read();
+            if value < last {
+                history.push(value);
+                panic!(
+                    "triple buffer went backwards: last={last}, value={value}, history={history:?}"
+                );
+            }
+            history.push(value);
+            if history.len() > 32 {
+                history.remove(0);
+            }
+            last = value;
+        }
+        writer.join().expect("writer finishes");
+        assert_eq!(last, PUBLISHED);
+    }
 }

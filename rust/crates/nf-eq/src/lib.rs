@@ -644,7 +644,7 @@ impl EqEngine {
     /// prevents invalid output if the user boosts without headroom; the UI
     /// should use `suggested_preamp_db` to avoid relying on it.
     pub fn process_interleaved(&mut self, samples: &mut [f32]) -> Result<(), EqError> {
-        if samples.len() % self.channels != 0 {
+        if !samples.len().is_multiple_of(self.channels) {
             return Err(EqError::InvalidBufferLength {
                 len: samples.len(),
                 channels: self.channels,

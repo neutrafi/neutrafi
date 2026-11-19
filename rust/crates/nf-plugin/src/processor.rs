@@ -4,23 +4,26 @@
 //! `nih-plug`. The offline tests drive it directly, and the host wrapper in
 //! [`crate::MonitorCorrection`] only lifts host buffers into channel slices.
 //!
-//! Filter coefficients come from [`nf_eq::BiquadCoeffs`] and the stage order
-//! follows [`nf_eq::EqEngine`] exactly: graphic peaking bands first, then
-//! enabled parametric bands, with the correction preamp applied before the
-//! stages. The plugin keeps its own filter state instead of reusing
-//! `EqEngine` so it can:
+//! The dedicated room/headphone Correction stage lives in `nf-correction` and
+//! runs first; this module owns the plugin's **target/tone** bank that follows
+//! it (target curve, user EQ and safety headroom). Filter coefficients come
+//! from [`nf_eq::BiquadCoeffs`] and the stage order follows [`nf_eq::EqEngine`]
+//! exactly: graphic peaking bands first, then enabled parametric bands, with
+//! the tone preamp applied before the stages. The plugin keeps its own filter
+//! state instead of reusing `EqEngine` so it can:
 //!
 //! * reset state on the audio thread (no allocation in `Plugin::reset`),
 //! * flush denormals in the recursive state, not only at the output, and
 //! * guarantee that a non-finite input can never poison the filter state.
 //!
-//! The correction filter itself is swapped through a lock-free triple buffer
-//! as a [`CorrectionBank`]; no coefficients are ever computed on the audio
-//! thread.
+//! The correction and tone banks are swapped together through a lock-free
+//! triple buffer as a [`BankSet`]; no coefficients are ever computed on the
+//! audio thread.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
+use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage};
 use nf_eq::{
     BiquadCoeffs, Channel, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ,
     MAX_PARAMETRIC_BANDS,
@@ -58,7 +61,7 @@ impl Stage {
 /// (`from_settings`) performs the only coefficient math in the plugin and must
 /// run on the control thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CorrectionBank {
+pub struct ToneBank {
     stages: [Stage; MAX_STAGES],
     stage_count: usize,
     preamp_linear: f32,
@@ -66,7 +69,7 @@ pub struct CorrectionBank {
     build_id: u64,
 }
 
-impl CorrectionBank {
+impl ToneBank {
     /// Compile a bank from an `nf-eq` configuration.
     ///
     /// The returned bank is validated, so the audio thread can rely on finite
@@ -190,6 +193,55 @@ impl CorrectionBank {
                 .response_db(frequency_hz, self.sample_rate as f32);
         }
         total
+    }
+}
+
+/// The complete published processing document.
+///
+/// The dedicated correction stage (`nf-correction`) and the tone stage are
+/// compiled together off the audio thread and published as one fixed-size
+/// value, so the audio thread never sees a half-updated chain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BankSet {
+    /// Dedicated room/headphone correction, compiled by `nf-correction`.
+    pub correction: CorrectionCoreBank,
+    /// Target curve, user EQ and safety headroom, processed after correction.
+    pub tone: ToneBank,
+    /// `true` for legacy stored-correction documents, which predate the split
+    /// and contain the whole chain. In that mode the Correction switch and
+    /// bypass keep their original bit-exact pass-through semantics instead of
+    /// the level-matched preamp-only A/B used for profiles.
+    pub full_chain_bypass: bool,
+    /// Monotonic identity of this publish, used for one-compare adoption.
+    build_id: u64,
+}
+
+impl BankSet {
+    /// Bundle two already-compiled banks for publication.
+    pub fn new(correction: CorrectionCoreBank, tone: ToneBank, full_chain_bypass: bool) -> Self {
+        Self {
+            correction,
+            tone,
+            full_chain_bypass,
+            build_id: next_build_id(),
+        }
+    }
+
+    /// A flat set that is bit-exact at unity when correction is enabled.
+    pub fn flat(sample_rate: u32) -> Self {
+        Self::new(
+            CorrectionCoreBank::flat(sample_rate),
+            ToneBank::flat(sample_rate),
+            false,
+        )
+    }
+
+    pub fn build_id(&self) -> u64 {
+        self.build_id
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.tone.sample_rate()
     }
 }
 
@@ -322,7 +374,13 @@ impl MeterState {
 #[derive(Clone, Debug)]
 pub struct MonitorProcessor {
     sample_rate: u32,
-    bank: CorrectionBank,
+    correction: CorrectionStage,
+    tone: ToneBank,
+    /// Legacy stored corrections contain the whole chain, so their Correction
+    /// switch and bypass remain a bit-exact pass-through.
+    full_chain_bypass: bool,
+    /// Identity of the last adopted [`BankSet`]; 0 before the first publish.
+    banks_build_id: u64,
     states: [[BiquadState; 2]; MAX_STAGES],
     meter: Arc<MeterState>,
 }
@@ -332,23 +390,20 @@ impl MonitorProcessor {
         let sample_rate = sample_rate.clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
         Self {
             sample_rate,
-            bank: CorrectionBank::flat(sample_rate),
+            correction: CorrectionStage::new(sample_rate),
+            tone: ToneBank::flat(sample_rate),
+            full_chain_bypass: false,
+            banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_STAGES],
             meter: Arc::new(MeterState::new()),
         }
     }
 
     /// Shared output meter for the editor. Cloning the `Arc` is a control
-    /// thread operation. The audio thread uses [`meter_ref`] instead so it
-    /// never touches the refcount.
+    /// thread operation; the audio thread updates the meter through its own
+    /// field and never touches the refcount.
     pub fn meter(&self) -> Arc<MeterState> {
         Arc::clone(&self.meter)
-    }
-
-    /// Borrow the meter without incrementing the `Arc` refcount. Safe to call
-    /// from `process()`.
-    pub fn meter_ref(&self) -> &MeterState {
-        &self.meter
     }
 
     #[cfg(test)]
@@ -356,56 +411,95 @@ impl MonitorProcessor {
         self.sample_rate
     }
 
-    pub fn bank(&self) -> &CorrectionBank {
-        &self.bank
+    /// The target/tone bank that follows the correction stage.
+    #[cfg(test)]
+    pub fn tone_bank(&self) -> &ToneBank {
+        &self.tone
     }
 
-    /// Replace the active correction and clear filter state.
+    /// The dedicated correction bank currently applied.
+    #[cfg(test)]
+    pub fn correction_bank(&self) -> &CorrectionCoreBank {
+        self.correction.bank()
+    }
+
+    /// Build id of the last adopted [`BankSet`].
+    pub fn banks_build_id(&self) -> u64 {
+        self.banks_build_id
+    }
+
+    /// Adopt a newly published [`BankSet`].
     ///
-    /// This is called from the audio thread when a freshly published bank is
-    /// observed; it only copies a fixed-size value and zeroes a fixed-size
-    /// array.
-    pub fn set_bank(&mut self, bank: CorrectionBank) {
-        self.sample_rate = bank.sample_rate();
-        self.bank = bank;
-        self.states = [[BiquadState::default(); 2]; MAX_STAGES];
+    /// Called from the audio thread when a fresh publication is observed. Only
+    /// the changed half has its filter state cleared; it never allocates.
+    pub fn set_banks(&mut self, banks: BankSet) {
+        self.sample_rate = banks.sample_rate();
+        self.banks_build_id = banks.build_id();
+        if banks.correction.build_id() != self.correction.bank().build_id() {
+            self.correction.set_bank(banks.correction);
+        }
+        if banks.tone.build_id() != self.tone.build_id() {
+            self.tone = banks.tone;
+            self.states = [[BiquadState::default(); 2]; MAX_STAGES];
+        }
+        self.full_chain_bypass = banks.full_chain_bypass;
     }
 
-    /// Rebuild coefficients for a new sample rate. This allocates nothing in
-    /// this crate (the `GlobalEq` is borrowed) and is intended for the control
-    /// thread.
+    /// Rebuild the tone coefficients for a new sample rate. Test/control-thread
+    /// convenience; the plugin publishes a [`BankSet`] instead.
     #[cfg(test)]
     pub fn set_sample_rate(
         &mut self,
         sample_rate: u32,
         settings: &GlobalEq,
     ) -> Result<(), nf_eq::EqError> {
-        let bank = CorrectionBank::from_settings(sample_rate, settings)?;
-        self.set_bank(bank);
+        let tone = ToneBank::from_settings(sample_rate, settings)?;
+        self.set_banks(BankSet::new(
+            CorrectionCoreBank::flat(sample_rate),
+            tone,
+            false,
+        ));
         Ok(())
     }
 
     /// Clear recursive filter state without touching the coefficients.
     pub fn reset(&mut self) {
+        self.correction.reset();
         self.states = [[BiquadState::default(); 2]; MAX_STAGES];
     }
 
     /// Process one stereo block in place.
     ///
-    /// Bypass and "correction disabled" are intentionally a bit-exact
-    /// pass-through of the host buffers: the caller can return before touching
-    /// the samples, which is also why those two states compare equal.
+    /// The dedicated correction stage runs first, followed by the target/tone
+    /// stage. For profiles, `bypass` and "correction disabled" both select the
+    /// correction stage's level-matched preamp-only path (desktop semantics);
+    /// the tone stage keeps running. Legacy stored-correction documents keep
+    /// their original bit-exact pass-through so old sessions sound unchanged.
     pub fn process_block(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
         settings: &MonitorSettings,
     ) {
-        if settings.bypass || !settings.correction_enabled {
+        let correction_bypassed = settings.bypass || !settings.correction_enabled;
+        if self.full_chain_bypass && correction_bypassed {
+            self.meter.record_silence();
             return;
         }
 
         let frames = left.len().min(right.len());
+        if frames == 0 {
+            self.meter.record_silence();
+            return;
+        }
+
+        // Apps -> Correction -> Tone -> Safety -> Output.
+        self.correction.process_stereo(
+            &mut left[..frames],
+            &mut right[..frames],
+            correction_bypassed,
+        );
+
         let preamp = db_to_gain(settings.preamp_db);
         let wet = if settings.dry_wet.is_finite() {
             settings.dry_wet.clamp(0.0, 1.0)
@@ -418,7 +512,7 @@ impl MonitorProcessor {
         let mono = settings.mono;
         let solo = settings.solo;
 
-        let bank = &self.bank;
+        let bank = &self.tone;
         let states = &mut self.states;
         let bank_preamp = bank.preamp_linear();
         let stage_count = bank.stage_count();
@@ -549,9 +643,21 @@ mod tests {
         slice.iter().map(|sample| sample.to_bits()).collect()
     }
 
+    fn correction_bank(settings: nf_correction::CorrectionSettings) -> CorrectionCoreBank {
+        CorrectionCoreBank::from_settings(48_000, &settings).expect("valid correction bank")
+    }
+
     #[test]
-    fn bypass_is_bit_exact() {
-        let mut processor = processor_with(&peaking(1_000.0, 6.0));
+    fn stored_correction_bypass_is_bit_exact() {
+        // Legacy stored documents contain the whole chain. Their Correction
+        // switch keeps the original pass-through behaviour so old sessions are
+        // unchanged.
+        let mut processor = MonitorProcessor::new(48_000);
+        processor.set_banks(BankSet::new(
+            CorrectionCoreBank::flat(48_000),
+            ToneBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("tone bank"),
+            true,
+        ));
         let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
         let mut right = vec![-0.1, 0.25, -0.5, 0.75, -3.0];
         let original_left = bits(&left);
@@ -568,6 +674,108 @@ mod tests {
     }
 
     #[test]
+    fn profile_bypass_applies_only_the_correction_preamp_and_keeps_tone() {
+        let correction = correction_bank(nf_correction::CorrectionSettings {
+            enabled: true,
+            source: nf_correction::CorrectionSource::Room,
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 1_000.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            }],
+            preamp_db: 0.0,
+        });
+        let preamp = correction.preamp_linear();
+        assert!(preamp < 1.0);
+        let tone = ToneBank::from_settings(
+            48_000,
+            &GlobalEq {
+                preamp_db: -2.0,
+                ..GlobalEq::default()
+            },
+        )
+        .expect("tone bank");
+        let tone_preamp = tone.preamp_linear();
+
+        let mut processor = MonitorProcessor::new(48_000);
+        processor.set_banks(BankSet::new(correction, tone, false));
+
+        // Let the 10 ms bypass ramp settle, then check the steady state.
+        let frames = 1_024;
+        let mut left = vec![0.0_f32; frames];
+        let mut right = vec![0.0_f32; frames];
+        for frame in 0..frames {
+            left[frame] = if frame % 2 == 0 { 0.5 } else { -0.25 };
+            right[frame] = left[frame];
+        }
+        processor.process_block(
+            &mut left,
+            &mut right,
+            &MonitorSettings {
+                bypass: true,
+                ..MonitorSettings::default()
+            },
+        );
+        let last = frames - 1;
+        let expected = if last % 2 == 0 { 0.5 } else { -0.25 } * preamp * tone_preamp;
+        assert!(
+            (left[last] - expected).abs() < 1e-6,
+            "bypass should apply the correction preamp and keep the tone stage: {} vs {expected}",
+            left[last]
+        );
+    }
+
+    #[test]
+    fn per_channel_correction_bands_are_applied_by_the_correction_stage() {
+        let correction = correction_bank(nf_correction::CorrectionSettings {
+            enabled: true,
+            source: nf_correction::CorrectionSource::Room,
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 1_000.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Left,
+            }],
+            preamp_db: 0.0,
+        });
+        let mut processor = MonitorProcessor::new(48_000);
+        processor.set_banks(BankSet::new(correction, ToneBank::flat(48_000), false));
+
+        let frames = 2_048;
+        let mut left = vec![0.0_f32; frames];
+        let mut right = vec![0.0_f32; frames];
+        for frame in 0..frames {
+            let value =
+                0.2 * (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / 48_000.0).sin();
+            left[frame] = value;
+            right[frame] = value;
+        }
+        let pristine_right = right.clone();
+        // The automatic headroom preamp applies to both channels even when the
+        // band itself is left-only.
+        let preamp = processor.correction_bank().preamp_linear();
+        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+
+        assert!(
+            left.iter()
+                .zip(right.iter())
+                .any(|(l, r)| (l - r).abs() > 0.01),
+            "a left-only band must not change the right channel the same way"
+        );
+        for (actual, expected) in right.iter().zip(pristine_right.iter()) {
+            assert!(
+                (actual - expected * preamp).abs() < 1e-6,
+                "the right channel should only receive the shared preamp"
+            );
+        }
+    }
+
+    #[test]
     fn correction_disabled_equals_bypass() {
         let mut eq = peaking(1_000.0, 9.0);
         eq.preamp_db = -3.0;
@@ -576,9 +784,30 @@ mod tests {
         let input_left = vec![0.05, -0.2, 0.4, -0.65];
         let input_right = vec![-0.05, 0.2, -0.4, 0.65];
 
+        // The correction stage's preamp-only path is identical for the
+        // persistent switch and the momentary A/B hold.
+        let correction = correction_bank(nf_correction::CorrectionSettings {
+            enabled: true,
+            source: nf_correction::CorrectionSource::Headphone,
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 1_000.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            }],
+            preamp_db: 0.0,
+        });
+        let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
+        let mut bypass = MonitorProcessor::new(48_000);
+        bypass.set_banks(BankSet::new(correction, tone, false));
+        let mut switch_off = MonitorProcessor::new(48_000);
+        switch_off.set_banks(BankSet::new(correction, tone, false));
+
         let mut bypassed = input_left.clone();
         let mut bypassed_right = input_right.clone();
-        MonitorProcessor::new(48_000).process_block(
+        bypass.process_block(
             &mut bypassed,
             &mut bypassed_right,
             &MonitorSettings {
@@ -590,7 +819,7 @@ mod tests {
 
         let mut disabled = input_left;
         let mut disabled_right = input_right;
-        processor_with(&eq).process_block(
+        switch_off.process_block(
             &mut disabled,
             &mut disabled_right,
             &MonitorSettings {
@@ -697,8 +926,8 @@ mod tests {
     #[test]
     fn sample_rate_change_rebuilds_coefficients() {
         let eq = peaking(1_000.0, 6.0);
-        let at_48k = CorrectionBank::from_settings(48_000, &eq).expect("48 kHz bank");
-        let at_96k = CorrectionBank::from_settings(96_000, &eq).expect("96 kHz bank");
+        let at_48k = ToneBank::from_settings(48_000, &eq).expect("48 kHz bank");
+        let at_96k = ToneBank::from_settings(96_000, &eq).expect("96 kHz bank");
 
         assert_eq!(at_48k.stage_count(), 1);
         assert_eq!(at_96k.stage_count(), 1);
@@ -722,7 +951,7 @@ mod tests {
         let mut right_96k = [0.5_f32; 16];
         processor_96k.process_block(&mut left_96k, &mut right_96k, &MonitorSettings::default());
 
-        assert_eq!(processor_96k.bank().sample_rate(), 96_000);
+        assert_eq!(processor_96k.tone_bank().sample_rate(), 96_000);
         assert_ne!(
             bits(&left_48k),
             bits(&left_96k),
@@ -866,7 +1095,7 @@ mod tests {
 
     #[test]
     fn flat_bank_response_is_zero_db() {
-        let bank = CorrectionBank::flat(48_000);
+        let bank = ToneBank::flat(48_000);
         for frequency in [20.0, 100.0, 1_000.0, 10_000.0, 20_000.0] {
             assert!(bank.response_db(frequency).abs() < 0.001);
         }
@@ -875,7 +1104,7 @@ mod tests {
     #[test]
     fn response_db_matches_the_filter_bank_at_the_band_centre() {
         let eq = peaking(1_000.0, 6.0);
-        let bank = CorrectionBank::from_settings(48_000, &eq).expect("valid bank");
+        let bank = ToneBank::from_settings(48_000, &eq).expect("valid bank");
         let at_centre = bank.response_db(1_000.0);
         assert!(
             (at_centre - 6.0).abs() < 0.2,

@@ -19,14 +19,25 @@
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_correction::{
-    triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionSource, CorrectionStage,
-    Producer,
+    triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage, Producer,
 };
 use nf_profile::Profile;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::State;
+use tauri::{AppHandle, Emitter, State};
+
+/// Tauri event emitted whenever the live Correction stage changes.
+///
+/// The desktop UI and the remote phone both drive the same
+/// [`CorrectionControl`]; this event is the single refresh signal for the
+/// desktop window.
+pub const CORRECTION_EVENT: &str = "correction://changed";
+
+/// Publish a snapshot to any listening desktop window.
+pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
+    let _ = app.emit(CORRECTION_EVENT, snapshot);
+}
 
 /// Control-thread state for the Correction stage.
 pub struct CorrectionControl {
@@ -167,24 +178,34 @@ pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, 
 pub fn set_correction(
     settings: CorrectionSettings,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<CorrectionSnapshot, String> {
-    let mut control = state
-        .correction
-        .lock()
-        .map_err(|_| "correction state lock poisoned".to_string())?;
-    control.set_settings(settings)
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.set_settings(settings)?
+    };
+    emit_correction(&app, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
 pub fn correction_set_bypass(
     bypassed: bool,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<CorrectionSnapshot, String> {
-    let mut control = state
-        .correction
-        .lock()
-        .map_err(|_| "correction state lock poisoned".to_string())?;
-    Ok(control.set_bypass(bypassed))
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.set_bypass(bypassed)
+    };
+    emit_correction(&app, &snapshot);
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -192,22 +213,28 @@ pub async fn correction_apply_profile(
     id: String,
     store: State<'_, ProfileStore>,
     state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<CorrectionSnapshot, String> {
     let store = store.inner().clone();
     let profile = tauri::async_runtime::spawn_blocking(move || store.get(&id))
         .await
         .map_err(|error| format!("profile worker failed: {error}"))?
         .map_err(|error| error.to_string())?;
-    let mut control = state
-        .correction
-        .lock()
-        .map_err(|_| "correction state lock poisoned".to_string())?;
-    control.apply_profile(&profile)
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.apply_profile(&profile)?
+    };
+    emit_correction(&app, &snapshot);
+    Ok(snapshot)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nf_correction::CorrectionSource;
     use nf_eq::{Channel, FilterKind, ParametricBand};
     use nf_profile::{
         Correction, LatencyMode, OutputBinding, Profile, RoomRef, Safety, TargetRef, Tone,

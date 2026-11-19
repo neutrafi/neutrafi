@@ -5,7 +5,9 @@
 //! the GPL-3.0 `nf-remote-server` crate; this module only supplies the desktop
 //! state seam and Tauri command shapes.
 
+use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
+use crate::AppState;
 use neutrafi_desktop::survey_session::{SurveyError, SurveyEvent, SurveyHub, SurveySnapshot};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, State as RemoteState,
@@ -123,8 +125,6 @@ impl From<SurveyError> for RemoteError {
 struct AudioState {
     volume: f64,
     mute: bool,
-    correction_enabled: bool,
-    bypassed: bool,
     output: Option<OutputInfo>,
 }
 
@@ -133,8 +133,6 @@ impl Default for AudioState {
         Self {
             volume: 68.0,
             mute: false,
-            correction_enabled: true,
-            bypassed: false,
             output: Some(OutputInfo {
                 device_id: "system-default".to_string(),
                 name: "System output".to_string(),
@@ -145,20 +143,37 @@ impl Default for AudioState {
     }
 }
 
+/// Sink used to forward a live Correction snapshot to the desktop UI.
+type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + Sync>;
+
 /// Backend implementation over the profile store plus the in-memory controls.
-#[derive(Debug, Clone)]
+///
+/// Volume and mute are desktop-local placeholders in this slice. Correction is
+/// not: it is the same [`CorrectionControl`] the desktop UI drives, so phone
+/// commands update the live stage, publish a new bank and emit the desktop's
+/// correction event.
+#[derive(Clone)]
 struct DesktopRemoteBackend {
     store: ProfileStore,
     audio: Arc<Mutex<AudioState>>,
     surveys: Arc<SurveyHub>,
+    correction: Arc<Mutex<CorrectionControl>>,
+    events: Option<CorrectionEventSink>,
 }
 
 impl DesktopRemoteBackend {
-    fn new(store: ProfileStore, surveys: Arc<SurveyHub>) -> Self {
+    fn new(
+        store: ProfileStore,
+        surveys: Arc<SurveyHub>,
+        correction: Arc<Mutex<CorrectionControl>>,
+        events: Option<CorrectionEventSink>,
+    ) -> Self {
         Self {
             store,
             audio: Arc::new(Mutex::new(AudioState::default())),
             surveys,
+            correction,
+            events,
         }
     }
 
@@ -166,6 +181,18 @@ impl DesktopRemoteBackend {
         self.audio
             .lock()
             .map_err(|_| BackendError::internal("The desktop audio state is unavailable."))
+    }
+
+    fn correction(&self) -> Result<std::sync::MutexGuard<'_, CorrectionControl>, BackendError> {
+        self.correction
+            .lock()
+            .map_err(|_| BackendError::internal("The desktop correction state is unavailable."))
+    }
+
+    fn emit_correction(&self, snapshot: &CorrectionSnapshot) {
+        if let Some(events) = &self.events {
+            events(snapshot);
+        }
     }
 
     fn store_error(error: StoreError) -> BackendError {
@@ -188,18 +215,25 @@ impl RemoteBackend for DesktopRemoteBackend {
             active_id: None,
         });
         let audio = self.audio.lock().ok();
-        let (volume, mute, correction_enabled, bypassed, output) = audio
+        let (volume, mute, output) = audio
             .as_deref()
-            .map(|audio| {
+            .map(|audio| (audio.volume, audio.mute, audio.output.clone()))
+            .unwrap_or((0.0, false, None));
+        // The live Correction stage is the source of truth, so the phone sees
+        // the same switch and A/B state as the desktop UI.
+        let (correction_enabled, bypassed, headroom_db) = self
+            .correction
+            .lock()
+            .ok()
+            .map(|control| {
+                let snapshot = control.snapshot();
                 (
-                    audio.volume,
-                    audio.mute,
-                    audio.correction_enabled,
-                    audio.bypassed,
-                    audio.output.clone(),
+                    snapshot.settings.enabled,
+                    snapshot.bypassed,
+                    f64::from(snapshot.headroom_db),
                 )
             })
-            .unwrap_or((0.0, false, false, false, None));
+            .unwrap_or((false, false, 0.0));
         RemoteState {
             seq: 0,
             volume,
@@ -218,7 +252,7 @@ impl RemoteBackend for DesktopRemoteBackend {
                 })
                 .collect(),
             output,
-            headroom_db: 0.0,
+            headroom_db,
             survey: None,
             updated_at: None,
         }
@@ -236,34 +270,54 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
         // Bypass is intentionally independent: disabling Correction while a
-        // hold is active leaves `bypassed` true until release.
-        self.audio()?.correction_enabled = enabled;
+        // hold is active leaves `bypassed` true until release. This is the
+        // same path as the desktop command, so the live bank is republished.
+        let snapshot = {
+            let mut control = self.correction()?;
+            let mut settings = control.snapshot().settings;
+            settings.enabled = enabled;
+            control
+                .set_settings(settings)
+                .map_err(BackendError::internal)?
+        };
+        self.emit_correction(&snapshot);
         Ok(())
     }
 
     fn bypass_hold(&self) -> Result<(), BackendError> {
-        let mut audio = self.audio()?;
-        audio.bypassed = audio.correction_enabled;
+        let snapshot = {
+            let mut control = self.correction()?;
+            let enabled = control.snapshot().settings.enabled;
+            if !enabled {
+                // Product rule: no correction to compare, so this is a no-op.
+                return Ok(());
+            }
+            control.set_bypass(true)
+        };
+        self.emit_correction(&snapshot);
         Ok(())
     }
 
     fn bypass_release(&self) -> Result<(), BackendError> {
-        self.audio()?.bypassed = false;
+        let snapshot = {
+            let mut control = self.correction()?;
+            control.set_bypass(false)
+        };
+        self.emit_correction(&snapshot);
         Ok(())
     }
 
     fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError> {
-        let list = self.store.list().map_err(Self::store_error)?;
-        let row = list
-            .profiles
-            .iter()
-            .find(|profile| profile.id == profile_id)
-            .ok_or_else(|| profile_not_available(profile_id))?;
-        let kind = row.kind.clone();
-        self.store.activate(profile_id).map_err(Self::store_error)?;
-        let mut audio = self.audio()?;
-        audio.correction_enabled = kind != "flat";
-        audio.bypassed = false;
+        // `activate` both validates the id and returns the document, so the
+        // same profile the store points at is applied to the live stage.
+        let profile = self.store.activate(profile_id).map_err(Self::store_error)?;
+        let snapshot = {
+            let mut control = self.correction()?;
+            control
+                .apply_profile(&profile)
+                .map_err(BackendError::internal)?
+        };
+        self.emit_correction(&snapshot);
         Ok(())
     }
 
@@ -345,6 +399,7 @@ fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
 pub async fn remote_enable(
     app: AppHandle,
     store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
 ) -> Result<RemoteStatus, RemoteError> {
     let manager = manager(&app)?;
     if let Some(server) = manager.current() {
@@ -356,7 +411,17 @@ pub async fn remote_enable(
     config.desktop_name = app.package_info().name.clone();
     config.app_version = app.package_info().version.to_string();
     config.advertised_host = None;
-    let backend = Arc::new(DesktopRemoteBackend::new(store, manager.surveys.clone()));
+    let correction = Arc::clone(&state.correction);
+    let event_app = app.clone();
+    let events: CorrectionEventSink = Arc::new(move |snapshot: &CorrectionSnapshot| {
+        let _ = event_app.emit(CORRECTION_EVENT, snapshot);
+    });
+    let backend = Arc::new(DesktopRemoteBackend::new(
+        store,
+        manager.surveys.clone(),
+        correction,
+        Some(events),
+    ));
     let server = RemoteServer::start(config, backend).await?;
     manager.replace(Some(server.clone()));
     status_for(Some(server), &app)
@@ -513,6 +578,10 @@ fn pairing_view(server: &RemoteServer, ticket: nf_remote_server::PairingTicket) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::correction_commands::CorrectionControl;
+    use nf_correction::{CorrectionSettings, CorrectionSource};
+    use nf_eq::{Channel, FilterKind, ParametricBand};
+    use nf_profile::Correction;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -529,18 +598,79 @@ mod tests {
         (root, store)
     }
 
+    type RecordedEvents = Arc<Mutex<Vec<CorrectionSnapshot>>>;
+
+    fn backend_with_correction(
+        root: &PathBuf,
+        store: ProfileStore,
+    ) -> (
+        DesktopRemoteBackend,
+        Arc<Mutex<CorrectionControl>>,
+        RecordedEvents,
+    ) {
+        let control = Arc::new(Mutex::new(CorrectionControl::default()));
+        control
+            .lock()
+            .unwrap()
+            .set_settings(CorrectionSettings {
+                enabled: true,
+                source: CorrectionSource::Headphone,
+                bands: vec![ParametricBand {
+                    enabled: true,
+                    kind: FilterKind::Peaking,
+                    frequency_hz: 1_000.0,
+                    gain_db: 3.0,
+                    q: 1.0,
+                    channel: Channel::Both,
+                }],
+                preamp_db: 0.0,
+            })
+            .expect("correction settings");
+        let events: RecordedEvents = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let events = Arc::clone(&events);
+            Arc::new(move |snapshot: &CorrectionSnapshot| {
+                events.lock().unwrap().push(snapshot.clone());
+            }) as CorrectionEventSink
+        };
+        (
+            DesktopRemoteBackend::new(
+                store,
+                SurveyHub::new(root.join("app-data")),
+                Arc::clone(&control),
+                Some(sink),
+            ),
+            control,
+            events,
+        )
+    }
+
     #[test]
-    fn backend_controls_volume_mute_and_bypass_independently() {
+    fn backend_drives_the_live_correction_stage_and_reports_it() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
+        let (backend, control, events) = backend_with_correction(&root, store);
+        let mut runtime = control
+            .lock()
+            .unwrap()
+            .prepare_session(48_000)
+            .expect("session");
+
         backend.set_volume(72.5).unwrap();
         backend.set_mute(true).unwrap();
         backend.bypass_hold().unwrap();
+
         let state = backend.state();
         assert_eq!(state.volume, 72.5);
         assert!(state.mute);
         assert!(state.bypassed);
         assert!(state.correction_enabled, "bypass never disables Correction");
+        assert!(state.headroom_db <= 0.0);
+        assert_eq!(
+            events.lock().unwrap().last().map(|event| event.bypassed),
+            Some(true)
+        );
+        // The hold is an atomic on the live stage, not a bank rebuild.
+        let held_build = runtime.consumer.read().build_id();
 
         backend.set_correction(false).unwrap();
         let state = backend.state();
@@ -549,16 +679,55 @@ mod tests {
             state.bypassed,
             "disabling Correction leaves the hold visible"
         );
+        let published = *runtime.consumer.read();
+        assert!(
+            !published.enabled(),
+            "the live correction bank must follow the phone switch"
+        );
+        assert_ne!(published.build_id(), held_build);
+        assert_eq!(
+            events.lock().unwrap().last().unwrap().settings.enabled,
+            false
+        );
+
         backend.bypass_release().unwrap();
         assert!(!backend.state().bypassed);
         assert!(!backend.state().correction_enabled);
+
+        // A change made by the desktop UI (here directly on the shared
+        // control) is reported to the phone without a phone command.
+        control.lock().unwrap().set_bypass(true);
+        assert!(backend.state().bypassed);
+        control.lock().unwrap().set_bypass(false);
+        control.lock().unwrap().clear_session();
         let _ = fs::remove_dir_all(root);
     }
 
     #[test]
-    fn backend_switches_profiles_and_maps_protocol_kinds() {
+    fn backend_switches_profiles_and_applies_their_correction() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
+        let mut headphone = store.get("studio-room").unwrap();
+        headphone.id = "headphone-test".to_string();
+        headphone.name = "Headphone test".to_string();
+        headphone.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
+            model_name: "Test".to_string(),
+            source: "user.txt".to_string(),
+            file_sha256: "a".repeat(64),
+            kind: nf_profile::HeadphoneCorrectionKind::Parametric,
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 2_000.0,
+                gain_db: -3.0,
+                q: 1.0,
+                channel: Channel::Both,
+            }],
+            points: Vec::new(),
+            preamp_db: 0.0,
+        });
+        store.save(&headphone).unwrap();
+
+        let (backend, control, events) = backend_with_correction(&root, store);
         let before = backend.state();
         assert_eq!(before.active_profile_id.as_deref(), Some("studio-room"));
         assert_eq!(
@@ -574,6 +743,27 @@ mod tests {
         let after = backend.state();
         assert_eq!(after.active_profile_id.as_deref(), Some("flat"));
         assert!(!after.correction_enabled);
+        assert!(!control.lock().unwrap().snapshot().settings.enabled);
+
+        backend.switch_profile("headphone-test").unwrap();
+        let headphone_state = backend.state();
+        assert_eq!(
+            headphone_state.active_profile_id.as_deref(),
+            Some("headphone-test")
+        );
+        assert!(headphone_state.correction_enabled);
+        let snapshot = control.lock().unwrap().snapshot();
+        assert_eq!(snapshot.settings.source, CorrectionSource::Headphone);
+        assert_eq!(snapshot.settings.bands.len(), 1);
+        assert_eq!(
+            events
+                .lock()
+                .unwrap()
+                .last()
+                .map(|event| event.settings.bands.len()),
+            Some(1)
+        );
+
         assert!(backend.switch_profile("missing").is_err());
         let _ = fs::remove_dir_all(root);
     }
@@ -581,7 +771,7 @@ mod tests {
     #[test]
     fn survey_join_reports_not_active_without_an_active_survey() {
         let (root, store) = temp_store();
-        let backend = DesktopRemoteBackend::new(store, SurveyHub::new(root.join("app-data")));
+        let (backend, _, _) = backend_with_correction(&root, store);
         let error = backend.join_survey(None, SurveyRole::PhoneMic).unwrap_err();
         assert_eq!(error.code, nf_remote_proto::ErrorCode::SurveyNotActive);
         let _ = fs::remove_dir_all(root);

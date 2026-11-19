@@ -29,22 +29,21 @@ mod profile;
 mod snapshot;
 mod target;
 mod theme;
-mod triple;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nih_plug::prelude::*;
 
+use nf_correction::{triple_buffer, Consumer, Producer};
 use params::PluginParams;
-use processor::{CorrectionBank, MonitorProcessor, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
+use processor::{BankSet, MonitorProcessor, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
 use profile::{
     profile_worker_channel, ProfileCommandReceiver, ProfileUpdateHandle, ProfileWorker,
     WorkerRequest,
 };
 use snapshot::EditorSnapshot;
 use target::TargetSettings;
-use triple::{triple_buffer, Consumer, Producer};
 
 pub use profile::{
     ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
@@ -54,14 +53,15 @@ pub use profile::{
 ///
 /// Real-time discipline: `process()` performs no allocation, deallocation,
 /// locking, logging or I/O. Profile files are read and converted to a
-/// [`CorrectionBank`] by a background worker thread; the audio thread adopts a
-/// published bank with a fixed-size copy and clears its fixed-size state array.
+/// [`BankSet`] (dedicated `nf-correction` bank plus the plugin's tone bank) by
+/// a background worker thread; the audio thread adopts a published set with a
+/// fixed-size copy and clears only the changed fixed-size state arrays.
 pub struct MonitorCorrection {
     params: Arc<PluginParams>,
     processor: MonitorProcessor,
     /// Kept until `initialize()` starts the profile worker, which owns it.
-    producer: Option<Producer<CorrectionBank>>,
-    consumer: Consumer<CorrectionBank>,
+    producer: Option<Producer<BankSet>>,
+    consumer: Consumer<BankSet>,
     /// Background profile loader. Owns the triple buffer's producer after
     /// `initialize()`; the control thread only sends it requests.
     worker: Option<ProfileWorker>,
@@ -85,7 +85,7 @@ impl Default for MonitorCorrection {
     fn default() -> Self {
         let params = Arc::new(PluginParams::default());
         let sample_rate = 48_000;
-        let (producer, consumer) = triple_buffer(CorrectionBank::flat(sample_rate));
+        let (producer, consumer) = triple_buffer(BankSet::flat(sample_rate));
         let status = Arc::new(Mutex::new(ProfileStatus::initial(
             params.profile_selection(),
         )));
@@ -262,19 +262,12 @@ impl Plugin for MonitorCorrection {
         }
 
         let settings = self.params.monitor_settings();
-        if settings.bypass || !settings.correction_enabled {
-            // Bit-exact pass-through. Returning before touching the host
-            // buffers is what makes bypass and "correction disabled" equal.
-            // Zero the meter without touching the samples.
-            self.processor.meter_ref().record_silence();
-            return ProcessStatus::Normal;
-        }
 
-        // Adopt a correction published by the control thread, if any. This is
+        // Adopt a bank set published by the control thread, if any. This is
         // two atomic operations plus a fixed-size copy, never a lock.
         let published = *self.consumer.read();
-        if published.build_id() != self.processor.bank().build_id() {
-            self.processor.set_bank(published);
+        if published.build_id() != self.processor.banks_build_id() {
+            self.processor.set_banks(published);
         }
 
         let slices = buffer.as_slice();
@@ -287,6 +280,9 @@ impl Plugin for MonitorCorrection {
         let (first, rest) = slices.split_at_mut(1);
         let left: &mut [f32] = &mut *first[0];
         let right: &mut [f32] = &mut *rest[0];
+        // `process_block` owns the bypass policy: legacy stored corrections
+        // are bit-exact pass-through, profiles use the level-matched
+        // correction preamp and keep the tone stage running.
         self.processor.process_block(left, right, &settings);
 
         ProcessStatus::Normal
@@ -322,7 +318,8 @@ mod tests {
     #[test]
     fn default_instance_has_a_flat_bank() {
         let plugin = MonitorCorrection::default();
-        assert!(plugin.processor.bank().is_flat());
+        assert!(plugin.processor.tone_bank().is_flat());
+        assert_eq!(plugin.processor.correction_bank().stage_count(), 0);
         assert_eq!(plugin.processor.sample_rate(), 48_000);
         assert_eq!(plugin.sample_rate, 48_000);
     }

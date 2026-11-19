@@ -3648,6 +3648,7 @@ version = "0.1.0"
 dependencies = [
  "nih_plug",
  "nih_plug_egui",
+ "nf-correction",
  "nf-eq",
  "nf-profile",
  "nf-target",

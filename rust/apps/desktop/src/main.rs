@@ -15,7 +15,7 @@ use nf_profile::{HeadphoneCorrection, Profile};
 use nf_target::{TargetParams, TargetShape};
 use profile_store::{ProfileList, ProfileStore, StoreError};
 use serde::Serialize;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 #[cfg(target_os = "macos")]
@@ -28,7 +28,9 @@ const RESPONSE_POINTS: usize = 192;
 
 pub(crate) struct AppState {
     settings: Mutex<GlobalEq>,
-    pub(crate) correction: Mutex<CorrectionControl>,
+    /// Shared with the remote backend so phone Correction commands and the
+    /// desktop UI drive the same live stage.
+    pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     #[cfg(target_os = "macos")]
     live: Mutex<Option<MacAudioSession>>,
 }
@@ -37,7 +39,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             settings: Mutex::new(GlobalEq::default()),
-            correction: Mutex::new(CorrectionControl::default()),
+            correction: Arc::new(Mutex::new(CorrectionControl::default())),
             #[cfg(target_os = "macos")]
             live: Mutex::new(None),
         }

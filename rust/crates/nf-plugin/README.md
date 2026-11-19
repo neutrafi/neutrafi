@@ -72,32 +72,36 @@ A `TODO(plugin-ipc)` marks where the local control endpoint will be wired.
 `EditorSnapshot` under a short GUI-thread lock; the audio thread never touches
 that snapshot. Editor changes are host-parameter writes or a lock-free channel
 message to the profile worker. `process()` still only reads parameter atomics,
-adopts a published `CorrectionBank` and stores the meter atomics.
+adopts a published `BankSet` and stores the meter atomics.
 
 ## Signal path and parameters
 
 ```text
 input
-  -> non-finite/subnormal sanitisation
-  -> preamp (auto-headroom)
-  -> correction filter bank (wet) mixed with preamped dry
+  -> dedicated Correction stage (nf-correction; room or headphone bands)
+       active: correction preamp + per-channel biquad cascade
+       bypassed/off: correction preamp only (A/B level matching)
+  -> Tone stage: preamp (auto-headroom) -> target + user-EQ bank
+       wet mixed with preamped post-correction dry
   -> output trim
   -> mono fold-down
   -> solo L/R
   -> non-finite/subnormal output guard
 ```
 
-**Bypass** and **Correction enabled = off** are bit-exact pass-throughs of the
-host buffers. They short-circuit before preamp, trim, mono and solo, which is
-why the two states compare equal in the tests. Monitor tools therefore apply
-only while correction is active.
+For profiles, **Bypass** and **Correction enabled = off** both select the
+dedicated correction stage's preamp-only path, exactly like the desktop: the
+tone/target stage keeps running, so the A/B compares correction at matched
+level rather than muting the whole chain. Legacy stored-correction documents
+predate the split and contain the whole chain, so their switch and bypass keep
+the original bit-exact pass-through; this is why old sessions sound unchanged.
 
 | Parameter ID | Name | Range / default | Notes |
 |---|---|---|---|
-| `corr` | Correction enabled | on | Off is a bit-exact pass-through |
-| `bypass` | Bypass | off | Independent of `corr`; bit-exact |
+| `corr` | Correction enabled | on | Off is the level-matched correction preamp; tone keeps running (stored legacy documents are bit-exact) |
+| `bypass` | Bypass | off | Independent of `corr`; same preamp-only A/B |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
-| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Applied before correction |
+| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Applied in the tone stage before its filters |
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently fall back to zero-latency |
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
@@ -155,6 +159,9 @@ The profile selection (`storedCorrection`, `followActiveDesktop`, or `fixed`
 plus an optional profile id) is persisted as a second, size-capped JSON document
 (`#[persist = "profile-settings"]`, 4 KiB limit). `storedCorrection` is the
 default, so sessions created before profile loading keep their exact correction.
+A stored document is published as one legacy tone bank with a bit-exact
+Correction switch; profile modes split the correction into the dedicated
+`nf-correction` stage.
 An invalid or oversized selection falls back to the default instead of failing
 state load.
 
@@ -162,10 +169,11 @@ state load.
 
 The plugin can follow the desktop app's active profile. A background worker
 thread resolves the profile store, reads and validates one `nf-profile`
-document, converts it to an `nf-eq` document, compiles the
-[`CorrectionBank`](src/processor.rs) for the host sample rate, and publishes it
-through the existing triple buffer. `process()` never reads a file, allocates,
-or locks; see the realtime contract below.
+document, splits it into a dedicated `nf-correction` bank and the plugin's
+target/tone bank, compiles both for the host sample rate, and publishes them
+together as a [`BankSet`](src/processor.rs) through the existing triple buffer.
+`process()` never reads a file, allocates, or locks; see the realtime contract
+below.
 
 **Store location.** The desktop app writes `<app data>/profiles/<id>.json` and
 `active.json` (see `rust/apps/desktop/src/profile_store.rs`). For the identifier
@@ -184,21 +192,23 @@ when the composed correction actually changed, so polling never resets filter
 state or clicks. `storedCorrection` mode never polls; it refreshes on
 `initialize()` and state loads.
 
-**Conversion.** `src/profile.rs` composes one `nf-eq` document:
+**Conversion.** `src/profile.rs` splits the profile into the dedicated
+correction stage and the plugin's tone stage:
 
 | Profile input | Plugin conversion |
 |---|---|
-| Headphone correction, parametric | Bands copied directly to `nf-eq` parametric bands |
+| Room correction | `RoomRef.bands` (including per-channel bands) and `preampDb` become an `nf-correction` bank, identical to the desktop stage |
+| Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
-| `tone.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) |
-| `tone.userEq` | Graphic bands summed; parametric bands appended within the shared 16-band budget |
-| `safety.headroomDb` | Subtracted from the compiled bank preamp (attenuation only) |
-| `headphone.preampDb`, `userEq.preampDb` | Added to the bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
-| Room correction | Rejected: the room document is out of scope for the plugin in v1, and applying only part of the profile would be misleading |
+| `tone.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) into the tone bank |
+| `tone.userEq` | Graphic bands summed; parametric bands appended within the tone bank's 16-band budget |
+| `safety.headroomDb` | Subtracted from the tone bank preamp (attenuation only) |
+| `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
+| `userEq.preampDb` | Added to the tone bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
 
-If a parametric headphone correction and the user EQ together exceed 16 bands,
-the remaining user-EQ bands are dropped and the status carries a note rather
-than failing the whole profile.
+If the target fit and user EQ together exceed 16 tone bands, the remaining
+user-EQ bands are dropped and the status carries a note rather than failing the
+whole profile.
 
 **Failure behaviour.** A missing `active.json`, an unreadable or invalid
 profile, an id/path mismatch, or an oversized document leaves the last good
@@ -233,34 +243,38 @@ parameter. The worker publishes them when they change.
 
 `process()` is allocation-free, lock-free, log-free and I/O-free:
 
-- The correction is compiled off the audio thread by a background profile
-  worker into a fixed-size, `Copy` [`CorrectionBank`](src/processor.rs) (26
-  stages max: 10 graphic + 16 parametric). The audio thread receives it through
-  a small SPSC triple buffer ([`src/triple.rs`](src/triple.rs)); adopting a new
-  bank is two atomic operations plus a fixed-size copy.
+- Both stages are compiled off the audio thread by a background profile worker
+  into a fixed-size, `Copy` [`BankSet`](src/processor.rs): an `nf-correction`
+  bank (16 per-channel stages max) plus the tone bank (26 stages max: 10
+  graphic + 16 parametric). The audio thread receives the set through the SPSC
+  triple buffer from `nf-correction`; adopting a publication is two atomic
+  operations plus a fixed-size copy.
 - The worker owns the triple buffer's producer. The control thread only sends
   it a request (sample rate, selection, stored correction JSON); profile file
   I/O and JSON parsing never run on the audio or host thread.
-- Filter state lives in a fixed `[[BiquadState; 2]; 26]` array. `reset()` and
-  bank adoption zero it in place; nothing is allocated.
+- Filter state lives in fixed arrays inside both stages. `reset()` and bank
+  adoption zero them in place; nothing is allocated.
 - Inputs are sanitised before the recursive filters, so a NaN/infinity cannot
   poison filter state. State and outputs are flushed to zero below
   `f32::MIN_POSITIVE`, and any non-finite intermediate resets that stage's
   state.
-- Parameters are read once per block as atomics. Bypass/disabled early-outs
-  touch no samples. The target controls are compared against the last block's
-  values and only set an atomic reload flag when they change; the worker does
-  the file I/O, parsing and coefficient maths off the audio thread.
+- Parameters are read once per block as atomics. Legacy stored-correction
+  bypass is still a bit-exact early-out that touches no samples; profile
+  bypass runs the correction stage's preamp-only path. The target controls are
+  compared against the last block's values and only set an atomic reload flag
+  when they change; the worker does the file I/O, parsing and coefficient
+  maths off the audio thread.
 - The meter is two `AtomicU32` stores and one `AtomicBool` per block; the
   editor decays and paints it. No `Arc` clone, allocation or lock runs in
   `process()`.
 - `LatencyMode::latency_samples()` always returns 0; `initialize()` calls
   `context.set_latency_samples(0)`.
 
-The triple buffer keeps the fresh flag in the same atomic word as the back
-index. A separate flag has a real publish-between-check-and-swap race that can
-recycle an older slot; the unit test `every_slot_handoff_is_observed_under_contention`
-exercises the fixed version.
+The shared `nf-correction` triple buffer keeps the fresh flag in the same
+atomic word as the back index. A separate flag has a real
+publish-between-check-and-swap race that can recycle an older slot; that
+crate's unit test `every_slot_handoff_is_observed_under_contention` exercises
+the fixed version.
 
 ## Building
 
@@ -327,10 +341,9 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 77 passed, 1 ignored (headless PNG render) (processing core, JSON state + size guard, params and persisted appearance, triple buffer, profile loading/composition, target override, response graph, theme contrast, headless editor layout) |
+| `cargo test -p nf-plugin` | 77 passed, 1 ignored (headless PNG render) (correction/tone split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
-| `cargo clippy -p nf-plugin --no-deps --all-targets -- -D warnings` | clean |
-| `cargo clippy -p nf-plugin -- -D warnings` | currently fails on a pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98; the plugin itself is clean with `--no-deps` |
+| `cargo clippy -p nf-plugin --all-targets -- -D warnings` | clean (also fixed the pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98) |
 | `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | **34 passed, 0 failed, 0 warnings, 10 skipped** (was 30 / 4 / 10 before the vendored nih-plug patches) |
 | `pluginval --validate ".../Neutrafi Monitor Correction.vst3" --strictness-level 5 --skip-gui-tests` | SUCCESS |
 | `auval -v aufx mcor OpVo` | AU VALIDATION SUCCEEDED after the deep ad-hoc signature; manufacturer `OpVo`, subtype `mcor`, type `aufx` |
@@ -384,11 +397,14 @@ implement.
   parameters.
 - Profile sample-rate mismatches are reported, but the profile is still applied
   with recomputed coefficients rather than rejected.
-- Room profiles are rejected in v1; only headphone correction, tone/target and
-  safety are applied.
+- Room and headphone corrections both use the desktop's dedicated
+  `nf-correction` stage, including per-channel bands.
 - Graphic/response headphone corrections and the preference target are fitted
   to the ten-band graphic EQ, so the plugin's response is an approximation at
   the band centres; parametric headphone corrections are exact `nf-eq` bands.
+  A graphic profile whose correction and target both act on the same graphic
+  centre can differ from the pre-split merged form by up to ~0.2 dB away from
+  the centre because the two stages cascade instead of summing gains.
 - `Balanced` and `LinearPhase` are reserved enum values and currently use the
   zero-latency engine. Latency is always 0.
 - The correction is an IIR bank (`nf-eq` vocabulary), not a convolution engine.

@@ -116,41 +116,69 @@ impl CorrectionStage {
         samples: &mut [f32],
         bypassed: bool,
     ) -> Result<(), CorrectionError> {
-        if samples.len() % CHANNELS != 0 {
+        if !samples.len().is_multiple_of(CHANNELS) {
             return Err(CorrectionError::InvalidBufferLength {
                 len: samples.len(),
                 channels: CHANNELS,
             });
         }
 
-        let active = self.bank.enabled() && !bypassed;
-        let target = if active { 1.0 } else { 0.0 };
-        let preamp = self.bank.preamp_linear();
-        let step = self.crossfade_step;
-        let stages = self.bank.stages();
-        let states = &mut self.states;
-
-        for frame in samples.chunks_exact_mut(CHANNELS) {
-            if self.mix < target {
-                self.mix = (self.mix + step).min(target);
-            } else if self.mix > target {
-                self.mix = (self.mix - step).max(target);
-            }
-            let mix = self.mix;
-
-            for channel in 0..CHANNELS {
-                let input = sanitize(frame[channel]);
-                let mut filtered = input;
-                for (stage_index, stage) in stages.iter().enumerate() {
-                    if stage.channel.applies_to(channel) {
-                        filtered = states[stage_index][channel].process(filtered, &stage.coeffs);
-                    }
-                }
-                let mixed = input + mix * (filtered - input);
-                frame[channel] = finalize(mixed * preamp);
-            }
+        let active = self.is_active(bypassed);
+        for frame in samples.as_chunks_mut::<CHANNELS>().0 {
+            let output = self.process_frame([frame[0], frame[1]], active);
+            frame[0] = output[0];
+            frame[1] = output[1];
         }
         Ok(())
+    }
+
+    /// Process split left/right stereo buffers in place.
+    ///
+    /// This is the same path as [`process_interleaved`], used by hosts that
+    /// hand the plugin separate channel slices. Only the shorter of the two
+    /// slices is processed. The call never allocates, locks or computes
+    /// coefficients.
+    pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], bypassed: bool) {
+        let active = self.is_active(bypassed);
+        let frames = left.len().min(right.len());
+        for frame in 0..frames {
+            let output = self.process_frame([left[frame], right[frame]], active);
+            left[frame] = output[0];
+            right[frame] = output[1];
+        }
+    }
+
+    #[inline]
+    fn is_active(&self, bypassed: bool) -> bool {
+        self.bank.enabled() && !bypassed
+    }
+
+    #[inline]
+    fn process_frame(&mut self, input: [f32; CHANNELS], active: bool) -> [f32; CHANNELS] {
+        let target = if active { 1.0 } else { 0.0 };
+        if self.mix < target {
+            self.mix = (self.mix + self.crossfade_step).min(target);
+        } else if self.mix > target {
+            self.mix = (self.mix - self.crossfade_step).max(target);
+        }
+        let mix = self.mix;
+        let preamp = self.bank.preamp_linear();
+        let stages = self.bank.stages();
+        let states = &mut self.states;
+        let mut output = [0.0_f32; CHANNELS];
+
+        for (channel, slot) in output.iter_mut().enumerate() {
+            let input = sanitize(input[channel]);
+            let mut filtered = input;
+            for (stage_index, stage) in stages.iter().enumerate() {
+                if stage.channel.applies_to(channel) {
+                    filtered = states[stage_index][channel].process(filtered, &stage.coeffs);
+                }
+            }
+            let mixed = input + mix * (filtered - input);
+            *slot = finalize(mixed * preamp);
+        }
+        output
     }
 }
 
@@ -226,6 +254,64 @@ mod tests {
         assert_eq!(samples[0], 0.0);
         assert_eq!(samples[1], 0.0);
         assert_eq!(samples[2], 0.0);
+    }
+
+    #[test]
+    fn split_stereo_matches_interleaved_processing() {
+        let settings = CorrectionSettings {
+            enabled: true,
+            source: CorrectionSource::Room,
+            bands: vec![
+                ParametricBand {
+                    enabled: true,
+                    kind: FilterKind::Peaking,
+                    frequency_hz: 120.0,
+                    gain_db: 4.0,
+                    q: 1.0,
+                    channel: Channel::Left,
+                },
+                ParametricBand {
+                    enabled: true,
+                    kind: FilterKind::Peaking,
+                    frequency_hz: 2_400.0,
+                    gain_db: -3.0,
+                    q: 1.4,
+                    channel: Channel::Right,
+                },
+            ],
+            preamp_db: 0.0,
+        };
+        let mut interleaved_stage = CorrectionStage::with_bank(
+            CorrectionBank::from_settings(48_000, &settings).expect("interleaved bank"),
+        );
+        let mut split_stage = CorrectionStage::with_bank(
+            CorrectionBank::from_settings(48_000, &settings).expect("split bank"),
+        );
+
+        let frames = 512;
+        let mut interleaved = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let t = frame as f32 / 48_000.0;
+            interleaved[frame * 2] = 0.2 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+            interleaved[frame * 2 + 1] = 0.15 * (2.0 * std::f32::consts::PI * 1_777.0 * t).sin();
+        }
+        let mut left = interleaved.iter().step_by(2).copied().collect::<Vec<_>>();
+        let mut right = interleaved
+            .iter()
+            .skip(1)
+            .step_by(2)
+            .copied()
+            .collect::<Vec<_>>();
+
+        interleaved_stage
+            .process_interleaved(&mut interleaved, false)
+            .expect("interleaved");
+        split_stage.process_stereo(&mut left, &mut right, false);
+
+        for frame in 0..frames {
+            assert_eq!(interleaved[frame * 2].to_bits(), left[frame].to_bits());
+            assert_eq!(interleaved[frame * 2 + 1].to_bits(), right[frame].to_bits());
+        }
     }
 
     #[test]

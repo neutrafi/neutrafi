@@ -261,6 +261,31 @@ export function useCorrectionStage() {
     void load()
   }, [load])
 
+  // The desktop publishes this event whenever the live Correction stage
+  // changes, including commands that arrive from the paired phone. Adopting
+  // the payload keeps the window in sync without polling.
+  useEffect(() => {
+    let disposed = false
+    let unlisten: (() => void) | undefined
+    void (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event')
+        const stop = await listen<CorrectionSnapshot>('correction://changed', (event) => {
+          generation.current += 1
+          adopt(event.payload)
+        })
+        if (disposed) stop()
+        else unlisten = stop
+      } catch {
+        // The browser mock has no Tauri event bridge.
+      }
+    })()
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [adopt])
+
   const setEnabled = useCallback(
     async (enabled: boolean) => {
       const current = snapshotRef.current
