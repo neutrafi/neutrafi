@@ -51,6 +51,7 @@ pub struct CorrectionBank {
     preamp_linear: f32,
     sample_rate: u32,
     build_id: u64,
+    delay_samples: [f32; 2],
 }
 
 impl CorrectionBank {
@@ -108,13 +109,41 @@ impl CorrectionBank {
             preamp_linear: db_to_gain(preamp_db),
             sample_rate,
             build_id: next_build_id(),
+            delay_samples: [0.0; 2],
         })
     }
 
     /// Build a bank directly from a profile.
     pub fn from_profile(sample_rate: u32, profile: &Profile) -> Result<Self, CorrectionError> {
         let settings = CorrectionSettings::from_profile(profile)?;
-        Self::from_settings(sample_rate, &settings)
+        let bank = Self::from_settings(sample_rate, &settings)?;
+        let delay = match &profile.correction {
+            nf_profile::Correction::Room(room) => {
+                [room.channel_delay_ms.left, room.channel_delay_ms.right]
+            }
+            _ => [0.0; 2],
+        };
+        bank.with_channel_delay_ms(delay)
+            .map_err(|error| CorrectionError::Profile(error.to_string()))
+    }
+
+    /// Set channel alignment in milliseconds. At most one channel may be delayed.
+    /// Returns an error for non-finite, negative, or greater than 20 ms values.
+    pub fn with_channel_delay_ms(mut self, delay: [f32; 2]) -> Result<Self, &'static str> {
+        if delay
+            .iter()
+            .any(|v| !v.is_finite() || *v < 0.0 || *v > 20.0)
+            || (delay[0] > 0.0 && delay[1] > 0.0)
+        {
+            return Err("invalid channel delay");
+        }
+        self.delay_samples = delay.map(|v| v * self.sample_rate as f32 / 1_000.0);
+        self.build_id = next_build_id();
+        Ok(self)
+    }
+
+    pub(crate) fn delay_samples(&self) -> [f32; 2] {
+        self.delay_samples
     }
 
     /// The flat, unity-gain correction.

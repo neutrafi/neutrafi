@@ -8,6 +8,7 @@ import {
   buildVerification,
   canContinue,
   capturedPoints,
+  channelDelayFor,
   createDraft,
   createInitialState,
   createMockSurveyEngine,
@@ -25,6 +26,19 @@ function apply(state: SurveyState, ...actions: SurveyAction[]): SurveyState {
 function started(): SurveyState {
   return surveyReducer(createInitialState(createDraft()), { type: 'start' })
 }
+
+describe('arrival alignment', () => {
+  it('defaults on for measurable differences and follows the toggle', () => {
+    expect(channelDelayFor(-1.2, null)).toEqual({ left: 1.2, right: 0 })
+    expect(channelDelayFor(1.2, true)).toEqual({ left: 0, right: 1.2 })
+    expect(channelDelayFor(1.2, false)).toEqual({ left: 0, right: 0 })
+    expect(channelDelayFor(0.1, null)).toEqual({ left: 0, right: 0 })
+    expect(channelDelayFor(20, null)).toEqual({ left: 0, right: 0 })
+    expect(channelDelayFor(21, true)).toEqual({ left: 0, right: 0 })
+    const state = surveyReducer(started(), { type: 'setCorrection', patch: { alignArrival: false } })
+    expect(state.draft.correction.alignArrival).toBe(false)
+  })
+})
 
 describe('survey state machine', () => {
   it('starts active on Setup', () => {

@@ -315,6 +315,7 @@ pub struct LoadedProfile {
     /// Dedicated correction stage: room or headphone bands, including
     /// per-channel bands and the correction design's preamp.
     pub correction: CorrectionSettings,
+    pub channel_delay_ms: [f32; 2],
     /// Tone stage: selected target, user EQ and safety headroom. This is the
     /// document compiled into the plugin's tone bank after correction.
     pub tone_eq: GlobalEq,
@@ -499,7 +500,14 @@ pub fn load_profile_by_id_with_target(
     let (tone_eq_without_target, mut notes) = compose_tone_eq(&profile, None)?;
     let (tone_eq, target_notes) = compose_tone_eq(&profile, selected_target.as_ref())?;
     notes.extend(target_notes);
+    let channel_delay_ms = match &profile.correction {
+        nf_profile::Correction::Room(room) => {
+            [room.channel_delay_ms.left, room.channel_delay_ms.right]
+        }
+        _ => [0.0; 2],
+    };
     Ok(LoadedProfile {
+        channel_delay_ms,
         id: profile.id,
         name: profile.name,
         designed_sample_rate: profile.output.sample_rate,
@@ -953,7 +961,13 @@ impl ProfileRuntime {
                         let correction_bank = match CorrectionCoreBank::from_settings(
                             sample_rate,
                             &loaded.correction,
-                        ) {
+                        )
+                        .and_then(|bank| {
+                            bank.with_channel_delay_ms(loaded.channel_delay_ms)
+                                .map_err(|error| {
+                                    nf_correction::CorrectionError::Profile(error.to_string())
+                                })
+                        }) {
                             Ok(bank) => bank,
                             Err(error) => {
                                 return self.fail(ProfileLoadError::Correction(error.to_string()));
@@ -1004,6 +1018,7 @@ impl ProfileRuntime {
                             previous.id == loaded.id
                                 && previous.designed_sample_rate == loaded.designed_sample_rate
                                 && previous.correction == loaded.correction
+                                && previous.channel_delay_ms == loaded.channel_delay_ms
                                 && previous.tone_eq == loaded.tone_eq
                                 && previous.tone_eq_without_target == loaded.tone_eq_without_target
                                 && previous.target == loaded.target
@@ -1592,6 +1607,10 @@ mod tests {
     fn room_correction_is_routed_to_the_correction_stage() {
         let mut selected = profile("room", "Room");
         selected.correction = Correction::Room(nf_profile::RoomRef {
+            channel_delay_ms: nf_profile::ChannelDelayMs {
+                left: 1.0,
+                right: 0.0,
+            },
             profile_id: "rm_1".to_string(),
             path: "room/profile.json".to_string(),
             sha256: "b".repeat(64),
@@ -1613,8 +1632,17 @@ mod tests {
         assert_eq!(correction.bands[0].channel, nf_eq::Channel::Left);
         assert_eq!(correction.bands[1].channel, nf_eq::Channel::Right);
         assert_eq!(correction.preamp_db, -3.0);
-        let bank = CorrectionCoreBank::from_settings(48_000, &correction).expect("bank");
+        let bank = CorrectionCoreBank::from_profile(48_000, &selected).expect("bank");
         assert_eq!(bank.stage_count(), 2);
+        let mut stage = nf_correction::CorrectionStage::with_bank(bank);
+        let mut left = [0.0; 50];
+        let mut right = [0.0; 50];
+        left[0] = 1.0;
+        right[0] = 1.0;
+        stage.process_stereo(&mut left, &mut right, true);
+        assert_eq!(left[0], 0.0);
+        assert!(left[48] > 0.0);
+        assert!(right[0] > 0.0);
     }
 
     /// The pre-split composition, kept verbatim as a test oracle. It merged
@@ -1781,6 +1809,7 @@ mod tests {
         let temp = TempDir::new();
         let mut selected = profile("room-runtime", "Room runtime");
         selected.correction = Correction::Room(nf_profile::RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_runtime".to_string(),
             path: "room/rm_runtime/profile.json".to_string(),
             sha256: "c".repeat(64),

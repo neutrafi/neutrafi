@@ -41,6 +41,7 @@ import {
   type SurveyRoomCaptureRef,
   type SurveyRoomChannelAnalysis,
   type SurveyRoomChannelSummary,
+  channelDelayFor,
   type SurveyRoomDesign,
   type SurveyVerificationOutcome,
 } from './survey'
@@ -86,6 +87,7 @@ export interface RoomDesignRequest {
   caps?: Partial<RoomCaps>
   /** Apply a gain-only trim to the louder channel (default false). */
   correctLevel?: boolean
+  alignArrival?: boolean | null
 }
 
 export interface RoomSaveInput {
@@ -576,6 +578,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     const correction = average('correction')
     const target = left.target
     return {
+      channelDelayMs: channelDelayFor(channels.delayMatchMs, request.alignArrival ?? null),
       designId: nextId('design'),
       analysisId: stored?.analysisId ?? request.analysisId ?? '',
       sampleRate: stored?.sampleRate ?? 48_000,
@@ -631,6 +634,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
   }
   const single = browserChannelDesign(points, request, caps, 'both', 0)
   return {
+    channelDelayMs: { left: 0, right: 0 },
     designId: nextId('design'),
     analysisId: stored?.analysisId ?? request.analysisId ?? '',
     sampleRate: stored?.sampleRate ?? 48_000,
@@ -657,6 +661,7 @@ export async function roomDesign(request: RoomDesignRequest): Promise<RoomDesign
       target: request.target,
       caps: request.caps ?? null,
       correctLevel: request.correctLevel ?? false,
+      alignArrival: request.alignArrival ?? null,
     })
   }
   return browserDesign(request)
@@ -704,6 +709,7 @@ function browserProfile(name: string, input: RoomSaveInput): Profile {
       sha256: 'a'.repeat(64),
       bands,
       preampDb: input.design.preampDb,
+      channelDelayMs: input.design.channelDelayMs,
     },
     tone: {
       target: {
@@ -902,6 +908,7 @@ async function designForRoom(room: RoomAnalysis, draft: SurveyDraft): Promise<Ro
     target: targetParamsFor(draft),
     caps: capsFor(draft),
     correctLevel: draft.correction.matchLevel,
+    alignArrival: draft.correction.alignArrival,
   })
 }
 

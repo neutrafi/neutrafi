@@ -8,6 +8,7 @@ use crate::settings::CorrectionError;
 /// still feels immediate.
 pub const BYPASS_CROSSFADE_MS: f32 = 10.0;
 const CHANNELS: usize = 2;
+const DELAY_LEN: usize = 3842;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BiquadState {
@@ -43,6 +44,11 @@ pub struct CorrectionStage {
     /// 1.0 = fully corrected, 0.0 = bypassed (preamp only).
     mix: f32,
     crossfade_step: f32,
+    delay_buffer: Box<[[f32; DELAY_LEN]; CHANNELS]>,
+    delay_pos: usize,
+    delay_from: [f32; CHANNELS],
+    delay_to: [f32; CHANNELS],
+    delay_mix: f32,
 }
 
 impl CorrectionStage {
@@ -64,6 +70,11 @@ impl CorrectionStage {
             states: [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES],
             mix: if bank.enabled() { 1.0 } else { 0.0 },
             crossfade_step: crossfade_step(sample_rate),
+            delay_buffer: Box::new([[0.0; DELAY_LEN]; CHANNELS]),
+            delay_pos: 0,
+            delay_from: bank.delay_samples(),
+            delay_to: bank.delay_samples(),
+            delay_mix: 1.0,
         }
     }
 
@@ -104,6 +115,11 @@ impl CorrectionStage {
     pub fn reset(&mut self) {
         self.states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
         self.mix = if self.bank.enabled() { 1.0 } else { 0.0 };
+        self.delay_buffer.fill([0.0; DELAY_LEN]);
+        self.delay_pos = 0;
+        self.delay_from = self.bank.delay_samples();
+        self.delay_to = self.bank.delay_samples();
+        self.delay_mix = 1.0;
     }
 
     /// Process interleaved stereo f32 samples in place.
@@ -155,6 +171,31 @@ impl CorrectionStage {
 
     #[inline]
     fn process_frame(&mut self, input: [f32; CHANNELS], active: bool) -> [f32; CHANNELS] {
+        // Alignment remains active in bypass so A/B compares EQ at matched timing.
+        // Linear interpolation is bounded and stateless; unlike a Thiran allpass,
+        // switching taps requires no additional recursive state (at the cost of HF loss).
+        if self.delay_mix >= 1.0 && self.delay_to != self.bank.delay_samples() {
+            self.delay_from = self.delay_to;
+            self.delay_to = self.bank.delay_samples();
+            self.delay_mix = 0.0;
+        }
+        let mut aligned = [0.0; CHANNELS];
+        for (channel, sample) in aligned.iter_mut().enumerate() {
+            self.delay_buffer[channel][self.delay_pos] = sanitize(input[channel]);
+            let read = |delay: f32| {
+                let whole = delay as usize;
+                let frac = delay - whole as f32;
+                let a = (self.delay_pos + DELAY_LEN - whole) % DELAY_LEN;
+                let b = (a + DELAY_LEN - 1) % DELAY_LEN;
+                self.delay_buffer[channel][a] * (1.0 - frac) + self.delay_buffer[channel][b] * frac
+            };
+            let old = read(self.delay_from[channel]);
+            let new = read(self.delay_to[channel]);
+            *sample = old + self.delay_mix * (new - old);
+        }
+        self.delay_pos = (self.delay_pos + 1) % DELAY_LEN;
+        self.delay_mix = (self.delay_mix + self.crossfade_step).min(1.0);
+        let input = aligned;
         let target = if active { 1.0 } else { 0.0 };
         if self.mix < target {
             self.mix = (self.mix + self.crossfade_step).min(target);
@@ -235,6 +276,66 @@ mod tests {
             preamp_db: 0.0,
         };
         CorrectionStage::with_bank(CorrectionBank::from_settings(48_000, &settings).expect("bank"))
+    }
+
+    #[test]
+    fn impulse_delay_and_fractional_interpolation() {
+        let bank = CorrectionBank::flat(48_000)
+            .with_channel_delay_ms([2.5 / 48.0, 0.0])
+            .unwrap();
+        let mut stage = CorrectionStage::with_bank(bank);
+        let mut left = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let mut right = left;
+        stage.process_stereo(&mut left, &mut right, true);
+        assert_eq!(left, [0.0, 0.0, 0.5, 0.5, 0.0]);
+        assert_eq!(right, [1.0, 0.0, 0.0, 0.0, 0.0]);
+        let bank = CorrectionBank::flat(48_000)
+            .with_channel_delay_ms([0.0, 3.0 / 48.0])
+            .unwrap();
+        let mut stage = CorrectionStage::with_bank(bank);
+        let mut left = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let mut right = left;
+        stage.process_stereo(&mut left, &mut right, false);
+        assert_eq!(right, [0.0, 0.0, 0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn maximum_delay_at_highest_rate_is_available() {
+        let bank = CorrectionBank::flat(192_000)
+            .with_channel_delay_ms([20.0, 0.0])
+            .unwrap();
+        let mut stage = CorrectionStage::with_bank(bank);
+        let mut left = vec![0.0; 3842];
+        let mut right = vec![0.0; 3842];
+        left[0] = 1.0;
+        stage.process_stereo(&mut left, &mut right, false);
+        assert_eq!(left[3839], 0.0);
+        assert_eq!(left[3840], 1.0);
+        assert_eq!(left[3841], 0.0);
+        assert!(CorrectionBank::flat(48_000)
+            .with_channel_delay_ms([20.1, 0.0])
+            .is_err());
+        assert!(CorrectionBank::flat(48_000)
+            .with_channel_delay_ms([1.0, 1.0])
+            .is_err());
+    }
+
+    #[test]
+    fn delay_change_crossfades() {
+        let mut stage = CorrectionStage::new(48_000);
+        let mut left = [0.0; 1024];
+        let mut right = [0.0; 1024];
+        for (i, sample) in left.iter_mut().enumerate() {
+            *sample = (2.0 * std::f32::consts::PI * 997.0 * i as f32 / 48_000.0).sin();
+        }
+        stage.process_stereo(&mut left[..512], &mut right[..512], false);
+        stage.set_bank(
+            CorrectionBank::flat(48_000)
+                .with_channel_delay_ms([100.0 / 48.0, 0.0])
+                .unwrap(),
+        );
+        stage.process_stereo(&mut left[512..], &mut right[512..], false);
+        assert!(left.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.14));
     }
 
     #[test]

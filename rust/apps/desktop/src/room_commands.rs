@@ -455,6 +455,8 @@ pub struct RoomDesignResult {
     /// Present when the analysis had per-channel curves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<RoomChannelDesigns>,
+    #[serde(default)]
+    pub channel_delay_ms: nf_profile::ChannelDelayMs,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1404,6 +1406,7 @@ fn design_blocking(
     target: TargetParams,
     caps: Option<RoomCapsInput>,
     correct_level: bool,
+    align_arrival: Option<bool>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     let caps_input = caps.unwrap_or_default();
     let resolved_caps = caps_input.resolved();
@@ -1568,7 +1571,21 @@ fn design_blocking(
             .zip(target_db.iter())
             .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
             .collect();
+        let delay = channels
+            .delay_match_ms
+            .filter(|v| v.is_finite() && v.abs() <= 20.0)
+            .unwrap_or(0.0);
+        let align = align_arrival.unwrap_or(delay.abs() > 0.1 && delay.abs() < 20.0);
+        let channel_delay_ms = if align {
+            nf_profile::ChannelDelayMs {
+                left: (-delay).max(0.0) as f32,
+                right: delay.max(0.0) as f32,
+            }
+        } else {
+            Default::default()
+        };
         return Ok(RoomDesignResult {
+            channel_delay_ms,
             design_id: next_id("design"),
             analysis_id,
             sample_rate,
@@ -1619,6 +1636,7 @@ fn design_blocking(
         0.0,
     )?;
     Ok(RoomDesignResult {
+        channel_delay_ms: Default::default(),
         design_id: next_id("design"),
         analysis_id,
         sample_rate,
@@ -2080,6 +2098,7 @@ fn build_profile_document(
         name: name.to_string(),
         output: OutputBinding::portable(analysis.sample_rate),
         correction: Correction::Room(ProfileRoomRef {
+            channel_delay_ms: design.channel_delay_ms,
             profile_id: id.to_string(),
             // App-data-relative. ProfileStore's RoomRef validation accepts a
             // relative path without `..`; profiles themselves live in a sibling
@@ -2317,6 +2336,7 @@ pub async fn room_design(
     target: TargetParams,
     caps: Option<RoomCapsInput>,
     correct_level: Option<bool>,
+    align_arrival: Option<bool>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         design_blocking(
@@ -2325,6 +2345,7 @@ pub async fn room_design(
             target,
             caps,
             correct_level.unwrap_or(false),
+            align_arrival,
         )
     })
     .await
@@ -2442,6 +2463,7 @@ mod tests {
             },
             None,
             false,
+            None,
         )
         .expect("design")
     }
@@ -2510,7 +2532,8 @@ mod tests {
     #[test]
     fn rejects_unknown_simulation_presets_and_missing_design_inputs() {
         assert!(simulate_analysis("no-such-room").is_err());
-        let error = design_blocking(None, None, TargetParams::default(), None, false).unwrap_err();
+        let error =
+            design_blocking(None, None, TargetParams::default(), None, false, None).unwrap_err();
         assert_eq!(error.code, "room.design.no_analysis");
     }
 
@@ -2720,6 +2743,7 @@ mod tests {
             TargetParams::default(),
             None,
             false,
+            None,
         )
         .expect("design");
         let error = save_room_profile_blocking(
@@ -2884,8 +2908,39 @@ mod tests {
             TargetParams::default(),
             None,
             true,
+            None,
         )
         .expect("per-channel design");
+        let delay = channels.delay_match_ms.unwrap();
+        assert!(
+            delay.abs() > 0.1 && delay.abs() < 20.0,
+            "asymmetric arrivals: {delay}"
+        );
+        assert!((f64::from(design.channel_delay_ms.left) - (-delay).max(0.0)).abs() < 1e-5);
+        assert!((f64::from(design.channel_delay_ms.right) - delay.max(0.0)).abs() < 1e-5);
+        let profile = build_profile_document(
+            "rm",
+            "Room",
+            &analysis,
+            &design,
+            &"a".repeat(64),
+            "2026-01-01T00:00:00Z".into(),
+        );
+        let restored = Profile::from_json(&profile.to_json().unwrap()).unwrap();
+        let Correction::Room(room) = restored.correction else {
+            panic!("room profile")
+        };
+        assert_eq!(room.channel_delay_ms, design.channel_delay_ms);
+        let disabled = design_blocking(
+            Some(analysis.analysis_id.clone()),
+            None,
+            TargetParams::default(),
+            None,
+            false,
+            Some(false),
+        )
+        .unwrap();
+        assert_eq!(disabled.channel_delay_ms, Default::default());
         assert_eq!(design.analysis_id, analysis.analysis_id);
         let designs = design.channels.as_ref().expect("per-channel design");
         assert!(!designs.left.bands.is_empty());
@@ -3089,6 +3144,7 @@ mod tests {
             TargetParams::default(),
             None,
             false,
+            None,
         )
         .expect("mono design");
         assert!(

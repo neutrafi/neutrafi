@@ -271,6 +271,7 @@ mod tests {
         ))
         .expect("fixture");
         profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_1".to_string(),
             path: "room/rm_1/profile.json".to_string(),
             sha256: "a".repeat(64),

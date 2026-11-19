@@ -29,6 +29,7 @@ import {
   budgetProgress,
   capturedPoints,
   channelLabel,
+  channelDelayFor,
   mockRoomCurve,
   pointChannelState,
   pointChannelsComplete,
@@ -1632,6 +1633,10 @@ function DesignStep({ state, engine }: StepProps) {
   const busy = state.busy === 'design'
   const correction = state.draft.correction
   const setCorrection = (patch: Partial<typeof correction>) => engine.setCorrection(patch)
+  const arrivalDifference = state.analysis?.delayMatchMs
+  const alignment = channelDelayFor(arrivalDifference, correction.alignArrival)
+  const canAlign = arrivalDifference != null && Number.isFinite(arrivalDifference) && Math.abs(arrivalDifference) <= 20
+  const alignmentOn = canAlign && (correction.alignArrival ?? (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
   return (
     <div className="space-y-4">
       <Panel
@@ -1783,9 +1788,19 @@ function DesignStep({ state, engine }: StepProps) {
                 Match L/R level (gain only)
               </label>
               <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Cuts the louder channel with one broad gain band. Delay differences stay reported,
-                never corrected.
+                Cuts the louder channel with one broad gain band.
               </p>
+            </div>
+          </div>
+          <div className="mt-3 flex items-start gap-2">
+            <Checkbox id="design-align-arrival" checked={alignmentOn} disabled={!canAlign}
+              onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })} />
+            <div>
+              <label htmlFor="design-align-arrival" className="text-[11px] font-medium">Align arrival times</label>
+              <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                {canAlign ? `Measured L−R ${arrivalDifference.toFixed(2)} ms` : 'Requires a measured L/R difference of at most 20 ms.'}
+              </p>
+              {canAlign && <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>}
             </div>
           </div>
           <div className="mt-3">

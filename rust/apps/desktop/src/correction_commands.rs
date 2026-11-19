@@ -42,6 +42,7 @@ pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
 /// Control-thread state for the Correction stage.
 pub struct CorrectionControl {
     settings: CorrectionSettings,
+    delay_ms: [f32; 2],
     bank: CorrectionBank,
     bypassed: Arc<AtomicBool>,
     producer: Option<Producer<CorrectionBank>>,
@@ -53,6 +54,7 @@ impl Default for CorrectionControl {
         let sample_rate = 48_000;
         Self {
             settings: CorrectionSettings::none(),
+            delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
             bypassed: Arc::new(AtomicBool::new(false)),
             producer: None,
@@ -90,8 +92,16 @@ impl CorrectionControl {
         settings: CorrectionSettings,
     ) -> Result<CorrectionSnapshot, String> {
         settings.validate().map_err(|error| error.to_string())?;
+        let delay = if settings.source == self.settings.source {
+            self.delay_ms
+        } else {
+            [0.0; 2]
+        };
         let bank = CorrectionBank::from_settings(self.sample_rate, &settings)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.to_string())?
+            .with_channel_delay_ms(delay)
+            .map_err(str::to_string)?;
+        self.delay_ms = delay;
         self.settings = settings;
         self.bank = bank;
         self.publish();
@@ -137,7 +147,18 @@ impl CorrectionControl {
     pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
         let settings =
             CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
-        self.set_settings(settings)
+        let bank = CorrectionBank::from_profile(self.sample_rate, profile)
+            .map_err(|error| error.to_string())?;
+        self.delay_ms = match &profile.correction {
+            nf_profile::Correction::Room(room) => {
+                [room.channel_delay_ms.left, room.channel_delay_ms.right]
+            }
+            _ => [0.0; 2],
+        };
+        self.settings = settings;
+        self.bank = bank;
+        self.publish();
+        Ok(self.snapshot())
     }
 
     /// Build the audio-thread runtime at the session sample rate.
@@ -147,7 +168,9 @@ impl CorrectionControl {
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         let bank = CorrectionBank::from_settings(sample_rate, &self.settings)
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.to_string())?
+            .with_channel_delay_ms(self.delay_ms)
+            .map_err(str::to_string)?;
         self.bank = bank;
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
@@ -275,6 +298,7 @@ mod tests {
             name: name.to_string(),
             output: OutputBinding::portable(48_000),
             correction: Correction::Room(RoomRef {
+                channel_delay_ms: Default::default(),
                 profile_id: "rm_test".to_string(),
                 path: "room/rm_test/profile.json".to_string(),
                 sha256: "a".repeat(64),
@@ -322,6 +346,27 @@ mod tests {
         assert!(snapshot.headroom_db <= 0.0);
         assert!(snapshot.preamp_db <= 0.0);
         assert!(profile.tone.user_eq.parametric.bands.is_empty());
+    }
+
+    #[test]
+    fn room_alignment_survives_session_setup_and_bypass() {
+        let mut profile = room_profile("Room");
+        let Correction::Room(room) = &mut profile.correction else {
+            panic!("room")
+        };
+        room.channel_delay_ms.left = 1.0;
+        let mut control = CorrectionControl::default();
+        control.apply_profile(&profile).unwrap();
+        control.set_enabled(false).unwrap();
+        let mut runtime = control.prepare_session(48_000).unwrap();
+        let mut left = [0.0; 50];
+        let mut right = [0.0; 50];
+        left[0] = 1.0;
+        right[0] = 1.0;
+        runtime.stage.process_stereo(&mut left, &mut right, true);
+        assert_eq!(left[0], 0.0);
+        assert!(left[48] > 0.0);
+        assert!(right[0] > 0.0);
     }
 
     #[test]

@@ -258,6 +258,15 @@ export interface CorrectionSettings {
   latency: 'minimum' | 'mixed' | 'linear'
   /** Apply a gain-only trim so the louder channel matches the quieter one. */
   matchLevel: boolean
+  /** Null selects the recommended default from the measured arrival difference. */
+  alignArrival: boolean | null
+}
+
+/** Compute the delay for the earlier speaker; null requests the recommended default. */
+export function channelDelayFor(delay: number | null | undefined, enabled: boolean | null) {
+  const valid = delay != null && Number.isFinite(delay) && Math.abs(delay) <= 20
+  const active = valid && (enabled ?? (Math.abs(delay) > 0.1 && Math.abs(delay) < 20))
+  return { left: active ? Math.max(0, -delay) : 0, right: active ? Math.max(0, delay) : 0 }
 }
 
 export interface SoundingMode {
@@ -396,6 +405,7 @@ export interface SurveyRoomDesign {
   caps: SurveyRoomCaps
   targetParams: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
   channels?: SurveyRoomChannelDesigns | null
+  channelDelayMs: { left: number; right: number }
 }
 
 export interface AnalysisResult {
@@ -708,6 +718,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       amount: 100,
       latency: 'minimum',
       matchLevel: false,
+      alignArrival: null,
     },
     ...overrides,
   }

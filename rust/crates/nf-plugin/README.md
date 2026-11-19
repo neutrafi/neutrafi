@@ -117,7 +117,10 @@ the original bit-exact pass-through; this is why old sessions sound unchanged.
 
 Every processing control is also a host parameter; the editor is an additional
 front end. The plugin reports **0 samples of latency** in every latency mode
-because only the zero-latency engine exists today. The other modes are accepted
+because room arrival alignment delays only the earlier channel; it introduces no
+additional common host latency. Alignment remains active during correction bypass
+so A/B compares EQ at matched timing. Linear fractional interpolation trades some
+high-frequency attenuation for bounded, stateless tap transitions. The other modes are accepted
 so sessions can store a future choice; selecting them logs one warning during
 initialization and uses the zero-latency path.
 

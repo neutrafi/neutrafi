@@ -186,6 +186,8 @@ pub enum ProfileError {
          {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB"
     )]
     CorrectionPreampOutOfRange(f32),
+    #[error("invalid channel delay")]
+    InvalidChannelDelay,
     #[error("headphone model name must not be empty")]
     EmptyModelName,
     #[error("headphone source must not be empty")]
@@ -482,6 +484,9 @@ impl HeadphoneCorrection {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomRef {
+    /// Delay applied to the earlier arriving channel, in milliseconds.
+    #[serde(default)]
+    pub channel_delay_ms: ChannelDelayMs,
     /// Room profile id.
     pub profile_id: String,
     /// Relative path from the profile directory to the room document.
@@ -498,6 +503,9 @@ pub struct RoomRef {
 
 impl RoomRef {
     fn validate(&self) -> Result<(), ProfileError> {
+        if !self.channel_delay_ms.is_valid() {
+            return Err(ProfileError::InvalidChannelDelay);
+        }
         if self.profile_id.trim().is_empty() {
             return Err(ProfileError::EmptyRoomProfileId);
         }
@@ -532,6 +540,25 @@ impl RoomRef {
             return Err(ProfileError::CorrectionPreampOutOfRange(self.preamp_db));
         }
         Ok(())
+    }
+}
+
+/// Per-channel alignment delay in milliseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelDelayMs {
+    #[serde(default)]
+    pub left: f32,
+    #[serde(default)]
+    pub right: f32,
+}
+
+impl ChannelDelayMs {
+    pub fn is_valid(self) -> bool {
+        [self.left, self.right]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=20.0).contains(v))
+            && (self.left == 0.0 || self.right == 0.0)
     }
 }
 
@@ -1316,6 +1343,7 @@ mod tests {
     fn room_reference_must_be_relative_and_safe() {
         let mut profile = example_profile();
         profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_1".to_string(),
             path: "/absolute/profile.json".to_string(),
             sha256: "a".repeat(64),
@@ -1328,6 +1356,7 @@ mod tests {
         ));
 
         profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_1".to_string(),
             path: "../escape/profile.json".to_string(),
             sha256: "a".repeat(64),
@@ -1340,6 +1369,7 @@ mod tests {
         ));
 
         profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_1".to_string(),
             path: "room/profile.json".to_string(),
             sha256: "a".repeat(64),
@@ -1374,6 +1404,29 @@ mod tests {
     }
 
     #[test]
+    fn room_delay_round_trips_and_legacy_defaults_to_zero() {
+        let mut profile = legacy_room_profile(false);
+        let Correction::Room(room) = &mut profile.correction else {
+            panic!("room")
+        };
+        assert_eq!(room.channel_delay_ms, ChannelDelayMs::default());
+        room.channel_delay_ms = ChannelDelayMs {
+            left: 1.25,
+            right: 0.0,
+        };
+        let loaded = Profile::from_json(&profile.to_json().unwrap()).unwrap();
+        assert_eq!(loaded.correction, profile.correction);
+        let Correction::Room(room) = &mut profile.correction else {
+            panic!("room")
+        };
+        room.channel_delay_ms.right = 1.0;
+        assert!(matches!(
+            profile.validate(),
+            Err(ProfileError::InvalidChannelDelay)
+        ));
+    }
+
+    #[test]
     fn tagged_room_bands_migrate_out_of_user_eq() {
         let profile = legacy_room_profile(true);
         let Correction::Room(room) = &profile.correction else {
@@ -1402,6 +1455,7 @@ mod tests {
     fn room_bands_are_capped_and_validated() {
         let mut profile = example_profile();
         profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
             profile_id: "rm_1".to_string(),
             path: "room/profile.json".to_string(),
             sha256: "a".repeat(64),

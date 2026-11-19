@@ -113,6 +113,7 @@ export type Correction =
       /** Executable bands for the dedicated Correction stage. */
       bands?: ParametricBand[]
       preampDb?: number
+      channelDelayMs?: { left: number; right: number }
     }
 
 export type CorrectionSource = 'none' | 'room' | 'headphone'
