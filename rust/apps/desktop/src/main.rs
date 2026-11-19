@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod capture_store;
 mod correction_commands;
 mod device_commands;
 mod measure_commands;
@@ -31,6 +32,8 @@ pub(crate) struct AppState {
     /// Shared with the remote backend so phone Correction commands and the
     /// desktop UI drive the same live stage.
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
+    /// Live survey IRs kept on the desktop side; only handles cross IPC.
+    pub(crate) captures: capture_store::CaptureStore,
     #[cfg(target_os = "macos")]
     live: Mutex<Option<MacAudioSession>>,
 }
@@ -40,6 +43,7 @@ impl Default for AppState {
         Self {
             settings: Mutex::new(GlobalEq::default()),
             correction: Arc::new(Mutex::new(CorrectionControl::default())),
+            captures: capture_store::CaptureStore::new(),
             #[cfg(target_os = "macos")]
             live: Mutex::new(None),
         }
@@ -600,6 +604,7 @@ fn main() {
             room_commands::room_save_profile,
             room_commands::room_mic_import,
             room_commands::room_analyze_captures,
+            room_commands::room_release_survey,
             remote_commands::remote_enable,
             remote_commands::remote_disable,
             remote_commands::remote_status,

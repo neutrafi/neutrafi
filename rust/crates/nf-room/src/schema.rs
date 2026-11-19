@@ -250,6 +250,13 @@ pub struct RoomFilterBand {
     pub gain_db: f32,
     /// Q.
     pub q: f32,
+    /// Channel this band applies to. Older profiles default to `both`.
+    #[serde(default = "channel_both")]
+    pub channel: nf_eq::Channel,
+}
+
+fn channel_both() -> nf_eq::Channel {
+    nf_eq::Channel::Both
 }
 
 impl RoomFilterBand {
@@ -319,6 +326,27 @@ impl RoomFilter {
     }
 }
 
+/// Index of one listening position inside a room profile.
+///
+/// Older single-IR profiles have no index; `positions` is optional so they
+/// still load. A new survey writes one entry per measured position with the
+/// per-channel measurement ids that belong to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomPositionIndex {
+    /// Stable position id, for example `p0`.
+    pub id: String,
+    /// Human label, for example `Point 1`.
+    #[serde(default)]
+    pub label: String,
+    /// Channel labels measured at this position (`L`, `R`).
+    #[serde(default)]
+    pub channels: Vec<String>,
+    /// Measurement ids stored in [`RoomProfile::measurements`].
+    #[serde(default)]
+    pub measurements: Vec<String>,
+}
+
 /// Verification summary recorded after the corrected-path measurement.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -364,6 +392,10 @@ pub struct RoomProfile {
     /// Measurements (normally five per channel).
     #[serde(default)]
     pub measurements: Vec<RoomMeasurement>,
+    /// Optional index of positions and their per-channel measurements.
+    /// Absent in older single-IR profiles, which still load unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positions: Vec<RoomPositionIndex>,
     /// Target and design caps.
     pub target: RoomTarget,
     /// Designed IIR filter.
@@ -397,6 +429,20 @@ impl RoomProfile {
         self.mic.validate()?;
         for measurement in &self.measurements {
             measurement.validate()?;
+        }
+        for position in &self.positions {
+            if position.id.trim().is_empty() {
+                return Err(RoomProfileError::EmptyField("position.id"));
+            }
+            for measurement in &position.measurements {
+                if !self
+                    .measurements
+                    .iter()
+                    .any(|candidate| &candidate.id == measurement)
+                {
+                    return Err(RoomProfileError::EmptyField("position.measurements"));
+                }
+            }
         }
         self.target.validate()?;
         self.filter.validate()?;
@@ -547,6 +593,12 @@ mod tests {
                 snr_db: Some(42.0),
                 calibration_applied: true,
             }],
+            positions: vec![RoomPositionIndex {
+                id: "p0".to_string(),
+                label: "Point 1".to_string(),
+                channels: vec!["L".to_string()],
+                measurements: vec!["p0-L".to_string()],
+            }],
             target: RoomTarget {
                 curve: vec![
                     RoomTargetPoint { hz: 20.0, db: 6.0 },
@@ -571,6 +623,7 @@ mod tests {
                     hz: 63.0,
                     gain_db: -4.2,
                     q: 4.0,
+                    channel: nf_eq::Channel::Both,
                 }],
                 preamp_db: -3.1,
             },
@@ -665,6 +718,7 @@ mod tests {
                 hz: 1_000.0,
                 gain_db: -1.0,
                 q: 1.0,
+                channel: nf_eq::Channel::Both,
             })
             .collect();
         assert!(profile.validate().is_err());

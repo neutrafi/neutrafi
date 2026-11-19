@@ -67,8 +67,8 @@ pub use import::{
 pub use mic::{MicCalibration, MicError, MicPoint, MicPolarity};
 pub use schema::{
     RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement,
-    RoomMicRef, RoomProfile, RoomProfileError, RoomSidecar, RoomTarget, RoomTargetPoint,
-    RoomVerification, MAX_ROOM_BOOST_DB, MAX_ROOM_CUT_DB, MAX_ROOM_FILTER_BANDS, ROOM_PROFILE_KIND,
-    ROOM_PROFILE_SCHEMA_VERSION,
+    RoomMicRef, RoomPositionIndex, RoomProfile, RoomProfileError, RoomSidecar, RoomTarget,
+    RoomTargetPoint, RoomVerification, MAX_ROOM_BOOST_DB, MAX_ROOM_CUT_DB, MAX_ROOM_FILTER_BANDS,
+    ROOM_PROFILE_KIND, ROOM_PROFILE_SCHEMA_VERSION,
 };
 pub use sweep::{deconvolve, inverse_filter, Deconvolution, SweepError, SweepSpec};

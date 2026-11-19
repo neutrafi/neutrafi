@@ -28,7 +28,11 @@ import {
   activePoints,
   budgetProgress,
   capturedPoints,
+  channelLabel,
   mockRoomCurve,
+  pointChannelState,
+  pointChannelsComplete,
+  requiredChannels,
   suggestedPoint,
   suggestionCopy,
   type LevelState,
@@ -279,21 +283,24 @@ function SetupStep({ state, engine }: StepProps) {
           />
         </dl>
         <div className="mt-3">
-          <p className="nf-label text-[11px]">Sweep channel</p>
+          <p className="nf-label text-[11px]">Measurement channels</p>
           <div className="mt-1">
             <Segmented
-              label="Sweep output channel"
-              value={draft.setup.channel}
+              label="Measurement channels"
+              value={draft.setup.channelMode}
               options={[
-                { value: 'L', label: 'Left' },
-                { value: 'R', label: 'Right' },
+                { value: 'stereo', label: 'Left then right' },
+                { value: 'both', label: 'Both together' },
               ]}
-              onChange={(channel) => engine.setSetup({ channel })}
+              onChange={(channelMode) =>
+                engine.setSetup({ channelMode: channelMode as 'stereo' | 'both' })
+              }
             />
           </div>
           <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            One speaker channel plays each sweep; switch channels and re-run later for the other
-            side.
+            {draft.setup.channelMode === 'stereo'
+              ? 'Each position is swept on the left speaker, then the right. Both responses are stored and designed separately.'
+              : 'One sweep covers the sub or mono output and applies to both channels. Use this for mono/sub-only setups.'}
           </p>
         </div>
         <div className="mt-3">
@@ -1068,16 +1075,38 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
           <ProgressBar value={state.progress} label="Sweep progress" />
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <Segmented
-            label="Captured channel"
-            value={state.draft.setup.channel}
-            options={[
-              { value: 'L', label: 'L' },
-              { value: 'R', label: 'R' },
-            ]}
-            onChange={() => undefined}
-            disabled
-          />
+          <div
+            className="flex items-center gap-2"
+            data-testid="channel-progress"
+            role="status"
+            aria-label="Per-channel progress for this position"
+          >
+            {requiredChannels(state).map((channel) => {
+              const done = nextPoint
+                ? pointChannelState(state, nextPoint).find(
+                    (candidate) => candidate.channel === channel,
+                  )?.done
+                : true
+              return (
+                <span
+                  key={channel}
+                  data-testid={`channel-${channel}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--nf-color-border-subtle)] px-2 py-0.5 font-mono text-[9px]"
+                >
+                  {channelLabel(channel)}
+                  <span
+                    style={{
+                      color: done
+                        ? 'var(--nf-color-feedback-live)'
+                        : 'var(--nf-color-text-tertiary)',
+                    }}
+                  >
+                    {done ? '✓' : '—'}
+                  </span>
+                </span>
+              )
+            })}
+          </div>
           <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
             20 Hz – 20 kHz · fade 10 ms ·{' '}
             {state.draft.setup.timing === 'loopback' ? 'loopback reference' : 'no reference'}
@@ -1188,35 +1217,60 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
 
         <Panel title="Positions" right={`${captured} of ${progress.budget} captured`}>
           <ul className="space-y-1.5" data-testid="position-list">
-            {state.draft.points.map((point) => (
-              <li key={point.id} className="flex items-center gap-2">
-                <span className="min-w-0 flex-1 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
-                  p{point.label} · {point.note ?? 'sample'}
-                </span>
-                <span
-                  className="font-mono text-[8px]"
-                  style={{
-                    color: point.captured
-                      ? 'var(--nf-color-feedback-live)'
-                      : point.skipped
-                        ? 'var(--nf-color-feedback-warning)'
-                        : 'var(--nf-color-text-tertiary)',
-                  }}
-                >
-                  {point.captured ? 'captured' : point.skipped ? 'skipped' : 'pending'}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => void engine.retryPoint(point.id)}
-                  disabled={busy}
-                  aria-label={`Retry point ${point.label}`}
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Retry
-                </Button>
-              </li>
-            ))}
+            {state.draft.points.map((point) => {
+              const channels = pointChannelState(state, point)
+              const complete = pointChannelsComplete(state, point)
+              return (
+                <li key={point.id} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                    p{point.label} · {point.note ?? 'sample'}
+                  </span>
+                  {channels.map(({ channel, done }) => (
+                    <span
+                      key={channel}
+                      data-testid={`point-${point.id}-${channel}`}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[8px]"
+                    >
+                      {channelLabel(channel)}
+                      <span
+                        style={{
+                          color: done
+                            ? 'var(--nf-color-feedback-live)'
+                            : 'var(--nf-color-text-tertiary)',
+                        }}
+                      >
+                        {done ? '✓' : '—'}
+                      </span>
+                    </span>
+                  ))}
+                  <span
+                    className="font-mono text-[8px]"
+                    style={{
+                      color: complete
+                        ? 'var(--nf-color-feedback-live)'
+                        : point.skipped
+                          ? 'var(--nf-color-feedback-warning)'
+                          : 'var(--nf-color-text-tertiary)',
+                    }}
+                  >
+                    {complete ? 'captured' : point.skipped ? 'skipped' : 'pending'}
+                  </span>
+                  {channels.map(({ channel }) => (
+                    <Button
+                      key={`retry-${channel}`}
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => void engine.retryPoint(point.id, channel)}
+                      disabled={busy}
+                      aria-label={`Retry point ${point.label} ${channelLabel(channel)}`}
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      {channelLabel(channel)}
+                    </Button>
+                  ))}
+                </li>
+              )
+            })}
           </ul>
         </Panel>
       </div>
@@ -1563,14 +1617,45 @@ function DesignStep({ state, engine }: StepProps) {
               : 'not designed yet'
         }
       >
-        <ResponseCurve
-          measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
-          target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
-          response={design?.after ?? []}
-          height={224}
-          showLegend={false}
-          ariaLabel="Predicted before and after response against the target"
-        />
+        {design?.room?.channels ? (
+          <div className="grid gap-3 md:grid-cols-2" data-testid="design-channels">
+            {(
+              [
+                ['Left', design.room.channels.left],
+                ['Right', design.room.channels.right],
+              ] as const
+            ).map(([label, channel]) => (
+              <div key={label}>
+                <p className="mb-1 flex items-center justify-between font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                  <span>{label}</span>
+                  <span>
+                    {channel.bands.length} bands
+                    {Math.abs(channel.gainTrimDb) > 1e-9
+                      ? ` · trim ${channel.gainTrimDb.toFixed(1)} dB`
+                      : ''}
+                  </span>
+                </p>
+                <ResponseCurve
+                  measured={channel.measured}
+                  target={channel.target}
+                  response={channel.corrected}
+                  height={180}
+                  showLegend={false}
+                  ariaLabel={`${label} predicted response before and after against the target`}
+                />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <ResponseCurve
+            measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
+            target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
+            response={design?.after ?? []}
+            height={224}
+            showLegend={false}
+            ariaLabel="Predicted before and after response against the target"
+          />
+        )}
         <SeriesLegend
           items={[
             { label: 'before', colour: 'var(--nf-color-chart-series-measured)', dashed: true },
@@ -1656,6 +1741,22 @@ function DesignStep({ state, engine }: StepProps) {
               0% equals bypass but keeps the filter. 100 / 75 / 50 snap.
             </p>
           </div>
+          <div className="mt-3 flex items-start gap-2">
+            <Checkbox
+              id="design-match-level"
+              checked={correction.matchLevel}
+              onCheckedChange={(checked) => setCorrection({ matchLevel: checked === true })}
+            />
+            <div>
+              <label htmlFor="design-match-level" className="text-[11px] font-medium">
+                Match L/R level (gain only)
+              </label>
+              <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                Cuts the louder channel with one broad gain band. Delay differences stay reported,
+                never corrected.
+              </p>
+            </div>
+          </div>
           <div className="mt-3">
             <p className="nf-label text-[11px]">Latency</p>
             <div className="mt-1">
@@ -1700,6 +1801,22 @@ function DesignStep({ state, engine }: StepProps) {
             <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
             <KV label="Abstained" value={design?.room ? 'none' : '60–90 Hz'} warn={!design?.room} />
             <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
+            <KV
+              label="L/R level match"
+              value={
+                design?.room?.channels?.levelMatchDb != null
+                  ? `${design.room.channels.levelMatchDb >= 0 ? '+' : ''}${design.room.channels.levelMatchDb.toFixed(1)} dB`
+                  : '—'
+              }
+            />
+            <KV
+              label="L/R delay match"
+              value={
+                design?.room?.channels?.delayMatchMs != null
+                  ? `${design.room.channels.delayMatchMs >= 0 ? '+' : ''}${design.room.channels.delayMatchMs.toFixed(2)} ms`
+                  : '—'
+              }
+            />
             <KV label="CPU" value="1.8%" />
           </dl>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1761,6 +1878,30 @@ function DesignStep({ state, engine }: StepProps) {
                   label="Deviation 200 Hz–10 kHz"
                   value={`${design.room.deviationBefore.rms200To10kDb.toFixed(2)} → ${design.room.deviationAfter.rms200To10kDb.toFixed(2)} dB`}
                 />
+                {design.room.channels && (
+                  <>
+                    <KV
+                      label="Level match"
+                      value={
+                        design.room.channels.levelMatchDb != null
+                          ? `${design.room.channels.levelMatchDb >= 0 ? '+' : ''}${design.room.channels.levelMatchDb.toFixed(1)} dB L−R`
+                          : '—'
+                      }
+                    />
+                    <KV
+                      label="Delay match"
+                      value={
+                        design.room.channels.delayMatchMs != null
+                          ? `${design.room.channels.delayMatchMs >= 0 ? '+' : ''}${design.room.channels.delayMatchMs.toFixed(2)} ms L−R`
+                          : '—'
+                      }
+                    />
+                    <KV
+                      label="Gain trim"
+                      value={`L ${design.room.channels.left.gainTrimDb.toFixed(1)} · R ${design.room.channels.right.gainTrimDb.toFixed(1)} dB`}
+                    />
+                  </>
+                )}
               </dl>
               <div>
                 <p className="nf-eyebrow">Bands</p>
@@ -1770,6 +1911,7 @@ function DesignStep({ state, engine }: StepProps) {
                       key={`${band.hz}-${index}`}
                       className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]"
                     >
+                      {band.channel === 'left' ? 'L ' : band.channel === 'right' ? 'R ' : ''}
                       {band.hz.toFixed(0)} Hz · {band.gainDb.toFixed(1)} dB · Q {band.q.toFixed(1)}
                     </span>
                   ))}
@@ -2015,19 +2157,46 @@ function VerifyStep({ state, engine }: StepProps) {
       </Panel>
 
       <Panel title="Response overlay" right="before · after · target">
-        <ResponseCurve
-          measured={curves?.before ?? mockRoomCurve('before', state.draft.targetValues)}
-          target={curves?.target ?? mockRoomCurve('target', state.draft.targetValues)}
-          response={
-            curves?.after ??
-            (result?.outcome === 'fail'
-              ? mockRoomCurve('before', state.draft.targetValues)
-              : mockRoomCurve('after', state.draft.targetValues))
-          }
-          height={286}
-          showLegend={false}
-          ariaLabel="Verification response before, after and target"
-        />
+        {curves?.channels?.left || curves?.channels?.right ? (
+          <div className="grid gap-3 md:grid-cols-2" data-testid="verification-channels">
+            {(
+              [
+                ['Left', curves?.channels?.left],
+                ['Right', curves?.channels?.right],
+              ] as const
+            ).map(([label, channel]) =>
+              channel ? (
+                <div key={label}>
+                  <p className="mb-1 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                    {label}
+                  </p>
+                  <ResponseCurve
+                    measured={channel.before}
+                    target={channel.target}
+                    response={channel.after}
+                    height={206}
+                    showLegend={false}
+                    ariaLabel={`${label} verification response before, after and target`}
+                  />
+                </div>
+              ) : null,
+            )}
+          </div>
+        ) : (
+          <ResponseCurve
+            measured={curves?.before ?? mockRoomCurve('before', state.draft.targetValues)}
+            target={curves?.target ?? mockRoomCurve('target', state.draft.targetValues)}
+            response={
+              curves?.after ??
+              (result?.outcome === 'fail'
+                ? mockRoomCurve('before', state.draft.targetValues)
+                : mockRoomCurve('after', state.draft.targetValues))
+            }
+            height={286}
+            showLegend={false}
+            ariaLabel="Verification response before, after and target"
+          />
+        )}
         <SeriesLegend
           items={[
             { label: 'before', colour: 'var(--nf-color-chart-series-measured)', dashed: true },

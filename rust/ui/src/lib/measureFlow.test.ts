@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api'
 import {
   STEP_INDEX,
+  type SurveyChannel,
   canContinue,
   capturedPoints,
   createMockSurveyEngine,
@@ -47,15 +48,26 @@ const QUIET_LEVEL: LevelReading = {
   fix: 'Raise the interface gain or choose another input.',
 }
 
-function captureFor(point: SurveyPoint): SurveyCapture {
+function captureFor(point: SurveyPoint, channel: SurveyChannel): SurveyCapture {
   return {
+    handle: `survey-test/${point.id}/${channel}`,
     pointId: point.id,
     label: point.note ?? `Point ${point.label}`,
+    channel,
     sampleRate: 48_000,
-    ir: [0, 0, 0, 1, 0.4, 0.2, 0.1],
-    directDelayMs: 3.2,
+    preview: [
+      { hz: 20, db: 4 },
+      { hz: 1_000, db: 0 },
+      { hz: 20_000, db: -4 },
+    ],
+    peakDb: -8.2,
+    levelDb: channel === 'right' ? -24.2 : -18.4,
+    directDelayMs: channel === 'right' ? 3.4 : 3.2,
     snrDb: 44,
     rt60S: 0.32,
+    driftPpm: 2.4,
+    driftWarning: null,
+    clipped: false,
   }
 }
 
@@ -148,11 +160,11 @@ describe('live measurement wizard flow', () => {
   it('captures positions, keeps drift warnings and retries a position', async () => {
     const captured: string[] = []
     const providers: SurveyProviders = {
-      capture: async (draft: SurveyDraft, point) => {
-        captured.push(point.id)
+      capture: async (draft: SurveyDraft, point, channel) => {
+        captured.push(`${point.id}:${channel}`)
         expect(draft.setup.inputUid).toBeTruthy()
         return {
-          capture: captureFor(point),
+          capture: captureFor(point, channel),
           summary: captureSummary(point, [
             {
               code: 'measure.no_drift_reference',
@@ -175,9 +187,114 @@ describe('live measurement wizard flow', () => {
     await engine.retryPoint(first.id)
     state = engine.getState()
     expect(capturedPoints(state)).toHaveLength(1)
-    expect(captured).toEqual([first.id, first.id])
+    expect(captured).toEqual([
+      `${first.id}:left`,
+      `${first.id}:right`,
+      `${first.id}:left`,
+      `${first.id}:right`,
+    ])
     expect(state.stepIndex).toBe(STEP_INDEX.measure)
     expect(state.error).toBeNull()
+    engine.dispose()
+  })
+
+  it('captures left then right before marking a position complete', async () => {
+    const channels: SurveyChannel[] = []
+    const providers: SurveyProviders = {
+      capture: async (_draft, point, channel) => {
+        channels.push(channel)
+        return {
+          capture: captureFor(point, channel),
+          summary: captureSummary(point),
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    await engine.capturePoint()
+    const state = engine.getState()
+    expect(channels).toEqual(['left', 'right'])
+    expect(capturedPoints(state)).toHaveLength(1)
+    const point = state.draft.points[0]
+    expect(point.captured).toBe(true)
+    expect(point.channels).toEqual({ left: true, right: true })
+    expect(state.lastCapture?.channel).toBe('right')
+    expect(state.busy).toBeNull()
+    engine.dispose()
+  })
+
+  it('keeps the left channel when the right sweep fails', async () => {
+    const channels: SurveyChannel[] = []
+    const providers: SurveyProviders = {
+      capture: async (_draft, point, channel) => {
+        channels.push(channel)
+        if (channel === 'right') {
+          throw new ApiError({ code: 'measure.no_signal', message: 'No sweep reached the mic.' })
+        }
+        return {
+          capture: captureFor(point, channel),
+          summary: captureSummary(point),
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    await engine.capturePoint()
+    const state = engine.getState()
+    expect(channels).toEqual(['left', 'right'])
+    const point = state.draft.points[0]
+    expect(point.captured).toBe(false)
+    expect(point.channels).toEqual({ left: true })
+    expect(state.busy).toBeNull()
+    expect(state.lastCapture?.accepted).toBe(false)
+    engine.dispose()
+  })
+
+  it('retries a single channel without discarding the other', async () => {
+    const calls: string[] = []
+    const providers: SurveyProviders = {
+      capture: async (_draft, point, channel) => {
+        calls.push(channel)
+        return {
+          capture: captureFor(point, channel),
+          summary: captureSummary(point),
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    await engine.capturePoint()
+    const point = engine.getState().draft.points[0]
+    expect(calls).toEqual(['left', 'right'])
+    await engine.retryPoint(point.id, 'right')
+    expect(calls).toEqual(['left', 'right', 'right'])
+    const state = engine.getState()
+    expect(capturedPoints(state)).toHaveLength(1)
+    expect(state.draft.points[0].channels).toEqual({ left: true, right: true })
+    expect(state.lastCapture?.channel).toBe('right')
+    engine.dispose()
+  })
+
+  it('uses one both-together sweep for mono/sub-only setups', async () => {
+    const channels: SurveyChannel[] = []
+    const providers: SurveyProviders = {
+      capture: async (_draft, point, channel) => {
+        channels.push(channel)
+        return {
+          capture: captureFor(point, channel),
+          summary: captureSummary(point),
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    engine.startSurvey()
+    engine.setSetup({ channelMode: 'both' })
+    for (let step = 0; step < 5; step += 1) engine.next()
+    await engine.capturePoint()
+    expect(channels).toEqual(['both'])
+    const state = engine.getState()
+    expect(state.draft.points[0].captured).toBe(true)
+    expect(state.draft.points[0].channels).toEqual({ both: true })
     engine.dispose()
   })
 
@@ -205,8 +322,8 @@ describe('live measurement wizard flow', () => {
   it('feeds captured IRs to the analysis provider', async () => {
     let analysed: SurveyCapture[] = []
     const providers: SurveyProviders = {
-      capture: async (_draft, point) => ({
-        capture: captureFor(point),
+      capture: async (_draft, point, channel) => ({
+        capture: captureFor(point, channel),
         summary: captureSummary(point),
       }),
       analyze: async (_draft, captures) => {
@@ -235,17 +352,18 @@ describe('live measurement wizard flow', () => {
     engine.finishEarly()
     await engine.analyze()
     const state = engine.getState()
-    expect(analysed).toHaveLength(3)
-    expect(analysed[0].ir.length).toBeGreaterThan(0)
-    expect(state.analysis?.captured).toBe(3)
+    expect(analysed).toHaveLength(6)
+    expect(analysed[0].handle).toContain('survey-test/')
+    expect(analysed[0].preview.length).toBeGreaterThan(0)
+    expect(state.analysis?.captured).toBe(6)
     expect(state.busy).toBeNull()
     engine.dispose()
   })
 
   it('runs a live verification and accepts the measured result', async () => {
     const providers: SurveyProviders = {
-      capture: async (_draft, point) => ({
-        capture: captureFor(point),
+      capture: async (_draft, point, channel) => ({
+        capture: captureFor(point, channel),
         summary: captureSummary(point),
       }),
       analyze: async () => ({

@@ -39,8 +39,14 @@ test('guides a live measurement from permission to a measured verification', asy
     const capture = page.getByTestId('capture-now')
     await expect(capture).toBeEnabled()
     await capture.click()
-    await expect(page.getByText(`Point ${point} accepted`)).toBeVisible()
+    // One position is measured left, then right; the point completes after both.
+    await expect(page.getByText(`Point ${point} R accepted`)).toBeVisible()
+    await expect(page.getByTestId(`point-p${point - 1}-left`)).toContainText('✓')
+    await expect(page.getByTestId(`point-p${point - 1}-right`)).toContainText('✓')
   }
+  // Every position exposes a per-channel retry.
+  await expect(page.getByRole('button', { name: 'Retry point 1 L' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Retry point 1 R' })).toBeEnabled()
   await expect(page.getByTestId('survey-primary')).toHaveText('Finish with 3 points')
   await page.getByTestId('survey-primary').click()
 
@@ -51,6 +57,9 @@ test('guides a live measurement from permission to a measured verification', asy
 
   await page.getByRole('button', { name: /Design correction|Redesign/ }).click()
   await expect(page.getByTestId('design-room')).toBeVisible()
+  await expect(page.getByTestId('design-channels')).toBeVisible()
+  await expect(page.getByTestId('design-channels')).toContainText('Left')
+  await expect(page.getByTestId('design-channels')).toContainText('Right')
   await page.getByTestId('survey-primary').click()
 
   await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
@@ -58,6 +67,7 @@ test('guides a live measurement from permission to a measured verification', asy
 
   await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toBeVisible()
+  await expect(page.getByTestId('verification-channels')).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toContainText(
     'Live processing stayed on during this sweep',
   )
@@ -97,6 +107,6 @@ test('cancelling a sweep reports it honestly and allows a retry', async ({ page 
 
   // The cancelled sweep stored nothing; the same position can be retried.
   await page.getByTestId('capture-now').click()
-  await expect(page.getByText('Point 1 accepted')).toBeVisible()
+  await expect(page.getByText('Point 1 R accepted')).toBeVisible()
   await expect(page.getByTestId('position-list')).toContainText('captured')
 })

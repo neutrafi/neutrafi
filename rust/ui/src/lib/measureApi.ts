@@ -63,8 +63,6 @@ export interface MeasureLevel {
 
 export interface MeasureTake {
   index: number
-  /** Extracted impulse response at the native rate (never raw audio). */
-  ir: number[]
   directDelaySamples: number
   irOffsetSamples: number
   peakIndex: number
@@ -85,10 +83,33 @@ export interface MeasureWarning {
   message: string
 }
 
+/** Opaque desktop capture handle plus the small metrics the wizard renders. */
+export interface MeasureCapture {
+  handle: string
+  surveyId: string
+  pointId: string
+  /** `left`, `right` or `both`. */
+  channel: string
+  label: string
+  sampleRate: number
+  samples: number
+  peakDb: number
+  levelDb: number
+  snrDb: number | null
+  rt60S: number | null
+  directDelayMs: number | null
+  clipped: boolean
+  driftPpm: number | null
+  driftWarning: string | null
+  preview: Array<{ hz: number; db: number }>
+}
+
 export interface MeasureDone {
   jobId: string
   sampleRate: number
   takes: MeasureTake[]
+  /** Present when the request named a survey position/channel. */
+  capture: MeasureCapture | null
   driftPpm: number | null
   driftSamples: number | null
   driftSpanSeconds: number | null
@@ -119,6 +140,16 @@ export interface MeasureStartRequest {
   repeats?: number
   /** Keeps the live correction running so a verification sweep measures it. */
   keepLiveProcessing?: boolean
+  /**
+   * Store the extracted IR desktop-side and return only a handle + metrics.
+   * Survey measurements always set this; the IR never crosses IPC.
+   */
+  capture?: {
+    surveyId: string
+    pointId: string
+    label?: string
+    channel: 'left' | 'right' | 'both'
+  }
 }
 
 export interface MeasureLevelCheckRequest {
@@ -223,12 +254,49 @@ function mockMagnitude(): Array<{ hz: number; db: number }> {
   })
 }
 
-function mockIr(seed: number): number[] {
-  return Array.from({ length: 2048 }, (_, index) => {
-    if (index < 32) return 0
-    const decay = Math.exp(-(index - 32) / 180)
-    return Number((Math.sin(index * 0.37 + seed) * decay * 0.4).toFixed(5))
+function mockPreview(seed: number): Array<{ hz: number; db: number }> {
+  return Array.from({ length: 256 }, (_, index) => {
+    const hz = Number((20 * 1000 ** (index / 255)).toFixed(2))
+    const log = Math.log2(hz)
+    const tilt = Math.sin(log * 1.7 + seed) * 0.7
+    return {
+      hz,
+      db: Number(
+        (
+          4.2 * Math.exp(-((log - Math.log2(70)) ** 2) / 2.4) -
+          1.6 * Math.exp(-((log - Math.log2(420)) ** 2) / 1.8) +
+          tilt
+        ).toFixed(3),
+      ),
+    }
   })
+}
+
+function mockCapture(request: MeasureStartRequest): MeasureCapture | null {
+  const target = request.capture
+  if (!target) return null
+  const seed = target.channel === 'right' ? 1.1 : target.channel === 'both' ? 0.4 : -0.7
+  const levelDb = target.channel === 'right' ? -24.2 : target.channel === 'both' ? -21.0 : -18.4
+  return {
+    handle: `${target.surveyId}/${target.pointId}/${target.channel}`,
+    surveyId: target.surveyId,
+    pointId: target.pointId,
+    channel: target.channel,
+    label: target.label ?? `Point ${target.pointId}`,
+    sampleRate: request.sampleRate ?? 48_000,
+    samples: 21601,
+    peakDb: levelDb + 10,
+    levelDb,
+    snrDb: 44,
+    rt60S: 0.32,
+    directDelayMs: target.channel === 'right' ? 3.4 : 3.2,
+    clipped: false,
+    driftPpm: request.loopbackChannel ? 2.4 : null,
+    driftWarning: request.loopbackChannel
+      ? null
+      : 'No loopback reference: clock drift cannot be measured.',
+    preview: mockPreview(seed),
+  }
 }
 
 function wait(ms: number): Promise<void> {
@@ -310,10 +378,10 @@ class BrowserMeasurementClient implements MeasurementClient {
     return {
       jobId: 'mock-measure',
       sampleRate,
+      capture: mockCapture(request),
       takes: [
         {
           index: 0,
-          ir: mockIr(1.7),
           directDelaySamples: 153.6,
           irOffsetSamples: 480,
           peakIndex: 153,

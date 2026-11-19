@@ -15,6 +15,7 @@
  * number below is a deterministic mock of the designed experience.
  */
 import type { ResponsePoint } from '@/types'
+import { ApiError } from '@/lib/api'
 import {
   MOCK_INPUT_DEVICES,
   isLiveMeasurementAvailable,
@@ -51,7 +52,8 @@ export type SurveyBudgetId = 'quick' | 'standard' | 'thorough'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 export type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
 export type VerificationOutcome = 'pass' | 'marginal' | 'fail'
-export type SurveyChannel = 'L' | 'R'
+export type SurveyChannel = 'left' | 'right' | 'both'
+export type SurveyChannelMode = 'stereo' | 'both'
 export type TimingReference = 'loopback' | 'acoustic' | 'none'
 
 export const SURVEY_BUDGETS: ReadonlyArray<{
@@ -145,7 +147,8 @@ export interface SurveySetup {
   sampleRate: number
   /** Input channel count of the selected device (drives loopback choice). */
   inputChannels?: number
-  channel: SurveyChannel
+  /** `stereo` measures left then right; `both` is one mono/sub-only sweep. */
+  channelMode: SurveyChannelMode
   timing: TimingReference
   timingTested: boolean
   timingMessage: string
@@ -169,29 +172,42 @@ export interface SurveyWarning {
 }
 
 /**
- * A captured listening position. The raw impulse response stays in engine
- * memory and only reaches Rust through `room_analyze_captures`; it is never
- * written to the persisted draft.
+ * A captured listening position. The impulse response stays in the desktop
+ * capture store; the engine only keeps the opaque handle plus the small
+ * metrics/preview the wizard renders.
  */
 export interface SurveyCapture {
+  handle: string
   pointId: string
   label: string
+  channel: SurveyChannel
   sampleRate: number
-  ir: number[]
+  preview: ResponsePoint[]
+  peakDb: number | null
+  levelDb: number | null
   directDelayMs: number | null
   snrDb: number | null
   rt60S: number | null
+  driftPpm: number | null
+  driftWarning: string | null
+  clipped: boolean
 }
 
 export interface CaptureSummary {
   pointId: string
+  channel?: SurveyChannel
+  handle?: string
   accepted: boolean
   message: string
   sampleRate?: number
+  preview?: ResponsePoint[]
+  peakDb?: number
+  levelDb?: number
   directDelayMs?: number | null
   snrDb?: number | null
   rt60S?: number | null
   driftPpm?: number | null
+  driftWarning?: string | null
   clipped?: boolean
   tooQuiet?: boolean
   cancelled?: boolean
@@ -206,6 +222,8 @@ export interface SurveyPoint {
   captured: boolean
   skipped: boolean
   active: boolean
+  /** Per-channel acceptance; `captured` is true only when every one is done. */
+  channels?: Partial<Record<SurveyChannel, boolean>>
   note?: string
 }
 
@@ -236,6 +254,8 @@ export interface CorrectionSettings {
   cutDb: number
   amount: number
   latency: 'minimum' | 'mixed' | 'linear'
+  /** Apply a gain-only trim so the louder channel matches the quieter one. */
+  matchLevel: boolean
 }
 
 export interface SoundingMode {
@@ -266,11 +286,73 @@ export interface SurveyRoomBand {
   hz: number
   gainDb: number
   q: number
+  kind?: string
+  channel?: 'left' | 'right' | 'both'
+}
+
+/** One capture's small summary carried by the analysis. */
+export interface SurveyRoomCaptureRef {
+  handle: string
+  pointId: string
+  label: string
+  channel: SurveyChannel
+  sampleRate: number
+  directDelayMs: number | null
+  snrDb: number | null
+  rt60S: number | null
+  levelDb: number
+  clipped: boolean
+  driftPpm: number | null
+  driftWarning: string | null
+}
+
+/** Per-channel curve and match metrics from `nf-room`. */
+export interface SurveyRoomChannelSummary {
+  channel: string
+  magnitude: ResponsePoint[]
+  levelDb: number | null
+  directDelayMs: number | null
+  snrDb: number | null
+  rt60S: number | null
+  points: number
+}
+
+export interface SurveyRoomChannelAnalysis {
+  left: SurveyRoomChannelSummary | null
+  right: SurveyRoomChannelSummary | null
+  levelMatchDb: number | null
+  delayMatchMs: number | null
+  positions: number
+}
+
+/** One designed channel. */
+export interface SurveyRoomChannelDesign {
+  channel: string
+  bands: SurveyRoomBand[]
+  measured: ResponsePoint[]
+  target: ResponsePoint[]
+  corrected: ResponsePoint[]
+  correction: ResponsePoint[]
+  deviationBefore: SurveyRoomDeviation
+  deviationAfter: SurveyRoomDeviation
+  gainTrimDb: number
+  levelDb: number | null
+  directDelayMs: number | null
+}
+
+export interface SurveyRoomChannelDesigns {
+  left: SurveyRoomChannelDesign
+  right: SurveyRoomChannelDesign
+  levelMatchDb: number | null
+  delayMatchMs: number | null
 }
 
 /** The `nf-room` analysis payload attached by the Tauri adapter. */
 export interface SurveyRoomAnalysis {
   analysisId: string
+  surveyId?: string
+  captures?: SurveyRoomCaptureRef[]
+  channels?: SurveyRoomChannelAnalysis | null
   kind: 'wav' | 'rew' | 'simulated' | string
   source: string
   sampleRate: number
@@ -311,6 +393,7 @@ export interface SurveyRoomDesign {
   deviationAfter: SurveyRoomDeviation
   caps: SurveyRoomCaps
   targetParams: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
+  channels?: SurveyRoomChannelDesigns | null
 }
 
 export interface AnalysisResult {
@@ -326,6 +409,9 @@ export interface AnalysisResult {
   average: ResponsePoint[]
   target: ResponsePoint[]
   overfitRisk: boolean
+  /** Inter-channel match reported by the analysis, when both sides exist. */
+  levelMatchDb?: number | null
+  delayMatchMs?: number | null
   /** Present when the analysis came from the Tauri `nf-room` adapter. */
   room?: SurveyRoomAnalysis
 }
@@ -368,6 +454,10 @@ export interface VerificationResult {
     before: ResponsePoint[]
     after: ResponsePoint[]
     target: ResponsePoint[]
+    channels?: {
+      left?: { before: ResponsePoint[]; after: ResponsePoint[]; target: ResponsePoint[] }
+      right?: { before: ResponsePoint[]; after: ResponsePoint[]; target: ResponsePoint[] }
+    }
   }
 }
 
@@ -436,7 +526,7 @@ export interface SurveyEngine {
   setInput(uid: string): void
   importMic(text: string, fileName: string): Promise<boolean>
   cancelCapture(): Promise<void>
-  retryPoint(id: string): Promise<void>
+  retryPoint(id: string, channel?: SurveyChannel): Promise<void>
   exitSurvey(keepDraft: boolean): void
   goToStep(index: number): void
   next(): void
@@ -573,6 +663,7 @@ function makePoints(budget: SurveyBudgetId): SurveyPoint[] {
     captured: false,
     skipped: false,
     active: true,
+    channels: {},
     note,
   }))
 }
@@ -596,7 +687,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       outputUid: 'mock-system-output',
       sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
       inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
-      channel: 'L',
+      channelMode: 'stereo',
       timing: 'loopback',
       timingTested: true,
       timingMessage: 'Reference heard on both channels · 3.1 ms',
@@ -612,6 +703,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       cutDb: -12,
       amount: 100,
       latency: 'minimum',
+      matchLevel: false,
     },
     ...overrides,
   }
@@ -640,21 +732,69 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
 /** Fill fields added after a draft was saved, so resume never blocks on `undefined`. */
 export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
   const base = createDraft()
+  const savedSetup = (draft.setup ?? {}) as Partial<SurveySetup> & {
+    channel?: 'L' | 'R' | 'stereo' | 'both'
+  }
+  const channelMode: SurveyChannelMode =
+    savedSetup.channelMode === 'both' || savedSetup.channel === 'both' ? 'both' : 'stereo'
   return {
     ...base,
     ...draft,
     setup: {
       ...base.setup,
-      ...(draft.setup ?? {}),
+      ...savedSetup,
       inputUid: draft.setup?.inputUid ?? base.setup.inputUid,
       outputUid: draft.setup?.outputUid ?? base.setup.outputUid,
       sampleRate: draft.setup?.sampleRate ?? base.setup.sampleRate,
       inputChannels: draft.setup?.inputChannels ?? base.setup.inputChannels,
+      channelMode,
     },
-    points: draft.points?.length ? draft.points : base.points,
+    points: (draft.points?.length ? draft.points : base.points).map((point) => ({
+      ...point,
+      channels: { ...(point.channels ?? {}) },
+    })),
     targetValues: { ...base.targetValues, ...(draft.targetValues ?? {}) },
     correction: { ...base.correction, ...(draft.correction ?? {}) },
   }
+}
+
+/** Channels that must be captured at every position for the current setup. */
+export function requiredChannels(state: SurveyState): SurveyChannel[] {
+  return state.draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
+}
+
+/** Human label for a capture channel. */
+export function channelLabel(channel: SurveyChannel): string {
+  switch (channel) {
+    case 'left':
+      return 'L'
+    case 'right':
+      return 'R'
+    default:
+      return 'Both'
+  }
+}
+
+/** Whether one position has accepted one channel. */
+export function pointChannelDone(point: SurveyPoint, channel: SurveyChannel): boolean {
+  if (point.channels?.[channel] === true) return true
+  return channel === 'both' && point.captured
+}
+
+/** Whether every required channel is accepted at one position. */
+export function pointChannelsComplete(state: SurveyState, point: SurveyPoint): boolean {
+  return requiredChannels(state).every((channel) => pointChannelDone(point, channel))
+}
+
+/** Channel checklist for one position, in capture order. */
+export function pointChannelState(
+  state: SurveyState,
+  point: SurveyPoint,
+): Array<{ channel: SurveyChannel; done: boolean }> {
+  return requiredChannels(state).map((channel) => ({
+    channel,
+    done: pointChannelDone(point, channel),
+  }))
 }
 
 export function createInitialState(draft: SurveyDraft = createDraft()): SurveyState {
@@ -1034,13 +1174,20 @@ export type SurveyAction =
   | { type: 'permissionBusy' }
   | { type: 'permissionLoaded'; status: PermissionState }
   | { type: 'micImported'; mic: ImportedMicInfo }
-  | { type: 'uncapturePoint'; id: string }
+  | { type: 'uncapturePoint'; id: string; channel?: SurveyChannel }
   | { type: 'toggleAnchor'; id: string }
   | { type: 'testChirps' }
   | { type: 'beginCapture' }
   | { type: 'captureProgress'; progress: number }
   | { type: 'captureDone'; summary?: CaptureSummary; pointId?: string }
-  | { type: 'captureFailed'; message: string; cancelled?: boolean }
+  | {
+      type: 'captureChannelDone'
+      channel: SurveyChannel
+      summary?: CaptureSummary
+      pointId?: string
+    }
+  | { type: 'captureSettled'; summary?: CaptureSummary }
+  | { type: 'captureFailed'; message: string; cancelled?: boolean; channel?: SurveyChannel }
   | { type: 'pause' }
   | { type: 'finishEarly' }
   | { type: 'skipPoint'; id: string }
@@ -1104,14 +1251,19 @@ function normalizePermission(status: string): PermissionState {
   }
 }
 
-function summaryFor(state: SurveyState, pointId: string): CaptureSummary {
+function summaryFor(
+  state: SurveyState,
+  pointId: string,
+  channel: SurveyChannel = 'left',
+): CaptureSummary {
   const captured = state.draft.points.filter(
     (point) => point.captured || point.id === pointId,
   ).length
   return {
     pointId,
+    channel,
     accepted: true,
-    message: `Point ${captured} accepted · drift 0.4 ms · SNR 46 dB`,
+    message: `Point ${captured} ${channelLabel(channel)} accepted · drift 0.4 ms · SNR 46 dB`,
   }
 }
 
@@ -1276,11 +1428,19 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         micId: 'imported',
       })
     case 'uncapturePoint': {
-      const points = state.draft.points.map((point) =>
-        point.id === action.id
-          ? { ...point, captured: false, skipped: false, active: true }
-          : point,
-      )
+      const points = state.draft.points.map((point) => {
+        if (point.id !== action.id) return point
+        const channels = { ...(point.channels ?? {}) }
+        if (action.channel) delete channels[action.channel]
+        else for (const channel of requiredChannels(state)) delete channels[channel]
+        return {
+          ...point,
+          captured: false,
+          skipped: false,
+          active: true,
+          channels,
+        }
+      })
       return {
         ...withDraft(
           {
@@ -1323,8 +1483,12 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         ? state.draft.points.find((point) => point.id === action.pointId)
         : suggestedPoint(state)
       if (!target) return { ...state, busy: null, progress: 0, levelLive: null }
+      const channels: Partial<Record<SurveyChannel, boolean>> = {
+        ...(target.channels ?? {}),
+      }
+      for (const channel of requiredChannels(state)) channels[channel] = true
       const points = state.draft.points.map((point) =>
-        point.id === target.id ? { ...point, captured: true, skipped: false } : point,
+        point.id === target.id ? { ...point, captured: true, skipped: false, channels } : point,
       )
       const captured = points.filter((point) => point.captured).length
       const summary = action.summary ?? summaryFor(state, target.id)
@@ -1349,6 +1513,52 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         levelLive: null,
       }
     }
+    case 'captureChannelDone': {
+      const target = action.pointId
+        ? state.draft.points.find((point) => point.id === action.pointId)
+        : suggestedPoint(state)
+      if (!target) return { ...state, busy: null, progress: 0, levelLive: null }
+      const channels: Partial<Record<SurveyChannel, boolean>> = {
+        ...(target.channels ?? {}),
+        [action.channel]: true,
+      }
+      const complete = requiredChannels(state).every((channel) => channels[channel] === true)
+      const points = state.draft.points.map((point) =>
+        point.id === target.id ? { ...point, captured: complete, skipped: false, channels } : point,
+      )
+      const summary = action.summary ?? summaryFor(state, target.id, action.channel)
+      return {
+        ...withDraft(
+          {
+            ...state,
+            analysis: null,
+            design: null,
+            verification: null,
+            lastCapture: {
+              ...summary,
+              pointId: target.id,
+              channel: action.channel,
+              accepted: true,
+              message:
+                summary.message ||
+                `${channelLabel(action.channel)} accepted · ${complete ? 'point complete' : 'measuring the other channel'}`,
+            },
+          },
+          { ...state.draft, points },
+        ),
+        busy: complete ? null : 'capture',
+        progress: complete ? 100 : state.progress,
+        levelLive: null,
+      }
+    }
+    case 'captureSettled':
+      return {
+        ...state,
+        busy: null,
+        progress: 100,
+        levelLive: null,
+        lastCapture: action.summary ?? state.lastCapture,
+      }
     case 'captureFailed':
       return {
         ...state,
@@ -1358,6 +1568,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         error: action.message,
         lastCapture: {
           pointId: '',
+          channel: action.channel,
           accepted: false,
           cancelled: action.cancelled ?? false,
           message: action.message,
@@ -1660,10 +1871,13 @@ export interface SurveyProviders {
   capture?(
     draft: SurveyDraft,
     point: SurveyPoint,
+    channel: SurveyChannel,
     onLevel?: (levelDb: number) => void,
     onProgress?: (progress: number) => void,
   ): Promise<SurveyCaptureOutcome>
   cancelCapture?(): Promise<void>
+  /** Free the desktop-side IRs when the survey is cancelled or completed. */
+  release?(draft: SurveyDraft): Promise<void>
   verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
   importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
 }
@@ -1852,7 +2066,34 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       (reading) => commit({ type: 'levelReading', reading }),
     )
   }
-  const captureTask = (pointId?: string) => {
+  const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`
+  /** Rebuild handles for a resumed draft; the IRs stay in the desktop store. */
+  const restoreCaptures = () => {
+    captures.clear()
+    for (const point of state.draft.points) {
+      if (!point.captured) continue
+      for (const channel of requiredChannels(state)) {
+        if (!pointChannelDone(point, channel)) continue
+        captures.set(captureKey(point.id, channel), {
+          handle: `${state.draft.id}/${point.id}/${channel}`,
+          pointId: point.id,
+          label: point.note ?? `Point ${point.label}`,
+          channel,
+          sampleRate: state.draft.setup.sampleRate,
+          preview: [],
+          peakDb: null,
+          levelDb: null,
+          directDelayMs: null,
+          snrDb: null,
+          rt60S: null,
+          driftPpm: null,
+          driftWarning: null,
+          clipped: false,
+        })
+      }
+    }
+  }
+  const captureTask = (pointId?: string, onlyChannel?: SurveyChannel) => {
     const point = pointId
       ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
       : suggestedPoint(state)
@@ -1864,6 +2105,10 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         (progress) => ({ type: 'captureProgress', progress }),
       )
     }
+    const pending = requiredChannels(state).filter(
+      (channel) => (!onlyChannel || channel === onlyChannel) && !pointChannelDone(point, channel),
+    )
+    if (pending.length === 0) return Promise.resolve()
     clearTimer()
     commit({ type: 'beginCapture' })
     commit({ type: 'liveLevel', levelDb: null })
@@ -1872,28 +2117,55 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       progress = Math.min(95, progress + 4)
       commit({ type: 'captureProgress', progress })
     }, 150)
-    return providers.capture!(
-      state.draft,
-      point,
-      (levelDb) => commit({ type: 'liveLevel', levelDb }),
-      (value) =>
-        commit({ type: 'captureProgress', progress: Math.max(progress, Math.round(value * 100)) }),
-    )
-      .then((outcome) => {
-        clearTimer()
-        if (outcome.capture) captures.set(point.id, outcome.capture)
-        else captures.delete(point.id)
-        commit({ type: 'captureDone', summary: outcome.summary, pointId: point.id })
-      })
-      .catch((error: unknown) => {
-        clearTimer()
-        const apiError = normalizeMeasureError(error)
+    return (async () => {
+      let last: CaptureSummary | undefined
+      for (let index = 0; index < pending.length; index += 1) {
+        const channel = pending[index]
+        const base = (index / pending.length) * 100
+        const outcome = await providers.capture!(
+          state.draft,
+          point,
+          channel,
+          (levelDb) => commit({ type: 'liveLevel', levelDb }),
+          (value) =>
+            commit({
+              type: 'captureProgress',
+              progress: Math.max(
+                progress,
+                Math.min(99, Math.round(base + (value * 100) / pending.length)),
+              ),
+            }),
+        )
+        if (!outcome.capture) {
+          throw new ApiError({
+            code: 'measure.no_signal',
+            message: `The ${channelLabel(channel)} sweep finished without a usable capture.`,
+          })
+        }
+        captures.set(captureKey(point.id, channel), outcome.capture)
+        last = outcome.summary
         commit({
-          type: 'captureFailed',
-          message: measureErrorCopy(error),
-          cancelled: apiError.code === 'measure.cancelled',
+          type: 'captureChannelDone',
+          summary: outcome.summary,
+          pointId: point.id,
+          channel,
         })
+      }
+      clearTimer()
+      const current = state.draft.points.find((candidate) => candidate.id === point.id)
+      if (!current || !pointChannelsComplete(state, current)) {
+        commit({ type: 'captureSettled', summary: last })
+      }
+    })().catch((error: unknown) => {
+      clearTimer()
+      const apiError = normalizeMeasureError(error)
+      commit({
+        type: 'captureFailed',
+        message: measureErrorCopy(error),
+        cancelled: apiError.code === 'measure.cancelled',
+        channel: onlyChannel,
       })
+    })
   }
   const loadDevicesTask = async () => {
     if (!providers?.listInputs && !providers?.permission) return
@@ -1927,6 +2199,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     startSurvey() {
       clearTimer()
+      void providers?.release?.(state.draft).catch(() => undefined)
       captures.clear()
       clearSavedDraft()
       commit({ type: 'start' })
@@ -1935,6 +2208,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       clearTimer()
       captures.clear()
       commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
+      restoreCaptures()
     },
     loadDevices: loadDevicesTask,
     async requestPermission() {
@@ -1990,15 +2264,16 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       clearTimer()
       commit({ type: 'pause' })
     },
-    async retryPoint(id) {
+    async retryPoint(id, channel) {
       if (state.busy) return
-      captures.delete(id)
-      commit({ type: 'uncapturePoint', id })
+      const channels = channel ? [channel] : requiredChannels(state)
+      for (const candidate of channels) captures.delete(captureKey(id, candidate))
+      commit({ type: 'uncapturePoint', id, channel })
       if (state.stepIndex !== STEP_INDEX.measure) {
         if (!canGoToStep(state, STEP_INDEX.measure)) return
         commit({ type: 'goto', index: STEP_INDEX.measure })
       }
-      await captureTask(id)
+      await captureTask(id, channel)
     },
     async startDemo() {
       clearTimer()
@@ -2032,6 +2307,10 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
         void providers?.cancelCapture?.().catch(() => undefined)
       }
+      // "Keep draft & exit" is a pause: keep the desktop IRs alive so the
+      // survey can resume in this session. Discarding frees them immediately.
+      if (!keepDraft) void providers?.release?.(state.draft).catch(() => undefined)
+      captures.clear()
       commit({ type: 'exit', keepDraft })
       if (!keepDraft) clearSavedDraft()
     },
@@ -2150,6 +2429,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'acceptVerification' })
       const profile = state.savedProfile
       if (profile) saveRoomProfile(profile)
+      void providers?.release?.(state.draft).catch(() => undefined)
+      captures.clear()
       clearSavedDraft()
     },
     openPhone() {

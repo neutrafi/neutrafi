@@ -8,9 +8,11 @@
 //! ```text
 //! room_import_ir  -> analysis (direct, RT60 bands, SNR, smoothed magnitude)
 //! room_simulate   -> the same analysis for a synthetic shoebox
-//! room_design     -> caps, IIR bands, predicted correction, deviation before/after
-//! room_save_profile -> <app data>/room/<id>/profile.json + ir/impulse.wav
-//!                      and an nf-profile Profile with Correction::Room(RoomRef)
+//! room_analyze_captures -> per-channel analysis from desktop capture handles
+//! room_design     -> caps, per-channel IIR bands, predicted correction, deviation
+//! room_save_profile -> <app data>/room/<id>/profile.json + one IR sidecar per
+//!                      position/channel and an nf-profile Profile with
+//!                      Correction::Room(RoomRef)
 //! ```
 //!
 //! # Where the bands reach the processing path
@@ -23,10 +25,13 @@
 //! `Profile.tone.user_eq`; room correction and the user's tone EQ stay in
 //! different stages (see `nf-correction`).
 //!
-//! All analysis IDs are process-local: the cache holds the IR samples needed to
-//! write the sidecar. Saving an analysis that was imported from REW text (no IR)
-//! fails with `room.save.no_ir`; import a WAV to save a room profile.
+//! All analysis IDs are process-local. Live survey IRs never cross IPC: the
+//! measurement commands store them in `capture_store`, the analysis carries
+//! small handles, and save resolves those handles to write every position's
+//! sidecar. Saving an analysis that was imported from REW text (no IR) fails
+//! with `room.save.no_ir`; import a WAV to save a room profile.
 
+use crate::capture_store::{CaptureChannel, CaptureStore, CaptureStoreError, ResolvedCapture};
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_eq::{FilterKind, ParametricBand};
@@ -36,9 +41,9 @@ use nf_profile::{
 };
 use nf_room::{
     add_white_noise, analyze, design_filter, deviation_metrics, fractional_octave_smoothing,
-    import_wav_ir, parse_rew_text, rt60_bands, FilterCaps, IrAnalysis, MagnitudeSpectrum,
-    MicCalibration, RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind,
-    RoomMeasurement, RoomMicRef, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint,
+    import_wav_ir, parse_rew_text, rt60_bands, FilterCaps, MagnitudeSpectrum, MicCalibration,
+    RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement,
+    RoomMicRef, RoomPositionIndex, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint,
     RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
     ROOM_PROFILE_SCHEMA_VERSION,
 };
@@ -147,11 +152,75 @@ pub struct RoomMode {
     pub q: f64,
 }
 
+/// One capture's small summary, kept on the analysis so save can resolve the
+/// IR later without any audio crossing IPC.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomCaptureRef {
+    pub handle: String,
+    pub point_id: String,
+    pub label: String,
+    pub channel: String,
+    pub sample_rate: u32,
+    pub direct_delay_ms: Option<f64>,
+    pub snr_db: Option<f64>,
+    pub rt60_s: Option<f64>,
+    pub level_db: f64,
+    pub clipped: bool,
+    pub drift_ppm: Option<f64>,
+    pub drift_warning: Option<String>,
+}
+
+/// Per-channel summary of a measured survey.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomChannelSummary {
+    /// `left` or `right`.
+    pub channel: String,
+    /// Averaged 1/6-octave magnitude for this channel.
+    pub magnitude: Vec<RoomPoint>,
+    /// Mean broadband IR level in dBFS.
+    pub level_db: Option<f64>,
+    /// Mean direct-arrival delay in milliseconds.
+    pub direct_delay_ms: Option<f64>,
+    /// Seat SNR in dB.
+    pub snr_db: Option<f64>,
+    /// Seat RT60 in seconds.
+    pub rt60_s: Option<f64>,
+    /// Number of positions that contributed to this channel.
+    pub points: usize,
+}
+
+/// Both measured channels plus their match metrics.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomChannelAnalysis {
+    /// Left-channel summary, when a left (or both) capture exists.
+    pub left: Option<RoomChannelSummary>,
+    /// Right-channel summary, when a right (or both) capture exists.
+    pub right: Option<RoomChannelSummary>,
+    /// `left level - right level` in dB (positive means the left is louder).
+    pub level_match_db: Option<f64>,
+    /// `left delay - right delay` in milliseconds.
+    pub delay_match_ms: Option<f64>,
+    /// Number of distinct measured positions.
+    pub positions: usize,
+}
+
 /// Analysis result shared by import, simulation and the UI survey adapter.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomAnalysis {
     pub analysis_id: String,
+    /// Survey the captures belong to; empty for file/simulated analyses.
+    #[serde(default)]
+    pub survey_id: String,
+    /// Handles + small metrics for every measured capture. Empty for imports.
+    #[serde(default)]
+    pub captures: Vec<RoomCaptureRef>,
+    /// Per-channel curves and match metrics for a measured survey.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<RoomChannelAnalysis>,
     /// `wav`, `rew` or `simulated`.
     pub kind: String,
     /// File name or synthetic preset label.
@@ -275,12 +344,50 @@ impl RoomCapsInput {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomDesignBand {
     pub hz: f64,
     pub gain_db: f64,
     pub q: f64,
+    /// `peaking`, `lowShelf`, `highShelf`, `lowPass`, `highPass`, `notch`,
+    /// `bandPass` or `allPass`.
+    #[serde(default = "default_band_kind")]
+    pub kind: String,
+    /// `left`, `right` or `both`.
+    #[serde(default = "default_band_channel")]
+    pub channel: String,
+}
+
+fn default_band_kind() -> String {
+    "peaking".to_string()
+}
+
+fn default_band_channel() -> String {
+    "both".to_string()
+}
+
+impl RoomDesignBand {
+    fn filter_kind(&self) -> FilterKind {
+        match self.kind.as_str() {
+            "lowShelf" => FilterKind::LowShelf,
+            "highShelf" => FilterKind::HighShelf,
+            "lowPass" => FilterKind::LowPass,
+            "highPass" => FilterKind::HighPass,
+            "notch" => FilterKind::Notch,
+            "bandPass" => FilterKind::BandPass,
+            "allPass" => FilterKind::AllPass,
+            _ => FilterKind::Peaking,
+        }
+    }
+
+    fn eq_channel(&self) -> nf_eq::Channel {
+        match self.channel.as_str() {
+            "left" => nf_eq::Channel::Left,
+            "right" => nf_eq::Channel::Right,
+            _ => nf_eq::Channel::Both,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -295,6 +402,37 @@ pub struct RoomDeviation {
     pub max_abs_db: f64,
 }
 
+/// One designed channel: its bands, curves and deviation metrics.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomChannelDesign {
+    /// `left` or `right`.
+    pub channel: String,
+    pub bands: Vec<RoomDesignBand>,
+    pub measured: Vec<RoomPoint>,
+    pub target: Vec<RoomPoint>,
+    pub corrected: Vec<RoomPoint>,
+    pub correction: Vec<RoomPoint>,
+    pub deviation_before: RoomDeviation,
+    pub deviation_after: RoomDeviation,
+    /// Static level trim applied to this channel in dB (gain-only match).
+    pub gain_trim_db: f64,
+    /// Measured broadband level for this channel in dBFS.
+    pub level_db: Option<f64>,
+    /// Measured direct delay for this channel in milliseconds.
+    pub direct_delay_ms: Option<f64>,
+}
+
+/// Per-channel design for a stereo measured survey.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomChannelDesigns {
+    pub left: RoomChannelDesign,
+    pub right: RoomChannelDesign,
+    pub level_match_db: Option<f64>,
+    pub delay_match_ms: Option<f64>,
+}
+
 /// Designer output, including the curves the UI overlays.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -302,7 +440,9 @@ pub struct RoomDesignResult {
     pub design_id: String,
     pub analysis_id: String,
     pub sample_rate: u32,
+    /// Combined band list; each band names its channel.
     pub bands: Vec<RoomDesignBand>,
+    /// Shared preamp for every channel (the most conservative attenuation).
     pub preamp_db: f64,
     pub measured: Vec<RoomPoint>,
     pub target: Vec<RoomPoint>,
@@ -312,6 +452,9 @@ pub struct RoomDesignResult {
     pub deviation_after: RoomDeviation,
     pub caps: RoomCaps,
     pub target_params: TargetParams,
+    /// Present when the analysis had per-channel curves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channels: Option<RoomChannelDesigns>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -327,22 +470,6 @@ pub struct RoomMicInput {
     /// hashed; the room profile references the original bytes.
     #[serde(default)]
     pub calibration_text: Option<String>,
-}
-
-/// One live measurement position handed back by the measurement session.
-///
-/// Only the extracted impulse response crosses IPC: the desktop command runs
-/// the same `nf-room` analysis as a WAV import and averages the smoothed
-/// magnitude across positions.
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RoomCaptureInput {
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default)]
-    pub point_id: Option<String>,
-    pub sample_rate: u32,
-    pub ir: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -369,8 +496,10 @@ pub struct RoomSaveResult {
     pub room_profile: RoomProfile,
     /// App-data-relative path of the room document.
     pub room_profile_path: String,
-    /// App-data-relative path of the IR sidecar.
+    /// App-data-relative path of the primary IR sidecar.
     pub ir_path: String,
+    /// Every IR sidecar written for this profile (one per position/channel).
+    pub ir_paths: Vec<String>,
     pub sha256: String,
     pub activated: bool,
 }
@@ -666,6 +795,9 @@ fn build_analysis(
     };
     let summary = RoomAnalysis {
         analysis_id: next_id("analysis"),
+        survey_id: String::new(),
+        captures: Vec::new(),
+        channels: None,
         kind: kind.to_string(),
         source,
         sample_rate,
@@ -733,6 +865,9 @@ fn analyze_rew_text(text: &str, source: String) -> Result<RoomAnalysis, RoomComm
     let modes = detect_modes(&magnitude);
     Ok(RoomAnalysis {
         analysis_id: next_id("analysis"),
+        survey_id: String::new(),
+        captures: Vec::new(),
+        channels: None,
         kind: "rew".to_string(),
         source,
         sample_rate: DEFAULT_SAMPLE_RATE,
@@ -930,85 +1065,217 @@ fn simulate_analysis(preset: &str) -> Result<RoomAnalysis, RoomCommandError> {
 /// Minimum impulse-response length accepted from a live capture.
 const MIN_CAPTURE_SAMPLES: usize = 256;
 
+fn capture_error(error: CaptureStoreError) -> RoomCommandError {
+    RoomCommandError::new(error.code(), error.to_string())
+}
+
+fn average_curves(curves: &[&Vec<RoomPoint>]) -> Option<Vec<RoomPoint>> {
+    let first = curves.first()?;
+    let count = curves.len() as f64;
+    Some(
+        first
+            .iter()
+            .enumerate()
+            .map(|(index, point)| RoomPoint {
+                hz: point.hz,
+                db: curves.iter().map(|curve| curve[index].db).sum::<f64>() / count,
+            })
+            .collect(),
+    )
+}
+
+fn mean_level(resolved: &[ResolvedCapture], indices: &[usize]) -> Option<f64> {
+    if indices.is_empty() {
+        return None;
+    }
+    let sum: f64 = indices
+        .iter()
+        .map(|index| resolved[*index].summary.level_db)
+        .sum();
+    Some(sum / indices.len() as f64)
+}
+
+fn mean_delay(resolved: &[ResolvedCapture], indices: &[usize]) -> Option<f64> {
+    let mut values = indices
+        .iter()
+        .filter_map(|index| resolved[*index].summary.direct_delay_ms);
+    let first = values.next()?;
+    let (sum, count) = values.fold((first, 1usize), |(sum, count), value| {
+        (sum + value, count + 1)
+    });
+    Some(sum / count as f64)
+}
+
+fn channel_summary(
+    channel: &str,
+    resolved: &[ResolvedCapture],
+    curves: &[Vec<RoomPoint>],
+    indices: &[usize],
+) -> Option<RoomChannelSummary> {
+    if indices.is_empty() {
+        return None;
+    }
+    let borrowed: Vec<&Vec<RoomPoint>> = indices.iter().map(|index| &curves[*index]).collect();
+    let magnitude = average_curves(&borrowed)?;
+    let mut points: Vec<&str> = indices
+        .iter()
+        .map(|index| resolved[*index].summary.point_id.as_str())
+        .collect();
+    points.sort_unstable();
+    points.dedup();
+    let first = &resolved[indices[0]].summary;
+    Some(RoomChannelSummary {
+        channel: channel.to_string(),
+        magnitude,
+        level_db: mean_level(resolved, indices),
+        direct_delay_ms: mean_delay(resolved, indices),
+        snr_db: first.snr_db,
+        rt60_s: first.rt60_s,
+        points: points.len(),
+    })
+}
+
+fn capture_ref(capture: &ResolvedCapture) -> RoomCaptureRef {
+    let summary = &capture.summary;
+    RoomCaptureRef {
+        handle: summary.handle.clone(),
+        point_id: summary.point_id.clone(),
+        label: summary.label.clone(),
+        channel: summary.channel.as_str().to_string(),
+        sample_rate: summary.sample_rate,
+        direct_delay_ms: summary.direct_delay_ms,
+        snr_db: summary.snr_db,
+        rt60_s: summary.rt60_s,
+        level_db: summary.level_db,
+        clipped: summary.clipped,
+        drift_ppm: summary.drift_ppm,
+        drift_warning: summary.drift_warning.clone(),
+    }
+}
+
 /// Analyse the impulse responses captured at each listening position.
 ///
-/// The seat capture is the timing reference (direct delay, RT60, SNR); the
-/// reported magnitude is the arithmetic mean of every position's 1/6-octave
-/// curve so the design sees the spatial average. The seat IR is cached as the
-/// profile sidecar, matching what a single WAV import would store.
+/// Handles are resolved from the desktop capture store, so no audio crosses
+/// IPC. The reported magnitude averages every position; per-channel curves are
+/// reported separately so design and verify can show L and R. The first
+/// capture is the timing reference for direct delay, RT60 and SNR.
 fn analyze_captures_blocking(
-    captures: Vec<RoomCaptureInput>,
+    store: &CaptureStore,
+    survey_id: &str,
+    handles: &[String],
 ) -> Result<RoomAnalysis, RoomCommandError> {
-    if captures.is_empty() {
+    if handles.is_empty() {
         return Err(RoomCommandError::new(
             "room.analyze.empty",
             "no measurement captures were provided",
         ));
     }
-    let sample_rate = captures[0].sample_rate;
-    if !(8_000..=384_000).contains(&sample_rate) {
-        return Err(RoomCommandError::new(
-            "room.analyze.sample_rate",
-            format!("capture sample rate {sample_rate} is outside 8000-384000 Hz"),
-        ));
-    }
-    let mut grid: Option<Vec<f64>> = None;
-    let mut magnitude_sum: Vec<f64> = Vec::new();
-    let mut first_samples: Vec<f64> = Vec::new();
-    let mut seat_analysis: Option<IrAnalysis> = None;
-    for (index, capture) in captures.iter().enumerate() {
-        if capture.sample_rate != sample_rate {
+    let resolved = store.resolve(survey_id, handles).map_err(capture_error)?;
+    let sample_rate = resolved[0].summary.sample_rate;
+    let mut analyses = Vec::with_capacity(resolved.len());
+    let mut curves = Vec::with_capacity(resolved.len());
+    for capture in &resolved {
+        if capture.summary.sample_rate != sample_rate {
             return Err(RoomCommandError::new(
                 "room.analyze.sample_rate",
                 format!(
                     "capture {} uses {} Hz; every point must share one sample rate",
-                    index + 1,
-                    capture.sample_rate
+                    capture.summary.label, capture.summary.sample_rate
                 ),
             ));
         }
-        if capture.ir.len() < MIN_CAPTURE_SAMPLES {
+        if capture.samples.len() < MIN_CAPTURE_SAMPLES {
             return Err(RoomCommandError::new(
                 "room.analyze.capture",
                 format!(
                     "capture {} has {} samples; need at least {MIN_CAPTURE_SAMPLES}",
-                    index + 1,
-                    capture.ir.len()
+                    capture.summary.label,
+                    capture.samples.len()
                 ),
             ));
         }
-        if capture.ir.iter().any(|sample| !sample.is_finite()) {
+        let analysis = analyze(&capture.samples, sample_rate)
+            .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
+        curves.push(smoothed_spectrum(&analysis.magnitude)?);
+        analyses.push(analysis);
+    }
+    let left_indices: Vec<usize> = resolved
+        .iter()
+        .enumerate()
+        .filter(|(_, capture)| {
+            matches!(
+                capture.summary.channel,
+                CaptureChannel::Left | CaptureChannel::Both
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let right_indices: Vec<usize> = resolved
+        .iter()
+        .enumerate()
+        .filter(|(_, capture)| {
+            matches!(
+                capture.summary.channel,
+                CaptureChannel::Right | CaptureChannel::Both
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let left = channel_summary("left", &resolved, &curves, &left_indices);
+    let right = channel_summary("right", &resolved, &curves, &right_indices);
+    let level_match_db = match (
+        mean_level(&resolved, &left_indices),
+        mean_level(&resolved, &right_indices),
+    ) {
+        (Some(left), Some(right)) if !left_indices.is_empty() && !right_indices.is_empty() => {
+            Some(left - right)
+        }
+        _ => None,
+    };
+    let delay_match_ms = match (
+        mean_delay(&resolved, &left_indices),
+        mean_delay(&resolved, &right_indices),
+    ) {
+        (Some(left), Some(right)) if !left_indices.is_empty() && !right_indices.is_empty() => {
+            Some(left - right)
+        }
+        _ => None,
+    };
+    let mut position_ids: Vec<&str> = resolved
+        .iter()
+        .map(|capture| capture.summary.point_id.as_str())
+        .collect();
+    position_ids.sort_unstable();
+    position_ids.dedup();
+    let channels = RoomChannelAnalysis {
+        left: left.clone(),
+        right: right.clone(),
+        level_match_db,
+        delay_match_ms,
+        positions: position_ids.len(),
+    };
+    let frequencies: Vec<f64> = curves[0].iter().map(|point| point.hz).collect();
+    let magnitude = match (&left, &right) {
+        (Some(left), Some(right)) => frequencies
+            .iter()
+            .enumerate()
+            .map(|(index, hz)| RoomPoint {
+                hz: *hz,
+                db: (left.magnitude[index].db + right.magnitude[index].db) / 2.0,
+            })
+            .collect(),
+        (Some(left), None) => left.magnitude.clone(),
+        (None, Some(right)) => right.magnitude.clone(),
+        (None, None) => {
             return Err(RoomCommandError::new(
                 "room.analyze.capture",
-                format!("capture {} contains a non-finite sample", index + 1),
-            ));
+                "the captures had no left or right channel",
+            ))
         }
-        let analysis = analyze(&capture.ir, sample_rate)
-            .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
-        let curve = smoothed_spectrum(&analysis.magnitude)?;
-        if index == 0 {
-            first_samples = capture.ir.clone();
-            grid = Some(curve.iter().map(|point| point.hz).collect());
-            magnitude_sum = curve.iter().map(|point| point.db).collect();
-            seat_analysis = Some(analysis);
-        } else {
-            for (sum, point) in magnitude_sum.iter_mut().zip(curve.iter()) {
-                *sum += point.db;
-            }
-        }
-    }
-    let frequencies = grid.expect("first capture populates the grid");
-    let positions = captures.len() as f64;
-    let magnitude: Vec<RoomPoint> = frequencies
-        .iter()
-        .zip(magnitude_sum.iter())
-        .map(|(hz, sum)| RoomPoint {
-            hz: *hz,
-            db: *sum / positions,
-        })
-        .collect();
-    let seat = seat_analysis.expect("the first capture is analysed");
-    let bands = rt60_bands(&first_samples, sample_rate, &RT60_CENTERS_HZ)
+    };
+    let seat = &resolved[0];
+    let seat_analysis = &analyses[0];
+    let bands = rt60_bands(&seat.samples, sample_rate, &RT60_CENTERS_HZ)
         .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
     let rt60_bands = bands
         .into_iter()
@@ -1020,43 +1287,62 @@ fn analyze_captures_blocking(
         })
         .collect();
     let modes = detect_modes(&magnitude);
-    let labels: Vec<String> = captures
-        .iter()
-        .enumerate()
-        .map(|(index, capture)| {
-            capture
-                .label
-                .clone()
-                .or_else(|| capture.point_id.clone())
-                .unwrap_or_else(|| format!("position {}", index + 1))
-        })
-        .collect();
+    let mut labels: Vec<String> = Vec::new();
+    for capture in &resolved {
+        if !labels.iter().any(|label| label == &capture.summary.label) {
+            labels.push(capture.summary.label.clone());
+        }
+    }
+    let positions = position_ids.len();
     let mut notes = vec![format!(
-        "Averaged {} live measurement position(s) with 1/6-octave smoothing.",
-        captures.len()
+        "Averaged {positions} live measurement position(s) with 1/6-octave smoothing."
     )];
-    if captures.len() == 1 {
+    if let Some(level_match_db) = level_match_db {
+        notes.push(format!(
+            "Inter-channel level match: {level_match_db:+.1} dB (left minus right)."
+        ));
+    }
+    if let Some(delay_match_ms) = delay_match_ms {
+        notes.push(format!(
+            "Inter-channel delay match: {delay_match_ms:+.2} ms (left minus right)."
+        ));
+    }
+    notes.push(format!(
+        "Channels: {} left position(s), {} right position(s).",
+        left.as_ref().map(|channel| channel.points).unwrap_or(0),
+        right.as_ref().map(|channel| channel.points).unwrap_or(0)
+    ));
+    if positions == 1 {
         notes.push(
             "One position measured: spatial coverage is limited, so low-frequency confidence is lower."
                 .to_string(),
         );
     }
-    notes.push(format!("Seat reference: {}.", labels[0]));
+    notes.push(format!(
+        "Seat reference: {} ({}).",
+        seat.summary.label,
+        seat.summary.channel.as_str()
+    ));
     let summary = RoomAnalysis {
         analysis_id: next_id("analysis"),
+        survey_id: survey_id.to_string(),
+        captures: resolved.iter().map(capture_ref).collect(),
+        channels: Some(channels),
         kind: "measured".to_string(),
         source: format!("Measured: {}", labels.join(", ")),
         sample_rate,
-        direct_delay_samples: Some(seat.direct.delay_samples),
-        direct_delay_ms: Some(seat.direct.delay_samples / f64::from(sample_rate) * 1_000.0),
+        direct_delay_samples: Some(seat_analysis.direct.delay_samples),
+        direct_delay_ms: Some(
+            seat_analysis.direct.delay_samples / f64::from(sample_rate) * 1_000.0,
+        ),
         direct: Some(RoomDirect {
-            peak_index: seat.direct.peak_index,
-            delay_samples: seat.direct.delay_samples,
-            onset_index: seat.direct.onset_index,
-            peak_db: seat.direct.peak_db,
+            peak_index: seat_analysis.direct.peak_index,
+            delay_samples: seat_analysis.direct.delay_samples,
+            onset_index: seat_analysis.direct.onset_index,
+            peak_db: seat_analysis.direct.peak_db,
         }),
-        snr_db: seat.snr_db,
-        rt60: seat.rt60.map(|rt60| RoomRt60 {
+        snr_db: seat_analysis.snr_db,
+        rt60: seat_analysis.rt60.map(|rt60| RoomRt60 {
             t20_s: rt60.t20_s,
             t30_s: rt60.t30_s,
             rt60_s: rt60.rt60_s,
@@ -1069,7 +1355,7 @@ fn analyze_captures_blocking(
     };
     lock_cache()?.insert(CachedAnalysis {
         sample_rate,
-        samples: first_samples,
+        samples: seat.samples.clone(),
         summary: summary.clone(),
     });
     Ok(summary)
@@ -1097,10 +1383,11 @@ fn design_blocking(
     magnitude: Option<Vec<RoomPoint>>,
     target: TargetParams,
     caps: Option<RoomCapsInput>,
+    correct_level: bool,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     let caps_input = caps.unwrap_or_default();
     let resolved_caps = caps_input.resolved();
-    let (analysis_id, sample_rate, points) = match analysis_id {
+    let (analysis_id, sample_rate, points, analysis) = match analysis_id {
         Some(id) => {
             let guard = lock_cache()?;
             let cached = guard.get(&id).ok_or_else(|| {
@@ -1109,7 +1396,12 @@ fn design_blocking(
                     format!("analysis `{id}` is not cached; import or simulate again"),
                 )
             })?;
-            (id, cached.sample_rate, cached.summary.magnitude.clone())
+            (
+                id,
+                cached.sample_rate,
+                cached.summary.magnitude.clone(),
+                Some(cached.summary.clone()),
+            )
         }
         None => {
             let points = magnitude.ok_or_else(|| {
@@ -1118,7 +1410,7 @@ fn design_blocking(
                     "provide `analysisId` or `magnitude` points",
                 )
             })?;
-            (String::new(), DEFAULT_SAMPLE_RATE, points)
+            (String::new(), DEFAULT_SAMPLE_RATE, points, None)
         }
     };
     if points.len() < 8 {
@@ -1136,55 +1428,294 @@ fn design_blocking(
     target
         .validate()
         .map_err(|error| RoomCommandError::new("room.design.target", error.to_string()))?;
+
+    let per_channel = analysis.as_ref().and_then(|summary| {
+        let channels = summary.channels.as_ref()?;
+        let left = channels.left.as_ref()?;
+        let right = channels.right.as_ref()?;
+        let both_only = !summary.captures.is_empty()
+            && summary
+                .captures
+                .iter()
+                .all(|capture| capture.channel == "both");
+        if both_only || left.magnitude.len() < 8 || right.magnitude.len() < 8 {
+            return None;
+        }
+        Some((channels.clone(), left.clone(), right.clone()))
+    });
+
+    if let Some((channels, left, right)) = per_channel {
+        let frequencies: Vec<f64> = left.magnitude.iter().map(|point| point.hz).collect();
+        if right.magnitude.len() != frequencies.len() {
+            return Err(RoomCommandError::new(
+                "room.design.channel",
+                "left and right magnitudes do not share a frequency grid",
+            ));
+        }
+        let target_db: Vec<f64> = frequencies
+            .iter()
+            .map(|hz| nf_target::response_db(&target, *hz))
+            .collect();
+        let mut channel_caps = caps_input.to_filter_caps();
+        let per_channel_bands =
+            (channel_caps.max_bands.min(nf_room::MAX_ROOM_FILTER_BANDS) / 2).max(1);
+        channel_caps.max_bands = if correct_level {
+            per_channel_bands.saturating_sub(1).max(1)
+        } else {
+            per_channel_bands
+        };
+        let level_match = channels.level_match_db;
+        let (trim_left, trim_right) = if correct_level {
+            // The room schema caps a band at -12 dB; a larger mismatch is
+            // reported in full but only this much can be trimmed safely.
+            let limit = -f64::from(nf_room::MAX_ROOM_CUT_DB);
+            match level_match {
+                Some(value) if value > 0.0 => ((-value).max(limit), 0.0),
+                Some(value) if value < 0.0 => (0.0, value.max(limit)),
+                _ => (0.0, 0.0),
+            }
+        } else {
+            (0.0, 0.0)
+        };
+        let left_db: Vec<f64> = left.magnitude.iter().map(|point| point.db).collect();
+        let right_db: Vec<f64> = right.magnitude.iter().map(|point| point.db).collect();
+        let left_parts = channel_design(
+            &frequencies,
+            &left_db,
+            &target_db,
+            sample_rate,
+            &channel_caps,
+            "left",
+            trim_left,
+        )?;
+        let right_parts = channel_design(
+            &frequencies,
+            &right_db,
+            &target_db,
+            sample_rate,
+            &channel_caps,
+            "right",
+            trim_right,
+        )?;
+        let preamp_db = left_parts.preamp_db.min(right_parts.preamp_db).min(0.0);
+        let mut left_design = left_parts.design;
+        left_design.level_db = left.level_db;
+        left_design.direct_delay_ms = left.direct_delay_ms;
+        let mut right_design = right_parts.design;
+        right_design.level_db = right.level_db;
+        right_design.direct_delay_ms = right.direct_delay_ms;
+        let mut bands = left_design.bands.clone();
+        bands.extend(right_design.bands.iter().cloned());
+        let measured_left: Vec<f64> = left_design.measured.iter().map(|point| point.db).collect();
+        let measured_right: Vec<f64> = right_design.measured.iter().map(|point| point.db).collect();
+        let corrected_left: Vec<f64> = left_design.corrected.iter().map(|point| point.db).collect();
+        let corrected_right: Vec<f64> = right_design
+            .corrected
+            .iter()
+            .map(|point| point.db)
+            .collect();
+        let correction_left: Vec<f64> = left_design
+            .correction
+            .iter()
+            .map(|point| point.db)
+            .collect();
+        let correction_right: Vec<f64> = right_design
+            .correction
+            .iter()
+            .map(|point| point.db)
+            .collect();
+        let measured: Vec<f64> = measured_left
+            .iter()
+            .zip(measured_right.iter())
+            .map(|(left, right)| (left + right) / 2.0)
+            .collect();
+        let corrected: Vec<f64> = corrected_left
+            .iter()
+            .zip(corrected_right.iter())
+            .map(|(left, right)| (left + right) / 2.0)
+            .collect();
+        let correction: Vec<f64> = correction_left
+            .iter()
+            .zip(correction_right.iter())
+            .map(|(left, right)| (left + right) / 2.0)
+            .collect();
+        let before =
+            deviation_metrics(&frequencies, &measured, &target_db).map_err(design_error)?;
+        let after =
+            deviation_metrics(&frequencies, &corrected, &target_db).map_err(design_error)?;
+        let target_points: Vec<RoomPoint> = frequencies
+            .iter()
+            .zip(target_db.iter())
+            .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+            .collect();
+        return Ok(RoomDesignResult {
+            design_id: next_id("design"),
+            analysis_id,
+            sample_rate,
+            bands,
+            preamp_db,
+            measured: frequencies
+                .iter()
+                .zip(measured.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            target: target_points,
+            corrected: frequencies
+                .iter()
+                .zip(corrected.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            correction: frequencies
+                .iter()
+                .zip(correction.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            deviation_before: deviation(before),
+            deviation_after: deviation(after),
+            caps: resolved_caps,
+            target_params: target,
+            channels: Some(RoomChannelDesigns {
+                left: left_design,
+                right: right_design,
+                level_match_db: channels.level_match_db,
+                delay_match_ms: channels.delay_match_ms,
+            }),
+        });
+    }
+
     let frequencies: Vec<f64> = points.iter().map(|point| point.hz).collect();
     let measured: Vec<f64> = points.iter().map(|point| point.db).collect();
     let target_db: Vec<f64> = frequencies
         .iter()
         .map(|hz| nf_target::response_db(&target, *hz))
         .collect();
-    let before = deviation_metrics(&frequencies, &measured, &target_db).map_err(design_error)?;
-    let design = design_filter(&nf_room::DesignRequest {
-        frequencies_hz: &frequencies,
-        measured_db: &measured,
-        target_db: &target_db,
+    let parts = channel_design(
+        &frequencies,
+        &measured,
+        &target_db,
         sample_rate,
-        caps: caps_input.to_filter_caps(),
-    })
-    .map_err(design_error)?;
+        &caps_input.to_filter_caps(),
+        "both",
+        0.0,
+    )?;
     Ok(RoomDesignResult {
         design_id: next_id("design"),
         analysis_id,
         sample_rate,
-        bands: design
-            .bands
-            .iter()
-            .map(|band| RoomDesignBand {
-                hz: band.frequency_hz,
-                gain_db: band.gain_db,
-                q: band.q,
-            })
-            .collect(),
-        preamp_db: design.preamp_db,
-        measured: points,
-        target: frequencies
-            .iter()
-            .zip(target_db.iter())
-            .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
-            .collect(),
-        corrected: frequencies
-            .iter()
-            .zip(design.predicted_db.iter())
-            .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
-            .collect(),
-        correction: frequencies
-            .iter()
-            .zip(design.correction_db.iter())
-            .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
-            .collect(),
-        deviation_before: deviation(before),
-        deviation_after: deviation(design.deviation),
+        bands: parts.design.bands.clone(),
+        preamp_db: parts.preamp_db,
+        measured: parts.design.measured.clone(),
+        target: parts.design.target.clone(),
+        corrected: parts.design.corrected.clone(),
+        correction: parts.design.correction.clone(),
+        deviation_before: parts.design.deviation_before,
+        deviation_after: parts.design.deviation_after,
         caps: resolved_caps,
         target_params: target,
+        channels: None,
+    })
+}
+
+struct ChannelDesignParts {
+    design: RoomChannelDesign,
+    preamp_db: f64,
+}
+
+fn channel_design(
+    frequencies: &[f64],
+    measured_db: &[f64],
+    target_db: &[f64],
+    sample_rate: u32,
+    caps: &FilterCaps,
+    channel: &str,
+    gain_trim_db: f64,
+) -> Result<ChannelDesignParts, RoomCommandError> {
+    let before = deviation_metrics(frequencies, measured_db, target_db).map_err(design_error)?;
+    let design = design_filter(&nf_room::DesignRequest {
+        frequencies_hz: frequencies,
+        measured_db,
+        target_db,
+        sample_rate,
+        caps: caps.clone(),
+    })
+    .map_err(design_error)?;
+    let mut bands: Vec<RoomDesignBand> = design
+        .bands
+        .iter()
+        .map(|band| RoomDesignBand {
+            hz: band.frequency_hz,
+            gain_db: band.gain_db,
+            q: band.q,
+            kind: "peaking".to_string(),
+            channel: channel.to_string(),
+        })
+        .collect();
+    // `design_filter` fits inside the caps' frequency range, so its predicted
+    // curves cover a prefix of our grid. Expand them back so every returned
+    // curve shares one frequency grid (and the L/R curves can be compared).
+    let nyquist = f64::from(sample_rate) * 0.5;
+    let usable: Vec<usize> = frequencies
+        .iter()
+        .enumerate()
+        .filter(|(_, hz)| {
+            **hz >= caps.min_frequency_hz && **hz <= caps.max_frequency_hz.min(nyquist * 0.95)
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let mut correction_db = vec![0.0; frequencies.len()];
+    for (position, index) in usable.iter().enumerate() {
+        correction_db[*index] = design.correction_db[position] + gain_trim_db;
+    }
+    let predicted_db: Vec<f64> = measured_db
+        .iter()
+        .zip(correction_db.iter())
+        .map(|(measured, correction)| measured + correction)
+        .collect();
+    let mut preamp_db = design.preamp_db;
+    if gain_trim_db.abs() > 1e-9 {
+        // A low shelf at 20 Hz is effectively a broadband gain for the audio
+        // band; it gives the gain-only L/R match a real executable band.
+        bands.push(RoomDesignBand {
+            hz: 20.0,
+            gain_db: gain_trim_db,
+            q: 0.7,
+            kind: "lowShelf".to_string(),
+            channel: channel.to_string(),
+        });
+        preamp_db = (preamp_db + gain_trim_db.min(0.0)).min(0.0);
+    }
+    let after = deviation_metrics(frequencies, &predicted_db, target_db).map_err(design_error)?;
+    Ok(ChannelDesignParts {
+        design: RoomChannelDesign {
+            channel: channel.to_string(),
+            bands,
+            measured: frequencies
+                .iter()
+                .zip(measured_db.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            target: frequencies
+                .iter()
+                .zip(target_db.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            corrected: frequencies
+                .iter()
+                .zip(predicted_db.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            correction: frequencies
+                .iter()
+                .zip(correction_db.iter())
+                .map(|(hz, db)| RoomPoint { hz: *hz, db: *db })
+                .collect(),
+            deviation_before: deviation(before),
+            deviation_after: deviation(after),
+            gain_trim_db,
+            level_db: None,
+            direct_delay_ms: None,
+        },
+        preamp_db,
     })
 }
 
@@ -1325,9 +1856,9 @@ fn build_room_profile(
     id: &str,
     analysis: &RoomAnalysis,
     design: &RoomDesignResult,
-    ir_sidecar: RoomSidecar,
+    measurements: Vec<RoomMeasurement>,
+    positions: Vec<RoomPositionIndex>,
     mic: RoomMicRef,
-    calibration_applied: bool,
     created_at: String,
 ) -> Result<RoomProfile, RoomCommandError> {
     if design.bands.len() > nf_room::MAX_ROOM_FILTER_BANDS {
@@ -1344,10 +1875,11 @@ fn build_room_profile(
         .bands
         .iter()
         .map(|band| RoomFilterBand {
-            kind: FilterKind::Peaking,
+            kind: band.filter_kind(),
             hz: band.hz as f32,
             gain_db: band.gain_db as f32,
             q: band.q as f32,
+            channel: band.eq_channel(),
         })
         .collect();
     let target_curve: Vec<RoomTargetPoint> = design
@@ -1371,18 +1903,8 @@ fn build_room_profile(
         },
         seat_id: "main".to_string(),
         mic,
-        measurements: vec![RoomMeasurement {
-            id: "p0-L".to_string(),
-            channel: RoomChannel::Left,
-            ir: ir_sidecar,
-            direct_delay_samples: analysis
-                .direct_delay_samples
-                .unwrap_or(0.0)
-                .round()
-                .clamp(0.0, f64::from(u32::MAX)) as u32,
-            snr_db: analysis.snr_db.map(|value| value as f32),
-            calibration_applied,
-        }],
+        measurements,
+        positions,
         target: RoomTarget {
             curve: target_curve,
             max_boost_db: design.caps.max_boost_db as f32,
@@ -1406,6 +1928,103 @@ fn build_room_profile(
     Ok(profile)
 }
 
+/// Write one WAV sidecar per capture and build the per-channel measurement list
+/// plus the position index stored in the room profile.
+fn write_capture_measurements(
+    ir_dir: &Path,
+    captures: &[ResolvedCapture],
+    calibration_applied: bool,
+) -> Result<(Vec<RoomMeasurement>, Vec<RoomPositionIndex>), RoomCommandError> {
+    let mut measurements = Vec::new();
+    let mut positions: Vec<RoomPositionIndex> = Vec::new();
+    for capture in captures {
+        let summary = &capture.summary;
+        let stem = format!(
+            "{}-{}",
+            slug(&summary.point_id),
+            match summary.channel {
+                CaptureChannel::Left => "L",
+                CaptureChannel::Right => "R",
+                CaptureChannel::Both => "both",
+            }
+        );
+        let relative = format!("ir/{stem}.wav");
+        let path = ir_dir.join(format!("{stem}.wav"));
+        write_ir_sidecar(&path, &capture.samples, summary.sample_rate)?;
+        let bytes = fs::read(&path).map_err(|error| io_error("read IR sidecar", error))?;
+        let sidecar = RoomSidecar {
+            path: relative.clone(),
+            sha256: sha256_hex(&bytes),
+        };
+        let direct_delay_samples = summary
+            .direct_delay_ms
+            .map(|delay| (delay / 1_000.0 * f64::from(summary.sample_rate)).round())
+            .unwrap_or(0.0)
+            .clamp(0.0, f64::from(u32::MAX)) as u32;
+        let mut ids = Vec::new();
+        match summary.channel {
+            CaptureChannel::Both => {
+                for (suffix, channel) in [("L", RoomChannel::Left), ("R", RoomChannel::Right)] {
+                    let id = format!("{}-{suffix}", summary.point_id);
+                    measurements.push(RoomMeasurement {
+                        id: id.clone(),
+                        channel,
+                        ir: sidecar.clone(),
+                        direct_delay_samples,
+                        snr_db: summary.snr_db.map(|value| value as f32),
+                        calibration_applied,
+                    });
+                    ids.push(id);
+                }
+            }
+            CaptureChannel::Left | CaptureChannel::Right => {
+                let (suffix, channel) = match summary.channel {
+                    CaptureChannel::Left => ("L", RoomChannel::Left),
+                    CaptureChannel::Right => ("R", RoomChannel::Right),
+                    CaptureChannel::Both => unreachable!(),
+                };
+                let id = format!("{}-{suffix}", summary.point_id);
+                measurements.push(RoomMeasurement {
+                    id: id.clone(),
+                    channel,
+                    ir: sidecar.clone(),
+                    direct_delay_samples,
+                    snr_db: summary.snr_db.map(|value| value as f32),
+                    calibration_applied,
+                });
+                ids.push(id);
+            }
+        }
+        let channel_labels: Vec<String> = ids
+            .iter()
+            .map(|id| {
+                if id.ends_with("-L") {
+                    "L".to_string()
+                } else {
+                    "R".to_string()
+                }
+            })
+            .collect();
+        if let Some(position) = positions
+            .iter_mut()
+            .find(|position| position.id == summary.point_id)
+        {
+            position.channels.extend(channel_labels);
+            position.channels.sort();
+            position.channels.dedup();
+            position.measurements.extend(ids);
+        } else {
+            positions.push(RoomPositionIndex {
+                id: summary.point_id.clone(),
+                label: summary.label.clone(),
+                channels: channel_labels,
+                measurements: ids,
+            });
+        }
+    }
+    Ok((measurements, positions))
+}
+
 fn build_profile_document(
     id: &str,
     name: &str,
@@ -1422,11 +2041,11 @@ fn build_profile_document(
         .iter()
         .map(|band| ParametricBand {
             enabled: true,
-            kind: FilterKind::Peaking,
+            kind: band.filter_kind(),
             frequency_hz: band.hz as f32,
             gain_db: band.gain_db as f32,
             q: band.q as f32,
-            channel: nf_eq::Channel::Both,
+            channel: band.eq_channel(),
         })
         .collect();
     let licence = if analysis.kind == "simulated" {
@@ -1480,6 +2099,9 @@ struct SaveRequest {
     analysis: RoomAnalysis,
     design: RoomDesignResult,
     mic: Option<RoomMicInput>,
+    /// IRs resolved from the capture store for a measured survey; empty for a
+    /// WAV import or simulation, which falls back to the cached seat IR.
+    captures: Vec<ResolvedCapture>,
 }
 
 fn save_room_profile_blocking(
@@ -1494,20 +2116,20 @@ fn save_room_profile_blocking(
             "profile name must not be empty",
         ));
     }
+    if request.analysis.captures.len() != request.captures.len() {
+        return Err(RoomCommandError::new(
+            "room.save.no_ir",
+            "the survey captures are no longer in the desktop store; run the analysis again",
+        ));
+    }
     let cached = {
         let guard = lock_cache()?;
         guard.get(&request.analysis.analysis_id).cloned()
-    }
-    .ok_or_else(|| {
-        RoomCommandError::new(
-            "room.save.no_ir",
-            "this analysis has no impulse response in the session cache; import a WAV or simulate again",
-        )
-    })?;
-    if !request.analysis.ir_available || cached.samples.is_empty() {
+    };
+    if request.captures.is_empty() && cached.is_none() {
         return Err(RoomCommandError::new(
             "room.save.no_ir",
-            "REW text is magnitude-only; import a mono WAV impulse response to save a room profile",
+            "this analysis has no impulse response in the session cache; import a WAV or simulate again",
         ));
     }
     let id = format!("room-{}", slug(&name));
@@ -1515,22 +2137,59 @@ fn save_room_profile_blocking(
     let room_dir = app_data.join("room").join(&id);
     let ir_dir = room_dir.join("ir");
     fs::create_dir_all(&ir_dir).map_err(|error| io_error("create room directory", error))?;
-    let ir_path = ir_dir.join("impulse.wav");
-    write_ir_sidecar(&ir_path, &cached.samples, cached.sample_rate)?;
-    let ir_bytes = fs::read(&ir_path).map_err(|error| io_error("read IR sidecar", error))?;
-    let ir_sha256 = sha256_hex(&ir_bytes);
     let (mic_ref, calibration_applied) = build_mic_ref(&room_dir, request.mic)?;
-    let ir_sidecar = RoomSidecar {
-        path: "ir/impulse.wav".to_string(),
-        sha256: ir_sha256,
+    let (measurements, positions) = if request.captures.is_empty() {
+        let cached = cached.ok_or_else(|| {
+            RoomCommandError::new(
+                "room.save.no_ir",
+                "this analysis has no impulse response in the session cache; import a WAV or simulate again",
+            )
+        })?;
+        if !request.analysis.ir_available || cached.samples.is_empty() {
+            return Err(RoomCommandError::new(
+                "room.save.no_ir",
+                "REW text is magnitude-only; import a mono WAV impulse response to save a room profile",
+            ));
+        }
+        let ir_path = ir_dir.join("impulse.wav");
+        write_ir_sidecar(&ir_path, &cached.samples, cached.sample_rate)?;
+        let ir_bytes = fs::read(&ir_path).map_err(|error| io_error("read IR sidecar", error))?;
+        let ir_sidecar = RoomSidecar {
+            path: "ir/impulse.wav".to_string(),
+            sha256: sha256_hex(&ir_bytes),
+        };
+        let measurement = RoomMeasurement {
+            id: "p0-L".to_string(),
+            channel: RoomChannel::Left,
+            ir: ir_sidecar,
+            direct_delay_samples: request
+                .analysis
+                .direct_delay_samples
+                .unwrap_or(0.0)
+                .round()
+                .clamp(0.0, f64::from(u32::MAX)) as u32,
+            snr_db: request.analysis.snr_db.map(|value| value as f32),
+            calibration_applied,
+        };
+        (
+            vec![measurement],
+            vec![RoomPositionIndex {
+                id: "p0".to_string(),
+                label: "Seat".to_string(),
+                channels: vec!["L".to_string()],
+                measurements: vec!["p0-L".to_string()],
+            }],
+        )
+    } else {
+        write_capture_measurements(&ir_dir, &request.captures, calibration_applied)?
     };
     let room_profile = build_room_profile(
         &id,
         &request.analysis,
         &request.design,
-        ir_sidecar,
+        measurements,
+        positions,
         mic_ref,
-        calibration_applied,
         created_at.clone(),
     )?;
     let room_json = room_profile
@@ -1558,11 +2217,21 @@ fn save_room_profile_blocking(
     store
         .activate(&saved.id)
         .map_err(|error| RoomCommandError::new("room.save.profile", error.to_string()))?;
+    let ir_paths: Vec<String> = room_profile
+        .measurements
+        .iter()
+        .map(|measurement| format!("room/{id}/{}", measurement.ir.path))
+        .collect();
+    let ir_path = ir_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| format!("room/{id}/ir/impulse.wav"));
     Ok(RoomSaveResult {
         profile: saved,
         room_profile,
         room_profile_path: format!("room/{id}/profile.json"),
-        ir_path: format!("room/{id}/ir/impulse.wav"),
+        ir_path,
+        ir_paths,
         sha256: room_sha256,
         activated: true,
     })
@@ -1596,16 +2265,28 @@ pub async fn room_simulate(preset: String) -> Result<RoomAnalysis, RoomCommandEr
 
 /// Analyse the impulse responses captured at each listening position.
 ///
-/// Live measurement positions from `nf-audio-macos` are averaged with the same
-/// `nf-room` path a WAV import uses; the returned analysis is cached so design,
-/// save and verify can reference it by id.
+/// The UI passes opaque handles from the desktop capture store; no IR crosses
+/// IPC. Live measurement positions are averaged with the same `nf-room` path a
+/// WAV import uses, and the returned analysis is cached so design, save and
+/// verify can reference it by id.
 #[tauri::command]
 pub async fn room_analyze_captures(
-    captures: Vec<RoomCaptureInput>,
+    app: AppHandle,
+    survey_id: String,
+    handles: Vec<String>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
-    tauri::async_runtime::spawn_blocking(move || analyze_captures_blocking(captures))
-        .await
-        .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        analyze_captures_blocking(&state.captures, &survey_id, &handles)
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
+/// Release every IR a cancelled or completed survey left in the capture store.
+#[tauri::command]
+pub fn room_release_survey(app: AppHandle, survey_id: String) -> usize {
+    app.state::<AppState>().captures.release_survey(&survey_id)
 }
 
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
@@ -1615,9 +2296,16 @@ pub async fn room_design(
     magnitude: Option<Vec<RoomPoint>>,
     target: TargetParams,
     caps: Option<RoomCapsInput>,
+    correct_level: Option<bool>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        design_blocking(analysis_id, magnitude, target, caps)
+        design_blocking(
+            analysis_id,
+            magnitude,
+            target,
+            caps,
+            correct_level.unwrap_or(false),
+        )
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
@@ -1640,6 +2328,19 @@ pub async fn room_save_profile(
         .app_data_dir()
         .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
     let store = store.inner().clone();
+    let handles: Vec<String> = analysis
+        .captures
+        .iter()
+        .map(|capture| capture.handle.clone())
+        .collect();
+    let captures = if handles.is_empty() {
+        Vec::new()
+    } else {
+        state
+            .captures
+            .resolve(&analysis.survey_id, &handles)
+            .map_err(capture_error)?
+    };
     let saved = tauri::async_runtime::spawn_blocking(move || {
         save_room_profile_blocking(
             app_data,
@@ -1649,6 +2350,7 @@ pub async fn room_save_profile(
                 analysis,
                 design,
                 mic,
+                captures,
             },
         )
     })
@@ -1719,6 +2421,7 @@ mod tests {
                 treble_db: 0.0,
             },
             None,
+            false,
         )
         .expect("design")
     }
@@ -1787,7 +2490,7 @@ mod tests {
     #[test]
     fn rejects_unknown_simulation_presets_and_missing_design_inputs() {
         assert!(simulate_analysis("no-such-room").is_err());
-        let error = design_blocking(None, None, TargetParams::default(), None).unwrap_err();
+        let error = design_blocking(None, None, TargetParams::default(), None, false).unwrap_err();
         assert_eq!(error.code, "room.design.no_analysis");
     }
 
@@ -1890,6 +2593,7 @@ mod tests {
                             .to_string(),
                     ),
                 }),
+                captures: Vec::new(),
             },
         )
         .expect("save");
@@ -1969,6 +2673,7 @@ mod tests {
             analysis,
             design,
             mic: None,
+            captures: Vec::new(),
         };
         let first = save_room_profile_blocking(
             temp.path.clone(),
@@ -1994,6 +2699,7 @@ mod tests {
             Some(analysis.magnitude.clone()),
             TargetParams::default(),
             None,
+            false,
         )
         .expect("design");
         let error = save_room_profile_blocking(
@@ -2004,6 +2710,7 @@ mod tests {
                 analysis,
                 design,
                 mic: None,
+                captures: Vec::new(),
             },
         )
         .unwrap_err();
@@ -2034,7 +2741,7 @@ mod tests {
         assert_eq!(error.line, Some(2));
     }
 
-    fn capture_ir(offset: f64) -> RoomCaptureInput {
+    fn synthetic_ir(offset: f64, gain: f64) -> Vec<f64> {
         let room = ShoeboxRoom::with_rt60(
             ShoeboxDimensions::new(5.0, 4.0, 3.0),
             0.35,
@@ -2043,20 +2750,75 @@ mod tests {
             DEFAULT_SAMPLE_RATE,
         )
         .expect("room");
-        let impulse = room.simulate().expect("impulse");
-        RoomCaptureInput {
-            label: Some(format!("Point {offset}")),
-            point_id: None,
-            sample_rate: DEFAULT_SAMPLE_RATE,
-            ir: impulse,
+        room.simulate()
+            .expect("impulse")
+            .into_iter()
+            .map(|sample| sample * gain)
+            .collect()
+    }
+
+    fn insert_capture(
+        store: &CaptureStore,
+        survey: &str,
+        point: &str,
+        label: &str,
+        channel: CaptureChannel,
+        offset: f64,
+        gain: f64,
+    ) -> String {
+        store
+            .insert(crate::capture_store::NewCapture {
+                survey_id: survey.to_string(),
+                point_id: point.to_string(),
+                label: label.to_string(),
+                channel,
+                sample_rate: DEFAULT_SAMPLE_RATE,
+                samples: synthetic_ir(offset, gain),
+                clipped: false,
+                drift_ppm: Some(1.5),
+                drift_warning: None,
+            })
+            .expect("insert capture")
+            .handle
+    }
+
+    /// Three positions measured left and right; the right channel is 6 dB
+    /// quieter so the level-match report has a real value.
+    fn survey_store() -> (CaptureStore, Vec<String>) {
+        let store = CaptureStore::new();
+        let mut handles = Vec::new();
+        for (index, offset) in [0.0, 0.25, -0.2].into_iter().enumerate() {
+            let point = format!("p{index}");
+            let label = format!("Point {}", index + 1);
+            handles.push(insert_capture(
+                &store,
+                "survey-a",
+                &point,
+                &label,
+                CaptureChannel::Left,
+                offset,
+                1.0,
+            ));
+            handles.push(insert_capture(
+                &store,
+                "survey-a",
+                &point,
+                &label,
+                CaptureChannel::Right,
+                offset + 0.08,
+                0.5,
+            ));
         }
+        (store, handles)
     }
 
     #[test]
-    fn analyses_live_captures_and_caches_the_average() {
-        let captures = vec![capture_ir(0.0), capture_ir(0.2), capture_ir(-0.15)];
-        let analysis = analyze_captures_blocking(captures).expect("analysis");
+    fn analyses_live_captures_per_channel_and_caches_the_average() {
+        let (store, handles) = survey_store();
+        let analysis = analyze_captures_blocking(&store, "survey-a", &handles).expect("analysis");
         assert_eq!(analysis.kind, "measured");
+        assert_eq!(analysis.survey_id, "survey-a");
+        assert_eq!(analysis.captures.len(), 6);
         assert!(analysis.ir_available);
         assert_eq!(analysis.sample_rate, DEFAULT_SAMPLE_RATE);
         assert!(analysis.direct_delay_ms.unwrap() > 0.0);
@@ -2066,7 +2828,32 @@ mod tests {
         assert!(analysis.magnitude.iter().all(|point| point.db.is_finite()));
         assert!(analysis.source.starts_with("Measured: "));
         assert!(analysis.notes.iter().any(|note| note.contains("3 live")));
-        // The averaged analysis is cached, so the existing design path works.
+        let channels = analysis.channels.as_ref().expect("per-channel analysis");
+        assert_eq!(channels.positions, 3);
+        let left = channels.left.as_ref().expect("left");
+        let right = channels.right.as_ref().expect("right");
+        assert_eq!(left.points, 3);
+        assert_eq!(right.points, 3);
+        assert!(left.magnitude.len() >= 100);
+        assert_eq!(left.magnitude.len(), right.magnitude.len());
+        let difference = left
+            .magnitude
+            .iter()
+            .zip(right.magnitude.iter())
+            .map(|(left, right)| (left.db - right.db).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            difference > 0.5,
+            "asymmetric L/R captures must yield different curves (got {difference})"
+        );
+        let level_match = channels.level_match_db.expect("level match");
+        assert!(
+            level_match > 3.0,
+            "the quieter right channel must be reported (got {level_match})"
+        );
+        assert!(channels.delay_match_ms.is_some());
+
+        // The averaged analysis is cached, so design by id works.
         assert!(lock_cache()
             .expect("cache")
             .get(&analysis.analysis_id)
@@ -2076,49 +2863,217 @@ mod tests {
             None,
             TargetParams::default(),
             None,
+            true,
         )
-        .expect("design");
-        assert!(!design.bands.is_empty());
+        .expect("per-channel design");
         assert_eq!(design.analysis_id, analysis.analysis_id);
+        let designs = design.channels.as_ref().expect("per-channel design");
+        assert!(!designs.left.bands.is_empty());
+        assert!(!designs.right.bands.is_empty());
+        assert!(designs.left.bands.iter().all(|band| band.channel == "left"));
+        assert!(designs
+            .right
+            .bands
+            .iter()
+            .all(|band| band.channel == "right"));
+        assert!(designs.left.gain_trim_db < 0.0, "the louder left is cut");
+        assert_eq!(designs.right.gain_trim_db, 0.0);
+        assert!(designs
+            .left
+            .bands
+            .iter()
+            .any(|band| band.kind == "lowShelf"));
+        let left_bands: Vec<(i64, i64)> = designs
+            .left
+            .bands
+            .iter()
+            .filter(|band| band.kind == "peaking")
+            .map(|band| {
+                (
+                    (band.hz * 10.0).round() as i64,
+                    (band.gain_db * 100.0).round() as i64,
+                )
+            })
+            .collect();
+        let right_bands: Vec<(i64, i64)> = designs
+            .right
+            .bands
+            .iter()
+            .filter(|band| band.kind == "peaking")
+            .map(|band| {
+                (
+                    (band.hz * 10.0).round() as i64,
+                    (band.gain_db * 100.0).round() as i64,
+                )
+            })
+            .collect();
+        assert!(
+            left_bands != right_bands,
+            "an asymmetric room must produce different L/R bands"
+        );
+        assert_eq!(design.preamp_db, design.preamp_db.min(0.0));
+        // Bands stay within the room schema's total budget.
+        assert!(design.bands.len() <= nf_room::MAX_ROOM_FILTER_BANDS);
+        // Asymmetric rooms produce different per-channel curves.
+        let design_difference = designs
+            .left
+            .corrected
+            .iter()
+            .zip(designs.right.corrected.iter())
+            .map(|(left, right)| (left.db - right.db).abs())
+            .fold(0.0_f64, f64::max);
+        assert!(
+            design_difference > 0.2,
+            "L/R designs must not be forced to a shared curve (got {design_difference})"
+        );
 
-        // The seat IR is cached as the sidecar, so a measured survey saves the
-        // same room + profile documents an imported WAV would.
+        // Saving writes every position and both channels, not just the seat.
+        let resolved = store
+            .resolve(&analysis.survey_id, &handles)
+            .expect("resolve for save");
         let temp = TempDir::new();
-        let store = ProfileStore::new(temp.path.join("profiles"));
+        let profile_store = ProfileStore::new(temp.path.join("profiles"));
         let saved = save_room_profile_blocking(
             temp.path.clone(),
-            store.clone(),
+            profile_store.clone(),
             SaveRequest {
                 name: "Measured room".to_string(),
-                analysis,
+                analysis: analysis.clone(),
                 design,
                 mic: None,
+                captures: resolved,
             },
         )
         .expect("save measured room");
-        assert!(temp.path.join(&saved.ir_path).exists());
-        assert!(temp.path.join(&saved.room_profile_path).exists());
-        assert_eq!(saved.room_profile.measurements.len(), 1);
+        assert_eq!(saved.room_profile.measurements.len(), 6);
+        assert_eq!(saved.room_profile.positions.len(), 3);
+        assert_eq!(saved.ir_paths.len(), 6);
+        assert!(saved
+            .ir_paths
+            .iter()
+            .all(|path| temp.path.join(path).exists()));
+        for position in &saved.room_profile.positions {
+            assert_eq!(position.channels, vec!["L".to_string(), "R".to_string()]);
+            assert_eq!(position.measurements.len(), 2);
+        }
+        assert!(saved
+            .room_profile
+            .measurements
+            .iter()
+            .any(|measurement| measurement.channel == RoomChannel::Right));
         assert_eq!(
-            store.list().expect("list").active_id.as_deref(),
+            profile_store.list().expect("list").active_id.as_deref(),
             Some(saved.profile.id.as_str())
         );
+
+        let loaded =
+            RoomProfile::load(temp.path.join(&saved.room_profile_path)).expect("load room profile");
+        assert_eq!(loaded.measurements.len(), 6);
+        assert_eq!(loaded.positions.len(), 3);
+
+        // An older single-IR profile (no positions index, no per-band channel)
+        // still loads; the new fields are additive.
+        let mut legacy: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(temp.path.join(&saved.room_profile_path)).unwrap(),
+        )
+        .unwrap();
+        legacy.as_object_mut().unwrap().remove("positions");
+        if let Some(bands) = legacy["filter"]["bands"].as_array_mut() {
+            for band in bands {
+                band.as_object_mut().unwrap().remove("channel");
+            }
+        }
+        if let Some(measurements) = legacy["measurements"].as_array_mut() {
+            measurements.truncate(1);
+        }
+        let legacy_profile = RoomProfile::from_json(&legacy.to_string()).expect("legacy profile");
+        assert!(legacy_profile.positions.is_empty());
+        assert_eq!(legacy_profile.measurements.len(), 1);
     }
 
     #[test]
-    fn rejects_empty_short_or_mixed_rate_captures() {
-        let error = analyze_captures_blocking(Vec::new()).unwrap_err();
+    fn rejects_empty_or_mixed_rate_capture_handles() {
+        let (store, handles) = survey_store();
+        let error = analyze_captures_blocking(&store, "survey-a", &[]).unwrap_err();
         assert_eq!(error.code, "room.analyze.empty");
 
-        let mut short = capture_ir(0.0);
-        short.ir.truncate(8);
-        let error = analyze_captures_blocking(vec![short]).unwrap_err();
-        assert_eq!(error.code, "room.analyze.capture");
-
-        let mut mixed = capture_ir(0.2);
-        mixed.sample_rate = 44_100;
-        let error = analyze_captures_blocking(vec![capture_ir(0.0), mixed]).unwrap_err();
+        let mut mixed = crate::capture_store::NewCapture {
+            survey_id: "survey-a".to_string(),
+            point_id: "p9".to_string(),
+            label: "Point 9".to_string(),
+            channel: CaptureChannel::Left,
+            sample_rate: 44_100,
+            samples: synthetic_ir(0.0, 1.0),
+            clipped: false,
+            drift_ppm: None,
+            drift_warning: None,
+        };
+        mixed.samples.truncate(4_000);
+        let mixed_handle = store.insert(mixed).expect("mixed-rate capture").handle;
+        let mut mixed_handles = handles;
+        mixed_handles.push(mixed_handle);
+        let error = analyze_captures_blocking(&store, "survey-a", &mixed_handles).unwrap_err();
         assert_eq!(error.code, "room.analyze.sample_rate");
+    }
+
+    #[test]
+    fn analysis_rejects_unknown_foreign_and_duplicate_handles() {
+        let (store, handles) = survey_store();
+        let foreign = analyze_captures_blocking(&store, "survey-b", &handles).unwrap_err();
+        assert_eq!(foreign.code, "capture.foreign");
+
+        let unknown =
+            analyze_captures_blocking(&store, "survey-a", &["survey-a/p9/left".to_string()])
+                .unwrap_err();
+        assert_eq!(unknown.code, "capture.unknown");
+
+        let duplicate = analyze_captures_blocking(
+            &store,
+            "survey-a",
+            &[handles[0].clone(), handles[0].clone()],
+        )
+        .unwrap_err();
+        assert_eq!(duplicate.code, "capture.duplicate");
+    }
+
+    #[test]
+    fn both_channel_captures_apply_to_both_sides() {
+        let store = CaptureStore::new();
+        let handles: Vec<String> = ["p0", "p1", "p2"]
+            .iter()
+            .enumerate()
+            .map(|(index, point)| {
+                insert_capture(
+                    &store,
+                    "survey-mono",
+                    point,
+                    &format!("Point {}", index + 1),
+                    CaptureChannel::Both,
+                    index as f64 * 0.1,
+                    1.0,
+                )
+            })
+            .collect();
+        let analysis =
+            analyze_captures_blocking(&store, "survey-mono", &handles).expect("mono analysis");
+        let channels = analysis.channels.expect("channels");
+        assert_eq!(channels.left.expect("left").points, 3);
+        assert_eq!(channels.right.expect("right").points, 3);
+        assert!((channels.level_match_db.unwrap()).abs() < 1e-9);
+        assert!((channels.delay_match_ms.unwrap()).abs() < 1e-9);
+        let design = design_blocking(
+            Some(analysis.analysis_id.clone()),
+            None,
+            TargetParams::default(),
+            None,
+            false,
+        )
+        .expect("mono design");
+        assert!(
+            design.channels.is_none(),
+            "one both-channel sweep should design a shared filter"
+        );
+        assert!(design.bands.iter().all(|band| band.channel == "both"));
     }
 
     #[test]

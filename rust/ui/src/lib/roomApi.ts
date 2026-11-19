@@ -27,7 +27,9 @@ import {
   type ImportedMicInfo,
   type LevelReading,
   type SavedRoomProfile,
+  type SurveyCapture,
   type SurveyCaptureOutcome,
+  type SurveyChannel,
   type SurveyDraft,
   type SurveyEngine,
   type SurveyEngineOptions,
@@ -35,6 +37,10 @@ import {
   type SurveyProviders,
   type SurveyRoomAnalysis,
   type SurveyRoomCaps,
+  type SurveyRoomBand,
+  type SurveyRoomCaptureRef,
+  type SurveyRoomChannelAnalysis,
+  type SurveyRoomChannelSummary,
   type SurveyRoomDesign,
   type SurveyVerificationOutcome,
 } from './survey'
@@ -48,6 +54,8 @@ export interface RoomSaveResult {
   profile: Profile
   roomProfilePath: string
   irPath: string
+  /** One sidecar per position/channel when the survey stored captures. */
+  irPaths?: string[]
   sha256: string
   activated: boolean
 }
@@ -76,6 +84,8 @@ export interface RoomDesignRequest {
   magnitude?: RoomPoint[]
   target: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
   caps?: Partial<RoomCaps>
+  /** Apply a gain-only trim to the louder channel (default false). */
+  correctLevel?: boolean
 }
 
 export interface RoomSaveInput {
@@ -144,7 +154,14 @@ function browserAnalysis(
   source: string,
   magnitude: RoomPoint[],
   sampleRate: number,
-  options: { irAvailable?: boolean; rt60S?: number; directDelayMs?: number } = {},
+  options: {
+    irAvailable?: boolean
+    rt60S?: number
+    directDelayMs?: number
+    surveyId?: string
+    captures?: SurveyRoomCaptureRef[]
+    channels?: SurveyRoomChannelAnalysis | null
+  } = {},
 ): RoomAnalysis {
   const rt60S = options.rt60S ?? 0.31
   const directDelayMs = options.directDelayMs ?? 3.2
@@ -152,6 +169,9 @@ function browserAnalysis(
   const centers = [63, 125, 250, 500, 1000, 2000, 4000]
   const analysis: RoomAnalysis = {
     analysisId: nextId('analysis'),
+    surveyId: options.surveyId,
+    captures: options.captures ?? [],
+    channels: options.channels ?? null,
     kind,
     source,
     sampleRate,
@@ -239,41 +259,116 @@ export async function roomSimulate(preset: string): Promise<RoomAnalysis> {
   })
 }
 
-export interface RoomCaptureInput {
-  ir: number[]
-  sampleRate: number
-  label?: string
-  pointId?: string
+export interface RoomAnalyzeInput {
+  surveyId: string
+  /** Opaque handles from the desktop capture store. */
+  handles: string[]
+  /** Browser mock only: draw the corrected-path curve for verification. */
+  purpose?: 'verify'
+}
+
+function mockHandleParts(handle: string): { pointId: string; channel: SurveyChannel } {
+  const parts = handle.split('/')
+  const channel = parts[parts.length - 1]
+  return {
+    pointId: parts.length >= 2 ? parts[parts.length - 2] : handle,
+    channel: channel === 'left' || channel === 'right' || channel === 'both' ? channel : 'both',
+  }
+}
+
+function mockChannelSummary(
+  channel: 'left' | 'right',
+  handles: string[],
+  verify = false,
+): SurveyRoomChannelSummary {
+  const curve = mockRoomCurve(
+    verify ? 'after' : channel === 'left' ? 'measured-left' : 'measured-right',
+  )
+  return {
+    channel,
+    magnitude: curve,
+    levelDb: channel === 'left' ? -18.4 : -24.2,
+    directDelayMs: channel === 'left' ? 3.2 : 3.4,
+    snrDb: 44,
+    rt60S: 0.32,
+    points: Math.max(1, new Set(handles.map((handle) => mockHandleParts(handle).pointId)).size),
+  }
 }
 
 /**
- * Analyse the impulse responses captured at each listening position.
+ * Analyse the captures referenced by handles.
  *
- * Tauri runs the same `nf-room` analysis path as `room_import_ir` and averages
- * the smoothed magnitude; the browser mock returns deterministic curves so the
+ * Tauri resolves the IRs from the desktop capture store, so the payload is
+ * tiny; the browser mock returns deterministic per-channel curves so the
  * wizard and Playwright keep working without a microphone.
  */
-export async function roomAnalyzeCaptures(captures: RoomCaptureInput[]): Promise<RoomAnalysis> {
-  if (captures.length === 0) {
+export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<RoomAnalysis> {
+  if (input.handles.length === 0) {
     throw new ApiError({
       code: 'room.analyze.empty',
       message: 'No measurement captures were provided.',
     })
   }
   if (isTauri) {
-    const analysis = await invokeRoom<RoomAnalysis>('room_analyze_captures', { captures })
+    const analysis = await invokeRoom<RoomAnalysis>('room_analyze_captures', {
+      surveyId: input.surveyId,
+      handles: input.handles,
+    })
     lastImportedAnalysis = analysis
     return analysis
   }
-  const sampleRate = captures[0].sampleRate || 48_000
-  const verifying = captures.some((capture) => /verif/i.test(capture.label ?? ''))
-  const magnitude = mockRoomCurve(verifying ? 'after' : 'average')
+  const parsed = input.handles.map(mockHandleParts)
+  const verifying = input.purpose === 'verify'
+  const leftHandles = input.handles.filter((handle) => {
+    const { channel } = mockHandleParts(handle)
+    return channel === 'left' || channel === 'both'
+  })
+  const rightHandles = input.handles.filter((handle) => {
+    const { channel } = mockHandleParts(handle)
+    return channel === 'right' || channel === 'both'
+  })
+  const left = leftHandles.length > 0 ? mockChannelSummary('left', leftHandles, verifying) : null
+  const right =
+    rightHandles.length > 0 ? mockChannelSummary('right', rightHandles, verifying) : null
+  const magnitude =
+    left && right
+      ? left.magnitude.map((point, index) => ({
+          hz: point.hz,
+          db: (point.db + right.magnitude[index].db) / 2,
+        }))
+      : (left?.magnitude ?? right?.magnitude ?? mockRoomCurve(verifying ? 'after' : 'average'))
+  const channels: SurveyRoomChannelAnalysis = {
+    left,
+    right,
+    levelMatchDb: left && right ? (left.levelDb ?? 0) - (right.levelDb ?? 0) : null,
+    delayMatchMs: left && right ? (left.directDelayMs ?? 0) - (right.directDelayMs ?? 0) : null,
+    positions: Math.max(1, new Set(parsed.map((part) => part.pointId)).size),
+  }
+  const captures: SurveyRoomCaptureRef[] = parsed.map(({ pointId, channel }) => ({
+    handle: `${input.surveyId}/${pointId}/${channel}`,
+    pointId,
+    label: `Point ${pointId.replace(/^p/, '')}`,
+    channel,
+    sampleRate: 48_000,
+    directDelayMs: channel === 'right' ? 3.4 : 3.2,
+    snrDb: 44,
+    rt60S: 0.32,
+    levelDb: channel === 'right' ? -24.2 : -18.4,
+    clipped: false,
+    driftPpm: 2.4,
+    driftWarning: null,
+  }))
   const analysis = browserAnalysis(
     'measured',
-    `Measured: ${captures.length} position${captures.length === 1 ? '' : 's'}`,
+    `Measured: ${channels.positions} position${channels.positions === 1 ? '' : 's'}`,
     magnitude,
-    sampleRate,
-    { rt60S: verifying ? 0.31 : 0.32 },
+    48_000,
+    {
+      rt60S: verifying ? 0.31 : 0.32,
+      surveyId: input.surveyId,
+      captures,
+      channels,
+    },
   )
   lastImportedAnalysis = analysis
   return analysis
@@ -333,6 +428,90 @@ function deviationFor(
   }
 }
 
+interface BrowserChannelDesign {
+  channel: 'left' | 'right' | 'both'
+  bands: SurveyRoomBand[]
+  measured: RoomPoint[]
+  target: RoomPoint[]
+  corrected: RoomPoint[]
+  correction: RoomPoint[]
+  deviationBefore: SurveyRoomDesign['deviationBefore']
+  deviationAfter: SurveyRoomDesign['deviationAfter']
+  gainTrimDb: number
+  preampDb: number
+}
+
+function browserChannelDesign(
+  points: RoomPoint[],
+  request: RoomDesignRequest,
+  caps: RoomCaps,
+  channel: 'left' | 'right' | 'both',
+  gainTrimDb: number,
+): BrowserChannelDesign {
+  const target = points.map((point) => ({
+    hz: point.hz,
+    db: targetAtValues(point.hz, request.target),
+  }))
+  const deltas = points.map((point, index) => target[index].db - point.db)
+  const candidates = [
+    40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
+    3150, 4000, 5000, 6300, 8000,
+  ]
+    .filter((hz) => hz >= caps.minHz && hz <= caps.maxHz)
+    .map((hz) => {
+      const gain = Math.max(
+        -caps.maxCutDb,
+        Math.min(caps.maxBoostDb, averageInBand(points, deltas, hz, 1 / 3)),
+      )
+      return {
+        hz,
+        gainDb: gain,
+        q: 1.4,
+        kind: 'peaking',
+        channel,
+      } satisfies SurveyRoomBand
+    })
+    .filter((band) => Math.abs(band.gainDb) >= 0.4)
+    .sort((left, right) => Math.abs(right.gainDb) - Math.abs(left.gainDb))
+    .slice(0, caps.maxBands)
+    .sort((left, right) => left.hz - right.hz)
+
+  const correction = points.map((point) => {
+    let value = gainTrimDb
+    for (const band of candidates) {
+      const octaves = Math.log2(point.hz / band.hz)
+      const sigma = 0.5 / band.q
+      value += band.gainDb * Math.exp(-(octaves * octaves) / (2 * sigma * sigma))
+    }
+    return Math.max(-caps.maxCutDb, Math.min(caps.maxBoostDb, value))
+  })
+  if (Math.abs(gainTrimDb) > 1e-9) {
+    // A low shelf at 20 Hz is a broadband gain for the audio band.
+    candidates.push({
+      hz: 20,
+      gainDb: gainTrimDb,
+      q: 0.7,
+      kind: 'lowShelf',
+      channel,
+    })
+  }
+  const measured = points.map((point) => point.db)
+  const corrected = measured.map((value, index) => value + correction[index])
+  const targetValues = target.map((point) => point.db)
+  return {
+    channel,
+    bands: candidates,
+    measured: points,
+    target,
+    corrected: points.map((point, index) => ({ hz: point.hz, db: corrected[index] })),
+    correction: points.map((point, index) => ({ hz: point.hz, db: correction[index] })),
+    deviationBefore: deviationFor(points, measured, targetValues),
+    deviationAfter: deviationFor(points, corrected, targetValues),
+    gainTrimDb,
+    preampDb: -Math.max(0, ...candidates.map((band) => band.gainDb)),
+  }
+}
+
 function browserDesign(request: RoomDesignRequest): RoomDesignResult {
   const stored = request.analysisId ? browserAnalyses.get(request.analysisId) : undefined
   const points = stored?.magnitude ?? request.magnitude ?? []
@@ -353,54 +532,111 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     maxQ: 18,
     ...request.caps,
   }
-  const target = points.map((point) => ({
-    hz: point.hz,
-    db: targetAtValues(point.hz, request.target),
-  }))
-  const deltas = points.map((point, index) => target[index].db - point.db)
-  const candidates = [
-    40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
-    3150, 4000, 5000, 6300, 8000,
-  ]
-    .filter((hz) => hz >= caps.minHz && hz <= caps.maxHz)
-    .map((hz) => {
-      const gain = Math.max(
-        -caps.maxCutDb,
-        Math.min(caps.maxBoostDb, averageInBand(points, deltas, hz, 1 / 3)),
-      )
-      return { hz, gainDb: gain, q: 1.4 }
-    })
-    .filter((band) => Math.abs(band.gainDb) >= 0.4)
-    .sort((left, right) => Math.abs(right.gainDb) - Math.abs(left.gainDb))
-    .slice(0, caps.maxBands)
-    .sort((left, right) => left.hz - right.hz)
-
-  const correction = points.map((point) => {
-    let value = 0
-    for (const band of candidates) {
-      const octaves = Math.log2(point.hz / band.hz)
-      const sigma = 0.5 / band.q
-      value += band.gainDb * Math.exp(-(octaves * octaves) / (2 * sigma * sigma))
+  const channels = stored?.channels
+  const bothOnly = stored?.captures?.length
+    ? stored.captures.every((capture) => capture.channel === 'both')
+    : false
+  if (channels?.left && channels.right && !bothOnly) {
+    const perChannelCaps: RoomCaps = {
+      ...caps,
+      maxBands: Math.max(1, Math.floor(caps.maxBands / 2) - (request.correctLevel ? 1 : 0)),
     }
-    return Math.max(-caps.maxCutDb, Math.min(caps.maxBoostDb, value))
-  })
-  const measured = points.map((point) => point.db)
-  const corrected = measured.map((value, index) => value + correction[index])
-  const targetValues = target.map((point) => point.db)
+    const levelMatch = channels.levelMatchDb ?? 0
+    const trimLeft = request.correctLevel && levelMatch > 0 ? -levelMatch : 0
+    const trimRight = request.correctLevel && levelMatch < 0 ? levelMatch : 0
+    const left = browserChannelDesign(
+      channels.left.magnitude,
+      request,
+      perChannelCaps,
+      'left',
+      trimLeft,
+    )
+    const right = browserChannelDesign(
+      channels.right.magnitude,
+      request,
+      perChannelCaps,
+      'right',
+      trimRight,
+    )
+    const average = (key: 'measured' | 'corrected' | 'correction') =>
+      left[key].map((point, index) => ({
+        hz: point.hz,
+        db: (point.db + right[key][index].db) / 2,
+      }))
+    const measured = average('measured')
+    const corrected = average('corrected')
+    const correction = average('correction')
+    const target = left.target
+    return {
+      designId: nextId('design'),
+      analysisId: stored?.analysisId ?? request.analysisId ?? '',
+      sampleRate: stored?.sampleRate ?? 48_000,
+      bands: [...left.bands, ...right.bands],
+      preampDb: Math.min(left.preampDb, right.preampDb),
+      measured,
+      target,
+      corrected,
+      correction,
+      deviationBefore: deviationFor(
+        measured,
+        measured.map((point) => point.db),
+        target.map((point) => point.db),
+      ),
+      deviationAfter: deviationFor(
+        measured,
+        corrected.map((point) => point.db),
+        target.map((point) => point.db),
+      ),
+      caps,
+      targetParams: request.target,
+      channels: {
+        left: {
+          channel: 'left',
+          bands: left.bands,
+          measured: left.measured,
+          target: left.target,
+          corrected: left.corrected,
+          correction: left.correction,
+          deviationBefore: left.deviationBefore,
+          deviationAfter: left.deviationAfter,
+          gainTrimDb: left.gainTrimDb,
+          levelDb: channels.left.levelDb,
+          directDelayMs: channels.left.directDelayMs,
+        },
+        right: {
+          channel: 'right',
+          bands: right.bands,
+          measured: right.measured,
+          target: right.target,
+          corrected: right.corrected,
+          correction: right.correction,
+          deviationBefore: right.deviationBefore,
+          deviationAfter: right.deviationAfter,
+          gainTrimDb: right.gainTrimDb,
+          levelDb: channels.right.levelDb,
+          directDelayMs: channels.right.directDelayMs,
+        },
+        levelMatchDb: channels.levelMatchDb,
+        delayMatchMs: channels.delayMatchMs,
+      },
+    }
+  }
+  const single = browserChannelDesign(points, request, caps, 'both', 0)
   return {
     designId: nextId('design'),
     analysisId: stored?.analysisId ?? request.analysisId ?? '',
     sampleRate: stored?.sampleRate ?? 48_000,
-    bands: candidates,
-    preampDb: -Math.max(0, ...candidates.map((band) => band.gainDb)),
-    measured: points,
-    target,
-    corrected: points.map((point, index) => ({ hz: point.hz, db: corrected[index] })),
-    correction: points.map((point, index) => ({ hz: point.hz, db: correction[index] })),
-    deviationBefore: deviationFor(points, measured, targetValues),
-    deviationAfter: deviationFor(points, corrected, targetValues),
+    bands: single.bands,
+    preampDb: single.preampDb,
+    measured: single.measured,
+    target: single.target,
+    corrected: single.corrected,
+    correction: single.correction,
+    deviationBefore: single.deviationBefore,
+    deviationAfter: single.deviationAfter,
     caps,
     targetParams: request.target,
+    channels: null,
   }
 }
 
@@ -412,6 +648,7 @@ export async function roomDesign(request: RoomDesignRequest): Promise<RoomDesign
       magnitude: request.magnitude ?? null,
       target: request.target,
       caps: request.caps ?? null,
+      correctLevel: request.correctLevel ?? false,
     })
   }
   return browserDesign(request)
@@ -435,11 +672,11 @@ function browserProfile(name: string, input: RoomSaveInput): Profile {
   const id = `room-${slug(name)}`
   const bands = input.design.bands.map((band) => ({
     enabled: true,
-    kind: 'peaking' as const,
+    kind: (band.kind ?? 'peaking') as 'peaking' | 'lowShelf' | 'highShelf',
     frequencyHz: band.hz,
     gainDb: band.gainDb,
     q: band.q,
-    channel: 'both' as const,
+    channel: band.channel ?? ('both' as const),
   }))
   return {
     schemaVersion: 1,
@@ -511,6 +748,7 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     profile: saved,
     roomProfilePath: `room/${saved.id}/profile.json`,
     irPath: `room/${saved.id}/ir/impulse.wav`,
+    irPaths: [`room/${saved.id}/ir/impulse.wav`],
     sha256: 'c'.repeat(64),
     activated: true,
   }
@@ -603,6 +841,8 @@ function capsFor(draft: SurveyDraft): RoomCaps {
 
 function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
   const measured = room.magnitude.map((point) => ({ hz: point.hz, db: point.db }))
+  const left = room.channels?.left?.magnitude ?? measured
+  const right = room.channels?.right?.magnitude ?? measured
   const target = measured.map((point) => ({
     hz: point.hz,
     db: targetResponseDb(point.hz, draft.targetValues),
@@ -616,11 +856,13 @@ function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
     uncertaintyHighDb: 1.1,
     rt60S: room.rt60?.rt60S ?? 0.31,
     modes: room.modes.map((mode) => ({ hz: mode.hz, gainDb: mode.gainDb, q: mode.q })),
-    measuredLeft: measured,
-    measuredRight: measured,
+    measuredLeft: left,
+    measuredRight: right,
     average: measured,
     target,
     overfitRisk: active < 3,
+    levelMatchDb: room.channels?.levelMatchDb ?? null,
+    delayMatchMs: room.channels?.delayMatchMs ?? null,
     room,
   }
 }
@@ -651,6 +893,7 @@ async function designForRoom(room: RoomAnalysis, draft: SurveyDraft): Promise<Ro
     magnitude: room.irAvailable ? undefined : room.magnitude,
     target: targetParamsFor(draft),
     caps: capsFor(draft),
+    correctLevel: draft.correction.matchLevel,
   })
 }
 
@@ -736,22 +979,24 @@ function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): str
   return null
 }
 
-/** Sweeps play one output channel; the UI chooses which speaker is measured. */
-function outputChannelFor(draft: SurveyDraft): number {
-  return draft.setup.channel === 'R' ? 1 : 0
+/** Sweeps play one output channel at a time; `both` is a mono/sub-only sweep. */
+function outputChannelFor(channel: SurveyChannel): number {
+  return channel === 'right' ? 1 : 0
 }
 
 async function capturePosition(
   draft: SurveyDraft,
   point: SurveyPoint,
+  channel: SurveyChannel,
   onLevel?: (levelDb: number) => void,
   onProgress?: (progress: number) => void,
   keepLiveProcessing = false,
 ): Promise<SurveyCaptureOutcome> {
+  const label = point.note ?? `Point ${point.label}`
   const done = await measurementClient.capture(
     {
       outputUid: draft.setup.outputUid,
-      outputChannel: outputChannelFor(draft),
+      outputChannel: outputChannelFor(channel),
       inputUid: draft.setup.inputUid,
       inputChannel: 0,
       loopbackChannel: loopbackChannelFor(draft),
@@ -760,14 +1005,20 @@ async function capturePosition(
       levelDbfs: -20,
       repeats: 1,
       keepLiveProcessing,
+      capture: {
+        surveyId: draft.id,
+        pointId: point.id,
+        label,
+        channel,
+      },
     },
     {
       onLevel: (level) => onLevel?.(level.rmsDbfs),
       onProgress: (progress) => onProgress?.(progress.fraction),
     },
   )
-  const take = done.takes[0]
-  if (!take) {
+  const stored = done.capture
+  if (!stored) {
     throw new ApiError({
       code: 'measure.no_signal',
       message: 'The measurement finished without a usable impulse response.',
@@ -780,43 +1031,64 @@ async function capturePosition(
       message: failure,
     })
   }
-  const directDelayMs = (take.directDelaySamples / done.sampleRate) * 1_000
-  const label = point.note ?? `Point ${point.label}`
+  const storedChannel: SurveyChannel =
+    stored.channel === 'left' || stored.channel === 'right' || stored.channel === 'both'
+      ? stored.channel
+      : channel
   const warnings = done.warnings ?? []
-  const drift = done.driftPpm === null ? null : `${done.driftPpm.toFixed(1)} ppm`
+  const drift = stored.driftPpm === null ? null : `${stored.driftPpm.toFixed(1)} ppm`
+  const channelName = storedChannel === 'left' ? 'L' : storedChannel === 'right' ? 'R' : 'Both'
   const message = [
-    `Point ${point.label} accepted`,
-    take.snrDb === null ? null : `${take.snrDb.toFixed(0)} dB SNR`,
+    `Point ${point.label} ${channelName} accepted`,
+    stored.snrDb === null ? null : `${stored.snrDb.toFixed(0)} dB SNR`,
     drift ? `drift ${drift}` : null,
     warnings.length > 0 ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : null,
   ]
     .filter(Boolean)
     .join(' · ')
+  const capture: SurveyCapture = {
+    handle: stored.handle,
+    pointId: point.id,
+    label,
+    channel: storedChannel,
+    sampleRate: stored.sampleRate,
+    preview: stored.preview,
+    peakDb: stored.peakDb,
+    levelDb: stored.levelDb,
+    directDelayMs: stored.directDelayMs,
+    snrDb: stored.snrDb,
+    rt60S: stored.rt60S,
+    driftPpm: stored.driftPpm,
+    driftWarning: stored.driftWarning,
+    clipped: stored.clipped,
+  }
   const summary: CaptureSummary = {
     pointId: point.id,
+    channel: storedChannel,
+    handle: stored.handle,
     accepted: true,
     message,
-    sampleRate: done.sampleRate,
-    directDelayMs,
-    snrDb: take.snrDb,
-    rt60S: take.rt60S,
-    driftPpm: done.driftPpm,
+    sampleRate: stored.sampleRate,
+    preview: stored.preview,
+    peakDb: stored.peakDb,
+    levelDb: stored.levelDb,
+    directDelayMs: stored.directDelayMs,
+    snrDb: stored.snrDb,
+    rt60S: stored.rt60S,
+    driftPpm: stored.driftPpm,
+    driftWarning: stored.driftWarning,
     clipped: done.clipped,
     tooQuiet: done.tooQuiet,
     warnings,
   }
   return {
-    capture: {
-      pointId: point.id,
-      label,
-      sampleRate: done.sampleRate,
-      ir: take.ir,
-      directDelayMs,
-      snrDb: take.snrDb,
-      rt60S: take.rt60S,
-    },
+    capture,
     summary,
-    analysisHint: { directDelayMs, snrDb: take.snrDb, rt60S: take.rt60S },
+    analysisHint: {
+      directDelayMs: stored.directDelayMs,
+      snrDb: stored.snrDb,
+      rt60S: stored.rt60S,
+    },
   }
 }
 
@@ -844,28 +1116,53 @@ async function verifyPosition(
     })
   }
   const seat = draft.points[0]
-  const outcome = await capturePosition(draft, seat, undefined, undefined, true)
-  if (!outcome.capture) {
+  // A separate position id keeps the verification sweep from overwriting the
+  // seat IRs the saved profile and its design were built from.
+  const verifyPoint: SurveyPoint = { ...seat, id: `${seat.id}-verify` }
+  const channels: SurveyChannel[] =
+    draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
+  const outcomes: SurveyCaptureOutcome[] = []
+  for (const channel of channels) {
+    outcomes.push(await capturePosition(draft, verifyPoint, channel, undefined, undefined, true))
+  }
+  const handles = outcomes
+    .map((outcome) => outcome.capture?.handle)
+    .filter((handle): handle is string => Boolean(handle))
+  if (handles.length !== outcomes.length) {
     throw new ApiError({
       code: 'measure.no_signal',
       message: 'The verification sweep produced no impulse response.',
     })
   }
-  const analysis = await roomAnalyzeCaptures([
-    {
-      ir: outcome.capture.ir,
-      sampleRate: outcome.capture.sampleRate,
-      label: `Verification · ${seat.note ?? `Point ${seat.label}`}`,
-      pointId: seat.id,
-    },
-  ])
+  const analysis = await roomAnalyzeCaptures({ surveyId: draft.id, handles, purpose: 'verify' })
   const target =
     design.room.target.length > 0 ? design.room.target : targetResponsePoints(draft.targetValues)
   const before = design.room.deviationBefore
-  const after = curveDeviation(analysis.magnitude, target)
+  const measured = analysis.magnitude
+  const after = curveDeviation(measured, target)
   const predicted = design.room.deviationAfter
   const result = verificationOutcome(after, before)
-  const measured = analysis.magnitude
+  const channelCurves =
+    design.room.channels && analysis.channels
+      ? {
+          left:
+            design.room.channels.left && analysis.channels.left
+              ? {
+                  before: design.room.channels.left.measured,
+                  after: analysis.channels.left.magnitude,
+                  target: design.room.channels.left.target,
+                }
+              : undefined,
+          right:
+            design.room.channels.right && analysis.channels.right
+              ? {
+                  before: design.room.channels.right.measured,
+                  after: analysis.channels.right.magnitude,
+                  target: design.room.channels.right.target,
+                }
+              : undefined,
+        }
+      : undefined
   return {
     verification: {
       outcome: result,
@@ -924,6 +1221,7 @@ async function verifyPosition(
         before: design.room.measured.length > 0 ? design.room.measured : measured,
         after: measured,
         target,
+        channels: channelCurves,
       },
     },
   }
@@ -978,7 +1276,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       const check = await measurementClient.levelCheck(
         {
           outputUid: draft.setup.outputUid,
-          outputChannel: outputChannelFor(draft),
+          outputChannel: outputChannelFor('left'),
           inputUid: draft.setup.inputUid,
           sampleRate: draft.setup.sampleRate || 48_000,
           levelDbfs: -20,
@@ -988,9 +1286,13 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       )
       return levelReadingFrom(check)
     },
-    capture: (draft, point, onLevel, onProgress) =>
-      capturePosition(draft, point, onLevel, onProgress),
+    capture: (draft, point, channel, onLevel, onProgress) =>
+      capturePosition(draft, point, channel, onLevel, onProgress),
     cancelCapture: () => measurementClient.cancel(),
+    async release(draft) {
+      if (!isTauri) return
+      await invokeRoom<number>('room_release_survey', { surveyId: draft.id })
+    },
     verify: (draft, design) => verifyPosition(draft, design),
     async importMic(text, fileName) {
       importedMicText = text
@@ -999,14 +1301,10 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     },
     async analyze(draft, captures) {
       if (captures.length > 0) {
-        const analysis = await roomAnalyzeCaptures(
-          captures.map((capture) => ({
-            ir: capture.ir,
-            sampleRate: capture.sampleRate,
-            label: capture.label,
-            pointId: capture.pointId,
-          })),
-        )
+        const analysis = await roomAnalyzeCaptures({
+          surveyId: draft.id,
+          handles: captures.map((capture) => capture.handle),
+        })
         return { analysis: adaptAnalysis(analysis, draft) }
       }
       const analysis = lastImportedAnalysis ?? (await roomSimulate('medium-room'))

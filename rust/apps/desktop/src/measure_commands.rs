@@ -4,8 +4,9 @@
 //! the UI request, builds the live-tap hook, starts an `nf-audio-macos`
 //! [`MeasurementSession`] on a worker, and forwards its event stream as
 //! `measure://progress`, `measure://level`, `measure://done` and
-//! `measure://error`. Recorded audio never crosses IPC: only the extracted
-//! impulse response and the `nf-room` analysis summary do.
+//! `measure://error`. Recorded audio never crosses IPC: when the request names
+//! a survey position/channel, the extracted IR goes into the desktop capture
+//! store and only a small handle plus metrics cross the bridge.
 
 use serde::{Deserialize, Serialize};
 #[cfg(target_os = "macos")]
@@ -31,6 +32,7 @@ use nf_audio_macos::{
     PermissionStatus, SessionControl, SessionEvent, SessionOptions, SweepSpec,
 };
 
+use crate::capture_store::{CaptureChannel, CaptureStoreError, NewCapture};
 use crate::CommandError;
 
 #[cfg(target_os = "macos")]
@@ -89,6 +91,44 @@ pub struct StartRequest {
     /// suspending it, so the measured response includes the applied filter.
     #[serde(default)]
     pub keep_live_processing: bool,
+    /// Where to store the extracted IR on the desktop side. When present the
+    /// capture never crosses IPC: only a handle and small metrics come back.
+    #[serde(default)]
+    pub capture: Option<CaptureTargetRequest>,
+}
+
+/// Survey position/channel a measurement belongs to.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureTargetRequest {
+    pub survey_id: String,
+    pub point_id: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    /// `left`, `right` or `both`.
+    pub channel: String,
+}
+
+impl CaptureTargetRequest {
+    fn validate(&self) -> Result<(), CommandError> {
+        if self.survey_id.trim().is_empty() || self.point_id.trim().is_empty() {
+            return Err(CommandError::new(
+                "measure.invalid_config",
+                "capture target needs a survey id and a position id",
+            ));
+        }
+        CaptureChannel::parse(&self.channel).ok_or_else(|| {
+            CommandError::new(
+                "measure.invalid_config",
+                format!("unknown capture channel {:?}", self.channel),
+            )
+        })?;
+        Ok(())
+    }
+
+    fn channel(&self) -> CaptureChannel {
+        CaptureChannel::parse(&self.channel).unwrap_or(CaptureChannel::Both)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -187,9 +227,6 @@ pub struct SpectrumPointDto {
 #[serde(rename_all = "camelCase")]
 pub struct TakeDto {
     pub index: u16,
-    /// The impulse response is extracted at the native rate; it is not raw
-    /// captured audio and is safe to cross IPC.
-    pub ir: Vec<f32>,
     pub direct_delay_samples: f64,
     pub ir_offset_samples: usize,
     pub peak_index: usize,
@@ -218,6 +255,8 @@ pub struct DoneDto {
     pub job_id: String,
     pub sample_rate: u32,
     pub takes: Vec<TakeDto>,
+    /// Handle + small metrics for the stored IR; the IR itself stays desktop-side.
+    pub capture: Option<CaptureSummaryDto>,
     pub drift_ppm: Option<f64>,
     pub drift_samples: Option<f64>,
     pub drift_span_seconds: Option<f64>,
@@ -227,6 +266,9 @@ pub struct DoneDto {
     pub too_quiet: bool,
     pub warnings: Vec<WarningDto>,
 }
+
+/// Small capture payload returned to the UI after a stored measurement.
+pub type CaptureSummaryDto = crate::capture_store::CaptureSummary;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -353,6 +395,10 @@ pub async fn measure_start(
     #[cfg(target_os = "macos")]
     {
         let keep_processing = request.keep_live_processing;
+        if let Some(target) = &request.capture {
+            target.validate()?;
+        }
+        let capture_target = request.capture.clone();
         let config = request.into_config()?;
         let hook = build_hook(&app, !keep_processing)?;
         let mut active = ACTIVE_JOB
@@ -375,7 +421,7 @@ pub async fn measure_start(
         let pump_id = job_id.clone();
         std::thread::Builder::new()
             .name("nf-measure-events".to_string())
-            .spawn(move || pump_events(app, pump_id, session))
+            .spawn(move || pump_events(app, pump_id, session, capture_target))
             .map_err(|error| {
                 clear_active(&job_id);
                 CommandError::internal(format!("cannot start measurement event pump: {error}"))
@@ -515,7 +561,12 @@ fn build_hook(app: &AppHandle, suspend: bool) -> Result<Arc<dyn LiveTapHook>, Co
 }
 
 #[cfg(target_os = "macos")]
-fn pump_events(app: AppHandle, job_id: String, session: MeasurementSession) {
+fn pump_events(
+    app: AppHandle,
+    job_id: String,
+    session: MeasurementSession,
+    capture_target: Option<CaptureTargetRequest>,
+) {
     let mut disconnected = false;
     loop {
         match session.recv_timeout(Duration::from_millis(100)) {
@@ -544,7 +595,22 @@ fn pump_events(app: AppHandle, job_id: String, session: MeasurementSession) {
                 );
             }
             Ok(SessionEvent::Done(result)) => {
-                let _ = app.emit("measure://done", done_payload(&job_id, result));
+                let state = app.state::<AppState>();
+                match done_payload(&job_id, result, capture_target.as_ref(), &state.captures) {
+                    Ok(payload) => {
+                        let _ = app.emit("measure://done", payload);
+                    }
+                    Err(error) => {
+                        let _ = app.emit(
+                            "measure://error",
+                            ErrorDto {
+                                job_id: job_id.clone(),
+                                code: error.code.clone(),
+                                message: error.message.clone(),
+                            },
+                        );
+                    }
+                }
                 break;
             }
             Ok(SessionEvent::Error(error)) => {
@@ -584,13 +650,18 @@ fn pump_events(app: AppHandle, job_id: String, session: MeasurementSession) {
 }
 
 #[cfg(target_os = "macos")]
-fn done_payload(job_id: &str, result: MeasurementResult) -> DoneDto {
+fn done_payload(
+    job_id: &str,
+    result: MeasurementResult,
+    capture_target: Option<&CaptureTargetRequest>,
+    captures: &crate::capture_store::CaptureStore,
+) -> Result<DoneDto, CommandError> {
+    let stored = store_capture(&result, capture_target, captures)?;
     let takes = result
         .takes
         .into_iter()
         .map(|take| TakeDto {
             index: take.index,
-            ir: take.ir,
             direct_delay_samples: take.direct_delay_samples,
             ir_offset_samples: take.ir_offset_samples,
             peak_index: take.analysis.peak_index,
@@ -614,10 +685,11 @@ fn done_payload(job_id: &str, result: MeasurementResult) -> DoneDto {
                 .collect(),
         })
         .collect();
-    DoneDto {
+    Ok(DoneDto {
         job_id: job_id.to_string(),
         sample_rate: result.sample_rate,
         takes,
+        capture: stored,
         drift_ppm: result.drift.map(|drift| drift.ppm),
         drift_samples: result.drift.map(|drift| drift.samples),
         drift_span_seconds: result.drift.map(|drift| drift.span_seconds),
@@ -626,7 +698,52 @@ fn done_payload(job_id: &str, result: MeasurementResult) -> DoneDto {
         clipped: result.diagnostics.clipped,
         too_quiet: result.diagnostics.too_quiet,
         warnings: warning_dtos(&result.warnings),
-    }
+    })
+}
+
+/// Store the first take's IR and return the small handle payload.
+#[cfg(target_os = "macos")]
+fn store_capture(
+    result: &MeasurementResult,
+    target: Option<&CaptureTargetRequest>,
+    captures: &crate::capture_store::CaptureStore,
+) -> Result<Option<CaptureSummaryDto>, CommandError> {
+    let Some(target) = target else {
+        return Ok(None);
+    };
+    let take = result.takes.first().ok_or_else(|| {
+        CommandError::new(
+            "measure.no_signal",
+            "The measurement finished without a usable impulse response.",
+        )
+    })?;
+    let drift_warning = result
+        .warnings
+        .iter()
+        .find(|warning| warning.code().contains("drift"))
+        .map(|warning| warning.message().to_string());
+    let summary = captures
+        .insert(NewCapture {
+            survey_id: target.survey_id.clone(),
+            point_id: target.point_id.clone(),
+            label: target
+                .label
+                .clone()
+                .unwrap_or_else(|| format!("Point {}", target.point_id)),
+            channel: target.channel(),
+            sample_rate: result.sample_rate,
+            samples: take.ir.iter().map(|sample| f64::from(*sample)).collect(),
+            clipped: result.diagnostics.clipped,
+            drift_ppm: result.drift.map(|drift| drift.ppm),
+            drift_warning,
+        })
+        .map_err(capture_store_error)?;
+    Ok(Some(summary))
+}
+
+#[cfg(target_os = "macos")]
+fn capture_store_error(error: CaptureStoreError) -> CommandError {
+    CommandError::new(error.code(), error.to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -748,6 +865,7 @@ mod tests {
             level_dbfs: Some(-24.0),
             repeats: Some(2),
             keep_live_processing: false,
+            capture: None,
         }
     }
 
