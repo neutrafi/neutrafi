@@ -1636,7 +1636,7 @@ fn channel_design(
         measured_db,
         target_db,
         sample_rate,
-        caps: caps.clone(),
+        caps: *caps,
     })
     .map_err(design_error)?;
     let mut bands: Vec<RoomDesignBand> = design

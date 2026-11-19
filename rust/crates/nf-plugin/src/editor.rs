@@ -20,6 +20,7 @@ use nih_plug_egui::egui::{
 };
 use nih_plug_egui::{create_egui_editor, resizable_window::ResizableWindow, EguiState};
 
+use crate::ipc::IpcClient;
 use crate::params::{LatencyMode, PluginParams};
 use crate::processor::MeterState;
 use crate::profile::{ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileUpdateHandle};
@@ -70,6 +71,7 @@ pub fn create_editor(
         show_appearance: false,
         show_systemwide_help: false,
         target_mode_ui: params_target_mode,
+        ipc: IpcClient::spawn(),
     };
 
     create_egui_editor(
@@ -119,8 +121,13 @@ struct EditorState {
     show_systemwide_help: bool,
     /// Last target mode drawn by the editor. Kept in the UI state so the
     /// picker updates on the same frame as the click instead of waiting for
-    /// the worker snapshot.
+    /// the worker snapshot. It is resynced from the host parameter every frame
+    /// so host automation of `target` moves the picker.
     target_mode_ui: TargetMode,
+    /// Local control endpoint to the desktop app. The background thread does
+    /// all socket I/O; this field only carries the latest status and command
+    /// channel to the GUI thread.
+    ipc: IpcClient,
 }
 
 impl EditorState {
@@ -257,10 +264,16 @@ fn draw_panel(
     };
     draw_header(ui, state, setter, snapshot, &theme, compact, header_height);
 
+    // The desktop IPC status is authoritative while connected; the
+    // active.json heuristic is only a fallback. This keeps the warning from
+    // flickering when the file poll lags behind the user turning systemwide
+    // correction off in Neutrafi.
+    let systemwide_active = systemwide_active(state, snapshot);
+
     // At the minimum size there is only room for one banner. Keep the most
     // important one (error > double correction > rate mismatch) and let the
     // footer carry the rest instead of overflowing the panel.
-    let mut has_double_warning = snapshot.status.systemwide_correction;
+    let mut has_double_warning = systemwide_active;
     let mut has_mismatch = snapshot.status.sample_rate_mismatch;
     let mut has_error = snapshot.status.state == ProfileRuntimeState::Error;
     let max_notices = if compact { 1 } else { 2 };
@@ -286,7 +299,12 @@ fn draw_panel(
             Some("Disable systemwide"),
         )
     {
-        state.show_systemwide_help = true;
+        // The banner's action is live when the desktop endpoint is connected.
+        // Otherwise keep the instruction-only copy: the plugin never bypasses
+        // itself and must not pretend it disabled something it cannot reach.
+        if !state.ipc.request_disable_systemwide() {
+            state.show_systemwide_help = true;
+        }
     }
     if has_mismatch {
         let designed = snapshot
@@ -323,7 +341,7 @@ fn draw_panel(
         (height - header_height - notices_height - panel_height - FOOTER_HEIGHT - 26.0).max(72.0);
     draw_graph(ui, snapshot, &theme, chart_height, compact);
     draw_controls(ui, state, setter, snapshot, &theme, compact, panel_height);
-    draw_footer(ui, snapshot, &theme);
+    draw_footer(ui, snapshot, systemwide_active, &theme);
 }
 
 fn draw_header(
@@ -437,7 +455,7 @@ fn draw_header(
                             "Correction off"
                         })
                         .size(10.0)
-                        .color(theme.text_secondary),
+                        .color(theme.text),
                     );
                 }
 
@@ -503,6 +521,17 @@ fn draw_header(
                 });
             });
         });
+}
+
+/// Double-correction detection. While the desktop IPC endpoint is connected
+/// its status wins; otherwise the plugin keeps the conservative `active.json`
+/// heuristic. The plugin never silently bypasses itself either way.
+fn systemwide_active(state: &EditorState, snapshot: &EditorSnapshot) -> bool {
+    state
+        .ipc
+        .snapshot()
+        .systemwide_correction_active()
+        .unwrap_or(snapshot.status.systemwide_correction)
 }
 
 fn current_profile_label(snapshot: &EditorSnapshot) -> String {
@@ -645,7 +674,7 @@ fn draw_graph(
             } else {
                 format!("{db:+.0}")
             },
-            FontId::new(8.0, FontFamily::Monospace),
+            FontId::new(8.5, FontFamily::Monospace),
             theme.axis_label,
         );
     }
@@ -661,7 +690,7 @@ fn draw_graph(
             Pos2::new(x_for(frequency), plot.bottom() + 5.0),
             Align2::CENTER_TOP,
             label,
-            FontId::new(8.0, FontFamily::Monospace),
+            FontId::new(8.5, FontFamily::Monospace),
             theme.axis_label,
         );
     }
@@ -669,7 +698,7 @@ fn draw_graph(
         Pos2::new(plot.left(), rect.top() + 5.0),
         Align2::LEFT_TOP,
         "dB",
-        FontId::new(8.0, FontFamily::Monospace),
+        FontId::new(8.5, FontFamily::Monospace),
         theme.axis_label,
     );
 
@@ -702,26 +731,12 @@ fn draw_graph(
         return;
     }
 
-    // Target tolerance band (the product's ±2.4 dB guide in the design page).
+    // Target tolerance band: exactly one ±2.4 dB envelope around the target
+    // curve. It is drawn as a triangle strip rather than a convex polygon,
+    // because the envelope is not convex and `convex_polygon` would fill the
+    // area between distant lobes and obscure other shaded regions.
     if snapshot.target_db.iter().any(|value| value.abs() > 0.01) {
-        let mut band = Vec::with_capacity(snapshot.target_db.len() * 2);
-        for (index, value) in snapshot.target_db.iter().enumerate() {
-            band.push(Pos2::new(
-                x_for(snapshot.frequencies[index]),
-                y_for(value + 2.4),
-            ));
-        }
-        for (index, value) in snapshot.target_db.iter().enumerate().rev() {
-            band.push(Pos2::new(
-                x_for(snapshot.frequencies[index]),
-                y_for(value - 2.4),
-            ));
-        }
-        painter.add(egui::Shape::convex_polygon(
-            band,
-            theme.series_band,
-            Stroke::NONE,
-        ));
+        paint_tolerance_band(&painter, snapshot, &scale, theme.series_band);
     }
 
     paint_curve(
@@ -778,8 +793,8 @@ fn draw_graph(
             Pos2::new(legend_x + 20.0, legend_y + 4.0),
             Align2::LEFT_CENTER,
             label,
-            FontId::new(8.0, FontFamily::Proportional),
-            theme.text_secondary,
+            FontId::new(9.0, FontFamily::Proportional),
+            theme.text,
         );
         legend_x += 20.0 + label.len() as f32 * 4.6 + 8.0;
     }
@@ -838,6 +853,72 @@ fn paint_curve(
     }
 }
 
+/// Half-height of the target tolerance band in dB.
+const TARGET_BAND_DB: f32 = 2.4;
+
+/// Build the band as a triangle strip so the fill follows the target curve.
+/// A convex polygon would bridge between lobes and produce a region much wider
+/// than ±2.4 dB.
+fn tolerance_band_mesh(
+    frequencies: &[f32],
+    target_db: &[f32],
+    scale: &GraphScale,
+    color: Color32,
+) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let count = frequencies.len().min(target_db.len());
+    if count < 2 {
+        return mesh;
+    }
+    for index in 0..count {
+        let x = scale.x(frequencies[index]);
+        let value = target_db[index];
+        mesh.colored_vertex(Pos2::new(x, scale.y(value + TARGET_BAND_DB)), color);
+        mesh.colored_vertex(Pos2::new(x, scale.y(value - TARGET_BAND_DB)), color);
+    }
+    for index in 0..count - 1 {
+        let base = (index * 2) as u32;
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base + 1, base + 3, base + 2);
+    }
+    mesh
+}
+
+fn paint_tolerance_band(
+    painter: &egui::Painter,
+    snapshot: &EditorSnapshot,
+    scale: &GraphScale,
+    color: Color32,
+) {
+    let mesh = tolerance_band_mesh(&snapshot.frequencies, &snapshot.target_db, scale, color);
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ControlColumns {
+    target: f32,
+    monitor: f32,
+    output: f32,
+    gap: f32,
+}
+
+/// Three responsive columns across the full panel width:
+/// Target | Monitor + Latency | Output trim + Headroom + Clip.
+fn control_columns(available: f32, compact: bool) -> ControlColumns {
+    let gap = if compact { 10.0 } else { 14.0 };
+    let output = if compact { 150.0 } else { 190.0 };
+    let flexible = (available - gap * 2.0 - output).max(240.0);
+    let target = flexible * 0.54;
+    ControlColumns {
+        target,
+        monitor: flexible - target,
+        output,
+        gap,
+    }
+}
+
 fn draw_controls(
     ui: &mut egui::Ui,
     state: &mut EditorState,
@@ -853,269 +934,354 @@ fn draw_controls(
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin::symmetric(12, 8))
         .show(ui, |ui| {
+            let available = ui.available_width();
+            // A plain Frame shrinks to its content. Ask for the full slot width
+            // so the three columns use the whole editor instead of leaving an
+            // empty block on the right.
+            ui.set_min_width(available);
             ui.set_height(panel_height - 16.0);
+            let columns = control_columns(available, compact);
+            let mut changed = false;
             ui.horizontal_top(|ui| {
-                let available = ui.available_width();
-                let left_width = if compact {
-                    available - 170.0
-                } else {
-                    available * 0.64
-                };
+                let height = (panel_height - 16.0).max(0.0);
                 ui.allocate_ui_with_layout(
-                    Vec2::new(left_width.max(200.0), panel_height - 16.0),
+                    Vec2::new(columns.target, height),
                     Layout::top_down(Align::Min),
                     |ui| {
-                        let mut changed = false;
-                        let current_mode = state.target_mode_ui;
-                        ui.horizontal(|ui| {
-                            overline(ui, "TARGET", theme);
-                            let mut selected = current_mode;
-                            egui::ComboBox::from_id_salt("nf-target-picker")
-                                .width(112.0)
-                                .selected_text(RichText::new(selected.label()).size(10.0))
-                                .show_ui(ui, |ui| {
-                                    for mode in [
-                                        TargetMode::Profile,
-                                        TargetMode::Preference,
-                                        TargetMode::Flat,
-                                        TargetMode::Custom,
-                                    ] {
-                                        if ui.selectable_label(selected == mode, mode.label()).clicked() {
-                                            selected = mode;
-                                        }
-                                    }
-                                });
-                            if selected != current_mode {
-                                state.target_mode_ui = selected;
-                                setter.begin_set_parameter(&state.params.target_mode);
-                                setter.set_parameter(&state.params.target_mode, selected);
-                                setter.end_set_parameter(&state.params.target_mode);
-                                changed = true;
-                            }
-                        });
-
-                        if current_mode.uses_bass_tilt() {
-                            changed |= param_slider(
-                                ui,
-                                setter,
-                                &state.params.target_bass_db,
-                                "Bass",
-                                -6.0..=12.0,
-                                " dB",
-                            );
-                            changed |= param_slider(
-                                ui,
-                                setter,
-                                &state.params.target_tilt_db,
-                                "Tilt",
-                                -12.0..=6.0,
-                                " dB",
-                            );
-                        }
-                        if current_mode.uses_treble() {
-                            changed |= param_slider(
-                                ui,
-                                setter,
-                                &state.params.target_treble_db,
-                                "Treble",
-                                -6.0..=6.0,
-                                " dB",
-                            );
-                        }
-                        if current_mode == TargetMode::Profile {
-                            ui.label(
-                                RichText::new(
-                                    "Using the target stored in the desktop profile. Choose Preference, Flat or Custom to override it.",
-                                )
-                                .size(8.5)
-                                .color(theme.text_tertiary),
-                            );
-                        }
-
-                        ui.add_space(2.0);
-                        ui.horizontal(|ui| {
-                            overline(ui, "MONITOR", theme);
-                            changed |= param_slider(
-                                ui,
-                                setter,
-                                &state.params.dry_wet,
-                                "Strength",
-                                0.0..=100.0,
-                                " %",
-                            );
-                        });
-                        ui.horizontal(|ui| {
-                            overline(ui, "LATENCY", theme);
-                            let mut mode = state.params.latency_mode.value();
-                            egui::ComboBox::from_id_salt("nf-latency-picker")
-                                .width(104.0)
-                                .selected_text(RichText::new(latency_label(mode)).size(10.0))
-                                .show_ui(ui, |ui| {
-                                    for candidate in [
-                                        LatencyMode::ZeroLatency,
-                                        LatencyMode::Balanced,
-                                        LatencyMode::LinearPhase,
-                                    ] {
-                                        if ui
-                                            .selectable_label(mode == candidate, latency_label(candidate))
-                                            .clicked()
-                                        {
-                                            mode = candidate;
-                                        }
-                                    }
-                                });
-                            if mode != state.params.latency_mode.value() {
-                                setter.begin_set_parameter(&state.params.latency_mode);
-                                setter.set_parameter(&state.params.latency_mode, mode);
-                                setter.end_set_parameter(&state.params.latency_mode);
-                            }
-                            if !mode.is_implemented() {
-                                ui.label(
-                                    RichText::new("reserved · zero-latency engine")
-                                        .size(8.0)
-                                        .color(theme.warning),
-                                );
-                            }
-                        });
-
-                        if changed {
-                            state.reload_worker();
-                        }
+                        ui.set_width(columns.target);
+                        changed |= draw_target_column(ui, state, setter, theme);
                     },
                 );
-
-                ui.add_space(10.0);
-                ui.vertical(|ui| {
-                    overline(ui, "OUTPUT TRIM", theme);
-                    let trim_changed = output_knob(ui, state, setter, theme, compact);
-                    if trim_changed {
-                        // Trim is an audio parameter; no worker reload needed.
-                    }
-                    ui.add_space(2.0);
-                    let mut trim = state.params.output_trim_db.value();
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut trim)
-                                .range(-24.0..=12.0)
-                                .speed(0.1)
-                                .fixed_decimals(1)
-                                .suffix(" dB"),
-                        )
-                        .changed()
-                    {
-                        setter.begin_set_parameter(&state.params.output_trim_db);
-                        setter.set_parameter(&state.params.output_trim_db, trim);
-                        setter.end_set_parameter(&state.params.output_trim_db);
-                    }
-
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        overline(ui, "HEADROOM", theme);
-                        let mut preamp = state.params.preamp_db.value();
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut preamp)
-                                    .range(-24.0..=12.0)
-                                    .speed(0.1)
-                                    .fixed_decimals(1)
-                                    .suffix(" dB"),
-                            )
-                            .changed()
-                        {
-                            setter.begin_set_parameter(&state.params.preamp_db);
-                            setter.set_parameter(&state.params.preamp_db, preamp);
-                            setter.end_set_parameter(&state.params.preamp_db);
-                        }
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("Auto").size(9.0))
-                                    .fill(theme.sunken)
-                                    .stroke(Stroke::new(1.0_f32, theme.border)),
-                            )
-                            .on_hover_text("Set headroom to cancel the largest correction boost")
-                            .clicked()
-                        {
-                            let auto = (-snapshot.max_boost_db).clamp(-24.0, 12.0);
-                            setter.begin_set_parameter(&state.params.preamp_db);
-                            setter.set_parameter(&state.params.preamp_db, auto);
-                            setter.end_set_parameter(&state.params.preamp_db);
-                        }
-                    });
-
-                    ui.add_space(3.0);
-                    ui.horizontal(|ui| {
-                        overline(ui, "CLIP", theme);
-                        let clipped = state.meter.is_clipped();
-                        let (clip_rect, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
-                        ui.painter().circle_filled(
-                            clip_rect.center(),
-                            4.5,
-                            if clipped { theme.danger } else { theme.sunken },
-                        );
-                        ui.label(
-                            RichText::new(if clipped { "CLIP" } else { "OK" })
-                                .monospace()
-                                .size(9.0)
-                                .color(if clipped { theme.danger } else { theme.text_secondary }),
-                        );
-                        if clipped
-                            && ui
-                                .add(
-                                    egui::Button::new(RichText::new("Reset").size(9.0))
-                                        .fill(theme.sunken)
-                                        .stroke(Stroke::new(1.0_f32, theme.border)),
-                                )
-                                .clicked()
-                        {
-                            state.meter.clear_clip();
-                        }
-                    });
-                    draw_meter(ui, state, theme, 22.0);
-                });
+                ui.add_space(columns.gap);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(columns.monitor, height),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(columns.monitor);
+                        draw_monitor_column(ui, state, setter, theme);
+                    },
+                );
+                ui.add_space(columns.gap);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(columns.output, height),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ui.set_width(columns.output);
+                        draw_output_column(ui, state, setter, snapshot, theme, compact);
+                    },
+                );
             });
+            if changed {
+                state.reload_worker();
+            }
         });
 }
 
-fn draw_footer(ui: &mut egui::Ui, snapshot: &EditorSnapshot, theme: &Theme) {
+/// Sync the visible target picker with the host parameter. Host automation
+/// writes the parameter while the editor is open, so the picker cannot keep
+/// its own copy forever.
+fn sync_target_mode(state: &mut EditorState) {
+    let current = state.params.target_mode.value();
+    if current != state.target_mode_ui {
+        state.target_mode_ui = current;
+    }
+}
+
+fn draw_target_column(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    setter: &ParamSetter,
+    theme: &Theme,
+) -> bool {
+    sync_target_mode(state);
+    let mut changed = false;
+    let current_mode = state.target_mode_ui;
+
+    ui.horizontal(|ui| {
+        overline(ui, "TARGET", theme);
+        ui.add_space(4.0);
+        let mut selected = current_mode;
+        egui::ComboBox::from_id_salt("nf-target-picker")
+            .width((ui.available_width() - 46.0).clamp(84.0, 132.0))
+            .selected_text(RichText::new(selected.label()).size(10.0))
+            .show_ui(ui, |ui| {
+                for mode in [
+                    TargetMode::Profile,
+                    TargetMode::Preference,
+                    TargetMode::Flat,
+                    TargetMode::Custom,
+                ] {
+                    if ui
+                        .selectable_label(selected == mode, mode.label())
+                        .clicked()
+                    {
+                        selected = mode;
+                    }
+                }
+            });
+        if selected != current_mode {
+            state.target_mode_ui = selected;
+            setter.begin_set_parameter(&state.params.target_mode);
+            setter.set_parameter(&state.params.target_mode, selected);
+            setter.end_set_parameter(&state.params.target_mode);
+            changed = true;
+        }
+    });
+
+    // Keep the slider inside the allocated column; the default 120 px plus
+    // its label and value would otherwise push the third column off-panel.
+    ui.spacing_mut().slider_width = (ui.available_width() - 100.0).clamp(50.0, 140.0);
+
+    if current_mode.uses_bass_tilt() {
+        changed |= param_slider(
+            ui,
+            setter,
+            &state.params.target_bass_db,
+            "Bass",
+            -6.0..=12.0,
+            " dB",
+        );
+        changed |= param_slider(
+            ui,
+            setter,
+            &state.params.target_tilt_db,
+            "Tilt",
+            -12.0..=6.0,
+            " dB",
+        );
+    }
+    if current_mode.uses_treble() {
+        changed |= param_slider(
+            ui,
+            setter,
+            &state.params.target_treble_db,
+            "Treble",
+            -6.0..=6.0,
+            " dB",
+        );
+    }
+    if current_mode == TargetMode::Profile {
+        ui.label(
+            RichText::new(
+                "Using the target stored in the desktop profile. Choose Preference, Flat or Custom to override it.",
+            )
+            .size(8.5)
+            .color(theme.text_tertiary),
+        );
+    }
+    changed
+}
+
+fn draw_monitor_column(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    setter: &ParamSetter,
+    theme: &Theme,
+) {
+    overline(ui, "MONITOR", theme);
+    ui.spacing_mut().slider_width = (ui.available_width() - 100.0).clamp(50.0, 140.0);
+    param_slider(
+        ui,
+        setter,
+        &state.params.dry_wet,
+        "Strength",
+        0.0..=100.0,
+        " %",
+    );
+    ui.add_space(3.0);
+    overline(ui, "LATENCY", theme);
+    ui.horizontal(|ui| {
+        let mut mode = state.params.latency_mode.value();
+        egui::ComboBox::from_id_salt("nf-latency-picker")
+            .width((ui.available_width() - 6.0).clamp(96.0, 150.0))
+            .selected_text(RichText::new(latency_label(mode)).size(10.0))
+            .show_ui(ui, |ui| {
+                for candidate in [
+                    LatencyMode::ZeroLatency,
+                    LatencyMode::Balanced,
+                    LatencyMode::LinearPhase,
+                ] {
+                    if ui
+                        .selectable_label(mode == candidate, latency_label(candidate))
+                        .clicked()
+                    {
+                        mode = candidate;
+                    }
+                }
+            });
+        if mode != state.params.latency_mode.value() {
+            setter.begin_set_parameter(&state.params.latency_mode);
+            setter.set_parameter(&state.params.latency_mode, mode);
+            setter.end_set_parameter(&state.params.latency_mode);
+        }
+    });
+    let mode = state.params.latency_mode.value();
+    if !mode.is_implemented() {
+        ui.label(
+            RichText::new("reserved · zero-latency engine")
+                .size(8.0)
+                .color(theme.warning),
+        );
+    }
+}
+
+fn draw_output_column(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    setter: &ParamSetter,
+    snapshot: &EditorSnapshot,
+    theme: &Theme,
+    compact: bool,
+) {
+    overline(ui, "OUTPUT TRIM", theme);
+    ui.horizontal(|ui| {
+        output_knob(ui, state, setter, theme, compact);
+        ui.vertical(|ui| {
+            let mut trim = state.params.output_trim_db.value();
+            if ui
+                .add(
+                    egui::DragValue::new(&mut trim)
+                        .range(-24.0..=12.0)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" dB"),
+                )
+                .changed()
+            {
+                setter.begin_set_parameter(&state.params.output_trim_db);
+                setter.set_parameter(&state.params.output_trim_db, trim);
+                setter.end_set_parameter(&state.params.output_trim_db);
+            }
+            draw_meter(ui, state, theme, if compact { 18.0 } else { 22.0 });
+        });
+    });
+
+    ui.add_space(3.0);
+    ui.horizontal(|ui| {
+        overline(ui, "HEADROOM", theme);
+        ui.add_space(4.0);
+        let mut preamp = state.params.preamp_db.value();
+        if ui
+            .add(
+                egui::DragValue::new(&mut preamp)
+                    .range(-24.0..=12.0)
+                    .speed(0.1)
+                    .fixed_decimals(1)
+                    .suffix(" dB"),
+            )
+            .changed()
+        {
+            setter.begin_set_parameter(&state.params.preamp_db);
+            setter.set_parameter(&state.params.preamp_db, preamp);
+            setter.end_set_parameter(&state.params.preamp_db);
+        }
+        if ui
+            .add(
+                egui::Button::new(RichText::new("Auto").size(9.0))
+                    .fill(theme.sunken)
+                    .stroke(Stroke::new(1.0_f32, theme.border)),
+            )
+            .on_hover_text("Set headroom to cancel the largest correction boost")
+            .clicked()
+        {
+            let auto = (-snapshot.max_boost_db).clamp(-24.0, 12.0);
+            setter.begin_set_parameter(&state.params.preamp_db);
+            setter.set_parameter(&state.params.preamp_db, auto);
+            setter.end_set_parameter(&state.params.preamp_db);
+        }
+    });
+
+    ui.add_space(3.0);
+    ui.horizontal(|ui| {
+        overline(ui, "CLIP", theme);
+        ui.add_space(4.0);
+        let clipped = state.meter.is_clipped();
+        let (clip_rect, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
+        ui.painter().circle_filled(
+            clip_rect.center(),
+            4.5,
+            if clipped { theme.danger } else { theme.sunken },
+        );
+        ui.label(
+            RichText::new(if clipped { "CLIP" } else { "OK" })
+                .monospace()
+                .size(9.0)
+                .color(if clipped {
+                    theme.danger
+                } else {
+                    theme.text_secondary
+                }),
+        );
+        if clipped
+            && ui
+                .add(
+                    egui::Button::new(RichText::new("Reset").size(9.0))
+                        .fill(theme.sunken)
+                        .stroke(Stroke::new(1.0_f32, theme.border)),
+                )
+                .clicked()
+        {
+            state.meter.clear_clip();
+        }
+    });
+}
+
+fn draw_footer(
+    ui: &mut egui::Ui,
+    snapshot: &EditorSnapshot,
+    systemwide_active: bool,
+    theme: &Theme,
+) {
     Frame::new()
         .fill(theme.base)
-        .inner_margin(Margin::symmetric(2, 2))
+        .inner_margin(Margin::symmetric(4, 2))
         .show(ui, |ui| {
             ui.set_height(FOOTER_HEIGHT - 4.0);
-            ui.horizontal_centered(|ui| {
-                ui.label(
-                    RichText::new("CLAP · VST3 · AU")
-                        .monospace()
-                        .size(8.0)
-                        .strong()
-                        .color(theme.text_secondary),
-                );
-                ui.label(
-                    RichText::new(format!("{:.1} kHz", snapshot.sample_rate as f32 / 1000.0))
-                        .monospace()
-                        .size(8.0)
-                        .color(theme.text_tertiary),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(footer_status(snapshot))
-                            .monospace()
-                            .size(8.0)
-                            .color(status_color(snapshot, theme)),
-                    );
-                    ui.label(
-                        RichText::new("GPL-3.0 · local only")
+            let available = ui.available_width();
+            ui.horizontal(|ui| {
+                // Split the footer explicitly instead of relying on a nested
+                // right-to-left layout, which otherwise pushes the status text
+                // past the right edge and clips it at the default width.
+                ui.allocate_ui_with_layout(
+                    Vec2::new(available * 0.52, FOOTER_HEIGHT - 4.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new("CLAP · VST3 · AU")
+                                .monospace()
+                                .size(8.0)
+                                .strong()
+                                .color(theme.text_secondary),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{:.1} kHz · GPL-3.0 · local only",
+                                snapshot.sample_rate as f32 / 1000.0
+                            ))
                             .monospace()
                             .size(8.0)
                             .color(theme.text_tertiary),
-                    );
-                });
+                        );
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(available * 0.48, FOOTER_HEIGHT - 4.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.label(
+                            RichText::new(footer_status(snapshot, systemwide_active))
+                                .monospace()
+                                .size(8.0)
+                                .color(status_color(snapshot, systemwide_active, theme)),
+                        );
+                    },
+                );
             });
         });
 }
 
-fn footer_status(snapshot: &EditorSnapshot) -> String {
-    if snapshot.status.systemwide_correction {
+fn footer_status(snapshot: &EditorSnapshot, systemwide_active: bool) -> String {
+    if systemwide_active {
         "Double correction · warning".to_string()
     } else if snapshot.status.sample_rate_mismatch {
         "Rate mismatch · coefficients recomputed".to_string()
@@ -1130,8 +1296,8 @@ fn footer_status(snapshot: &EditorSnapshot) -> String {
     }
 }
 
-fn status_color(snapshot: &EditorSnapshot, theme: &Theme) -> Color32 {
-    if snapshot.status.systemwide_correction || snapshot.status.sample_rate_mismatch {
+fn status_color(snapshot: &EditorSnapshot, systemwide_active: bool, theme: &Theme) -> Color32 {
+    if systemwide_active || snapshot.status.sample_rate_mismatch {
         theme.warning
     } else if snapshot.status.state == ProfileRuntimeState::Error {
         theme.danger
@@ -1425,6 +1591,7 @@ fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState) {
     let mut open = state.show_systemwide_help;
     let mut close = false;
     let theme = Theme::resolve(state.appearance);
+    let ipc = state.ipc.snapshot();
     egui::Window::new("Disable systemwide correction")
         .id(egui::Id::new("nf-systemwide-help"))
         .open(&mut open)
@@ -1440,35 +1607,71 @@ fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState) {
                 .color(theme.text),
             );
             ui.add_space(6.0);
-            ui.label(
-                RichText::new(
-                    "Open Neutrafi → Home and turn off Systemwide correction, or switch the desktop to a profile without it. The plugin never silently bypasses itself.",
-                )
-                .size(10.0)
-                .color(theme.text_secondary),
-            );
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(
-                    "TODO(plugin-ipc): wire this action to the desktop app's local control endpoint when it exists. Until then this is instruction-only.",
-                )
-                .monospace()
-                .size(8.5)
-                .color(theme.text_tertiary),
-            );
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Close").size(10.0))
-                            .fill(theme.sunken)
-                            .stroke(Stroke::new(1.0_f32, theme.border)),
+            if ipc.connected {
+                ui.label(
+                    RichText::new(
+                        "Neutrafi is connected on this machine. Disabling systemwide correction here performs the same action as turning the desktop Correction switch off; the plugin stays active and is never silently bypassed.",
                     )
-                    .clicked()
-                {
-                    close = true;
-                }
-            });
+                    .size(10.0)
+                    .color(theme.text_secondary),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("Disable systemwide").size(10.0).strong(),
+                            )
+                            .fill(theme.accent)
+                            .stroke(Stroke::new(1.0_f32, theme.accent)),
+                        )
+                        .clicked()
+                    {
+                        state.ipc.request_disable_systemwide();
+                        close = true;
+                    }
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Close").size(10.0))
+                                .fill(theme.sunken)
+                                .stroke(Stroke::new(1.0_f32, theme.border)),
+                        )
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            } else {
+                ui.label(
+                    RichText::new(
+                        "Open Neutrafi → Home and turn off Systemwide correction, or switch the desktop to a profile without it. The plugin never silently bypasses itself.",
+                    )
+                    .size(10.0)
+                    .color(theme.text_secondary),
+                );
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "The desktop app does not have the local control endpoint open yet. Start Neutrafi and reopen this window; the action becomes available when the endpoint connects.",
+                    )
+                    .monospace()
+                    .size(8.5)
+                    .color(theme.text_tertiary),
+                );
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add(
+                            egui::Button::new(RichText::new("Close").size(10.0))
+                                .fill(theme.sunken)
+                                .stroke(Stroke::new(1.0_f32, theme.border)),
+                        )
+                        .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            }
         });
     if close {
         open = false;
@@ -1484,6 +1687,7 @@ mod tests {
     use nih_plug::prelude::{GuiContext, ParamPtr, PluginState};
 
     use super::*;
+    use crate::ipc::{IpcSnapshot, IpcStatus};
     use crate::profile::{profile_worker_channel, ProfileCommandReceiver};
 
     struct DummyGui;
@@ -1536,6 +1740,7 @@ mod tests {
                 show_appearance: false,
                 show_systemwide_help: false,
                 target_mode_ui: appearance_target_mode,
+                ipc: IpcClient::disabled(),
             },
             commands,
         )
@@ -1562,6 +1767,114 @@ mod tests {
                 !output.shapes.is_empty(),
                 "editor produced no shapes at {width}x{height}"
             );
+        }
+    }
+
+    #[test]
+    fn target_picker_resyncs_from_host_automation() {
+        let (mut state, _commands) = test_state();
+        // The host parameter is Profile; the visible picker still shows a
+        // stale value from before the host automation would have arrived.
+        state.target_mode_ui = TargetMode::Custom;
+        sync_target_mode(&mut state);
+        assert_eq!(state.target_mode_ui, TargetMode::Profile);
+        // The picker column reads the synced value, so a host change is
+        // visible on the next frame without reopening the editor.
+        let dummy = DummyGui;
+        let setter = ParamSetter::new(&dummy);
+        let theme = Theme::resolve(state.appearance);
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760.0, 480.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                draw_target_column(ui, &mut state, &setter, &theme);
+            });
+        });
+        assert_eq!(state.target_mode_ui, TargetMode::Profile);
+    }
+
+    #[test]
+    fn systemwide_warning_prefers_connected_ipc_status() {
+        let (mut state, _commands) = test_state();
+        let mut snapshot = EditorSnapshot::default();
+        snapshot.status.systemwide_correction = true;
+
+        // Not connected: the conservative file-polling flag is used.
+        assert!(systemwide_active(&state, &snapshot));
+
+        state.ipc = IpcClient::for_test(IpcSnapshot {
+            connected: true,
+            status: Some(IpcStatus {
+                systemwide_correction_active: false,
+                active_profile_id: Some("studio-room".to_string()),
+            }),
+            last_error: None,
+        });
+        // Connected and authoritative: the stale file flag is ignored.
+        assert!(!systemwide_active(&state, &snapshot));
+
+        state.ipc = IpcClient::for_test(IpcSnapshot {
+            connected: true,
+            status: Some(IpcStatus {
+                systemwide_correction_active: true,
+                active_profile_id: Some("studio-room".to_string()),
+            }),
+            last_error: None,
+        });
+        assert!(systemwide_active(&state, &snapshot));
+    }
+
+    #[test]
+    fn tolerance_band_is_one_bounded_strip_without_long_triangles() {
+        let frequencies = vec![20.0, 100.0, 1_000.0, 10_000.0, 20_000.0];
+        let target = vec![0.0, 4.0, -3.0, -6.0, -6.0];
+        let plot = Rect::from_min_max(Pos2::new(0.0, 0.0), Pos2::new(200.0, 100.0));
+        let scale = GraphScale { plot, y_max: 12.0 };
+        let color = Color32::from_rgba_unmultiplied(1, 2, 3, 20);
+        let mesh = tolerance_band_mesh(&frequencies, &target, &scale, color);
+
+        assert_eq!(mesh.vertices.len(), frequencies.len() * 2);
+        assert_eq!(mesh.indices.len(), (frequencies.len() - 1) * 6);
+        for (index, target_db) in target.iter().enumerate() {
+            let high = mesh.vertices[index * 2].pos;
+            let low = mesh.vertices[index * 2 + 1].pos;
+            assert!((high.x - low.x).abs() < 0.001);
+            assert!((high.y - scale.y(target_db + TARGET_BAND_DB)).abs() < 0.001);
+            assert!((low.y - scale.y(target_db - TARGET_BAND_DB)).abs() < 0.001);
+            // Exactly one band: 2.4 dB tall, not a multi-octave fill.
+            let dy = (low.y - high.y).abs();
+            let expected =
+                scale.y(target_db - TARGET_BAND_DB) - scale.y(target_db + TARGET_BAND_DB);
+            assert!((dy - expected).abs() < 0.001);
+        }
+        // Each triangle only connects adjacent samples. The old convex-polygon
+        // path created long triangles across the whole graph.
+        for triangle in mesh.indices.chunks(3) {
+            let min = triangle.iter().min().copied().unwrap();
+            let max = triangle.iter().max().copied().unwrap();
+            assert!(
+                max - min <= 3,
+                "band triangle spans non-adjacent samples: {triangle:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn control_columns_fill_the_available_panel_width() {
+        for (available, compact) in [(552.0_f32, true), (712.0, false), (1100.0, false)] {
+            let columns = control_columns(available, compact);
+            let total = columns.target + columns.monitor + columns.output + columns.gap * 2.0;
+            assert!(
+                (total - available).abs() < 0.01,
+                "{available}px panel left {}px unused",
+                available - total
+            );
+            assert!(columns.target >= 120.0);
+            assert!(columns.monitor >= 110.0);
+            assert!(columns.output >= 140.0);
         }
     }
 
@@ -1761,7 +2074,13 @@ mod tests {
                         if alpha == 0 {
                             continue;
                         }
-                        let source = Color32::from_rgba_unmultiplied(
+                        // egui colours and font textures are premultiplied.
+                        // Multiplying them and then compositing with
+                        // `src + dst * (1 - a)` matches epaint's shader; using
+                        // straight-alpha blending here would darken small text
+                        // by an extra coverage factor and make the screenshots
+                        // lie about the real editor contrast.
+                        let source = Color32::from_rgba_premultiplied(
                             (u32::from(color.r()) * u32::from(texel.r()) / 255) as u8,
                             (u32::from(color.g()) * u32::from(texel.g()) / 255) as u8,
                             (u32::from(color.b()) * u32::from(texel.b()) / 255) as u8,
@@ -1796,9 +2115,10 @@ mod tests {
     }
 
     fn blend(destination: Color32, source: Color32) -> Color32 {
-        let alpha = f32::from(source.a()) / 255.0;
+        // Premultiplied-alpha over: src + dst * (1 - src.a).
+        let inverse = 1.0 - f32::from(source.a()) / 255.0;
         let channel = |dst: u8, src: u8| {
-            (f32::from(src) * alpha + f32::from(dst) * (1.0 - alpha))
+            (f32::from(src) + f32::from(dst) * inverse)
                 .round()
                 .clamp(0.0, 255.0) as u8
         };
@@ -1892,46 +2212,47 @@ mod tests {
                 },
             ),
         ] {
-            let (mut state, _commands) = test_state();
-            state.params.set_appearance(appearance);
-            state.appearance = appearance;
-            state.applied_appearance = appearance;
-            state.target_mode_ui = TargetMode::Preference;
-            state.snapshot = Arc::new(Mutex::new(realistic_snapshot()));
-            let snapshot = state.snapshot.lock().expect("snapshot").clone();
-            let ctx = egui::Context::default();
-            state.apply_style(&ctx);
-            let width = 760.0;
-            let height = 480.0;
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
-                ..Default::default()
-            };
-            let output = ctx.run(input, |ctx| {
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show(ctx, |ui| {
-                        draw_panel(ui, &mut state, &setter, &snapshot);
-                    });
-            });
-            let pixels_per_point = output.pixels_per_point;
-            let primitives = ctx.tessellate(output.shapes, pixels_per_point);
-            let mut textures = std::collections::HashMap::new();
-            collect_textures(&output.textures_delta, &mut textures);
-            let pixel_width = (width * pixels_per_point).round() as usize;
-            let pixel_height = (height * pixels_per_point).round() as usize;
-            let theme = Theme::resolve(appearance);
-            let rgba = rasterize(
-                &primitives,
-                &textures,
-                pixel_width,
-                pixel_height,
-                theme.base,
-            );
-            let path = std::env::temp_dir().join(format!("{name}.png"));
-            write_png(&path, pixel_width, pixel_height, &rgba);
-            assert!(path.is_file());
-            eprintln!("wrote {}", path.display());
+            for (suffix, width, height) in [("", 760.0_f32, 480.0_f32), ("-600x360", 600.0, 360.0)]
+            {
+                let (mut state, _commands) = test_state();
+                state.params.set_appearance(appearance);
+                state.appearance = appearance;
+                state.applied_appearance = appearance;
+                state.target_mode_ui = TargetMode::Preference;
+                state.snapshot = Arc::new(Mutex::new(realistic_snapshot()));
+                let snapshot = state.snapshot.lock().expect("snapshot").clone();
+                let ctx = egui::Context::default();
+                state.apply_style(&ctx);
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
+                    ..Default::default()
+                };
+                let output = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            draw_panel(ui, &mut state, &setter, &snapshot);
+                        });
+                });
+                let pixels_per_point = output.pixels_per_point;
+                let primitives = ctx.tessellate(output.shapes, pixels_per_point);
+                let mut textures = std::collections::HashMap::new();
+                collect_textures(&output.textures_delta, &mut textures);
+                let pixel_width = (width * pixels_per_point).round() as usize;
+                let pixel_height = (height * pixels_per_point).round() as usize;
+                let theme = Theme::resolve(appearance);
+                let rgba = rasterize(
+                    &primitives,
+                    &textures,
+                    pixel_width,
+                    pixel_height,
+                    theme.base,
+                );
+                let path = std::env::temp_dir().join(format!("{name}{suffix}.png"));
+                write_png(&path, pixel_width, pixel_height, &rgba);
+                assert!(path.is_file());
+                eprintln!("wrote {}", path.display());
+            }
         }
     }
 }

@@ -1,0 +1,204 @@
+# Neutrafi Plugin IPC v1
+
+**Status:** draft v1, 2026-11-19. **Protocol name:** `neutrafi.plugin-ipc`.
+**Wire version:** `1`. **Transport:** local Unix domain socket only.
+
+This protocol is the local control channel between the Neutrafi desktop app
+(GPL-3.0) and the Neutrafi Monitor Correction plugin. It exists so the
+plugin's double-correction banner can offer a working **Disable systemwide**
+action instead of instruction-only text (product brief §1a, decision 15/16).
+
+It is deliberately tiny: status and one action. It never carries audio, profile
+files, measurement data, plugin state, or commands that enable processing.
+
+---
+
+## 1. Scope and security
+
+* **No network sockets.** macOS and Linux use a Unix domain socket in the
+  desktop app's data directory. Windows compiles a stub that returns
+  `Unsupported`; the plugin keeps its instruction-only fallback there.
+* **Local user only.** The socket is created with mode `0600`; its parent
+  `run` directory is mode `0700`. The server unlinks a stale socket left by a
+  previous process, but refuses to replace a non-socket file.
+* **No credentials.** Filesystem permissions are the authentication boundary.
+  The endpoint is reachable only by processes running as the same user.
+* **No silent bypass.** `disable_systemwide_correction` turns the desktop's
+  Correction stage off. It never enables the plugin or bypasses the plugin;
+  the plugin stays in the signal path.
+
+### Socket locations
+
+| Platform | Path | Notes |
+|---|---|---|
+| macOS | `~/Library/Application Support/org.neutrafi.eq/run/plugin-ipc.sock` | Tauri `app_data_dir()` + `run/plugin-ipc.sock` |
+| Linux | `$XDG_DATA_HOME/org.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/org.neutrafi.eq/run/plugin-ipc.sock` | same app-data layout |
+| Windows | n/a (v1) | stub returns unsupported |
+
+Both sides honour `NEUTRAFI_PLUGIN_IPC` as an absolute path override. It is
+intended for tests and local development, not for production configuration.
+
+---
+
+## 2. Framing
+
+* UTF-8 **JSON Lines**: one JSON object per line, `\n` terminated.
+* A line is capped at **8192 bytes**. Larger lines receive a
+  `message_too_large` error and the connection closes.
+* Unknown fields are ignored, so adding optional fields is backward compatible.
+* A breaking change bumps the version; clients must not guess or downgrade.
+
+Every message has a `type` discriminator. Both sides send `hello` first.
+
+---
+
+## 3. Handshake
+
+```json
+{"type":"hello","version":1}
+```
+
+The server replies:
+
+```json
+{"type":"hello","version":1,"protocol":"neutrafi.plugin-ipc"}
+```
+
+`version` must equal `1` and `protocol` must equal `neutrafi.plugin-ipc`.
+A mismatch receives `version_unsupported`; any message before `hello` receives
+`hello_required`. In both cases the server closes the connection.
+
+---
+
+## 4. Messages
+
+### `status`
+
+Request the current desktop status.
+
+```json
+{"type":"status"}
+```
+
+Reply:
+
+```json
+{
+  "type": "status",
+  "systemwideCorrectionActive": true,
+  "activeProfileId": "studio-room"
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `systemwideCorrectionActive` | boolean | The desktop Correction switch is on, no A/B hold is active, and the store has an active profile. `true` means the desktop is applying correction to system output. |
+| `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
+
+The plugin treats this as authoritative while connected. When disconnected it
+falls back to the conservative `active.json` `systemwide` heuristic documented
+in `rust/crates/nf-plugin/src/profile.rs`.
+
+### `subscribe`
+
+Ask for `status` now and whenever it changes.
+
+```json
+{"type":"subscribe"}
+```
+
+The server sends an immediate `status` line, then pushes another `status` when
+the recomputed status differs. The desktop polls its live stage and profile
+store every 250 ms; the plugin also sends a `status` request every few seconds
+as a keep-alive. Subscription is per connection and disappears on disconnect.
+
+### `disable_systemwide_correction`
+
+Perform exactly the action of turning the desktop Correction switch off.
+
+```json
+{"type":"disable_systemwide_correction"}
+```
+
+Success reply:
+
+```json
+{
+  "type": "disable_systemwide_correction",
+  "ok": true,
+  "systemwideCorrectionActive": false,
+  "activeProfileId": "studio-room"
+}
+```
+
+The action keeps the correction bands but disables the stage, releases any A/B
+bypass, and emits the existing `correction://changed` Tauri event so the UI
+re-renders. On failure the reply is an `error` with code `disable_failed` and
+the stage keeps its previous state.
+
+### `error`
+
+```json
+{"type":"error","code":"version_unsupported","message":"desktop speaks plugin IPC v1; client sent v2"}
+```
+
+| Code | Meaning |
+|---|---|
+| `hello_required` | A message other than `hello` arrived first. |
+| `version_unsupported` | The `hello` version is not supported. |
+| `invalid_message` | The line is not valid JSON or has no known `type`. |
+| `message_too_large` | The line exceeded 8192 bytes. |
+| `disable_failed` | The desktop correction stage rejected the disable action. |
+
+---
+
+## 5. Client behaviour (plugin)
+
+* Runs on a dedicated background thread named `nf-plugin-ipc`. The GUI thread
+  only reads a snapshot behind a short mutex; the audio thread never touches
+  this module.
+* Connects to the socket, sends `hello`, `status` and `subscribe`, then reads
+  with a short timeout so a **Disable systemwide** click and shutdown are
+  handled promptly.
+* Reconnects with exponential backoff from 250 ms to 4 s. The last error is
+  kept for diagnostics.
+* While connected, `systemwideCorrectionActive` replaces the file-polling
+  heuristic for the warning banner. While disconnected, the banner keeps the
+  current instruction-only copy and never claims it disabled anything.
+* The editor's **Disable systemwide** banner action is live only while
+  connected. The help window explains the connected and disconnected cases.
+
+## 6. Server behaviour (desktop)
+
+* A single accept loop spawns one thread per connection. No network listener,
+  no port, no mDNS.
+* Handler state is plain `Arc<Mutex<CorrectionControl>>` plus `ProfileStore`,
+  so handler tests run with a temporary socket and no GUI.
+* Every `disable_systemwide_correction` invokes
+  `CorrectionControl::set_enabled(false)`, which is the same state change as
+  the UI switch, then publishes the event to the Tauri app.
+* The UI listens for `correction://changed` and refreshes its Correction stage
+  snapshot.
+
+## 7. Examples
+
+Complete line-by-line examples live in `docs/protocol/examples/`:
+
+* `plugin_ipc_handshake.jsonl`
+* `plugin_ipc_disable.jsonl`
+
+The handshake and disable flows are also covered end to end by
+`rust/apps/desktop/src/plugin_ipc.rs` tests, which run the real server and the
+real `nf-plugin` client in one process against a temporary socket.
+
+---
+
+## 8. Compatibility and privacy
+
+* The protocol is local-only. It performs no telemetry and opens no network
+  connection.
+* A desktop that does not run the endpoint is normal: the plugin warns from
+  `active.json` and offers instructions.
+* Removing a field is a breaking change. Adding a field is not.
+* There is no remote command surface: only status and disabling systemwide
+  correction are accepted.

@@ -64,9 +64,13 @@ Accent derivation follows the tokens contract (≥ 4.5:1 text on accent, ≥ 3:1
 UI against the surface); chart series and feedback colours stay fixed.
 
 **Double correction.** `active.json`'s `systemwide` flag raises a warning
-banner with a **Disable systemwide** action. The action opens instruction-only
-copy: the plugin has no desktop IPC yet, and it never silently bypasses itself.
-A `TODO(plugin-ipc)` marks where the local control endpoint will be wired.
+banner with a **Disable systemwide** action. The plugin also connects to the
+desktop app's local-only Unix-socket endpoint (`src/ipc.rs`, protocol in
+`docs/protocol/PLUGIN_IPC.md`). While connected, the endpoint's
+`systemwideCorrectionActive` status is authoritative and the banner action
+performs the same action as the desktop Correction switch off; when it is not
+connected the action keeps the instruction-only copy. The plugin never silently
+bypasses itself. All socket I/O runs on a dedicated background thread.
 
 **Threading.** The editor reads host parameters and a worker-built
 `EditorSnapshot` under a short GUI-thread lock; the audio thread never touches
@@ -385,12 +389,13 @@ implement.
 
 ## Known limitations
 
-- The **Disable systemwide** action is instruction-only until a desktop IPC
-  endpoint exists (`TODO(plugin-ipc)`); the plugin correctly warns and never
-  silently bypasses.
-- The editor picker is not updated by *host automation* of the `target`
-  parameter while the editor is open; the audio bank does update. Reopening the
-  editor or moving the picker resyncs the visible value.
+- The **Disable systemwide** action is live only when the desktop app has its
+  local control endpoint open. Without the endpoint the editor keeps the
+  instruction-only copy; the plugin correctly warns and never silently
+  bypasses. Windows builds have no endpoint in this slice and stay
+  instruction-only.
+- The target picker resyncs from the `target` host parameter every frame, so
+  host automation is reflected while the editor is open.
 - The profile worker polls `active.json` and the selected profile every 300 ms
   in follow/fixed mode. It publishes only when the composed correction changed.
   Editor changes are queued immediately and also rebuild from the current

@@ -601,7 +601,7 @@ mod tests {
     type RecordedEvents = Arc<Mutex<Vec<CorrectionSnapshot>>>;
 
     fn backend_with_correction(
-        root: &PathBuf,
+        root: &std::path::Path,
         store: ProfileStore,
     ) -> (
         DesktopRemoteBackend,
@@ -685,10 +685,7 @@ mod tests {
             "the live correction bank must follow the phone switch"
         );
         assert_ne!(published.build_id(), held_build);
-        assert_eq!(
-            events.lock().unwrap().last().unwrap().settings.enabled,
-            false
-        );
+        assert!(!events.lock().unwrap().last().unwrap().settings.enabled);
 
         backend.bypass_release().unwrap();
         assert!(!backend.state().bypassed);

@@ -1,0 +1,5 @@
+{"type":"hello","version":1}
+{"type":"hello","version":1,"protocol":"neutrafi.plugin-ipc"}
+{"type":"disable_systemwide_correction"}
+{"type":"disable_systemwide_correction","ok":true,"systemwideCorrectionActive":false,"activeProfileId":"studio-room"}
+{"type":"status","systemwideCorrectionActive":false,"activeProfileId":"studio-room"}

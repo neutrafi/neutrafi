@@ -1798,7 +1798,7 @@ fn name_from_identifier(identifier: &str) -> String {
     let stem = identifier
         .trim_end_matches(".exe")
         .trim_end_matches(".desktop");
-    let last = stem.split('.').filter(|part| !part.is_empty()).next_back();
+    let last = stem.split('.').rfind(|part| !part.is_empty());
     last.map(|part| {
         let mut characters = part.chars();
         match characters.next() {

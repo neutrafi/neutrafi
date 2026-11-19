@@ -554,7 +554,7 @@ mod tests {
         assert!(summary.points_free());
         assert!(summary.peak_db.is_finite() && summary.peak_db < 0.0);
         assert!(summary.level_db.is_finite() && summary.level_db <= summary.peak_db);
-        assert!(summary.snr_db.map_or(true, f64::is_finite));
+        assert!(summary.snr_db.is_none_or(f64::is_finite));
         assert!(summary.rt60_s.is_some());
         assert!(summary.direct_delay_ms.unwrap() > 0.0);
         assert!(summary.drift_warning.is_none());

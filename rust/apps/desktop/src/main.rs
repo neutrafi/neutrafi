@@ -4,6 +4,7 @@ mod capture_store;
 mod correction_commands;
 mod device_commands;
 mod measure_commands;
+mod plugin_ipc;
 mod profile_store;
 mod remote_commands;
 mod room_commands;
@@ -29,8 +30,8 @@ const RESPONSE_POINTS: usize = 192;
 
 pub(crate) struct AppState {
     settings: Mutex<GlobalEq>,
-    /// Shared with the remote backend so phone Correction commands and the
-    /// desktop UI drive the same live stage.
+    /// Shared with the remote backend and the plugin IPC endpoint so phone,
+    /// DAW and desktop UI Correction commands drive the same live stage.
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
     pub(crate) captures: capture_store::CaptureStore,
@@ -559,14 +560,43 @@ fn headphone_import_text(text: String, name: String) -> Result<HeadphoneCorrecti
 
 fn main() {
     tauri::Builder::default()
+        .manage(AppState::default())
         .setup(|app| {
             let root = app.path().app_data_dir()?.join("profiles");
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
-            app.manage(store);
+            app.manage(store.clone());
+
+            // Local-only plugin control endpoint. A failure (for example a
+            // platform without a Unix socket) must not stop the audio app; the
+            // plugin keeps its instruction-only fallback in that case.
+            let correction = {
+                let state = app.state::<AppState>();
+                Arc::clone(&state.correction)
+            };
+            let app_handle = app.handle().clone();
+            let event_correction = Arc::clone(&correction);
+            // Emit the same `CorrectionSnapshot` payload as the UI and phone
+            // paths so every `correction://changed` listener sees one shape.
+            let core = Arc::new(plugin_ipc::IpcCore::new(correction, store).with_event_sink(
+                Arc::new(move |_status| {
+                    let snapshot = match event_correction.lock() {
+                        Ok(control) => control.snapshot(),
+                        Err(poisoned) => poisoned.into_inner().snapshot(),
+                    };
+                    correction_commands::emit_correction(&app_handle, &snapshot);
+                }),
+            ));
+            match plugin_ipc::PluginIpcServer::start(app.path().app_data_dir()?.as_path(), core) {
+                Ok(server) => {
+                    app.manage(server);
+                }
+                Err(error) => {
+                    eprintln!("Neutrafi plugin IPC endpoint is unavailable: {error}");
+                }
+            }
             Ok(())
         })
-        .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_settings,

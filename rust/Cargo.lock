@@ -3530,6 +3530,7 @@ dependencies = [
  "nf-devices",
  "nf-eq",
  "nf-headphone",
+ "nf-plugin",
  "nf-profile",
  "nf-remote-proto",
  "nf-remote-server",

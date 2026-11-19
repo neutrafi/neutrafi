@@ -98,6 +98,33 @@ impl CorrectionControl {
         Ok(self.snapshot())
     }
 
+    /// Whether the Correction switch is on (independent of A/B bypass).
+    pub fn is_enabled(&self) -> bool {
+        self.settings.enabled
+    }
+
+    /// Whether the level-matched A/B hold is currently bypassing the stage.
+    pub fn is_bypassed(&self) -> bool {
+        self.bypassed.load(Ordering::Relaxed)
+    }
+
+    /// Turn the Correction stage on or off. This is the same state change the
+    /// UI Correction switch makes: the bands are kept, but the stage is
+    /// bypassed while disabled. Bypass is cleared when disabling so a stale
+    /// A/B hold cannot mask the switch state.
+    pub fn set_enabled(&mut self, enabled: bool) -> Result<CorrectionSnapshot, String> {
+        let mut settings = self.settings.clone();
+        settings.enabled = enabled;
+        let snapshot = self.set_settings(settings)?;
+        if !enabled {
+            self.bypassed.store(false, Ordering::Release);
+        }
+        Ok(CorrectionSnapshot {
+            bypassed: self.bypassed.load(Ordering::Relaxed),
+            ..snapshot
+        })
+    }
+
     /// Toggle the level-matched A/B bypass. This only sets an atomic; it never
     /// recompiles coefficients or touches the user EQ.
     pub fn set_bypass(&mut self, bypassed: bool) -> CorrectionSnapshot {

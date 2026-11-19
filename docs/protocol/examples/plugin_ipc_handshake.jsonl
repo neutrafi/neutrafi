@@ -1,0 +1,6 @@
+{"type":"hello","version":1}
+{"type":"hello","version":1,"protocol":"neutrafi.plugin-ipc"}
+{"type":"status"}
+{"type":"status","systemwideCorrectionActive":true,"activeProfileId":"studio-room"}
+{"type":"subscribe"}
+{"type":"status","systemwideCorrectionActive":true,"activeProfileId":"studio-room"}

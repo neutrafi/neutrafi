@@ -208,7 +208,7 @@ impl Theme {
                 mix(rgb(0x8E8E86), rgb(0x4A4A4A), t),
                 mix(rgb(0x1B1D1B), rgb(0x000000), t),
                 mix(rgb(0x5C605A), rgb(0x333333), t),
-                mix(rgb(0x6F736C), rgb(0x4F4F4F), t),
+                mix(rgb(0x666A63), rgb(0x4F4F4F), t),
             ),
             ThemeMode::Dark => (
                 mix(rgb(0x121413), rgb(0x000000), t),
@@ -219,8 +219,8 @@ impl Theme {
                 mix(rgb(0x2C302D), rgb(0x4A4A4A), t),
                 mix(rgb(0x626A61), rgb(0xB8B8B8), t),
                 mix(rgb(0xF1F2EE), rgb(0xFFFFFF), t),
-                mix(rgb(0xA6ABA2), rgb(0xE0E0E0), t),
-                mix(rgb(0x8A9087), rgb(0xC8C8C8), t),
+                mix(rgb(0xC0C5BC), rgb(0xE0E0E0), t),
+                mix(rgb(0xA0A69B), rgb(0xC8C8C8), t),
             ),
         };
 
@@ -277,7 +277,7 @@ impl Theme {
                 rgb(0xEDEEE9),
                 rgb(0xDDDED7),
                 rgb(0xD2D3CC),
-                rgb(0x6F736C),
+                rgb(0x666A63),
                 rgb(0x5A6270),
                 rgb(0x161815),
                 rgb(0x1D4ED8),
@@ -288,7 +288,7 @@ impl Theme {
                 rgb(0x20241F),
                 rgb(0x313631),
                 rgb(0x343A35),
-                rgb(0x8A9087),
+                rgb(0xA0A69B),
                 rgb(0xA3ACBD),
                 rgb(0xF3F4F6),
                 rgb(0x8AB4FF),
@@ -598,5 +598,53 @@ mod tests {
         assert_eq!(blue.series_target, coral.series_target);
         assert_eq!(blue.series_correction, coral.series_correction);
         assert_eq!(blue.warning, coral.warning);
+    }
+    #[test]
+    fn text_on_surface_pairs_meet_wcag_aa_at_every_contrast() {
+        // WCAG 2.2 AA body text is 4.5:1. The editor uses these token pairs for
+        // the Corrections label, graph legend, axis labels, metadata and
+        // footer at the default contrast and at both ends of the slider.
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            for contrast_value in [0.0_f32, 50.0, 100.0] {
+                let theme = Theme::resolve(appearance(mode, AccentPreset::Blue, contrast_value));
+                let surfaces = [
+                    ("base", theme.base),
+                    ("raised", theme.raised),
+                    ("sunken", theme.sunken),
+                    ("overlay", theme.overlay),
+                    ("warning surface", theme.warning_surface),
+                    ("danger surface", theme.danger_surface),
+                    ("neutral surface", theme.neutral_surface),
+                ];
+                for (surface_name, surface) in surfaces {
+                    for (name, color) in [
+                        ("text", theme.text),
+                        ("secondary text", theme.text_secondary),
+                        ("tertiary text", theme.text_tertiary),
+                    ] {
+                        let ratio = contrast(color, surface);
+                        assert!(
+                            ratio >= 4.5,
+                            "{name} on {surface_name} in {mode:?} at contrast \
+                             {contrast_value}: {ratio:.2}:1"
+                        );
+                    }
+                }
+                for (surface_name, surface) in [
+                    ("base", theme.base),
+                    ("raised", theme.raised),
+                    ("sunken", theme.sunken),
+                    ("overlay", theme.overlay),
+                    ("chart canvas", theme.chart_canvas),
+                ] {
+                    let ratio = contrast(theme.axis_label, surface);
+                    assert!(
+                        ratio >= 4.5,
+                        "axis label on {surface_name} in {mode:?} at contrast \
+                         {contrast_value}: {ratio:.2}:1"
+                    );
+                }
+            }
+        }
     }
 }

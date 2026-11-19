@@ -12,6 +12,9 @@
   `MIT OR Apache-2.0`.
 * `../../mobile/` — separate MIT/Apache-2.0 Expo client: mock desktop by default,
   pinned-TLS/microphone development build for a real desktop.
+* [`PLUGIN_IPC.md`](PLUGIN_IPC.md) — separate local-only, Unix-socket control
+  protocol between the desktop app and the DAW plugin (status + "Disable
+  systemwide"); not part of NFRP and not reachable over the network.
 
 **Licensing.** Prose is CC-BY-4.0. The schema, examples and reference code are
 `MIT OR Apache-2.0`. The protocol is documented so the permissively licensed

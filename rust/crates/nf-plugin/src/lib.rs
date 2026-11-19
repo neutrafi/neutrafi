@@ -23,6 +23,7 @@
 
 mod correction;
 mod editor;
+pub mod ipc;
 mod params;
 mod processor;
 mod profile;
