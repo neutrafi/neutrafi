@@ -26,12 +26,7 @@ let settings = defaultSettings()
 let audioRunning = false
 let profiles: Profile[] = seedProfiles()
 let activeProfileId: string | null = DEFAULT_PROFILE_ID
-let correction = correctionSnapshot({
-  enabled: false,
-  source: 'none',
-  bands: [],
-  preampDb: 0,
-})
+let correction = initialCorrection()
 
 const MOCK_REMOTE_PIN = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
 const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
@@ -128,18 +123,23 @@ function correctionSettingsFromProfile(profile: Profile): CorrectionSettings {
   }
 }
 
+/** Correction state matching the active seed profile, as the desktop publishes on launch. */
+function initialCorrection(): CorrectionSnapshot {
+  const active = profiles.find((profile) => profile.id === activeProfileId)
+  return correctionSnapshot(
+    active
+      ? correctionSettingsFromProfile(active)
+      : { enabled: false, source: 'none', bands: [], preampDb: 0 },
+  )
+}
+
 /** Reset all in-memory backend state (used by Vitest between cases). */
 export function resetMockBackend(): void {
   settings = defaultSettings()
   audioRunning = false
   profiles = seedProfiles()
   activeProfileId = DEFAULT_PROFILE_ID
-  correction = correctionSnapshot({
-    enabled: false,
-    source: 'none',
-    bands: [],
-    preampDb: 0,
-  })
+  correction = initialCorrection()
   remoteOn = false
   remotePairing = null
   remoteDevices = seedRemoteDevices()

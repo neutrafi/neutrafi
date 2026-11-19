@@ -92,6 +92,17 @@ export function sampleRateNote(platform: Platform): string {
     : 'Change this in the OS sound settings.'
 }
 
-export function hardwareVolumeLabel(volume: 'hardware' | 'software'): string {
-  return volume === 'hardware' ? 'Hardware volume' : 'Software only'
+export function hardwareVolumeLabel(
+  volume: 'hardware' | 'software' | 'read-only' | 'none',
+): string {
+  switch (volume) {
+    case 'hardware':
+      return 'Hardware volume'
+    case 'software':
+      return 'Software only'
+    case 'read-only':
+      return 'Read-only level'
+    default:
+      return 'No volume control'
+  }
 }

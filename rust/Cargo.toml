@@ -14,6 +14,7 @@ members = [
     "xtask",
     "crates/nf-cli",
     "crates/nf-audio-macos",
+    "crates/nf-devices",
     "apps/desktop",
 ]
 default-members = [

@@ -1,3 +1,4 @@
+import { isTauri, invokeReal } from './api'
 import { exclusionsNote, resolvePlatform, supportsExclusions, type Platform } from './platform'
 
 /**
@@ -39,6 +40,19 @@ export interface RunningApp {
   color: string
 }
 
+export interface AppsCapabilities {
+  /** Per-app gain is only true when the live engine can apply it. */
+  perAppVolume: boolean
+  perAppMute: boolean
+  listProcesses: boolean
+  exclusions: boolean
+  /** False when the list is saved but the tap pipeline cannot bypass apps yet. */
+  exclusionsApplied: boolean
+  ducking: boolean
+  activityMeter: boolean
+  detail?: string | null
+}
+
 export interface AppsState {
   platform: Platform
   permission: AppsPermission
@@ -48,6 +62,9 @@ export interface AppsState {
   maxApps: number
   apps: AppLevel[]
   exclusions: Exclusion[]
+  /** Processes currently producing audio. Absent in older mocks. */
+  runningApps?: RunningApp[]
+  capabilities?: AppsCapabilities
 }
 
 export interface AddAppInput {
@@ -159,6 +176,8 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       maxApps: MAX_APPS,
       apps: [],
       exclusions: [],
+      runningApps: [],
+      capabilities: mockCapabilities(),
     }
   }
 
@@ -219,6 +238,22 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
     maxApps: MAX_APPS,
     apps,
     exclusions: DEFAULT_EXCLUSIONS[platform].map((entry) => ({ ...entry })),
+    runningApps: RUNNING_APPS[platform].map((entry) => ({ ...entry })),
+    capabilities: mockCapabilities(),
+  }
+}
+
+/** Browser preview keeps every designed control live. */
+function mockCapabilities(): AppsCapabilities {
+  return {
+    perAppVolume: true,
+    perAppMute: true,
+    listProcesses: true,
+    exclusions: true,
+    exclusionsApplied: true,
+    ducking: true,
+    activityMeter: true,
+    detail: null,
   }
 }
 
@@ -258,6 +293,7 @@ function newId(prefix: string): string {
 }
 
 export async function getAppsState(): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_state')
   if (!store) resetAppsMock()
   if (storeScenario === 'loading') return new Promise<AppsState>(() => {})
   if (storeScenario === 'error' && !firstLoadFailed) {
@@ -274,7 +310,13 @@ export function runningAppCandidates(platform: Platform): RunningApp[] {
   return RUNNING_APPS[platform].map((entry) => ({ ...entry }))
 }
 
+/** Running-process candidates for the add dialog, host-aware. */
+export function runningAppsFor(state: AppsState): RunningApp[] {
+  return state.runningApps ?? runningAppCandidates(state.platform)
+}
+
 export async function setAppLevel(id: string, level: number): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_set_level', { identifier: id, level })
   const current = ensureStore()
   const app = current.apps.find((entry) => entry.id === id)
   if (!app) throw new AppsApiError('apps.not_found', 'That app is no longer in the list.')
@@ -286,6 +328,7 @@ export async function setAppLevel(id: string, level: number): Promise<AppsState>
 }
 
 export async function setAppMuted(id: string, muted: boolean): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_set_muted', { identifier: id, muted })
   const current = ensureStore()
   const app = current.apps.find((entry) => entry.id === id)
   if (!app) throw new AppsApiError('apps.not_found', 'That app is no longer in the list.')
@@ -297,18 +340,26 @@ export async function setAppMuted(id: string, muted: boolean): Promise<AppsState
 }
 
 export async function setDuckingEnabled(enabled: boolean): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_set_ducking', { enabled })
   const current = ensureStore()
   current.duckingEnabled = enabled
   return clone(current)
 }
 
 export async function setDuckLevel(level: number): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_set_duck_level', { level })
   const current = ensureStore()
   current.duckLevel = Math.round(Math.max(0, Math.min(100, level)))
   return clone(current)
 }
 
 export async function addApp(input: AddAppInput): Promise<AppsState> {
+  if (isTauri) {
+    return invokeReal<AppsState>('apps_add', {
+      identifier: input.identifier,
+      name: input.name ?? null,
+    })
+  }
   const current = ensureStore()
   if (current.permission === 'denied') {
     throw new AppsApiError(
@@ -339,12 +390,19 @@ export async function addApp(input: AddAppInput): Promise<AppsState> {
 }
 
 export async function removeApp(id: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_remove', { identifier: id })
   const current = ensureStore()
   current.apps = current.apps.filter((entry) => entry.id !== id)
   return clone(current)
 }
 
 export async function addExclusion(identifier: string, name?: string): Promise<AppsState> {
+  if (isTauri) {
+    return invokeReal<AppsState>('apps_add_exclusion', {
+      identifier,
+      name: name ?? null,
+    })
+  }
   const current = ensureStore()
   if (!supportsExclusions(current.platform)) {
     throw new AppsApiError(
@@ -365,6 +423,7 @@ export async function addExclusion(identifier: string, name?: string): Promise<A
 }
 
 export async function removeExclusion(id: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_remove_exclusion', { id })
   const current = ensureStore()
   current.exclusions = current.exclusions.filter((entry) => entry.id !== id)
   return clone(current)

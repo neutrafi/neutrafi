@@ -1,4 +1,5 @@
-import { Laptop, Mic, Monitor, Speaker, Usb } from 'lucide-react'
+import { Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { AudioDevice } from '@/lib/outputsApi'
@@ -15,6 +16,14 @@ const TRANSPORTS: Record<AudioDevice['transport'], string> = {
   builtin: 'Built-in',
   hdmi: 'HDMI',
   virtual: 'Virtual',
+  bluetooth: 'Bluetooth',
+  aggregate: 'Aggregate',
+  displayPort: 'DisplayPort',
+  airPlay: 'AirPlay',
+  thunderbolt: 'Thunderbolt',
+  firewire: 'FireWire',
+  pci: 'PCI',
+  unknown: 'Unknown',
 }
 
 function DeviceIcon({ device }: { device: AudioDevice }) {
@@ -40,7 +49,8 @@ export function DeviceRow({
   onUse,
   onProfileChange,
   onSampleRate,
-  onSharedVolume,
+  onVolumeChange,
+  onMuteChange,
 }: {
   device: AudioDevice
   selected: boolean
@@ -50,16 +60,36 @@ export function DeviceRow({
   onUse: () => void
   onProfileChange: (profileId: string | null) => void
   onSampleRate: () => void
-  onSharedVolume: () => void
+  onVolumeChange: (percent: number) => void
+  onMuteChange: (muted: boolean) => void
 }) {
   const input = device.kind === 'input'
-  const rateUnsupported = !supportsSampleRateChange(platform)
+  const rateUnsupported =
+    !supportsSampleRateChange(platform) || device.capabilities?.sampleRate === false
   const rateDisabled = rateUnsupported || surveyActive
-  const rateLabel = rateUnsupported
-    ? sampleRateNote(platform)
-    : surveyActive
-      ? 'Exit the survey first.'
-      : 'Change sample rate'
+  const rateLabel =
+    device.capabilities?.sampleRate === false
+      ? 'The device reports its sample rate read-only.'
+      : rateUnsupported
+        ? sampleRateNote(platform)
+        : surveyActive
+          ? 'Exit the survey first.'
+          : 'Change sample rate'
+  const volumeUnsupported =
+    input || device.volume === 'none' || device.capabilities?.volume === false
+  const volumeWritable =
+    !volumeUnsupported && (device.volumeWritable ?? device.volume === 'hardware')
+  const volumePercent = Math.round(
+    Math.max(0, Math.min(1, device.volumeLevel ?? (device.volume === 'hardware' ? 0.68 : 1))) * 100,
+  )
+  const muteWritable = !input && device.muteWritable === true && (device.capabilities?.mute ?? true)
+  const volumeReason = input
+    ? 'This is an input; its level is not a playback control.'
+    : device.volume === 'none'
+      ? 'This device reports no hardware volume control.'
+      : device.capabilities?.volume === false
+        ? 'The device exposes a level, but it is read-only.'
+        : 'The driver or another app owns this level.'
   return (
     <li
       className={cn(
@@ -132,16 +162,57 @@ export function DeviceRow({
                   </span>
                 )}
               </div>
-              {selected && device.volume === 'hardware' && (
+              <div className="flex min-w-[240px] flex-1 items-center gap-2">
+                <label
+                  className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]"
+                  htmlFor={`volume-${device.id}`}
+                >
+                  Volume
+                </label>
+                <input
+                  id={`volume-${device.id}`}
+                  type="range"
+                  className="nf-range min-w-20 flex-1"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={volumePercent}
+                  disabled={!volumeWritable}
+                  aria-label={`${device.name} volume`}
+                  aria-valuetext={volumeWritable ? `${volumePercent} percent` : volumeReason}
+                  title={volumeWritable ? 'Device hardware volume' : volumeReason}
+                  style={{ '--range-progress': `${volumePercent}%` } as CSSProperties}
+                  onChange={(event) => onVolumeChange(Number(event.target.value))}
+                />
+                <span className="w-8 text-right font-mono text-[10px] tabular-nums">
+                  {volumePercent}%
+                </span>
                 <Button
                   type="button"
                   variant="ghost"
-                  size="xs"
-                  onClick={onSharedVolume}
-                  aria-label={`Set shared volume for ${device.name}`}
+                  size="icon-sm"
+                  aria-label={device.muted ? `Unmute ${device.name}` : `Mute ${device.name}`}
+                  aria-pressed={device.muted === true}
+                  disabled={!muteWritable}
+                  title={muteWritable ? 'Device mute' : 'This device reports mute read-only.'}
+                  onClick={() => onMuteChange(!(device.muted === true))}
                 >
-                  Set shared volume
+                  {device.muted ? (
+                    <VolumeX className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" aria-hidden="true" />
+                  )}
                 </Button>
+                {!muteWritable && (
+                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                    Mute is read-only on this device.
+                  </span>
+                )}
+              </div>
+              {!volumeWritable && (
+                <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                  {volumeReason}
+                </span>
               )}
             </div>
           )}

@@ -1,0 +1,311 @@
+//! In-memory backend used by unit tests and UI-less command tests.
+
+use crate::service::{DeviceBackend, DeviceMonitor};
+use crate::types::{
+    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
+    Platform, ProcessAudioCapability, Transport,
+};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+
+#[derive(Default)]
+struct FakeState {
+    devices: Vec<AudioDevice>,
+    default_output: Option<String>,
+    processes: Vec<AudioProcess>,
+    monitor_senders: Vec<(u64, Sender<DeviceEvent>)>,
+    next_monitor_id: u64,
+}
+
+/// Fully in-memory backend. It mirrors the semantics of the CoreAudio backend
+/// closely enough to test the command and persistence layers.
+#[derive(Clone)]
+pub struct FakeBackend {
+    state: Arc<Mutex<FakeState>>,
+    capability: ProcessAudioCapability,
+}
+
+impl Default for FakeBackend {
+    fn default() -> Self {
+        Self {
+            state: Arc::new(Mutex::new(FakeState::default())),
+            capability: ProcessAudioCapability::listing_only("fake backend"),
+        }
+    }
+}
+
+impl FakeBackend {
+    pub fn with_devices(devices: Vec<AudioDevice>) -> Self {
+        let default_output = devices
+            .iter()
+            .find(|device| device.is_output() && device.is_default_output)
+            .map(|device| device.uid.clone());
+        Self {
+            state: Arc::new(Mutex::new(FakeState {
+                devices,
+                default_output,
+                ..FakeState::default()
+            })),
+            capability: ProcessAudioCapability::listing_only("fake backend"),
+        }
+    }
+
+    pub fn with_process_capability(mut self, capability: ProcessAudioCapability) -> Self {
+        self.capability = capability;
+        self
+    }
+
+    pub fn set_processes(&self, processes: Vec<AudioProcess>) {
+        self.state.lock().expect("fake state").processes = processes;
+    }
+
+    pub fn add_device(&self, device: AudioDevice) {
+        self.state.lock().expect("fake state").devices.push(device);
+    }
+
+    /// Push a device event to every live monitor. Used by tests.
+    pub fn emit(&self, event: DeviceEvent) {
+        let mut state = self.state.lock().expect("fake state");
+        state
+            .monitor_senders
+            .retain(|(_, sender)| sender.send(event).is_ok());
+    }
+
+    fn with_state<T>(&self, f: impl FnOnce(&FakeState) -> T) -> T {
+        let state = self.state.lock().expect("fake state");
+        f(&state)
+    }
+
+    fn find(&self, uid: &str) -> Result<AudioDevice, DeviceError> {
+        self.with_state(|state| {
+            state
+                .devices
+                .iter()
+                .find(|device| device.uid == uid)
+                .cloned()
+        })
+        .ok_or_else(|| DeviceError::NotFound(uid.to_string()))
+    }
+
+    fn update<F>(&self, uid: &str, f: F) -> Result<AudioDevice, DeviceError>
+    where
+        F: FnOnce(&mut AudioDevice) -> Result<(), DeviceError>,
+    {
+        let mut state = self.state.lock().expect("fake state");
+        let device = state
+            .devices
+            .iter_mut()
+            .find(|device| device.uid == uid)
+            .ok_or_else(|| DeviceError::NotFound(uid.to_string()))?;
+        f(device)?;
+        Ok(device.clone())
+    }
+}
+
+impl DeviceBackend for FakeBackend {
+    fn platform(&self) -> Platform {
+        Platform::current()
+    }
+
+    fn list_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
+        Ok(self.with_state(|state| state.devices.clone()))
+    }
+
+    fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
+        Ok(self.with_state(|state| state.default_output.clone()))
+    }
+
+    fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
+        let device = self.find(uid)?;
+        if !device.is_output() {
+            return Err(DeviceError::NotSupported(format!(
+                "`{uid}` has no output channels"
+            )));
+        }
+        let mut state = self.state.lock().expect("fake state");
+        for entry in &mut state.devices {
+            entry.is_default_output = entry.uid == uid;
+        }
+        state.default_output = Some(uid.to_string());
+        Ok(())
+    }
+
+    fn get_volume(&self, uid: &str) -> Result<Option<DeviceVolume>, DeviceError> {
+        Ok(self.find(uid)?.volume)
+    }
+
+    fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
+        if !(0.0..=1.0).contains(&level) || !level.is_finite() {
+            return Err(DeviceError::Invalid(format!(
+                "volume must be between 0 and 1, got {level}"
+            )));
+        }
+        self.update(uid, |device| match device.volume.as_mut() {
+            Some(volume) if volume.writable => {
+                volume.level = level;
+                Ok(())
+            }
+            Some(_) => Err(DeviceError::NotSupported(format!(
+                "`{uid}` reports volume read-only"
+            ))),
+            None => Err(DeviceError::NotSupported(format!(
+                "`{uid}` exposes no volume control"
+            ))),
+        })?
+        .volume
+        .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no volume control")))
+    }
+
+    fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
+        Ok(self.find(uid)?.mute)
+    }
+
+    fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError> {
+        self.update(uid, |device| match device.mute.as_mut() {
+            Some(mute) if mute.writable => {
+                mute.muted = muted;
+                Ok(())
+            }
+            Some(_) => Err(DeviceError::NotSupported(format!(
+                "`{uid}` reports mute read-only"
+            ))),
+            None => Err(DeviceError::NotSupported(format!(
+                "`{uid}` exposes no mute control"
+            ))),
+        })?
+        .mute
+        .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no mute control")))
+    }
+
+    fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
+        if !rate.is_finite() || rate <= 0.0 {
+            return Err(DeviceError::Invalid(format!(
+                "sample rate must be positive, got {rate}"
+            )));
+        }
+        let device = self.find(uid)?;
+        let supported = device
+            .available_sample_rates
+            .iter()
+            .any(|candidate| (candidate - rate).abs() < 0.5);
+        if !device.available_sample_rates.is_empty() && !supported {
+            return Err(DeviceError::NotSupported(format!(
+                "`{uid}` does not offer {rate} Hz"
+            )));
+        }
+        self.update(uid, |device| {
+            device.nominal_sample_rate = rate;
+            Ok(())
+        })
+    }
+
+    fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {
+        Ok(self.with_state(|state| state.processes.clone()))
+    }
+
+    fn process_capability(&self) -> ProcessAudioCapability {
+        self.capability.clone()
+    }
+
+    fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
+        let (sender, receiver) = mpsc::channel();
+        let id = {
+            let mut state = self.state.lock().expect("fake state");
+            let id = state.next_monitor_id;
+            state.next_monitor_id += 1;
+            state.monitor_senders.push((id, sender));
+            id
+        };
+        let state = Arc::clone(&self.state);
+        Ok(DeviceMonitor::new(receiver, move || {
+            if let Ok(mut state) = state.lock() {
+                state.monitor_senders.retain(|(entry, _)| *entry != id);
+            }
+        }))
+    }
+}
+
+/// A concrete stereo USB output useful as a test fixture.
+pub fn sample_output(uid: &str, name: &str) -> AudioDevice {
+    AudioDevice {
+        uid: uid.to_string(),
+        name: name.to_string(),
+        kind: DeviceKind::Output,
+        transport: Transport::Usb,
+        output_channels: 2,
+        input_channels: 0,
+        nominal_sample_rate: 48_000.0,
+        available_sample_rates: vec![44_100.0, 48_000.0, 96_000.0],
+        is_default_output: false,
+        is_default_input: false,
+        alive: true,
+        volume: Some(DeviceVolume {
+            level: 0.5,
+            writable: true,
+            path: "hardware".to_string(),
+        }),
+        mute: Some(DeviceMute {
+            muted: false,
+            writable: true,
+        }),
+    }
+}
+
+pub fn sample_process(bundle_id: &str, name: &str, pid: i32) -> AudioProcess {
+    AudioProcess {
+        pid,
+        bundle_id: bundle_id.to_string(),
+        name: name.to_string(),
+        running_output: true,
+        running_input: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_backend_tracks_default_and_levels() {
+        let backend =
+            FakeBackend::with_devices(vec![sample_output("a", "A"), sample_output("b", "B")]);
+        backend.set_default_output("b").expect("default");
+        assert_eq!(backend.default_output_uid().unwrap().as_deref(), Some("b"));
+        let device = backend.list_devices().unwrap();
+        assert!(!device[0].is_default_output);
+        assert!(device[1].is_default_output);
+
+        let volume = backend.set_volume("a", 0.25).unwrap();
+        assert!((volume.level - 0.25).abs() < f32::EPSILON);
+        assert!(backend.set_volume("a", 2.0).is_err());
+    }
+
+    #[test]
+    fn fake_monitor_receives_events_and_stops() {
+        let backend = FakeBackend::default();
+        let monitor = backend.monitor().expect("monitor");
+        backend.emit(DeviceEvent::DefaultOutput);
+        assert_eq!(
+            monitor
+                .receiver
+                .recv_timeout(std::time::Duration::from_secs(1)),
+            Ok(DeviceEvent::DefaultOutput)
+        );
+        drop(monitor);
+        assert!(backend.with_state(|state| state.monitor_senders.is_empty()));
+    }
+
+    #[test]
+    fn read_only_devices_report_not_supported() {
+        let mut device = sample_output("ro", "Read only");
+        device.volume = Some(DeviceVolume {
+            level: 0.4,
+            writable: false,
+            path: "hardware".to_string(),
+        });
+        let backend = FakeBackend::with_devices(vec![device]);
+        let error = backend.set_volume("ro", 0.2).unwrap_err();
+        assert!(error.is_unsupported());
+        assert!(error.to_string().contains("read-only"));
+    }
+}

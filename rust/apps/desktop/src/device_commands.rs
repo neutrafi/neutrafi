@@ -1,0 +1,2154 @@
+//! Real Apps and Outputs plumbing for the Tauri shell.
+//!
+//! `nf-devices` owns CoreAudio. This module owns the product model the two
+//! pages need: persisted routes, groups, per-output default profiles, the
+//! per-app exclusion list and the saved app/ducking preferences. Every command
+//! returns the same complete state shape the browser mock uses, so the React
+//! layer switches between mock and host without branching its rendering.
+//!
+//! Everything here is macOS-first. On Windows/Linux the backend reports
+//! Unsupported and the command surfaces that error instead of faking success.
+
+use crate::profile_store::ProfileStore;
+use crate::{CommandError, ProfileList};
+use nf_devices::{
+    AudioDevice, AudioProcess, DeviceError, DeviceService, ProcessAudioCapability, Transport,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const MAX_APPLICATIONS: usize = 8;
+const DEVICE_EVENT: &str = "device://changed";
+
+static SERVICE: OnceLock<DeviceService> = OnceLock::new();
+static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
+static WATCHER: OnceLock<()> = OnceLock::new();
+
+fn service() -> &'static DeviceService {
+    SERVICE.get_or_init(DeviceService::default)
+}
+
+fn settings_guard() -> std::sync::MutexGuard<'static, ()> {
+    SETTINGS_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl From<DeviceError> for CommandError {
+    fn from(error: DeviceError) -> Self {
+        CommandError::new(error.code(), error.to_string())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Persisted state
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, thiserror::Error)]
+enum SettingsError {
+    #[error("device settings I/O: {0}")]
+    Io(#[from] io::Error),
+    #[error("device settings JSON: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+impl From<SettingsError> for CommandError {
+    fn from(error: SettingsError) -> Self {
+        CommandError::new("devices.settings", error.to_string())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredRoute {
+    id: String,
+    name: String,
+    device_id: String,
+    left_channel: u32,
+    right_channel: u32,
+    mode: String,
+    trim_db: f64,
+    balance: i32,
+    #[serde(default, flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredDestination {
+    route_id: String,
+    muted: bool,
+    trim_db: f64,
+    #[serde(default, flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredGroup {
+    id: String,
+    name: String,
+    sample_rate: f64,
+    destinations: Vec<StoredDestination>,
+    playing: bool,
+    #[serde(default, flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct DeviceSettings {
+    routes: Vec<StoredRoute>,
+    groups: Vec<StoredGroup>,
+    device_profiles: BTreeMap<String, Option<String>>,
+    active_route_id: Option<String>,
+    ab_pair: Vec<String>,
+    follow_system_output: bool,
+    fallback: String,
+    return_when_reappears: bool,
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl Default for DeviceSettings {
+    fn default() -> Self {
+        Self {
+            routes: Vec::new(),
+            groups: Vec::new(),
+            device_profiles: BTreeMap::new(),
+            active_route_id: None,
+            ab_pair: Vec::new(),
+            follow_system_output: true,
+            fallback: "system".to_string(),
+            return_when_reappears: false,
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
+impl DeviceSettings {
+    fn load(path: &Path) -> Result<Self, SettingsError> {
+        match fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(settings) => Ok(settings),
+                Err(error) => {
+                    eprintln!(
+                        "device settings {} are unreadable ({error}); using defaults",
+                        path.display()
+                    );
+                    Ok(Self::default())
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(SettingsError::Io(error)),
+        }
+    }
+
+    fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_string_pretty(self)?;
+        let temporary = path.with_extension("json.tmp");
+        fs::write(&temporary, format!("{text}\n"))?;
+        match fs::rename(&temporary, path) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                // Windows does not replace an existing file with rename.
+                if path.exists() {
+                    fs::remove_file(path)?;
+                    fs::rename(&temporary, path)?;
+                    Ok(())
+                } else {
+                    Err(SettingsError::Io(error))
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredAppLevel {
+    identifier: String,
+    name: String,
+    level: u32,
+    muted: bool,
+    #[serde(default, flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredExclusion {
+    id: String,
+    name: String,
+    identifier: String,
+    #[serde(default, flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct AppsSettings {
+    apps: Vec<StoredAppLevel>,
+    exclusions: Vec<StoredExclusion>,
+    ducking_enabled: bool,
+    duck_level: u32,
+    #[serde(flatten)]
+    extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl Default for AppsSettings {
+    fn default() -> Self {
+        Self {
+            apps: Vec::new(),
+            exclusions: Vec::new(),
+            ducking_enabled: true,
+            duck_level: 35,
+            extra: BTreeMap::new(),
+        }
+    }
+}
+
+impl AppsSettings {
+    fn load(path: &Path) -> Result<Self, SettingsError> {
+        match fs::read_to_string(path) {
+            Ok(text) => match serde_json::from_str(&text) {
+                Ok(settings) => Ok(settings),
+                Err(error) => {
+                    eprintln!(
+                        "app settings {} are unreadable ({error}); using defaults",
+                        path.display()
+                    );
+                    Ok(Self::default())
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(SettingsError::Io(error)),
+        }
+    }
+
+    fn save(&self, path: &Path) -> Result<(), SettingsError> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_string_pretty(self)?;
+        let temporary = path.with_extension("json.tmp");
+        fs::write(&temporary, format!("{text}\n"))?;
+        match fs::rename(&temporary, path) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                if path.exists() {
+                    fs::remove_file(path)?;
+                    fs::rename(&temporary, path)?;
+                    Ok(())
+                } else {
+                    Err(SettingsError::Io(error))
+                }
+            }
+        }
+    }
+}
+
+fn database_dir(app: &AppHandle) -> Result<PathBuf, CommandError> {
+    app.path()
+        .app_data_dir()
+        .map(|root| root.join("devices"))
+        .map_err(|error| CommandError::internal(format!("app data directory: {error}")))
+}
+
+fn device_settings_path(app: &AppHandle) -> Result<PathBuf, CommandError> {
+    Ok(database_dir(app)?.join("state.json"))
+}
+
+fn apps_settings_path(app: &AppHandle) -> Result<PathBuf, CommandError> {
+    Ok(database_dir(app)?.join("apps.json"))
+}
+
+// ---------------------------------------------------------------------------
+// UI-facing output model
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceCapabilities {
+    volume: bool,
+    mute: bool,
+    sample_rate: bool,
+    default_output: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiDevice {
+    id: String,
+    name: String,
+    kind: String,
+    transport: String,
+    sample_rate: f64,
+    volume: String,
+    connected: bool,
+    channels: u32,
+    default_profile_id: Option<String>,
+    volume_level: Option<f32>,
+    volume_writable: bool,
+    mute_writable: bool,
+    muted: bool,
+    sample_rates: Vec<f64>,
+    default_output: bool,
+    capabilities: DeviceCapabilities,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRoute {
+    id: String,
+    name: String,
+    device_id: String,
+    left_channel: u32,
+    right_channel: u32,
+    mode: String,
+    trim_db: f64,
+    balance: i32,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    unavailable: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiDestination {
+    route_id: String,
+    muted: bool,
+    trim_db: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateMismatch {
+    rates: [f64; 2],
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiGroup {
+    id: String,
+    name: String,
+    sample_rate: f64,
+    destinations: Vec<UiDestination>,
+    playing: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<RateMismatch>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileChoice {
+    id: String,
+    name: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputCapabilities {
+    default_output: bool,
+    sample_rate_change: bool,
+    volume: bool,
+    mute: bool,
+    groups: bool,
+    group_playback: bool,
+    notifications: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputsState {
+    platform: &'static str,
+    devices: Vec<UiDevice>,
+    routes: Vec<UiRoute>,
+    groups: Vec<UiGroup>,
+    profiles: Vec<ProfileChoice>,
+    active_output_id: Option<String>,
+    active_route_id: Option<String>,
+    ab_pair: Vec<String>,
+    follow_system_output: bool,
+    fallback: String,
+    return_when_reappears: bool,
+    survey_active: bool,
+    capabilities: OutputCapabilities,
+}
+
+// ---------------------------------------------------------------------------
+// UI-facing app model
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiAppLevel {
+    id: String,
+    name: String,
+    identifier: String,
+    initial: String,
+    color: String,
+    level: u32,
+    muted: bool,
+    status: String,
+    activity: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiExclusion {
+    id: String,
+    name: String,
+    identifier: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiRunningApp {
+    name: String,
+    identifier: String,
+    initial: String,
+    color: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppsCapabilities {
+    per_app_volume: bool,
+    per_app_mute: bool,
+    list_processes: bool,
+    exclusions: bool,
+    exclusions_applied: bool,
+    ducking: bool,
+    activity_meter: bool,
+    detail: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppsState {
+    platform: &'static str,
+    permission: &'static str,
+    processing_enabled: bool,
+    ducking_enabled: bool,
+    duck_level: u32,
+    max_apps: usize,
+    apps: Vec<UiAppLevel>,
+    exclusions: Vec<UiExclusion>,
+    running_apps: Vec<UiRunningApp>,
+    capabilities: AppsCapabilities,
+}
+
+const APP_COLORS: [&str; 7] = [
+    "#2F4A63", "#24453A", "#4A2733", "#2B3D52", "#4A3826", "#3C3A55", "#55402A",
+];
+
+fn app_color(index: usize) -> &'static str {
+    APP_COLORS[index % APP_COLORS.len()]
+}
+
+fn transport_label(transport: Transport) -> &'static str {
+    match transport {
+        Transport::BuiltIn => "builtin",
+        Transport::Usb => "usb",
+        Transport::Bluetooth => "bluetooth",
+        Transport::Virtual => "virtual",
+        Transport::Aggregate => "aggregate",
+        Transport::Hdmi => "hdmi",
+        Transport::DisplayPort => "displayPort",
+        Transport::AirPlay => "airPlay",
+        Transport::Thunderbolt => "thunderbolt",
+        Transport::FireWire => "firewire",
+        Transport::Pci => "pci",
+        Transport::Unknown => "unknown",
+    }
+}
+
+fn slug(value: &str) -> String {
+    let mut output = String::new();
+    for character in value.chars() {
+        if character.is_ascii_alphanumeric() {
+            output.push(character.to_ascii_lowercase());
+        } else if !output.ends_with('-') {
+            output.push('-');
+        }
+    }
+    let trimmed = output.trim_matches('-');
+    if trimmed.is_empty() {
+        "item".to_string()
+    } else {
+        trimmed.chars().take(40).collect()
+    }
+}
+
+fn unique_id(prefix: &str, base: &str, existing: impl Iterator<Item = String>) -> String {
+    let used: HashSet<String> = existing.collect();
+    let stem = format!("{prefix}-{}", slug(base));
+    if !used.contains(&stem) {
+        return stem;
+    }
+    for suffix in 2..10_000 {
+        let candidate = format!("{stem}-{suffix}");
+        if !used.contains(&candidate) {
+            return candidate;
+        }
+    }
+    format!("{stem}-{}", std::process::id())
+}
+
+fn output_device<'a>(devices: &'a [AudioDevice], uid: &str) -> Option<&'a AudioDevice> {
+    devices
+        .iter()
+        .find(|device| device.uid == uid && device.is_output())
+}
+
+fn route_unavailable(route: &StoredRoute, devices: &[AudioDevice]) -> bool {
+    let Some(device) = output_device(devices, &route.device_id) else {
+        return true;
+    };
+    if !device.alive || device.output_channels < 2 {
+        return true;
+    }
+    route.left_channel < 1
+        || route.right_channel < 1
+        || route.left_channel > device.output_channels
+        || route.right_channel > device.output_channels
+        || route.left_channel == route.right_channel
+}
+
+fn default_route_for<'a>(
+    routes: &'a [StoredRoute],
+    devices: &[AudioDevice],
+    uid: &str,
+) -> Option<&'a StoredRoute> {
+    routes
+        .iter()
+        .find(|route| route.device_id == uid && !route_unavailable(route, devices))
+}
+
+fn route_with_id<'a>(routes: &'a [StoredRoute], id: &str) -> Option<&'a StoredRoute> {
+    routes.iter().find(|route| route.id == id)
+}
+
+fn seed_routes(settings: &mut DeviceSettings, devices: &[AudioDevice]) {
+    if !settings.routes.is_empty() {
+        return;
+    }
+    let mut existing = HashSet::new();
+    for device in devices
+        .iter()
+        .filter(|device| device.is_output() && device.alive && device.output_channels >= 2)
+    {
+        let id = unique_id("route", &device.uid, existing.iter().cloned());
+        existing.insert(id.clone());
+        settings.routes.push(StoredRoute {
+            id,
+            name: format!("{} 1-2", device.name),
+            device_id: device.uid.clone(),
+            left_channel: 1,
+            right_channel: 2,
+            mode: "stereo".to_string(),
+            trim_db: 0.0,
+            balance: 0,
+            extra: BTreeMap::new(),
+        });
+    }
+}
+
+fn seed_route_for_device(
+    settings: &mut DeviceSettings,
+    device: &AudioDevice,
+) -> Result<String, CommandError> {
+    if device.output_channels < 2 {
+        return Err(CommandError::new(
+            "outputs.route_unavailable",
+            format!(
+                "{} exposes {} output channel(s); a stereo route needs two.",
+                device.name, device.output_channels
+            ),
+        ));
+    }
+    if let Some(route) = settings
+        .routes
+        .iter()
+        .find(|route| route.device_id == device.uid)
+    {
+        return Ok(route.id.clone());
+    }
+    let id = unique_id(
+        "route",
+        &device.uid,
+        settings.routes.iter().map(|r| r.id.clone()),
+    );
+    settings.routes.push(StoredRoute {
+        id: id.clone(),
+        name: format!("{} 1-2", device.name),
+        device_id: device.uid.clone(),
+        left_channel: 1,
+        right_channel: 2,
+        mode: "stereo".to_string(),
+        trim_db: 0.0,
+        balance: 0,
+        extra: BTreeMap::new(),
+    });
+    Ok(id)
+}
+
+fn profile_choices(profiles: &ProfileStore) -> Result<Vec<ProfileChoice>, CommandError> {
+    let list: ProfileList = profiles.list()?;
+    Ok(list
+        .profiles
+        .into_iter()
+        .map(|summary| ProfileChoice {
+            id: summary.id,
+            name: summary.name,
+        })
+        .collect())
+}
+
+fn activate_device_profile(
+    profiles: &ProfileStore,
+    settings: &mut DeviceSettings,
+    device_uid: &str,
+) -> Result<(), CommandError> {
+    let profile_id = settings.device_profiles.get(device_uid).cloned().flatten();
+    let Some(profile_id) = profile_id else {
+        return Ok(());
+    };
+    match profiles.activate(&profile_id) {
+        Ok(_) => Ok(()),
+        Err(crate::profile_store::StoreError::NotFound(_)) => {
+            // A profile deleted since it was bound must not block audio.
+            settings.device_profiles.remove(device_uid);
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn apply_route_id(
+    service: &DeviceService,
+    settings: &mut DeviceSettings,
+    profiles: &ProfileStore,
+    route_id: &str,
+) -> Result<(), CommandError> {
+    let route = route_with_id(&settings.routes, route_id)
+        .cloned()
+        .ok_or_else(|| {
+            CommandError::new("outputs.route_not_found", "That route no longer exists.")
+        })?;
+    let devices = service.backend().list_devices()?;
+    if route_unavailable(&route, &devices) {
+        return Err(CommandError::new(
+            "outputs.route_unavailable",
+            "Device not connected. Rebind this route first.",
+        ));
+    }
+    service.backend().set_default_output(&route.device_id)?;
+    settings.active_route_id = Some(route.id);
+    activate_device_profile(profiles, settings, &route.device_id)?;
+    Ok(())
+}
+
+fn build_outputs_state(
+    service: &DeviceService,
+    settings: &mut DeviceSettings,
+    profiles: &ProfileStore,
+) -> Result<OutputsState, CommandError> {
+    let backend = service.backend();
+    let devices = backend.list_devices()?;
+    let mut default_output = backend.default_output_uid()?;
+    let first_output = devices
+        .iter()
+        .find(|device| device.is_output() && device.alive)
+        .map(|device| device.uid.clone());
+    if default_output
+        .as_deref()
+        .and_then(|uid| output_device(&devices, uid))
+        .is_none_or(|device| !device.alive)
+    {
+        default_output = first_output.clone();
+    }
+
+    seed_routes(settings, &devices);
+
+    if settings
+        .active_route_id
+        .as_deref()
+        .and_then(|id| route_with_id(&settings.routes, id))
+        .is_none_or(|route| route_unavailable(route, &devices))
+    {
+        let next = default_output
+            .as_deref()
+            .and_then(|uid| default_route_for(&settings.routes, &devices, uid))
+            .or_else(|| {
+                settings
+                    .routes
+                    .iter()
+                    .find(|route| !route_unavailable(route, &devices))
+            })
+            .or_else(|| settings.routes.first())
+            .map(|route| route.id.clone());
+        settings.active_route_id = next;
+    }
+
+    let profiles = profile_choices(profiles)?;
+    let ui_devices = devices
+        .iter()
+        .map(|device| {
+            let volume = device
+                .volume
+                .as_ref()
+                .map(|volume| {
+                    if volume.writable {
+                        "hardware".to_string()
+                    } else {
+                        "read-only".to_string()
+                    }
+                })
+                .unwrap_or_else(|| "none".to_string());
+            let capabilities = DeviceCapabilities {
+                volume: device.volume.as_ref().is_some_and(|volume| volume.writable),
+                mute: device.mute.as_ref().is_some_and(|mute| mute.writable),
+                sample_rate: cfg!(target_os = "macos")
+                    && device.is_output()
+                    && !device.available_sample_rates.is_empty(),
+                default_output: device.is_output() && device.alive,
+            };
+            UiDevice {
+                id: device.uid.clone(),
+                name: device.name.clone(),
+                kind: if device.is_output() {
+                    "output".to_string()
+                } else {
+                    "input".to_string()
+                },
+                transport: transport_label(device.transport).to_string(),
+                sample_rate: device.nominal_sample_rate,
+                volume,
+                connected: device.alive,
+                channels: if device.is_output() {
+                    device.output_channels
+                } else {
+                    device.input_channels
+                },
+                default_profile_id: settings.device_profiles.get(&device.uid).cloned().flatten(),
+                volume_level: device.volume.as_ref().map(|volume| volume.level),
+                volume_writable: device.volume.as_ref().is_some_and(|volume| volume.writable),
+                mute_writable: device.mute.as_ref().is_some_and(|mute| mute.writable),
+                muted: device.mute.as_ref().is_some_and(|mute| mute.muted),
+                sample_rates: device.available_sample_rates.clone(),
+                default_output: default_output.as_deref() == Some(device.uid.as_str()),
+                capabilities,
+            }
+        })
+        .collect();
+
+    let ui_routes = settings
+        .routes
+        .iter()
+        .map(|route| UiRoute {
+            id: route.id.clone(),
+            name: route.name.clone(),
+            device_id: route.device_id.clone(),
+            left_channel: route.left_channel,
+            right_channel: route.right_channel,
+            mode: route.mode.clone(),
+            trim_db: route.trim_db,
+            balance: route.balance,
+            unavailable: route_unavailable(route, &devices),
+        })
+        .collect();
+
+    let ui_groups = settings
+        .groups
+        .iter()
+        .map(|group| {
+            let rates: Vec<f64> = group
+                .destinations
+                .iter()
+                .filter_map(|destination| {
+                    let route = route_with_id(&settings.routes, &destination.route_id)?;
+                    output_device(&devices, &route.device_id)
+                        .map(|device| device.nominal_sample_rate)
+                })
+                .collect();
+            let error = rates
+                .iter()
+                .find(|rate| (**rate - rates[0]).abs() >= 0.5)
+                .map(|other| RateMismatch {
+                    rates: [rates[0], *other],
+                });
+            UiGroup {
+                id: group.id.clone(),
+                name: group.name.clone(),
+                sample_rate: group.sample_rate,
+                destinations: group
+                    .destinations
+                    .iter()
+                    .map(|destination| UiDestination {
+                        route_id: destination.route_id.clone(),
+                        muted: destination.muted,
+                        trim_db: destination.trim_db,
+                    })
+                    .collect(),
+                playing: group.playing,
+                error,
+            }
+        })
+        .collect();
+
+    let capabilities = OutputCapabilities {
+        default_output: true,
+        sample_rate_change: cfg!(target_os = "macos"),
+        volume: devices
+            .iter()
+            .any(|device| device.volume.as_ref().is_some_and(|volume| volume.writable)),
+        mute: devices
+            .iter()
+            .any(|device| device.mute.as_ref().is_some_and(|mute| mute.writable)),
+        groups: cfg!(target_os = "macos"),
+        // Persisting a group is supported; running one mix on several devices
+        // needs the experimental aggregate engine, which is not wired yet.
+        group_playback: false,
+        notifications: cfg!(target_os = "macos"),
+    };
+
+    Ok(OutputsState {
+        platform: service.platform().as_str(),
+        devices: ui_devices,
+        routes: ui_routes,
+        groups: ui_groups,
+        profiles,
+        active_output_id: default_output,
+        active_route_id: settings.active_route_id.clone(),
+        ab_pair: settings.ab_pair.clone(),
+        follow_system_output: settings.follow_system_output,
+        fallback: settings.fallback.clone(),
+        return_when_reappears: settings.return_when_reappears,
+        survey_active: false,
+        capabilities,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Output commands
+// ---------------------------------------------------------------------------
+
+async fn output_command<F>(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    change: F,
+) -> Result<OutputsState, CommandError>
+where
+    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>
+        + Send
+        + 'static,
+{
+    let path = device_settings_path(&app)?;
+    let profiles = profiles.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = settings_guard();
+        let mut settings = DeviceSettings::load(&path)?;
+        change(service(), &mut settings, &profiles)?;
+        let state = build_outputs_state(service(), &mut settings, &profiles)?;
+        settings.save(&path)?;
+        Ok(state)
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
+}
+
+#[tauri::command]
+pub async fn outputs_state(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, |_, _, _| Ok(())).await
+}
+
+#[tauri::command]
+pub async fn outputs_select_device(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        let devices = service.backend().list_devices()?;
+        let device = output_device(&devices, &id)
+            .ok_or_else(|| {
+                CommandError::new("outputs.device_not_found", "That output is not connected.")
+            })?
+            .clone();
+        if !device.alive {
+            return Err(CommandError::new(
+                "outputs.device_missing",
+                "That output is disconnected.",
+            ));
+        }
+        service.backend().set_default_output(&device.uid)?;
+        let route_id = seed_route_for_device(settings, &device)?;
+        settings.active_route_id = Some(route_id);
+        activate_device_profile(profiles, settings, &device.uid)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_default_profile(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    device_id: String,
+    profile_id: Option<String>,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        let devices = service.backend().list_devices()?;
+        if output_device(&devices, &device_id).is_none() {
+            return Err(CommandError::new(
+                "outputs.device_not_found",
+                "That output is not connected.",
+            ));
+        }
+        match profile_id {
+            Some(profile_id) => {
+                profiles.get(&profile_id)?;
+                settings
+                    .device_profiles
+                    .insert(device_id.clone(), Some(profile_id.clone()));
+                if service.backend().default_output_uid()?.as_deref() == Some(device_id.as_str()) {
+                    profiles.activate(&profile_id)?;
+                }
+            }
+            None => {
+                settings.device_profiles.remove(&device_id);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_follow_system(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    enabled: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        settings.follow_system_output = enabled;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_fallback(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    policy: String,
+) -> Result<OutputsState, CommandError> {
+    if !matches!(
+        policy.as_str(),
+        "system" | "builtin" | "previous" | "silence"
+    ) {
+        return Err(CommandError::new(
+            "outputs.fallback_invalid",
+            "Unknown fallback policy.",
+        ));
+    }
+    output_command(app, profiles, move |_, settings, _| {
+        settings.fallback = policy;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_return_when_reappears(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    enabled: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        settings.return_when_reappears = enabled;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_change_sample_rate(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    device_id: String,
+    rate: f64,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, _, _| {
+        if !cfg!(target_os = "macos") {
+            return Err(CommandError::new(
+                "outputs.sample_rate_unsupported",
+                "Change this in the OS sound settings.",
+            ));
+        }
+        let devices = service.backend().list_devices()?;
+        let device = output_device(&devices, &device_id).ok_or_else(|| {
+            CommandError::new("outputs.device_not_found", "That output is not connected.")
+        })?;
+        if !device.alive {
+            return Err(CommandError::new(
+                "outputs.device_missing",
+                "That output is disconnected.",
+            ));
+        }
+        if !device
+            .available_sample_rates
+            .iter()
+            .any(|candidate| (candidate - rate).abs() < 0.5)
+        {
+            return Err(CommandError::new(
+                "outputs.sample_rate_invalid",
+                "That sample rate is not supported by this device.",
+            ));
+        }
+        service.backend().set_sample_rate(&device_id, rate)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_active_route(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        apply_route_id(service, settings, profiles, &id)
+    })
+    .await
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RouteDraft {
+    pub id: Option<String>,
+    pub name: String,
+    pub device_id: String,
+    pub left_channel: u32,
+    pub right_channel: u32,
+    pub mode: String,
+    pub trim_db: f64,
+    pub balance: i32,
+}
+
+fn validate_route(draft: &RouteDraft, devices: &[AudioDevice]) -> Result<(), CommandError> {
+    if draft.name.trim().is_empty() {
+        return Err(CommandError::new(
+            "outputs.route_name_required",
+            "Give the route a name.",
+        ));
+    }
+    let device = output_device(devices, &draft.device_id).ok_or_else(|| {
+        CommandError::new("outputs.device_not_found", "That output is not connected.")
+    })?;
+    if !device.alive {
+        return Err(CommandError::new(
+            "outputs.device_missing",
+            "That output is disconnected.",
+        ));
+    }
+    if draft.left_channel < 1
+        || draft.right_channel < 1
+        || draft.left_channel > device.output_channels
+        || draft.right_channel > device.output_channels
+    {
+        return Err(CommandError::new(
+            "outputs.route_channel_invalid",
+            "Those channels are not on this device.",
+        ));
+    }
+    if draft.left_channel == draft.right_channel {
+        return Err(CommandError::new(
+            "outputs.route_channels_equal",
+            "Choose different channels for left and right.",
+        ));
+    }
+    if !matches!(
+        draft.mode.as_str(),
+        "stereo" | "swap" | "mono" | "left" | "right"
+    ) {
+        return Err(CommandError::new(
+            "outputs.route_mode_invalid",
+            "Unknown channel mode.",
+        ));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn outputs_save_route(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    draft: RouteDraft,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        let devices = service.backend().list_devices()?;
+        validate_route(&draft, &devices)?;
+        let trim_db = (draft.trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
+        let balance = draft.balance.clamp(-50, 50);
+        let route_id = match draft.id {
+            Some(id) => {
+                let route = settings
+                    .routes
+                    .iter_mut()
+                    .find(|route| route.id == id)
+                    .ok_or_else(|| {
+                        CommandError::new("outputs.route_not_found", "That route no longer exists.")
+                    })?;
+                route.name = draft.name.trim().to_string();
+                route.device_id = draft.device_id;
+                route.left_channel = draft.left_channel;
+                route.right_channel = draft.right_channel;
+                route.mode = draft.mode;
+                route.trim_db = trim_db;
+                route.balance = balance;
+                id
+            }
+            None => {
+                let id = unique_id(
+                    "route",
+                    &draft.name,
+                    settings.routes.iter().map(|route| route.id.clone()),
+                );
+                settings.routes.push(StoredRoute {
+                    id: id.clone(),
+                    name: draft.name.trim().to_string(),
+                    device_id: draft.device_id,
+                    left_channel: draft.left_channel,
+                    right_channel: draft.right_channel,
+                    mode: draft.mode,
+                    trim_db,
+                    balance,
+                    extra: BTreeMap::new(),
+                });
+                id
+            }
+        };
+        if settings.active_route_id.as_deref() == Some(route_id.as_str()) {
+            apply_route_id(service, settings, profiles, &route_id)?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_delete_route(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        if settings.routes.len() <= 1 {
+            return Err(CommandError::new(
+                "outputs.last_route",
+                "The last route cannot be deleted.",
+            ));
+        }
+        if route_with_id(&settings.routes, &id).is_none() {
+            return Err(CommandError::new(
+                "outputs.route_not_found",
+                "That route no longer exists.",
+            ));
+        }
+        settings.routes.retain(|route| route.id != id);
+        settings.ab_pair.retain(|route| route != &id);
+        for group in &mut settings.groups {
+            group
+                .destinations
+                .retain(|destination| destination.route_id != id);
+        }
+        settings
+            .groups
+            .retain(|group| group.destinations.len() >= 2);
+        if settings.active_route_id.as_deref() == Some(id.as_str()) {
+            let devices = service.backend().list_devices()?;
+            let next = settings
+                .routes
+                .iter()
+                .find(|route| !route_unavailable(route, &devices))
+                .map(|route| route.id.clone());
+            settings.active_route_id = next.clone();
+            if let Some(next) = next {
+                apply_route_id(service, settings, profiles, &next)?;
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_ab_pair(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    ids: Vec<String>,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        let mut unique = Vec::new();
+        for id in ids {
+            if !unique.contains(&id) {
+                unique.push(id);
+            }
+        }
+        if unique.len() != 2 {
+            return Err(CommandError::new(
+                "outputs.ab_pair_size",
+                "Select exactly two routes.",
+            ));
+        }
+        for id in &unique {
+            if route_with_id(&settings.routes, id).is_none() {
+                return Err(CommandError::new(
+                    "outputs.route_not_found",
+                    "That route no longer exists.",
+                ));
+            }
+        }
+        settings.ab_pair = unique;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_switch_ab(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, profiles| {
+        if settings.ab_pair.len() != 2 {
+            return Err(CommandError::new(
+                "outputs.ab_pair_size",
+                "Select exactly two routes.",
+            ));
+        }
+        let [first, second] = [settings.ab_pair[0].clone(), settings.ab_pair[1].clone()];
+        let target = if settings.active_route_id.as_deref() == Some(first.as_str()) {
+            second
+        } else {
+            first
+        };
+        apply_route_id(service, settings, profiles, &target)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_group_destination_muted(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    group_id: String,
+    route_id: String,
+    muted: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        let group = settings
+            .groups
+            .iter_mut()
+            .find(|group| group.id == group_id)
+            .ok_or_else(|| {
+                CommandError::new("outputs.group_not_found", "That group no longer exists.")
+            })?;
+        let destination = group
+            .destinations
+            .iter_mut()
+            .find(|destination| destination.route_id == route_id)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "outputs.destination_not_found",
+                    "That destination was removed.",
+                )
+            })?;
+        destination.muted = muted;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_group_destination_trim(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    group_id: String,
+    route_id: String,
+    trim_db: f64,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        let group = settings
+            .groups
+            .iter_mut()
+            .find(|group| group.id == group_id)
+            .ok_or_else(|| {
+                CommandError::new("outputs.group_not_found", "That group no longer exists.")
+            })?;
+        let destination = group
+            .destinations
+            .iter_mut()
+            .find(|destination| destination.route_id == route_id)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "outputs.destination_not_found",
+                    "That destination was removed.",
+                )
+            })?;
+        destination.trim_db = (trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_group_playing(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    group_id: String,
+    playing: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |_, settings, _| {
+        let group = settings
+            .groups
+            .iter_mut()
+            .find(|group| group.id == group_id)
+            .ok_or_else(|| {
+                CommandError::new("outputs.group_not_found", "That group no longer exists.")
+            })?;
+        if group.destinations.len() < 2 {
+            return Err(CommandError::new(
+                "outputs.group_destinations",
+                "Pick at least two routes.",
+            ));
+        }
+        if playing {
+            return Err(CommandError::new(
+                "outputs.groups_playback_unsupported",
+                "Group playback needs the experimental multi-device aggregate engine, which is not wired in this build. The group is saved.",
+            ));
+        }
+        group.playing = false;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_create_group(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    name: String,
+    route_ids: Vec<String>,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, _| {
+        if !cfg!(target_os = "macos") {
+            return Err(CommandError::new(
+                "outputs.groups_unsupported",
+                "Multi-device output groups are macOS-only.",
+            ));
+        }
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return Err(CommandError::new(
+                "outputs.group_name_required",
+                "Give the group a name.",
+            ));
+        }
+        let mut unique = Vec::new();
+        for id in route_ids {
+            if !unique.contains(&id) {
+                unique.push(id);
+            }
+        }
+        if unique.len() < 2 {
+            return Err(CommandError::new(
+                "outputs.group_destinations",
+                "Pick at least two routes.",
+            ));
+        }
+        let devices = service.backend().list_devices()?;
+        let mut rates = Vec::new();
+        for id in &unique {
+            let route = route_with_id(&settings.routes, id).ok_or_else(|| {
+                CommandError::new("outputs.route_not_found", "That route no longer exists.")
+            })?;
+            let device = output_device(&devices, &route.device_id).ok_or_else(|| {
+                CommandError::new("outputs.device_missing", "A destination is disconnected.")
+            })?;
+            rates.push(device.nominal_sample_rate);
+        }
+        if let Some(other) = rates.iter().find(|rate| (*rate - rates[0]).abs() >= 0.5) {
+            return Err(CommandError::new(
+                "outputs.group_clock_mismatch",
+                format!(
+                    "Devices disagree on sample rate: {:.1} kHz and {:.1} kHz.",
+                    rates[0] / 1000.0,
+                    other / 1000.0
+                ),
+            ));
+        }
+        let id = unique_id(
+            "group",
+            &name,
+            settings.groups.iter().map(|group| group.id.clone()),
+        );
+        settings.groups.push(StoredGroup {
+            id,
+            name,
+            sample_rate: rates[0],
+            destinations: unique
+                .into_iter()
+                .map(|route_id| StoredDestination {
+                    route_id,
+                    muted: false,
+                    trim_db: 0.0,
+                    extra: BTreeMap::new(),
+                })
+                .collect(),
+            playing: false,
+            extra: BTreeMap::new(),
+        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_delete_group(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, settings, _| {
+        if !settings.groups.iter().any(|group| group.id == id) {
+            return Err(CommandError::new(
+                "outputs.group_not_found",
+                "That group no longer exists.",
+            ));
+        }
+        settings.groups.retain(|group| group.id != id);
+        let devices = service.backend().list_devices()?;
+        if let Some(fallback) = settings
+            .routes
+            .iter()
+            .find(|route| !route_unavailable(route, &devices))
+            .map(|route| route.id.clone())
+        {
+            settings.active_route_id = Some(fallback);
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_device_volume(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    device_id: String,
+    percent: f32,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, _, _| {
+        if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
+            return Err(CommandError::new(
+                "outputs.volume_invalid",
+                "Volume must be between 0 and 100 percent.",
+            ));
+        }
+        service.backend().set_volume(&device_id, percent / 100.0)?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_device_mute(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    device_id: String,
+    muted: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command(app, profiles, move |service, _, _| {
+        service.backend().set_mute(&device_id, muted)?;
+        Ok(())
+    })
+    .await
+}
+
+/// Start one CoreAudio listener and forward every change as `device://changed`.
+///
+/// The frontend only uses the event as a refresh trigger; the payload is the
+/// minimal kind so no device identifiers cross the event bus.
+#[tauri::command]
+pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
+    if WATCHER.get().is_some() {
+        return Ok(());
+    }
+    let monitor = match service().backend().monitor() {
+        Ok(monitor) => monitor,
+        Err(error) if error.is_unsupported() => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let _ = WATCHER.set(());
+    std::thread::spawn(move || {
+        while let Ok(first) = monitor.receiver.recv() {
+            let mut latest = first;
+            while let Ok(next) = monitor.receiver.recv_timeout(Duration::from_millis(120)) {
+                latest = next;
+            }
+            if let Err(error) = app.emit(DEVICE_EVENT, latest) {
+                eprintln!("device event emit failed: {error}");
+            }
+        }
+    });
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// App state and commands
+// ---------------------------------------------------------------------------
+
+fn build_apps_state(
+    service: &DeviceService,
+    settings: &mut AppsSettings,
+) -> Result<AppsState, CommandError> {
+    let backend = service.backend();
+    let mut capability = backend.process_capability();
+    let processes: Vec<AudioProcess> = if capability.list_processes {
+        match backend.list_audio_processes() {
+            Ok(processes) => processes,
+            Err(error) if error.is_unsupported() => {
+                capability = ProcessAudioCapability::unsupported(error.to_string());
+                Vec::new()
+            }
+            Err(error) => return Err(error.into()),
+        }
+    } else {
+        Vec::new()
+    };
+
+    let mut running = Vec::new();
+    let mut seen = HashSet::new();
+    for process in processes
+        .iter()
+        .filter(|process| process.running_output && !process.bundle_id.is_empty())
+    {
+        let key = process.bundle_id.to_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        let name = if process.name.is_empty() {
+            process.bundle_id.clone()
+        } else {
+            process.name.clone()
+        };
+        running.push(UiRunningApp {
+            initial: name
+                .chars()
+                .next()
+                .map(|character| character.to_uppercase().collect::<String>())
+                .unwrap_or_else(|| "?".to_string()),
+            color: app_color(running.len()).to_string(),
+            name,
+            identifier: process.bundle_id.clone(),
+        });
+    }
+    running.sort_by(|left, right| {
+        left.name
+            .to_lowercase()
+            .cmp(&right.name.to_lowercase())
+            .then_with(|| left.identifier.cmp(&right.identifier))
+    });
+
+    let exclusions: HashSet<String> = settings
+        .exclusions
+        .iter()
+        .map(|entry| entry.identifier.to_lowercase())
+        .collect();
+
+    let apps = settings
+        .apps
+        .iter()
+        .enumerate()
+        .map(|(index, app)| {
+            let identifier = app.identifier.to_lowercase();
+            let excluded = exclusions.contains(&identifier);
+            let active = processes.iter().any(|process| {
+                process.running_output && process.bundle_id.to_lowercase() == identifier
+            });
+            let (status, activity) = if excluded {
+                ("excluded", 0)
+            } else if active {
+                ("active", 0)
+            } else {
+                ("waiting", 0)
+            };
+            UiAppLevel {
+                id: app.identifier.clone(),
+                name: app.name.clone(),
+                identifier: app.identifier.clone(),
+                initial: app
+                    .name
+                    .chars()
+                    .next()
+                    .map(|character| character.to_uppercase().collect::<String>())
+                    .unwrap_or_else(|| "?".to_string()),
+                color: app_color(index).to_string(),
+                level: app.level.min(100),
+                muted: app.muted,
+                status: status.to_string(),
+                activity,
+            }
+        })
+        .collect();
+
+    let capabilities = AppsCapabilities {
+        per_app_volume: capability.per_app_volume,
+        per_app_mute: capability.per_app_mute,
+        list_processes: capability.list_processes,
+        exclusions: cfg!(target_os = "macos"),
+        // The live engine currently taps the system mix. The list is saved and
+        // shown, but it cannot bypass an app until process-scoped taps land.
+        exclusions_applied: false,
+        ducking: false,
+        activity_meter: false,
+        detail: capability.detail.clone(),
+    };
+
+    Ok(AppsState {
+        platform: service.platform().as_str(),
+        permission: "granted",
+        processing_enabled: true,
+        ducking_enabled: settings.ducking_enabled,
+        duck_level: settings.duck_level.min(100),
+        max_apps: MAX_APPLICATIONS,
+        apps,
+        exclusions: settings
+            .exclusions
+            .iter()
+            .map(|entry| UiExclusion {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                identifier: entry.identifier.clone(),
+            })
+            .collect(),
+        running_apps: running,
+        capabilities,
+    })
+}
+
+async fn app_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
+where
+    F: FnOnce(&DeviceService, &mut AppsSettings) -> Result<(), CommandError> + Send + 'static,
+{
+    let path = apps_settings_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = settings_guard();
+        let mut settings = AppsSettings::load(&path)?;
+        change(service(), &mut settings)?;
+        let state = build_apps_state(service(), &mut settings)?;
+        settings.save(&path)?;
+        Ok(state)
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
+}
+
+#[tauri::command]
+pub async fn apps_state(app: AppHandle) -> Result<AppsState, CommandError> {
+    app_command(app, |_, _| Ok(())).await
+}
+
+fn validate_identifier(value: &str) -> Result<String, CommandError> {
+    let trimmed = value.trim();
+    let mut characters = trimmed.chars();
+    let first = characters.next();
+    let valid = trimmed.len() <= 128
+        && trimmed.contains('.')
+        && matches!(first, Some(character) if character.is_ascii_alphanumeric())
+        && trimmed.chars().all(|character| {
+            character.is_ascii_alphanumeric()
+                || character == '.'
+                || character == '_'
+                || character == '-'
+        });
+    if !valid {
+        return Err(CommandError::new(
+            "apps.invalid_identifier",
+            "Use an identifier like com.vendor.app (a dot is required).",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+fn name_from_identifier(identifier: &str) -> String {
+    let stem = identifier
+        .trim_end_matches(".exe")
+        .trim_end_matches(".desktop");
+    let last = stem.split('.').filter(|part| !part.is_empty()).next_back();
+    last.map(|part| {
+        let mut characters = part.chars();
+        match characters.next() {
+            Some(first) => format!("{}{}", first.to_uppercase(), characters.as_str()),
+            None => identifier.to_string(),
+        }
+    })
+    .unwrap_or_else(|| identifier.to_string())
+}
+
+#[tauri::command]
+pub async fn apps_set_level(
+    app: AppHandle,
+    identifier: String,
+    level: f32,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        let capability = service.backend().process_capability();
+        if !capability.per_app_volume {
+            return Err(CommandError::new(
+                "apps.per_app_unsupported",
+                capability
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
+            ));
+        }
+        let app = settings
+            .apps
+            .iter_mut()
+            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+            .ok_or_else(|| {
+                CommandError::new("apps.not_found", "That app is no longer in the list.")
+            })?;
+        app.level = level.round().clamp(0.0, 100.0) as u32;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_set_muted(
+    app: AppHandle,
+    identifier: String,
+    muted: bool,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        let capability = service.backend().process_capability();
+        if !capability.per_app_mute {
+            return Err(CommandError::new(
+                "apps.per_app_unsupported",
+                capability
+                    .detail
+                    .clone()
+                    .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
+            ));
+        }
+        let entry = settings
+            .apps
+            .iter_mut()
+            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+            .ok_or_else(|| {
+                CommandError::new("apps.not_found", "That app is no longer in the list.")
+            })?;
+        entry.muted = muted;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        let capability = service.backend().process_capability();
+        if !capability.per_app_volume {
+            return Err(CommandError::new(
+                "apps.ducking_unsupported",
+                "Auto-ducking needs per-app peaks, which the current tap does not provide.",
+            ));
+        }
+        settings.ducking_enabled = enabled;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_set_duck_level(app: AppHandle, level: f32) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        let capability = service.backend().process_capability();
+        if !capability.per_app_volume {
+            return Err(CommandError::new(
+                "apps.ducking_unsupported",
+                "Auto-ducking needs per-app peaks, which the current tap does not provide.",
+            ));
+        }
+        settings.duck_level = level.round().clamp(0.0, 100.0) as u32;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_add(
+    app: AppHandle,
+    identifier: String,
+    name: Option<String>,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        let identifier = validate_identifier(&identifier)?;
+        if settings.apps.len() >= MAX_APPLICATIONS {
+            return Err(CommandError::new(
+                "apps.limit",
+                format!("You can add up to {MAX_APPLICATIONS} apps."),
+            ));
+        }
+        if settings
+            .apps
+            .iter()
+            .any(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+        {
+            return Err(CommandError::new("apps.duplicate", "Already added."));
+        }
+        let process_name = service
+            .backend()
+            .list_audio_processes()
+            .ok()
+            .and_then(|processes| {
+                processes
+                    .into_iter()
+                    .find(|process| process.bundle_id.eq_ignore_ascii_case(&identifier))
+                    .map(|process| process.name)
+            })
+            .filter(|name| !name.is_empty());
+        settings.apps.push(StoredAppLevel {
+            name: name
+                .filter(|value| !value.trim().is_empty())
+                .or(process_name)
+                .unwrap_or_else(|| name_from_identifier(&identifier)),
+            identifier,
+            level: 100,
+            muted: false,
+            extra: BTreeMap::new(),
+        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_remove(app: AppHandle, identifier: String) -> Result<AppsState, CommandError> {
+    app_command(app, move |_, settings| {
+        settings
+            .apps
+            .retain(|entry| !entry.identifier.eq_ignore_ascii_case(&identifier));
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_add_exclusion(
+    app: AppHandle,
+    identifier: String,
+    name: Option<String>,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |_, settings| {
+        if !cfg!(target_os = "macos") {
+            return Err(CommandError::new(
+                "apps.exclusions_unsupported",
+                if cfg!(target_os = "windows") {
+                    "Arbitrary app exclusion is not possible on Windows A/B."
+                } else {
+                    "Linux app exclusions need PipeWire link management."
+                },
+            ));
+        }
+        let identifier = validate_identifier(&identifier)?;
+        if settings
+            .exclusions
+            .iter()
+            .any(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+        {
+            return Ok(());
+        }
+        let id = unique_id(
+            "ex",
+            &identifier,
+            settings.exclusions.iter().map(|entry| entry.id.clone()),
+        );
+        settings.exclusions.push(StoredExclusion {
+            name: name
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| name_from_identifier(&identifier)),
+            id,
+            identifier,
+            extra: BTreeMap::new(),
+        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_remove_exclusion(app: AppHandle, id: String) -> Result<AppsState, CommandError> {
+    app_command(app, move |_, settings| {
+        settings.exclusions.retain(|entry| entry.id != id);
+        Ok(())
+    })
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile_store::ProfileStore;
+    use nf_devices::{sample_output, sample_process, FakeBackend};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> Self {
+            static COUNTER: AtomicU64 = AtomicU64::new(0);
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "nf-device-commands-{}-{unique}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("temp dir");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    fn service_with(devices: Vec<AudioDevice>, processes: Vec<AudioProcess>) -> DeviceService {
+        let backend = FakeBackend::with_devices(devices);
+        backend.set_processes(processes);
+        DeviceService::new(Box::new(backend))
+    }
+
+    fn profiles(temp: &TempDir) -> ProfileStore {
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        store.ensure_seeded().expect("seed profiles");
+        store
+    }
+
+    #[test]
+    fn settings_round_trip_and_corrupt_files_stay_put() {
+        let temp = TempDir::new();
+        let path = temp.path.join("devices").join("state.json");
+        let mut settings = DeviceSettings::default();
+        settings.routes.push(StoredRoute {
+            id: "route-main".to_string(),
+            name: "Main".to_string(),
+            device_id: "dev-a".to_string(),
+            left_channel: 1,
+            right_channel: 2,
+            mode: "stereo".to_string(),
+            trim_db: -1.5,
+            balance: 0,
+            extra: BTreeMap::new(),
+        });
+        settings
+            .device_profiles
+            .insert("dev-a".to_string(), Some("studio-room".to_string()));
+        settings.save(&path).expect("save");
+        let loaded = DeviceSettings::load(&path).expect("load");
+        assert_eq!(loaded.routes.len(), 1);
+        assert_eq!(
+            loaded
+                .device_profiles
+                .get("dev-a")
+                .cloned()
+                .flatten()
+                .as_deref(),
+            Some("studio-room")
+        );
+
+        fs::write(&path, "not json").expect("corrupt");
+        let fallback = DeviceSettings::load(&path).expect("corrupt is non-fatal");
+        assert!(fallback.routes.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not json");
+    }
+
+    #[test]
+    fn outputs_state_seeds_a_route_and_reports_capabilities() {
+        let temp = TempDir::new();
+        let profiles = profiles(&temp);
+        let mut output = sample_output("dev-a", "Main Output");
+        output.is_default_output = true;
+        let service = service_with(vec![output], Vec::new());
+        let mut settings = DeviceSettings::default();
+        let state = build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        assert_eq!(state.platform, "mac");
+        assert_eq!(state.devices.len(), 1);
+        assert_eq!(state.devices[0].id, "dev-a");
+        assert_eq!(state.devices[0].volume, "hardware");
+        assert!(state.devices[0].capabilities.volume);
+        assert!(state.devices[0].capabilities.sample_rate);
+        assert_eq!(state.routes.len(), 1);
+        assert_eq!(state.active_output_id.as_deref(), Some("dev-a"));
+        assert_eq!(
+            state.active_route_id.as_deref(),
+            Some(state.routes[0].id.as_str())
+        );
+        assert!(state.capabilities.default_output);
+        assert!(!state.capabilities.group_playback);
+        assert!(state
+            .profiles
+            .iter()
+            .any(|profile| profile.id == "studio-room"));
+    }
+
+    #[test]
+    fn applying_a_route_switches_output_and_activates_its_profile() {
+        let temp = TempDir::new();
+        let profiles = profiles(&temp);
+        let service = service_with(
+            vec![
+                sample_output("dev-a", "Main Output"),
+                sample_output("dev-b", "Nearfields"),
+            ],
+            Vec::new(),
+        );
+        let mut settings = DeviceSettings::default();
+        settings.groups.push(StoredGroup {
+            id: "group-a".to_string(),
+            name: "Pair".to_string(),
+            sample_rate: 48_000.0,
+            destinations: vec![StoredDestination {
+                route_id: "route-b".to_string(),
+                muted: false,
+                trim_db: 0.0,
+                extra: BTreeMap::new(),
+            }],
+            playing: false,
+            extra: BTreeMap::new(),
+        });
+        build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        settings
+            .device_profiles
+            .insert("dev-b".to_string(), Some("studio-room".to_string()));
+        let route_b = settings
+            .routes
+            .iter()
+            .find(|route| route.device_id == "dev-b")
+            .expect("route b")
+            .id
+            .clone();
+        apply_route_id(&service, &mut settings, &profiles, &route_b).expect("apply");
+        assert_eq!(
+            service.backend().default_output_uid().unwrap().as_deref(),
+            Some("dev-b")
+        );
+        assert_eq!(
+            profiles.list().unwrap().active_id.as_deref(),
+            Some("studio-room")
+        );
+        assert_eq!(settings.active_route_id.as_deref(), Some(route_b.as_str()));
+    }
+
+    #[test]
+    fn an_unplugged_device_marks_its_routes_unavailable() {
+        let temp = TempDir::new();
+        let profiles = profiles(&temp);
+        let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+        let mut settings = DeviceSettings::default();
+        build_outputs_state(&service, &mut settings, &profiles).expect("seeded state");
+        let missing = service_with(Vec::new(), Vec::new());
+        let state = build_outputs_state(&missing, &mut settings, &profiles).expect("missing state");
+        assert!(state.devices.is_empty());
+        assert!(state.routes.iter().all(|route| route.unavailable));
+        assert!(state.active_output_id.is_none());
+    }
+
+    #[test]
+    fn apps_state_lists_running_processes_but_never_claims_gain() {
+        let service = service_with(
+            vec![sample_output("dev-a", "Main Output")],
+            vec![
+                sample_process("com.spotify.client", "Spotify", 10),
+                sample_process("com.tidal.app", "TIDAL", 11),
+            ],
+        );
+        let mut settings = AppsSettings::default();
+        settings.apps.push(StoredAppLevel {
+            identifier: "com.spotify.client".to_string(),
+            name: "Spotify".to_string(),
+            level: 55,
+            muted: false,
+            extra: BTreeMap::new(),
+        });
+        settings.exclusions.push(StoredExclusion {
+            id: "ex-reaper".to_string(),
+            name: "REAPER".to_string(),
+            identifier: "com.cockos.reaper".to_string(),
+            extra: BTreeMap::new(),
+        });
+        settings.apps.push(StoredAppLevel {
+            identifier: "com.cockos.reaper".to_string(),
+            name: "REAPER".to_string(),
+            level: 100,
+            muted: false,
+            extra: BTreeMap::new(),
+        });
+        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        assert_eq!(state.platform, "mac");
+        assert_eq!(state.running_apps.len(), 2);
+        assert_eq!(state.apps.len(), 2);
+        assert_eq!(state.apps[0].status, "active");
+        assert_eq!(state.apps[1].status, "excluded");
+        assert_eq!(state.exclusions.len(), 1);
+        assert!(!state.capabilities.per_app_volume);
+        assert!(!state.capabilities.per_app_mute);
+        assert!(state.capabilities.list_processes);
+        assert!(!state.capabilities.exclusions_applied);
+        assert!(!state.capabilities.ducking);
+    }
+
+    #[test]
+    fn identifier_validation_matches_the_ui_contract() {
+        assert_eq!(
+            validate_identifier("com.vendor.app").unwrap(),
+            "com.vendor.app"
+        );
+        for invalid in ["not-an-app", "bad id", "com/space", ""] {
+            assert!(
+                validate_identifier(invalid).is_err(),
+                "expected `{invalid}` to be rejected"
+            );
+        }
+    }
+}

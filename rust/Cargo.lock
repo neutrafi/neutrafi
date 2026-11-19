@@ -2772,6 +2772,7 @@ dependencies = [
  "nf-apo",
  "nf-audio-macos",
  "nf-correction",
+ "nf-devices",
  "nf-eq",
  "nf-headphone",
  "nf-profile",
@@ -2839,6 +2840,15 @@ dependencies = [
  "nf-target",
  "serde",
  "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-devices"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "serde",
  "thiserror 2.0.21",
 ]
 

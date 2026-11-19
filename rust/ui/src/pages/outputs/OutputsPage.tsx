@@ -5,7 +5,12 @@ import { Button } from '@/components/ui/button'
 import { DevicesView } from '@/pages/outputs/DevicesView'
 import { GroupsView } from '@/pages/outputs/GroupsView'
 import { RoutesView } from '@/pages/outputs/RoutesView'
-import { getOutputsState, type OutputsState } from '@/lib/outputsApi'
+import {
+  getOutputsState,
+  startDeviceWatch,
+  subscribeDeviceChanges,
+  type OutputsState,
+} from '@/lib/outputsApi'
 import { resolvePlatform } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -55,6 +60,33 @@ export function OutputsPage() {
   const reload = async () => {
     await load()
   }
+
+  /** Refresh without replacing the page with the loading skeleton. */
+  const refresh = useCallback(async () => {
+    try {
+      setState(await getOutputsState())
+      setError(null)
+    } catch (caught) {
+      setError(messageOf(caught))
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: () => void = () => {}
+    void (async () => {
+      await startDeviceWatch()
+      const stop = await subscribeDeviceChanges(() => {
+        if (!cancelled) void refresh()
+      })
+      if (cancelled) stop()
+      else unlisten = stop
+    })()
+    return () => {
+      cancelled = true
+      unlisten()
+    }
+  }, [refresh])
 
   return (
     <div className="nf-page">

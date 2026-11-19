@@ -1,0 +1,526 @@
+// macOS Core Audio backend.
+//
+// The Objective-C shim owns the Core Foundation objects and property calls;
+// this file only converts its plain-C records into the crate model. No Swift
+// code is called or copied.
+
+use crate::service::{DeviceBackend, DeviceMonitor};
+use crate::types::{
+    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
+    Platform, ProcessAudioCapability, Transport,
+};
+use std::ffi::{c_char, c_void, CStr};
+use std::sync::mpsc;
+
+const UID_MAX: usize = 256;
+const NAME_MAX: usize = 256;
+const PATH_MAX: usize = 32;
+const RATE_MAX: usize = 32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FfiDeviceInfo {
+    uid: [c_char; UID_MAX],
+    name: [c_char; NAME_MAX],
+    transport: u32,
+    output_channels: u32,
+    input_channels: u32,
+    nominal_sample_rate: f64,
+    sample_rates: [f64; RATE_MAX],
+    sample_rate_count: u32,
+    is_default_output: u8,
+    is_default_input: u8,
+    alive: u8,
+    has_volume: u8,
+    volume_settable: u8,
+    volume: f32,
+    volume_path: [c_char; PATH_MAX],
+    has_mute: u8,
+    mute_settable: u8,
+    muted: u8,
+}
+
+impl Default for FfiDeviceInfo {
+    fn default() -> Self {
+        Self {
+            uid: [0; UID_MAX],
+            name: [0; NAME_MAX],
+            transport: 255,
+            output_channels: 0,
+            input_channels: 0,
+            nominal_sample_rate: 0.0,
+            sample_rates: [0.0; RATE_MAX],
+            sample_rate_count: 0,
+            is_default_output: 0,
+            is_default_input: 0,
+            alive: 0,
+            has_volume: 0,
+            volume_settable: 0,
+            volume: 0.0,
+            volume_path: [0; PATH_MAX],
+            has_mute: 0,
+            mute_settable: 0,
+            muted: 0,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct FfiProcessInfo {
+    pid: i32,
+    bundle_id: [c_char; NAME_MAX],
+    name: [c_char; NAME_MAX],
+    running_output: u8,
+    running_input: u8,
+}
+
+impl Default for FfiProcessInfo {
+    fn default() -> Self {
+        Self {
+            pid: 0,
+            bundle_id: [0; NAME_MAX],
+            name: [0; NAME_MAX],
+            running_output: 0,
+            running_input: 0,
+        }
+    }
+}
+
+unsafe extern "C" {
+    fn nf_devices_list(
+        out: *mut FfiDeviceInfo,
+        capacity: u32,
+        count: *mut u32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_default_output_uid(
+        out: *mut c_char,
+        out_len: usize,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_set_default_output(uid: *const c_char, err: *mut c_char, err_len: usize) -> i32;
+    fn nf_devices_get_volume(
+        uid: *const c_char,
+        out_level: *mut f32,
+        out_present: *mut u8,
+        out_settable: *mut u8,
+        out_path: *mut c_char,
+        path_len: usize,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_set_volume(
+        uid: *const c_char,
+        level: f32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_get_mute(
+        uid: *const c_char,
+        out_muted: *mut u8,
+        out_present: *mut u8,
+        out_settable: *mut u8,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_set_mute(uid: *const c_char, muted: u8, err: *mut c_char, err_len: usize) -> i32;
+    fn nf_devices_set_sample_rate(
+        uid: *const c_char,
+        rate: f64,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_process_listing_supported() -> bool;
+    fn nf_devices_list_processes(
+        out: *mut FfiProcessInfo,
+        capacity: u32,
+        count: *mut u32,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_monitor_start(
+        callback: Option<unsafe extern "C" fn(u32, *mut c_void)>,
+        context: *mut c_void,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_devices_monitor_stop();
+}
+
+fn c_string(value: &[c_char]) -> String {
+    unsafe {
+        CStr::from_ptr(value.as_ptr())
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn last_error(buffer: &[c_char]) -> String {
+    let text = c_string(buffer);
+    if text.is_empty() {
+        "Core Audio returned an error".to_string()
+    } else {
+        text
+    }
+}
+
+fn mapped_error(code: i32, message: String, uid: Option<&str>) -> DeviceError {
+    match code {
+        2 => DeviceError::Unsupported(message),
+        3 => DeviceError::NotFound(uid.unwrap_or_default().to_string()),
+        4 => DeviceError::NotSupported(message),
+        5 => DeviceError::Invalid(message),
+        _ => DeviceError::CoreAudio(message),
+    }
+}
+
+impl FfiDeviceInfo {
+    fn into_device(self) -> AudioDevice {
+        let available_sample_rates =
+            self.sample_rates[..self.sample_rate_count.min(RATE_MAX as u32) as usize].to_vec();
+        let volume = if self.has_volume != 0 {
+            Some(DeviceVolume {
+                level: self.volume.clamp(0.0, 1.0),
+                writable: self.volume_settable != 0,
+                path: c_string(&self.volume_path),
+            })
+        } else {
+            None
+        };
+        let mute = if self.has_mute != 0 {
+            Some(DeviceMute {
+                muted: self.muted != 0,
+                writable: self.mute_settable != 0,
+            })
+        } else {
+            None
+        };
+        let output_channels = self.output_channels;
+        let input_channels = self.input_channels;
+        AudioDevice {
+            uid: c_string(&self.uid),
+            name: c_string(&self.name),
+            kind: if output_channels > 0 {
+                DeviceKind::Output
+            } else {
+                DeviceKind::Input
+            },
+            transport: Transport::from_code(self.transport),
+            output_channels,
+            input_channels,
+            nominal_sample_rate: self.nominal_sample_rate,
+            available_sample_rates,
+            is_default_output: self.is_default_output != 0,
+            is_default_input: self.is_default_input != 0,
+            alive: self.alive != 0,
+            volume,
+            mute,
+        }
+    }
+}
+
+/// Real CoreAudio backend.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MacOsBackend;
+
+impl MacOsBackend {
+    pub fn new() -> Self {
+        Self
+    }
+
+    fn list_devices_inner(&self) -> Result<Vec<AudioDevice>, DeviceError> {
+        let mut capacity = 32_u32;
+        loop {
+            let mut items = vec![FfiDeviceInfo::default(); capacity as usize];
+            let mut count = 0_u32;
+            let mut err = [0_i8; 512];
+            let code = unsafe {
+                nf_devices_list(
+                    items.as_mut_ptr(),
+                    capacity,
+                    &mut count,
+                    err.as_mut_ptr(),
+                    err.len(),
+                )
+            };
+            if code != 0 {
+                return Err(mapped_error(code, last_error(&err), None));
+            }
+            if count > capacity {
+                capacity = count.saturating_add(8);
+                continue;
+            }
+            items.truncate(count as usize);
+            return Ok(items.into_iter().map(FfiDeviceInfo::into_device).collect());
+        }
+    }
+}
+
+impl DeviceBackend for MacOsBackend {
+    fn platform(&self) -> Platform {
+        Platform::Mac
+    }
+
+    fn list_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
+        self.list_devices_inner()
+    }
+
+    fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
+        let mut out = [0_i8; UID_MAX];
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_default_output_uid(out.as_mut_ptr(), out.len(), err.as_mut_ptr(), err.len())
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), None));
+        }
+        let uid = c_string(&out);
+        Ok(if uid.is_empty() { None } else { Some(uid) })
+    }
+
+    fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut err = [0_i8; 512];
+        let code =
+            unsafe { nf_devices_set_default_output(value.as_ptr(), err.as_mut_ptr(), err.len()) };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        Ok(())
+    }
+
+    fn get_volume(&self, uid: &str) -> Result<Option<DeviceVolume>, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut level = 0.0_f32;
+        let mut present = 0_u8;
+        let mut settable = 0_u8;
+        let mut path = [0_i8; PATH_MAX];
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_get_volume(
+                value.as_ptr(),
+                &mut level,
+                &mut present,
+                &mut settable,
+                path.as_mut_ptr(),
+                path.len(),
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        if present == 0 {
+            return Ok(None);
+        }
+        Ok(Some(DeviceVolume {
+            level: level.clamp(0.0, 1.0),
+            writable: settable != 0,
+            path: c_string(&path),
+        }))
+    }
+
+    fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut err = [0_i8; 512];
+        let code =
+            unsafe { nf_devices_set_volume(value.as_ptr(), level, err.as_mut_ptr(), err.len()) };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        self.get_volume(uid)?
+            .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no volume control")))
+    }
+
+    fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut muted = 0_u8;
+        let mut present = 0_u8;
+        let mut settable = 0_u8;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_get_mute(
+                value.as_ptr(),
+                &mut muted,
+                &mut present,
+                &mut settable,
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        if present == 0 {
+            return Ok(None);
+        }
+        Ok(Some(DeviceMute {
+            muted: muted != 0,
+            writable: settable != 0,
+        }))
+    }
+
+    fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_set_mute(value.as_ptr(), u8::from(muted), err.as_mut_ptr(), err.len())
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        self.get_mute(uid)?
+            .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no mute control")))
+    }
+
+    fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_set_sample_rate(value.as_ptr(), rate, err.as_mut_ptr(), err.len())
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        self.list_devices_inner()?
+            .into_iter()
+            .find(|device| device.uid == uid)
+            .ok_or_else(|| DeviceError::NotFound(uid.to_string()))
+    }
+
+    fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {
+        let mut capacity = 64_u32;
+        loop {
+            let mut items = vec![FfiProcessInfo::default(); capacity as usize];
+            let mut count = 0_u32;
+            let mut err = [0_i8; 512];
+            let code = unsafe {
+                nf_devices_list_processes(
+                    items.as_mut_ptr(),
+                    capacity,
+                    &mut count,
+                    err.as_mut_ptr(),
+                    err.len(),
+                )
+            };
+            if code != 0 {
+                return Err(mapped_error(code, last_error(&err), None));
+            }
+            if count > capacity {
+                capacity = count.saturating_add(8);
+                continue;
+            }
+            items.truncate(count as usize);
+            return Ok(items
+                .into_iter()
+                .map(|item| AudioProcess {
+                    pid: item.pid,
+                    bundle_id: c_string(&item.bundle_id),
+                    name: c_string(&item.name),
+                    running_output: item.running_output != 0,
+                    running_input: item.running_input != 0,
+                })
+                .filter(|process| !process.bundle_id.is_empty())
+                .collect());
+        }
+    }
+
+    fn process_capability(&self) -> ProcessAudioCapability {
+        if unsafe { nf_devices_process_listing_supported() } {
+            ProcessAudioCapability::listing_only(
+                "Process audio objects are listed read-only. The live engine currently taps the system mix, so per-app gain and mute are not applied.",
+            )
+        } else {
+            ProcessAudioCapability::unsupported(
+                "Listing apps that produce audio requires macOS 14.4 or newer.",
+            )
+        }
+    }
+
+    fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
+        struct MonitorContext {
+            sender: mpsc::Sender<DeviceEvent>,
+        }
+
+        unsafe extern "C" fn callback(kind: u32, context: *mut c_void) {
+            if context.is_null() {
+                return;
+            }
+            let event = match kind {
+                1 => DeviceEvent::DefaultOutput,
+                2 => DeviceEvent::DefaultInput,
+                _ => DeviceEvent::Devices,
+            };
+            let context = &*(context as *const MonitorContext);
+            let _ = context.sender.send(event);
+        }
+
+        let (sender, receiver) = mpsc::channel();
+        let context = Box::into_raw(Box::new(MonitorContext { sender }));
+        let context_addr = context as usize;
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_monitor_start(
+                Some(callback),
+                context as *mut c_void,
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            drop(unsafe { Box::from_raw(context) });
+            return Err(mapped_error(code, last_error(&err), None));
+        }
+        Ok(DeviceMonitor::new(receiver, move || {
+            unsafe {
+                nf_devices_monitor_stop();
+                // A listener callback may already be in flight on a HAL
+                // thread. Leaking the small context is safer than a use-after
+                // free; the monitor is started once per process.
+                std::mem::forget(Box::from_raw(context_addr as *mut MonitorContext));
+            }
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ffi_structs_have_stable_plain_c_layout() {
+        assert_eq!(std::mem::offset_of!(FfiProcessInfo, bundle_id), 4);
+        assert_eq!(std::mem::offset_of!(FfiProcessInfo, name), 4 + NAME_MAX);
+        assert_eq!(
+            std::mem::offset_of!(FfiProcessInfo, running_output),
+            4 + NAME_MAX * 2
+        );
+        assert!(std::mem::size_of::<FfiDeviceInfo>() > 0);
+    }
+
+    #[test]
+    fn macos_backend_lists_devices_without_touching_the_default() {
+        let backend = MacOsBackend::new();
+        match backend.list_devices() {
+            Ok(devices) => {
+                eprintln!("CoreAudio reported {} devices", devices.len());
+                assert!(devices.iter().all(|device| !device.name.is_empty()));
+            }
+            Err(error) => {
+                // CI and headless sessions may expose no HAL at all. The test
+                // must not fail the workspace for a missing audio server.
+                eprintln!("skipping device list: {error}");
+            }
+        }
+    }
+}

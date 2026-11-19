@@ -1,3 +1,4 @@
+import { isTauri, invokeReal } from './api'
 import {
   groupsNote,
   resolvePlatform,
@@ -17,11 +18,30 @@ import {
  */
 export type OutputsScenario =
   'default' | 'empty' | 'loading' | 'error' | 'missing' | 'group-error' | 'survey'
-export type Transport = 'usb' | 'builtin' | 'hdmi' | 'virtual'
+export type Transport =
+  | 'usb'
+  | 'builtin'
+  | 'hdmi'
+  | 'virtual'
+  | 'bluetooth'
+  | 'aggregate'
+  | 'displayPort'
+  | 'airPlay'
+  | 'thunderbolt'
+  | 'firewire'
+  | 'pci'
+  | 'unknown'
 export type DeviceKind = 'output' | 'input'
-export type VolumeCapability = 'hardware' | 'software'
+export type VolumeCapability = 'hardware' | 'software' | 'read-only' | 'none'
 export type RouteMode = 'stereo' | 'swap' | 'mono' | 'left' | 'right'
 export type FallbackPolicy = 'system' | 'builtin' | 'previous' | 'silence'
+
+export interface DeviceCapabilities {
+  volume: boolean
+  mute: boolean
+  sampleRate: boolean
+  defaultOutput: boolean
+}
 
 export interface AudioDevice {
   id: string
@@ -33,6 +53,14 @@ export interface AudioDevice {
   connected: boolean
   channels: number
   defaultProfileId: string | null
+  /** 0.0–1.0 when the device reports a master level. */
+  volumeLevel?: number | null
+  volumeWritable?: boolean
+  muteWritable?: boolean
+  muted?: boolean
+  sampleRates?: number[]
+  defaultOutput?: boolean
+  capabilities?: DeviceCapabilities
 }
 
 export interface OutputRoute {
@@ -67,6 +95,16 @@ export interface ProfileChoice {
   name: string
 }
 
+export interface OutputsCapabilities {
+  defaultOutput: boolean
+  sampleRateChange: boolean
+  volume: boolean
+  mute: boolean
+  groups: boolean
+  groupPlayback: boolean
+  notifications: boolean
+}
+
 export interface OutputsState {
   platform: Platform
   devices: AudioDevice[]
@@ -80,6 +118,7 @@ export interface OutputsState {
   fallback: FallbackPolicy
   returnWhenReappears: boolean
   surveyActive: boolean
+  capabilities?: OutputsCapabilities
 }
 
 export interface RouteDraft {
@@ -138,6 +177,13 @@ function devicesFor(platform: Platform): DeviceSet {
         connected: true,
         channels: 8,
         defaultProfileId: 'studio',
+        volumeLevel: 0.68,
+        volumeWritable: true,
+        muteWritable: true,
+        muted: false,
+        sampleRates: [44_100, 48_000, 88_200, 96_000, 192_000],
+        defaultOutput: true,
+        capabilities: { volume: true, mute: true, sampleRate: true, defaultOutput: true },
       },
       {
         id: 'out-builtin',
@@ -149,6 +195,13 @@ function devicesFor(platform: Platform): DeviceSet {
         connected: true,
         channels: 2,
         defaultProfileId: null,
+        volumeLevel: 0.5,
+        volumeWritable: false,
+        muteWritable: false,
+        muted: false,
+        sampleRates: [44_100, 48_000],
+        defaultOutput: false,
+        capabilities: { volume: false, mute: false, sampleRate: true, defaultOutput: true },
       },
       {
         id: 'out-hdmi',
@@ -160,6 +213,13 @@ function devicesFor(platform: Platform): DeviceSet {
         connected: true,
         channels: 2,
         defaultProfileId: null,
+        volumeLevel: 0.4,
+        volumeWritable: false,
+        muteWritable: false,
+        muted: false,
+        sampleRates: [44_100, 48_000],
+        defaultOutput: false,
+        capabilities: { volume: false, mute: false, sampleRate: true, defaultOutput: true },
       },
       {
         id: 'in-volt',
@@ -171,6 +231,7 @@ function devicesFor(platform: Platform): DeviceSet {
         connected: true,
         channels: 2,
         defaultProfileId: null,
+        capabilities: { volume: false, mute: false, sampleRate: false, defaultOutput: false },
       },
     ],
   }
@@ -246,6 +307,15 @@ function seed(platform: Platform, scenario: OutputsScenario): OutputsState {
     fallback: 'system',
     returnWhenReappears: false,
     surveyActive: scenario === 'survey',
+    capabilities: {
+      defaultOutput: true,
+      sampleRateChange: platform === 'mac',
+      volume: true,
+      mute: true,
+      groups: platform === 'mac',
+      groupPlayback: platform === 'mac',
+      notifications: true,
+    },
   }
 
   if (scenario === 'empty') return base
@@ -339,6 +409,7 @@ function newId(prefix: string): string {
 }
 
 export async function getOutputsState(): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_state')
   if (!store) resetOutputsMock()
   if (storeScenario === 'loading') return new Promise<OutputsState>(() => {})
   if (storeScenario === 'error' && !firstLoadFailed) {
@@ -352,6 +423,7 @@ export async function getOutputsState(): Promise<OutputsState> {
 }
 
 export async function selectOutput(id: string): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_select_device', { id })
   const state = ensureStore()
   const device = outputDevice(state, id)
   if (!device.connected) {
@@ -381,6 +453,9 @@ export async function setDefaultProfile(
   deviceId: string,
   profileId: string | null,
 ): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_default_profile', { deviceId, profileId })
+  }
   const state = ensureStore()
   const device = outputDevice(state, deviceId)
   if (profileId && !state.profiles.some((entry) => entry.id === profileId)) {
@@ -391,24 +466,32 @@ export async function setDefaultProfile(
 }
 
 export async function setFollowSystemOutput(enabled: boolean): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_set_follow_system', { enabled })
   const state = ensureStore()
   state.followSystemOutput = enabled
   return clone(state)
 }
 
 export async function setFallback(policy: FallbackPolicy): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_set_fallback', { policy })
   const state = ensureStore()
   state.fallback = policy
   return clone(state)
 }
 
 export async function setReturnWhenReappears(enabled: boolean): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_return_when_reappears', { enabled })
+  }
   const state = ensureStore()
   state.returnWhenReappears = enabled
   return clone(state)
 }
 
 export async function changeSampleRate(deviceId: string, rate: number): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_change_sample_rate', { deviceId, rate })
+  }
   const state = ensureStore()
   if (!supportsSampleRateChange(state.platform)) {
     throw new OutputsApiError('outputs.sample_rate_unsupported', sampleRateNote(state.platform))
@@ -428,6 +511,7 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
 }
 
 export async function setActiveRoute(id: string): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_set_active_route', { id })
   const state = ensureStore()
   const route = findRoute(state, id)
   if (!routeAvailable(state, route)) {
@@ -441,6 +525,7 @@ export async function setActiveRoute(id: string): Promise<OutputsState> {
 }
 
 export async function saveRoute(draft: RouteDraft): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_save_route', { draft })
   const state = ensureStore()
   const name = draft.name.trim()
   if (!name) {
@@ -498,6 +583,7 @@ export async function saveRoute(draft: RouteDraft): Promise<OutputsState> {
 }
 
 export async function deleteRoute(id: string): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_delete_route', { id })
   const state = ensureStore()
   if (state.routes.length <= 1) {
     throw new OutputsApiError('outputs.last_route', 'The last route cannot be deleted.')
@@ -516,6 +602,7 @@ export async function deleteRoute(id: string): Promise<OutputsState> {
 }
 
 export async function setAbPair(ids: string[]): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_set_ab_pair', { ids })
   const state = ensureStore()
   const unique = [...new Set(ids)]
   if (unique.length !== 2) {
@@ -527,6 +614,7 @@ export async function setAbPair(ids: string[]): Promise<OutputsState> {
 }
 
 export async function switchAb(): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_switch_ab')
   const state = ensureStore()
   if (state.abPair.length !== 2) {
     throw new OutputsApiError('outputs.ab_pair_size', 'Select exactly two routes.')
@@ -550,6 +638,13 @@ export async function setGroupDestinationMuted(
   routeId: string,
   muted: boolean,
 ): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_group_destination_muted', {
+      groupId,
+      routeId,
+      muted,
+    })
+  }
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === groupId)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
@@ -566,6 +661,13 @@ export async function setGroupDestinationTrim(
   routeId: string,
   trimDb: number,
 ): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_group_destination_trim', {
+      groupId,
+      routeId,
+      trimDb,
+    })
+  }
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === groupId)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
@@ -578,6 +680,9 @@ export async function setGroupDestinationTrim(
 }
 
 export async function setGroupPlaying(groupId: string, playing: boolean): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_group_playing', { groupId, playing })
+  }
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === groupId)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
@@ -592,6 +697,7 @@ export async function setGroupPlaying(groupId: string, playing: boolean): Promis
 }
 
 export async function createGroup(name: string, routeIds: string[]): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_create_group', { name, routeIds })
   const state = ensureStore()
   if (!supportsGroups(state.platform)) {
     throw new OutputsApiError(
@@ -624,6 +730,7 @@ export async function createGroup(name: string, routeIds: string[]): Promise<Out
 }
 
 export async function deleteGroup(id: string): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_delete_group', { id })
   const state = ensureStore()
   const group = state.groups.find((entry) => entry.id === id)
   if (!group) throw new OutputsApiError('outputs.group_not_found', 'That group no longer exists.')
@@ -631,6 +738,60 @@ export async function deleteGroup(id: string): Promise<OutputsState> {
   const fallback = state.routes.find((entry) => routeAvailable(state, entry))
   if (fallback) state.activeRouteId = fallback.id
   return clone(state)
+}
+
+/** Set the device's own master volume. Read-only devices reject honestly. */
+export async function setDeviceVolume(id: string, percent: number): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_device_volume', { deviceId: id, percent })
+  }
+  const state = ensureStore()
+  const device = outputDevice(state, id)
+  if (!device.volumeWritable) {
+    throw new OutputsApiError(
+      'outputs.volume_unsupported',
+      device.volume === 'none'
+        ? `${device.name} exposes no volume control.`
+        : `${device.name} reports its volume read-only.`,
+    )
+  }
+  device.volumeLevel = Math.max(0, Math.min(100, percent)) / 100
+  return clone(state)
+}
+
+/** Mute or unmute the device itself. */
+export async function setDeviceMute(id: string, muted: boolean): Promise<OutputsState> {
+  if (isTauri) {
+    return invokeReal<OutputsState>('outputs_set_device_mute', { deviceId: id, muted })
+  }
+  const state = ensureStore()
+  const device = outputDevice(state, id)
+  if (!device.muteWritable) {
+    throw new OutputsApiError('outputs.mute_unsupported', `${device.name} reports mute read-only.`)
+  }
+  device.muted = muted
+  return clone(state)
+}
+
+/** Ask the host to start its CoreAudio device listener (no-op in a browser). */
+export async function startDeviceWatch(): Promise<void> {
+  if (!isTauri) return
+  try {
+    await invokeReal<void>('devices_watch_start')
+  } catch {
+    // A missing listener must not stop the page from loading devices.
+  }
+}
+
+/** Refresh trigger for device add/remove/default changes. */
+export async function subscribeDeviceChanges(onChange: () => void): Promise<() => void> {
+  if (!isTauri) return () => {}
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    return await listen('device://changed', () => onChange())
+  } catch {
+    return () => {}
+  }
 }
 
 export const ROUTE_MODES: ReadonlyArray<{ value: RouteMode; label: string }> = [

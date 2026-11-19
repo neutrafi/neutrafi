@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   addApp,
-  runningAppCandidates,
+  runningAppsFor,
   type AddAppInput,
   type AppsState,
   type RunningApp,
@@ -38,7 +38,7 @@ export function AddAppDialog({
   )
   const running = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return runningAppCandidates(state.platform)
+    return runningAppsFor(state)
       .filter((app) => !added.has(app.identifier.toLowerCase()))
       .filter(
         (app) =>

@@ -8,6 +8,8 @@ export function GroupCard({
   group,
   routes,
   disabled,
+  playbackDisabled = false,
+  playbackReason,
   onTogglePlaying,
   onDestinationMuted,
   onDestinationTrim,
@@ -16,6 +18,8 @@ export function GroupCard({
   group: OutputGroup
   routes: OutputRoute[]
   disabled: boolean
+  playbackDisabled?: boolean
+  playbackReason?: string
   onTogglePlaying: () => void
   onDestinationMuted: (routeId: string, muted: boolean) => void
   onDestinationTrim: (routeId: string, trimDb: number) => void
@@ -49,8 +53,9 @@ export function GroupCard({
             type="button"
             variant="secondary"
             size="sm"
-            disabled={disabled || blocked}
+            disabled={disabled || blocked || playbackDisabled}
             aria-label={`${group.playing ? 'Pause' : 'Play'} ${group.name}`}
+            title={playbackDisabled ? playbackReason : undefined}
             onClick={onTogglePlaying}
           >
             {group.playing ? (

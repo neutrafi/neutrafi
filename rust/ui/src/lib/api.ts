@@ -62,6 +62,18 @@ async function call<T>(command: string, args?: Record<string, unknown>): Promise
   }
 }
 
+/**
+ * Invoke a Tauri command directly. Only callers that already checked
+ * `isTauri` and provide their own browser fallback should use this.
+ */
+export async function invokeReal<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args)
+  } catch (error) {
+    throw normalizeError(error)
+  }
+}
+
 export const getState = (): Promise<UiState> => call<UiState>('get_state')
 
 export const setSettings = (settings: GlobalEq): Promise<UiState> =>

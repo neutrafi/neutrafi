@@ -154,7 +154,8 @@ export function GroupsView({
   onNotice: (message: string) => void
   onReload: () => Promise<void>
 }) {
-  const supported = supportsGroups(state.platform)
+  const supported = supportsGroups(state.platform) && (state.capabilities?.groups ?? true)
+  const playbackSupported = state.capabilities?.groupPlayback ?? true
   const [creating, setCreating] = useState(false)
   const [deleting, setDeleting] = useState<OutputGroup | null>(null)
   const [busy, setBusy] = useState(false)
@@ -200,6 +201,13 @@ export function GroupsView({
         </PlatformNote>
       )}
 
+      {!playbackSupported && (
+        <PlatformNote className="mt-3" tone="warning" title="Group playback is not wired">
+          Groups can be configured and are saved, but this build has no multi-device aggregate
+          engine. Play and Pause stay disabled instead of pretending the mix reached every output.
+        </PlatformNote>
+      )}
+
       {state.groups.some((group) => group.error) && (
         <div
           role="alert"
@@ -242,6 +250,8 @@ export function GroupsView({
               group={group}
               routes={state.routes}
               disabled={!supported}
+              playbackDisabled={!playbackSupported}
+              playbackReason="Group playback needs the experimental multi-device aggregate engine."
               onTogglePlaying={() =>
                 void run(
                   () => setGroupPlaying(group.id, !group.playing),

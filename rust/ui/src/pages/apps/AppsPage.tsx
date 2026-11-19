@@ -80,12 +80,18 @@ export function AppsPage() {
 
   const permissionDenied = state?.permission === 'denied'
   const processingOff = state ? !state.processingEnabled : false
-  const levelsDisabled = permissionDenied || processingOff
+  const capability = state?.capabilities
+  const perAppUnsupported = capability ? !capability.perAppVolume : false
+  const duckingUnsupported = capability ? !capability.ducking : false
+  const levelsDisabled = permissionDenied || processingOff || perAppUnsupported
   const disabledReason = permissionDenied
     ? 'Per-app levels are paused until System Audio Recording is allowed.'
     : processingOff
       ? 'Processing is off. Saved levels apply when you turn it on.'
-      : null
+      : perAppUnsupported
+        ? (capability?.detail ??
+          'Per-app gain is not available in this build. Apps are listed read-only.')
+        : null
   const atCap = state ? state.apps.length >= state.maxApps : false
 
   return (
@@ -181,7 +187,7 @@ export function AppsPage() {
             {state ? (
               <DuckingControls
                 state={state}
-                disabled={levelsDisabled}
+                disabled={levelsDisabled || duckingUnsupported}
                 onDuckingChange={(enabled) => void run(() => setDuckingEnabled(enabled))}
                 onDuckLevelChange={(level) => void run(() => setDuckLevel(level))}
               />
@@ -267,6 +273,18 @@ export function AppsPage() {
               their saved level and apply it when they next play. Excluded apps keep their own path.
             </PlatformNote>
             {platformNote && <PlatformNote tone="warning">{platformNote}</PlatformNote>}
+            {perAppUnsupported && (
+              <PlatformNote tone="warning" title="Per-app control is read-only here">
+                {capability?.detail ??
+                  'The current build lists apps that produce audio, but its tap cannot apply per-app gain or mute. Levels stay saved and disabled.'}
+              </PlatformNote>
+            )}
+            {duckingUnsupported && (
+              <PlatformNote title="Auto-ducking is not available">
+                Ducking needs per-app peaks. The current tap does not expose them, so the control is
+                disabled instead of pretending to lower other apps.
+              </PlatformNote>
+            )}
             <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
               Capture mode: {perAppCaptureMode(platform)}
               {state ? ` · ${state.apps.length} of ${state.maxApps} app levels` : ''}

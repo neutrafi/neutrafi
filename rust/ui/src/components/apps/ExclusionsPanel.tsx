@@ -35,6 +35,7 @@ export function ExclusionsPanel({
   const inputId = useId()
   const supported = supportsExclusions(state.platform)
   const platformNote = exclusionsNote(state.platform)
+  const savedOnly = state.capabilities ? !state.capabilities.exclusionsApplied : false
 
   const exclude = async (value: string, name?: string) => {
     if (busy || !supported) return
@@ -78,6 +79,13 @@ export function ExclusionsPanel({
       {platformNote && (
         <PlatformNote tone="warning" title={`Exclusions are not available on this platform`}>
           {platformNote}
+        </PlatformNote>
+      )}
+
+      {savedOnly && (
+        <PlatformNote tone="warning" title="Saved, not applied yet">
+          This build records the list, but its system tap is one global mix. Excluded apps keep
+          playing through Neutrafi until process-scoped taps are wired.
         </PlatformNote>
       )}
 

@@ -1,0 +1,253 @@
+//! Shared device model. Everything here is platform-neutral and serialisable
+//! so the Tauri command layer can return it to the UI unchanged.
+
+use serde::{Deserialize, Serialize};
+
+/// Desktop platform the backend is running on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Mac,
+    Win,
+    Linux,
+}
+
+impl Platform {
+    pub fn current() -> Self {
+        #[cfg(target_os = "macos")]
+        {
+            Self::Mac
+        }
+        #[cfg(target_os = "windows")]
+        {
+            Self::Win
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Self::Linux
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mac => "mac",
+            Self::Win => "win",
+            Self::Linux => "linux",
+        }
+    }
+}
+
+/// How a device reaches the machine. The UI only needs a label, but the
+/// catalogue keeps the distinction so platform notes can be specific.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Transport {
+    BuiltIn,
+    Usb,
+    Bluetooth,
+    Virtual,
+    Aggregate,
+    Hdmi,
+    DisplayPort,
+    AirPlay,
+    Thunderbolt,
+    FireWire,
+    Pci,
+    Unknown,
+}
+
+impl Transport {
+    /// Stable code used between the Objective-C shim and Rust.
+    pub fn from_code(code: u32) -> Self {
+        match code {
+            0 => Self::BuiltIn,
+            1 => Self::Usb,
+            2 => Self::Bluetooth,
+            3 => Self::Virtual,
+            4 => Self::Aggregate,
+            5 => Self::Hdmi,
+            6 => Self::DisplayPort,
+            7 => Self::AirPlay,
+            8 => Self::Thunderbolt,
+            9 => Self::FireWire,
+            10 => Self::Pci,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Output,
+    Input,
+}
+
+/// Current master level of one output, plus whether this backend may write it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceVolume {
+    /// 0.0–1.0.
+    pub level: f32,
+    /// True only when the device advertises a settable master volume.
+    pub writable: bool,
+    /// `hardware` when the property belongs to the device; `virtualMain` when
+    /// it is the HAL virtual-main aggregate.
+    pub path: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceMute {
+    pub muted: bool,
+    pub writable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    pub uid: String,
+    pub name: String,
+    pub kind: DeviceKind,
+    pub transport: Transport,
+    pub output_channels: u32,
+    pub input_channels: u32,
+    pub nominal_sample_rate: f64,
+    pub available_sample_rates: Vec<f64>,
+    pub is_default_output: bool,
+    pub is_default_input: bool,
+    pub alive: bool,
+    /// `None` means the device exposes no volume control at all. A present
+    /// value with `writable: false` is a read-only observation.
+    pub volume: Option<DeviceVolume>,
+    pub mute: Option<DeviceMute>,
+}
+
+impl AudioDevice {
+    pub fn is_output(&self) -> bool {
+        self.output_channels > 0
+    }
+
+    pub fn is_input(&self) -> bool {
+        self.input_channels > 0
+    }
+}
+
+/// One CoreAudio process object currently connected to the HAL.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioProcess {
+    pub pid: i32,
+    pub bundle_id: String,
+    pub name: String,
+    pub running_output: bool,
+    pub running_input: bool,
+}
+
+impl AudioProcess {
+    pub fn key(&self) -> &str {
+        &self.bundle_id
+    }
+}
+
+/// What the host can honestly do for per-app audio.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessAudioCapability {
+    pub list_processes: bool,
+    pub per_app_volume: bool,
+    pub per_app_mute: bool,
+    pub detail: Option<String>,
+}
+
+impl ProcessAudioCapability {
+    pub fn unsupported(detail: impl Into<String>) -> Self {
+        Self {
+            list_processes: false,
+            per_app_volume: false,
+            per_app_mute: false,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// Listing works, but the live engine has no per-process gain.
+    pub fn listing_only(detail: impl Into<String>) -> Self {
+        Self {
+            list_processes: true,
+            per_app_volume: false,
+            per_app_mute: false,
+            detail: Some(detail.into()),
+        }
+    }
+}
+
+/// Change notification from the platform listener.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum DeviceEvent {
+    Devices,
+    DefaultOutput,
+    DefaultInput,
+}
+
+/// Every failure a backend can report. The UI shows `to_string()` and the
+/// command layer keeps `code()` for structured handling.
+#[derive(Clone, Debug, thiserror::Error)]
+pub enum DeviceError {
+    #[error("this platform cannot control audio devices: {0}")]
+    Unsupported(String),
+    #[error("audio device `{0}` was not found")]
+    NotFound(String),
+    #[error("{0}")]
+    NotSupported(String),
+    #[error("Core Audio: {0}")]
+    CoreAudio(String),
+    #[error("invalid request: {0}")]
+    Invalid(String),
+    #[error("I/O error: {0}")]
+    Io(String),
+}
+
+impl DeviceError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Unsupported(_) => "devices.unsupported",
+            Self::NotFound(_) => "devices.not_found",
+            Self::NotSupported(_) => "devices.not_supported",
+            Self::CoreAudio(_) => "devices.core_audio",
+            Self::Invalid(_) => "devices.invalid",
+            Self::Io(_) => "devices.io",
+        }
+    }
+
+    pub fn is_unsupported(&self) -> bool {
+        matches!(self, Self::Unsupported(_) | Self::NotSupported(_))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn platform_and_transport_codes_are_stable() {
+        assert_eq!(Transport::from_code(0), Transport::BuiltIn);
+        assert_eq!(Transport::from_code(1), Transport::Usb);
+        assert_eq!(Transport::from_code(5), Transport::Hdmi);
+        assert_eq!(Transport::from_code(99), Transport::Unknown);
+        assert_eq!(Platform::current().as_str(), Platform::current().as_str());
+    }
+
+    #[test]
+    fn error_codes_are_stable_for_the_ui() {
+        assert_eq!(
+            DeviceError::Unsupported("x".into()).code(),
+            "devices.unsupported"
+        );
+        assert_eq!(
+            DeviceError::NotSupported("x".into()).code(),
+            "devices.not_supported"
+        );
+        assert!(DeviceError::NotSupported("x".into()).is_unsupported());
+    }
+}

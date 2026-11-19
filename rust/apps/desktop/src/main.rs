@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod correction_commands;
+mod device_commands;
 mod measure_commands;
 mod profile_store;
 mod remote_commands;
@@ -600,7 +601,36 @@ fn main() {
             remote_commands::remote_status,
             remote_commands::remote_pairing_start,
             remote_commands::remote_devices_list,
-            remote_commands::remote_devices_revoke
+            remote_commands::remote_devices_revoke,
+            device_commands::outputs_state,
+            device_commands::outputs_select_device,
+            device_commands::outputs_set_default_profile,
+            device_commands::outputs_set_follow_system,
+            device_commands::outputs_set_fallback,
+            device_commands::outputs_set_return_when_reappears,
+            device_commands::outputs_change_sample_rate,
+            device_commands::outputs_set_active_route,
+            device_commands::outputs_save_route,
+            device_commands::outputs_delete_route,
+            device_commands::outputs_set_ab_pair,
+            device_commands::outputs_switch_ab,
+            device_commands::outputs_set_group_destination_muted,
+            device_commands::outputs_set_group_destination_trim,
+            device_commands::outputs_set_group_playing,
+            device_commands::outputs_create_group,
+            device_commands::outputs_delete_group,
+            device_commands::outputs_set_device_volume,
+            device_commands::outputs_set_device_mute,
+            device_commands::devices_watch_start,
+            device_commands::apps_state,
+            device_commands::apps_set_level,
+            device_commands::apps_set_muted,
+            device_commands::apps_set_ducking,
+            device_commands::apps_set_duck_level,
+            device_commands::apps_add,
+            device_commands::apps_remove,
+            device_commands::apps_add_exclusion,
+            device_commands::apps_remove_exclusion
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

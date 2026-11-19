@@ -2,7 +2,7 @@ import { RefreshCw, Unplug } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { DeviceRow } from '@/components/outputs/DeviceRow'
-import { DeviceLostDialog, DeviceWriteDialog } from '@/components/outputs/OutputDialogs'
+import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
 import { SampleRateDialog } from '@/components/outputs/SampleRateDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,8 @@ import {
   changeSampleRate,
   selectOutput,
   setDefaultProfile,
+  setDeviceMute,
+  setDeviceVolume,
   setFallback,
   setFollowSystemOutput,
   setReturnWhenReappears,
@@ -36,7 +38,6 @@ export function DevicesView({
   onReload: () => Promise<void>
 }) {
   const [sampleRateDevice, setSampleRateDevice] = useState<AudioDevice | null>(null)
-  const [writeDevice, setWriteDevice] = useState<AudioDevice | null>(null)
   const [lostOpen, setLostOpen] = useState(false)
   const [scanning, setScanning] = useState(false)
   const lostShown = useRef(false)
@@ -158,7 +159,8 @@ export function DevicesView({
                 void run(() => setDefaultProfile(device.id, profileId))
               }
               onSampleRate={() => setSampleRateDevice(device)}
-              onSharedVolume={() => setWriteDevice(device)}
+              onVolumeChange={(percent) => void run(() => setDeviceVolume(device.id, percent))}
+              onMuteChange={(muted) => void run(() => setDeviceMute(device.id, muted))}
             />
           ))}
         </ul>
@@ -231,17 +233,6 @@ export function DevicesView({
             onNotice(
               `${sampleRateDevice.name} is now ${(rate / 1000).toFixed(1)} kHz. Every app using it changed.`,
             )
-          }}
-        />
-      )}
-
-      {writeDevice && (
-        <DeviceWriteDialog
-          device={writeDevice}
-          onClose={() => setWriteDevice(null)}
-          onConfirm={() => {
-            onNotice(`Shared volume set to 68% for ${writeDevice.name}. It stays after quit.`)
-            setWriteDevice(null)
           }}
         />
       )}

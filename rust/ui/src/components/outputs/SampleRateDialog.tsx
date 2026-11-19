@@ -19,7 +19,14 @@ export function SampleRateDialog({
   onClose: () => void
   onConfirm: (rate: number) => Promise<void>
 }) {
-  const [rate, setRate] = useState<number>(device.sampleRate === 96_000 ? 48_000 : 96_000)
+  const rates =
+    device.sampleRates && device.sampleRates.length > 0 ? device.sampleRates : SAMPLE_RATES
+  const preferred = device.sampleRate === 96_000 ? 48_000 : 96_000
+  const [rate, setRate] = useState<number>(
+    rates.includes(preferred)
+      ? preferred
+      : (rates.find((value) => value !== device.sampleRate) ?? rates[0]),
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -74,7 +81,7 @@ export function SampleRateDialog({
           disabled={busy || surveyActive}
           onChange={(event) => setRate(Number(event.target.value))}
         >
-          {SAMPLE_RATES.map((value) => (
+          {rates.map((value) => (
             <option key={value} value={value}>
               {(value / 1000).toFixed(1)} kHz
             </option>
