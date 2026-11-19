@@ -4,13 +4,16 @@
 //! ID. The parameter names contain no "VST" trademark, and the product name is
 //! "Neutrafi Monitor Correction".
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use nih_plug::prelude::*;
+use nih_plug_egui::EguiState;
 
 use crate::correction::default_correction_json;
 use crate::processor::SoloMode;
 use crate::profile::ProfileSelection;
+use crate::target::{TargetMode, TargetSettings};
+use crate::theme::AppearanceSettings;
 
 /// Latency modes exposed to the host.
 ///
@@ -108,6 +111,31 @@ pub struct PluginParams {
     /// a small validated JSON document (see `profile::ProfileSelection`).
     #[persist = "profile-settings"]
     pub profile_settings: Mutex<String>,
+
+    /// Which target curve to apply and the Preference bass/tilt amounts.
+    #[id = "target"]
+    pub target_mode: EnumParam<TargetMode>,
+
+    /// Preference low-shelf gain at 105 Hz.
+    #[id = "tbass"]
+    pub target_bass_db: FloatParam,
+
+    /// Preference tilt at 20 kHz, anchored at 1 kHz.
+    #[id = "ttilt"]
+    pub target_tilt_db: FloatParam,
+
+    /// Custom treble shelf gain at 10 kHz.
+    #[id = "ttreb"]
+    pub target_treble_db: FloatParam,
+
+    /// Accent, contrast and light/dark peer. This is plugin state, not a host
+    /// parameter: appearance is not audio automation.
+    #[persist = "editor-appearance"]
+    pub appearance: Mutex<AppearanceSettings>,
+
+    /// Editor size, persisted so reopening a session keeps the user's resize.
+    #[persist = "editor-state"]
+    pub editor_state: Arc<EguiState>,
 }
 
 impl Default for PluginParams {
@@ -148,8 +176,41 @@ impl Default for PluginParams {
             .with_step_size(1.0),
             mono: BoolParam::new("Mono check", false),
             solo: EnumParam::new("Solo", SoloModeParam::Off),
+            target_mode: EnumParam::new("Target", TargetMode::Profile),
+            target_bass_db: FloatParam::new(
+                "Target bass",
+                6.0,
+                FloatRange::Linear {
+                    min: -6.0,
+                    max: 12.0,
+                },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.1),
+            target_tilt_db: FloatParam::new(
+                "Target tilt",
+                -6.0,
+                FloatRange::Linear {
+                    min: -12.0,
+                    max: 6.0,
+                },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.1),
+            target_treble_db: FloatParam::new(
+                "Target treble",
+                0.0,
+                FloatRange::Linear {
+                    min: -6.0,
+                    max: 6.0,
+                },
+            )
+            .with_unit(" dB")
+            .with_step_size(0.1),
             correction_json: Mutex::new(default_correction_json()),
             profile_settings: Mutex::new(ProfileSelection::default().to_json()),
+            appearance: Mutex::new(AppearanceSettings::default()),
+            editor_state: EguiState::from_size(760, 480),
         }
     }
 }
@@ -166,6 +227,33 @@ impl PluginParams {
             dry_wet: self.dry_wet.value() / 100.0,
             mono: self.mono.value(),
             solo: self.solo.value().into(),
+        }
+    }
+
+    /// Resolve the target controls for the profile worker.
+    pub fn target_settings(&self) -> TargetSettings {
+        TargetSettings {
+            mode: self.target_mode.value(),
+            bass_db: self.target_bass_db.value(),
+            tilt_db_at_20k: self.target_tilt_db.value(),
+            treble_db: self.target_treble_db.value(),
+        }
+    }
+
+    /// Read the persisted appearance settings.
+    pub fn appearance(&self) -> AppearanceSettings {
+        match self.appearance.lock() {
+            Ok(guard) => *guard,
+            Err(poisoned) => *poisoned.into_inner(),
+        }
+    }
+
+    /// Replace the persisted appearance settings.
+    pub fn set_appearance(&self, settings: AppearanceSettings) {
+        let settings = settings.clamped();
+        match self.appearance.lock() {
+            Ok(mut guard) => *guard = settings,
+            Err(poisoned) => *poisoned.into_inner() = settings,
         }
     }
 
@@ -248,6 +336,10 @@ mod tests {
         assert!(!params.mono.value());
         assert_eq!(params.solo.value(), SoloModeParam::Off);
         assert_eq!(params.latency_mode.value(), LatencyMode::ZeroLatency);
+        assert_eq!(
+            params.target_settings(),
+            crate::target::TargetSettings::default()
+        );
 
         let settings = params.monitor_settings();
         assert_eq!(
@@ -342,5 +434,77 @@ mod profile_state_tests {
         };
         assert!(params.set_profile_selection(&selection).is_err());
         assert_eq!(params.profile_selection(), ProfileSelection::default());
+    }
+
+    #[test]
+    fn appearance_and_profile_settings_round_trip_through_plugin_state() {
+        let params = PluginParams::default();
+        let appearance = crate::theme::AppearanceSettings {
+            accent: crate::theme::AccentPreset::Teal,
+            contrast: 72.0,
+            theme: crate::theme::ThemeMode::Dark,
+        };
+        params.set_appearance(appearance);
+        let selection = ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("studio-room".to_string()),
+        };
+        params
+            .set_profile_selection(&selection)
+            .expect("valid selection");
+
+        let fields = params.serialize_fields();
+        assert!(fields.contains_key("editor-appearance"));
+        assert!(fields.contains_key("profile-settings"));
+
+        let restored = PluginParams::default();
+        restored.deserialize_fields(&fields);
+        assert_eq!(restored.appearance(), appearance);
+        assert_eq!(restored.profile_selection(), selection);
+    }
+
+    #[test]
+    fn target_defaults_are_the_preference_preset_and_profile_mode() {
+        let params = PluginParams::default();
+        let settings = params.target_settings();
+        assert_eq!(settings.mode, crate::target::TargetMode::Profile);
+        assert_eq!(settings.bass_db, 6.0);
+        assert_eq!(settings.tilt_db_at_20k, -6.0);
+        assert_eq!(settings.treble_db, 0.0);
+    }
+
+    #[test]
+    fn target_mode_is_a_host_parameter_with_stable_ids() {
+        let params = PluginParams::default();
+        assert_eq!(
+            params.target_mode.value(),
+            crate::target::TargetMode::Profile
+        );
+        assert_eq!(
+            params.target_mode.preview_plain(0.0),
+            crate::target::TargetMode::Profile
+        );
+        assert_eq!(
+            params.target_mode.preview_plain(1.0),
+            crate::target::TargetMode::Custom
+        );
+        assert!(params.param_map().iter().any(|(id, _, _)| id == "target"));
+    }
+
+    #[test]
+    fn appearance_contrast_is_clamped_to_the_token_range() {
+        let params = PluginParams::default();
+        let out_of_range = crate::theme::AppearanceSettings {
+            contrast: 500.0,
+            ..crate::theme::AppearanceSettings::default()
+        };
+        params.set_appearance(out_of_range);
+        assert_eq!(params.appearance().contrast, 100.0);
+    }
+
+    #[test]
+    fn editor_state_defaults_to_the_designed_panel_size() {
+        let params = PluginParams::default();
+        assert_eq!(params.editor_state.size(), (760, 480));
     }
 }

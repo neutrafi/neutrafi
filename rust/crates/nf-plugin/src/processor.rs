@@ -18,6 +18,9 @@
 //! as a [`CorrectionBank`]; no coefficients are ever computed on the audio
 //! thread.
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
+
 use nf_eq::{
     BiquadCoeffs, Channel, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ,
     MAX_PARAMETRIC_BANDS,
@@ -168,6 +171,26 @@ impl CorrectionBank {
     pub fn is_flat(&self) -> bool {
         self.stage_count == 0 && self.preamp_linear == 1.0
     }
+
+    /// Combined magnitude response of the compiled bank in dB at one
+    /// frequency, including the bank preamp.
+    ///
+    /// A channel-specific stage is counted once: the graph shows the response
+    /// of either channel, not the sum of both. This is a control/GUI-thread
+    /// operation; `process()` never calls it.
+    pub fn response_db(&self, frequency_hz: f32) -> f32 {
+        let mut total = if self.preamp_linear > 0.0 {
+            20.0 * self.preamp_linear.log10()
+        } else {
+            -120.0
+        };
+        for stage in self.stages.iter().take(self.stage_count) {
+            total += stage
+                .coeffs
+                .response_db(frequency_hz, self.sample_rate as f32);
+        }
+        total
+    }
 }
 
 /// L/R solo state.
@@ -230,6 +253,69 @@ impl BiquadState {
     }
 }
 
+/// Lock-free output meter shared between the audio thread and the editor.
+///
+/// The audio thread only performs relaxed atomic stores once per block. The
+/// editor reads the latest block peaks and applies its own visual decay; no
+/// lock, allocation or wake-up is involved on the audio thread.
+#[derive(Debug)]
+pub struct MeterState {
+    peak_l_bits: AtomicU32,
+    peak_r_bits: AtomicU32,
+    clipped: AtomicBool,
+}
+
+impl Default for MeterState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl MeterState {
+    pub fn new() -> Self {
+        Self {
+            peak_l_bits: AtomicU32::new(0),
+            peak_r_bits: AtomicU32::new(0),
+            clipped: AtomicBool::new(false),
+        }
+    }
+
+    /// Record the absolute peaks of one block. Values above 0 dBFS latch the
+    /// clip indicator until the editor clears it.
+    pub fn record(&self, peak_l: f32, peak_r: f32) {
+        let peak_l = if peak_l.is_finite() { peak_l } else { 0.0 };
+        let peak_r = if peak_r.is_finite() { peak_r } else { 0.0 };
+        self.peak_l_bits.store(peak_l.to_bits(), Ordering::Relaxed);
+        self.peak_r_bits.store(peak_r.to_bits(), Ordering::Relaxed);
+        if peak_l > 1.0 || peak_r > 1.0 {
+            self.clipped.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Zero both peak values without clearing a latched clip.
+    pub fn record_silence(&self) {
+        self.record(0.0, 0.0);
+    }
+
+    /// Latest absolute peaks as linear gain.
+    pub fn peaks(&self) -> (f32, f32) {
+        (
+            f32::from_bits(self.peak_l_bits.load(Ordering::Relaxed)),
+            f32::from_bits(self.peak_r_bits.load(Ordering::Relaxed)),
+        )
+    }
+
+    /// Whether a clip has been latched since the last [`clear_clip`].
+    pub fn is_clipped(&self) -> bool {
+        self.clipped.load(Ordering::Relaxed)
+    }
+
+    /// Clear the latched clip indicator.
+    pub fn clear_clip(&self) {
+        self.clipped.store(false, Ordering::Relaxed);
+    }
+}
+
 /// Stereo processing state. Construction and reconfiguration may allocate
 /// nothing after the initial value; `process_block` and `reset` are
 /// allocation-free and lock-free.
@@ -238,6 +324,7 @@ pub struct MonitorProcessor {
     sample_rate: u32,
     bank: CorrectionBank,
     states: [[BiquadState; 2]; MAX_STAGES],
+    meter: Arc<MeterState>,
 }
 
 impl MonitorProcessor {
@@ -247,7 +334,21 @@ impl MonitorProcessor {
             sample_rate,
             bank: CorrectionBank::flat(sample_rate),
             states: [[BiquadState::default(); 2]; MAX_STAGES],
+            meter: Arc::new(MeterState::new()),
         }
+    }
+
+    /// Shared output meter for the editor. Cloning the `Arc` is a control
+    /// thread operation. The audio thread uses [`meter_ref`] instead so it
+    /// never touches the refcount.
+    pub fn meter(&self) -> Arc<MeterState> {
+        Arc::clone(&self.meter)
+    }
+
+    /// Borrow the meter without incrementing the `Arc` refcount. Safe to call
+    /// from `process()`.
+    pub fn meter_ref(&self) -> &MeterState {
+        &self.meter
     }
 
     #[cfg(test)]
@@ -321,6 +422,8 @@ impl MonitorProcessor {
         let states = &mut self.states;
         let bank_preamp = bank.preamp_linear();
         let stage_count = bank.stage_count();
+        let mut peak_l = 0.0_f32;
+        let mut peak_r = 0.0_f32;
 
         for frame in 0..frames {
             let input_l = sanitize(left[frame]);
@@ -353,9 +456,15 @@ impl MonitorProcessor {
                 SoloMode::Right => out_l = 0.0,
             }
 
-            left[frame] = finalize(out_l * trim);
-            right[frame] = finalize(out_r * trim);
+            let out_l = finalize(out_l * trim);
+            let out_r = finalize(out_r * trim);
+            peak_l = peak_l.max(out_l.abs());
+            peak_r = peak_r.max(out_r.abs());
+            left[frame] = out_l;
+            right[frame] = out_r;
         }
+
+        self.meter.record(peak_l, peak_r);
     }
 }
 
@@ -753,5 +862,51 @@ mod tests {
         assert!(MonitorProcessor::new(48_000)
             .set_sample_rate(1_000, &GlobalEq::default())
             .is_err());
+    }
+
+    #[test]
+    fn flat_bank_response_is_zero_db() {
+        let bank = CorrectionBank::flat(48_000);
+        for frequency in [20.0, 100.0, 1_000.0, 10_000.0, 20_000.0] {
+            assert!(bank.response_db(frequency).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn response_db_matches_the_filter_bank_at_the_band_centre() {
+        let eq = peaking(1_000.0, 6.0);
+        let bank = CorrectionBank::from_settings(48_000, &eq).expect("valid bank");
+        let at_centre = bank.response_db(1_000.0);
+        assert!(
+            (at_centre - 6.0).abs() < 0.2,
+            "peaking response at centre was {at_centre} dB"
+        );
+        assert!(bank.response_db(20.0).abs() < 0.1);
+    }
+
+    #[test]
+    fn meter_latches_clip_and_exposes_the_block_peak() {
+        let meter = MeterState::new();
+        meter.record(0.5, 0.25);
+        let (left, right) = meter.peaks();
+        assert!((left - 0.5).abs() < f32::EPSILON);
+        assert!((right - 0.25).abs() < f32::EPSILON);
+        assert!(!meter.is_clipped());
+
+        meter.record(1.2, 0.1);
+        assert!(meter.is_clipped());
+        meter.clear_clip();
+        assert!(!meter.is_clipped());
+    }
+
+    #[test]
+    fn processor_records_the_output_peak_after_processing() {
+        let mut processor = processor_with(&peaking(1_000.0, 0.0));
+        let mut left = vec![0.25_f32; 16];
+        let mut right = vec![0.5_f32; 16];
+        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        let (peak_l, peak_r) = processor.meter().peaks();
+        assert!((peak_l - 0.25).abs() < 1e-6);
+        assert!((peak_r - 0.5).abs() < 1e-6);
     }
 }

@@ -26,6 +26,54 @@ the one in [`licence policy`](../../../the licence policy)
 AudioUnitSDK (Apache-2.0). `nih_plug` is therefore declared with
 `default-features = false` in `Cargo.toml`.
 
+## Editor
+
+The plugin has a single-panel, resizable editor (decision 12) built with
+**`nih_plug_egui`** from the same pinned nih-plug revision. The window opens at
+760 × 480 and can be resized down to 600 × 360; it never scrolls horizontally.
+
+**Why egui and not Vizia.** Both adapters live in the pinned nih-plug
+repository and both are permissively licensed. egui was chosen because the
+response graph is custom immediate-mode painting, egui needs no external style
+runtime or asset bundle, and its dependency tree (egui/epaint MIT OR
+Apache-2.0, egui-baseview MIT, baseview MIT OR Apache-2.0) is pinned in
+`rust/Cargo.lock` and builds offline once fetched. Vizia would add a much
+larger style/animation tree for a panel that does not need it.
+`nih_plug_egui` itself is ISC, like nih-plug.
+
+The layout follows `design/figcraft/pages/100-plugin.mjs`: header (wordmark,
+desktop-profile picker, Correction switch, hold-to-bypass, output meter and
+latency badge), an optional warning strip, the response graph, one control
+panel, and a footer naming CLAP · VST3 · AU. The graph draws the
+correction-only response, the selected target, their sum (the applied bank)
+and the ±2.4 dB target band. It is computed by the profile worker, never in
+`process()`.
+
+Controls in the panel: target selector (Profile / Preference / Flat / Custom),
+Preference bass and tilt (plus treble for Custom), strength (dry/wet), latency
+mode, output trim (a small knob with an editable numeric readout), headroom and
+the headroom/clip meter. The target controls are normal host parameters
+(`target`, `tbass`, `ttilt`, `ttreb`); the audio thread notices host automation
+with an atomic comparison and asks the worker to rebuild the bank.
+
+Appearance lives in plugin state, not in host automation:
+`#[persist = "editor-appearance"]` stores the accent preset (the eight Daylight
+Studio presets from `design/system/tokens.json`), the 0–100 contrast value and
+the light/dark peer. `#[persist = "editor-state"]` stores the window size.
+Accent derivation follows the tokens contract (≥ 4.5:1 text on accent, ≥ 3:1
+UI against the surface); chart series and feedback colours stay fixed.
+
+**Double correction.** `active.json`'s `systemwide` flag raises a warning
+banner with a **Disable systemwide** action. The action opens instruction-only
+copy: the plugin has no desktop IPC yet, and it never silently bypasses itself.
+A `TODO(plugin-ipc)` marks where the local control endpoint will be wired.
+
+**Threading.** The editor reads host parameters and a worker-built
+`EditorSnapshot` under a short GUI-thread lock; the audio thread never touches
+that snapshot. Editor changes are host-parameter writes or a lock-free channel
+message to the profile worker. `process()` still only reads parameter atomics,
+adopts a published `CorrectionBank` and stores the meter atomics.
+
 ## Signal path and parameters
 
 ```text
@@ -54,12 +102,16 @@ only while correction is active.
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
 | `solo` | Solo | off | Off / Solo left / Solo right |
+| `target` | Target | Profile | Profile / Preference / Flat / Custom |
+| `tbass` | Target bass | +6 dB | Preference low shelf, −6…+12 dB |
+| `ttilt` | Target tilt | −6 dB | Tilt at 20 kHz, −12…+6 dB |
+| `ttreb` | Target treble | 0 dB | Custom 10 kHz shelf, −6…+6 dB |
 
-The plugin has no GUI yet; every control is a host parameter. It reports
-**0 samples of latency** in every latency mode because only the zero-latency
-engine exists today. The other modes are accepted so sessions can store a
-future choice; selecting them logs one warning during initialization and uses
-the zero-latency path.
+Every processing control is also a host parameter; the editor is an additional
+front end. The plugin reports **0 samples of latency** in every latency mode
+because only the zero-latency engine exists today. The other modes are accepted
+so sessions can store a future choice; selecting them logs one warning during
+initialization and uses the zero-latency path.
 
 ## Correction state
 
@@ -156,10 +208,10 @@ configuration at all).
 
 **Sample-rate mismatch.** A profile records the sample rate it was designed
 for. The plugin recomputes all coefficients at the host rate and still applies
-it, but sets `sample_rate_mismatch` in the status so a future editor can show
-the product copy ("built at 96 kHz, host is 48 kHz. Re-design it in
-Neutrafi."). It does not reject the profile; rejecting would make a 48 kHz
-desktop profile unusable in a 44.1 kHz session.
+it, but sets `sample_rate_mismatch` in the status so the editor can show the
+product copy ("built at 96 kHz, host is 48 kHz. Re-design it in Neutrafi.").
+It does not reject the profile; rejecting would make a 48 kHz desktop profile
+unusable in a 44.1 kHz session.
 
 **Double correction.** The product decision is to warn and offer **Disable
 systemwide**, never to bypass the plugin silently (BRIEF §1a, DECISIONS #16).
@@ -169,13 +221,13 @@ whenever that boolean is true. CLAP exposes no host output-device identity, so
 the plugin cannot prove that systemwide correction targets the *same* output:
 the heuristic is deliberately conservative and may warn when systemwide is
 active on another device. It is documented at the top of `src/profile.rs`.
-`outputDeviceUid` is parsed and exposed in the status for the future editor, but
-is not matched yet.
+`outputDeviceUid` is parsed and exposed in the status/editor snapshot, but is
+not matched yet.
 
 **Host-visible text.** nih-plug has no arbitrary read-only text parameter, so
 the profile name, state, warnings and error detail are exposed through
-`MonitorCorrection::profile_status()` for the future editor, not as a host
-parameter. The values are logged when they change.
+`MonitorCorrection::profile_status()` and the editor snapshot, not as a host
+parameter. The worker publishes them when they change.
 
 ## Realtime contract
 
@@ -196,7 +248,12 @@ parameter. The values are logged when they change.
   `f32::MIN_POSITIVE`, and any non-finite intermediate resets that stage's
   state.
 - Parameters are read once per block as atomics. Bypass/disabled early-outs
-  touch no samples.
+  touch no samples. The target controls are compared against the last block's
+  values and only set an atomic reload flag when they change; the worker does
+  the file I/O, parsing and coefficient maths off the audio thread.
+- The meter is two `AtomicU32` stores and one `AtomicBool` per block; the
+  editor decays and paints it. No `Arc` clone, allocation or lock runs in
+  `process()`.
 - `LatencyMode::latency_samples()` always returns 0; `initialize()` calls
   `context.set_latency_samples(0)`.
 
@@ -270,7 +327,7 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 47 passed (processing core, JSON state + size guard, params, triple buffer, profile loading/composition, last-good behaviour) |
+| `cargo test -p nf-plugin` | 77 passed, 1 ignored (headless PNG render) (processing core, JSON state + size guard, params and persisted appearance, triple buffer, profile loading/composition, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --no-deps --all-targets -- -D warnings` | clean |
 | `cargo clippy -p nf-plugin -- -D warnings` | currently fails on a pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98; the plugin itself is clean with `--no-deps` |
@@ -315,13 +372,16 @@ implement.
 
 ## Known limitations
 
-- No plugin GUI/editor yet; host generic UI only. Profile modes and a fixed
-  profile id are stored in plugin state and can be set through
-  `PluginParams::set_profile_selection` / `MonitorCorrection::profile_status`,
-  but there is no editor to choose them yet. `storedCorrection` is the default.
+- The **Disable systemwide** action is instruction-only until a desktop IPC
+  endpoint exists (`TODO(plugin-ipc)`); the plugin correctly warns and never
+  silently bypasses.
+- The editor picker is not updated by *host automation* of the `target`
+  parameter while the editor is open; the audio bank does update. Reopening the
+  editor or moving the picker resyncs the visible value.
 - The profile worker polls `active.json` and the selected profile every 300 ms
   in follow/fixed mode. It publishes only when the composed correction changed.
-  There is no editor yet to switch modes or force an immediate refresh.
+  Editor changes are queued immediately and also rebuild from the current
+  parameters.
 - Profile sample-rate mismatches are reported, but the profile is still applied
   with recomputed coefficients rather than rejected.
 - Room profiles are rejected in v1; only headphone correction, tone/target and
@@ -345,9 +405,11 @@ implement.
 The plugin is **GPL-3.0-or-later**, like the rest of Neutrafi. Third-party
 licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
-- nih-plug — ISC, **vendored and locally patched** at
-  `rust/third_party/nih-plug` (see `PATCHES.md`); the ISC notice is included
-  in `THIRD_PARTY_NOTICES.md`
+- nih-plug and `nih_plug_egui` — ISC, from the same pinned revision; `nih_plug`
+  is **vendored and locally patched** at `rust/third_party/nih-plug` (see
+  `PATCHES.md`); the ISC notice is included in `THIRD_PARTY_NOTICES.md`
+- egui / epaint — MIT OR Apache-2.0; egui-baseview, baseview — MIT / MIT OR
+  Apache-2.0; GL and windowing transitives are pinned in `rust/Cargo.lock`
 - CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys` — MIT
 - AudioUnitSDK — Apache-2.0
 - `vst3-sys` (GPL-3.0) — **not linked**

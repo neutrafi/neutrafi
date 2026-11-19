@@ -22,18 +22,28 @@
 //! produced `.clap`.
 
 mod correction;
+mod editor;
 mod params;
 mod processor;
 mod profile;
+mod snapshot;
+mod target;
+mod theme;
 mod triple;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nih_plug::prelude::*;
 
 use params::PluginParams;
 use processor::{CorrectionBank, MonitorProcessor, MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
-use profile::{ProfileWorker, WorkerRequest};
+use profile::{
+    profile_worker_channel, ProfileCommandReceiver, ProfileUpdateHandle, ProfileWorker,
+    WorkerRequest,
+};
+use snapshot::EditorSnapshot;
+use target::TargetSettings;
 use triple::{triple_buffer, Consumer, Producer};
 
 pub use profile::{
@@ -56,6 +66,18 @@ pub struct MonitorCorrection {
     /// `initialize()`; the control thread only sends it requests.
     worker: Option<ProfileWorker>,
     status: Arc<Mutex<ProfileStatus>>,
+    /// Worker-to-editor snapshot. Never touched by the audio thread.
+    snapshot: Arc<Mutex<EditorSnapshot>>,
+    /// Cloneable command handle shared with the editor. The channel is created
+    /// here, before `initialize()`, so an editor opened early can queue work.
+    profile_control: ProfileUpdateHandle,
+    /// Receiver half of the command channel, moved into the worker on start.
+    profile_commands: Option<ProfileCommandReceiver>,
+    /// Set by the audio thread when it observes a target-parameter change, or
+    /// by the editor through [`profile::ProfileUpdateHandle::reload`].
+    reload: Arc<AtomicBool>,
+    /// Last target seen by `process()`, to detect host automation cheaply.
+    last_target: TargetSettings,
     sample_rate: u32,
 }
 
@@ -67,6 +89,9 @@ impl Default for MonitorCorrection {
         let status = Arc::new(Mutex::new(ProfileStatus::initial(
             params.profile_selection(),
         )));
+        let (profile_control, profile_commands) = profile_worker_channel();
+        let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(sample_rate)));
+        let last_target = params.target_settings();
 
         Self {
             params,
@@ -75,6 +100,11 @@ impl Default for MonitorCorrection {
             consumer,
             worker: None,
             status,
+            snapshot,
+            profile_control,
+            profile_commands: Some(profile_commands),
+            reload: Arc::new(AtomicBool::new(false)),
+            last_target,
             sample_rate,
         }
     }
@@ -99,6 +129,7 @@ impl MonitorCorrection {
             selection: self.params.profile_selection(),
             fallback_correction_json: self.params.correction_json_string(),
             profiles_dir: None,
+            target: self.params.target_settings(),
         }
     }
 
@@ -123,7 +154,18 @@ impl MonitorCorrection {
         }
 
         if let Some(producer) = self.producer.take() {
-            let worker = ProfileWorker::start(request, producer);
+            let Some(commands) = self.profile_commands.take() else {
+                return;
+            };
+            let worker = ProfileWorker::start(
+                request,
+                producer,
+                self.profile_control.clone(),
+                commands,
+                Arc::clone(&self.snapshot),
+                Arc::clone(&self.params),
+                Arc::clone(&self.reload),
+            );
             self.status = worker.status();
             self.worker = Some(worker);
         }
@@ -165,6 +207,16 @@ impl Plugin for MonitorCorrection {
         self.params.clone()
     }
 
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+        crate::editor::create_editor(
+            Arc::clone(&self.params),
+            Arc::clone(&self.snapshot),
+            self.profile_control.clone(),
+            self.sample_rate,
+            self.processor.meter(),
+        )
+    }
+
     fn initialize(
         &mut self,
         _audio_io_layout: &AudioIOLayout,
@@ -200,10 +252,21 @@ impl Plugin for MonitorCorrection {
         _aux: &mut AuxiliaryBuffers,
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
+        // Target controls can be automated by the host or changed by the
+        // editor. Detect a change here with plain atomic loads and let the
+        // background worker rebuild the bank; never send from the audio thread.
+        let target = self.params.target_settings();
+        if target != self.last_target {
+            self.last_target = target;
+            self.reload.store(true, Ordering::Release);
+        }
+
         let settings = self.params.monitor_settings();
         if settings.bypass || !settings.correction_enabled {
             // Bit-exact pass-through. Returning before touching the host
             // buffers is what makes bypass and "correction disabled" equal.
+            // Zero the meter without touching the samples.
+            self.processor.meter_ref().record_silence();
             return ProcessStatus::Normal;
         }
 

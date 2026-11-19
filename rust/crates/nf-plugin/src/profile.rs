@@ -70,11 +70,14 @@ use nf_eq::{
     GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB,
     MAX_PARAMETRIC_BANDS, MAX_PREAMP_DB, MIN_PREAMP_DB,
 };
-use nf_profile::{Correction, HeadphoneCorrectionKind, Profile};
+use nf_profile::{Correction, HeadphoneCorrectionKind, Profile, TargetRef};
 use serde::{Deserialize, Serialize};
 
-use crate::correction::compile_correction_json;
+use crate::correction::parse_correction_json;
+use crate::params::PluginParams;
 use crate::processor::CorrectionBank;
+use crate::snapshot::{graph_frequencies, EditorSnapshot};
+use crate::target::TargetSettings;
 use crate::triple::Producer;
 
 /// File name of the active-profile pointer inside the profiles directory.
@@ -286,6 +289,15 @@ pub enum ProfileLoadError {
     UnsupportedRoomCorrection(String),
 }
 
+/// One entry in the editor's desktop-profile picker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileListEntry {
+    /// Stable profile id (filename stem).
+    pub id: String,
+    /// User-visible profile name.
+    pub name: String,
+}
+
 /// A profile that has been validated and converted to an `nf-eq` document.
 #[derive(Debug, Clone)]
 pub struct LoadedProfile {
@@ -295,8 +307,14 @@ pub struct LoadedProfile {
     pub name: String,
     /// Sample rate the profile was designed for.
     pub designed_sample_rate: u32,
-    /// Fully composed correction, target and safety EQ.
+    /// Fully composed correction, selected target and safety EQ. This is the
+    /// document that is compiled into the audio bank.
     pub eq: GlobalEq,
+    /// Correction, user EQ and safety without the target stage. The editor
+    /// graph draws this separately from the target curve.
+    pub correction_eq: GlobalEq,
+    /// Target selected for this load. `None` in Profile mode without a target.
+    pub target: Option<TargetRef>,
     /// Whether the desktop pointer reports systemwide correction as active.
     pub systemwide_correction: bool,
     /// Optional output device recorded with a systemwide correction. Parsed for
@@ -365,26 +383,93 @@ pub fn validate_profile_id(id: &str) -> Result<(), ProfileLoadError> {
     }
 }
 
-/// Load the profile pointed at by `active.json`.
-pub fn load_active_profile(profiles_dir: &Path) -> Result<LoadedProfile, ProfileLoadError> {
+/// List the desktop profiles available in a store.
+///
+/// Files are validated and parsed before they appear in the picker so a
+/// corrupt document cannot be selected and then fail silently. This runs on
+/// the profile worker or the editor GUI thread, never in `process()`.
+pub fn list_profiles(profiles_dir: &Path) -> Vec<ProfileListEntry> {
+    let entries = match std::fs::read_dir(profiles_dir) {
+        Ok(entries) => entries,
+        Err(_) => return Vec::new(),
+    };
+
+    let mut profiles = Vec::new();
+    for entry in entries.flatten().take(256) {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(id) = path.file_stem().and_then(|value| value.to_str()) else {
+            continue;
+        };
+        if id == "active" || validate_profile_id(id).is_err() {
+            continue;
+        }
+        let Ok(text) = read_capped(&path, MAX_PROFILE_JSON_BYTES) else {
+            continue;
+        };
+        let Ok(profile) = Profile::from_json(&text) else {
+            continue;
+        };
+        profiles.push(ProfileListEntry {
+            id: profile.id,
+            name: profile.name,
+        });
+    }
+
+    profiles.sort_by(|left, right| {
+        left.name
+            .to_lowercase()
+            .cmp(&right.name.to_lowercase())
+            .then_with(|| left.id.cmp(&right.id))
+    });
+    profiles.truncate(128);
+    profiles
+}
+
+/// Read and validate only the `active.json` pointer.
+fn read_active_pointer(profiles_dir: &Path) -> Result<ActivePointer, ProfileLoadError> {
     let path = profiles_dir.join(ACTIVE_FILE);
     let text = read_capped(&path, MAX_ACTIVE_JSON_BYTES)?;
-    let pointer: ActivePointer = match serde_json::from_str(&text) {
-        Ok(pointer) => pointer,
-        Err(error) => return Err(ProfileLoadError::Json(error)),
-    };
+    let pointer: ActivePointer = serde_json::from_str(&text)?;
     validate_profile_id(&pointer.id)?;
+    Ok(pointer)
+}
 
-    let mut loaded = load_profile_by_id(profiles_dir, &pointer.id)?;
+/// Load the profile pointed at by `active.json`.
+#[allow(dead_code)] // convenience path used by tests and embedders
+pub fn load_active_profile(profiles_dir: &Path) -> Result<LoadedProfile, ProfileLoadError> {
+    load_active_profile_with_target(profiles_dir, &TargetSettings::default())
+}
+
+/// Load the active profile with an explicit target override.
+pub fn load_active_profile_with_target(
+    profiles_dir: &Path,
+    target: &TargetSettings,
+) -> Result<LoadedProfile, ProfileLoadError> {
+    let pointer = read_active_pointer(profiles_dir)?;
+
+    let mut loaded = load_profile_by_id_with_target(profiles_dir, &pointer.id, target)?;
     loaded.systemwide_correction = pointer.systemwide_correction();
     loaded.systemwide_device_uid = pointer.systemwide_device_uid.clone();
     Ok(loaded)
 }
 
 /// Load one specific profile id from the store.
+#[allow(dead_code)] // convenience path used by tests and embedders
 pub fn load_profile_by_id(
     profiles_dir: &Path,
     id: &str,
+) -> Result<LoadedProfile, ProfileLoadError> {
+    load_profile_by_id_with_target(profiles_dir, id, &TargetSettings::default())
+}
+
+/// Load one specific profile id with an explicit target override.
+pub fn load_profile_by_id_with_target(
+    profiles_dir: &Path,
+    id: &str,
+    target: &TargetSettings,
 ) -> Result<LoadedProfile, ProfileLoadError> {
     validate_profile_id(id)?;
     let path = profiles_dir.join(format!("{id}.json"));
@@ -397,23 +482,39 @@ pub fn load_profile_by_id(
         });
     }
 
-    let (eq, notes) = compose_profile_eq(&profile)?;
+    let selected_target = target.resolved(Some(&profile.tone.target));
+    let (correction_eq, _) = compose_profile_eq_with_target(&profile, None)?;
+    let (eq, notes) = compose_profile_eq_with_target(&profile, selected_target.as_ref())?;
     Ok(LoadedProfile {
         id: profile.id,
         name: profile.name,
         designed_sample_rate: profile.output.sample_rate,
         eq,
+        correction_eq,
+        target: selected_target,
         systemwide_correction: false,
         systemwide_device_uid: None,
         notes,
     })
 }
 
-/// Convert a validated profile into one `nf-eq` document.
+/// Convert a validated profile into one `nf-eq` document, using the profile's
+/// own target stage. Kept as the pre-editor entry point for tests and callers
+/// that do not override the target.
+#[allow(dead_code)]
+pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
+    compose_profile_eq_with_target(profile, Some(&profile.tone.target))
+}
+
+/// Convert a validated profile into one `nf-eq` document with an explicit
+/// target stage.
 ///
 /// This is deliberately deterministic and allocation-light: it runs once per
 /// profile load on the background worker, never in `process()`.
-pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
+pub fn compose_profile_eq_with_target(
+    profile: &Profile,
+    target: Option<&TargetRef>,
+) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
     let mut eq = GlobalEq::default();
     let mut notes = Vec::new();
     let mut preamp_db = 0.0_f64;
@@ -442,13 +543,8 @@ pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), 
         }
     }
 
-    // Fit the preference target at the graphic centres. `nf-target` defines the
-    // curve for 20 Hz…20 kHz and every graphic centre lies inside that range.
-    for (index, frequency_hz) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
-        let response_db = profile.tone.target.response_db(f64::from(*frequency_hz));
-        if response_db.is_finite() {
-            eq.graphic.bands_db[index] += response_db as f32;
-        }
+    if let Some(target) = target {
+        apply_target_to_eq(&mut eq, target);
     }
 
     if profile.tone.user_eq.enabled {
@@ -482,6 +578,31 @@ pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), 
     // changes; whichever value it stored is what the plugin applies.
     preamp_db -= f64::from(profile.safety.headroom_db);
 
+    finalize_eq(eq, preamp_db, notes)
+}
+
+/// Add a target response to an existing `nf-eq` document at the ten graphic
+/// band centres. This is the same approximate 10-band fit used for profiles.
+pub fn apply_target_to_eq(eq: &mut GlobalEq, target: &TargetRef) {
+    for (band, frequency_hz) in eq
+        .graphic
+        .bands_db
+        .iter_mut()
+        .zip(GRAPHIC_FREQUENCIES_HZ.iter())
+    {
+        let response_db = target.response_db(f64::from(*frequency_hz));
+        if response_db.is_finite() {
+            *band += response_db as f32;
+        }
+    }
+    eq.graphic.enabled = true;
+}
+
+fn finalize_eq(
+    mut eq: GlobalEq,
+    preamp_db: f64,
+    mut notes: Vec<String>,
+) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
     let clamped_preamp = preamp_db.clamp(f64::from(MIN_PREAMP_DB), f64::from(MAX_PREAMP_DB));
     if (clamped_preamp - preamp_db).abs() > f64::EPSILON {
         notes.push(format!(
@@ -593,6 +714,65 @@ pub struct WorkerRequest {
     /// Explicit profile store directory. `None` resolves the platform default
     /// (or `NEUTRAFI_PROFILE_DIR`); tests and embedders can pass one.
     pub profiles_dir: Option<PathBuf>,
+    /// Target curve and Preference amounts selected in the editor.
+    pub target: TargetSettings,
+}
+
+/// Response curves computed by the worker for the editor graph.
+#[derive(Clone, Debug)]
+struct CurvePreview {
+    correction_db: Vec<f32>,
+    target_db: Vec<f32>,
+    result_db: Vec<f32>,
+    max_boost_db: f32,
+}
+
+impl CurvePreview {
+    fn compute(
+        correction_bank: &CorrectionBank,
+        applied_bank: &CorrectionBank,
+        target: Option<&TargetRef>,
+    ) -> Self {
+        let frequencies = graph_frequencies();
+        let correction_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| correction_bank.response_db(*frequency).clamp(-120.0, 48.0))
+            .collect();
+        let target_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| {
+                target
+                    .map(|target| target.response_db(f64::from(*frequency)) as f32)
+                    .unwrap_or(0.0)
+                    .clamp(-120.0, 48.0)
+            })
+            .collect();
+        let result_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| applied_bank.response_db(*frequency).clamp(-120.0, 48.0))
+            .collect();
+        let max_boost_db = correction_db
+            .iter()
+            .chain(result_db.iter())
+            .copied()
+            .fold(0.0_f32, f32::max);
+        Self {
+            correction_db,
+            target_db,
+            result_db,
+            max_boost_db,
+        }
+    }
+
+    fn flat() -> Self {
+        let zeros = vec![0.0; graph_frequencies().len()];
+        Self {
+            correction_db: zeros.clone(),
+            target_db: zeros.clone(),
+            result_db: zeros,
+            max_boost_db: 0.0,
+        }
+    }
 }
 
 /// Synchronous loader state, separated from the thread so it can be tested
@@ -601,6 +781,7 @@ pub struct ProfileRuntime {
     selection: ProfileSelection,
     status: ProfileStatus,
     last_good: Option<LoadedProfile>,
+    preview: CurvePreview,
     revision: u64,
 }
 
@@ -611,6 +792,7 @@ impl ProfileRuntime {
             status: ProfileStatus::initial(selection.clone()),
             selection,
             last_good: None,
+            preview: CurvePreview::flat(),
             revision: 0,
         }
     }
@@ -625,59 +807,151 @@ impl ProfileRuntime {
         self.status.clone()
     }
 
-    /// Refresh the loaded bank.
+    /// Build the editor snapshot from the last completed refresh.
+    pub fn editor_snapshot(
+        &self,
+        sample_rate: u32,
+        profiles: Vec<ProfileListEntry>,
+        target: TargetSettings,
+    ) -> EditorSnapshot {
+        let mut snapshot = EditorSnapshot::for_sample_rate(sample_rate);
+        snapshot.revision = self.revision;
+        snapshot.status = self.status.clone();
+        snapshot.profiles = profiles;
+        snapshot.target_mode = target.mode;
+        snapshot.target_label = target.label().to_string();
+        snapshot.correction_db = self.preview.correction_db.clone();
+        snapshot.target_db = self.preview.target_db.clone();
+        snapshot.result_db = self.preview.result_db.clone();
+        snapshot.max_boost_db = self.preview.max_boost_db;
+        snapshot
+    }
+
+    /// Refresh the loaded bank with the default target (the pre-editor call).
     ///
     /// Returns `Some(bank)` when the new configuration is valid, and `None`
     /// when it is not. On failure the caller must keep publishing the previous
     /// bank; this function never returns a "flat" bank on error, so a missing
     /// or corrupt profile cannot silently change the sound.
+    #[allow(dead_code)] // tests and embedders; the worker uses refresh_with_target
     pub fn refresh(
         &mut self,
         sample_rate: u32,
         fallback_correction_json: &str,
         profiles_dir: Option<&Path>,
     ) -> Option<CorrectionBank> {
+        self.refresh_with_target(
+            sample_rate,
+            fallback_correction_json,
+            profiles_dir,
+            TargetSettings::default(),
+        )
+    }
+
+    /// Refresh with an explicit target override.
+    pub fn refresh_with_target(
+        &mut self,
+        sample_rate: u32,
+        fallback_correction_json: &str,
+        profiles_dir: Option<&Path>,
+        target: TargetSettings,
+    ) -> Option<CorrectionBank> {
         self.revision += 1;
 
         match self.selection.mode {
             ProfileMode::StoredCorrection => {
-                match compile_correction_json(sample_rate, fallback_correction_json) {
-                    Ok(bank) => {
-                        self.status = self.base_status(ProfileRuntimeState::StoredCorrection);
-                        self.status.detail =
-                            "Using the correction stored in the plugin state".to_string();
-                        Some(bank)
-                    }
+                let base = match parse_correction_json(fallback_correction_json) {
+                    Ok(eq) => eq,
                     Err(error) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
                         self.status.detail = format!(
                             "The stored correction is invalid ({error}); keeping the last good setting"
                         );
-                        None
+                        return None;
                     }
+                };
+                let selected_target = target.resolved(None);
+                let mut applied = base.clone();
+                if let Some(selected) = &selected_target {
+                    apply_target_to_eq(&mut applied, selected);
                 }
+                let applied = match finalize_eq(applied, f64::from(base.preamp_db), Vec::new()) {
+                    Ok((eq, _)) => eq,
+                    Err(error) => {
+                        self.status = self.base_status(ProfileRuntimeState::Error);
+                        self.status.detail = format!("The selected target is invalid ({error})");
+                        return None;
+                    }
+                };
+                let bank = match CorrectionBank::from_settings(sample_rate, &applied) {
+                    Ok(bank) => bank,
+                    Err(error) => {
+                        self.status = self.base_status(ProfileRuntimeState::Error);
+                        self.status.detail = format!("The stored correction is invalid ({error})");
+                        return None;
+                    }
+                };
+                let correction_bank = match CorrectionBank::from_settings(sample_rate, &base) {
+                    Ok(bank) => bank,
+                    Err(error) => {
+                        self.status = self.base_status(ProfileRuntimeState::Error);
+                        self.status.detail = format!("The stored correction is invalid ({error})");
+                        return None;
+                    }
+                };
+
+                self.status = self.base_status(ProfileRuntimeState::StoredCorrection);
+                self.status.detail = if selected_target.is_some() {
+                    "Using the correction stored in the plugin state with the selected target"
+                        .to_string()
+                } else {
+                    "Using the correction stored in the plugin state".to_string()
+                };
+                self.preview =
+                    CurvePreview::compute(&correction_bank, &bank, selected_target.as_ref());
+                Some(bank)
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
                 let Some(profiles_dir) = profiles_dir else {
                     return self.fail(ProfileLoadError::StoreMissing);
                 };
                 let result = match self.selection.mode {
-                    ProfileMode::FollowActiveDesktop => load_active_profile(profiles_dir),
+                    ProfileMode::FollowActiveDesktop => {
+                        load_active_profile_with_target(profiles_dir, &target)
+                    }
                     ProfileMode::Fixed => match self.selection.profile_id.as_deref() {
-                        Some(id) => load_profile_by_id(profiles_dir, id),
+                        Some(id) => load_profile_by_id_with_target(profiles_dir, id, &target),
                         None => Err(ProfileLoadError::MissingProfileId),
                     },
                     ProfileMode::StoredCorrection => unreachable!("matched above"),
                 };
 
                 match result {
-                    Ok(loaded) => {
+                    Ok(mut loaded) => {
+                        // The systemwide flag lives in active.json, not in the
+                        // fixed profile document. Read it so the double-
+                        // correction warning also works in fixed mode.
+                        if self.selection.mode == ProfileMode::Fixed {
+                            if let Ok(pointer) = read_active_pointer(profiles_dir) {
+                                loaded.systemwide_correction = pointer.systemwide_correction();
+                                loaded.systemwide_device_uid =
+                                    pointer.systemwide_device_uid.clone();
+                            }
+                        }
                         let bank = match CorrectionBank::from_settings(sample_rate, &loaded.eq) {
                             Ok(bank) => bank,
                             Err(error) => {
                                 return self.fail(ProfileLoadError::Eq(error));
                             }
                         };
+                        let correction_bank =
+                            match CorrectionBank::from_settings(sample_rate, &loaded.correction_eq)
+                            {
+                                Ok(bank) => bank,
+                                Err(error) => {
+                                    return self.fail(ProfileLoadError::Eq(error));
+                                }
+                            };
 
                         self.status = self.base_status(ProfileRuntimeState::Loaded);
                         self.status.profile_name = Some(loaded.name.clone());
@@ -692,6 +966,8 @@ impl ProfileRuntime {
                         } else {
                             loaded.notes.join("; ")
                         };
+                        self.preview =
+                            CurvePreview::compute(&correction_bank, &bank, loaded.target.as_ref());
 
                         // Polling re-reads the same files every 300 ms. Only
                         // publish when the resulting correction actually
@@ -701,6 +977,8 @@ impl ProfileRuntime {
                             previous.id == loaded.id
                                 && previous.designed_sample_rate == loaded.designed_sample_rate
                                 && previous.eq == loaded.eq
+                                && previous.correction_eq == loaded.correction_eq
+                                && previous.target == loaded.target
                         });
                         self.last_good = Some(loaded);
                         if unchanged {
@@ -751,32 +1029,93 @@ impl ProfileRuntime {
 
 enum WorkerCommand {
     Load(WorkerRequest),
+    /// Rebuild from `PluginParams` on the worker thread.
+    Reload,
     Shutdown,
+}
+
+/// Cloneable control handle the editor uses to ask the profile worker for an
+/// immediate reload.
+///
+/// The handle is created with the plugin instance, before the worker starts,
+/// so an editor opened by the host can queue the first refresh even if the host
+/// queries the editor before `initialize()`.
+#[derive(Clone)]
+pub struct ProfileUpdateHandle {
+    command_tx: Sender<WorkerCommand>,
+}
+
+impl ProfileUpdateHandle {
+    /// Send a complete load request. Returns `false` when the worker has
+    /// stopped (for example during plugin teardown).
+    pub fn update(&self, request: WorkerRequest) -> bool {
+        self.command_tx.send(WorkerCommand::Load(request)).is_ok()
+    }
+
+    /// Ask the worker to rebuild its request from the current plugin
+    /// parameters on its own thread. This is the editor's path for profile and
+    /// target changes; no request JSON is built on the GUI thread.
+    pub fn reload(&self) -> bool {
+        self.command_tx.send(WorkerCommand::Reload).is_ok()
+    }
+}
+
+/// Receiver half of the profile-worker command channel.
+pub struct ProfileCommandReceiver {
+    command_rx: Receiver<WorkerCommand>,
+}
+
+/// Create the command channel shared by the plugin, editor and worker.
+pub fn profile_worker_channel() -> (ProfileUpdateHandle, ProfileCommandReceiver) {
+    let (command_tx, command_rx) = mpsc::channel();
+    (
+        ProfileUpdateHandle { command_tx },
+        ProfileCommandReceiver { command_rx },
+    )
 }
 
 /// Background thread that loads profiles and publishes compiled banks.
 ///
 /// The thread owns the triple buffer's producer. The plugin's control thread
 /// only sends requests and reads [`ProfileStatus`]; the audio thread only reads
-/// the consumer side.
+/// the consumer side. The editor receives a snapshot built by this thread, so
+/// it never compiles filters or reads profile files itself.
 pub struct ProfileWorker {
-    command_tx: Sender<WorkerCommand>,
+    control: ProfileUpdateHandle,
     status: Arc<Mutex<ProfileStatus>>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl ProfileWorker {
     /// Start the worker and immediately load the initial request.
-    pub fn start(request: WorkerRequest, producer: Producer<CorrectionBank>) -> Self {
-        let (command_tx, command_rx) = mpsc::channel();
+    pub fn start(
+        request: WorkerRequest,
+        producer: Producer<CorrectionBank>,
+        control: ProfileUpdateHandle,
+        commands: ProfileCommandReceiver,
+        snapshot: Arc<Mutex<EditorSnapshot>>,
+        params: Arc<PluginParams>,
+        reload: Arc<std::sync::atomic::AtomicBool>,
+    ) -> Self {
         let status = Arc::new(Mutex::new(ProfileStatus::initial(
             request.selection.clone(),
         )));
         let thread_status = Arc::clone(&status);
+        let command_rx = commands.command_rx;
 
         let handle = thread::Builder::new()
             .name("nf-plugin-profile".to_string())
-            .spawn(move || worker_loop(request, producer, &command_rx, &thread_status))
+            .spawn(move || {
+                worker_loop(
+                    request,
+                    producer,
+                    &command_rx,
+                    &thread_status,
+                    &snapshot,
+                    &params,
+                    &reload,
+                )
+            })
             .ok();
 
         if handle.is_none() {
@@ -790,7 +1129,7 @@ impl ProfileWorker {
         }
 
         Self {
-            command_tx,
+            control,
             status,
             handle,
         }
@@ -800,7 +1139,7 @@ impl ProfileWorker {
     ///
     /// Returns `false` when the worker thread is no longer running.
     pub fn update(&self, request: WorkerRequest) -> bool {
-        self.command_tx.send(WorkerCommand::Load(request)).is_ok()
+        self.control.update(request)
     }
 
     /// Shared status handle for the plugin.
@@ -810,7 +1149,7 @@ impl ProfileWorker {
 
     /// Stop the worker and wait for the background thread. Control thread only.
     pub fn stop(&mut self) {
-        let _ = self.command_tx.send(WorkerCommand::Shutdown);
+        let _ = self.control.command_tx.send(WorkerCommand::Shutdown);
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }
@@ -828,26 +1167,76 @@ fn worker_loop(
     mut producer: Producer<CorrectionBank>,
     command_rx: &Receiver<WorkerCommand>,
     status: &Arc<Mutex<ProfileStatus>>,
+    snapshot: &Arc<Mutex<EditorSnapshot>>,
+    params: &Arc<PluginParams>,
+    reload: &Arc<std::sync::atomic::AtomicBool>,
 ) {
+    use std::sync::atomic::Ordering;
+
     let mut runtime = ProfileRuntime::new(initial.selection.clone());
-    process_request(&mut runtime, initial.clone(), &mut producer, status);
+    process_request(
+        &mut runtime,
+        initial.clone(),
+        &mut producer,
+        status,
+        snapshot,
+    );
     let mut current_request = Some(initial);
+
+    let rebuild = |runtime: &mut ProfileRuntime,
+                   current_request: &mut Option<WorkerRequest>,
+                   producer: &mut Producer<CorrectionBank>| {
+        let Some(current) = current_request.as_ref() else {
+            return;
+        };
+        let request = WorkerRequest {
+            sample_rate: current.sample_rate,
+            selection: params.profile_selection(),
+            fallback_correction_json: params.correction_json_string(),
+            profiles_dir: current.profiles_dir.clone(),
+            target: params.target_settings(),
+        };
+        runtime.set_selection(request.selection.clone());
+        process_request(runtime, request.clone(), producer, status, snapshot);
+        *current_request = Some(request);
+    };
 
     loop {
         match command_rx.recv_timeout(PROFILE_POLL_INTERVAL) {
             Ok(WorkerCommand::Load(request)) => {
                 runtime.set_selection(request.selection.clone());
-                process_request(&mut runtime, request.clone(), &mut producer, status);
+                process_request(
+                    &mut runtime,
+                    request.clone(),
+                    &mut producer,
+                    status,
+                    snapshot,
+                );
                 current_request = Some(request);
+                reload.store(false, Ordering::Release);
+            }
+            Ok(WorkerCommand::Reload) => {
+                rebuild(&mut runtime, &mut current_request, &mut producer);
+                reload.store(false, Ordering::Release);
             }
             Ok(WorkerCommand::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             Err(RecvTimeoutError::Timeout) => {
+                if reload.swap(false, Ordering::AcqRel) {
+                    rebuild(&mut runtime, &mut current_request, &mut producer);
+                    continue;
+                }
                 // Only the desktop-backed modes need polling. Stored-correction
                 // mode is driven exclusively by state loads and never polls, so
                 // it cannot reset filter state while idle.
                 if let Some(request) = &current_request {
                     if request.selection.mode != ProfileMode::StoredCorrection {
-                        process_request(&mut runtime, request.clone(), &mut producer, status);
+                        process_request(
+                            &mut runtime,
+                            request.clone(),
+                            &mut producer,
+                            status,
+                            snapshot,
+                        );
                     }
                 }
             }
@@ -860,24 +1249,32 @@ fn process_request(
     request: WorkerRequest,
     producer: &mut Producer<CorrectionBank>,
     status: &Arc<Mutex<ProfileStatus>>,
+    snapshot: &Arc<Mutex<EditorSnapshot>>,
 ) {
-    let profiles_dir = match request.selection.mode {
+    let profiles_dir = request.profiles_dir.clone().or_else(desktop_profiles_dir);
+    let profiles = profiles_dir
+        .as_deref()
+        .map(list_profiles)
+        .unwrap_or_default();
+    let load_dir = match request.selection.mode {
         ProfileMode::StoredCorrection => None,
-        ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
-            request.profiles_dir.clone().or_else(desktop_profiles_dir)
-        }
+        ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => profiles_dir.as_deref(),
     };
 
-    if let Some(bank) = runtime.refresh(
+    if let Some(bank) = runtime.refresh_with_target(
         request.sample_rate,
         &request.fallback_correction_json,
-        profiles_dir.as_deref(),
+        load_dir,
+        request.target,
     ) {
         let _recycled = producer.write(bank);
     }
 
     if let Ok(mut slot) = status.lock() {
         *slot = runtime.status();
+    }
+    if let Ok(mut slot) = snapshot.lock() {
+        *slot = runtime.editor_snapshot(request.sample_rate, profiles, request.target);
     }
 }
 
@@ -893,6 +1290,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::target::TargetMode;
 
     struct TempDir {
         path: PathBuf,
@@ -1233,6 +1631,8 @@ mod tests {
         write_active(temp.path(), "worker");
 
         let (producer, mut consumer) = crate::triple::triple_buffer(CorrectionBank::flat(48_000));
+        let (control, commands) = profile_worker_channel();
+        let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
         let mut worker = ProfileWorker::start(
             WorkerRequest {
                 sample_rate: 48_000,
@@ -1242,8 +1642,14 @@ mod tests {
                 },
                 fallback_correction_json: crate::correction::default_correction_json(),
                 profiles_dir: Some(temp.path().to_path_buf()),
+                target: TargetSettings::default(),
             },
             producer,
+            control,
+            commands,
+            snapshot,
+            Arc::new(PluginParams::default()),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
         );
         let status = worker.status();
 
@@ -1322,5 +1728,141 @@ mod tests {
         let status = runtime.status();
         assert_eq!(status.designed_sample_rate, Some(96_000));
         assert!(status.sample_rate_mismatch);
+    }
+
+    #[test]
+    fn list_profiles_sorts_names_and_skips_active_and_invalid_documents() {
+        let temp = TempDir::new();
+        write_profile(temp.path(), &profile("b-profile", "Beta"));
+        write_profile(temp.path(), &profile("a-profile", "Alpha"));
+        write_active(temp.path(), "b-profile");
+        fs::write(temp.path().join("broken.json"), "{ not json").expect("write invalid profile");
+        fs::write(temp.path().join("notes.txt"), "ignored").expect("write non-json");
+
+        let profiles = list_profiles(temp.path());
+        assert_eq!(profiles.len(), 2);
+        assert_eq!(profiles[0].name, "Alpha");
+        assert_eq!(profiles[0].id, "a-profile");
+        assert_eq!(profiles[1].name, "Beta");
+    }
+
+    #[test]
+    fn target_override_replaces_the_profile_target_in_the_compiled_bank() {
+        let temp = TempDir::new();
+        let mut selected = profile("target", "Target");
+        selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
+        write_profile(temp.path(), &selected);
+
+        let flat = load_profile_by_id(temp.path(), "target").expect("flat target profile");
+        let preference = load_profile_by_id_with_target(
+            temp.path(),
+            "target",
+            &TargetSettings {
+                mode: TargetMode::Preference,
+                ..TargetSettings::default()
+            },
+        )
+        .expect("preference target profile");
+
+        let flat_low = flat.eq.graphic.bands_db[0];
+        let preference_low = preference.eq.graphic.bands_db[0];
+        assert!(
+            preference_low > flat_low + 1.0,
+            "Preference should lift the low band above Flat ({preference_low} vs {flat_low})"
+        );
+        assert!(preference.target.is_some());
+        assert_ne!(preference.correction_eq, preference.eq);
+    }
+
+    #[test]
+    fn runtime_snapshot_carries_the_curves_and_target_label() {
+        let temp = TempDir::new();
+        let mut selected = profile("snapshot", "Snapshot");
+        selected.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
+            model_name: "Test".to_string(),
+            source: "user.txt".to_string(),
+            file_sha256: "d".repeat(64),
+            kind: HeadphoneCorrectionKind::Parametric,
+            bands: vec![parametric_band()],
+            points: Vec::new(),
+            preamp_db: 0.0,
+        });
+        write_profile(temp.path(), &selected);
+
+        let target = TargetSettings {
+            mode: TargetMode::Custom,
+            bass_db: 5.0,
+            tilt_db_at_20k: -4.0,
+            treble_db: 2.0,
+        };
+        let mut runtime = ProfileRuntime::new(ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("snapshot".to_string()),
+        });
+        assert!(runtime
+            .refresh_with_target(48_000, "{}", Some(temp.path()), target)
+            .is_some());
+        let snapshot = runtime.editor_snapshot(48_000, vec![], target);
+        assert_eq!(snapshot.target_label, "Custom");
+        assert_eq!(snapshot.target_mode, TargetMode::Custom);
+        assert_eq!(snapshot.correction_db.len(), crate::snapshot::GRAPH_POINTS);
+        assert_eq!(snapshot.result_db.len(), crate::snapshot::GRAPH_POINTS);
+        assert!(snapshot.target_db[0] > 1.0);
+        assert!(snapshot.correction_db[0].abs() > 0.1);
+    }
+
+    #[test]
+    fn fixed_mode_also_reads_the_systemwide_flag_from_active_json() {
+        let temp = TempDir::new();
+        write_profile(temp.path(), &profile("fixed", "Fixed"));
+        write_profile(temp.path(), &profile("active-one", "Active"));
+        fs::write(
+            temp.path().join(ACTIVE_FILE),
+            r#"{"id":"active-one","systemwide":true,"outputDeviceUid":"dev-1"}"#,
+        )
+        .expect("write active pointer");
+
+        let mut runtime = ProfileRuntime::new(ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("fixed".to_string()),
+        });
+        assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_some());
+        let status = runtime.status();
+        assert!(status.systemwide_correction);
+        assert_eq!(status.systemwide_device_uid.as_deref(), Some("dev-1"));
+        assert_eq!(status.profile_id.as_deref(), Some("fixed"));
+    }
+
+    #[test]
+    fn stored_correction_applies_an_explicit_target_but_profile_mode_does_not() {
+        let mut eq = GlobalEq::default();
+        eq.graphic.bands_db[0] = -6.0;
+        let json = serde_json::to_string(&eq).expect("stored eq json");
+
+        let mut runtime = ProfileRuntime::new(ProfileSelection::default());
+        assert!(runtime
+            .refresh_with_target(
+                48_000,
+                &json,
+                None,
+                TargetSettings {
+                    mode: TargetMode::Profile,
+                    ..TargetSettings::default()
+                },
+            )
+            .is_some());
+        let profile_mode = runtime.editor_snapshot(48_000, vec![], TargetSettings::default());
+        assert!(profile_mode.target_db.iter().all(|value| *value == 0.0));
+
+        let preference = TargetSettings {
+            mode: TargetMode::Preference,
+            ..TargetSettings::default()
+        };
+        assert!(runtime
+            .refresh_with_target(48_000, &json, None, preference)
+            .is_some());
+        let with_target = runtime.editor_snapshot(48_000, vec![], preference);
+        assert!(with_target.target_db[0] > 1.0);
+        assert!(with_target.result_db[0] > profile_mode.result_db[0]);
     }
 }

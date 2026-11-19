@@ -7,6 +7,11 @@ repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
 | Component | Version pinned here | Licence | How it is used |
 |---|---|---|---|
 | [nih-plug](https://github.com/robbert-vdh/nih-plug) | git `de421011f41a6d10fc8c7a6084e4f4dee0143683`, **vendored and patched** under `rust/third_party/nih-plug/` | ISC | CLAP wrapper and parameter framework |
+| [`nih_plug_egui`](https://github.com/robbert-vdh/nih-plug/tree/master/nih_plug_egui) | same pinned revision | ISC | egui editor adapter |
+| [egui / epaint](https://github.com/emilk/egui) | 0.31.1 | MIT OR Apache-2.0 | Editor widgets and painting |
+| [`egui-baseview`](https://github.com/BillyDM/egui-baseview) | git `ec70c3fe6b2f070dcacbc22924431edbe24bd1c0` | MIT | egui window integration |
+| [baseview](https://github.com/RustAudio/baseview) | git `9a0b42c09d712777b2edb4c5e0cb6baf21e988f0` | MIT OR Apache-2.0 | Parented editor window |
+| [glow](https://github.com/grovesNL/glow) | 0.16.0 | MIT OR Apache-2.0 | OpenGL backend used by egui-baseview |
 | [CLAP](https://github.com/free-audio/clap) | 1.2.10 (wrapper) / 1.2.2 ABI via nih-plug's `clap-sys` | MIT | C ABI |
 | [clap-wrapper](https://github.com/free-audio/clap-wrapper) | v0.17.0 | MIT | CLAP → VST3 / AUv2 |
 | [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) | v3.8.0_build_66 (3.8.0) | MIT | VST3 wrapper only |
@@ -53,7 +58,13 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-## MIT — clap-wrapper, CLAP, VST3 SDK, `{fmt}`, `clap-sys`
+## MIT / Apache-2.0 — editor stack
+
+`egui`, `epaint`, `baseview`, `glow` and the windowing/GL transitives are
+licensed under MIT OR Apache-2.0; `egui-baseview` is MIT. Their exact versions
+and checksums are pinned in `rust/Cargo.lock`. The MIT text below applies.
+
+## MIT — clap-wrapper, CLAP, VST3 SDK, `{fmt}`, `clap-sys`, egui stack
 
 Copyright holders of the MIT-licensed components:
 
@@ -62,6 +73,10 @@ Copyright holders of the MIT-licensed components:
 - VST3 SDK: Copyright (c) 2025 Steinberg Media Technologies GmbH
 - `{fmt}`: Copyright (c) 2012-present, Victor Zverovich and {fmt} contributors
 - `clap-sys`: Copyright (c) 2021 Micah Johnston and contributors
+- egui/epaint: Copyright (c) 2018-2024 Emil Ernerfeldt and contributors
+- egui-baseview: Copyright (c) 2022 Billy Messenger
+- baseview: Copyright (c) 2015-2022 RustAudio contributors
+- glow: Copyright (c) 2018 Joshua Groves and contributors
 
 ```text
 MIT License

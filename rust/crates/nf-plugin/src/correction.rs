@@ -95,6 +95,11 @@ pub fn parse_correction_json(json: &str) -> Result<GlobalEq, CorrectionError> {
 }
 
 /// Parse and compile a correction for a sample rate.
+///
+/// Kept as a convenience for tests and embedders; the profile worker parses
+/// and compiles in two steps so it can also build the graph's correction-only
+/// bank.
+#[allow(dead_code)]
 pub fn compile_correction_json(
     sample_rate: u32,
     json: &str,
