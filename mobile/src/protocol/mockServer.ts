@@ -51,6 +51,7 @@ export class MockServer {
   private nextId = 0;
   private pointIndex = START_POINT;
   private joinedSurvey = false;
+  private lastReadyPointId: string | null = null;
   private state: State = {
     seq: 0,
     volume: 68,
@@ -77,6 +78,11 @@ export class MockServer {
     return () => {
       if (this.listener === listener) this.listener = null;
     };
+  }
+
+  /** Last point the phone announced as recording, for tests and diagnostics. */
+  get lastReady(): string | null {
+    return this.lastReadyPointId;
   }
 
   getSnapshot(): State {
@@ -167,6 +173,9 @@ export class MockServer {
         this.publishState();
         return;
       }
+      case 'capture_ready':
+        this.receiveCaptureReady(message);
+        return;
       case 'survey_join':
         this.joinSurvey(message);
         return;
@@ -217,6 +226,16 @@ export class MockServer {
     this.ack(message);
     this.publishState();
     this.emitGuidanceAndRequest();
+  }
+
+  private receiveCaptureReady(message: ClientMessage): void {
+    if (message.type !== 'capture_ready') return;
+    if (!this.joinedSurvey) {
+      this.error(message.id, 'survey_not_active', 'Join a survey before starting a capture.', false);
+      return;
+    }
+    this.lastReadyPointId = message.payload.pointId;
+    this.ack(message);
   }
 
   private receiveCapture(message: ClientMessage): void {
@@ -287,7 +306,7 @@ export class MockServer {
     return {
       surveyId: SURVEY_ID,
       pointId: pointId(this.pointIndex),
-      durationMs: 8000,
+      durationMs: 7000,
       sampleRateHz: 48000,
       channels: 1,
       encoding: 'f32le',
@@ -300,7 +319,7 @@ export class MockServer {
       surveyId: SURVEY_ID,
       pointId: pointIdValue,
       accepted: true,
-      metrics: { snrDb: 42, driftMs: 0.6, positionUncertaintyM: 0.04 },
+      metrics: { snrDb: 42, driftMs: 0.6, driftPpm: 15, positionUncertaintyM: 0.04 },
       uncertainty: { beforeRadiusM: 0.12, afterRadiusM: 0.04, improvedPct: 12 },
       responsePreview: [
         { frequencyHz: 100, splDb: -2.1 },

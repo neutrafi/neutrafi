@@ -544,7 +544,10 @@ impl LiveTapHook for DesktopLiveTapHook {
 }
 
 #[cfg(target_os = "macos")]
-fn build_hook(app: &AppHandle, suspend: bool) -> Result<Arc<dyn LiveTapHook>, CommandError> {
+pub(crate) fn build_hook(
+    app: &AppHandle,
+    suspend: bool,
+) -> Result<Arc<dyn LiveTapHook>, CommandError> {
     let state = app.state::<AppState>();
     let was_running = state
         .live

@@ -236,11 +236,24 @@ export interface RemoteSurveyCapture {
   sha256: string
   snrDb?: number
   directDelaySamples?: number
+  onsetDelaySamples?: number
+  driftPpm?: number
+  driftMs?: number
+  warning?: string
+  playbackStartHostTimeNs?: number
   irPath?: string
   irSha256?: string
   analysisId?: string
   capturedAtMs: number
 }
+
+export type RemoteCapturePhase =
+  | 'pending'
+  | 'ready'
+  | 'playing'
+  | 'uploading'
+  | 'captured'
+  | 'failed'
 
 export type RemoteSurveyPointStatus = 'pending' | 'current' | 'captured'
 
@@ -252,6 +265,8 @@ export interface RemoteSurveyPoint {
   note: string
   status: RemoteSurveyPointStatus
   captured: boolean
+  phase?: RemoteCapturePhase
+  playbackStartHostTimeNs?: number
   capture?: RemoteSurveyCapture
 }
 

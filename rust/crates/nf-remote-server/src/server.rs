@@ -23,9 +23,9 @@ use crate::tls::{self, TlsError, TlsIdentity};
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
-    Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureUpload,
-    DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody, SetCorrection,
-    SetMute, SetVolume, State, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
+    Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureReady,
+    CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody,
+    SetCorrection, SetMute, SetVolume, State, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
     PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
@@ -859,6 +859,10 @@ impl RemoteServer {
                 self.handle_survey_join(websocket, connection, id, join)
                     .await
             }
+            MessageBody::CaptureReady(ready) => {
+                self.handle_capture_ready(websocket, connection, id, ready)
+                    .await
+            }
             MessageBody::CaptureUpload(upload) => {
                 self.handle_capture_upload(websocket, connection, id, upload)
                     .await
@@ -985,6 +989,70 @@ impl RemoteServer {
         self.publish_state();
         self.update_advertisement(self.inner.pairing.is_armed(), true);
         HandleOutcome::Continue
+    }
+
+    async fn handle_capture_ready(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        id: String,
+        ready: CaptureReady,
+    ) -> HandleOutcome {
+        let Some(joined) = connection.joined.as_ref() else {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::SurveyNotActive,
+                    "Join a room survey before starting a capture.",
+                    true,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        };
+        if joined.status.survey_id != ready.survey_id {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "That survey id does not match the joined survey.",
+                    false,
+                    Some(json!({ "surveyId": ready.survey_id })),
+                )
+                .await;
+            return HandleOutcome::Continue;
+        }
+        let result = self
+            .inner
+            .backend
+            .capture_ready(&ready.survey_id, &ready.point_id);
+        match result {
+            Ok(()) => {
+                if self
+                    .send_ack(websocket, &id, "capture_ready")
+                    .await
+                    .is_err()
+                {
+                    return HandleOutcome::Close;
+                }
+                HandleOutcome::Continue
+            }
+            Err(error) => {
+                let _ = self
+                    .send_error(
+                        websocket,
+                        Some(&id),
+                        error.code,
+                        &error.message,
+                        error.retryable,
+                        error.details,
+                    )
+                    .await;
+                HandleOutcome::Continue
+            }
+        }
     }
 
     async fn handle_capture_upload(
@@ -1480,6 +1548,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::BypassRelease(_)
             | MessageBody::SwitchProfile(_)
             | MessageBody::SurveyJoin(_)
+            | MessageBody::CaptureReady(_)
             | MessageBody::CaptureUpload(_)
     )
 }
@@ -1503,6 +1572,7 @@ fn is_known_type(value: &str) -> bool {
             | "survey_join"
             | "position_guidance"
             | "capture_request"
+            | "capture_ready"
             | "capture_upload"
             | "capture_result"
             | "survey_ended"

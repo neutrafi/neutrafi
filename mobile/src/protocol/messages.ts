@@ -5,6 +5,8 @@ import {
   type Capability,
   type ClientMessage,
   type ErrorCode,
+  type CaptureRequest,
+  type CaptureReadyMessage,
   type Message,
   type MessageType,
   type Platform,
@@ -301,6 +303,13 @@ function validatePayload(type: MessageType, payload: unknown): void {
       integerValue(p.maxChunkBytes, `${path}.maxChunkBytes`);
       return;
     }
+    case 'capture_ready': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      stringValue(p.pointId, `${path}.pointId`);
+      if (p.capturedAtMs !== undefined) integerValue(p.capturedAtMs, `${path}.capturedAtMs`);
+      return;
+    }
     case 'capture_upload': {
       const p = record(payload, path);
       stringValue(p.surveyId, `${path}.surveyId`);
@@ -320,9 +329,11 @@ function validatePayload(type: MessageType, payload: unknown): void {
       stringValue(p.pointId, `${path}.pointId`);
       booleanValue(p.accepted, `${path}.accepted`);
       optionalString(p.reason, `${path}.reason`);
+      optionalString(p.warning, `${path}.warning`);
       const metrics = record(p.metrics, `${path}.metrics`);
       numberValue(metrics.snrDb, `${path}.metrics.snrDb`);
       numberValue(metrics.driftMs, `${path}.metrics.driftMs`);
+      if (metrics.driftPpm !== undefined) numberValue(metrics.driftPpm, `${path}.metrics.driftPpm`);
       numberValue(metrics.positionUncertaintyM, `${path}.metrics.positionUncertaintyM`);
       const uncertainty = record(p.uncertainty, `${path}.uncertainty`);
       numberValue(uncertainty.beforeRadiusM, `${path}.uncertainty.beforeRadiusM`);
@@ -378,6 +389,19 @@ export function parseMessage(input: unknown): Message {
   return envelope as unknown as Message;
 }
 
+/** Build the recording-started handshake message for one capture request. */
+export function captureReadyMessage(
+  id: string,
+  request: Pick<CaptureRequest, 'surveyId' | 'pointId'>,
+  capturedAtMs = Date.now(),
+): CaptureReadyMessage {
+  return makeMessage(id, 'capture_ready', {
+    surveyId: request.surveyId,
+    pointId: request.pointId,
+    capturedAtMs,
+  })
+}
+
 export function encodeMessage(message: Message): string {
   return JSON.stringify(message);
 }
@@ -406,6 +430,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'bypass_release',
   'switch_profile',
   'survey_join',
+  'capture_ready',
   'capture_upload',
 ];
 

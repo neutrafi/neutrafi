@@ -55,6 +55,7 @@ describe('NFRP v1 fixtures', () => {
       'auth_ok',
       'bypass_hold',
       'bypass_release',
+      'capture_ready',
       'capture_request',
       'capture_result',
       'capture_upload',

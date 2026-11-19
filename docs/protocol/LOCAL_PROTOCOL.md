@@ -397,6 +397,25 @@ the desktop's survey does not accept a phone mic. A successful join is
 `ack`ed and followed by `position_guidance`. The phone must not start
 streaming until it receives `capture_request`.
 
+#### `capture_ready`
+
+Sent after the phone has started recording for a `capture_request`, immediately
+before uploading. It is the desktop's cue to play the sweep: waiting for the
+phone to start recording first removes the race where the sweep is played into
+a capture that has not begun. The desktop acknowledges it with `ack` and then
+plays a pre-roll, the sweep and a tail on its output. This message is additive
+in wire v1; a client that never sends it keeps the old flow, and an older server
+answers `unknown_message` without corrupting the point.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | Matches the joined survey. |
+| `pointId` | string | yes | Matches `capture_request.pointId`. |
+| `capturedAtMs` | integer | no | Phone clock timestamp, display/diagnostics only. The desktop never uses it to locate the sweep. |
+
+A `capture_ready` for a point that is not current is `capture_rejected`. The
+message is idempotent while playback/upload is in flight.
+
 #### `capture_upload`
 
 | Field | Type | Required | Notes |
@@ -506,7 +525,7 @@ required in v1.
 |---|---|---|---|
 | `surveyId` | string | yes | |
 | `pointId` | string | yes | |
-| `durationMs` | integer | yes | 1000–30000. The phone records this long. |
+| `durationMs` | integer | yes | 1000–30000. The phone records this long. It includes the sweep, a room tail and a margin for the unknown delay between the phone starting to record and the desktop starting playback. |
 | `sampleRateHz` | integer | yes | Exactly `48000` in v1. |
 | `channels` | integer | yes | Exactly `1` in v1. |
 | `encoding` | string | yes | Exactly `"f32le"` (32-bit little-endian float, −1…+1 nominal). |
@@ -526,7 +545,8 @@ report `capture_result.accepted: false` style local failure, or wait for
 | `pointId` | string | yes | |
 | `accepted` | boolean | yes | |
 | `reason` | string | no | Present when rejected. |
-| `metrics` | object | yes | `{snrDb, driftMs, positionUncertaintyM}`. |
+| `warning` | string | no | Non-fatal quality warning; `accepted` may still be true (for example high clock drift). |
+| `metrics` | object | yes | `{snrDb, driftMs, driftPpm?, positionUncertaintyM}`. `driftMs` is the time error accumulated over the capture; `driftPpm` is the estimated clock-rate difference. |
 | `uncertainty` | object | yes | `{beforeRadiusM, afterRadiusM, improvedPct}`. |
 | `responsePreview` | array | no | Up to 64 `{frequencyHz, splDb}` points for display. |
 
@@ -580,17 +600,21 @@ v1.
 2. Phone moves to `nextPoint`; desktop sends updated `position_guidance` as
    the estimate improves. The phone may show live `level` when available.
 3. Desktop sends `capture_request` when the point is ready; the phone starts a
-   capture of `durationMs` at 48 kHz mono f32.
-4. Phone sends `capture_upload` chunks in order. Sequence 0 starts the point.
+   capture of `durationMs` at 48 kHz mono f32 and sends `capture_ready`.
+4. Desktop acknowledges `capture_ready` and plays the sweep. The phone's
+   recording started before playback, so the deconvolved IR is located by peak
+   picking, not by the timestamp; the desktop does not need the two clocks to
+   agree.
+5. Phone sends `capture_upload` chunks in order. Sequence 0 starts the point.
    `final: true` is the last frame and must carry the total sample count.
-5. Desktop replies with one `ack` for the **final** upload (or an `error`).
+6. Desktop replies with one `ack` for the **final** upload (or an `error`).
    Per-chunk acks are not required and are discouraged. The `ack` means bytes
    were accepted for decoding, not that the point was accepted acoustically.
-6. Desktop sends `capture_result` with the acoustic verdict and the updated
-   uncertainty; the next `position_guidance` follows.
-7. Rejected point: desktop sends `capture_result.accepted: false` with
+7. Desktop sends `capture_result` with the acoustic verdict, drift estimate and
+   the updated uncertainty; the next `position_guidance` follows.
+8. Rejected point: desktop sends `capture_result.accepted: false` with
    `reason`; phone offers **Re-do** and waits for a new `capture_request`.
-8. `survey_ended` ends the flow. The phone MUST stop recording immediately.
+9. `survey_ended` ends the flow. The phone MUST stop recording immediately.
 
 If the connection drops during capture, the phone MUST stop recording, discard
 the partial point by default (privacy and determinism), and show "Desktop
@@ -653,6 +677,7 @@ protocol guarantee.
 | `bypass_release` | momentary A/B | restores pre-hold Correction | Enable Correction that was off |
 | `switch_profile` | active profile | profile + side effects in one snapshot | Partially apply a profile |
 | `survey_join` | survey | `survey` in state | Start capture without `capture_request` |
+| `capture_ready` | survey point | desktop starts sweep playback | Change control state |
 | `capture_upload` | survey point | no control state | Upload desktop audio |
 
 Commands are idempotent where possible. The desktop applies accepted commands
@@ -832,3 +857,4 @@ remote support.
 | Version | Date | Change |
 |---|---|---|
 | 1 | 2026-11-18 | Initial public v1: discovery, pairing, control, survey capture. |
+| 1.1 | 2026-11-19 | Additive: `capture_ready` client message, optional `capture_result.warning` and `capture_metrics.driftPpm`. No wire-major change; readers already ignore unknown fields. |

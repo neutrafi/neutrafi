@@ -22,6 +22,7 @@
 
 mod diagnostics;
 mod drift;
+mod playback;
 mod ring;
 
 #[cfg(target_os = "macos")]
@@ -48,6 +49,10 @@ pub use diagnostics::{
     MAX_NOISE_FLOOR_DBFS as NOISY_ROOM_THRESHOLD_DBFS, MIN_DIRECT_DBFS,
 };
 pub use drift::DriftEstimate as ClockDrift;
+pub use playback::{
+    play_sweep, PlaybackBackend, PlaybackOptions, PlaybackPlan, SweepPlaybackConfig,
+    SweepPlaybackResult, DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
+};
 
 /// Sample rate R1 ships with. Other rates are accepted for bench work.
 pub const DEFAULT_SAMPLE_RATE: u32 = 48_000;
@@ -521,7 +526,7 @@ impl CapturePlan {
     }
 }
 
-fn frames(seconds: f64, sample_rate: u32) -> usize {
+pub(crate) fn frames(seconds: f64, sample_rate: u32) -> usize {
     (seconds * f64::from(sample_rate)).round() as usize
 }
 
@@ -742,7 +747,7 @@ pub struct SessionControl {
 }
 
 impl SessionControl {
-    fn new() -> Arc<Self> {
+    pub(crate) fn new() -> Arc<Self> {
         Arc::new(Self {
             cancelled: AtomicBool::new(false),
             finished: AtomicBool::new(false),

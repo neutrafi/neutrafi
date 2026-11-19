@@ -1,0 +1,11 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-021",
+  "type": "capture_ready",
+  "payload": {
+    "surveyId": "srv_room01",
+    "pointId": "pt_003",
+    "capturedAtMs": 1790000000123
+  }
+}

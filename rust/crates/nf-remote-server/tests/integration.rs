@@ -6,10 +6,11 @@
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
-    CaptureRequest, CaptureResult, CaptureUpload, ErrorCode, Guidance, GuidanceAction, MapPoint,
-    MapSeat, MapSpeaker, Message, MessageBody, PointStatus, PositionGuidance, ProfileKind,
-    ProfileSummary, SampleEncoding, SetVolume, State, SurveyEndReason, SurveyRole, SurveyStatus,
-    Uncertainty, CAPTURE_SAMPLE_RATE_HZ, PROTOCOL_VERSION,
+    CaptureReady, CaptureRequest, CaptureResult, CaptureUpload, ErrorCode, Guidance,
+    GuidanceAction, MapPoint, MapSeat, MapSpeaker, Message, MessageBody, PointStatus,
+    PositionGuidance, ProfileKind, ProfileSummary, SampleEncoding, SetVolume, State,
+    SurveyEndReason, SurveyRole, SurveyStatus, Uncertainty, CAPTURE_SAMPLE_RATE_HZ,
+    PROTOCOL_VERSION,
 };
 use nf_remote_server::{
     pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
@@ -48,6 +49,7 @@ struct TestBackend {
     state: Mutex<State>,
     calls: Mutex<Vec<String>>,
     captured: Mutex<Option<CapturedPoint>>,
+    ready: Mutex<Vec<(String, String)>>,
     survey: bool,
 }
 
@@ -82,6 +84,7 @@ impl TestBackend {
             }),
             calls: Mutex::new(Vec::new()),
             captured: Mutex::new(None),
+            ready: Mutex::new(Vec::new()),
             survey: true,
         })
     }
@@ -187,6 +190,22 @@ impl RemoteBackend for TestBackend {
         })
     }
 
+    fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
+        if !self.survey {
+            return Err(BackendError::survey_not_active());
+        }
+        if survey_id != "srv_test" || point_id != "pt_001" {
+            return Err(BackendError::capture_rejected(
+                "That point is not the current capture request.",
+            ));
+        }
+        self.ready
+            .lock()
+            .unwrap()
+            .push((survey_id.to_string(), point_id.to_string()));
+        Ok(())
+    }
+
     fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
         *self.captured.lock().unwrap() = Some(capture.clone());
         Ok(CaptureOutcome {
@@ -195,9 +214,11 @@ impl RemoteBackend for TestBackend {
                 point_id: capture.point_id.clone(),
                 accepted: true,
                 reason: None,
+                warning: None,
                 metrics: nf_remote_proto::CaptureMetrics {
                     snr_db: 42.0,
                     drift_ms: 0.0,
+                    drift_ppm: None,
                     position_uncertainty_m: 0.1,
                 },
                 uncertainty: nf_remote_proto::UncertaintyDelta {
@@ -614,6 +635,148 @@ async fn a_wrong_or_missing_pin_is_rejected_before_any_message() {
     );
     let exposes = format!("{:?}", result.err().unwrap());
     assert!(exposes.contains("TLS"), "unexpected error: {exposes}");
+
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn capture_ready_starts_playback_and_the_upload_still_completes() {
+    let (server, backend, dir) = start_server("capture-ready").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let mut socket = connect(&server, &server.pin())
+        .await
+        .expect("pinned TLS connect");
+    send(
+        &mut socket,
+        "c-1",
+        MessageBody::Hello(nf_remote_proto::Hello {
+            client_name: "Test Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: nf_remote_proto::Platform::Other,
+            capabilities: vec![
+                nf_remote_proto::Capability::Control,
+                nf_remote_proto::Capability::SurveyMic,
+            ],
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::HelloAck(_)
+    ));
+    send(
+        &mut socket,
+        "c-2",
+        MessageBody::Auth(nf_remote_proto::Auth {
+            method: nf_remote_proto::AuthMethod::PairingToken,
+            token: Some(ticket.token),
+            code: None,
+            device_name: None,
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::AuthOk(_)
+    ));
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::State(_)
+    ));
+    send(
+        &mut socket,
+        "c-3",
+        MessageBody::SurveyJoin(nf_remote_proto::SurveyJoin {
+            survey_id: Some("srv_test".to_string()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::Ack(_)
+    ));
+    assert!(matches!(
+        receive_type(&mut socket, "position_guidance").await.body,
+        MessageBody::PositionGuidance(_)
+    ));
+    assert!(matches!(
+        receive_type(&mut socket, "capture_request").await.body,
+        MessageBody::CaptureRequest(_)
+    ));
+
+    // The phone starts recording and tells the desktop it may play the sweep.
+    send(
+        &mut socket,
+        "c-4",
+        MessageBody::CaptureReady(CaptureReady {
+            survey_id: "srv_test".to_string(),
+            point_id: "pt_001".to_string(),
+            captured_at_ms: Some(1_790_000_000_123),
+        }),
+    )
+    .await;
+    let ready_ack = receive_ack(&mut socket, "capture_ready").await;
+    assert!(matches!(ready_ack.body, MessageBody::Ack(_)));
+    assert_eq!(
+        backend.ready.lock().unwrap().as_slice(),
+        &[("srv_test".to_string(), "pt_001".to_string())]
+    );
+
+    // A wrong point is refused rather than starting a second sweep.
+    send(
+        &mut socket,
+        "c-5",
+        MessageBody::CaptureReady(CaptureReady {
+            survey_id: "srv_test".to_string(),
+            point_id: "pt_002".to_string(),
+            captured_at_ms: None,
+        }),
+    )
+    .await;
+    let rejected = receive(&mut socket).await;
+    match rejected.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::CaptureRejected),
+        other => panic!("expected capture_rejected, got {other:?}"),
+    }
+
+    let samples = vec![0.0_f32; 48_000];
+    let all_bytes = float_bytes(&samples);
+    let chunk_samples = 16_000;
+    for (sequence, chunk) in samples.chunks(chunk_samples).enumerate() {
+        let bytes = float_bytes(chunk);
+        send(
+            &mut socket,
+            &format!("c-up-{sequence}"),
+            MessageBody::CaptureUpload(CaptureUpload {
+                survey_id: "srv_test".to_string(),
+                point_id: "pt_001".to_string(),
+                sequence: sequence as u64,
+                sample_count: chunk.len() as u32,
+                pcm_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
+                sha256: sha256_hex(&bytes),
+                final_chunk: sequence == 2,
+                captured_at_ms: None,
+            }),
+        )
+        .await;
+    }
+    let upload_ack = receive_ack(&mut socket, "capture_upload").await;
+    assert!(matches!(upload_ack.body, MessageBody::Ack(_)));
+    let result = receive_type(&mut socket, "capture_result").await;
+    assert!(matches!(
+        result.body,
+        MessageBody::CaptureResult(CaptureResult { accepted: true, .. })
+    ));
+    let captured = backend
+        .captured
+        .lock()
+        .unwrap()
+        .clone()
+        .expect("capture reached the backend");
+    assert_eq!(captured.samples.len(), 48_000);
+    assert_eq!(captured.sha256, sha256_hex(&all_bytes));
 
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);

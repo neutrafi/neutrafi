@@ -72,6 +72,34 @@ describe('MockServer', () => {
     expect(last(ofType(events, 'error')).payload.code).toBe('not_available');
   });
 
+  test('acknowledges capture_ready for the joined survey', async () => {
+    await server.connect({ demo: true });
+    server.send(makeMessage('c-1', 'survey_join', { surveyId: 'srv_room01', role: 'phone_mic' }));
+    const request = last(ofType(events, 'capture_request')).payload;
+    server.send(
+      makeMessage('c-2', 'capture_ready', {
+        surveyId: request.surveyId,
+        pointId: request.pointId,
+        capturedAtMs: 1790000000123,
+      }),
+    );
+    expect(server.lastReady).toBe(request.pointId);
+    const ack = last(ofType(events, 'ack'));
+    expect(ack.payload.requestType).toBe('capture_ready');
+    expect(ack.payload.replyTo).toBe('c-2');
+  })
+
+  test('rejects capture_ready before joining a survey', async () => {
+    await server.connect({ demo: true });
+    server.send(
+      makeMessage('c-1', 'capture_ready', {
+        surveyId: 'srv_room01',
+        pointId: 'pt_003',
+      }),
+    );
+    expect(last(ofType(events, 'error')).payload.code).toBe('survey_not_active');
+  })
+
   test('runs the survey guidance, capture and result flow', async () => {
     await server.connect({ demo: true });
     server.send(makeMessage('c-1', 'survey_join', { surveyId: 'srv_room01', role: 'phone_mic' }));

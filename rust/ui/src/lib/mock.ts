@@ -76,6 +76,7 @@ function makeSurveyPoints(count: number): RemoteSurveyPoint[] {
       note: position.note,
       status: index === 0 ? 'current' : 'pending',
       captured: false,
+      phase: index === 0 ? 'ready' : 'pending',
     }),
   )
 }
@@ -122,6 +123,24 @@ export function simulateRemotePhoneJoin(): void {
   remoteSurvey.phoneJoined = true
 }
 
+/** Browser-mock only: move the current point into a playback phase. */
+export function simulateRemotePlaybackPhase(phase: 'playing' | 'uploading'): void {
+  if (!remoteSurvey) return
+  const point = remoteSurvey.points.find((candidate) => candidate.status === 'current')
+  if (!point || point.captured) return
+  point.phase = phase
+}
+
+/** Browser-mock only: the desktop started playing the sweep. */
+export function simulateRemotePlayback(): void {
+  simulateRemotePlaybackPhase('playing')
+}
+
+/** Browser-mock only: playback finished and the phone is uploading. */
+export function simulateRemoteUploading(): void {
+  simulateRemotePlaybackPhase('uploading')
+}
+
 /** Browser-mock only: accept the current point and move to the next one. */
 export function simulateRemoteCapture(): void {
   if (!remoteSurvey) return
@@ -137,10 +156,15 @@ export function simulateRemoteCapture(): void {
     irPath: `room/${remoteSurvey.surveyId}/ir/${point.id}.wav`,
     irSha256: '1'.repeat(64),
     analysisId: 'analysis-browser-survey',
+    driftPpm: 12,
+    driftMs: 0.05,
+    warning: undefined,
+    playbackStartHostTimeNs: 42_000_000,
     capturedAtMs: Date.now(),
   }
   point.captured = true
   point.status = 'captured'
+  point.phase = 'captured'
   point.capture = captured
   remoteSurvey.captures = [...remoteSurvey.captures, captured]
   const next = remoteSurvey.points.findIndex((candidate) => !candidate.captured)
@@ -149,6 +173,7 @@ export function simulateRemoteCapture(): void {
     remoteSurvey.pointIndex = remoteSurvey.points.length
   } else {
     remoteSurvey.points[next].status = 'current'
+    remoteSurvey.points[next].phase = 'ready'
     remoteSurvey.pointIndex = next + 1
   }
 }

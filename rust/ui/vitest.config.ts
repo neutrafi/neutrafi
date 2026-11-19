@@ -10,14 +10,15 @@ export default defineConfig({
     },
   },
   test: {
+    // jsdom + userEvent flows need more than the 5 s default on loaded CI
+    // machines; the suite is I/O- and transform-bound, not CPU-bound.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
-    // The pairing/QR tests drive userEvent through several animated sheets and
-    // sit just under the 5 s default when every jsdom file runs in parallel.
-    testTimeout: 15_000,
     // 25 jsdom environments on a 10-core machine starve the UI-heavy tests;
     // four workers keeps the full suite both fast and deterministic.
     maxWorkers: 4,

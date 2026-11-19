@@ -48,6 +48,15 @@ pub trait RemoteBackend: Send + Sync + 'static {
         Err(BackendError::survey_not_active())
     }
 
+    /// The phone has started recording and is ready for the sweep. The desktop
+    /// should start playback without blocking this call. Default: the desktop
+    /// cannot play a survey sweep.
+    fn capture_ready(&self, _survey_id: &str, _point_id: &str) -> Result<(), BackendError> {
+        Err(BackendError::not_available(
+            "This desktop cannot play a survey sweep.",
+        ))
+    }
+
     /// Hand a fully reassembled, SHA-256-verified capture to the desktop.
     /// Default: capture is not supported.
     fn capture_complete(&self, _capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {

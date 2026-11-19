@@ -142,6 +142,10 @@ export function CalibrateScreen() {
           ) : null}
         </View>
 
+        {accepted && result.warning ? (
+          <WarningCard title="Capture warning">{result.warning}</WarningCard>
+        ) : null}
+
         <Card style={{ gap: 10 }}>
           <Eyebrow>Captured response</Eyebrow>
           <ResponseChart points={result.responsePreview} height={150} />

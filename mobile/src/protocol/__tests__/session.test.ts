@@ -114,6 +114,35 @@ describe('NetworkSession', () => {
     expect(transport.closed).toBe(true)
   })
 
+  test('sends capture_ready through the transport before upload', async () => {
+    const transport = new FakeTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect({
+      code: '428137',
+      host: '192.168.1.24',
+      fingerprint: VALID_PIN,
+    })
+    session.captureReady({
+      surveyId: 'srv_room01',
+      pointId: 'pt_003',
+      durationMs: 7000,
+      sampleRateHz: 48000,
+      channels: 1,
+      encoding: 'f32le',
+      maxChunkBytes: 65536,
+    })
+    const sent = transport.sent.at(-1)
+    expect(sent).toMatchObject({
+      type: 'capture_ready',
+      payload: {
+        surveyId: 'srv_room01',
+        pointId: 'pt_003',
+      },
+    })
+    if (sent?.type !== 'capture_ready') throw new Error('expected capture_ready')
+    expect(sent.payload.capturedAtMs).toEqual(expect.any(Number))
+  })
+
   test('uses the short-lived session token when no code is supplied', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)

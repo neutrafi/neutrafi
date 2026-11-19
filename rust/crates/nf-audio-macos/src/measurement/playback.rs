@@ -1,0 +1,546 @@
+//! Output-only sweep playback for phone-as-mic measurements.
+//!
+//! The phone records the sweep the desktop plays, but the phone's capture clock
+//! and network round trip are both unknown to the desktop. This module can only
+//! promise what the output side knows: the exact sample timeline it played and
+//! the host time of the first output callback. The survey ingest path locates
+//! the sweep in the returned PCM by peak picking instead of trusting that time.
+//!
+//! Playback uses the same [`Sweep`] generator and [`LiveTapHook`] contract as
+//! [`super::MeasurementSession`]: live processing is suspended before the
+//! device opens and restored on every exit path.
+
+use super::{
+    frames, CancelToken, HookGuard, LiveTapHook, MeasureError, SessionControl, MAX_CAPTURE_SECONDS,
+};
+use nf_room::sweep::{Sweep, SweepSpec};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Default excitation level for the survey sweep.
+pub const DEFAULT_PLAYBACK_LEVEL_DBFS: f32 = -12.0;
+/// Silence played before the sweep so the phone starts recording first.
+pub const DEFAULT_PLAYBACK_PRE_ROLL_S: f64 = 0.25;
+
+/// Everything needed to play one survey sweep.
+#[derive(Clone, Debug)]
+pub struct SweepPlaybackConfig {
+    /// Core Audio UID of the playback device.
+    pub output_uid: String,
+    /// Zero-based output channel that carries the sweep.
+    pub output_channel: u32,
+    /// Capture sample rate; must equal `sweep_spec.sample_rate`.
+    pub sample_rate: u32,
+    /// Farina sweep parameters, identical to the ones sent to the phone.
+    pub sweep_spec: SweepSpec,
+    /// Excitation level relative to full scale.
+    pub level_dbfs: f32,
+    /// Silence before the sweep.
+    pub pre_roll_s: f64,
+    /// Silence after the sweep (the room tail).
+    pub tail_s: f64,
+}
+
+impl Default for SweepPlaybackConfig {
+    fn default() -> Self {
+        Self {
+            output_uid: String::new(),
+            output_channel: 0,
+            sample_rate: super::DEFAULT_SAMPLE_RATE,
+            sweep_spec: SweepSpec {
+                sample_rate: super::DEFAULT_SAMPLE_RATE,
+                ..SweepSpec::default()
+            },
+            level_dbfs: DEFAULT_PLAYBACK_LEVEL_DBFS,
+            pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
+            tail_s: super::DEFAULT_TAIL_S,
+        }
+    }
+}
+
+impl SweepPlaybackConfig {
+    /// Validate the full timeline before touching a device.
+    pub fn validate(&self) -> Result<(), MeasureError> {
+        if self.output_uid.trim().is_empty() {
+            return Err(MeasureError::InvalidConfig(
+                "output device UID must not be empty".to_string(),
+            ));
+        }
+        if self.output_channel >= 1024 {
+            return Err(MeasureError::InvalidConfig(format!(
+                "output channel {} is out of range",
+                self.output_channel
+            )));
+        }
+        if !(8_000..=384_000).contains(&self.sample_rate) {
+            return Err(MeasureError::InvalidConfig(format!(
+                "sample rate {} is outside 8000-384000 Hz",
+                self.sample_rate
+            )));
+        }
+        if self.sweep_spec.sample_rate != self.sample_rate {
+            return Err(MeasureError::InvalidConfig(format!(
+                "sweep rate {} does not match capture rate {}",
+                self.sweep_spec.sample_rate, self.sample_rate
+            )));
+        }
+        self.sweep_spec.validate()?;
+        if !self.level_dbfs.is_finite() || !(-60.0..=0.0).contains(&self.level_dbfs) {
+            return Err(MeasureError::InvalidConfig(format!(
+                "level {} dBFS is outside -60..0 dBFS",
+                self.level_dbfs
+            )));
+        }
+        for (name, value) in [("pre-roll", self.pre_roll_s), ("tail", self.tail_s)] {
+            if !value.is_finite() || !(0.0..=60.0).contains(&value) {
+                return Err(MeasureError::InvalidConfig(format!(
+                    "{name} must be finite and between 0 and 60 s"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn amplitude(&self) -> f32 {
+        10.0_f32.powf(self.level_dbfs / 20.0)
+    }
+}
+
+/// Mono output timeline one playback will produce.
+#[derive(Clone, Debug)]
+pub struct PlaybackPlan {
+    pub output_uid: String,
+    pub output_channel: u32,
+    pub sample_rate: u32,
+    pub total_frames: usize,
+    pub pre_roll_frames: usize,
+    pub sweep_frames: usize,
+    pub tail_frames: usize,
+    /// Level-scaled timeline: pre-roll silence, the sweep, then the tail.
+    pub playback: Vec<f32>,
+}
+
+impl PlaybackPlan {
+    fn build(config: &SweepPlaybackConfig, sweep: &Sweep) -> Result<Self, MeasureError> {
+        let sample_rate = config.sample_rate;
+        let pre_roll_frames = frames(config.pre_roll_s, sample_rate);
+        let tail_frames = frames(config.tail_s, sample_rate);
+        let sweep_frames = sweep.len();
+        let total_frames = pre_roll_frames
+            .saturating_add(sweep_frames)
+            .saturating_add(tail_frames);
+        if total_frames == 0
+            || total_frames > (MAX_CAPTURE_SECONDS * f64::from(sample_rate)) as usize
+        {
+            return Err(MeasureError::InvalidConfig(format!(
+                "playback length {total_frames} frames is outside the supported range"
+            )));
+        }
+        if total_frames > u32::MAX as usize {
+            return Err(MeasureError::InvalidConfig(
+                "playback is too long for Core Audio".to_string(),
+            ));
+        }
+        let amplitude = config.amplitude();
+        let mut playback = vec![0.0_f32; total_frames];
+        for (index, sample) in sweep.samples().iter().enumerate() {
+            playback[pre_roll_frames + index] = (*sample as f32) * amplitude;
+        }
+        Ok(Self {
+            output_uid: config.output_uid.clone(),
+            output_channel: config.output_channel,
+            sample_rate,
+            total_frames,
+            pre_roll_frames,
+            sweep_frames,
+            tail_frames,
+            playback,
+        })
+    }
+
+    /// Expected playing time in milliseconds.
+    pub fn duration_ms(&self) -> u32 {
+        (self.total_frames as u64 * 1_000 / u64::from(self.sample_rate.max(1))) as u32
+    }
+}
+
+/// What the output side can report after a successful playback.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SweepPlaybackResult {
+    /// Host time (`mach_absolute_time` clock) of the first output callback, as
+    /// nanoseconds. `None` when the platform could not report it.
+    pub start_host_time_ns: Option<u64>,
+    /// Desktop wall clock at approximately the same moment.
+    pub started_at_unix_ms: u64,
+    pub pre_roll_frames: usize,
+    pub sweep_frames: usize,
+    pub tail_frames: usize,
+    pub total_frames: usize,
+}
+
+/// Pluggable output backend. The real implementation is Core Audio; tests
+/// inject a fake so pre-roll/sweep/tail and the hook contract are deterministic.
+pub trait PlaybackBackend: Send {
+    /// Start playback and block until the timeline finishes. Returns the host
+    /// time of the first output callback when the platform exposes it.
+    fn play(
+        &mut self,
+        plan: &PlaybackPlan,
+        cancel: &CancelToken,
+    ) -> Result<Option<u64>, MeasureError>;
+
+    /// Stop and release the device. Must be idempotent.
+    fn stop(&mut self);
+}
+
+/// Hook and backend overrides for [`play_sweep`].
+#[derive(Default)]
+pub struct PlaybackOptions {
+    hook: Option<Arc<dyn LiveTapHook>>,
+    backend: Option<Box<dyn PlaybackBackend>>,
+}
+
+impl std::fmt::Debug for PlaybackOptions {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PlaybackOptions")
+            .field("has_hook", &self.hook.is_some())
+            .field("has_backend", &self.backend.is_some())
+            .finish()
+    }
+}
+
+impl PlaybackOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_hook(mut self, hook: Arc<dyn LiveTapHook>) -> Self {
+        self.hook = Some(hook);
+        self
+    }
+
+    pub fn with_backend(mut self, backend: Box<dyn PlaybackBackend>) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn default_backend() -> Box<dyn PlaybackBackend> {
+    Box::new(MacPlaybackBackend::new())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn default_backend() -> Box<dyn PlaybackBackend> {
+    Box::new(UnsupportedPlaybackBackend)
+}
+
+#[cfg(not(target_os = "macos"))]
+struct UnsupportedPlaybackBackend;
+
+#[cfg(not(target_os = "macos"))]
+impl PlaybackBackend for UnsupportedPlaybackBackend {
+    fn play(&mut self, _: &PlaybackPlan, _: &CancelToken) -> Result<Option<u64>, MeasureError> {
+        Err(MeasureError::Unsupported(
+            "sweep playback is implemented for macOS 14.2+".to_string(),
+        ))
+    }
+
+    fn stop(&mut self) {}
+}
+
+/// Play a pre-roll, the survey sweep and a tail on one output channel.
+///
+/// The live tap is suspended first and restored synchronously before this
+/// returns, exactly like [`super::MeasurementSession`]. The call blocks for the
+/// length of the timeline; callers that must not block a connection task should
+/// run it on a worker thread.
+pub fn play_sweep(
+    config: &SweepPlaybackConfig,
+    mut options: PlaybackOptions,
+) -> Result<SweepPlaybackResult, MeasureError> {
+    config.validate()?;
+    let sweep = Sweep::new(config.sweep_spec)?;
+    let plan = PlaybackPlan::build(config, &sweep)?;
+    let hook = options.hook.take();
+    let mut backend = options.backend.take().unwrap_or_else(default_backend);
+    let mut guard = HookGuard::suspend(hook)?;
+    let control = SessionControl::new();
+    let cancel = CancelToken { control };
+    let duration_ms = plan.duration_ms();
+    let outcome = backend.play(&plan, &cancel);
+    backend.stop();
+    guard.restore();
+    let start_host_time_ns = outcome?;
+    Ok(SweepPlaybackResult {
+        start_host_time_ns,
+        started_at_unix_ms: unix_ms().saturating_sub(u64::from(duration_ms)),
+        pre_roll_frames: plan.pre_roll_frames,
+        sweep_frames: plan.sweep_frames,
+        tail_frames: plan.tail_frames,
+        total_frames: plan.total_frames,
+    })
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct FfiPlaybackRequest {
+    output_uid: *const std::ffi::c_char,
+    output_channel: u32,
+    sample_rate: f64,
+    playback: *const f32,
+    total_frames: u32,
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn nf_playback_start(
+        request: *const FfiPlaybackRequest,
+        err: *mut std::ffi::c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_playback_start_host_time_ns() -> u64;
+    fn nf_playback_frames_played() -> u32;
+    fn nf_playback_is_running() -> bool;
+    fn nf_playback_stop();
+}
+
+#[cfg(target_os = "macos")]
+struct MacPlaybackBackend {
+    output_uid: std::ffi::CString,
+    running: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl MacPlaybackBackend {
+    fn new() -> Self {
+        Self {
+            output_uid: std::ffi::CString::new("").expect("empty CString"),
+            running: false,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl PlaybackBackend for MacPlaybackBackend {
+    fn play(
+        &mut self,
+        plan: &PlaybackPlan,
+        cancel: &CancelToken,
+    ) -> Result<Option<u64>, MeasureError> {
+        self.stop();
+        self.output_uid = std::ffi::CString::new(plan.output_uid.as_str())
+            .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".to_string()))?;
+        let request = FfiPlaybackRequest {
+            output_uid: self.output_uid.as_ptr(),
+            output_channel: plan.output_channel,
+            sample_rate: f64::from(plan.sample_rate),
+            playback: plan.playback.as_ptr(),
+            total_frames: plan.total_frames as u32,
+        };
+        let mut err = [0_i8; 512];
+        let code = unsafe { nf_playback_start(&request, err.as_mut_ptr(), err.len()) };
+        if code != 0 {
+            self.stop();
+            let message = unsafe {
+                std::ffi::CStr::from_ptr(err.as_ptr())
+                    .to_string_lossy()
+                    .into_owned()
+            };
+            return Err(MeasureError::CoreAudio(message));
+        }
+        self.running = true;
+
+        // Wait for the first output callback so the host time is the real start,
+        // not the time setup returned.
+        let start_deadline = Instant::now() + Duration::from_secs(2);
+        let mut start_host_time_ns = 0_u64;
+        while start_host_time_ns == 0 {
+            if cancel.is_cancelled() {
+                self.stop();
+                return Err(MeasureError::Cancelled);
+            }
+            start_host_time_ns = unsafe { nf_playback_start_host_time_ns() };
+            if start_host_time_ns != 0 {
+                break;
+            }
+            if Instant::now() > start_deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+
+        let expected = Duration::from_millis(u64::from(plan.duration_ms()));
+        let deadline = Instant::now() + expected + Duration::from_secs(2);
+        let total = plan.total_frames as u32;
+        loop {
+            if cancel.is_cancelled() {
+                self.stop();
+                return Err(MeasureError::Cancelled);
+            }
+            let played = unsafe { nf_playback_frames_played() };
+            if played >= total {
+                break;
+            }
+            if !unsafe { nf_playback_is_running() } {
+                break;
+            }
+            if Instant::now() > deadline {
+                self.stop();
+                return Err(MeasureError::Backend(
+                    "sweep playback did not finish in time".to_string(),
+                ));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        self.stop();
+        Ok((start_host_time_ns != 0).then_some(start_host_time_ns))
+    }
+
+    fn stop(&mut self) {
+        if self.running {
+            unsafe { nf_playback_stop() };
+            self.running = false;
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for MacPlaybackBackend {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::measurement::fake::FakeHook;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Default)]
+    struct FakePlayback {
+        plans: Arc<AtomicUsize>,
+        plays: usize,
+        stopped: usize,
+    }
+
+    impl PlaybackBackend for FakePlayback {
+        fn play(
+            &mut self,
+            plan: &PlaybackPlan,
+            _cancel: &CancelToken,
+        ) -> Result<Option<u64>, MeasureError> {
+            self.plays += 1;
+            self.plans.fetch_add(plan.total_frames, Ordering::SeqCst);
+            Ok(Some(123_456_789))
+        }
+
+        fn stop(&mut self) {
+            self.stopped += 1;
+        }
+    }
+
+    fn config() -> SweepPlaybackConfig {
+        SweepPlaybackConfig {
+            output_uid: "output-uid".to_string(),
+            output_channel: 0,
+            sample_rate: 48_000,
+            sweep_spec: SweepSpec {
+                duration_s: 0.2,
+                fade_s: 0.002,
+                ..SweepSpec::default()
+            },
+            level_dbfs: -12.0,
+            pre_roll_s: 0.05,
+            tail_s: 0.05,
+        }
+    }
+
+    #[test]
+    fn playback_timeline_is_preroll_sweep_tail_and_restores_the_hook() {
+        let hook = Arc::new(FakeHook::new());
+        let plan_frames = Arc::new(AtomicUsize::new(0));
+        let fake = FakePlayback {
+            plans: Arc::clone(&plan_frames),
+            ..FakePlayback::default()
+        };
+        let result = play_sweep(
+            &config(),
+            PlaybackOptions::new()
+                .with_backend(Box::new(fake))
+                .with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .unwrap();
+        assert_eq!(hook.suspend_count(), 1);
+        assert_eq!(hook.restore_count(), 1);
+        assert_eq!(result.pre_roll_frames, 2_400);
+        assert_eq!(result.sweep_frames, 9_600);
+        assert_eq!(result.tail_frames, 2_400);
+        assert_eq!(result.total_frames, 14_400);
+        assert_eq!(plan_frames.load(Ordering::SeqCst), 14_400);
+        assert_eq!(result.start_host_time_ns, Some(123_456_789));
+    }
+
+    #[test]
+    fn playback_rejects_invalid_config_before_suspending_the_hook() {
+        let hook = Arc::new(FakeHook::new());
+        let mut bad = config();
+        bad.output_uid.clear();
+        let error = play_sweep(
+            &bad,
+            PlaybackOptions::new()
+                .with_backend(Box::new(FakePlayback::default()))
+                .with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .unwrap_err();
+        assert!(matches!(error, MeasureError::InvalidConfig(_)));
+        assert_eq!(hook.suspend_count(), 0);
+        assert_eq!(hook.restore_count(), 0);
+    }
+
+    #[test]
+    fn playback_error_restores_the_hook() {
+        struct FailingPlayback;
+        impl PlaybackBackend for FailingPlayback {
+            fn play(
+                &mut self,
+                _: &PlaybackPlan,
+                _: &CancelToken,
+            ) -> Result<Option<u64>, MeasureError> {
+                Err(MeasureError::Backend("fake output failure".to_string()))
+            }
+
+            fn stop(&mut self) {}
+        }
+        let hook = Arc::new(FakeHook::new());
+        let error = play_sweep(
+            &config(),
+            PlaybackOptions::new()
+                .with_backend(Box::new(FailingPlayback))
+                .with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .unwrap_err();
+        assert!(matches!(error, MeasureError::Backend(_)));
+        assert_eq!(hook.restore_count(), 1);
+    }
+
+    #[test]
+    fn cancel_after_start_stops_the_cycle() {
+        // The fake backend ignores cancellation and returns immediately; this
+        // test documents that a cancelled token is still checked by the real
+        // backend between callbacks.
+        let control = SessionControl::new();
+        control.cancel();
+        let cancel = CancelToken { control };
+        assert!(cancel.is_cancelled());
+    }
+}

@@ -8,7 +8,9 @@
 use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
 use crate::AppState;
-use neutrafi_desktop::survey_session::{SurveyError, SurveyEvent, SurveyHub, SurveySnapshot};
+use neutrafi_desktop::survey_session::{
+    PlaybackReport, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
+};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, State as RemoteState,
     SurveyEndReason, SurveyRole,
@@ -329,6 +331,10 @@ impl RemoteBackend for DesktopRemoteBackend {
         self.surveys.join(survey_id, role)
     }
 
+    fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
+        self.surveys.capture_ready(survey_id, point_id)
+    }
+
     fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
         self.surveys.capture_complete(capture)
     }
@@ -358,6 +364,13 @@ impl RemoteManager {
         surveys.set_analysis_sink(Arc::new(|ir, sample_rate, source| {
             crate::room_commands::ingest_survey_capture(ir, sample_rate, source)
         }));
+        #[cfg(target_os = "macos")]
+        {
+            let playback_app = app.clone();
+            surveys.set_playback_sink(Arc::new(move |settings| {
+                play_survey_sweep(&playback_app, settings)
+            }));
+        }
         Self {
             data_dir,
             surveys,
@@ -374,6 +387,50 @@ impl RemoteManager {
             *slot = server;
         }
     }
+}
+
+/// Output-side sweep playback for the desktop hand-off.
+///
+/// Runs on the survey worker thread; the survey session already marked the
+/// position as `playing`. Live correction is suspended through the same hook
+/// the local measurement path uses and restored before this returns.
+#[cfg(target_os = "macos")]
+fn play_survey_sweep(
+    app: &AppHandle,
+    settings: neutrafi_desktop::survey_session::SweepSettings,
+) -> Result<PlaybackReport, String> {
+    use nf_audio_macos::{
+        play_sweep, PlaybackOptions, SweepPlaybackConfig, DEFAULT_PLAYBACK_LEVEL_DBFS,
+        DEFAULT_PLAYBACK_PRE_ROLL_S,
+    };
+
+    let output_uid = nf_audio_macos::default_output_uid().map_err(|error| error.to_string())?;
+    let hook =
+        crate::measure_commands::build_hook(app, true).map_err(|error| error.message.clone())?;
+    let config = SweepPlaybackConfig {
+        output_uid,
+        output_channel: 0,
+        sample_rate: settings.sample_rate_hz,
+        sweep_spec: nf_audio_macos::SweepSpec {
+            start_hz: settings.start_hz,
+            end_hz: settings.end_hz,
+            duration_s: settings.duration_s,
+            sample_rate: settings.sample_rate_hz,
+            fade_s: settings.fade_s,
+        },
+        level_dbfs: DEFAULT_PLAYBACK_LEVEL_DBFS,
+        pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
+        tail_s: f64::from(settings.tail_ms) / 1_000.0,
+    };
+    let result = play_sweep(&config, PlaybackOptions::new().with_hook(hook))
+        .map_err(|error| error.to_string())?;
+    let duration_ms =
+        (result.total_frames as u64 * 1_000 / u64::from(settings.sample_rate_hz.max(1))) as u32;
+    Ok(PlaybackReport {
+        start_host_time_ns: result.start_host_time_ns,
+        started_at_ms: result.started_at_unix_ms,
+        duration_ms,
+    })
 }
 
 static MANAGER: OnceLock<Arc<RemoteManager>> = OnceLock::new();

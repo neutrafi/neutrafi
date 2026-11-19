@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <mach/mach_time.h>
 
 #define NF_MEASURE_UID_MAX 256
 #define NF_MEASURE_NAME_MAX 256
@@ -701,4 +702,205 @@ uint32_t nf_measure_frames_seen(void) {
 
 bool nf_measure_overran(void) {
     return atomic_load(&g_overrun);
+}
+
+// ---------------------------------------------------------------------------
+// Output-only survey sweep playback
+// ---------------------------------------------------------------------------
+
+typedef struct {
+    const char *output_uid;
+    uint32_t output_channel;
+    double sample_rate;
+    const float *playback;
+    uint32_t total_frames;
+} NFPlaybackRequest;
+
+static AudioObjectID g_play_device = kAudioObjectUnknown;
+static AudioDeviceIOProcID g_play_proc = NULL;
+static const float *g_play_playback = NULL;
+static uint32_t g_play_total_frames = 0;
+static uint32_t g_playback_pos = 0;
+static uint32_t g_play_output_channel = 0;
+static atomic_bool g_play_running = false;
+static atomic_bool g_play_started = false;
+static atomic_ullong g_play_start_host_time = 0;
+static atomic_uint g_play_frames_played = 0;
+
+static void playback_cleanup(void) {
+    atomic_store(&g_play_running, false);
+    if (g_play_device != kAudioObjectUnknown) {
+        if (g_play_proc) {
+            AudioDeviceStop(g_play_device, g_play_proc);
+            AudioDeviceDestroyIOProcID(g_play_device, g_play_proc);
+            g_play_proc = NULL;
+        }
+        g_play_device = kAudioObjectUnknown;
+    }
+    g_play_playback = NULL;
+    g_play_total_frames = 0;
+    g_playback_pos = 0;
+    g_play_output_channel = 0;
+    atomic_store(&g_play_started, false);
+    atomic_store(&g_play_start_host_time, 0);
+    atomic_store(&g_play_frames_played, 0);
+}
+
+static OSStatus playback_io_proc(AudioObjectID device,
+                                 const AudioTimeStamp *now,
+                                 const AudioBufferList *input_data,
+                                 const AudioTimeStamp *input_time,
+                                 AudioBufferList *output_data,
+                                 const AudioTimeStamp *output_time,
+                                 void *client_data) {
+    (void)device; (void)now; (void)input_data; (void)input_time; (void)client_data;
+    if (!output_data) return noErr;
+
+    uint32_t output_frames = UINT32_MAX;
+    for (UInt32 b = 0; b < output_data->mNumberBuffers; b++) {
+        AudioBuffer *buffer = &output_data->mBuffers[b];
+        if (buffer->mData && buffer->mDataByteSize && buffer->mNumberChannels) {
+            uint32_t frames = buffer->mDataByteSize /
+                              (buffer->mNumberChannels * (UInt32)sizeof(float));
+            if (frames < output_frames) output_frames = frames;
+        }
+    }
+    if (output_frames == UINT32_MAX) output_frames = 0;
+
+    if (!atomic_load(&g_play_running) || !g_play_playback || output_frames == 0) {
+        for (UInt32 b = 0; b < output_data->mNumberBuffers; b++) {
+            AudioBuffer *buffer = &output_data->mBuffers[b];
+            if (buffer->mData && buffer->mDataByteSize) {
+                memset(buffer->mData, 0, buffer->mDataByteSize);
+            }
+        }
+        return noErr;
+    }
+
+    if (!atomic_load(&g_play_started)) {
+        uint64_t host_time = (output_time && output_time->mHostTime != 0)
+                                 ? output_time->mHostTime
+                                 : mach_absolute_time();
+        atomic_store(&g_play_start_host_time, host_time);
+        atomic_store(&g_play_started, true);
+    }
+
+    uint32_t play_pos = g_playback_pos;
+    uint32_t channels_base = 0;
+    for (UInt32 b = 0; b < output_data->mNumberBuffers; b++) {
+        AudioBuffer *buffer = &output_data->mBuffers[b];
+        uint32_t channels = buffer->mNumberChannels;
+        if (channels == 0) continue;
+        if (!buffer->mData) {
+            channels_base += channels;
+            continue;
+        }
+        float *samples = (float *)buffer->mData;
+        for (uint32_t c = 0; c < channels; c++) {
+            uint32_t global_channel = channels_base + c;
+            if (global_channel == g_play_output_channel) {
+                for (uint32_t i = 0; i < output_frames; i++) {
+                    uint32_t index = play_pos + i;
+                    float value = index < g_play_total_frames ? g_play_playback[index] : 0.0f;
+                    samples[(size_t)i * channels + c] = value;
+                }
+            } else {
+                for (uint32_t i = 0; i < output_frames; i++) {
+                    samples[(size_t)i * channels + c] = 0.0f;
+                }
+            }
+        }
+        channels_base += channels;
+    }
+    play_pos += output_frames;
+    g_playback_pos = play_pos;
+    atomic_fetch_add(&g_play_frames_played, output_frames);
+    if (play_pos >= g_play_total_frames) {
+        atomic_store(&g_play_running, false);
+    }
+    return noErr;
+}
+
+int nf_playback_start(const NFPlaybackRequest *request, char *err, size_t err_len) {
+    if (!request || !request->output_uid || !request->playback ||
+        request->total_frames == 0) {
+        set_error(err, err_len, "invalid playback request");
+        return -1;
+    }
+    if (atomic_load(&g_play_running)) {
+        set_error(err, err_len, "sweep playback is already running");
+        return -2;
+    }
+    atomic_store(&g_play_started, false);
+    atomic_store(&g_play_start_host_time, 0);
+    atomic_store(&g_play_frames_played, 0);
+
+    @autoreleasepool {
+        NSString *output_uid = [NSString stringWithUTF8String:request->output_uid];
+        if (!output_uid) {
+            set_error(err, err_len, "invalid output device UID");
+            return -3;
+        }
+        AudioObjectID output = kAudioObjectUnknown;
+        if (device_for_uid(output_uid, &output) != noErr || output == kAudioObjectUnknown) {
+            set_error(err, err_len, "output device not found");
+            return -4;
+        }
+        uint32_t output_channels = 0;
+        if (get_channel_count(output, kAudioObjectPropertyScopeOutput, &output_channels) != noErr ||
+            output_channels == 0) {
+            set_error(err, err_len, "output device has no output channels");
+            return -5;
+        }
+        if (request->output_channel >= output_channels) {
+            set_error(err, err_len, "output channel is out of range");
+            return -6;
+        }
+        set_nominal_rate(output, request->sample_rate);
+        if (!wait_for_rate(output, request->sample_rate)) {
+            set_error(err, err_len, "output device did not reach the requested rate");
+            return -7;
+        }
+
+        g_play_device = output;
+        g_play_playback = request->playback;
+        g_play_total_frames = request->total_frames;
+        g_playback_pos = 0;
+        g_play_output_channel = request->output_channel;
+
+        OSStatus status = AudioDeviceCreateIOProcID(output, playback_io_proc, NULL, &g_play_proc);
+        if (status != noErr || !g_play_proc) {
+            playback_cleanup();
+            set_error(err, err_len, "cannot create playback IOProc");
+            return -8;
+        }
+        atomic_store(&g_play_running, true);
+        status = AudioDeviceStart(output, g_play_proc);
+        if (status != noErr) {
+            playback_cleanup();
+            set_error(err, err_len, "cannot start playback IOProc");
+            return -9;
+        }
+    }
+    return 0;
+}
+
+uint64_t nf_playback_start_host_time_ns(void) {
+    uint64_t host_time = atomic_load(&g_play_start_host_time);
+    if (host_time == 0) return 0;
+    return (uint64_t)AudioConvertHostTimeToNanos(host_time);
+}
+
+uint32_t nf_playback_frames_played(void) {
+    return atomic_load(&g_play_frames_played);
+}
+
+bool nf_playback_is_running(void) {
+    return atomic_load(&g_play_running);
+}
+
+void nf_playback_stop(void) {
+    @autoreleasepool {
+        playback_cleanup();
+    }
 }

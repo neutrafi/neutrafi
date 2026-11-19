@@ -103,6 +103,7 @@ pub enum MessageBody {
     SurveyJoin(SurveyJoin),
     PositionGuidance(PositionGuidance),
     CaptureRequest(CaptureRequest),
+    CaptureReady(CaptureReady),
     CaptureUpload(CaptureUpload),
     CaptureResult(CaptureResult),
     SurveyEnded(SurveyEnded),
@@ -128,6 +129,7 @@ impl MessageBody {
             Self::SurveyJoin(_) => "survey_join",
             Self::PositionGuidance(_) => "position_guidance",
             Self::CaptureRequest(_) => "capture_request",
+            Self::CaptureReady(_) => "capture_ready",
             Self::CaptureUpload(_) => "capture_upload",
             Self::CaptureResult(_) => "capture_result",
             Self::SurveyEnded(_) => "survey_ended",
@@ -190,6 +192,7 @@ impl Message {
             MessageBody::SurveyJoin(join) => join.validate(),
             MessageBody::PositionGuidance(guidance) => guidance.validate(),
             MessageBody::CaptureRequest(request) => request.validate(),
+            MessageBody::CaptureReady(ready) => ready.validate(),
             MessageBody::CaptureUpload(upload) => upload.validate(),
             MessageBody::CaptureResult(result) => result.validate(),
             MessageBody::SurveyEnded(ended) => ended.validate(),
@@ -910,6 +913,34 @@ impl CaptureRequest {
     }
 }
 
+/// `capture_ready`: the phone has started recording and the desktop may play
+/// the sweep. Additive in wire v1; old clients never send it, and servers that
+/// do not know it answer `unknown_message` without breaking the capture flow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureReady {
+    /// Survey id.
+    pub survey_id: String,
+    /// Point id from `capture_request`.
+    pub point_id: String,
+    /// Phone clock timestamp, display/diagnostics only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub captured_at_ms: Option<i64>,
+}
+
+impl CaptureReady {
+    fn validate(&self) -> Result<(), ProtocolError> {
+        validate_message_id(&self.survey_id)?;
+        validate_message_id(&self.point_id)?;
+        if let Some(ms) = self.captured_at_ms {
+            if ms < 0 {
+                return Err(invalid("capturedAtMs", "must be non-negative"));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `capture_upload` chunk.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -967,6 +998,9 @@ pub struct CaptureResult {
     /// Reason when rejected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Non-fatal quality warning; `accepted` may still be true.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// Capture metrics.
     pub metrics: CaptureMetrics,
     /// Uncertainty improvement.
@@ -980,8 +1014,16 @@ impl CaptureResult {
     fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
         validate_message_id(&self.point_id)?;
+        if let Some(warning) = &self.warning {
+            if warning.is_empty() || warning.len() > 200 {
+                return Err(invalid("warning", "must be 1..=200 characters"));
+            }
+        }
         validate_finite("metrics.snrDb", self.metrics.snr_db, 0.0, 120.0)?;
         validate_finite("metrics.driftMs", self.metrics.drift_ms, -1000.0, 1000.0)?;
+        if let Some(ppm) = self.metrics.drift_ppm {
+            validate_finite("metrics.driftPpm", ppm, -10_000.0, 10_000.0)?;
+        }
         validate_finite(
             "metrics.positionUncertaintyM",
             self.metrics.position_uncertainty_m,
@@ -1030,8 +1072,11 @@ impl CaptureResult {
 pub struct CaptureMetrics {
     /// Signal-to-noise estimate.
     pub snr_db: f64,
-    /// Clock drift estimate.
+    /// Clock drift accumulated over the capture, in milliseconds.
     pub drift_ms: f64,
+    /// Clock drift estimate in parts per million, when measurable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub drift_ppm: Option<f64>,
     /// Position uncertainty after the capture.
     pub position_uncertainty_m: f64,
 }

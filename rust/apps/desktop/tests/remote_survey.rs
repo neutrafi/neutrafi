@@ -9,8 +9,8 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use neutrafi_desktop::survey_session::{SurveyEvent, SurveyHub, SweepSettings};
 use nf_remote_proto::{
-    AuthMethod, Capability, CaptureUpload, ErrorCode, Hello, Message, MessageBody, Platform,
-    ProfileKind, SetVolume, State, SurveyJoin, SurveyRole, CAPTURE_SAMPLE_RATE_HZ,
+    AuthMethod, Capability, CaptureReady, CaptureUpload, ErrorCode, Hello, Message, MessageBody,
+    Platform, ProfileKind, SetVolume, State, SurveyJoin, SurveyRole, CAPTURE_SAMPLE_RATE_HZ,
 };
 use nf_remote_server::{
     pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
@@ -113,6 +113,10 @@ impl RemoteBackend for TestBackend {
         role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
         self.surveys.join(survey_id, role)
+    }
+
+    fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
+        self.surveys.capture_ready(survey_id, point_id)
     }
 
     fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
@@ -340,8 +344,23 @@ async fn phone_joins_uploads_and_the_capture_becomes_available() {
         other => panic!("expected capture_request, got {other:?}"),
     };
     assert_eq!(request.sample_rate_hz, 48_000);
-    assert_eq!(request.duration_ms, 1_500);
+    assert_eq!(request.duration_ms, 3_500);
     assert_eq!(request.max_chunk_bytes, 65_536);
+
+    // The phone starts recording and reports ready; no output sink is installed
+    // in this harness, so the hub advances to uploading immediately.
+    send(
+        &mut socket,
+        "c-ready",
+        MessageBody::CaptureReady(CaptureReady {
+            survey_id: survey_id.clone(),
+            point_id: request.point_id.clone(),
+            captured_at_ms: Some(1_790_000_000_123),
+        }),
+    )
+    .await;
+    let ready_ack = receive_type(&mut socket, "ack").await;
+    assert!(matches!(ready_ack.body, MessageBody::Ack(_)));
 
     let recording = recording_for(&survey_sweep());
     let chunk_samples = 16_000;

@@ -34,6 +34,25 @@ describe('PhoneHandoff', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('shows playing, uploading and captured per position', async () => {
+    const user = userEvent.setup()
+    render(<PhoneHandoff onClose={vi.fn()} />)
+    await screen.findByTestId('phone-handoff-code')
+    await user.click(screen.getByRole('button', { name: 'Simulate pairing' }))
+
+    await user.click(screen.getByRole('button', { name: 'Simulate sweep' }))
+    expect(await screen.findByTestId('phone-position-1')).toHaveTextContent('Playing sweep…')
+
+    await user.click(screen.getByRole('button', { name: 'Simulate upload' }))
+    expect(await screen.findByTestId('phone-position-1')).toHaveTextContent('Uploading…')
+
+    await user.click(screen.getByRole('button', { name: 'Simulate capture' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('phone-position-1')).toHaveTextContent('Captured'),
+    )
+    expect(screen.getByTestId('phone-position-2')).toHaveTextContent('Current')
+  })
+
   it('can stop the survey from the sheet', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()

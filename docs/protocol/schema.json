@@ -432,6 +432,11 @@
           "minimum": -1000,
           "maximum": 1000
         },
+        "driftPpm": {
+          "type": "number",
+          "minimum": -10000,
+          "maximum": 10000
+        },
         "positionUncertaintyM": {
           "type": "number",
           "minimum": 0,
@@ -991,6 +996,32 @@
         "maxChunkBytes"
       ]
     },
+    "captureReady": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "pointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9_.:-]+$"
+        },
+        "capturedAtMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointId"
+      ]
+    },
     "captureUpload": {
       "type": "object",
       "additionalProperties": false,
@@ -1061,6 +1092,11 @@
           "type": "boolean"
         },
         "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "warning": {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
@@ -1555,6 +1591,34 @@
         }
       }
     },
+    "message_capture_ready": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "capture_ready"
+        },
+        "payload": {
+          "$ref": "#/$defs/captureReady"
+        }
+      }
+    },
     "message_capture_upload": {
       "type": "object",
       "additionalProperties": false,
@@ -1688,6 +1752,9 @@
     },
     {
       "$ref": "#/$defs/message_capture_request"
+    },
+    {
+      "$ref": "#/$defs/message_capture_ready"
     },
     {
       "$ref": "#/$defs/message_capture_upload"

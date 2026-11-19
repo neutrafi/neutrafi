@@ -28,7 +28,8 @@ Files (one per message type):
 | `error.json` | desktop → phone | `pairing_invalid` example |
 | `survey_join.json` | phone → desktop | join as phone mic |
 | `position_guidance.json` | desktop → phone | map, next point, uncertainty, level |
-| `capture_request.json` | desktop → phone | 8 s 48 kHz mono f32le |
+| `capture_request.json` | desktop → phone | sweep + tail + sync margin, 48 kHz mono f32le |
+| `capture_ready.json` | phone → desktop | recording started; desktop may play the sweep |
 | `capture_upload.json` | phone → desktop | tiny final PCM chunk + SHA-256 |
 | `capture_result.json` | desktop → phone | metrics, uncertainty improvement, preview |
 | `survey_ended.json` | desktop → phone | completed/cancelled/desktop-ended |

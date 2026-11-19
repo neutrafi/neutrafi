@@ -359,7 +359,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setCaptureProgress(Math.min(99, (elapsed / request.durationMs) * 100));
       }, 100);
       try {
-        const samples = await backend.record(request.durationMs);
+        // Start the microphone first, then tell the desktop it may play. The
+        // request duration already includes a margin for this round trip.
+        const recording = backend.record(request.durationMs);
+        session.captureReady(request);
+        const samples = await recording;
         clearCaptureTimer();
         captureBackendRef.current = null;
         if (captureCancelled.current) return;
@@ -396,6 +400,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setCaptureProgress(0);
     clearCaptureTimer();
     if (session.mode === 'mock') {
+      session.captureReady(captureRequest);
       setSurveyView('capturing');
       captureTimer.current = setInterval(() => {
         setCaptureProgress((value) => Math.min(100, value + 5));

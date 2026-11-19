@@ -208,6 +208,12 @@ export interface CaptureRequest {
   maxChunkBytes: number;
 }
 
+export interface CaptureReady {
+  surveyId: string;
+  pointId: string;
+  capturedAtMs?: number;
+}
+
 export interface CaptureUpload {
   surveyId: string;
   pointId: string;
@@ -222,6 +228,7 @@ export interface CaptureUpload {
 export interface CaptureMetrics {
   snrDb: number;
   driftMs: number;
+  driftPpm?: number;
   positionUncertaintyM: number;
 }
 
@@ -241,6 +248,7 @@ export interface CaptureResult {
   pointId: string;
   accepted: boolean;
   reason?: string;
+  warning?: string;
   metrics: CaptureMetrics;
   uncertainty: UncertaintyDelta;
   responsePreview?: ResponsePoint[];
@@ -275,6 +283,7 @@ export type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>;
 export type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>;
 export type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>;
 export type CaptureRequestMessage = Envelope<'capture_request', CaptureRequest>;
+export type CaptureReadyMessage = Envelope<'capture_ready', CaptureReady>;
 export type CaptureUploadMessage = Envelope<'capture_upload', CaptureUpload>;
 export type CaptureResultMessage = Envelope<'capture_result', CaptureResult>;
 export type SurveyEndedMessage = Envelope<'survey_ended', SurveyEnded>;
@@ -296,6 +305,7 @@ export type Message =
   | SurveyJoinMessage
   | PositionGuidanceMessage
   | CaptureRequestMessage
+  | CaptureReadyMessage
   | CaptureUploadMessage
   | CaptureResultMessage
   | SurveyEndedMessage;
@@ -315,6 +325,7 @@ export type ClientMessage = Extract<
       | 'bypass_release'
       | 'switch_profile'
       | 'survey_join'
+      | 'capture_ready'
       | 'capture_upload';
   }
 >;

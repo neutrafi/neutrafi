@@ -10,7 +10,7 @@ import { Platform } from 'react-native'
 
 import { TRANSPORT_MODE } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
-import { encodeMessage } from './messages'
+import { captureReadyMessage, encodeMessage } from './messages'
 import {
   MOCK_DESKTOP_NAME,
   MOCK_PAIRING_TOKEN,
@@ -19,6 +19,7 @@ import {
 } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import type {
+  CaptureRequest,
   ClientMessage,
   Hello,
   Message,
@@ -50,6 +51,7 @@ export interface RemoteSession {
   connect(options: PairOptions): Promise<SessionInfo>
   disconnect(): void
   send(message: ClientMessage): void
+  captureReady(request: CaptureRequest): void
   requestCapture(): void
   nextPoint(): void
   redoPoint(): void
@@ -59,6 +61,7 @@ export interface RemoteSession {
 export class MockSession implements RemoteSession {
   readonly mode = 'mock' as const
   private readonly server = new MockServer()
+  private readySeq = 0
 
   onMessage(handler: (event: ServerEvent) => void): () => void {
     return this.server.onMessage(handler)
@@ -79,6 +82,11 @@ export class MockSession implements RemoteSession {
 
   send(message: ClientMessage): void {
     this.server.send(message)
+  }
+
+  captureReady(request: CaptureRequest): void {
+    this.readySeq += 1
+    this.server.send(captureReadyMessage(`m-ready-${this.readySeq}`, request))
   }
 
   requestCapture(): void {
@@ -111,6 +119,7 @@ export class NetworkSession implements RemoteSession {
   private pairingToken: string | undefined
   private sessionToken: string | undefined
   private desktopName = ''
+  private readySeq = 0
 
   constructor(
     private readonly transportFactory: TransportFactory = (url, fingerprint) =>
@@ -185,6 +194,12 @@ export class NetworkSession implements RemoteSession {
   send(message: ClientMessage): void {
     if (!this.client) throw new Error('The desktop connection is not open.')
     this.client.sendRaw(message)
+  }
+
+  captureReady(request: CaptureRequest): void {
+    if (!this.client) throw new Error('The desktop connection is not open.')
+    this.readySeq += 1
+    this.client.sendRaw(captureReadyMessage(`m-ready-${this.readySeq}`, request))
   }
 
   requestCapture(): void {

@@ -4,7 +4,12 @@ import { Check, CircleAlert, Loader2, QrCode, Smartphone, Square, Wifi } from 'l
 import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
-import { simulateRemoteCapture, simulateRemotePhoneJoin } from '@/lib/mock'
+import {
+  simulateRemoteCapture,
+  simulateRemotePhoneJoin,
+  simulateRemotePlayback,
+  simulateRemoteUploading,
+} from '@/lib/mock'
 import type { RemotePairing, RemoteSurveySnapshot, RemoteSurveyStatus } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -30,7 +35,10 @@ function formatRemaining(seconds: number): string {
 }
 
 function statusLabel(point: RemoteSurveySnapshot['points'][number]): string {
-  if (point.captured) return 'Captured'
+  if (point.captured || point.phase === 'captured') return 'Captured'
+  if (point.phase === 'playing') return 'Playing sweep…'
+  if (point.phase === 'uploading') return 'Uploading…'
+  if (point.phase === 'failed') return 'Retry'
   if (point.status === 'current') return 'Current'
   return 'Pending'
 }
@@ -233,6 +241,16 @@ export function PhoneHandoff({
 
   const simulateJoin = async () => {
     simulateRemotePhoneJoin()
+    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
+  }
+
+  const simulateSweep = async () => {
+    simulateRemotePlayback()
+    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
+  }
+
+  const simulateUpload = async () => {
+    simulateRemoteUploading()
     await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
   }
 
@@ -475,9 +493,17 @@ export function PhoneHandoff({
               </Button>
             ) : null}
             {!isTauri && survey && phoneJoined && !completed ? (
-              <Button variant="secondary" size="sm" onClick={() => void simulateCapture()}>
-                Simulate capture
-              </Button>
+              <>
+                <Button variant="secondary" size="sm" onClick={() => void simulateSweep()}>
+                  Simulate sweep
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => void simulateUpload()}>
+                  Simulate upload
+                </Button>
+                <Button variant="secondary" size="sm" onClick={() => void simulateCapture()}>
+                  Simulate capture
+                </Button>
+              </>
             ) : null}
             {status?.active ? (
               <Button variant="ghost" size="sm" onClick={() => void close()}>
