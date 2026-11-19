@@ -1,0 +1,18 @@
+[package]
+name = "nf-correction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Neutrafi dedicated room/headphone correction stage (pre-tone, pre-user-EQ)"
+
+[dependencies]
+nf-eq.workspace = true
+nf-profile.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+nf-room.workspace = true
+nf-target.workspace = true
+serde_json.workspace = true

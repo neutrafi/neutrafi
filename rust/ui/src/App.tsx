@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
-import { CorrectionProvider, useCorrection } from '@/hooks/useCorrection'
+import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
 import { useTargetCurve } from '@/hooks/useTargetCurve'
 import * as api from '@/lib/api'
@@ -69,7 +69,8 @@ export default function App() {
 
 function MainWindow() {
   const eq = useEq()
-  const { snapshot, audio, toast, busy, setEnabled } = eq
+  const correction = useCorrectionStage()
+  const { audio, toast, busy } = eq
   const [activeTab, setActiveTab] = useState<AppTabId>(initialTab)
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
@@ -80,12 +81,13 @@ function MainWindow() {
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
   const [profilesRevision, setProfilesRevision] = useState(0)
-  const enabledRef = useRef(snapshot.settings.enabled)
   const targetPoints = useTargetCurve(targetValues)
-
-  useEffect(() => {
-    enabledRef.current = snapshot.settings.enabled
-  }, [snapshot.settings.enabled])
+  const {
+    snapshot: correctionSnapshot,
+    setEnabled: setCorrectionEnabled,
+    setBypass: setCorrectionBypass,
+    applyProfile: applyCorrectionProfile,
+  } = correction
 
   useEffect(() => {
     // Room save commands persist through the profile store; this event asks the
@@ -114,8 +116,7 @@ function MainWindow() {
         const profile = await api.profileGet(id)
         if (cancelled) return
         applyProfile(profile)
-        const shouldEnable = profileSummary(profile).kind !== 'flat'
-        if (enabledRef.current !== shouldEnable) setEnabled(shouldEnable)
+        await applyCorrectionProfile(id)
       } catch (error) {
         if (!cancelled) setProfileError(errorMessage(error))
       }
@@ -123,7 +124,7 @@ function MainWindow() {
     return () => {
       cancelled = true
     }
-  }, [applyProfile, profilesRevision, setEnabled])
+  }, [applyCorrectionProfile, applyProfile, profilesRevision])
 
   const onProfileSelect = useCallback(
     async (profile: ProfileSummary) => {
@@ -131,13 +132,13 @@ function MainWindow() {
         const activated = await api.profileActivate(profile.id)
         applyProfile(activated)
         setProfiles((previous) => mergeProfileSummary(previous, activated))
-        setEnabled(profile.kind !== 'flat')
+        await applyCorrectionProfile(profile.id)
         setProfileError(null)
       } catch (error) {
         setProfileError(errorMessage(error))
       }
     },
-    [applyProfile, setEnabled],
+    [applyCorrectionProfile, applyProfile],
   )
 
   const onTargetPreset = useCallback((id: TargetPresetId) => {
@@ -169,11 +170,11 @@ function MainWindow() {
       const activated = await api.profileActivate(saved.id)
       applyProfile(activated)
       setProfiles((previous) => mergeProfileSummary(previous, activated))
-      setEnabled(true)
+      await applyCorrectionProfile(activated.id)
       setProfileError(null)
       return activated
     },
-    [applyProfile, setEnabled],
+    [applyCorrectionProfile, applyProfile],
   )
 
   const activeSummary =
@@ -181,7 +182,12 @@ function MainWindow() {
     (activeProfile ? profileSummary(activeProfile) : FALLBACK_PROFILE_SUMMARIES[0])
 
   return (
-    <CorrectionProvider enabled={snapshot.settings.enabled} onEnabledChange={eq.setEnabled}>
+    <CorrectionProvider
+      enabled={correctionSnapshot?.settings.enabled ?? false}
+      bypassed={correctionSnapshot?.bypassed ?? false}
+      onEnabledChange={setCorrectionEnabled}
+      onBypassChange={setCorrectionBypass}
+    >
       <MainShell
         activeTab={activeTab}
         onTabChange={setActiveTab}

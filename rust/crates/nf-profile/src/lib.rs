@@ -72,11 +72,27 @@
 //! ```
 //!
 //! `correction.mode` is one of `none`, `headphone`, or `room`. A room
-//! correction is a placeholder reference:
+//! correction references the authoritative `nf-room` document and also carries
+//! the executable bands for the dedicated Correction stage:
 //!
 //! ```json
-//! { "mode": "room", "profileId": "rm_01J8Z3", "path": "room/profile.json", "sha256": "..." }
+//! {
+//!   "mode": "room",
+//!   "profileId": "rm_01J8Z3",
+//!   "path": "room/profile.json",
+//!   "sha256": "...",
+//!   "bands": [
+//!     { "enabled": true, "kind": "peaking", "frequencyHz": 80.0,
+//!       "gainDb": -4.0, "q": 3.0, "channel": "both" }
+//!   ],
+//!   "preampDb": -4.0
+//! }
 //! ```
+//!
+//! Correction bands never live in `tone.userEq`. Legacy profiles that mirrored
+//! room bands into `tone.userEq` are migrated only when those bands are
+//! explicitly tagged (`source`/`origin`/`tag` = `room`, `headphone` or
+//! `correction`); untagged user EQ is left untouched.
 //!
 //! ## Validation rules
 //!
@@ -454,7 +470,15 @@ impl HeadphoneCorrection {
     }
 }
 
-/// Placeholder reference to a room-correction document.
+/// Reference to a room-correction document, plus the executable filter bands
+/// the dedicated Correction stage applies.
+///
+/// `path`/`sha256` still point at the authoritative `nf-room` document (which
+/// owns measurements, target and verification). The `bands`/`preamp_db` fields
+/// are the compiled design carried by the profile so the live processing path
+/// does not need to parse the room document on the audio thread. Older profiles
+/// without these fields load as a reference-only room correction; legacy
+/// mirrors are migrated out of `tone.userEq` when they are tagged as room data.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomRef {
@@ -464,6 +488,12 @@ pub struct RoomRef {
     pub path: String,
     /// SHA-256 of the referenced room document.
     pub sha256: String,
+    /// Executable peaking/shelf bands for the dedicated Correction stage.
+    #[serde(default)]
+    pub bands: Vec<ParametricBand>,
+    /// Designed attenuation (≤ 0) applied by the Correction stage.
+    #[serde(default)]
+    pub preamp_db: f32,
 }
 
 impl RoomRef {
@@ -484,7 +514,24 @@ impl RoomRef {
         {
             return Err(ProfileError::EscapingRoomPath(self.path.clone()));
         }
-        validate_sha256("sha256", &self.sha256)
+        validate_sha256("sha256", &self.sha256)?;
+        if self.bands.len() > MAX_CORRECTION_BANDS {
+            return Err(ProfileError::TooManyCorrectionBands(self.bands.len()));
+        }
+        for (index, band) in self.bands.iter().enumerate() {
+            band.validate(index)
+                .map_err(|source| ProfileError::InvalidCorrectionBand { index, source })?;
+            if band.kind.uses_gain() {
+                validate_gain(index, band.gain_db)?;
+            }
+        }
+        if !self.preamp_db.is_finite()
+            || self.preamp_db < MIN_CORRECTION_PREAMP_DB
+            || self.preamp_db > MAX_CORRECTION_PREAMP_DB
+        {
+            return Err(ProfileError::CorrectionPreampOutOfRange(self.preamp_db));
+        }
+        Ok(())
     }
 }
 
@@ -510,6 +557,29 @@ impl Correction {
             Self::Headphone(correction) => correction.validate(),
             Self::Room(room) => room.validate(),
         }
+    }
+
+    /// Executable biquad bands for the dedicated Correction stage.
+    pub fn bands(&self) -> &[ParametricBand] {
+        match self {
+            Self::None => &[],
+            Self::Headphone(correction) => &correction.bands,
+            Self::Room(room) => &room.bands,
+        }
+    }
+
+    /// Designed attenuation in dB (≤ 0).
+    pub fn preamp_db(&self) -> f32 {
+        match self {
+            Self::None => 0.0,
+            Self::Headphone(correction) => correction.preamp_db,
+            Self::Room(room) => room.preamp_db,
+        }
+    }
+
+    /// Whether this profile actually carries a correction.
+    pub fn is_none(&self) -> bool {
+        matches!(self, Self::None)
     }
 }
 
@@ -809,7 +879,170 @@ pub fn migrate_value(value: &mut Value, from_version: u32) -> Result<(), Profile
         .as_object_mut()
         .ok_or_else(|| ProfileError::InvalidKind("(not an object)".to_string()))?;
     object.insert("schemaVersion".to_string(), json!(SCHEMA_VERSION));
+
+    // Same-version compatibility migration: early room saves mirrored the
+    // designed bands into `tone.userEq`. Bands explicitly tagged as room /
+    // headphone correction are moved to the dedicated `correction` field.
+    // Untagged user EQ is never touched.
+    migrate_tagged_correction_bands(value);
     Ok(())
+}
+
+/// Move correction-tagged bands out of `tone.userEq` into `correction.bands`.
+///
+/// This is intentionally conservative: only bands carrying an explicit
+/// `source`/`origin`/`tag` of `room`, `headphone` or `correction` (or a
+/// `"correction": true` marker) move. Old mirrors written before tagging was
+/// introduced are indistinguishable from user edits, so they stay in
+/// `tone.userEq` exactly as before.
+fn migrate_tagged_correction_bands(value: &mut Value) {
+    let Some(object) = value.as_object_mut() else {
+        return;
+    };
+
+    // Read-only phase: identify the correction mode and snapshot the user EQ
+    // metadata we need before mutating either object.
+    let (mode, kind) = {
+        let Some(correction) = object.get("correction").and_then(Value::as_object) else {
+            return;
+        };
+        (
+            correction
+                .get("mode")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            correction
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("parametric")
+                .to_string(),
+        )
+    };
+    if mode != "room" && mode != "headphone" {
+        return;
+    }
+    if mode == "headphone" && kind != "parametric" {
+        // Graphic/response imports keep their response points; adding biquad
+        // bands would violate the document's consistency rules.
+        return;
+    }
+
+    let (bands, user_preamp, graphic_flat) = {
+        let Some(tone) = object.get("tone") else {
+            return;
+        };
+        let Some(user_eq) = tone.get("userEq").and_then(Value::as_object) else {
+            return;
+        };
+        let Some(bands) = user_eq
+            .get("parametric")
+            .and_then(|parametric| parametric.get("bands"))
+            .and_then(Value::as_array)
+        else {
+            return;
+        };
+        let user_preamp = user_eq
+            .get("preampDb")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let graphic_flat = user_eq
+            .get("graphic")
+            .and_then(|graphic| graphic.get("bandsDb"))
+            .and_then(Value::as_array)
+            .map(|gains| {
+                gains
+                    .iter()
+                    .all(|gain| gain.as_f64().map(f64::abs).unwrap_or(0.0) < 0.001)
+            })
+            .unwrap_or(true);
+        (bands.clone(), user_preamp, graphic_flat)
+    };
+
+    let mut kept = Vec::with_capacity(bands.len());
+    let mut moved = Vec::new();
+    for mut band in bands {
+        if band_is_correction_tagged(&band) {
+            strip_correction_tag(&mut band);
+            moved.push(band);
+        } else {
+            kept.push(band);
+        }
+    }
+    if moved.is_empty() {
+        return;
+    }
+    let move_preamp = graphic_flat && kept.is_empty() && user_preamp < -0.0001;
+
+    // Write phase 1: append the tagged bands to the dedicated correction field.
+    {
+        let Some(correction) = object.get_mut("correction").and_then(Value::as_object_mut) else {
+            return;
+        };
+        let destination = correction
+            .entry("bands")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Some(destination_bands) = destination.as_array_mut() {
+            destination_bands.extend(moved);
+        }
+        if move_preamp {
+            let current = correction
+                .get("preampDb")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            correction.insert("preampDb".to_string(), json!(current.min(user_preamp)));
+        }
+    }
+
+    // Write phase 2: remove the moved bands from the user EQ (and move the
+    // mirrored preamp only when the whole user EQ was the mirror).
+    {
+        let Some(tone) = object.get_mut("tone") else {
+            return;
+        };
+        let Some(user_eq) = tone.get_mut("userEq").and_then(Value::as_object_mut) else {
+            return;
+        };
+        if let Some(parametric) = user_eq.get_mut("parametric").and_then(Value::as_object_mut) {
+            parametric.insert("bands".to_string(), Value::Array(kept));
+        }
+        if move_preamp {
+            user_eq.insert("preampDb".to_string(), json!(0.0));
+        }
+    }
+}
+
+fn band_is_correction_tagged(band: &Value) -> bool {
+    let Some(object) = band.as_object() else {
+        return false;
+    };
+    if object
+        .get("correction")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    for key in ["source", "origin", "tag", "correctionSource"] {
+        if let Some(value) = object.get(key).and_then(Value::as_str) {
+            let value = value.trim().to_ascii_lowercase();
+            if matches!(
+                value.as_str(),
+                "room" | "headphone" | "correction" | "correction.stage"
+            ) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn strip_correction_tag(band: &mut Value) {
+    if let Some(object) = band.as_object_mut() {
+        for key in ["source", "origin", "tag", "correctionSource", "correction"] {
+            object.remove(key);
+        }
+    }
 }
 
 /// Apply one version-to-version migration.
@@ -1086,6 +1319,8 @@ mod tests {
             profile_id: "rm_1".to_string(),
             path: "/absolute/profile.json".to_string(),
             sha256: "a".repeat(64),
+            bands: Vec::new(),
+            preamp_db: 0.0,
         });
         assert!(matches!(
             profile.validate(),
@@ -1096,6 +1331,8 @@ mod tests {
             profile_id: "rm_1".to_string(),
             path: "../escape/profile.json".to_string(),
             sha256: "a".repeat(64),
+            bands: Vec::new(),
+            preamp_db: 0.0,
         });
         assert!(matches!(
             profile.validate(),
@@ -1106,8 +1343,90 @@ mod tests {
             profile_id: "rm_1".to_string(),
             path: "room/profile.json".to_string(),
             sha256: "a".repeat(64),
+            bands: Vec::new(),
+            preamp_db: 0.0,
         });
         assert!(profile.validate().is_ok());
+    }
+
+    fn legacy_room_profile(tagged: bool) -> Profile {
+        let mut value: Value = serde_json::from_str(EXAMPLE).expect("fixture");
+        value["correction"] = json!({
+            "mode": "room",
+            "profileId": "rm_legacy",
+            "path": "room/rm_legacy/profile.json",
+            "sha256": "a".repeat(64)
+        });
+        value["tone"]["userEq"]["preampDb"] = json!(-4.0);
+        let mut band = json!({
+            "enabled": true,
+            "kind": "peaking",
+            "frequencyHz": 80.0,
+            "gainDb": -3.0,
+            "q": 2.0,
+            "channel": "both"
+        });
+        if tagged {
+            band["source"] = json!("room");
+        }
+        value["tone"]["userEq"]["parametric"]["bands"] = json!([band]);
+        Profile::from_value(value).expect("legacy room profile")
+    }
+
+    #[test]
+    fn tagged_room_bands_migrate_out_of_user_eq() {
+        let profile = legacy_room_profile(true);
+        let Correction::Room(room) = &profile.correction else {
+            panic!("expected room correction");
+        };
+        assert_eq!(room.bands.len(), 1);
+        assert_eq!(room.bands[0].frequency_hz, 80.0);
+        assert!((room.preamp_db + 4.0).abs() < 1e-6);
+        assert!(profile.tone.user_eq.parametric.bands.is_empty());
+        assert!(profile.tone.user_eq.preamp_db.abs() < 1e-6);
+        profile.validate().expect("migrated profile validates");
+    }
+
+    #[test]
+    fn untagged_user_eq_is_left_alone() {
+        let profile = legacy_room_profile(false);
+        let Correction::Room(room) = &profile.correction else {
+            panic!("expected room correction");
+        };
+        assert!(room.bands.is_empty());
+        assert_eq!(profile.tone.user_eq.parametric.bands.len(), 1);
+        assert!((profile.tone.user_eq.preamp_db + 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn room_bands_are_capped_and_validated() {
+        let mut profile = example_profile();
+        profile.correction = Correction::Room(RoomRef {
+            profile_id: "rm_1".to_string(),
+            path: "room/profile.json".to_string(),
+            sha256: "a".repeat(64),
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 100.0,
+                gain_db: 6.5,
+                q: 1.0,
+                channel: Channel::Both,
+            }],
+            preamp_db: 0.0,
+        });
+        assert!(matches!(
+            profile.validate(),
+            Err(ProfileError::CorrectionBandGainOutOfRange { .. })
+        ));
+        if let Correction::Room(room) = &mut profile.correction {
+            room.bands[0].gain_db = 3.0;
+            room.preamp_db = 1.0;
+        }
+        assert!(matches!(
+            profile.validate(),
+            Err(ProfileError::CorrectionPreampOutOfRange(1.0))
+        ));
     }
 
     #[test]

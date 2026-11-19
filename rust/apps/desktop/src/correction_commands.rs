@@ -1,0 +1,335 @@
+//! Dedicated Correction-stage control and Tauri commands.
+//!
+//! The desktop shell used to mirror `nf-room` designs into the user EQ because
+//! `get_state`/`set_settings` only understood `GlobalEq`. The Correction stage
+//! now has its own control surface:
+//!
+//! ```text
+//! get_correction          -> source, bands, preamp/headroom, bypass state
+//! set_correction          -> publish a new immutable CorrectionBank
+//! correction_set_bypass   -> atomic hold-to-bypass, no recompile
+//! correction_apply_profile-> load a profile's correction into the stage
+//! ```
+//!
+//! Parameter updates use the lock-free triple buffer from `nf-correction`: the
+//! UI/control thread compiles the new bank, the audio thread adopts it with a
+//! fixed-size copy. Bypass is a single atomic load per block, so holding the
+//! A/B key never blocks the audio callback.
+
+use crate::profile_store::ProfileStore;
+use crate::AppState;
+use nf_correction::{
+    triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionSource, CorrectionStage,
+    Producer,
+};
+use nf_profile::Profile;
+use serde::Serialize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use tauri::State;
+
+/// Control-thread state for the Correction stage.
+pub struct CorrectionControl {
+    settings: CorrectionSettings,
+    bank: CorrectionBank,
+    bypassed: Arc<AtomicBool>,
+    producer: Option<Producer<CorrectionBank>>,
+    sample_rate: u32,
+}
+
+impl Default for CorrectionControl {
+    fn default() -> Self {
+        let sample_rate = 48_000;
+        Self {
+            settings: CorrectionSettings::none(),
+            bank: CorrectionBank::flat(sample_rate),
+            bypassed: Arc::new(AtomicBool::new(false)),
+            producer: None,
+            sample_rate,
+        }
+    }
+}
+
+impl CorrectionControl {
+    /// Shared bypass flag read by the audio thread.
+    pub fn bypassed_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.bypassed)
+    }
+
+    /// Current snapshot for the UI and tests.
+    pub fn snapshot(&self) -> CorrectionSnapshot {
+        CorrectionSnapshot {
+            settings: self.settings.clone(),
+            bypassed: self.bypassed.load(Ordering::Relaxed),
+            headroom_db: self.bank.headroom_db(),
+            preamp_db: self.bank.preamp_db(),
+            peak_gain_db: self.bank.peak_gain_db(),
+            peak_frequency_hz: self.bank.peak_frequency_hz(),
+            stage_count: self.bank.stage_count(),
+            sample_rate: self.sample_rate,
+        }
+    }
+
+    /// Validate and publish new settings.
+    ///
+    /// If the audio session is running, the new bank is handed to the audio
+    /// thread without restarting Core Audio.
+    pub fn set_settings(
+        &mut self,
+        settings: CorrectionSettings,
+    ) -> Result<CorrectionSnapshot, String> {
+        settings.validate().map_err(|error| error.to_string())?;
+        let bank = CorrectionBank::from_settings(self.sample_rate, &settings)
+            .map_err(|error| error.to_string())?;
+        self.settings = settings;
+        self.bank = bank;
+        self.publish();
+        Ok(self.snapshot())
+    }
+
+    /// Toggle the level-matched A/B bypass. This only sets an atomic; it never
+    /// recompiles coefficients or touches the user EQ.
+    pub fn set_bypass(&mut self, bypassed: bool) -> CorrectionSnapshot {
+        self.bypassed.store(bypassed, Ordering::Release);
+        self.snapshot()
+    }
+
+    /// Load a profile's correction into the stage. A profile with no
+    /// correction disables the stage rather than leaving a stale design.
+    pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
+        let settings =
+            CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
+        self.set_settings(settings)
+    }
+
+    /// Build the audio-thread runtime at the session sample rate.
+    ///
+    /// This creates the triple buffer and keeps the producer on the control
+    /// side. The returned consumer belongs to the live processor.
+    pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
+        self.sample_rate = sample_rate;
+        let bank = CorrectionBank::from_settings(sample_rate, &self.settings)
+            .map_err(|error| error.to_string())?;
+        self.bank = bank;
+        let (producer, consumer) = triple_buffer(bank);
+        self.producer = Some(producer);
+        Ok(CorrectionRuntime {
+            stage: CorrectionStage::with_bank(bank),
+            consumer,
+            bypassed: self.bypassed_flag(),
+        })
+    }
+
+    /// Drop the audio-thread handoff when the session stops.
+    pub fn clear_session(&mut self) {
+        self.producer = None;
+    }
+
+    /// Publish the current bank if a session is attached.
+    fn publish(&mut self) {
+        if let Some(producer) = self.producer.as_mut() {
+            producer.write(self.bank);
+        }
+    }
+}
+
+/// Audio-thread handles created by [`CorrectionControl::prepare_session`].
+pub struct CorrectionRuntime {
+    pub stage: CorrectionStage,
+    pub consumer: Consumer<CorrectionBank>,
+    pub bypassed: Arc<AtomicBool>,
+}
+
+/// UI/diagnostics view of the Correction stage.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionSnapshot {
+    pub settings: CorrectionSettings,
+    pub bypassed: bool,
+    pub headroom_db: f32,
+    pub preamp_db: f32,
+    pub peak_gain_db: f32,
+    pub peak_frequency_hz: f32,
+    pub stage_count: usize,
+    pub sample_rate: u32,
+}
+
+#[tauri::command]
+pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, String> {
+    let control = state
+        .correction
+        .lock()
+        .map_err(|_| "correction state lock poisoned".to_string())?;
+    Ok(control.snapshot())
+}
+
+#[tauri::command]
+pub fn set_correction(
+    settings: CorrectionSettings,
+    state: State<'_, AppState>,
+) -> Result<CorrectionSnapshot, String> {
+    let mut control = state
+        .correction
+        .lock()
+        .map_err(|_| "correction state lock poisoned".to_string())?;
+    control.set_settings(settings)
+}
+
+#[tauri::command]
+pub fn correction_set_bypass(
+    bypassed: bool,
+    state: State<'_, AppState>,
+) -> Result<CorrectionSnapshot, String> {
+    let mut control = state
+        .correction
+        .lock()
+        .map_err(|_| "correction state lock poisoned".to_string())?;
+    Ok(control.set_bypass(bypassed))
+}
+
+#[tauri::command]
+pub async fn correction_apply_profile(
+    id: String,
+    store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
+) -> Result<CorrectionSnapshot, String> {
+    let store = store.inner().clone();
+    let profile = tauri::async_runtime::spawn_blocking(move || store.get(&id))
+        .await
+        .map_err(|error| format!("profile worker failed: {error}"))?
+        .map_err(|error| error.to_string())?;
+    let mut control = state
+        .correction
+        .lock()
+        .map_err(|_| "correction state lock poisoned".to_string())?;
+    control.apply_profile(&profile)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nf_eq::{Channel, FilterKind, ParametricBand};
+    use nf_profile::{
+        Correction, LatencyMode, OutputBinding, Profile, RoomRef, Safety, TargetRef, Tone,
+        PROFILE_KIND, SCHEMA_VERSION,
+    };
+    fn room_profile(name: &str) -> Profile {
+        Profile {
+            schema_version: SCHEMA_VERSION,
+            kind: PROFILE_KIND.to_string(),
+            id: "room-test".to_string(),
+            name: name.to_string(),
+            output: OutputBinding::portable(48_000),
+            correction: Correction::Room(RoomRef {
+                profile_id: "rm_test".to_string(),
+                path: "room/rm_test/profile.json".to_string(),
+                sha256: "a".repeat(64),
+                bands: vec![
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 80.0,
+                        gain_db: -5.0,
+                        q: 3.0,
+                        channel: Channel::Both,
+                    },
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 200.0,
+                        gain_db: 3.0,
+                        q: 2.0,
+                        channel: Channel::Both,
+                    },
+                ],
+                preamp_db: -3.0,
+            }),
+            tone: Tone {
+                target: TargetRef::default(),
+                user_eq: nf_eq::GlobalEq::default(),
+            },
+            safety: Safety::default(),
+            latency_mode: LatencyMode::ZeroLatency,
+            provenance: Vec::new(),
+            extra: Default::default(),
+        }
+    }
+
+    #[test]
+    fn applying_a_room_profile_publishes_its_bands_and_keeps_user_eq_flat() {
+        let profile = room_profile("Room");
+        let mut control = CorrectionControl::default();
+        control.apply_profile(&profile).expect("apply profile");
+        let snapshot = control.snapshot();
+        assert_eq!(snapshot.settings.source, CorrectionSource::Room);
+        assert_eq!(snapshot.settings.bands.len(), 2);
+        assert_eq!(snapshot.stage_count, 2);
+        assert!(snapshot.settings.enabled);
+        assert!(snapshot.headroom_db <= 0.0);
+        assert!(snapshot.preamp_db <= 0.0);
+        assert!(profile.tone.user_eq.parametric.bands.is_empty());
+    }
+
+    #[test]
+    fn bypass_only_changes_the_correction_stage() {
+        let mut control = CorrectionControl::default();
+        control.apply_profile(&room_profile("Room")).expect("apply");
+        let before = control.snapshot();
+        assert!(!before.bypassed);
+        let after = control.set_bypass(true);
+        assert!(after.bypassed);
+        assert_eq!(after.stage_count, before.stage_count);
+        assert_eq!(after.settings, before.settings);
+        assert_eq!(after.preamp_db, before.preamp_db);
+        assert!(!control.set_bypass(false).bypassed);
+    }
+
+    #[test]
+    fn preparing_a_session_publishes_the_actual_sample_rate() {
+        let mut control = CorrectionControl::default();
+        control.apply_profile(&room_profile("Room")).expect("apply");
+        let mut runtime = control.prepare_session(44_100).expect("session");
+        assert_eq!(runtime.stage.bank().sample_rate(), 44_100);
+        assert_eq!(control.snapshot().sample_rate, 44_100);
+        let published = *runtime.consumer.read();
+        assert_eq!(published.sample_rate(), 44_100);
+        // Bypass is shared with the audio thread.
+        control.set_bypass(true);
+        assert!(runtime.bypassed.load(Ordering::Relaxed));
+        control.clear_session();
+    }
+
+    #[test]
+    fn setting_correction_recompiles_and_validates() {
+        let mut control = CorrectionControl::default();
+        let settings = CorrectionSettings {
+            enabled: true,
+            source: CorrectionSource::Headphone,
+            bands: vec![ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 1_000.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            }],
+            preamp_db: 0.0,
+        };
+        let snapshot = control.set_settings(settings).expect("settings");
+        assert_eq!(snapshot.settings.source, CorrectionSource::Headphone);
+        assert!(snapshot.headroom_db < 0.0);
+
+        let invalid = CorrectionSettings {
+            bands: vec![ParametricBand {
+                gain_db: 9.0,
+                ..snapshot.settings.bands[0].clone()
+            }],
+            ..snapshot.settings.clone()
+        };
+        assert!(control.set_settings(invalid).is_err());
+        assert_eq!(
+            control.snapshot().settings.source,
+            CorrectionSource::Headphone
+        );
+    }
+}

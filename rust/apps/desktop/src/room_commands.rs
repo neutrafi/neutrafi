@@ -15,24 +15,21 @@
 //!
 //! # Where the bands reach the processing path
 //!
-//! `nf-profile`'s `Correction::Room` is a **reference only** (`RoomRef`): it has
-//! no slot for filter bands. The authoritative band list lives in the
+//! `nf-profile`'s `Correction::Room` references the authoritative
 //! `nf-room` `RoomProfile` document under `<app data>/room/<id>/profile.json`
-//! and the `Profile.correction` `RoomRef` points at it (path + SHA-256).
-//!
-//! Because the current live path (`get_state`/`set_settings`) consumes a
-//! `GlobalEq` and not a room profile, `room_save_profile` also mirrors the
-//! designed bands into `Profile.tone.user_eq.parametric`. That mirror is a
-//! bridge, not a second source of truth: a future room-correction stage should
-//! read the `RoomProfile` referenced by `RoomRef` and ignore the mirror. The
-//! mirror is documented here so nobody mistakes it for independent room data.
+//! (path + SHA-256) and also carries its executable `bands`/`preampDb` so the
+//! dedicated Correction stage can run without parsing the room document on the
+//! audio thread. `room_save_profile` no longer mirrors the designed bands into
+//! `Profile.tone.user_eq`; room correction and the user's tone EQ stay in
+//! different stages (see `nf-correction`).
 //!
 //! All analysis IDs are process-local: the cache holds the IR samples needed to
 //! write the sidecar. Saving an analysis that was imported from REW text (no IR)
 //! fails with `room.save.no_ir`; import a WAV to save a room profile.
 
 use crate::profile_store::ProfileStore;
-use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
+use crate::AppState;
+use nf_eq::{FilterKind, ParametricBand};
 use nf_profile::{
     Correction, LatencyMode, OutputBinding, Profile, ProvenanceEntry, RoomRef as ProfileRoomRef,
     Safety, TargetRef, Tone, PROFILE_KIND, SCHEMA_VERSION,
@@ -1233,28 +1230,21 @@ fn build_profile_document(
     room_sha256: &str,
     created_at: String,
 ) -> Profile {
-    // The room profile remains the source of truth. This mirror keeps the
-    // current GlobalEq-only live path useful until the room stage reads
-    // RoomProfile through RoomRef (see the module header).
-    let user_eq = GlobalEq {
-        preamp_db: design.preamp_db as f32,
-        parametric: nf_eq::ParametricEq {
+    // The room profile remains the source of truth. Its executable bands live
+    // on the dedicated Correction stage (`correction.bands`), never in the
+    // user's tone EQ, so room correction and the user's tone EQ cannot mix.
+    let correction_bands: Vec<ParametricBand> = design
+        .bands
+        .iter()
+        .map(|band| ParametricBand {
             enabled: true,
-            bands: design
-                .bands
-                .iter()
-                .map(|band| ParametricBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    frequency_hz: band.hz as f32,
-                    gain_db: band.gain_db as f32,
-                    q: band.q as f32,
-                    channel: Channel::Both,
-                })
-                .collect(),
-        },
-        ..GlobalEq::default()
-    };
+            kind: FilterKind::Peaking,
+            frequency_hz: band.hz as f32,
+            gain_db: band.gain_db as f32,
+            q: band.q as f32,
+            channel: nf_eq::Channel::Both,
+        })
+        .collect();
     let licence = if analysis.kind == "simulated" {
         "synthetic image-source simulation; no third-party data"
     } else {
@@ -1274,6 +1264,8 @@ fn build_profile_document(
             // have to escape and would be rejected.
             path: format!("room/{id}/profile.json"),
             sha256: room_sha256.to_string(),
+            bands: correction_bands,
+            preamp_db: design.preamp_db as f32,
         }),
         tone: Tone {
             target: TargetRef {
@@ -1281,7 +1273,7 @@ fn build_profile_document(
                 params: Some(design.target_params),
                 shape: None,
             },
-            user_eq,
+            user_eq: nf_eq::GlobalEq::default(),
         },
         safety: Safety {
             headroom_db: (-design.preamp_db).max(0.0) as f32,
@@ -1443,13 +1435,14 @@ pub async fn room_save_profile(
     mic: Option<RoomMicInput>,
     app: AppHandle,
     store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
 ) -> Result<RoomSaveResult, RoomCommandError> {
     let app_data = app
         .path()
         .app_data_dir()
         .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
     let store = store.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let saved = tauri::async_runtime::spawn_blocking(move || {
         save_room_profile_blocking(
             app_data,
             store,
@@ -1462,7 +1455,19 @@ pub async fn room_save_profile(
         )
     })
     .await
-    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
+    // Apply the new profile's dedicated correction bands immediately, even if
+    // the UI has not processed the `profiles-changed` event yet.
+    {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
+        control
+            .apply_profile(&saved.profile)
+            .map_err(|message| RoomCommandError::new("room.save.correction", message))?;
+    }
+    Ok(saved)
 }
 
 /// Parse a microphone calibration file with the canonical `nf-room` rules.
@@ -1711,18 +1716,17 @@ mod tests {
             room_ref.path,
             format!("room/{}/profile.json", result.profile.id)
         );
+        assert_eq!(room_ref.bands.len(), result.room_profile.filter.bands.len());
+        assert_eq!(room_ref.preamp_db, result.room_profile.filter.preamp_db);
         assert_eq!(
-            result.profile.tone.user_eq.parametric.bands.len(),
-            result.room_profile.filter.bands.len()
-        );
-        assert_eq!(
-            result.profile.tone.user_eq.preamp_db,
-            result.room_profile.filter.preamp_db
-        );
-        assert_eq!(
-            result.profile.tone.user_eq.parametric.bands[0].gain_db,
+            room_ref.bands[0].gain_db,
             result.room_profile.filter.bands[0].gain_db
         );
+        assert!(
+            result.profile.tone.user_eq.parametric.bands.is_empty(),
+            "room correction must not be mirrored into the user EQ"
+        );
+        assert!(result.profile.tone.user_eq.preamp_db.abs() < 1e-6);
         assert!(result.room_profile_path.starts_with("room/"));
         assert!(result.ir_path.ends_with("ir/impulse.wav"));
         assert!(temp.path.join(&result.room_profile_path).exists());

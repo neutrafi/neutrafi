@@ -5,6 +5,8 @@ import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
   type AudioStatus,
+  type CorrectionSettings,
+  type CorrectionSnapshot,
   type GlobalEq,
   type HeadphoneCorrection,
   type HeadphoneCorrectionKind,
@@ -24,6 +26,12 @@ let settings = defaultSettings()
 let audioRunning = false
 let profiles: Profile[] = seedProfiles()
 let activeProfileId: string | null = DEFAULT_PROFILE_ID
+let correction = correctionSnapshot({
+  enabled: false,
+  source: 'none',
+  bands: [],
+  preampDb: 0,
+})
 
 const MOCK_REMOTE_PIN = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
 const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
@@ -42,12 +50,96 @@ function seedRemoteDevices(): RemoteDevice[] {
   ]
 }
 
+function correctionSnapshot(settings: CorrectionSettings): CorrectionSnapshot {
+  let peakGainDb = 0
+  let peakFrequencyHz = 0
+  let stageCount = 0
+  for (const band of settings.bands) {
+    if (!band.enabled) continue
+    stageCount += 1
+    if (band.kind === 'peaking' || band.kind === 'lowShelf' || band.kind === 'highShelf') {
+      if (band.gainDb > peakGainDb) {
+        peakGainDb = band.gainDb
+        peakFrequencyHz = band.frequencyHz
+      }
+    }
+  }
+  const headroomDb = -Math.max(0, peakGainDb)
+  return {
+    settings,
+    bypassed: false,
+    headroomDb,
+    preampDb: Math.min(settings.preampDb, headroomDb, 0),
+    peakGainDb,
+    peakFrequencyHz,
+    stageCount,
+    sampleRate: 48000,
+  }
+}
+
+function correctionSettingsFromProfile(profile: Profile): CorrectionSettings {
+  if (profile.correction.mode === 'none') {
+    return { enabled: false, source: 'none', bands: [], preampDb: 0 }
+  }
+  if (profile.correction.mode === 'room') {
+    return {
+      enabled: true,
+      source: 'room',
+      bands: profile.correction.bands ?? [],
+      preampDb: profile.correction.preampDb ?? 0,
+    }
+  }
+  const correction = profile.correction
+  if (correction.kind === 'parametric') {
+    return {
+      enabled: true,
+      source: 'headphone',
+      bands: correction.bands,
+      preampDb: correction.preampDb,
+    }
+  }
+  const points = correction.points
+  const interpolate = (hz: number): number => {
+    if (points.length === 0 || hz < points[0].hz || hz > points[points.length - 1].hz) return 0
+    for (let index = 1; index < points.length; index += 1) {
+      if (hz <= points[index].hz) {
+        const low = points[index - 1]
+        const high = points[index]
+        const span = Math.log(high.hz / low.hz)
+        if (Math.abs(span) < 1e-9) return high.db
+        const t = Math.log(hz / low.hz) / span
+        return low.db + (high.db - low.db) * t
+      }
+    }
+    return points[points.length - 1].db
+  }
+  return {
+    enabled: true,
+    source: 'headphone',
+    bands: GRAPHIC_FREQUENCIES.map((frequencyHz) => ({
+      enabled: true,
+      kind: 'peaking' as const,
+      frequencyHz,
+      gainDb: interpolate(frequencyHz),
+      q: 1,
+      channel: 'both' as const,
+    })),
+    preampDb: correction.preampDb,
+  }
+}
+
 /** Reset all in-memory backend state (used by Vitest between cases). */
 export function resetMockBackend(): void {
   settings = defaultSettings()
   audioRunning = false
   profiles = seedProfiles()
   activeProfileId = DEFAULT_PROFILE_ID
+  correction = correctionSnapshot({
+    enabled: false,
+    source: 'none',
+    bands: [],
+    preampDb: 0,
+  })
   remoteOn = false
   remotePairing = null
   remoteDevices = seedRemoteDevices()
@@ -466,6 +558,23 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       const profile = findProfile(id)
       activeProfileId = id
       return clone(profile) as T
+    }
+    case 'get_correction':
+      return clone(correction) as T
+    case 'set_correction': {
+      const next = args?.settings as CorrectionSettings | undefined
+      if (!next) mockError('correction.invalid', 'missing correction settings')
+      correction = correctionSnapshot(clone(next))
+      return clone(correction) as T
+    }
+    case 'correction_set_bypass': {
+      correction = { ...correction, bypassed: Boolean(args?.bypassed) }
+      return clone(correction) as T
+    }
+    case 'correction_apply_profile': {
+      const profile = findProfile(String(args?.id ?? ''))
+      correction = correctionSnapshot(correctionSettingsFromProfile(profile))
+      return clone(correction) as T
     }
     case 'target_sample': {
       const params = (args?.params as TargetParams | undefined) ?? {

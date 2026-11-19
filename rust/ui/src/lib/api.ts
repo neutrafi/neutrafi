@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AudioStatus,
+  CorrectionSettings,
+  CorrectionSnapshot,
   GlobalEq,
   HeadphoneCorrection,
   Profile,
@@ -106,6 +108,18 @@ export const headphoneImport = (path: string, name: string): Promise<HeadphoneCo
 
 export const headphoneImportText = (text: string, name: string): Promise<HeadphoneCorrection> =>
   call<HeadphoneCorrection>('headphone_import_text', { text, name })
+
+export const getCorrection = (): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('get_correction')
+
+export const setCorrection = (settings: CorrectionSettings): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('set_correction', { settings })
+
+export const correctionSetBypass = (bypassed: boolean): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('correction_set_bypass', { bypassed })
+
+export const correctionApplyProfile = (id: string): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('correction_apply_profile', { id })
 
 export const remoteStatus = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_status')
 

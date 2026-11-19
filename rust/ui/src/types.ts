@@ -105,7 +105,37 @@ export interface HeadphoneCorrection {
 export type Correction =
   | { mode: 'none' }
   | ({ mode: 'headphone' } & HeadphoneCorrection)
-  | { mode: 'room'; profileId: string; path: string; sha256: string }
+  | {
+      mode: 'room'
+      profileId: string
+      path: string
+      sha256: string
+      /** Executable bands for the dedicated Correction stage. */
+      bands?: ParametricBand[]
+      preampDb?: number
+    }
+
+export type CorrectionSource = 'none' | 'room' | 'headphone'
+
+/** Editable document for the dedicated Correction stage. */
+export interface CorrectionSettings {
+  enabled: boolean
+  source: CorrectionSource
+  bands: ParametricBand[]
+  preampDb: number
+}
+
+/** UI/diagnostics view of the Correction stage. */
+export interface CorrectionSnapshot {
+  settings: CorrectionSettings
+  bypassed: boolean
+  headroomDb: number
+  preampDb: number
+  peakGainDb: number
+  peakFrequencyHz: number
+  stageCount: number
+  sampleRate: number
+}
 
 export interface OutputBinding {
   platform: string

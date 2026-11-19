@@ -404,11 +404,16 @@ impl LiveTapHook for DesktopLiveTapHook {
             return Ok(());
         }
         let state = self.app.state::<AppState>();
-        let mut live = state.live.lock().map_err(|_| {
-            MeasureError::Backend("live audio lock poisoned while suspending".to_string())
-        })?;
-        if let Some(session) = live.take() {
-            session.stop();
+        {
+            let mut live = state.live.lock().map_err(|_| {
+                MeasureError::Backend("live audio lock poisoned while suspending".to_string())
+            })?;
+            if let Some(session) = live.take() {
+                session.stop();
+            }
+        }
+        if let Ok(mut control) = state.correction.lock() {
+            control.clear_session();
         }
         Ok(())
     }
@@ -424,11 +429,30 @@ impl LiveTapHook for DesktopLiveTapHook {
         if live.is_some() {
             return;
         }
+        let sample_rate = nf_audio_macos::MacAudioSession::probe()
+            .map(|info| info.sample_rate.round() as u32)
+            .unwrap_or(48_000);
+        let Ok(runtime) = state
+            .correction
+            .lock()
+            .map(|mut control| control.prepare_session(sample_rate))
+        else {
+            return;
+        };
+        let Ok(runtime) = runtime else {
+            return;
+        };
         match nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(
             self.settings.clone(),
+            runtime,
         ))) {
             Ok(session) => *live = Some(session),
-            Err(error) => eprintln!("measurement: could not restore live audio: {error}"),
+            Err(error) => {
+                if let Ok(mut control) = state.correction.lock() {
+                    control.clear_session();
+                }
+                eprintln!("measurement: could not restore live audio: {error}");
+            }
         }
     }
 }

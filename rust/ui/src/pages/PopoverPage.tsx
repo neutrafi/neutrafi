@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
-import { CorrectionProvider, useCorrection } from '@/hooks/useCorrection'
+import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { DEFAULT_PROFILE_ID } from '@/lib/profiles'
 import { cn } from '@/lib/utils'
 
@@ -18,9 +18,14 @@ const SPECTRUM_BARS = [
 ]
 
 export function PopoverPage() {
-  const [enabled, setEnabled] = useState(true)
+  const correction = useCorrectionStage()
   return (
-    <CorrectionProvider enabled={enabled} onEnabledChange={setEnabled}>
+    <CorrectionProvider
+      enabled={correction.snapshot?.settings.enabled ?? false}
+      bypassed={correction.snapshot?.bypassed ?? false}
+      onEnabledChange={correction.setEnabled}
+      onBypassChange={correction.setBypass}
+    >
       <PopoverPanel />
     </CorrectionProvider>
   )

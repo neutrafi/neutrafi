@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod correction_commands;
 mod measure_commands;
 mod profile_store;
 mod remote_commands;
 mod room_commands;
 
+use correction_commands::CorrectionControl;
 use nf_apo::{export, parse};
 use nf_eq::{response_frequencies, EqEngine, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT};
 use nf_headphone::ImportError;
@@ -17,12 +19,15 @@ use tauri::{Manager, State};
 
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
+#[cfg(target_os = "macos")]
+use nf_correction::{Consumer, CorrectionBank, CorrectionStage};
 
 const SAMPLE_RATE: u32 = 48_000;
 const RESPONSE_POINTS: usize = 192;
 
-struct AppState {
+pub(crate) struct AppState {
     settings: Mutex<GlobalEq>,
+    pub(crate) correction: Mutex<CorrectionControl>,
     #[cfg(target_os = "macos")]
     live: Mutex<Option<MacAudioSession>>,
 }
@@ -31,6 +36,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             settings: Mutex::new(GlobalEq::default()),
+            correction: Mutex::new(CorrectionControl::default()),
             #[cfg(target_os = "macos")]
             live: Mutex::new(None),
         }
@@ -256,15 +262,22 @@ fn make_band(
 #[cfg(target_os = "macos")]
 struct LiveEqProcessor {
     settings: GlobalEq,
+    /// Dedicated Correction stage, applied before the tone/user EQ engine.
+    correction: CorrectionStage,
+    correction_consumer: Consumer<CorrectionBank>,
+    bypassed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     engine: Option<EqEngine>,
     scratch: Vec<f32>,
 }
 
 #[cfg(target_os = "macos")]
 impl LiveEqProcessor {
-    fn new(settings: GlobalEq) -> Self {
+    fn new(settings: GlobalEq, runtime: correction_commands::CorrectionRuntime) -> Self {
         Self {
             settings,
+            correction: runtime.stage,
+            correction_consumer: runtime.consumer,
+            bypassed: runtime.bypassed,
             engine: None,
             scratch: Vec::new(),
         }
@@ -274,6 +287,10 @@ impl LiveEqProcessor {
 #[cfg(target_os = "macos")]
 impl StereoProcessor for LiveEqProcessor {
     fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
+        // Adopt the control thread's bank, which was compiled at the probed
+        // session rate. This runs before the first Core Audio callback.
+        let published = *self.correction_consumer.read();
+        self.correction.set_bank_if_newer(published);
         self.engine = EqEngine::new(sample_rate.round() as u32, 2, self.settings.clone()).ok();
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
@@ -285,6 +302,18 @@ impl StereoProcessor for LiveEqProcessor {
             return;
         }
         self.scratch[..count].copy_from_slice(&input[..count]);
+
+        // Correction first: Apps -> Correction -> Tone -> Safety -> Output.
+        // Bypass is a single atomic load; the stage ramps internally.
+        let published = *self.correction_consumer.read();
+        self.correction.set_bank_if_newer(published);
+        let bypassed = self.bypassed.load(std::sync::atomic::Ordering::Relaxed);
+        let _ = self
+            .correction
+            .process_interleaved(&mut self.scratch[..count], bypassed);
+
+        // Tone/user EQ remains a separate stage and is unaffected by the
+        // Correction switch or bypass.
         if let Some(engine) = self.engine.as_mut() {
             let _ = engine.process_interleaved(&mut self.scratch[..count]);
         }
@@ -330,12 +359,32 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
             return mac_audio_status(&state);
         }
         let settings = current_settings(&state)?;
-        let session = tauri::async_runtime::spawn_blocking(move || {
-            MacAudioSession::start(Box::new(LiveEqProcessor::new(settings)))
+        let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
+            .await
+            .map_err(|error| format!("audio worker failed: {error}"))?
+            .map_err(|error| format!("{error}"))?;
+        let sample_rate = probe.sample_rate.round() as u32;
+        let runtime = {
+            let mut control = state
+                .correction
+                .lock()
+                .map_err(|_| "correction state lock poisoned".to_string())?;
+            control.prepare_session(sample_rate)?
+        };
+        let started = tauri::async_runtime::spawn_blocking(move || {
+            MacAudioSession::start(Box::new(LiveEqProcessor::new(settings, runtime)))
         })
         .await
-        .map_err(|error| format!("audio worker failed: {error}"))?
-        .map_err(|error| format!("{error}"))?;
+        .map_err(|error| format!("audio worker failed: {error}"))?;
+        let session = match started {
+            Ok(session) => session,
+            Err(error) => {
+                if let Ok(mut control) = state.correction.lock() {
+                    control.clear_session();
+                }
+                return Err(format!("{error}"));
+            }
+        };
         *state
             .live
             .lock()
@@ -361,6 +410,9 @@ fn stop_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
         {
             session.stop();
         }
+        if let Ok(mut control) = state.correction.lock() {
+            control.clear_session();
+        }
         mac_audio_status(&state)
     }
     #[cfg(not(target_os = "macos"))]
@@ -381,6 +433,9 @@ async fn restart_audio(state: State<'_, AppState>) -> Result<AudioStatus, String
             .take()
         {
             session.stop();
+        }
+        if let Ok(mut control) = state.correction.lock() {
+            control.clear_session();
         }
         start_audio(state).await
     }
@@ -447,9 +502,20 @@ async fn profile_delete(
 async fn profile_activate(
     id: String,
     store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
 ) -> Result<Profile, CommandError> {
     let store = store.inner().clone();
-    offload(move || store.activate(&id)).await
+    let profile = offload(move || store.activate(&id)).await?;
+    {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        control
+            .apply_profile(&profile)
+            .map_err(|message| CommandError::new("correction.invalid", message))?;
+    }
+    Ok(profile)
 }
 
 /// Sample the authored Preference target through `nf-target`. The UI sends the
@@ -514,6 +580,10 @@ fn main() {
             target_sample,
             headphone_import,
             headphone_import_text,
+            correction_commands::get_correction,
+            correction_commands::set_correction,
+            correction_commands::correction_set_bypass,
+            correction_commands::correction_apply_profile,
             measure_commands::measure_list_inputs,
             measure_commands::measure_permission_status,
             measure_commands::measure_request_permission,
@@ -569,7 +639,9 @@ mod tests {
             q: 1.0,
             channel: nf_eq::Channel::Both,
         });
-        let mut processor = LiveEqProcessor::new(eq);
+        let mut control = correction_commands::CorrectionControl::default();
+        let runtime = control.prepare_session(48_000).expect("correction runtime");
+        let mut processor = LiveEqProcessor::new(eq, runtime);
         processor.prepare(48_000.0, 8192);
         let frames = 4_800;
         let mut input = vec![0.0_f32; frames * 2];
@@ -590,6 +662,76 @@ mod tests {
         assert!(
             output_peak > input_peak * 1.5,
             "input {input_peak} output {output_peak}"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn correction_bypass_leaves_the_user_eq_stage_running() {
+        // User EQ: -12 dB at 1 kHz. Correction: +6 dB at 1 kHz with automatic
+        // -6 dB headroom. Active correction therefore adds exactly 2x relative
+        // to bypass, while the user EQ attenuates both paths equally.
+        let mut user_eq = GlobalEq::default();
+        user_eq.parametric.bands.push(ParametricBand {
+            enabled: true,
+            kind: nf_eq::FilterKind::Peaking,
+            frequency_hz: 1_000.0,
+            gain_db: -12.0,
+            q: 1.0,
+            channel: nf_eq::Channel::Both,
+        });
+
+        let mut control = correction_commands::CorrectionControl::default();
+        control
+            .set_settings(nf_correction::CorrectionSettings {
+                enabled: true,
+                source: nf_correction::CorrectionSource::Room,
+                bands: vec![ParametricBand {
+                    enabled: true,
+                    kind: nf_eq::FilterKind::Peaking,
+                    frequency_hz: 1_000.0,
+                    gain_db: 6.0,
+                    q: 1.0,
+                    channel: nf_eq::Channel::Both,
+                }],
+                preamp_db: 0.0,
+            })
+            .expect("correction settings");
+        let runtime = control.prepare_session(48_000).expect("runtime");
+        let bypassed = control.bypassed_flag();
+        let mut processor = LiveEqProcessor::new(user_eq, runtime);
+        processor.prepare(48_000.0, 8192);
+
+        let frames = 4_800;
+        let mut input = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let value =
+                (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / 48_000.0).sin() * 0.1;
+            input[frame * 2] = value;
+            input[frame * 2 + 1] = value;
+        }
+        // First pass settles the filters; the second is measured.
+        let mut warmup = vec![0.0_f32; frames * 2];
+        processor.process(&input, &mut warmup, frames);
+        let mut active = vec![0.0_f32; frames * 2];
+        processor.process(&input, &mut active, frames);
+        let active_peak = active
+            .iter()
+            .fold(0.0_f32, |peak, value| peak.max(value.abs()));
+
+        bypassed.store(true, std::sync::atomic::Ordering::Release);
+        // Let the 10 ms bypass ramp finish before measuring the dry path.
+        processor.process(&input, &mut warmup, frames);
+        let mut dry = vec![0.0_f32; frames * 2];
+        processor.process(&input, &mut dry, frames);
+        let dry_peak = dry
+            .iter()
+            .fold(0.0_f32, |peak, value| peak.max(value.abs()));
+
+        let ratio = active_peak / dry_peak;
+        assert!(
+            (ratio - 2.0).abs() < 0.2,
+            "active {active_peak}, bypassed {dry_peak}, ratio {ratio}"
         );
     }
 }

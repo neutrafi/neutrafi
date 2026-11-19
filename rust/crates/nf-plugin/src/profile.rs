@@ -1155,6 +1155,8 @@ mod tests {
             profile_id: "rm_1".to_string(),
             path: "room/profile.json".to_string(),
             sha256: "b".repeat(64),
+            bands: Vec::new(),
+            preamp_db: 0.0,
         });
         assert!(matches!(
             compose_profile_eq(&selected),

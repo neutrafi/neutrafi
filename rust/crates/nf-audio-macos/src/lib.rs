@@ -75,6 +75,21 @@ pub struct MacAudioSession {
 }
 
 impl MacAudioSession {
+    /// Probe the current default output format without starting the tap.
+    ///
+    /// The desktop shell uses this to compile the correction bank at the
+    /// session's real sample rate before callbacks begin.
+    pub fn probe() -> Result<LiveInfo, MacAudioError> {
+        let mut info = LiveInfo::default();
+        let mut err = [0_i8; 512];
+        let status = unsafe { nf_live_probe(&mut info, err.as_mut_ptr(), err.len()) };
+        if status == 0 {
+            Ok(info)
+        } else {
+            Err(MacAudioError::CoreAudio(last_error(&err)))
+        }
+    }
+
     pub fn start(mut processor: Box<dyn StereoProcessor>) -> Result<Self, MacAudioError> {
         if ACTIVE.swap(true, Ordering::SeqCst) {
             return Err(MacAudioError::AlreadyRunning);

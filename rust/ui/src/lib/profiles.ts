@@ -74,10 +74,41 @@ function baseProfile(
 
 /** Starter documents used on a fresh install and by the browser mock. */
 export function seedProfiles(): Profile[] {
-  return [
-    baseProfile('studio-room', 'Studio room', 'preference', presetById('preference').values),
-    baseProfile('flat', 'Flat', 'flat', presetById('flat').values),
-  ]
+  const studio = baseProfile(
+    'studio-room',
+    'Studio room',
+    'preference',
+    presetById('preference').values,
+  )
+  // A small demonstration correction keeps the browser mock on the same
+  // signal path as the desktop app: correction bands live on the dedicated
+  // Correction stage, never in tone.userEq.
+  studio.correction = {
+    mode: 'room',
+    profileId: 'room-studio-room',
+    path: 'room/room-studio-room/profile.json',
+    sha256: '0'.repeat(64),
+    bands: [
+      {
+        enabled: true,
+        kind: 'peaking',
+        frequencyHz: 80,
+        gainDb: -3,
+        q: 4,
+        channel: 'both',
+      },
+      {
+        enabled: true,
+        kind: 'peaking',
+        frequencyHz: 180,
+        gainDb: 2,
+        q: 3,
+        channel: 'both',
+      },
+    ],
+    preampDb: -2,
+  }
+  return [studio, baseProfile('flat', 'Flat', 'flat', presetById('flat').values)]
 }
 
 export function targetPresetIdFromProfile(profile: Profile): TargetPresetId {

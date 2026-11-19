@@ -6,8 +6,11 @@ import {
   useMemo,
   useReducer,
   useRef,
+  useState,
   type ReactNode,
 } from 'react'
+import type { CorrectionSnapshot } from '../types'
+import * as api from '../lib/api'
 
 export interface CorrectionContextValue {
   enabled: boolean
@@ -25,31 +28,29 @@ const CorrectionContext = createContext<CorrectionContextValue | null>(null)
 const LATCH_MS = 600
 
 interface BypassState {
-  enabled: boolean
   bypassed: boolean
   latched: boolean
 }
 
-type BypassAction = { type: 'begin' | 'end' | 'release' | 'latch'; enabled: boolean }
+type BypassAction =
+  { type: 'begin' | 'latch' } | { type: 'end' | 'release' } | { type: 'sync'; bypassed: boolean }
 
-const INITIAL_BYPASS: BypassState = { enabled: true, bypassed: false, latched: false }
+const INITIAL_BYPASS: BypassState = { bypassed: false, latched: false }
 
 function bypassReducer(state: BypassState, action: BypassAction): BypassState {
-  const base: BypassState =
-    state.enabled === action.enabled
-      ? state
-      : { enabled: action.enabled, bypassed: false, latched: false }
   switch (action.type) {
     case 'begin':
-      return { ...base, enabled: action.enabled, bypassed: true }
+      return { ...state, bypassed: true }
     case 'end':
-      return base.latched ? base : { ...base, enabled: action.enabled, bypassed: false }
+      return state.latched ? state : { ...state, bypassed: false }
     case 'release':
-      return { ...base, enabled: action.enabled, bypassed: false, latched: false }
+      return { bypassed: false, latched: false }
     case 'latch':
-      return { ...base, enabled: action.enabled, bypassed: true, latched: true }
+      return { bypassed: true, latched: true }
+    case 'sync':
+      return { ...state, bypassed: action.bypassed }
     default:
-      return base
+      return state
   }
 }
 
@@ -66,20 +67,24 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * Correction is persistent; bypass is a temporary listening state that latches
  * after a 600 ms hold. A bypass NEVER turns Correction off (DECISIONS.md #4 and
  * interface spec §0.5).
+ *
+ * `onBypassChange` publishes the hold-to-bypass state to the dedicated
+ * Correction stage. It does not touch the user EQ or the global EQ switch.
  */
 export function CorrectionProvider({
   enabled,
+  bypassed: bypassedProp = false,
   onEnabledChange,
+  onBypassChange,
   children,
 }: {
   enabled: boolean
+  bypassed?: boolean
   onEnabledChange: (enabled: boolean) => void
+  onBypassChange?: (bypassed: boolean) => void
   children: ReactNode
 }) {
-  const [bypassState, dispatch] = useReducer(bypassReducer, {
-    ...INITIAL_BYPASS,
-    enabled,
-  })
+  const [bypassState, dispatch] = useReducer(bypassReducer, INITIAL_BYPASS)
   const latchedRef = useRef(false)
   const holdingRef = useRef(false)
   const timerRef = useRef<number | null>(null)
@@ -91,12 +96,20 @@ export function CorrectionProvider({
     }
   }, [])
 
+  const publishBypass = useCallback(
+    (bypassed: boolean) => {
+      onBypassChange?.(bypassed)
+    },
+    [onBypassChange],
+  )
+
   const releaseBypass = useCallback(() => {
     clearTimer()
     holdingRef.current = false
     latchedRef.current = false
-    dispatch({ type: 'release', enabled })
-  }, [clearTimer, enabled])
+    dispatch({ type: 'release' })
+    publishBypass(false)
+  }, [clearTimer, publishBypass])
 
   const beginBypass = useCallback(() => {
     if (!enabled) return
@@ -105,31 +118,35 @@ export function CorrectionProvider({
       return
     }
     holdingRef.current = true
-    dispatch({ type: 'begin', enabled })
+    dispatch({ type: 'begin' })
+    publishBypass(true)
     clearTimer()
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
       if (!holdingRef.current) return
       latchedRef.current = true
-      dispatch({ type: 'latch', enabled })
+      dispatch({ type: 'latch' })
+      publishBypass(true)
     }, LATCH_MS)
-  }, [clearTimer, enabled, releaseBypass])
+  }, [clearTimer, enabled, publishBypass, releaseBypass])
 
   const endBypass = useCallback(() => {
     if (!holdingRef.current) return
     holdingRef.current = false
     clearTimer()
     if (latchedRef.current) return
-    dispatch({ type: 'end', enabled })
-  }, [clearTimer, enabled])
+    dispatch({ type: 'end' })
+    publishBypass(false)
+  }, [clearTimer, publishBypass])
 
   const latchBypass = useCallback(() => {
     if (!enabled) return
     clearTimer()
     holdingRef.current = false
     latchedRef.current = true
-    dispatch({ type: 'latch', enabled })
-  }, [clearTimer, enabled])
+    dispatch({ type: 'latch' })
+    publishBypass(true)
+  }, [clearTimer, enabled, publishBypass])
 
   const setEnabled = useCallback(
     (next: boolean) => {
@@ -139,13 +156,26 @@ export function CorrectionProvider({
     [onEnabledChange, releaseBypass],
   )
 
+  // Keep the local hold state in sync with the authoritative backend state
+  // when the stage is changed elsewhere (profile switch, remote, tests).
+  useEffect(() => {
+    if (holdingRef.current) return
+    if (!bypassedProp) {
+      latchedRef.current = false
+      dispatch({ type: 'release' })
+    } else {
+      dispatch({ type: 'sync', bypassed: true })
+    }
+  }, [bypassedProp])
+
   useEffect(() => {
     if (enabled) return
     holdingRef.current = false
     latchedRef.current = false
     clearTimer()
-    dispatch({ type: 'release', enabled })
-  }, [enabled, clearTimer])
+    dispatch({ type: 'release' })
+    publishBypass(false)
+  }, [enabled, clearTimer, publishBypass])
 
   useEffect(() => () => clearTimer(), [clearTimer])
 
@@ -172,8 +202,8 @@ export function CorrectionProvider({
     }
   }, [beginBypass, endBypass])
 
-  const bypassed = enabled && bypassState.enabled === enabled && bypassState.bypassed
-  const latched = enabled && bypassState.enabled === enabled && bypassState.latched
+  const bypassed = enabled && bypassState.bypassed
+  const latched = enabled && bypassState.latched
 
   const value = useMemo<CorrectionContextValue>(
     () => ({
@@ -196,4 +226,92 @@ export function useCorrection(): CorrectionContextValue {
   const value = useContext(CorrectionContext)
   if (!value) throw new Error('useCorrection must be used inside CorrectionProvider')
   return value
+}
+
+/**
+ * Backend controller for the dedicated Correction stage.
+ *
+ * It is deliberately separate from `useEq`: the Correction switch and A/B
+ * bypass only publish to `get_correction`/`set_correction`, never to the user
+ * EQ's `set_settings`.
+ */
+export function useCorrectionStage() {
+  const [snapshot, setSnapshot] = useState<CorrectionSnapshot | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const snapshotRef = useRef<CorrectionSnapshot | null>(null)
+  const generation = useRef(0)
+
+  const adopt = useCallback((next: CorrectionSnapshot) => {
+    snapshotRef.current = next
+    setSnapshot(next)
+    setError(null)
+  }, [])
+
+  const load = useCallback(async () => {
+    const request = generation.current
+    try {
+      const next = await api.getCorrection()
+      if (request === generation.current) adopt(next)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [adopt])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const setEnabled = useCallback(
+    async (enabled: boolean) => {
+      const current = snapshotRef.current
+      if (!current) return
+      const request = ++generation.current
+      const optimistic: CorrectionSnapshot = {
+        ...current,
+        settings: { ...current.settings, enabled },
+        bypassed: enabled ? current.bypassed : false,
+      }
+      adopt(optimistic)
+      try {
+        const next = await api.setCorrection({ ...current.settings, enabled })
+        if (request === generation.current) adopt(next)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+        void load()
+      }
+    },
+    [adopt, load],
+  )
+
+  const setBypass = useCallback(
+    async (bypassed: boolean) => {
+      const current = snapshotRef.current
+      if (!current) return
+      const request = ++generation.current
+      adopt({ ...current, bypassed })
+      try {
+        const next = await api.correctionSetBypass(bypassed)
+        if (request === generation.current) adopt(next)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+        void load()
+      }
+    },
+    [adopt, load],
+  )
+
+  const applyProfile = useCallback(
+    async (id: string) => {
+      const request = ++generation.current
+      try {
+        const next = await api.correctionApplyProfile(id)
+        if (request === generation.current) adopt(next)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      }
+    },
+    [adopt],
+  )
+
+  return { snapshot, error, setEnabled, setBypass, applyProfile, refresh: load }
 }

@@ -407,6 +407,8 @@ function browserProfile(name: string, input: RoomSaveInput): Profile {
       profileId: id,
       path: `room/${id}/profile.json`,
       sha256: 'a'.repeat(64),
+      bands,
+      preampDb: input.design.preampDb,
     },
     tone: {
       target: {
@@ -414,11 +416,7 @@ function browserProfile(name: string, input: RoomSaveInput): Profile {
         params: input.design.targetParams,
         shape: { earGainDb: 4 },
       },
-      userEq: {
-        ...defaultSettings(),
-        preampDb: input.design.preampDb,
-        parametric: { enabled: true, bands },
-      },
+      userEq: defaultSettings(),
     },
     safety: {
       headroomDb: Math.max(0, -input.design.preampDb),

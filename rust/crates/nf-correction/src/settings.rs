@@ -1,0 +1,313 @@
+//! Correction settings: the document the control thread edits.
+//!
+//! The settings type is independent of `nf-eq`'s user EQ document even though
+//! it reuses the same [`nf_eq::ParametricBand`] vocabulary. That is deliberate:
+//! the correction caps (+6 dB boost / −12 dB cut) are stricter than the user
+//! EQ caps (±24 dB), and correction is a separate stage in the signal path.
+
+use crate::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
+use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_FREQUENCIES_HZ};
+use nf_profile::{Correction, HeadphoneCorrectionKind, Profile};
+use serde::{Deserialize, Serialize};
+
+/// Maximum correction bands in the live stage.
+pub const MAX_CORRECTION_BANDS: usize = 16;
+/// Maximum positive correction gain, matching `nf-profile`.
+pub const MAX_CORRECTION_BOOST_DB: f32 = 6.0;
+/// Most negative correction gain, matching `nf-profile`.
+pub const MIN_CORRECTION_GAIN_DB: f32 = -12.0;
+/// Most negative correction preamp.
+pub const MIN_CORRECTION_PREAMP_DB: f32 = -24.0;
+/// Correction preamp never adds positive make-up gain.
+pub const MAX_CORRECTION_PREAMP_DB: f32 = 0.0;
+
+/// Where the correction came from. This is descriptive, never a reason to
+/// change the DSP; room and headphone correction share the same stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CorrectionSource {
+    /// No correction.
+    #[default]
+    None,
+    /// Speaker/room correction designed by `nf-room`.
+    Room,
+    /// User-imported headphone correction.
+    Headphone,
+}
+
+/// Errors from validating or compiling correction settings.
+#[derive(Debug, thiserror::Error, Clone, PartialEq)]
+pub enum CorrectionError {
+    #[error("sample rate must be between {MIN_SAMPLE_RATE} and {MAX_SAMPLE_RATE} Hz (got {0})")]
+    InvalidSampleRate(u32),
+    #[error("correction has {0} bands; maximum is {MAX_CORRECTION_BANDS}")]
+    TooManyBands(usize),
+    #[error("correction band {index} has an invalid frequency {value} Hz")]
+    InvalidFrequency { index: usize, value: f32 },
+    #[error("correction band {index} has an invalid Q {value}")]
+    InvalidQ { index: usize, value: f32 },
+    #[error(
+        "correction band {index} gain {value} dB is outside \
+         {MIN_CORRECTION_GAIN_DB}..+{MAX_CORRECTION_BOOST_DB} dB"
+    )]
+    InvalidGain { index: usize, value: f32 },
+    #[error(
+        "correction preamp {0} dB is outside \
+         {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB"
+    )]
+    InvalidPreamp(f32),
+    #[error("interleaved buffer length {len} is not a multiple of {channels} channels")]
+    InvalidBufferLength { len: usize, channels: usize },
+    #[error("correction profile: {0}")]
+    Profile(String),
+}
+
+/// Editable Correction-stage document.
+///
+/// `preamp_db` is the correction design's attenuation (normally the negative of
+/// the largest designed boost). The stage additionally computes its own
+/// headroom from the summed cascade response and uses whichever attenuation is
+/// larger, so a hand-edited or overly optimistic preamp can never cause
+/// clipping.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionSettings {
+    /// Whether the filter cascade is active. `false` is a level-matched bypass.
+    pub enabled: bool,
+    /// Source label for the UI/profile.
+    pub source: CorrectionSource,
+    /// Per-channel biquad bands.
+    #[serde(default)]
+    pub bands: Vec<ParametricBand>,
+    /// Designed attenuation in dB (≤ 0).
+    #[serde(default)]
+    pub preamp_db: f32,
+}
+
+impl Default for CorrectionSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            source: CorrectionSource::None,
+            bands: Vec::new(),
+            preamp_db: 0.0,
+        }
+    }
+}
+
+impl CorrectionSettings {
+    /// Settings that represent no correction at all.
+    pub fn none() -> Self {
+        Self {
+            enabled: false,
+            ..Self::default()
+        }
+    }
+
+    /// Validate against the correction caps.
+    pub fn validate(&self) -> Result<(), CorrectionError> {
+        if self.bands.len() > MAX_CORRECTION_BANDS {
+            return Err(CorrectionError::TooManyBands(self.bands.len()));
+        }
+        if !self.preamp_db.is_finite()
+            || self.preamp_db < MIN_CORRECTION_PREAMP_DB
+            || self.preamp_db > MAX_CORRECTION_PREAMP_DB
+        {
+            return Err(CorrectionError::InvalidPreamp(self.preamp_db));
+        }
+        for (index, band) in self.bands.iter().enumerate() {
+            if !band.frequency_hz.is_finite() || !(1.0..=24_000.0).contains(&band.frequency_hz) {
+                return Err(CorrectionError::InvalidFrequency {
+                    index,
+                    value: band.frequency_hz,
+                });
+            }
+            if !band.q.is_finite() || !(0.1..=18.0).contains(&band.q) {
+                return Err(CorrectionError::InvalidQ {
+                    index,
+                    value: band.q,
+                });
+            }
+            if band.kind.uses_gain()
+                && (!band.gain_db.is_finite()
+                    || band.gain_db < MIN_CORRECTION_GAIN_DB
+                    || band.gain_db > MAX_CORRECTION_BOOST_DB)
+            {
+                return Err(CorrectionError::InvalidGain {
+                    index,
+                    value: band.gain_db,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Largest positive band gain, ignoring non-gain filter types.
+    pub fn max_band_boost_db(&self) -> f32 {
+        self.bands
+            .iter()
+            .filter(|band| band.enabled && band.kind.uses_gain())
+            .map(|band| band.gain_db)
+            .fold(0.0_f32, f32::max)
+    }
+
+    /// Build correction settings from a validated profile.
+    ///
+    /// * `Correction::Room` reads the executable bands carried by the room
+    ///   reference (the authoritative room document remains the source of the
+    ///   design, but the profile no longer mirrors it into `tone.userEq`).
+    /// * `Correction::Headphone` uses the parametric bands directly. Graphic
+    ///   and response imports are sampled at the ten ISO graphic centres, the
+    ///   same approximation the plugin uses, so they never fall back to the
+    ///   user EQ.
+    pub fn from_profile(profile: &Profile) -> Result<Self, CorrectionError> {
+        match &profile.correction {
+            Correction::None => Ok(Self::none()),
+            Correction::Room(room) => {
+                let settings = Self {
+                    enabled: true,
+                    source: CorrectionSource::Room,
+                    bands: room.bands.clone(),
+                    preamp_db: room.preamp_db,
+                };
+                settings
+                    .validate()
+                    .map_err(|error| CorrectionError::Profile(error.to_string()))?;
+                Ok(settings)
+            }
+            Correction::Headphone(headphone) => {
+                let bands = match headphone.kind {
+                    HeadphoneCorrectionKind::Parametric => headphone.bands.clone(),
+                    HeadphoneCorrectionKind::Graphic | HeadphoneCorrectionKind::Response => {
+                        sample_graphic_bands(headphone)
+                    }
+                };
+                let settings = Self {
+                    enabled: true,
+                    source: CorrectionSource::Headphone,
+                    bands,
+                    preamp_db: headphone.preamp_db,
+                };
+                settings
+                    .validate()
+                    .map_err(|error| CorrectionError::Profile(error.to_string()))?;
+                Ok(settings)
+            }
+        }
+    }
+
+    /// Convert to the `nf-profile` representation for a room correction. This
+    /// is used when a room design is saved, so the profile carries the same
+    /// bands the live stage applies instead of copying them into `userEq`.
+    pub fn to_room_bands(&self) -> Vec<ParametricBand> {
+        self.bands.clone()
+    }
+}
+
+fn sample_graphic_bands(headphone: &nf_profile::HeadphoneCorrection) -> Vec<ParametricBand> {
+    GRAPHIC_FREQUENCIES_HZ
+        .iter()
+        .map(|frequency_hz| ParametricBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency_hz: *frequency_hz,
+            gain_db: headphone.point_response_db(*frequency_hz).unwrap_or(0.0),
+            q: 1.0,
+            channel: Channel::Both,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nf_eq::FilterKind;
+    use nf_profile::{Correction, HeadphoneCorrection, RoomRef};
+
+    fn band(frequency_hz: f32, gain_db: f32) -> ParametricBand {
+        ParametricBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency_hz,
+            gain_db,
+            q: 1.0,
+            channel: Channel::Both,
+        }
+    }
+
+    #[test]
+    fn default_is_a_level_matched_no_op() {
+        let settings = CorrectionSettings::default();
+        settings.validate().expect("valid");
+        assert_eq!(settings.max_band_boost_db(), 0.0);
+    }
+
+    #[test]
+    fn caps_are_enforced() {
+        let mut settings = CorrectionSettings {
+            bands: vec![band(1_000.0, 6.5)],
+            ..CorrectionSettings::default()
+        };
+        assert!(matches!(
+            settings.validate(),
+            Err(CorrectionError::InvalidGain { .. })
+        ));
+        settings.bands[0].gain_db = -12.5;
+        assert!(settings.validate().is_err());
+        settings.bands[0].gain_db = 0.0;
+        settings.preamp_db = 1.0;
+        assert!(matches!(
+            settings.validate(),
+            Err(CorrectionError::InvalidPreamp(1.0))
+        ));
+        settings.preamp_db = -25.0;
+        assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn room_profile_picks_up_the_dedicated_bands() {
+        let mut profile = nf_profile::Profile::from_json(include_str!(
+            "../../../fixtures/profiles/example-profile.json"
+        ))
+        .expect("fixture");
+        profile.correction = Correction::Room(RoomRef {
+            profile_id: "rm_1".to_string(),
+            path: "room/rm_1/profile.json".to_string(),
+            sha256: "a".repeat(64),
+            bands: vec![band(80.0, -4.0), band(300.0, 3.0)],
+            preamp_db: -3.0,
+        });
+        let settings = CorrectionSettings::from_profile(&profile).expect("settings");
+        assert_eq!(settings.source, CorrectionSource::Room);
+        assert_eq!(settings.bands.len(), 2);
+        assert_eq!(settings.preamp_db, -3.0);
+    }
+
+    #[test]
+    fn graphic_headphone_correction_is_routed_into_the_stage() {
+        let mut profile = nf_profile::Profile::from_json(include_str!(
+            "../../../fixtures/profiles/example-profile.json"
+        ))
+        .expect("fixture");
+        profile.correction = Correction::Headphone(HeadphoneCorrection {
+            model_name: "Test".to_string(),
+            source: "graphic.txt".to_string(),
+            file_sha256: "a".repeat(64),
+            kind: HeadphoneCorrectionKind::Graphic,
+            bands: Vec::new(),
+            points: vec![
+                nf_profile::ResponsePoint { hz: 20.0, db: 4.0 },
+                nf_profile::ResponsePoint {
+                    hz: 20_000.0,
+                    db: -3.0,
+                },
+            ],
+            preamp_db: -4.0,
+        });
+        let settings = CorrectionSettings::from_profile(&profile).expect("settings");
+        assert_eq!(settings.source, CorrectionSource::Headphone);
+        assert_eq!(settings.bands.len(), GRAPHIC_FREQUENCIES_HZ.len());
+        assert!(settings.bands[0].gain_db > 0.0);
+        assert!(settings.bands[9].gain_db < 0.0);
+    }
+}
