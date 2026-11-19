@@ -16,6 +16,13 @@
  */
 import type { ResponsePoint } from '@/types'
 import {
+  MOCK_INPUT_DEVICES,
+  isLiveMeasurementAvailable,
+  measureErrorCopy,
+  normalizeMeasureError,
+  type MeasureInputDevice,
+} from '@/lib/measureApi'
+import {
   DEFAULT_TARGET_VALUES,
   presetById,
   targetResponseDb,
@@ -131,10 +138,64 @@ export const ANCHOR_SPEAKERS: ReadonlyArray<{ id: string; label: string }> = [
 export interface SurveySetup {
   input: string
   output: string
+  /** Core Audio UID of the selected input; drives the live measurement. */
+  inputUid: string
+  /** Core Audio UID of the playback device carrying the sweep. */
+  outputUid: string
+  sampleRate: number
+  /** Input channel count of the selected device (drives loopback choice). */
+  inputChannels?: number
   channel: SurveyChannel
   timing: TimingReference
   timingTested: boolean
   timingMessage: string
+}
+
+export type PermissionState = 'unknown' | 'notDetermined' | 'restricted' | 'denied' | 'authorized'
+
+export interface ImportedMicInfo {
+  fileName: string
+  model: string
+  serial: string | null
+  orientation: 0 | 30 | 90 | null
+  pointCount: number
+  minHz: number
+  maxHz: number
+}
+
+export interface SurveyWarning {
+  code: string
+  message: string
+}
+
+/**
+ * A captured listening position. The raw impulse response stays in engine
+ * memory and only reaches Rust through `room_analyze_captures`; it is never
+ * written to the persisted draft.
+ */
+export interface SurveyCapture {
+  pointId: string
+  label: string
+  sampleRate: number
+  ir: number[]
+  directDelayMs: number | null
+  snrDb: number | null
+  rt60S: number | null
+}
+
+export interface CaptureSummary {
+  pointId: string
+  accepted: boolean
+  message: string
+  sampleRate?: number
+  directDelayMs?: number | null
+  snrDb?: number | null
+  rt60S?: number | null
+  driftPpm?: number | null
+  clipped?: boolean
+  tooQuiet?: boolean
+  cancelled?: boolean
+  warnings?: SurveyWarning[]
 }
 
 export interface SurveyPoint {
@@ -165,6 +226,8 @@ export interface SurveyDraft {
   targetPreset: TargetPresetId
   targetValues: TargetValues
   correction: CorrectionSettings
+  /** Calibration file imported during the survey through `room_mic_import`. */
+  importedMic?: ImportedMicInfo | null
 }
 
 export interface CorrectionSettings {
@@ -300,6 +363,12 @@ export interface VerificationResult {
   clipping: string
   rows: VerificationRow[]
   note: string
+  /** Measured curves from a live verification sweep, when available. */
+  curves?: {
+    before: ResponsePoint[]
+    after: ResponsePoint[]
+    target: ResponsePoint[]
+  }
 }
 
 export interface SavedRoomProfile {
@@ -344,8 +413,16 @@ export interface SurveyState {
   verification: VerificationResult | null
   verificationOutcome: VerificationOutcome
   savedProfile: SavedRoomProfile | null
-  lastCapture: { pointId: string; accepted: boolean; message: string } | null
+  lastCapture: CaptureSummary | null
   error: string | null
+  /** macOS microphone TCC state, refreshed by `loadDevices`. */
+  permission: PermissionState
+  permissionBusy: boolean
+  inputs: MeasureInputDevice[]
+  devicesBusy: boolean
+  devicesError: string | null
+  /** Live input dBFS while a level check or capture runs. */
+  levelLive: number | null
 }
 
 export interface SurveyEngine {
@@ -353,6 +430,13 @@ export interface SurveyEngine {
   subscribe(listener: (state: SurveyState) => void): () => void
   startSurvey(): void
   resumeSurvey(): void
+  /** Progressively enhanced on top of the existing engine contract. */
+  loadDevices(): Promise<void>
+  requestPermission(): Promise<void>
+  setInput(uid: string): void
+  importMic(text: string, fileName: string): Promise<boolean>
+  cancelCapture(): Promise<void>
+  retryPoint(id: string): Promise<void>
   exitSurvey(keepDraft: boolean): void
   goToStep(index: number): void
   next(): void
@@ -506,8 +590,12 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     micId: 'umik-1',
     orientation: 0,
     setup: {
-      input: 'UMIK-1 · Input 1',
-      output: 'Volt 2 · Output 1–2',
+      input: MOCK_INPUT_DEVICES[0].name,
+      output: 'System output',
+      inputUid: MOCK_INPUT_DEVICES[0].uid,
+      outputUid: 'mock-system-output',
+      sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
+      inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
       channel: 'L',
       timing: 'loopback',
       timingTested: true,
@@ -549,7 +637,28 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
   }
 }
 
+/** Fill fields added after a draft was saved, so resume never blocks on `undefined`. */
+export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
+  const base = createDraft()
+  return {
+    ...base,
+    ...draft,
+    setup: {
+      ...base.setup,
+      ...(draft.setup ?? {}),
+      inputUid: draft.setup?.inputUid ?? base.setup.inputUid,
+      outputUid: draft.setup?.outputUid ?? base.setup.outputUid,
+      sampleRate: draft.setup?.sampleRate ?? base.setup.sampleRate,
+      inputChannels: draft.setup?.inputChannels ?? base.setup.inputChannels,
+    },
+    points: draft.points?.length ? draft.points : base.points,
+    targetValues: { ...base.targetValues, ...(draft.targetValues ?? {}) },
+    correction: { ...base.correction, ...(draft.correction ?? {}) },
+  }
+}
+
 export function createInitialState(draft: SurveyDraft = createDraft()): SurveyState {
+  draft = normalizeDraft(draft)
   return {
     status: 'idle',
     stepIndex: 0,
@@ -566,6 +675,14 @@ export function createInitialState(draft: SurveyDraft = createDraft()): SurveySt
     savedProfile: null,
     lastCapture: null,
     error: null,
+    // The browser preview starts usable; the desktop shell waits for the real
+    // TCC status and Core Audio device list before Setup can continue.
+    permission: isLiveMeasurementAvailable() ? 'unknown' : 'authorized',
+    permissionBusy: false,
+    inputs: isLiveMeasurementAvailable() ? [] : MOCK_INPUT_DEVICES.map((device) => ({ ...device })),
+    devicesBusy: false,
+    devicesError: null,
+    levelLive: null,
   }
 }
 
@@ -623,13 +740,19 @@ export function continueHint(state: SurveyState): string | null {
   if (state.busy) return 'Working…'
   switch (currentStep(state).id) {
     case 'setup':
+      if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
+      if (state.permission !== 'authorized') {
+        return 'Allow microphone access before continuing.'
+      }
+      if (state.devicesError) return state.devicesError
       if (!state.draft.name.trim()) return 'Name the profile before continuing.'
-      if (!state.draft.setup.input) return 'Connect a measurement microphone.'
-      if (!state.draft.setup.output) return 'Choose a stereo output.'
+      if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
+      if (!state.draft.setup.outputUid) return 'Choose a playback output.'
       if (!state.draft.setup.timingTested) return 'Test the timing reference first.'
       return null
     case 'mic':
-      return state.draft.micId ? null : 'Choose a microphone file.'
+      if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
+      return state.draft.micId || state.draft.importedMic ? null : 'Choose a microphone file.'
     case 'level':
       return state.level.state === 'good' ? null : 'Get a good level before continuing.'
     case 'anchors':
@@ -768,6 +891,57 @@ export function buildDesign(
   }
 }
 
+function interpolateCurve(points: ResponsePoint[], hz: number): number | null {
+  if (points.length < 2 || !Number.isFinite(hz) || hz <= 0) return null
+  const first = points[0]
+  const last = points[points.length - 1]
+  if (hz < first.hz || hz > last.hz) return null
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index]
+    if (Math.abs(point.hz - hz) < 1e-9) return point.db
+    if (index > 0 && hz > points[index - 1].hz && hz < point.hz) {
+      const left = points[index - 1]
+      const span = Math.log(point.hz / left.hz)
+      if (Math.abs(span) < 1e-9) return point.db
+      const t = Math.log(hz / left.hz) / span
+      return left.db + (point.db - left.db) * t
+    }
+  }
+  return null
+}
+
+/** RMS deviation between a measured curve and the target, per band. */
+export function curveDeviation(
+  measured: ResponsePoint[],
+  target: ResponsePoint[],
+): SurveyRoomDeviation {
+  const difference: number[] = []
+  const frequencies: number[] = []
+  for (const point of measured) {
+    const reference = interpolateCurve(target, point.hz)
+    if (reference === null) continue
+    frequencies.push(point.hz)
+    difference.push(point.db - reference)
+  }
+  const rms = (low: number, high: number) => {
+    let sum = 0
+    let count = 0
+    frequencies.forEach((hz, index) => {
+      if (hz >= low && hz <= high) {
+        sum += difference[index] ** 2
+        count += 1
+      }
+    })
+    return count > 0 ? Math.sqrt(sum / count) : 0
+  }
+  return {
+    rms20To200Db: rms(20, 200),
+    rms200To10kDb: rms(200, 10_000),
+    rms100To300Db: rms(100, 300),
+    maxAbsDb: difference.reduce((peak, value) => Math.max(peak, Math.abs(value)), 0),
+  }
+}
+
 export function buildVerification(outcome: VerificationOutcome): VerificationResult {
   const pass = outcome === 'pass'
   const marginal = outcome === 'marginal'
@@ -846,12 +1020,27 @@ export type SurveyAction =
   | { type: 'setSetup'; patch: Partial<SurveySetup> & { name?: string; seat?: string } }
   | { type: 'setMic'; micId: string; orientation: 0 | 30 | 90 }
   | { type: 'setLevel'; level: LevelState }
+  | { type: 'levelReading'; reading: LevelReading }
   | { type: 'levelDone' }
+  | { type: 'liveLevel'; levelDb: number | null }
+  | { type: 'devicesLoading' }
+  | {
+      type: 'devicesLoaded'
+      devices: MeasureInputDevice[]
+      outputUid?: string | null
+      permission?: PermissionState | null
+    }
+  | { type: 'devicesFailed'; message: string }
+  | { type: 'permissionBusy' }
+  | { type: 'permissionLoaded'; status: PermissionState }
+  | { type: 'micImported'; mic: ImportedMicInfo }
+  | { type: 'uncapturePoint'; id: string }
   | { type: 'toggleAnchor'; id: string }
   | { type: 'testChirps' }
   | { type: 'beginCapture' }
   | { type: 'captureProgress'; progress: number }
-  | { type: 'captureDone' }
+  | { type: 'captureDone'; summary?: CaptureSummary; pointId?: string }
+  | { type: 'captureFailed'; message: string; cancelled?: boolean }
   | { type: 'pause' }
   | { type: 'finishEarly' }
   | { type: 'skipPoint'; id: string }
@@ -873,6 +1062,7 @@ export type SurveyAction =
     }
   | { type: 'verifyProgress'; progress: number }
   | { type: 'verifyDone' }
+  | { type: 'verificationMeasured'; verification: VerificationResult }
   | { type: 'setVerificationOutcome'; outcome: VerificationOutcome }
   | { type: 'acceptVerification' }
   | { type: 'phoneOpen' }
@@ -898,6 +1088,30 @@ function jumpTo(state: SurveyState, index: number): SurveyState {
     ...(nextIndex > STEP_INDEX.measure
       ? { lastCapture: state.lastCapture }
       : { lastCapture: null }),
+  }
+}
+
+function normalizePermission(status: string): PermissionState {
+  switch (status) {
+    case 'authorized':
+    case 'denied':
+    case 'restricted':
+    case 'notDetermined':
+    case 'unknown':
+      return status
+    default:
+      return 'unknown'
+  }
+}
+
+function summaryFor(state: SurveyState, pointId: string): CaptureSummary {
+  const captured = state.draft.points.filter(
+    (point) => point.captured || point.id === pointId,
+  ).length
+  return {
+    pointId,
+    accepted: true,
+    message: `Point ${captured} accepted · drift 0.4 ms · SNR 46 dB`,
   }
 }
 
@@ -990,7 +1204,100 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         orientation: action.orientation,
       })
     case 'setLevel':
-      return { ...state, level: LEVEL_READINGS[action.level], error: null }
+      return { ...state, level: LEVEL_READINGS[action.level], levelLive: null, error: null }
+    case 'levelReading':
+      return {
+        ...state,
+        level: action.reading,
+        levelLive: null,
+        busy: null,
+        progress: 100,
+        error: null,
+      }
+    case 'liveLevel':
+      return { ...state, levelLive: action.levelDb }
+    case 'devicesLoading':
+      return { ...state, devicesBusy: true, devicesError: null }
+    case 'devicesLoaded': {
+      const devices = action.devices
+      if (devices.length === 0) {
+        return {
+          ...state,
+          inputs: [],
+          devicesBusy: false,
+          devicesError:
+            'No microphone inputs were found. Connect a measurement mic or interface and refresh.',
+        }
+      }
+      const current = devices.find((device) => device.uid === state.draft.setup.inputUid)
+      const selected = current ?? devices.find((device) => device.isDefault) ?? devices[0]
+      const setup = current
+        ? state.draft.setup
+        : {
+            ...state.draft.setup,
+            input: selected.name,
+            inputUid: selected.uid,
+            sampleRate: Math.round(selected.nominalSampleRate),
+            inputChannels: selected.inputChannels,
+          }
+      return {
+        ...state,
+        inputs: devices,
+        devicesBusy: false,
+        permissionBusy: false,
+        devicesError: null,
+        permission:
+          action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
+        draft: {
+          ...state.draft,
+          setup: {
+            ...setup,
+            outputUid: action.outputUid || setup.outputUid,
+            output: action.outputUid ? 'System output' : setup.output,
+          },
+        },
+      }
+    }
+    case 'devicesFailed':
+      return {
+        ...state,
+        devicesBusy: false,
+        devicesError: action.message,
+      }
+    case 'permissionBusy':
+      return { ...state, permissionBusy: true, error: null }
+    case 'permissionLoaded':
+      return { ...state, permission: action.status, permissionBusy: false }
+    case 'micImported':
+      return withDraft(state, {
+        ...state.draft,
+        importedMic: action.mic,
+        orientation: action.mic.orientation ?? state.draft.orientation,
+        micId: 'imported',
+      })
+    case 'uncapturePoint': {
+      const points = state.draft.points.map((point) =>
+        point.id === action.id
+          ? { ...point, captured: false, skipped: false, active: true }
+          : point,
+      )
+      return {
+        ...withDraft(
+          {
+            ...state,
+            analysis: null,
+            design: null,
+            verification: null,
+            lastCapture: null,
+            error: null,
+          },
+          { ...state.draft, points },
+        ),
+        busy: null,
+        progress: 0,
+        levelLive: null,
+      }
+    }
     case 'levelDone':
       return { ...state, level: LEVEL_READINGS.good, busy: null, progress: 100 }
     case 'toggleAnchor': {
@@ -1012,12 +1319,15 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'captureProgress':
       return { ...state, progress: clamp(action.progress, 0, 100) }
     case 'captureDone': {
-      const target = suggestedPoint(state)
-      if (!target) return { ...state, busy: null, progress: 0 }
+      const target = action.pointId
+        ? state.draft.points.find((point) => point.id === action.pointId)
+        : suggestedPoint(state)
+      if (!target) return { ...state, busy: null, progress: 0, levelLive: null }
       const points = state.draft.points.map((point) =>
         point.id === target.id ? { ...point, captured: true, skipped: false } : point,
       )
       const captured = points.filter((point) => point.captured).length
+      const summary = action.summary ?? summaryFor(state, target.id)
       return {
         ...withDraft(
           {
@@ -1026,17 +1336,33 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
             design: null,
             verification: null,
             lastCapture: {
+              ...summary,
               pointId: target.id,
               accepted: true,
-              message: `Point ${captured} accepted · drift 0.4 ms · SNR 46 dB`,
+              message: summary.message || `Point ${captured} accepted · drift 0.4 ms · SNR 46 dB`,
             },
           },
           { ...state.draft, points },
         ),
         busy: null,
         progress: 100,
+        levelLive: null,
       }
     }
+    case 'captureFailed':
+      return {
+        ...state,
+        busy: null,
+        progress: 0,
+        levelLive: null,
+        error: action.message,
+        lastCapture: {
+          pointId: '',
+          accepted: false,
+          cancelled: action.cancelled ?? false,
+          message: action.message,
+        },
+      }
     case 'pause':
       return { ...state, busy: null, progress: 0 }
     case 'finishEarly': {
@@ -1166,6 +1492,16 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         busy: null,
         progress: 100,
       }
+    case 'verificationMeasured':
+      return {
+        ...state,
+        verification: action.verification,
+        verificationOutcome: action.verification.outcome,
+        busy: null,
+        progress: 100,
+        levelLive: null,
+        error: null,
+      }
     case 'setVerificationOutcome':
       return { ...state, verificationOutcome: action.outcome, verification: null }
     case 'acceptVerification': {
@@ -1291,15 +1627,45 @@ export interface SurveyProviderInput {
  * Optional real-backend hooks. The mock engine falls back to its deterministic
  * builders when a hook is absent, so browser mode keeps working unchanged.
  */
+export interface SurveyCaptureOutcome {
+  capture: SurveyCapture | null
+  summary: CaptureSummary
+  analysisHint?: { directDelayMs: number | null; snrDb: number | null; rt60S: number | null }
+}
+
+export interface SurveyVerificationOutcome {
+  verification: VerificationResult
+}
+
 export interface SurveyProviders {
   analyze?(
     draft: SurveyDraft,
+    captures: SurveyCapture[],
   ): Promise<{ analysis: AnalysisResult; design?: CorrectionDesign | null }>
   design?(draft: SurveyDraft, analysis: AnalysisResult): Promise<CorrectionDesign>
   save?(input: SurveyProviderInput): Promise<SavedRoomProfile>
   demo?(
     draft: SurveyDraft,
   ): Promise<{ draft: SurveyDraft; analysis: AnalysisResult; design: CorrectionDesign | null }>
+  /** Live measurement hooks; absent in the plain mock engine. */
+  listInputs?(): Promise<MeasureInputDevice[]>
+  permission?(): Promise<{ status: string; authorized: boolean }>
+  requestPermission?(): Promise<{ status: string; authorized: boolean }>
+  defaultOutput?(): Promise<{ uid: string } | null>
+  levelCheck?(
+    draft: SurveyDraft,
+    onLevel?: (levelDb: number) => void,
+    onProgress?: (progress: number) => void,
+  ): Promise<LevelReading>
+  capture?(
+    draft: SurveyDraft,
+    point: SurveyPoint,
+    onLevel?: (levelDb: number) => void,
+    onProgress?: (progress: number) => void,
+  ): Promise<SurveyCaptureOutcome>
+  cancelCapture?(): Promise<void>
+  verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
+  importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
 }
 
 export interface SurveyEngineOptions {
@@ -1323,6 +1689,9 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   let state = createInitialState(options.initialDraft ?? loadSavedDraft() ?? createDraft())
   const listeners = new Set<(state: SurveyState) => void>()
   let timer: ReturnType<typeof setInterval> | null = null
+  let levelTimer: ReturnType<typeof setInterval> | null = null
+  /** Captured IRs stay in memory: never persisted and never rendered raw. */
+  const captures = new Map<string, SurveyCapture>()
 
   const emit = () => {
     for (const listener of listeners) listener(state)
@@ -1340,6 +1709,10 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     if (timer !== null) {
       clearInterval(timer)
       timer = null
+    }
+    if (levelTimer !== null) {
+      clearInterval(levelTimer)
+      levelTimer = null
     }
   }
   const run = (
@@ -1393,7 +1766,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     }
     return runProvider(
       'analysis',
-      () => providers.analyze!(state.draft),
+      () => providers.analyze!(state.draft, Array.from(captures.values())),
       (result) => {
         commit({ type: 'analysisDone', analysis: result.analysis })
         if (result.design) commit({ type: 'designDone', design: result.design })
@@ -1425,12 +1798,126 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       persistSaved,
     )
   }
-  const verifyRun = () =>
-    run(
+  const runMeasured = <T>(
+    busy: Exclude<SurveyBusy, null>,
+    task: () => Promise<T>,
+    done: (value: T) => void,
+  ) =>
+    new Promise<void>((resolve) => {
+      clearTimer()
+      commit({ type: 'busy', busy, progress: 5 })
+      let progress = 5
+      levelTimer = setInterval(() => {
+        progress = Math.min(92, progress + 4)
+        commit({ type: 'busy', busy, progress })
+      }, 150)
+      void task()
+        .then((value) => {
+          clearTimer()
+          done(value)
+          emit()
+        })
+        .catch((error: unknown) => {
+          clearTimer()
+          commit({ type: 'liveLevel', levelDb: null })
+          commit({ type: 'error', message: measureErrorCopy(error) })
+        })
+        .finally(() => resolve())
+    })
+  const verifyRun = () => {
+    if (!providers?.verify) {
+      return run(
+        'verify',
+        () => commit({ type: 'verifyDone' }),
+        (progress) => ({ type: 'verifyProgress', progress }),
+      )
+    }
+    return runMeasured(
       'verify',
-      () => commit({ type: 'verifyDone' }),
-      (progress) => ({ type: 'verifyProgress', progress }),
+      () => providers.verify!(state.draft, state.design),
+      (result) => commit({ type: 'verificationMeasured', verification: result.verification }),
     )
+  }
+  const levelTask = () => {
+    if (!providers?.levelCheck) {
+      return run(
+        'level',
+        () => commit({ type: 'levelDone' }),
+        (progress) => ({ type: 'busy', busy: 'level', progress }),
+      )
+    }
+    return runMeasured(
+      'level',
+      () => providers.levelCheck!(state.draft, (levelDb) => commit({ type: 'liveLevel', levelDb })),
+      (reading) => commit({ type: 'levelReading', reading }),
+    )
+  }
+  const captureTask = (pointId?: string) => {
+    const point = pointId
+      ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
+      : suggestedPoint(state)
+    if (!point) return Promise.resolve()
+    if (!providers?.capture) {
+      return run(
+        'capture',
+        () => commit({ type: 'captureDone' }),
+        (progress) => ({ type: 'captureProgress', progress }),
+      )
+    }
+    clearTimer()
+    commit({ type: 'beginCapture' })
+    commit({ type: 'liveLevel', levelDb: null })
+    let progress = 0
+    timer = setInterval(() => {
+      progress = Math.min(95, progress + 4)
+      commit({ type: 'captureProgress', progress })
+    }, 150)
+    return providers.capture!(
+      state.draft,
+      point,
+      (levelDb) => commit({ type: 'liveLevel', levelDb }),
+      (value) =>
+        commit({ type: 'captureProgress', progress: Math.max(progress, Math.round(value * 100)) }),
+    )
+      .then((outcome) => {
+        clearTimer()
+        if (outcome.capture) captures.set(point.id, outcome.capture)
+        else captures.delete(point.id)
+        commit({ type: 'captureDone', summary: outcome.summary, pointId: point.id })
+      })
+      .catch((error: unknown) => {
+        clearTimer()
+        const apiError = normalizeMeasureError(error)
+        commit({
+          type: 'captureFailed',
+          message: measureErrorCopy(error),
+          cancelled: apiError.code === 'measure.cancelled',
+        })
+      })
+  }
+  const loadDevicesTask = async () => {
+    if (!providers?.listInputs && !providers?.permission) return
+    commit({ type: 'devicesLoading' })
+    commit({ type: 'permissionBusy' })
+    try {
+      const devices = providers.listInputs ? await providers.listInputs() : state.inputs
+      const permission = providers.permission ? await providers.permission() : null
+      const output = providers.defaultOutput
+        ? await providers.defaultOutput().catch(() => null)
+        : null
+      commit({
+        type: 'devicesLoaded',
+        devices,
+        outputUid: output?.uid ?? null,
+        permission: permission
+          ? normalizePermission(permission.authorized ? 'authorized' : permission.status)
+          : null,
+      })
+    } catch (error: unknown) {
+      commit({ type: 'devicesFailed', message: measureErrorCopy(error) })
+      commit({ type: 'permissionLoaded', status: 'unknown' })
+    }
+  }
 
   return {
     getState: () => state,
@@ -1440,15 +1927,82 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     startSurvey() {
       clearTimer()
+      captures.clear()
       clearSavedDraft()
       commit({ type: 'start' })
     },
     resumeSurvey() {
       clearTimer()
+      captures.clear()
       commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
+    },
+    loadDevices: loadDevicesTask,
+    async requestPermission() {
+      if (!providers?.requestPermission) return
+      commit({ type: 'permissionBusy' })
+      try {
+        const result = await providers.requestPermission()
+        const status = normalizePermission(result.authorized ? 'authorized' : result.status)
+        commit({ type: 'permissionLoaded', status })
+        if (status === 'authorized') await loadDevicesTask()
+        else {
+          commit({
+            type: 'error',
+            message:
+              'Microphone access was not granted. Open System Settings › Privacy & Security › Microphone and enable Neutrafi.',
+          })
+        }
+      } catch (error: unknown) {
+        commit({ type: 'permissionLoaded', status: 'denied' })
+        commit({ type: 'error', message: measureErrorCopy(error) })
+      }
+    },
+    setInput(uid) {
+      const device = state.inputs.find((candidate) => candidate.uid === uid)
+      if (!device) return
+      commit({
+        type: 'setSetup',
+        patch: {
+          input: device.name,
+          inputUid: device.uid,
+          sampleRate: Math.round(device.nominalSampleRate),
+          inputChannels: device.inputChannels,
+        },
+      })
+    },
+    async importMic(text, fileName) {
+      if (!providers?.importMic) return false
+      try {
+        const mic = await providers.importMic(text, fileName)
+        commit({ type: 'micImported', mic })
+        return true
+      } catch (error: unknown) {
+        commit({ type: 'error', message: normalizeMeasureError(error).message })
+        return false
+      }
+    },
+    async cancelCapture() {
+      if (state.busy !== 'capture' && state.busy !== 'level' && state.busy !== 'verify') return
+      if (providers?.cancelCapture) {
+        await providers.cancelCapture().catch(() => undefined)
+        return
+      }
+      clearTimer()
+      commit({ type: 'pause' })
+    },
+    async retryPoint(id) {
+      if (state.busy) return
+      captures.delete(id)
+      commit({ type: 'uncapturePoint', id })
+      if (state.stepIndex !== STEP_INDEX.measure) {
+        if (!canGoToStep(state, STEP_INDEX.measure)) return
+        commit({ type: 'goto', index: STEP_INDEX.measure })
+      }
+      await captureTask(id)
     },
     async startDemo() {
       clearTimer()
+      captures.clear()
       commit({ type: 'start' })
       if (providers?.demo) {
         await runProvider(
@@ -1475,6 +2029,9 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     exitSurvey(keepDraft) {
       clearTimer()
+      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
+        void providers?.cancelCapture?.().catch(() => undefined)
+      }
       commit({ type: 'exit', keepDraft })
       if (!keepDraft) clearSavedDraft()
     },
@@ -1493,6 +2050,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'back' })
     },
     setBudget(budget) {
+      captures.clear()
       commit({ type: 'setBudget', budget })
     },
     setSetup(patch) {
@@ -1504,13 +2062,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     setLevelState(level) {
       commit({ type: 'setLevel', level })
     },
-    checkLevel() {
-      return run(
-        'level',
-        () => commit({ type: 'levelDone' }),
-        (progress) => ({ type: 'busy', busy: 'level', progress }),
-      )
-    },
+    checkLevel: levelTask,
     toggleAnchor(id) {
       commit({ type: 'toggleAnchor', id })
     },
@@ -1520,13 +2072,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     startCapturing() {
       commit({ type: 'beginCapture' })
     },
-    capturePoint() {
-      return run(
-        'capture',
-        () => commit({ type: 'captureDone' }),
-        (progress) => ({ type: 'captureProgress', progress }),
-      )
-    },
+    capturePoint: captureTask,
     pause() {
       clearTimer()
       commit({ type: 'pause' })
@@ -1536,6 +2082,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       if (state.busy === 'analysis' && !state.analysis) autoAnalyze()
     },
     skipPoint(id) {
+      captures.delete(id)
       commit({ type: 'skipPoint', id })
     },
     togglePoint(id) {
@@ -1622,9 +2169,13 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     dispose() {
       clearTimer()
+      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
+        void providers?.cancelCapture?.().catch(() => undefined)
+      }
       listeners.clear()
     },
   }
 }
 
 export { cloneDraft as cloneSurveyDraft }
+export type { MeasureInputDevice } from '@/lib/measureApi'

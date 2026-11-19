@@ -25,10 +25,10 @@ use tauri::{Emitter, Manager};
 use crate::{AppState, LiveEqProcessor};
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{
-    level_check, list_input_devices, permission_status, request_permission, InputDevice,
-    LevelCheckConfig, LevelCheckResult, LiveTapHook, MeasureConfig, MeasureError, MeasureWarning,
-    MeasurementResult, MeasurementSession, PermissionStatus, SessionControl, SessionEvent,
-    SessionOptions, SweepSpec,
+    default_output_uid, level_check_with, list_input_devices, permission_status,
+    request_permission, InputDevice, LevelCheckConfig, LevelCheckResult, LiveTapHook,
+    MeasureConfig, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession,
+    PermissionStatus, SessionControl, SessionEvent, SessionOptions, SweepSpec,
 };
 
 use crate::CommandError;
@@ -85,6 +85,10 @@ pub struct StartRequest {
     pub level_dbfs: Option<f32>,
     #[serde(default)]
     pub repeats: Option<u16>,
+    /// Verification sweeps keep the live correction running instead of
+    /// suspending it, so the measured response includes the applied filter.
+    #[serde(default)]
+    pub keep_live_processing: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,6 +112,12 @@ pub struct LevelCheckRequest {
 #[serde(rename_all = "camelCase")]
 pub struct StartResponse {
     pub job_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultOutputDto {
+    pub uid: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -249,6 +259,21 @@ pub async fn measure_list_inputs() -> Result<Vec<InputDeviceDto>, CommandError> 
     }
 }
 
+/// UID of the current default output device, used by the setup step.
+#[tauri::command]
+pub fn measure_default_output() -> Result<DefaultOutputDto, CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        default_output_uid()
+            .map(|uid| DefaultOutputDto { uid })
+            .map_err(measure_error)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(unsupported())
+    }
+}
+
 /// Current microphone TCC authorization status.
 #[tauri::command]
 pub fn measure_permission_status() -> Result<PermissionDto, CommandError> {
@@ -289,10 +314,24 @@ pub async fn measure_level_check(
     {
         tauri::async_runtime::spawn_blocking(move || {
             let config = request.into_config()?;
-            let hook = build_hook(&app)?;
-            level_check(&config, SessionOptions::new().with_hook(hook))
-                .map(Into::into)
-                .map_err(measure_error)
+            let hook = build_hook(&app, true)?;
+            level_check_with(
+                &config,
+                SessionOptions::new().with_hook(hook),
+                &mut |level| {
+                    let _ = app.emit(
+                        "measure://level",
+                        LevelDto {
+                            job_id: "level-check".to_string(),
+                            rms_dbfs: level.rms_dbfs,
+                            peak_dbfs: level.peak_dbfs,
+                            clipped: level.clipped,
+                        },
+                    );
+                },
+            )
+            .map(Into::into)
+            .map_err(measure_error)
         })
         .await
         .map_err(|error| CommandError::internal(format!("level check worker failed: {error}")))?
@@ -313,8 +352,9 @@ pub async fn measure_start(
 ) -> Result<StartResponse, CommandError> {
     #[cfg(target_os = "macos")]
     {
+        let keep_processing = request.keep_live_processing;
         let config = request.into_config()?;
-        let hook = build_hook(&app)?;
+        let hook = build_hook(&app, !keep_processing)?;
         let mut active = ACTIVE_JOB
             .lock()
             .map_err(|_| CommandError::internal("measurement lock poisoned"))?;
@@ -458,7 +498,7 @@ impl LiveTapHook for DesktopLiveTapHook {
 }
 
 #[cfg(target_os = "macos")]
-fn build_hook(app: &AppHandle) -> Result<Arc<dyn LiveTapHook>, CommandError> {
+fn build_hook(app: &AppHandle, suspend: bool) -> Result<Arc<dyn LiveTapHook>, CommandError> {
     let state = app.state::<AppState>();
     let was_running = state
         .live
@@ -470,7 +510,7 @@ fn build_hook(app: &AppHandle) -> Result<Arc<dyn LiveTapHook>, CommandError> {
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
         settings,
-        was_running,
+        was_running: was_running && suspend,
     }))
 }
 
@@ -707,6 +747,7 @@ mod tests {
             duration_s: Some(2.0),
             level_dbfs: Some(-24.0),
             repeats: Some(2),
+            keep_live_processing: false,
         }
     }
 

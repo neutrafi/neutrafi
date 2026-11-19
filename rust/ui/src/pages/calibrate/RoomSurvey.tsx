@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft, CircleAlert, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PhoneMicHandoff } from '@/components/calibrate/PhoneMicHandoff'
 import { QrSheet } from '@/components/calibrate/QrSheet'
 import { StepRail } from '@/components/calibrate/StepRail'
 import {
@@ -21,6 +22,8 @@ interface RoomSurveyProps {
   initialDraft?: SurveyDraft | null
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
+  /** Hook for the phone-as-microphone track; the survey never owns that transport. */
+  onPhoneMicRequest?: () => void
 }
 
 /**
@@ -28,7 +31,13 @@ interface RoomSurveyProps {
  * shell while this is mounted; Back / Continue / Cancel live in a fixed
  * footer and the stepper is keyboard navigable.
  */
-export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
+export function RoomSurvey({
+  mode,
+  initialDraft,
+  onExit,
+  onComplete,
+  onPhoneMicRequest,
+}: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
@@ -48,6 +57,9 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
     else engine.startSurvey()
+    // Permission, inputs and the default output come from the live commands
+    // in Tauri and from the deterministic mock client in the browser.
+    void engine.loadDevices()
   }, [engine, mode])
 
   useEffect(() => () => engine.dispose(), [engine])
@@ -202,24 +214,27 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           />
 
           {phoneEligible && (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-3 py-2">
-              <div>
-                <p className="text-[10px] font-medium">Continue on phone from Points onward</p>
-                <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                  Use the phone as the measurement microphone. Local network only.
-                </p>
+            <div className="mt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-3 py-2">
+                <div>
+                  <p className="text-[10px] font-medium">Continue on phone from Points onward</p>
+                  <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                    Use the phone as the measurement microphone. Local network only.
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setPhoneOpen(true)
+                    engine.openPhone()
+                  }}
+                >
+                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                  Continue on phone
+                </Button>
               </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setPhoneOpen(true)
-                  engine.openPhone()
-                }}
-              >
-                <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                Continue on phone
-              </Button>
+              <PhoneMicHandoff onRequest={onPhoneMicRequest} />
             </div>
           )}
         </div>

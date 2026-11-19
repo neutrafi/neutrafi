@@ -1,0 +1,309 @@
+import { describe, expect, it } from 'vitest'
+import { ApiError } from '@/lib/api'
+import {
+  STEP_INDEX,
+  canContinue,
+  capturedPoints,
+  createMockSurveyEngine,
+  type CaptureSummary,
+  type LevelReading,
+  type MeasureInputDevice,
+  type SurveyCapture,
+  type SurveyDraft,
+  type SurveyPoint,
+  type SurveyProviders,
+} from '@/lib/survey'
+
+const DEVICES: MeasureInputDevice[] = [
+  {
+    uid: 'test-usb-mic',
+    name: 'Test USB mic',
+    inputChannels: 1,
+    outputChannels: 0,
+    transport: 'usb',
+    nominalSampleRate: 48_000,
+    availableSampleRates: [48_000],
+    isDefault: true,
+  },
+]
+
+const GOOD_LEVEL: LevelReading = {
+  state: 'good',
+  levelDb: -18.2,
+  noiseFloorDb: -64,
+  snrDb: 46,
+  clipping: 'none',
+  driftMs: 0,
+  title: 'Room is quiet enough.',
+  fix: 'Keep the mic where the seat is.',
+}
+
+const QUIET_LEVEL: LevelReading = {
+  ...GOOD_LEVEL,
+  state: 'too-quiet',
+  levelDb: -51.4,
+  snrDb: 16.6,
+  title: 'The mic hears almost nothing.',
+  fix: 'Raise the interface gain or choose another input.',
+}
+
+function captureFor(point: SurveyPoint): SurveyCapture {
+  return {
+    pointId: point.id,
+    label: point.note ?? `Point ${point.label}`,
+    sampleRate: 48_000,
+    ir: [0, 0, 0, 1, 0.4, 0.2, 0.1],
+    directDelayMs: 3.2,
+    snrDb: 44,
+    rt60S: 0.32,
+  }
+}
+
+function baseState(engine: ReturnType<typeof createMockSurveyEngine>) {
+  engine.startSurvey()
+  for (let step = 0; step < 5; step += 1) engine.next()
+  return engine.getState()
+}
+
+function captureSummary(
+  point: SurveyPoint,
+  warnings: CaptureSummary['warnings'] = [],
+): CaptureSummary {
+  return {
+    pointId: point.id,
+    accepted: true,
+    message: `Point ${point.label} accepted · 44 dB SNR`,
+    sampleRate: 48_000,
+    directDelayMs: 3.2,
+    snrDb: 44,
+    rt60S: 0.32,
+    driftPpm: 2.4,
+    clipped: false,
+    tooQuiet: false,
+    warnings,
+  }
+}
+
+describe('live measurement wizard flow', () => {
+  it('loads devices and permission before Setup can continue', async () => {
+    const providers: SurveyProviders = {
+      listInputs: async () => DEVICES,
+      permission: async () => ({ status: 'notDetermined', authorized: false }),
+      defaultOutput: async () => ({ uid: 'test-output' }),
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    engine.startSurvey()
+    await engine.loadDevices()
+    const state = engine.getState()
+    expect(state.inputs).toEqual(DEVICES)
+    expect(state.draft.setup.inputUid).toBe('test-usb-mic')
+    expect(state.draft.setup.outputUid).toBe('test-output')
+    expect(state.permission).toBe('notDetermined')
+    expect(canContinue(state)).toBe(false)
+    expect(engine.getState().devicesBusy).toBe(false)
+    engine.dispose()
+  })
+
+  it('reports no inputs honestly and blocks the survey', async () => {
+    const providers: SurveyProviders = {
+      listInputs: async () => [],
+      permission: async () => ({ status: 'authorized', authorized: true }),
+      defaultOutput: async () => ({ uid: 'test-output' }),
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    engine.startSurvey()
+    await engine.loadDevices()
+    const state = engine.getState()
+    expect(state.devicesError).toContain('No microphone inputs')
+    expect(canContinue(state)).toBe(false)
+    engine.dispose()
+  })
+
+  it('gates Level on the live check: too quiet fails, good passes', async () => {
+    let mode: 'quiet' | 'good' = 'quiet'
+    const providers: SurveyProviders = {
+      levelCheck: async (_draft, onLevel) => {
+        onLevel?.(-40)
+        return mode === 'quiet' ? QUIET_LEVEL : GOOD_LEVEL
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    engine.startSurvey()
+    engine.next()
+    engine.next()
+    expect(engine.getState().stepIndex).toBe(STEP_INDEX.level)
+    await engine.checkLevel()
+    let state = engine.getState()
+    expect(state.level.state).toBe('too-quiet')
+    expect(state.busy).toBeNull()
+    expect(canContinue(state)).toBe(false)
+    mode = 'good'
+    await engine.checkLevel()
+    state = engine.getState()
+    expect(state.level.state).toBe('good')
+    expect(canContinue(state)).toBe(true)
+    engine.dispose()
+  })
+
+  it('captures positions, keeps drift warnings and retries a position', async () => {
+    const captured: string[] = []
+    const providers: SurveyProviders = {
+      capture: async (draft: SurveyDraft, point) => {
+        captured.push(point.id)
+        expect(draft.setup.inputUid).toBeTruthy()
+        return {
+          capture: captureFor(point),
+          summary: captureSummary(point, [
+            {
+              code: 'measure.no_drift_reference',
+              message: 'Input and output use different clocks.',
+            },
+          ]),
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    await engine.capturePoint()
+    let state = engine.getState()
+    expect(capturedPoints(state)).toHaveLength(1)
+    expect(state.lastCapture?.accepted).toBe(true)
+    expect(state.lastCapture?.warnings?.[0]?.code).toBe('measure.no_drift_reference')
+    expect(state.lastCapture?.driftPpm).toBe(2.4)
+
+    const first = state.draft.points[0]
+    await engine.retryPoint(first.id)
+    state = engine.getState()
+    expect(capturedPoints(state)).toHaveLength(1)
+    expect(captured).toEqual([first.id, first.id])
+    expect(state.stepIndex).toBe(STEP_INDEX.measure)
+    expect(state.error).toBeNull()
+    engine.dispose()
+  })
+
+  it('keeps a cancelled measurement honest: nothing is stored', async () => {
+    const providers: SurveyProviders = {
+      capture: async () => {
+        throw new ApiError({
+          code: 'measure.cancelled',
+          message: 'Measurement cancelled. The device was released and playback restored.',
+        })
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    await engine.capturePoint()
+    const state = engine.getState()
+    expect(capturedPoints(state)).toHaveLength(0)
+    expect(state.busy).toBeNull()
+    expect(state.lastCapture?.accepted).toBe(false)
+    expect(state.lastCapture?.cancelled).toBe(true)
+    expect(state.error).toContain('Measurement cancelled')
+    engine.dispose()
+  })
+
+  it('feeds captured IRs to the analysis provider', async () => {
+    let analysed: SurveyCapture[] = []
+    const providers: SurveyProviders = {
+      capture: async (_draft, point) => ({
+        capture: captureFor(point),
+        summary: captureSummary(point),
+      }),
+      analyze: async (_draft, captures) => {
+        analysed = captures
+        return {
+          analysis: {
+            captured: captures.length,
+            excluded: 0,
+            active: captures.length,
+            coverage: 0.8,
+            uncertaintyHighDb: 1.1,
+            rt60S: 0.32,
+            modes: [],
+            measuredLeft: [],
+            measuredRight: [],
+            average: [],
+            target: [],
+            overfitRisk: false,
+          },
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    for (let point = 0; point < 3; point += 1) await engine.capturePoint()
+    engine.finishEarly()
+    await engine.analyze()
+    const state = engine.getState()
+    expect(analysed).toHaveLength(3)
+    expect(analysed[0].ir.length).toBeGreaterThan(0)
+    expect(state.analysis?.captured).toBe(3)
+    expect(state.busy).toBeNull()
+    engine.dispose()
+  })
+
+  it('runs a live verification and accepts the measured result', async () => {
+    const providers: SurveyProviders = {
+      capture: async (_draft, point) => ({
+        capture: captureFor(point),
+        summary: captureSummary(point),
+      }),
+      analyze: async () => ({
+        analysis: {
+          captured: 3,
+          excluded: 0,
+          active: 3,
+          coverage: 0.8,
+          uncertaintyHighDb: 1.1,
+          rt60S: 0.32,
+          modes: [],
+          measuredLeft: [],
+          measuredRight: [],
+          average: [],
+          target: [],
+          overfitRisk: false,
+        },
+      }),
+      verify: async () => ({
+        verification: {
+          outcome: 'pass',
+          rmsBeforeDb: 2.6,
+          rmsAfterDb: 1.2,
+          spatialBeforeDb: 1.4,
+          spatialAfterDb: 1.1,
+          rt60S: 0.32,
+          latencyMs: 2.1,
+          clipping: 'none',
+          note: 'Correction stayed on.',
+          rows: [
+            {
+              label: 'RMS 100–300 Hz',
+              before: '2.60 dB',
+              after: '1.20 dB',
+              state: 'pass',
+            },
+          ],
+          curves: { before: [], after: [], target: [] },
+        },
+      }),
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    for (let point = 0; point < 3; point += 1) await engine.capturePoint()
+    engine.finishEarly()
+    await engine.analyze()
+    engine.next()
+    engine.next()
+    await engine.designCorrection()
+    engine.next()
+    await engine.saveAndVerify()
+    const state = engine.getState()
+    expect(state.stepIndex).toBe(STEP_INDEX.verify)
+    expect(state.verification?.outcome).toBe('pass')
+    expect(state.verification?.curves).toBeDefined()
+    expect(canContinue(state)).toBe(false)
+    engine.acceptVerification()
+    expect(engine.getState().status).toBe('finished')
+    engine.dispose()
+  })
+})

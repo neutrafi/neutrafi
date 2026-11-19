@@ -13,11 +13,11 @@
 pub mod measurement;
 
 pub use measurement::{
-    default_output_uid, level_check, list_input_devices, permission_status, request_permission,
-    AnalysisSummary, CancelToken, CapturePlan, CaptureSink, InputDevice, LevelCheckConfig,
-    LevelCheckResult, LiveTapHook, MeasureConfig, MeasureError, MeasureStage, MeasureWarning,
-    MeasurementResult, MeasurementSession, PermissionStatus, SessionControl, SessionEvent,
-    SessionOptions, SpectrumPoint, TakeResult, TransportType,
+    default_output_uid, level_check, level_check_with, list_input_devices, permission_status,
+    request_permission, AnalysisSummary, CancelToken, CapturePlan, CaptureSink, InputDevice,
+    LevelCheckConfig, LevelCheckResult, LiveTapHook, MeasureConfig, MeasureError, MeasureStage,
+    MeasureWarning, MeasurementResult, MeasurementSession, PermissionStatus, SessionControl,
+    SessionEvent, SessionOptions, SpectrumPoint, TakeResult, TransportType,
 };
 pub use nf_room::SweepSpec;
 

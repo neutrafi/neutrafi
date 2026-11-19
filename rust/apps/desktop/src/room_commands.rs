@@ -36,10 +36,11 @@ use nf_profile::{
 };
 use nf_room::{
     add_white_noise, analyze, design_filter, deviation_metrics, fractional_octave_smoothing,
-    import_wav_ir, parse_rew_text, rt60_bands, FilterCaps, MagnitudeSpectrum, MicCalibration,
-    RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement,
-    RoomMicRef, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint, RoomVerification,
-    ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND, ROOM_PROFILE_SCHEMA_VERSION,
+    import_wav_ir, parse_rew_text, rt60_bands, FilterCaps, IrAnalysis, MagnitudeSpectrum,
+    MicCalibration, RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind,
+    RoomMeasurement, RoomMicRef, RoomProfile, RoomSidecar, RoomTarget, RoomTargetPoint,
+    RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
+    ROOM_PROFILE_SCHEMA_VERSION,
 };
 use nf_target::{TargetParams, TargetPreset};
 use serde::{Deserialize, Serialize};
@@ -326,6 +327,22 @@ pub struct RoomMicInput {
     /// hashed; the room profile references the original bytes.
     #[serde(default)]
     pub calibration_text: Option<String>,
+}
+
+/// One live measurement position handed back by the measurement session.
+///
+/// Only the extracted impulse response crosses IPC: the desktop command runs
+/// the same `nf-room` analysis as a WAV import and averages the smoothed
+/// magnitude across positions.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomCaptureInput {
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub point_id: Option<String>,
+    pub sample_rate: u32,
+    pub ir: Vec<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -891,6 +908,154 @@ fn simulate_analysis(preset: &str) -> Result<RoomAnalysis, RoomCommandError> {
     )
 }
 
+/// Minimum impulse-response length accepted from a live capture.
+const MIN_CAPTURE_SAMPLES: usize = 256;
+
+/// Analyse the impulse responses captured at each listening position.
+///
+/// The seat capture is the timing reference (direct delay, RT60, SNR); the
+/// reported magnitude is the arithmetic mean of every position's 1/6-octave
+/// curve so the design sees the spatial average. The seat IR is cached as the
+/// profile sidecar, matching what a single WAV import would store.
+fn analyze_captures_blocking(
+    captures: Vec<RoomCaptureInput>,
+) -> Result<RoomAnalysis, RoomCommandError> {
+    if captures.is_empty() {
+        return Err(RoomCommandError::new(
+            "room.analyze.empty",
+            "no measurement captures were provided",
+        ));
+    }
+    let sample_rate = captures[0].sample_rate;
+    if !(8_000..=384_000).contains(&sample_rate) {
+        return Err(RoomCommandError::new(
+            "room.analyze.sample_rate",
+            format!("capture sample rate {sample_rate} is outside 8000-384000 Hz"),
+        ));
+    }
+    let mut grid: Option<Vec<f64>> = None;
+    let mut magnitude_sum: Vec<f64> = Vec::new();
+    let mut first_samples: Vec<f64> = Vec::new();
+    let mut seat_analysis: Option<IrAnalysis> = None;
+    for (index, capture) in captures.iter().enumerate() {
+        if capture.sample_rate != sample_rate {
+            return Err(RoomCommandError::new(
+                "room.analyze.sample_rate",
+                format!(
+                    "capture {} uses {} Hz; every point must share one sample rate",
+                    index + 1,
+                    capture.sample_rate
+                ),
+            ));
+        }
+        if capture.ir.len() < MIN_CAPTURE_SAMPLES {
+            return Err(RoomCommandError::new(
+                "room.analyze.capture",
+                format!(
+                    "capture {} has {} samples; need at least {MIN_CAPTURE_SAMPLES}",
+                    index + 1,
+                    capture.ir.len()
+                ),
+            ));
+        }
+        if capture.ir.iter().any(|sample| !sample.is_finite()) {
+            return Err(RoomCommandError::new(
+                "room.analyze.capture",
+                format!("capture {} contains a non-finite sample", index + 1),
+            ));
+        }
+        let analysis = analyze(&capture.ir, sample_rate)
+            .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
+        let curve = smoothed_spectrum(&analysis.magnitude)?;
+        if index == 0 {
+            first_samples = capture.ir.clone();
+            grid = Some(curve.iter().map(|point| point.hz).collect());
+            magnitude_sum = curve.iter().map(|point| point.db).collect();
+            seat_analysis = Some(analysis);
+        } else {
+            for (sum, point) in magnitude_sum.iter_mut().zip(curve.iter()) {
+                *sum += point.db;
+            }
+        }
+    }
+    let frequencies = grid.expect("first capture populates the grid");
+    let positions = captures.len() as f64;
+    let magnitude: Vec<RoomPoint> = frequencies
+        .iter()
+        .zip(magnitude_sum.iter())
+        .map(|(hz, sum)| RoomPoint {
+            hz: *hz,
+            db: *sum / positions,
+        })
+        .collect();
+    let seat = seat_analysis.expect("the first capture is analysed");
+    let bands = rt60_bands(&first_samples, sample_rate, &RT60_CENTERS_HZ)
+        .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
+    let rt60_bands = bands
+        .into_iter()
+        .map(|band| RoomRt60Band {
+            center_hz: band.center_hz,
+            t20_s: band.t20_s,
+            t30_s: band.t30_s,
+            rt60_s: band.rt60_s,
+        })
+        .collect();
+    let modes = detect_modes(&magnitude);
+    let labels: Vec<String> = captures
+        .iter()
+        .enumerate()
+        .map(|(index, capture)| {
+            capture
+                .label
+                .clone()
+                .or_else(|| capture.point_id.clone())
+                .unwrap_or_else(|| format!("position {}", index + 1))
+        })
+        .collect();
+    let mut notes = vec![format!(
+        "Averaged {} live measurement position(s) with 1/6-octave smoothing.",
+        captures.len()
+    )];
+    if captures.len() == 1 {
+        notes.push(
+            "One position measured: spatial coverage is limited, so low-frequency confidence is lower."
+                .to_string(),
+        );
+    }
+    notes.push(format!("Seat reference: {}.", labels[0]));
+    let summary = RoomAnalysis {
+        analysis_id: next_id("analysis"),
+        kind: "measured".to_string(),
+        source: format!("Measured: {}", labels.join(", ")),
+        sample_rate,
+        direct_delay_samples: Some(seat.direct.delay_samples),
+        direct_delay_ms: Some(seat.direct.delay_samples / f64::from(sample_rate) * 1_000.0),
+        direct: Some(RoomDirect {
+            peak_index: seat.direct.peak_index,
+            delay_samples: seat.direct.delay_samples,
+            onset_index: seat.direct.onset_index,
+            peak_db: seat.direct.peak_db,
+        }),
+        snr_db: seat.snr_db,
+        rt60: seat.rt60.map(|rt60| RoomRt60 {
+            t20_s: rt60.t20_s,
+            t30_s: rt60.t30_s,
+            rt60_s: rt60.rt60_s,
+        }),
+        rt60_bands,
+        magnitude,
+        modes,
+        ir_available: true,
+        notes,
+    };
+    lock_cache()?.insert(CachedAnalysis {
+        sample_rate,
+        samples: first_samples,
+        summary: summary.clone(),
+    });
+    Ok(summary)
+}
+
 fn design_error(error: nf_room::DesignError) -> RoomCommandError {
     let code = match &error {
         nf_room::DesignError::InvalidCaps => "room.design.caps",
@@ -1410,6 +1575,20 @@ pub async fn room_simulate(preset: String) -> Result<RoomAnalysis, RoomCommandEr
         .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
 }
 
+/// Analyse the impulse responses captured at each listening position.
+///
+/// Live measurement positions from `nf-audio-macos` are averaged with the same
+/// `nf-room` path a WAV import uses; the returned analysis is cached so design,
+/// save and verify can reference it by id.
+#[tauri::command]
+pub async fn room_analyze_captures(
+    captures: Vec<RoomCaptureInput>,
+) -> Result<RoomAnalysis, RoomCommandError> {
+    tauri::async_runtime::spawn_blocking(move || analyze_captures_blocking(captures))
+        .await
+        .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
 #[tauri::command]
 pub async fn room_design(
@@ -1834,6 +2013,93 @@ mod tests {
         let error = mic_summary("20 0\n20 1\n").unwrap_err();
         assert_eq!(error.code, "room.mic.line");
         assert_eq!(error.line, Some(2));
+    }
+
+    fn capture_ir(offset: f64) -> RoomCaptureInput {
+        let room = ShoeboxRoom::with_rt60(
+            ShoeboxDimensions::new(5.0, 4.0, 3.0),
+            0.35,
+            Vec3::new(1.4, 1.2, 1.1),
+            Vec3::new(3.0 + offset, 2.2 + offset, 1.3),
+            DEFAULT_SAMPLE_RATE,
+        )
+        .expect("room");
+        let impulse = room.simulate().expect("impulse");
+        RoomCaptureInput {
+            label: Some(format!("Point {offset}")),
+            point_id: None,
+            sample_rate: DEFAULT_SAMPLE_RATE,
+            ir: impulse,
+        }
+    }
+
+    #[test]
+    fn analyses_live_captures_and_caches_the_average() {
+        let captures = vec![capture_ir(0.0), capture_ir(0.2), capture_ir(-0.15)];
+        let analysis = analyze_captures_blocking(captures).expect("analysis");
+        assert_eq!(analysis.kind, "measured");
+        assert!(analysis.ir_available);
+        assert_eq!(analysis.sample_rate, DEFAULT_SAMPLE_RATE);
+        assert!(analysis.direct_delay_ms.unwrap() > 0.0);
+        assert!(analysis.rt60.is_some());
+        assert_eq!(analysis.rt60_bands.len(), RT60_CENTERS_HZ.len());
+        assert!(analysis.magnitude.len() >= 100);
+        assert!(analysis.magnitude.iter().all(|point| point.db.is_finite()));
+        assert!(analysis.source.starts_with("Measured: "));
+        assert!(analysis.notes.iter().any(|note| note.contains("3 live")));
+        // The averaged analysis is cached, so the existing design path works.
+        assert!(lock_cache()
+            .expect("cache")
+            .get(&analysis.analysis_id)
+            .is_some());
+        let design = design_blocking(
+            Some(analysis.analysis_id.clone()),
+            None,
+            TargetParams::default(),
+            None,
+        )
+        .expect("design");
+        assert!(!design.bands.is_empty());
+        assert_eq!(design.analysis_id, analysis.analysis_id);
+
+        // The seat IR is cached as the sidecar, so a measured survey saves the
+        // same room + profile documents an imported WAV would.
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let saved = save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            SaveRequest {
+                name: "Measured room".to_string(),
+                analysis,
+                design,
+                mic: None,
+            },
+        )
+        .expect("save measured room");
+        assert!(temp.path.join(&saved.ir_path).exists());
+        assert!(temp.path.join(&saved.room_profile_path).exists());
+        assert_eq!(saved.room_profile.measurements.len(), 1);
+        assert_eq!(
+            store.list().expect("list").active_id.as_deref(),
+            Some(saved.profile.id.as_str())
+        );
+    }
+
+    #[test]
+    fn rejects_empty_short_or_mixed_rate_captures() {
+        let error = analyze_captures_blocking(Vec::new()).unwrap_err();
+        assert_eq!(error.code, "room.analyze.empty");
+
+        let mut short = capture_ir(0.0);
+        short.ir.truncate(8);
+        let error = analyze_captures_blocking(vec![short]).unwrap_err();
+        assert_eq!(error.code, "room.analyze.capture");
+
+        let mut mixed = capture_ir(0.2);
+        mixed.sample_rate = 44_100;
+        let error = analyze_captures_blocking(vec![capture_ir(0.0), mixed]).unwrap_err();
+        assert_eq!(error.code, "room.analyze.sample_rate");
     }
 
     #[test]

@@ -1,14 +1,16 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Check,
   CircleAlert,
+  FileText,
   Info,
   Pause,
   Play,
   RotateCcw,
   Smartphone,
   Sparkles,
+  Upload,
   Volume2,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -32,8 +34,10 @@ import {
   type LevelState,
   type SurveyEngine,
   type SurveyState,
-  type VerificationOutcome,
 } from '@/lib/survey'
+import { readTextFile } from '@/lib/micFile'
+import { setMockLevelScenario } from '@/lib/measureApi'
+import { isTauri } from '@/lib/api'
 import { TARGET_PRESETS, targetResponsePoints, type TargetPresetId } from '@/lib/target'
 import { cn } from '@/lib/utils'
 
@@ -187,125 +191,180 @@ function FieldLabel({ children, htmlFor }: { children: ReactNode; htmlFor: strin
 
 function SetupStep({ state, engine }: StepProps) {
   const { draft } = state
+  const authorized = state.permission === 'authorized'
+  const denied = state.permission === 'denied' || state.permission === 'restricted'
+  const checking = state.devicesBusy || state.permissionBusy
+  const permissionLabel = authorized
+    ? 'Granted'
+    : denied
+      ? 'Denied'
+      : state.permission === 'notDetermined'
+        ? 'Not requested'
+        : 'Unknown'
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <Panel title="Devices" right="Input 1 · Output 1–2">
-        <div className="space-y-3">
-          <div>
-            <FieldLabel htmlFor="survey-input">Input</FieldLabel>
-            <select
-              id="survey-input"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
-              value={draft.setup.input}
-              onChange={(event) => engine.setSetup({ input: event.target.value })}
-            >
-              <option>UMIK-1 · Input 1</option>
-              <option>Earthworks M30 · Input 1</option>
-              <option>Built-in microphone</option>
-            </select>
-            <Hint>USB mic clock is independent — the loopback keeps the sweep aligned.</Hint>
-          </div>
-          <div>
-            <FieldLabel htmlFor="survey-output">Output</FieldLabel>
-            <select
-              id="survey-output"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
-              value={draft.setup.output}
-              onChange={(event) => engine.setSetup({ output: event.target.value })}
-            >
-              <option>Volt 2 · Output 1–2</option>
-              <option>Main Output · 1–2</option>
-              <option>Built-in Speakers</option>
-            </select>
-          </div>
-          <div>
-            <p className="nf-label text-[11px]">Channel</p>
-            <div className="mt-1 flex items-center gap-3">
-              <Segmented
-                label="Measurement channel"
-                value={draft.setup.channel}
-                options={[
-                  { value: 'L', label: 'L' },
-                  { value: 'R', label: 'R' },
-                ]}
-                onChange={(channel) => engine.setSetup({ channel })}
-              />
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-                Loopback returns on channel 2
-              </span>
-            </div>
-          </div>
-          <div>
-            <FieldLabel htmlFor="survey-timing">Timing reference</FieldLabel>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <select
-                id="survey-timing"
-                className="h-8 min-w-[180px] rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
-                value={draft.setup.timing}
-                onChange={(event) =>
-                  engine.setSetup({
-                    timing: event.target.value as 'loopback' | 'acoustic' | 'none',
-                    timingTested: false,
-                  })
-                }
-              >
-                <option value="loopback">Loopback · channel 2</option>
-                <option value="acoustic">Acoustic reference</option>
-                <option value="none">None · magnitude only</option>
-              </select>
+      <Panel title="Microphone access" right={checking ? 'checking' : permissionLabel}>
+        <div className="flex items-start gap-2">
+          {authorized ? (
+            <Check
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-live)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <AlertTriangle
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
+              aria-hidden="true"
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] font-semibold" data-testid="permission-status" role="status">
+              {authorized
+                ? 'Neutrafi can use the microphone.'
+                : denied
+                  ? 'Microphone access is denied.'
+                  : 'Neutrafi needs microphone access to measure.'}
+            </p>
+            <p className="mt-0.5 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              {authorized
+                ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
+                : denied
+                  ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                  : 'The first sweep asks macOS for permission. Denying it stops the survey honestly instead of silently skipping the mic.'}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
               <Button
-                variant="secondary"
                 size="sm"
-                onClick={() => {
-                  if (draft.setup.timing === 'loopback') {
-                    engine.setSetup({
-                      timingTested: true,
-                      timingMessage: 'Reference heard on both channels · 3.1 ms',
-                    })
-                  } else if (draft.setup.timing === 'acoustic') {
-                    engine.setSetup({
-                      timingTested: true,
-                      timingMessage: 'Acoustic chirp heard · 4.8 ms',
-                    })
-                  } else {
-                    engine.setSetup({
-                      timingTested: true,
-                      timingMessage: 'No phase alignment or time-of-flight',
-                    })
-                  }
-                }}
+                onClick={() =>
+                  denied ? void engine.loadDevices() : void engine.requestPermission()
+                }
+                disabled={checking || authorized}
+                data-testid="permission-request"
               >
-                Test reference
+                {denied ? 'Check again' : 'Allow microphone'}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void engine.loadDevices()}
+                disabled={checking}
+              >
+                Refresh devices
               </Button>
             </div>
-            <p
-              className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px]"
-              style={{
-                color: draft.setup.timingTested
-                  ? 'var(--nf-color-feedback-live)'
-                  : 'var(--nf-color-feedback-warning)',
+            {state.devicesError && (
+              <p
+                className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
+                data-testid="devices-error"
+                role="alert"
+              >
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                {state.devicesError}
+              </p>
+            )}
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title="Playback" right={`${draft.setup.sampleRate} Hz`}>
+        <dl className="space-y-1">
+          <KV label="Output" value={draft.setup.output} />
+          <KV label="Device UID" value={draft.setup.outputUid || '—'} />
+          <KV
+            label="Input"
+            value={
+              state.inputs.find((device) => device.uid === draft.setup.inputUid)?.name ??
+              draft.setup.input ??
+              '—'
+            }
+          />
+        </dl>
+        <div className="mt-3">
+          <p className="nf-label text-[11px]">Sweep channel</p>
+          <div className="mt-1">
+            <Segmented
+              label="Sweep output channel"
+              value={draft.setup.channel}
+              options={[
+                { value: 'L', label: 'Left' },
+                { value: 'R', label: 'Right' },
+              ]}
+              onChange={(channel) => engine.setSetup({ channel })}
+            />
+          </div>
+          <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            One speaker channel plays each sweep; switch channels and re-run later for the other
+            side.
+          </p>
+        </div>
+        <div className="mt-3">
+          <FieldLabel htmlFor="survey-timing">Timing reference</FieldLabel>
+          <div className="mt-1 flex flex-wrap items-center gap-2">
+            <select
+              id="survey-timing"
+              className="h-8 min-w-[180px] rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+              value={draft.setup.timing}
+              onChange={(event) =>
+                engine.setSetup({
+                  timing: event.target.value as 'loopback' | 'acoustic' | 'none',
+                  timingTested: false,
+                })
+              }
+            >
+              <option value="loopback">Loopback · channel 2</option>
+              <option value="acoustic">Acoustic reference</option>
+              <option value="none">None · magnitude only</option>
+            </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                engine.setSetup({
+                  timingTested: true,
+                  timingMessage:
+                    draft.setup.timing === 'loopback'
+                      ? 'Reference heard on both channels · 3.1 ms'
+                      : draft.setup.timing === 'acoustic'
+                        ? 'Acoustic chirp heard · 4.8 ms'
+                        : 'No phase alignment or time-of-flight',
+                })
               }}
             >
-              {draft.setup.timingTested ? (
-                <Check className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-              )}
-              {draft.setup.timingTested
-                ? draft.setup.timingMessage
-                : draft.setup.timing === 'none'
-                  ? 'No phase alignment or time-of-flight'
-                  : 'Test the reference before continuing.'}
-            </p>
+              Test reference
+            </Button>
           </div>
+          <p
+            className="mt-1.5 flex items-center gap-1.5 font-mono text-[9px]"
+            style={{
+              color: draft.setup.timingTested
+                ? 'var(--nf-color-feedback-live)'
+                : 'var(--nf-color-feedback-warning)',
+            }}
+          >
+            {draft.setup.timingTested ? (
+              <Check className="h-3 w-3" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+            )}
+            {draft.setup.timingTested
+              ? draft.setup.timingMessage
+              : draft.setup.timing === 'none'
+                ? 'No phase alignment or time-of-flight'
+                : 'Test the reference before continuing.'}
+          </p>
+          {draft.setup.timing === 'loopback' && (draft.setup.inputChannels ?? 1) < 2 && (
+            <Hint warn>
+              This input has one channel, so there is no electrical loopback. The sweep still runs;
+              timing relies on the acoustic path and a clock-drift warning may appear.
+            </Hint>
+          )}
         </div>
       </Panel>
 
       <Panel title="Before you start" right="4 checks">
         <ul className="space-y-3">
           {[
-            ['Interface input is the mic', 'UMIK-1 on Input 1, phantom power off'],
-            ['Direct monitoring is off', 'No hardware monitoring on the Volt 2'],
+            ['Interface input is the mic', 'Choose the measurement mic in the next step'],
+            ['Direct monitoring is off', 'No hardware monitoring on the interface'],
             ['Speakers at normal level', 'Master is locked during sweeps'],
             ['Room is quiet', 'Noise floor below −55 dBFS'],
           ].map(([title, detail]) => (
@@ -331,9 +390,8 @@ function SetupStep({ state, engine }: StepProps) {
       <Panel
         title="Survey"
         right={`Estimated ${BUDGET_BY_ID[draft.budget].minutes} min · ${BUDGET_BY_ID[draft.budget].points} points`}
-        className="lg:col-span-2"
       >
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,180px)_minmax(0,1fr)]">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,150px)]">
           <div>
             <FieldLabel htmlFor="survey-name">Name</FieldLabel>
             <Input
@@ -356,24 +414,24 @@ function SetupStep({ state, engine }: StepProps) {
               <option>Mix position</option>
             </select>
           </div>
-          <div>
-            <p className="nf-label text-[11px]">Detail</p>
-            <div className="mt-1">
-              <Segmented
-                label="Survey budget"
-                value={draft.budget}
-                options={SURVEY_BUDGETS.map((budget) => ({
-                  value: budget.id,
-                  label: budget.label,
-                  hint: budget.note,
-                }))}
-                onChange={(budget) => engine.setBudget(budget)}
-              />
-            </div>
-            <p className="mt-1.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-              {BUDGET_BY_ID[draft.budget].note} You can stop after 3 points.
-            </p>
+        </div>
+        <div className="mt-3">
+          <p className="nf-label text-[11px]">Detail</p>
+          <div className="mt-1">
+            <Segmented
+              label="Survey budget"
+              value={draft.budget}
+              options={SURVEY_BUDGETS.map((budget) => ({
+                value: budget.id,
+                label: budget.label,
+                hint: budget.note,
+              }))}
+              onChange={(budget) => engine.setBudget(budget)}
+            />
           </div>
+          <p className="mt-1.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            {BUDGET_BY_ID[draft.budget].note} You can stop after 3 points.
+          </p>
         </div>
       </Panel>
     </div>
@@ -411,70 +469,225 @@ function SeriesLegend({
 
 function MicStep({ state, engine }: StepProps) {
   const selected = MIC_FILES.find((mic) => mic.id === state.draft.micId) ?? MIC_FILES[0]
-  const mismatch = selected.orientation !== state.draft.orientation
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-      <Panel title="Choose a calibration file" right={`${MIC_FILES.length} options`}>
-        <div className="space-y-2" role="radiogroup" aria-label="Microphone calibration file">
-          {MIC_FILES.map((mic) => {
-            const active = mic.id === state.draft.micId
-            return (
-              <button
-                key={mic.id}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => engine.setMic(mic.id, mic.orientation)}
-                className={cn(
-                  'flex w-full items-start gap-3 rounded-field border p-3 text-left transition-colors',
-                  active
-                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                    : 'border-[var(--nf-color-border-subtle)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                )}
-              >
-                <span
-                  className={cn(
-                    'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                      : 'border-[var(--nf-color-border-strong)]',
-                  )}
-                  aria-hidden="true"
-                >
-                  {active && <Check className="h-2.5 w-2.5" />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-semibold">{mic.model}</span>
-                    {!mic.serialSpecific && mic.id !== 'native' && (
-                      <span className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-warning)]">
-                        Not serial-specific
-                      </span>
-                    )}
-                    {mic.id === 'umik-1' && (
-                      <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-live)]">
-                        Serial match
-                      </span>
-                    )}
-                  </span>
-                  <span className="mt-0.5 block font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
-                    {mic.serial ? `serial ${mic.serial} · ` : ''}
-                    {mic.orientation}° · {mic.range}
-                  </span>
-                  <span className="mt-0.5 block text-[9px] text-[var(--nf-color-text-tertiary)]">
-                    {mic.note}
-                  </span>
-                </span>
-              </button>
-            )
-          })}
-        </div>
-        <Hint>
-          Import another file from Calibrate › Microphone. The raw file is copied and hashed.
-        </Hint>
-      </Panel>
+  const imported = state.draft.importedMic
+  const importedActive = state.draft.micId === 'imported' && imported !== null
+  const fileOrientation = importedActive
+    ? (imported?.orientation ?? selected.orientation)
+    : selected.orientation
+  const mismatch = fileOrientation !== state.draft.orientation
+  const [importing, setImporting] = useState(false)
+  const [importError, setImportError] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
 
-      <Panel title="Orientation" right={`File says ${selected.orientation}°`}>
+  const handleFile = async (file: File | null | undefined) => {
+    if (!file) return
+    setImporting(true)
+    setImportError(null)
+    try {
+      const text = await readTextFile(file)
+      const ok = await engine.importMic(text, file.name)
+      if (!ok) setImportError('That file could not be used as a microphone calibration.')
+    } catch {
+      setImportError('That file could not be read as text.')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+      <div className="flex flex-col gap-4">
+        <Panel
+          title="Input device"
+          right={state.devicesBusy ? 'scanning' : `${state.inputs.length} inputs`}
+        >
+          {state.inputs.length === 0 ? (
+            <div>
+              <p className="flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                {state.devicesError ??
+                  'No microphone inputs were found. Connect a measurement mic and refresh.'}
+              </p>
+              <Button
+                className="mt-2"
+                variant="secondary"
+                size="sm"
+                onClick={() => void engine.loadDevices()}
+              >
+                Refresh devices
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-2" role="radiogroup" aria-label="Measurement input device">
+              {state.inputs.map((device) => {
+                const active = device.uid === state.draft.setup.inputUid
+                return (
+                  <button
+                    key={device.uid}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => engine.setInput(device.uid)}
+                    className={cn(
+                      'flex w-full items-start gap-3 rounded-field border p-3 text-left transition-colors',
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
+                        : 'border-[var(--nf-color-border-subtle)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
+                        active
+                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                          : 'border-[var(--nf-color-border-strong)]',
+                      )}
+                      aria-hidden="true"
+                    >
+                      {active && <Check className="h-2.5 w-2.5" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-[12px] font-semibold">{device.name}</span>
+                        {device.isDefault && (
+                          <span className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]">
+                            System default
+                          </span>
+                        )}
+                        {(device.inputChannels ?? 1) < 2 && (
+                          <span className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-warning)]">
+                            No loopback
+                          </span>
+                        )}
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                        {device.transport} · {device.inputChannels} ch ·{' '}
+                        {Math.round(device.nominalSampleRate)} Hz
+                      </span>
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <Hint>
+            USB mics run on their own clock. Without a loopback input the sweep still measures
+            magnitude, and drift is reported instead of hidden.
+          </Hint>
+        </Panel>
+
+        <Panel
+          title="Calibration file"
+          right={imported ? imported.fileName : `${MIC_FILES.length} options`}
+        >
+          <div className="space-y-2" role="radiogroup" aria-label="Microphone calibration file">
+            {MIC_FILES.map((mic) => {
+              const active = mic.id === state.draft.micId && !importedActive
+              return (
+                <button
+                  key={mic.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => engine.setMic(mic.id, mic.orientation)}
+                  className={cn(
+                    'flex w-full items-start gap-3 rounded-field border p-3 text-left transition-colors',
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
+                      : 'border-[var(--nf-color-border-subtle)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
+                      active
+                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
+                        : 'border-[var(--nf-color-border-strong)]',
+                    )}
+                    aria-hidden="true"
+                  >
+                    {active && <Check className="h-2.5 w-2.5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-semibold">{mic.model}</span>
+                      {!mic.serialSpecific && mic.id !== 'native' && (
+                        <span className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-warning)]">
+                          Not serial-specific
+                        </span>
+                      )}
+                      {mic.id === 'umik-1' && (
+                        <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-live)]">
+                          Serial match
+                        </span>
+                      )}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                      {mic.serial ? `serial ${mic.serial} · ` : ''}
+                      {mic.orientation}° · {mic.range}
+                    </span>
+                    <span className="mt-0.5 block text-[9px] text-[var(--nf-color-text-tertiary)]">
+                      {mic.note}
+                    </span>
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => inputRef.current?.click()}
+              disabled={importing}
+            >
+              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+              {importing ? 'Importing…' : 'Import calibration file'}
+            </Button>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".txt,.csv,text/plain,text/csv"
+              className="sr-only"
+              aria-label="Choose a microphone calibration file"
+              data-testid="survey-mic-file"
+              onChange={(event) => {
+                void handleFile(event.target.files?.[0])
+                event.target.value = ''
+              }}
+            />
+            <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              Parsed by nf-room · copied and hashed
+            </span>
+          </div>
+          {importError && (
+            <p
+              className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
+              role="alert"
+            >
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+              {importError}
+            </p>
+          )}
+          {imported && (
+            <p
+              className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-live)]"
+              data-testid="survey-mic-imported"
+            >
+              <FileText className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+              {imported.model}
+              {imported.serial ? ` · serial ${imported.serial}` : ''} · {imported.pointCount} points
+              · {imported.minHz}–{imported.maxHz} Hz. Saved with this profile.
+            </p>
+          )}
+          <Hint>
+            The raw file is stored with the room profile and hashed, so the profile keeps the
+            calibration it was measured with.
+          </Hint>
+        </Panel>
+      </div>
+
+      <Panel title="Orientation" right={`File says ${fileOrientation}°`}>
         <Segmented
           label="Microphone orientation"
           value={String(state.draft.orientation) as '0' | '30' | '90'}
@@ -483,7 +696,9 @@ function MicStep({ state, engine }: StepProps) {
             { value: '30', label: '30°' },
             { value: '90', label: '90°' },
           ]}
-          onChange={(value) => engine.setMic(selected.id, Number(value) as 0 | 30 | 90)}
+          onChange={(value) =>
+            engine.setMic(importedActive ? 'imported' : selected.id, Number(value) as 0 | 30 | 90)
+          }
         />
         <p
           className="mt-3 font-mono text-[10px] leading-4"
@@ -492,8 +707,8 @@ function MicStep({ state, engine }: StepProps) {
           }}
         >
           {mismatch
-            ? `This file says ${selected.orientation}°, you chose ${state.draft.orientation}°.`
-            : `File says ${selected.orientation}° · capsule at the speaker pair.`}
+            ? `This file says ${fileOrientation}°, you chose ${state.draft.orientation}°.`
+            : `File says ${fileOrientation}° · capsule at the speaker pair.`}
         </p>
         <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Point the capsule at the centre of the speaker pair.
@@ -521,16 +736,43 @@ function MicStep({ state, engine }: StepProps) {
 
 function LevelStep({ state, engine }: StepProps) {
   const busy = state.busy === 'level'
+  const live = state.levelLive !== null
+  const reading = live ? { ...state.level, levelDb: state.levelLive as number } : state.level
   const states: ReadonlyArray<{ value: LevelState; label: string }> = [
     { value: 'too-quiet', label: 'Too quiet' },
     { value: 'good', label: 'Good' },
     { value: 'clipping', label: 'Clipping' },
     { value: 'noisy', label: 'Noisy' },
   ]
+  const guidance =
+    reading.state === 'good'
+      ? 'Pass — the sweep level and noise floor are in range.'
+      : reading.state === 'too-quiet'
+        ? 'Too quiet — raise the interface gain, then check again. A sweep this low cannot be trusted.'
+        : reading.state === 'clipping'
+          ? 'Clipping — lower the gain until the meter peaks below −6 dBFS, then check again.'
+          : 'Too noisy — pause HVAC, close the window or move the mic, then check again.'
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <Panel title="Input level" right={busy ? 'sweep running' : 'ready'}>
-        <LevelMeter reading={state.level} busy={busy} />
+      <Panel title="Input level" right={busy ? 'burst running' : live ? 'live' : 'ready'}>
+        <LevelMeter reading={reading} busy={busy} />
+        <p
+          className="mt-3 rounded-field px-2.5 py-2 text-[10px] leading-4"
+          data-testid="level-guidance"
+          role="status"
+          style={{
+            background:
+              reading.state === 'good'
+                ? 'var(--nf-color-feedback-live-surface)'
+                : 'var(--nf-color-feedback-warning-surface)',
+            color:
+              reading.state === 'good'
+                ? 'var(--nf-color-feedback-live)'
+                : 'var(--nf-color-feedback-warning)',
+          }}
+        >
+          {guidance}
+        </p>
         {busy && (
           <div className="mt-3">
             <ProgressBar value={state.progress} label="Level check" />
@@ -538,60 +780,65 @@ function LevelStep({ state, engine }: StepProps) {
         )}
       </Panel>
 
-      <Panel title="Sweep" right="20 Hz – 20 kHz · 6 s">
+      <Panel title="Burst" right="20 Hz – 20 kHz · pink noise">
         <dl className="space-y-1">
           <KV label="Target" value="−20 dBFS" />
-          <KV label="Noise floor" value={`${state.level.noiseFloorDb.toFixed(0)} dBFS`} />
-          <KV
-            label="SNR"
-            value={`${state.level.snrDb.toFixed(0)} dB`}
-            warn={state.level.snrDb < 20}
-          />
-          <KV
-            label="Clipping"
-            value={state.level.clipping}
-            warn={state.level.clipping !== 'none'}
-          />
-          <KV label="Drift" value={`${state.level.driftMs.toFixed(1)} ms`} />
+          <KV label="Noise floor" value={`${reading.noiseFloorDb.toFixed(0)} dBFS`} />
+          <KV label="SNR" value={`${reading.snrDb.toFixed(0)} dB`} warn={reading.snrDb < 20} />
+          <KV label="Clipping" value={reading.clipping} warn={reading.clipping !== 'none'} />
+          <KV label="Input" value={state.draft.setup.input || '—'} />
         </dl>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => void engine.checkLevel()} disabled={busy}>
+          <Button
+            size="sm"
+            onClick={() => void engine.checkLevel()}
+            disabled={busy || state.permission !== 'authorized' || !state.draft.setup.inputUid}
+            data-testid="check-level"
+          >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
             {busy ? 'Checking…' : 'Check level'}
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => engine.setLevelState('good')}
-            disabled={busy}
-          >
-            Use recommended
-          </Button>
+          {!isTauri && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => engine.setLevelState('good')}
+              disabled={busy}
+            >
+              Use recommended
+            </Button>
+          )}
         </div>
-        <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
-          <p className="nf-eyebrow">Mock input state</p>
-          <p className="mt-0.5 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Review every designed message without a microphone.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {states.map((item) => (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={state.level.state === item.value}
-                onClick={() => engine.setLevelState(item.value)}
-                className={cn(
-                  'rounded-chip border px-2 py-1 text-[9px] font-medium transition-colors',
-                  state.level.state === item.value
-                    ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
-                    : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
+        {!isTauri && (
+          <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
+            <p className="nf-eyebrow">Browser preview</p>
+            <p className="mt-0.5 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              Pick the level state the mock burst should report. The desktop app reads the real
+              input instead.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {states.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={state.level.state === item.value}
+                  onClick={() => {
+                    setMockLevelScenario(item.value)
+                    engine.setLevelState(item.value)
+                  }}
+                  className={cn(
+                    'rounded-chip border px-2 py-1 text-[9px] font-medium transition-colors',
+                    state.level.state === item.value
+                      ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
+                      : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        )}
       </Panel>
     </div>
   )
@@ -791,6 +1038,14 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
   const busy = state.busy === 'capture'
   const nextPoint = suggestedPoint(state)
   const [paused, setPaused] = useState(false)
+  const summary = state.lastCapture
+  const warnings = summary?.warnings ?? []
+  const live = state.levelLive !== null
+  const reading = live ? { ...state.level, levelDb: state.levelLive as number } : state.level
+  const drift =
+    summary?.driftPpm === null || summary?.driftPpm === undefined
+      ? null
+      : `${summary.driftPpm.toFixed(1)} ppm`
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
       <Panel
@@ -803,9 +1058,9 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
           </p>
           <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
             {busy
-              ? `Sweep ${Math.min(3, Math.max(1, Math.floor(state.progress / 34) + 1))} of 3 · 6 s`
+              ? 'Sweep in progress · 5 s'
               : nextPoint
-                ? `${nextPoint.note ?? `Point ${nextPoint.label}`} · 3 sweeps · 2-D locked ±3 cm`
+                ? `${nextPoint.note ?? `Point ${nextPoint.label}`} · one 5 s sweep`
                 : 'Capture complete'}
           </p>
         </div>
@@ -815,7 +1070,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Segmented
             label="Captured channel"
-            value={state.progress % 70 < 35 ? 'L' : 'R'}
+            value={state.draft.setup.channel}
             options={[
               { value: 'L', label: 'L' },
               { value: 'R', label: 'R' },
@@ -824,18 +1079,19 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             disabled
           />
           <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-            20 Hz – 20 kHz · fade 200 ms · loopback 3.1 ms
+            20 Hz – 20 kHz · fade 10 ms ·{' '}
+            {state.draft.setup.timing === 'loopback' ? 'loopback reference' : 'no reference'}
           </span>
         </div>
         <div className="mt-3">
-          <LevelMeter reading={state.level} busy={busy} />
+          <LevelMeter reading={reading} busy={busy} />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {[
-            ['Mic level', `${state.level.levelDb.toFixed(1)} dBFS`],
-            ['Drift', `${state.level.driftMs.toFixed(1)} ms`],
-            ['Reflection', 'clean'],
-            ['SNR', `${state.level.snrDb.toFixed(0)} dB`],
+            ['Mic level', `${reading.levelDb.toFixed(1)} dBFS`],
+            ['Drift', drift ?? (busy ? 'measuring' : '—')],
+            ['Warnings', `${warnings.length}`],
+            ['SNR', summary?.snrDb != null ? `${summary.snrDb.toFixed(0)} dB` : '—'],
           ].map(([label, value]) => (
             <div
               key={label}
@@ -846,11 +1102,28 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             </div>
           ))}
         </div>
-        {state.lastCapture?.accepted && (
+        {summary?.accepted && (
           <p className="mt-3 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-live)]">
             <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            {state.lastCapture.message}
+            {summary.message}
           </p>
+        )}
+        {warnings.length > 0 && (
+          <ul
+            className="mt-2 space-y-1 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2"
+            data-testid="capture-warnings"
+            role="status"
+          >
+            {warnings.map((warning) => (
+              <li
+                key={warning.code}
+                className="flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
+              >
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                {warning.message}
+              </li>
+            ))}
+          </ul>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
@@ -860,6 +1133,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
               void engine.capturePoint()
             }}
             disabled={busy || !nextPoint}
+            data-testid="capture-now"
           >
             <Play className="h-3.5 w-3.5" aria-hidden="true" />
             {busy ? 'Capturing…' : 'Capture now'}
@@ -869,40 +1143,83 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             size="sm"
             onClick={() => {
               setPaused(true)
-              engine.pause()
+              void engine.cancelCapture()
             }}
             disabled={!busy}
+            data-testid="stop-sweep"
           >
             <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-            Pause
+            Stop sweep
           </Button>
           <Button variant="ghost" size="sm" onClick={onCancel}>
             Cancel survey
           </Button>
           <span className="self-center font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
             {paused
-              ? 'Paused · device released · playback restored'
-              : 'Keep still. The sweep is 6 seconds.'}
+              ? 'Stopping · device released · playback restored'
+              : 'Keep still. The sweep is 5 seconds.'}
           </span>
         </div>
       </Panel>
 
-      <Panel
-        title="This point"
-        right={nextPoint ? `${captured + 1} of ${progress.budget}` : 'done'}
-      >
-        <RoomMap points={state.draft.points} suggested={nextPoint} compact />
-        <dl className="mt-2">
-          <KV label="Position" value="±3 cm" />
-          <KV label="Level" value={`${state.level.levelDb.toFixed(1)} dBFS`} />
-          <KV label="Drift" value={`${state.level.driftMs.toFixed(1)} ms`} />
-          <KV label="Averages" value={`3 sweeps · ${busy ? 1 : 0} done`} />
-          <KV label="Saved" value="after sweep 3" />
-        </dl>
-        <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          A point is stored only when all three sweeps pass. Nothing was stored for a failed retry.
-        </p>
-      </Panel>
+      <div className="flex flex-col gap-4">
+        <Panel
+          title="This point"
+          right={nextPoint ? `${captured + 1} of ${progress.budget}` : 'done'}
+        >
+          <RoomMap points={state.draft.points} suggested={nextPoint} compact />
+          <dl className="mt-2">
+            <KV label="Position" value="±3 cm" />
+            <KV label="Level" value={`${reading.levelDb.toFixed(1)} dBFS`} />
+            <KV label="Drift" value={drift ?? '—'} />
+            <KV
+              label="Direct"
+              value={
+                summary?.directDelayMs != null ? `${summary.directDelayMs.toFixed(2)} ms` : '—'
+              }
+            />
+            <KV label="Saved" value="after a clean sweep" />
+          </dl>
+          <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            A point is stored only when the sweep passes. A cancelled or clipped sweep stores
+            nothing, and retry is always available per position.
+          </p>
+        </Panel>
+
+        <Panel title="Positions" right={`${captured} of ${progress.budget} captured`}>
+          <ul className="space-y-1.5" data-testid="position-list">
+            {state.draft.points.map((point) => (
+              <li key={point.id} className="flex items-center gap-2">
+                <span className="min-w-0 flex-1 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                  p{point.label} · {point.note ?? 'sample'}
+                </span>
+                <span
+                  className="font-mono text-[8px]"
+                  style={{
+                    color: point.captured
+                      ? 'var(--nf-color-feedback-live)'
+                      : point.skipped
+                        ? 'var(--nf-color-feedback-warning)'
+                        : 'var(--nf-color-text-tertiary)',
+                  }}
+                >
+                  {point.captured ? 'captured' : point.skipped ? 'skipped' : 'pending'}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => void engine.retryPoint(point.id)}
+                  disabled={busy}
+                  aria-label={`Retry point ${point.label}`}
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                  Retry
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      </div>
     </div>
   )
 }
@@ -1584,6 +1901,7 @@ function ApplyStep({ state }: StepProps) {
 function VerifyStep({ state, engine }: StepProps) {
   const busy = state.busy === 'verify'
   const result = state.verification
+  const curves = result?.curves
   const tone = result
     ? result.outcome === 'pass'
       ? {
@@ -1607,11 +1925,6 @@ function VerifyStep({ state, engine }: StepProps) {
         surface: 'var(--nf-color-feedback-measuring-surface)',
         label: 'Measuring',
       }
-  const outcomes: ReadonlyArray<{ value: VerificationOutcome; label: string }> = [
-    { value: 'pass', label: 'Pass' },
-    { value: 'marginal', label: 'Marginal' },
-    { value: 'fail', label: 'Fail' },
-  ]
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]">
       <Panel title="Result" right={busy ? 'in progress' : 'held-out point'}>
@@ -1625,7 +1938,7 @@ function VerifyStep({ state, engine }: StepProps) {
             {tone.label}
           </span>
           <span className="ml-auto font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-            {busy ? `${Math.round(state.progress)}%` : '1 point · complete'}
+            {busy ? `${Math.round(state.progress)}%` : result ? '1 point · measured' : 'not run'}
           </span>
         </div>
         <div className="mt-2 flex items-baseline gap-2">
@@ -1637,7 +1950,7 @@ function VerifyStep({ state, engine }: StepProps) {
           </span>
           <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
           <span className="ml-auto font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-            was 2.8 dB · 0.5–10 kHz
+            {result ? `was ${result.rmsBeforeDb.toFixed(2)} dB` : 'held-out point'} · 100–300 Hz
           </span>
         </div>
         <dl className="mt-2">
@@ -1657,7 +1970,7 @@ function VerifyStep({ state, engine }: StepProps) {
           <div className="mt-3">
             <ProgressBar value={state.progress} label="Verification progress" />
             <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-              Point 1 of 3 · about 38 s left
+              Seat point · one sweep with the correction active
             </p>
           </div>
         )}
@@ -1676,6 +1989,15 @@ function VerifyStep({ state, engine }: StepProps) {
             {result.note}
           </p>
         )}
+        {curves && (
+          <p
+            className="mt-2 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
+            data-testid="verification-measured"
+          >
+            Live processing stayed on during this sweep. After is the measured response, not the
+            prediction.
+          </p>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
             variant="secondary"
@@ -1690,43 +2012,17 @@ function VerifyStep({ state, engine }: StepProps) {
             Report
           </Button>
         </div>
-        <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
-          <p className="nf-eyebrow">Mock verification outcome</p>
-          <p className="mt-0.5 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Review pass, marginal and fail scorecards without a second measurement.
-          </p>
-          <div className="mt-2 flex gap-1.5">
-            {outcomes.map((outcome) => (
-              <button
-                key={outcome.value}
-                type="button"
-                aria-pressed={state.verificationOutcome === outcome.value}
-                onClick={() => {
-                  engine.setVerificationOutcome(outcome.value)
-                  void engine.verify()
-                }}
-                className={cn(
-                  'rounded-chip border px-2 py-1 text-[9px] font-medium transition-colors',
-                  state.verificationOutcome === outcome.value
-                    ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
-                    : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                )}
-              >
-                {outcome.label}
-              </button>
-            ))}
-          </div>
-        </div>
       </Panel>
 
       <Panel title="Response overlay" right="before · after · target">
         <ResponseCurve
-          measured={mockRoomCurve('before', state.draft.targetValues)}
-          target={mockRoomCurve('target', state.draft.targetValues)}
+          measured={curves?.before ?? mockRoomCurve('before', state.draft.targetValues)}
+          target={curves?.target ?? mockRoomCurve('target', state.draft.targetValues)}
           response={
-            result?.outcome === 'fail'
+            curves?.after ??
+            (result?.outcome === 'fail'
               ? mockRoomCurve('before', state.draft.targetValues)
-              : mockRoomCurve('after', state.draft.targetValues)
+              : mockRoomCurve('after', state.draft.targetValues))
           }
           height={286}
           showLegend={false}
@@ -1740,8 +2036,9 @@ function VerifyStep({ state, engine }: StepProps) {
           ]}
         />
         <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-          Same output, same microphone, 41 minutes after design. Chart units dB · 1/3 oct · 20 Hz –
-          20 kHz.
+          {curves
+            ? 'Measured at the seat with the correction active. Chart units dB · 1/6 oct · 20 Hz – 20 kHz.'
+            : 'Same output, same microphone, 41 minutes after design. Chart units dB · 1/3 oct · 20 Hz – 20 kHz.'}
         </p>
       </Panel>
     </div>
