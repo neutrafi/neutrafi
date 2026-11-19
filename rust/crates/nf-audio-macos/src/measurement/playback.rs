@@ -111,6 +111,7 @@ impl SweepPlaybackConfig {
 pub struct PlaybackPlan {
     pub output_uid: String,
     pub output_channel: u32,
+    pub output_route: super::OutputRoute,
     pub sample_rate: u32,
     pub total_frames: usize,
     pub pre_roll_frames: usize,
@@ -149,6 +150,7 @@ impl PlaybackPlan {
         Ok(Self {
             output_uid: config.output_uid.clone(),
             output_channel: config.output_channel,
+            output_route: super::OutputRoute::Channel(config.output_channel as u16),
             sample_rate,
             total_frames,
             pre_roll_frames,
@@ -196,6 +198,7 @@ pub trait PlaybackBackend: Send {
 /// Hook and backend overrides for [`play_sweep`].
 #[derive(Default)]
 pub struct PlaybackOptions {
+    route: Option<super::OutputRoute>,
     hook: Option<Arc<dyn LiveTapHook>>,
     backend: Option<Box<dyn PlaybackBackend>>,
 }
@@ -211,6 +214,11 @@ impl std::fmt::Debug for PlaybackOptions {
 }
 
 impl PlaybackOptions {
+    pub fn with_output_route(mut self, route: super::OutputRoute) -> Self {
+        self.route = Some(route);
+        self
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -262,7 +270,11 @@ pub fn play_sweep(
 ) -> Result<SweepPlaybackResult, MeasureError> {
     config.validate()?;
     let sweep = Sweep::new(config.sweep_spec)?;
-    let plan = PlaybackPlan::build(config, &sweep)?;
+    let mut plan = PlaybackPlan::build(config, &sweep)?;
+    if let Some(route) = options.route.take() {
+        route.validate(1024)?;
+        plan.output_route = route;
+    }
     let hook = options.hook.take();
     let mut backend = options.backend.take().unwrap_or_else(default_backend);
     let mut guard = HookGuard::suspend(hook)?;
@@ -295,6 +307,8 @@ fn unix_ms() -> u64 {
 struct FfiPlaybackRequest {
     output_uid: *const std::ffi::c_char,
     output_channel: u32,
+    route_channels: *const u16,
+    route_count: u32,
     sample_rate: f64,
     playback: *const f32,
     total_frames: u32,
@@ -342,6 +356,8 @@ impl PlaybackBackend for MacPlaybackBackend {
         let request = FfiPlaybackRequest {
             output_uid: self.output_uid.as_ptr(),
             output_channel: plan.output_channel,
+            route_channels: plan.output_route.channels().as_ptr(),
+            route_count: plan.output_route.channels().len() as u32,
             sample_rate: f64::from(plan.sample_rate),
             playback: plan.playback.as_ptr(),
             total_frames: plan.total_frames as u32,
@@ -463,6 +479,32 @@ mod tests {
             pre_roll_s: 0.05,
             tail_s: 0.05,
         }
+    }
+
+    #[test]
+    fn playback_options_pass_the_route_to_the_backend() {
+        struct CheckRoute;
+        impl PlaybackBackend for CheckRoute {
+            fn play(
+                &mut self,
+                plan: &PlaybackPlan,
+                _: &CancelToken,
+            ) -> Result<Option<u64>, MeasureError> {
+                assert_eq!(
+                    plan.output_route,
+                    super::super::OutputRoute::Channels(vec![2, 3])
+                );
+                Ok(None)
+            }
+            fn stop(&mut self) {}
+        }
+        play_sweep(
+            &config(),
+            PlaybackOptions::new()
+                .with_backend(Box::new(CheckRoute))
+                .with_output_route(super::super::OutputRoute::Channels(vec![2, 3])),
+        )
+        .unwrap();
     }
 
     #[test]

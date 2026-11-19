@@ -75,6 +75,137 @@ pub const DRIFT_WARN_PPM: f64 = 100.0;
 /// Hard upper bound for one capture.
 pub const MAX_CAPTURE_SECONDS: f64 = 120.0;
 
+/// Zero-based output channels carrying the same measurement signal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutputRoute {
+    Channel(u16),
+    Channels(Vec<u16>),
+}
+
+impl OutputRoute {
+    fn channels(&self) -> &[u16] {
+        match self {
+            Self::Channel(channel) => std::slice::from_ref(channel),
+            Self::Channels(channels) => channels,
+        }
+    }
+
+    /// Validate against the actual number of channels on the output device.
+    pub fn validate(&self, channel_count: u32) -> Result<(), MeasureError> {
+        let channels = self.channels();
+        if channels.is_empty() {
+            return Err(MeasureError::InvalidConfig("output route is empty".into()));
+        }
+        for &channel in channels {
+            if u32::from(channel) >= channel_count {
+                return Err(MeasureError::InvalidConfig(format!(
+                    "output channel {channel} is out of range for device with {channel_count} channels"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Render a mono timeline into a silent interleaved output buffer.
+    pub fn render(&self, samples: &[f32], channel_count: u32) -> Result<Vec<f32>, MeasureError> {
+        self.validate(channel_count)?;
+        let channels = self.channels();
+        let count = channel_count as usize;
+        let len = samples
+            .len()
+            .checked_mul(count)
+            .ok_or_else(|| MeasureError::InvalidConfig("output buffer is too large".into()))?;
+        let mut output = vec![0.0; len];
+        let mut mask = vec![0; count];
+        for &channel in channels {
+            mask[usize::from(channel)] = 1;
+        }
+        render_output(samples, 0, &mut output, count, 0, &mask);
+        Ok(output)
+    }
+}
+
+// Each Core Audio buffer can hold a subset of the device's channels.
+fn render_output(
+    samples: &[f32],
+    position: usize,
+    output: &mut [f32],
+    channels: usize,
+    base: usize,
+    mask: &[u8],
+) {
+    for (offset, frame) in output.chunks_exact_mut(channels).enumerate() {
+        let sample = samples
+            .get(position.saturating_add(offset))
+            .copied()
+            .unwrap_or(0.0);
+        for (channel, value) in frame.iter_mut().enumerate() {
+            *value = if mask.get(base.saturating_add(channel)).copied().unwrap_or(0) != 0 {
+                sample
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
+/// Render one Core Audio output buffer without allocating.
+///
+/// # Safety
+/// The input, output and mask pointers must refer to valid buffers of the
+/// lengths specified by the caller, and output must not overlap either input.
+#[cfg(target_os = "macos")]
+#[no_mangle]
+pub unsafe extern "C" fn nf_measure_render_output(
+    playback: *const f32,
+    total_frames: u32,
+    position: u32,
+    output: *mut f32,
+    frames: u32,
+    channels: u32,
+    base: u32,
+    mask: *const u8,
+) {
+    if playback.is_null() || output.is_null() || mask.is_null() || channels == 0 {
+        return;
+    }
+    let samples = unsafe { std::slice::from_raw_parts(playback, total_frames as usize) };
+    let output =
+        unsafe { std::slice::from_raw_parts_mut(output, frames as usize * channels as usize) };
+    let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
+    render_output(
+        samples,
+        position as usize,
+        output,
+        channels as usize,
+        base as usize,
+        mask,
+    );
+}
+
+#[cfg(test)]
+mod output_route_tests {
+    use super::{render_output, OutputRoute};
+
+    #[test]
+    fn validates_and_renders_selected_channels() {
+        let route = OutputRoute::Channels(vec![1, 3]);
+        assert!(route.validate(3).is_err());
+        assert!(OutputRoute::Channels(vec![]).validate(4).is_err());
+        assert_eq!(
+            route.render(&[0.5, -0.5], 4).unwrap(),
+            vec![0.0, 0.5, 0.0, 0.5, 0.0, -0.5, 0.0, -0.5]
+        );
+        assert_eq!(
+            OutputRoute::Channel(0).render(&[1.0], 2).unwrap(),
+            vec![1.0, 0.0]
+        );
+        let mut output = [9.0; 6];
+        render_output(&[0.5, -0.5], 1, &mut output, 2, 2, &[0, 0, 0, 1]);
+        assert_eq!(output, [0.0, -0.5, 0.0, 0.0, 0.0, 0.0]);
+    }
+}
+
 /// Everything that can stop a measurement.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum MeasureError {
@@ -454,6 +585,7 @@ pub struct CapturePlan {
     pub output_uid: String,
     pub input_uid: String,
     pub output_channel: u32,
+    pub output_route: OutputRoute,
     pub input_channel: u32,
     pub loopback_channel: Option<u32>,
     pub sample_rate: u32,
@@ -508,6 +640,7 @@ impl CapturePlan {
             output_uid: config.output_uid.clone(),
             input_uid: config.input_uid.clone(),
             output_channel: config.output_channel,
+            output_route: OutputRoute::Channel(config.output_channel as u16),
             input_channel: config.input_channel,
             loopback_channel: config.loopback_channel,
             sample_rate,
@@ -770,6 +903,7 @@ impl SessionControl {
 /// Hook and backend overrides for [`MeasurementSession::start`].
 #[derive(Default)]
 pub struct SessionOptions {
+    route: Option<OutputRoute>,
     hook: Option<Arc<dyn LiveTapHook>>,
     backend: Option<Box<dyn MeasurementBackend>>,
 }
@@ -785,6 +919,11 @@ impl std::fmt::Debug for SessionOptions {
 }
 
 impl SessionOptions {
+    pub fn with_output_route(mut self, route: OutputRoute) -> Self {
+        self.route = Some(route);
+        self
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -883,7 +1022,11 @@ impl MeasurementSession {
     ) -> Result<Self, MeasureError> {
         config.validate()?;
         let sweep = Sweep::new(config.sweep_spec)?;
-        let plan = CapturePlan::build(&config, &sweep)?;
+        let mut plan = CapturePlan::build(&config, &sweep)?;
+        if let Some(route) = options.route.take() {
+            route.validate(1024)?;
+            plan.output_route = route;
+        }
         let hook = options.hook.take();
         let backend = options.backend.take().unwrap_or_else(default_backend);
         let (sink, consumer) = CaptureSink::new(
@@ -1386,6 +1529,7 @@ fn run_level_check(
         output_uid: config.output_uid.clone(),
         input_uid: config.input_uid.clone(),
         output_channel: config.output_channel,
+        output_route: OutputRoute::Channel(config.output_channel as u16),
         input_channel: config.input_channel,
         loopback_channel: None,
         sample_rate: config.sample_rate,
@@ -1508,6 +1652,21 @@ pub fn default_output_uid() -> Result<String, MeasureError> {
     {
         Err(MeasureError::Unsupported(
             "device enumeration is implemented for macOS".to_string(),
+        ))
+    }
+}
+
+/// Number of output channels on a device.
+pub fn output_channel_count(uid: &str) -> Result<u32, MeasureError> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::output_channel_count(uid)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = uid;
+        Err(MeasureError::Unsupported(
+            "device enumeration is implemented for macOS".into(),
         ))
     }
 }
@@ -1806,6 +1965,29 @@ mod tests {
             }
         }
         session.join().expect("join");
+    }
+
+    #[test]
+    #[ignore = "requires a BlackHole device with at least two output channels"]
+    fn hardware_playback_routes_to_two_channels() {
+        let output = list_input_devices()
+            .unwrap()
+            .into_iter()
+            .find(|device| device.uid.contains("BlackHole") && device.output_channels >= 2)
+            .expect("BlackHole output with two channels");
+        let config = SweepPlaybackConfig {
+            output_uid: output.uid,
+            sweep_spec: SweepSpec {
+                duration_s: 1.0,
+                ..SweepSpec::default()
+            },
+            ..SweepPlaybackConfig::default()
+        };
+        play_sweep(
+            &config,
+            PlaybackOptions::new().with_output_route(OutputRoute::Channels(vec![0, 1])),
+        )
+        .unwrap();
     }
 
     #[test]

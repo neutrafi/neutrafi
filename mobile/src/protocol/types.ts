@@ -206,6 +206,7 @@ export interface CaptureRequest {
   channels: 1;
   encoding: 'f32le';
   maxChunkBytes: number;
+  outputRoute?: number[];
 }
 
 export interface CaptureReady {

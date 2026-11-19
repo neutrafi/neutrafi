@@ -891,12 +891,26 @@ pub struct CaptureRequest {
     pub encoding: SampleEncoding,
     /// Per-chunk decoded byte cap.
     pub max_chunk_bytes: u32,
+    /// Zero-based desktop output channels carrying the sweep; absent means channel 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_route: Option<Vec<u16>>,
 }
 
 impl CaptureRequest {
     fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.survey_id)?;
         validate_message_id(&self.point_id)?;
+        if let Some(route) = &self.output_route {
+            if route.is_empty()
+                || route.len() > 1024
+                || route.iter().any(|&channel| channel >= 1024)
+            {
+                return Err(invalid(
+                    "outputRoute",
+                    "must contain 1..=1024 output channels in 0..=1023",
+                ));
+            }
+        }
         if !(1_000..=30_000).contains(&self.duration_ms) {
             return Err(invalid("durationMs", "must be 1000..=30000"));
         }

@@ -26,10 +26,11 @@ use tauri::{Emitter, Manager};
 use crate::{AppState, LiveEqProcessor};
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{
-    default_output_uid, level_check_with, list_input_devices, permission_status,
-    request_permission, InputDevice, LevelCheckConfig, LevelCheckResult, LiveTapHook,
-    MeasureConfig, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession,
-    PermissionStatus, SessionControl, SessionEvent, SessionOptions, SweepSpec,
+    default_output_uid, level_check_with, list_input_devices, output_channel_count,
+    permission_status, request_permission, InputDevice, LevelCheckConfig, LevelCheckResult,
+    LiveTapHook, MeasureConfig, MeasureError, MeasureWarning, MeasurementResult,
+    MeasurementSession, OutputRoute, PermissionStatus, SessionControl, SessionEvent,
+    SessionOptions, SweepSpec,
 };
 
 use crate::capture_store::{CaptureChannel, CaptureStoreError, NewCapture};
@@ -70,6 +71,8 @@ pub struct StartRequest {
     pub output_uid: String,
     #[serde(default)]
     pub output_channel: u32,
+    #[serde(default)]
+    pub output_route: Option<Vec<u16>>,
     pub input_uid: String,
     #[serde(default)]
     pub input_channel: u32,
@@ -158,6 +161,7 @@ pub struct StartResponse {
 #[serde(rename_all = "camelCase")]
 pub struct DefaultOutputDto {
     pub uid: String,
+    pub output_channels: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -306,9 +310,12 @@ pub async fn measure_list_inputs() -> Result<Vec<InputDeviceDto>, CommandError> 
 pub fn measure_default_output() -> Result<DefaultOutputDto, CommandError> {
     #[cfg(target_os = "macos")]
     {
-        default_output_uid()
-            .map(|uid| DefaultOutputDto { uid })
-            .map_err(measure_error)
+        let uid = default_output_uid().map_err(measure_error)?;
+        let output_channels = output_channel_count(&uid).map_err(measure_error)?;
+        Ok(DefaultOutputDto {
+            uid,
+            output_channels,
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -399,7 +406,25 @@ pub async fn measure_start(
             target.validate()?;
         }
         let capture_target = request.capture.clone();
+        let mut route = request.output_route.clone();
         let config = request.into_config()?;
+        if capture_target
+            .as_ref()
+            .is_some_and(|target| target.channel() == CaptureChannel::Both)
+        {
+            let channels = route.get_or_insert_with(|| {
+                vec![
+                    config.output_channel as u16,
+                    (config.output_channel + 1) as u16,
+                ]
+            });
+            if channels.len() != 2 || channels[0] == channels[1] {
+                return Err(CommandError::new(
+                    "measure.route",
+                    "A summed capture requires two distinct output channels",
+                ));
+            }
+        }
         let hook = build_hook(&app, !keep_processing)?;
         let mut active = ACTIVE_JOB
             .lock()
@@ -411,8 +436,11 @@ pub async fn measure_start(
             ));
         }
         let job_id = next_job_id();
-        let session = MeasurementSession::start_with(config, SessionOptions::new().with_hook(hook))
-            .map_err(measure_error)?;
+        let mut options = SessionOptions::new().with_hook(hook);
+        if let Some(channels) = route {
+            options = options.with_output_route(OutputRoute::Channels(channels));
+        }
+        let session = MeasurementSession::start_with(config, options).map_err(measure_error)?;
         *active = Some(ActiveJob {
             id: job_id.clone(),
             control: session.control(),
@@ -858,6 +886,7 @@ mod tests {
         StartRequest {
             output_uid: "out".to_string(),
             output_channel: 1,
+            output_route: None,
             input_uid: "in".to_string(),
             input_channel: 0,
             loopback_channel: Some(2),

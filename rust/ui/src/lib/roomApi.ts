@@ -327,9 +327,16 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
     const { channel } = mockHandleParts(handle)
     return channel === 'right' || channel === 'both'
   })
-  const left = leftHandles.length > 0 ? mockChannelSummary('left', leftHandles, verifying) : null
+  const bothOnly = parsed.every(({ channel }) => channel === 'both')
+  const leftBase =
+    leftHandles.length > 0 ? mockChannelSummary('left', leftHandles, verifying) : null
+  const left = bothOnly && leftBase ? { ...leftBase, channel: 'summed' } : leftBase
   const right =
-    rightHandles.length > 0 ? mockChannelSummary('right', rightHandles, verifying) : null
+    bothOnly && left
+      ? { ...left }
+      : rightHandles.length > 0
+        ? mockChannelSummary('right', rightHandles, verifying)
+        : null
   const magnitude =
     left && right
       ? left.magnitude.map((point, index) => ({
@@ -340,8 +347,9 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
   const channels: SurveyRoomChannelAnalysis = {
     left,
     right,
-    levelMatchDb: left && right ? (left.levelDb ?? 0) - (right.levelDb ?? 0) : null,
-    delayMatchMs: left && right ? (left.directDelayMs ?? 0) - (right.directDelayMs ?? 0) : null,
+    levelMatchDb: !bothOnly && left && right ? (left.levelDb ?? 0) - (right.levelDb ?? 0) : null,
+    delayMatchMs:
+      !bothOnly && left && right ? (left.directDelayMs ?? 0) - (right.directDelayMs ?? 0) : null,
     positions: Math.max(1, new Set(parsed.map((part) => part.pointId)).size),
   }
   const captures: SurveyRoomCaptureRef[] = parsed.map(({ pointId, channel }) => ({
@@ -979,9 +987,8 @@ function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): str
   return null
 }
 
-/** Sweeps play one output channel at a time; `both` is a mono/sub-only sweep. */
-function outputChannelFor(channel: SurveyChannel): number {
-  return channel === 'right' ? 1 : 0
+function outputChannelFor(channel: SurveyChannel, first = 0): number {
+  return first + (channel === 'right' ? 1 : 0)
 }
 
 async function capturePosition(
@@ -996,7 +1003,11 @@ async function capturePosition(
   const done = await measurementClient.capture(
     {
       outputUid: draft.setup.outputUid,
-      outputChannel: outputChannelFor(channel),
+      outputChannel: outputChannelFor(channel, draft.setup.outputPair ?? 0),
+      outputRoute:
+        channel === 'both'
+          ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]
+          : undefined,
       inputUid: draft.setup.inputUid,
       inputChannel: 0,
       loopbackChannel: loopbackChannelFor(draft),
@@ -1276,7 +1287,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       const check = await measurementClient.levelCheck(
         {
           outputUid: draft.setup.outputUid,
-          outputChannel: outputChannelFor('left'),
+          outputChannel: outputChannelFor('left', draft.setup.outputPair ?? 0),
           inputUid: draft.setup.inputUid,
           sampleRate: draft.setup.sampleRate || 48_000,
           levelDbfs: -20,

@@ -301,6 +301,14 @@ function validatePayload(type: MessageType, payload: unknown): void {
       if (p.channels !== 1) fail(`${path}.channels`, 'expected 1');
       if (p.encoding !== 'f32le') fail(`${path}.encoding`, 'expected f32le');
       integerValue(p.maxChunkBytes, `${path}.maxChunkBytes`);
+      if (p.outputRoute !== undefined) {
+        const route = arrayValue(p.outputRoute, `${path}.outputRoute`);
+        if (route.length < 1 || route.length > 1024) fail(`${path}.outputRoute`, 'expected 1 to 1024 channels');
+        route.forEach((channel, index) => {
+          const value = integerValue(channel, `${path}.outputRoute[${index}]`);
+          if (value < 0 || value >= 1024) fail(`${path}.outputRoute[${index}]`, 'expected channel 0 to 1023');
+        });
+      }
       return;
     }
     case 'capture_ready': {

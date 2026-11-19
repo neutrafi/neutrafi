@@ -159,15 +159,23 @@ async fn send(socket: &mut Socket, id: &str, body: MessageBody) {
 }
 
 async fn receive(socket: &mut Socket) -> Message {
-    let next = tokio::time::timeout(Duration::from_secs(10), socket.next())
-        .await
-        .expect("receive timeout")
-        .expect("socket closed")
-        .expect("frame");
-    match next {
-        WsMessage::Text(text) => Message::parse_json(text.as_str()).expect("valid server message"),
-        other => panic!("expected text frame, got {other:?}"),
-    }
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let next = socket.next().await.expect("socket closed").expect("frame");
+            match next {
+                WsMessage::Text(text) => {
+                    break Message::parse_json(text.as_str()).expect("valid server message")
+                }
+                WsMessage::Ping(payload) => {
+                    socket.send(WsMessage::Pong(payload)).await.expect("pong")
+                }
+                WsMessage::Pong(_) => {}
+                other => panic!("expected text frame, got {other:?}"),
+            }
+        }
+    })
+    .await
+    .expect("receive timeout")
 }
 
 async fn receive_type(socket: &mut Socket, type_name: &str) -> Message {

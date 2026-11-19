@@ -18,6 +18,7 @@ interface PhoneHandoffProps {
   name?: string
   /** Position count the desktop survey should use. */
   pointCount?: number
+  outputRoute?: [number, number]
   onClose: () => void
 }
 
@@ -55,6 +56,7 @@ function statusLabel(point: RemoteSurveySnapshot['points'][number]): string {
 export function PhoneHandoff({
   name = 'Phone measurement',
   pointCount = 9,
+  outputRoute,
   onClose,
 }: PhoneHandoffProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -83,7 +85,7 @@ export function PhoneHandoff({
         await api.remoteEnable()
       }
       if (!next.active) {
-        next = await api.remoteSurveyStart(name, pointCount)
+        next = await api.remoteSurveyStart(name, pointCount, outputRoute)
       }
       setStatus(next)
       if (next.pairing) {
@@ -99,7 +101,7 @@ export function PhoneHandoff({
     } finally {
       setBusy(false)
     }
-  }, [name, pointCount])
+  }, [name, pointCount, outputRoute])
 
   const close = useCallback(async () => {
     try {
@@ -286,7 +288,8 @@ export function PhoneHandoff({
               className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
             >
               Use your phone as the measurement microphone. Positions and captures stay on your
-              local network.
+              local network. The phone survey measures the summed response of the selected output
+              pair.
             </p>
           </div>
           <button

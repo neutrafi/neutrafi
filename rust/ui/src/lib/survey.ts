@@ -147,7 +147,9 @@ export interface SurveySetup {
   sampleRate: number
   /** Input channel count of the selected device (drives loopback choice). */
   inputChannels?: number
-  /** `stereo` measures left then right; `both` is one mono/sub-only sweep. */
+  outputChannels?: number
+  outputPair?: number
+  /** `stereo` measures left then right; `both` measures the summed response. */
   channelMode: SurveyChannelMode
   timing: TimingReference
   timingTested: boolean
@@ -685,6 +687,8 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       output: 'System output',
       inputUid: MOCK_INPUT_DEVICES[0].uid,
       outputUid: 'mock-system-output',
+      outputChannels: 2,
+      outputPair: 0,
       sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
       inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
       channelMode: 'stereo',
@@ -747,6 +751,8 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
       outputUid: draft.setup?.outputUid ?? base.setup.outputUid,
       sampleRate: draft.setup?.sampleRate ?? base.setup.sampleRate,
       inputChannels: draft.setup?.inputChannels ?? base.setup.inputChannels,
+      outputChannels: draft.setup?.outputChannels ?? base.setup.outputChannels,
+      outputPair: draft.setup?.outputPair ?? 0,
       channelMode,
     },
     points: (draft.points?.length ? draft.points : base.points).map((point) => ({
@@ -771,7 +777,7 @@ export function channelLabel(channel: SurveyChannel): string {
     case 'right':
       return 'R'
     default:
-      return 'Both'
+      return 'Summed'
   }
 }
 
@@ -888,6 +894,15 @@ export function continueHint(state: SurveyState): string | null {
       if (!state.draft.name.trim()) return 'Name the profile before continuing.'
       if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
       if (!state.draft.setup.outputUid) return 'Choose a playback output.'
+      if ((state.draft.setup.outputChannels ?? 0) < 2)
+        return 'Choose an output with at least two channels.'
+      if (
+        !Number.isInteger(state.draft.setup.outputPair ?? 0) ||
+        (state.draft.setup.outputPair ?? 0) < 0 ||
+        (state.draft.setup.outputPair ?? 0) % 2 !== 0 ||
+        (state.draft.setup.outputPair ?? 0) + 1 >= (state.draft.setup.outputChannels ?? 0)
+      )
+        return 'Choose a valid output channel pair.'
       if (!state.draft.setup.timingTested) return 'Test the timing reference first.'
       return null
     case 'mic':
@@ -1168,6 +1183,7 @@ export type SurveyAction =
       type: 'devicesLoaded'
       devices: MeasureInputDevice[]
       outputUid?: string | null
+      outputChannels?: number
       permission?: PermissionState | null
     }
   | { type: 'devicesFailed'; message: string }
@@ -1406,6 +1422,14 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
             ...setup,
             outputUid: action.outputUid || setup.outputUid,
             output: action.outputUid ? 'System output' : setup.output,
+            outputChannels: action.outputChannels ?? setup.outputChannels,
+            outputPair:
+              Number.isInteger(setup.outputPair ?? 0) &&
+              (setup.outputPair ?? 0) >= 0 &&
+              (setup.outputPair ?? 0) % 2 === 0 &&
+              (setup.outputPair ?? 0) + 1 < (action.outputChannels ?? setup.outputChannels ?? 0)
+                ? setup.outputPair
+                : 0,
           },
         },
       }
@@ -1862,7 +1886,7 @@ export interface SurveyProviders {
   listInputs?(): Promise<MeasureInputDevice[]>
   permission?(): Promise<{ status: string; authorized: boolean }>
   requestPermission?(): Promise<{ status: string; authorized: boolean }>
-  defaultOutput?(): Promise<{ uid: string } | null>
+  defaultOutput?(): Promise<{ uid: string; outputChannels?: number } | null>
   levelCheck?(
     draft: SurveyDraft,
     onLevel?: (levelDb: number) => void,
@@ -2181,6 +2205,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         type: 'devicesLoaded',
         devices,
         outputUid: output?.uid ?? null,
+        outputChannels: output?.outputChannels,
         permission: permission
           ? normalizePermission(permission.authorized ? 'authorized' : permission.status)
           : null,

@@ -74,6 +74,16 @@ describe('NFRP v1 fixtures', () => {
     expect([...seen].sort()).toEqual([...expected].sort());
   });
 
+  test('accepts and validates an optional desktop output route', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'capture_request.json'), 'utf8'));
+    fixture.payload.outputRoute = [2, 3];
+    expect(validate(fixture)).toBe(true);
+    expect(parseMessage(JSON.stringify(fixture)).payload).toEqual(fixture.payload);
+    fixture.payload.outputRoute = [];
+    expect(validate(fixture)).toBe(false);
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputRoute/);
+  });
+
   test('rejects a wrong protocol version and a bad envelope', () => {
     expect(() => parseMessage('{"protocol":"neutrafi.remote","version":2,"id":"c-1","type":"bypass_hold","payload":{}}')).toThrow(
       /unsupported version/,

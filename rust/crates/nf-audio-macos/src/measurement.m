@@ -17,6 +17,8 @@
 #include <unistd.h>
 #include <mach/mach_time.h>
 
+extern void nf_measure_render_output(const float *, uint32_t, uint32_t, float *, uint32_t, uint32_t, uint32_t, const uint8_t *);
+
 #define NF_MEASURE_UID_MAX 256
 #define NF_MEASURE_NAME_MAX 256
 #define NF_MEASURE_RATE_MAX 16
@@ -38,6 +40,8 @@ typedef struct {
     const char *output_uid;
     const char *input_uid;
     uint32_t output_channel;
+    const uint16_t *route_channels;
+    uint32_t route_count;
     uint32_t input_channel;
     int32_t loopback_channel;
     double sample_rate;
@@ -58,7 +62,7 @@ static uint32_t g_play_pos = 0;
 static uint32_t g_record_channels = 1;
 static uint32_t g_input_channel = 0;
 static int32_t g_loopback_channel = -1;
-static uint32_t g_output_channel = 0;
+static bool g_output_route[1024];
 static uint32_t g_max_frames = 0;
 static float *g_scratch = NULL;
 static atomic_bool g_running = false;
@@ -326,6 +330,20 @@ int nf_measure_default_output_uid(char *out, size_t out_len, char *err, size_t e
     return 0;
 }
 
+int nf_measure_output_channels(const char *uid, uint32_t *count, char *err, size_t err_len) {
+    @autoreleasepool {
+        AudioObjectID device = kAudioObjectUnknown;
+        NSString *name = uid ? [NSString stringWithUTF8String:uid] : nil;
+        if (!name || !count || device_for_uid(name, &device) != noErr ||
+            device == kAudioObjectUnknown ||
+            get_channel_count(device, kAudioObjectPropertyScopeOutput, count) != noErr) {
+            set_error(err, err_len, "cannot read output channel count");
+            return -1;
+        }
+        return 0;
+    }
+}
+
 int nf_measure_permission_status(void) {
     switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
         case AVAuthorizationStatusNotDetermined: return 0;
@@ -449,21 +467,8 @@ static OSStatus measure_io_proc(AudioObjectID device,
             channels_base += channels;
             continue;
         }
-        float *samples = (float *)buffer->mData;
-        for (uint32_t c = 0; c < channels; c++) {
-            uint32_t global_channel = channels_base + c;
-            if (global_channel == g_output_channel) {
-                for (uint32_t i = 0; i < output_frames; i++) {
-                    uint32_t index = play_pos + i;
-                    float value = index < g_total_frames ? g_playback[index] : 0.0f;
-                    samples[(size_t)i * channels + c] = value;
-                }
-            } else {
-                for (uint32_t i = 0; i < output_frames; i++) {
-                    samples[(size_t)i * channels + c] = 0.0f;
-                }
-            }
-        }
+        nf_measure_render_output(g_playback, g_total_frames, play_pos, buffer->mData,
+                                 output_frames, channels, channels_base, (const uint8_t *)g_output_route);
         channels_base += channels;
     }
     play_pos += output_frames;
@@ -582,9 +587,18 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
             set_error(err, err_len, "loopback channel is out of range");
             return -10;
         }
-        if (request->output_channel >= output_channels) {
-            set_error(err, err_len, "output channel is out of range");
+        if (!request->route_channels || request->route_count == 0) {
+            set_error(err, err_len, "output route is empty");
             return -11;
+        }
+        bool route[1024] = {false};
+        for (uint32_t i = 0; i < request->route_count; i++) {
+            uint32_t channel = request->route_channels[i];
+            if (channel >= output_channels || channel >= 1024) {
+                set_error(err, err_len, "output route channel is out of range for device");
+                return -11;
+            }
+            route[channel] = true;
         }
         if (request->record_channels != 1 && request->record_channels != 2) {
             set_error(err, err_len, "record channel count must be one or two");
@@ -663,7 +677,7 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
         g_record_channels = request->record_channels;
         g_input_channel = request->input_channel;
         g_loopback_channel = request->loopback_channel;
-        g_output_channel = request->output_channel;
+        memcpy(g_output_route, route, sizeof(route));
         g_sink = sink;
         g_sink_ctx = sink_ctx;
 
@@ -711,6 +725,8 @@ bool nf_measure_overran(void) {
 typedef struct {
     const char *output_uid;
     uint32_t output_channel;
+    const uint16_t *route_channels;
+    uint32_t route_count;
     double sample_rate;
     const float *playback;
     uint32_t total_frames;
@@ -721,7 +737,7 @@ static AudioDeviceIOProcID g_play_proc = NULL;
 static const float *g_play_playback = NULL;
 static uint32_t g_play_total_frames = 0;
 static uint32_t g_playback_pos = 0;
-static uint32_t g_play_output_channel = 0;
+static bool g_play_output_route[1024];
 static atomic_bool g_play_running = false;
 static atomic_bool g_play_started = false;
 static atomic_ullong g_play_start_host_time = 0;
@@ -740,7 +756,7 @@ static void playback_cleanup(void) {
     g_play_playback = NULL;
     g_play_total_frames = 0;
     g_playback_pos = 0;
-    g_play_output_channel = 0;
+    memset(g_play_output_route, 0, sizeof(g_play_output_route));
     atomic_store(&g_play_started, false);
     atomic_store(&g_play_start_host_time, 0);
     atomic_store(&g_play_frames_played, 0);
@@ -795,21 +811,8 @@ static OSStatus playback_io_proc(AudioObjectID device,
             channels_base += channels;
             continue;
         }
-        float *samples = (float *)buffer->mData;
-        for (uint32_t c = 0; c < channels; c++) {
-            uint32_t global_channel = channels_base + c;
-            if (global_channel == g_play_output_channel) {
-                for (uint32_t i = 0; i < output_frames; i++) {
-                    uint32_t index = play_pos + i;
-                    float value = index < g_play_total_frames ? g_play_playback[index] : 0.0f;
-                    samples[(size_t)i * channels + c] = value;
-                }
-            } else {
-                for (uint32_t i = 0; i < output_frames; i++) {
-                    samples[(size_t)i * channels + c] = 0.0f;
-                }
-            }
-        }
+        nf_measure_render_output(g_play_playback, g_play_total_frames, play_pos, buffer->mData,
+                                 output_frames, channels, channels_base, (const uint8_t *)g_play_output_route);
         channels_base += channels;
     }
     play_pos += output_frames;
@@ -852,9 +855,18 @@ int nf_playback_start(const NFPlaybackRequest *request, char *err, size_t err_le
             set_error(err, err_len, "output device has no output channels");
             return -5;
         }
-        if (request->output_channel >= output_channels) {
-            set_error(err, err_len, "output channel is out of range");
+        if (!request->route_channels || request->route_count == 0) {
+            set_error(err, err_len, "output route is empty");
             return -6;
+        }
+        bool route[1024] = {false};
+        for (uint32_t i = 0; i < request->route_count; i++) {
+            uint32_t channel = request->route_channels[i];
+            if (channel >= output_channels || channel >= 1024) {
+                set_error(err, err_len, "output route channel is out of range for device");
+                return -6;
+            }
+            route[channel] = true;
         }
         set_nominal_rate(output, request->sample_rate);
         if (!wait_for_rate(output, request->sample_rate)) {
@@ -866,7 +878,7 @@ int nf_playback_start(const NFPlaybackRequest *request, char *err, size_t err_le
         g_play_playback = request->playback;
         g_play_total_frames = request->total_frames;
         g_playback_pos = 0;
-        g_play_output_channel = request->output_channel;
+        memcpy(g_play_output_route, route, sizeof(route));
 
         OSStatus status = AudioDeviceCreateIOProcID(output, playback_io_proc, NULL, &g_play_proc);
         if (status != noErr || !g_play_proc) {

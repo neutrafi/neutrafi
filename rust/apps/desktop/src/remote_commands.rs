@@ -400,7 +400,7 @@ fn play_survey_sweep(
     settings: neutrafi_desktop::survey_session::SweepSettings,
 ) -> Result<PlaybackReport, String> {
     use nf_audio_macos::{
-        play_sweep, PlaybackOptions, SweepPlaybackConfig, DEFAULT_PLAYBACK_LEVEL_DBFS,
+        play_sweep, OutputRoute, PlaybackOptions, SweepPlaybackConfig, DEFAULT_PLAYBACK_LEVEL_DBFS,
         DEFAULT_PLAYBACK_PRE_ROLL_S,
     };
 
@@ -422,8 +422,11 @@ fn play_survey_sweep(
         pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
         tail_s: f64::from(settings.tail_ms) / 1_000.0,
     };
-    let result = play_sweep(&config, PlaybackOptions::new().with_hook(hook))
-        .map_err(|error| error.to_string())?;
+    let mut options = PlaybackOptions::new().with_hook(hook);
+    if let Some(route) = settings.output_route {
+        options = options.with_output_route(OutputRoute::Channels(route));
+    }
+    let result = play_sweep(&config, options).map_err(|error| error.to_string())?;
     let duration_ms =
         (result.total_frames as u64 * 1_000 / u64::from(settings.sample_rate_hz.max(1))) as u32;
     Ok(PlaybackReport {
@@ -519,6 +522,7 @@ pub fn remote_survey_start(
     app: AppHandle,
     name: Option<String>,
     point_count: Option<usize>,
+    output_route: Option<Vec<u16>>,
 ) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     let server = manager.current().ok_or_else(|| {
@@ -530,7 +534,11 @@ pub fn remote_survey_start(
     if server.pairing_status().is_none() {
         server.start_pairing()?;
     }
-    manager.surveys.start(name, point_count)?;
+    let sweep = neutrafi_desktop::survey_session::SweepSettings {
+        output_route,
+        ..Default::default()
+    };
+    manager.surveys.start_with_sweep(name, point_count, sweep)?;
     survey_status_for(&manager, &app)
 }
 

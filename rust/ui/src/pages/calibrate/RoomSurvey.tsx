@@ -28,12 +28,7 @@ interface RoomSurveyProps {
  * shell while this is mounted; Back / Continue / Cancel live in a fixed
  * footer and the stepper is keyboard navigable.
  */
-export function RoomSurvey({
-  mode,
-  initialDraft,
-  onExit,
-  onComplete,
-}: RoomSurveyProps) {
+export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
@@ -276,6 +271,7 @@ export function RoomSurvey({
         <PhoneHandoff
           name={state.draft.name}
           pointCount={state.draft.points.length}
+          outputRoute={[state.draft.setup.outputPair ?? 0, (state.draft.setup.outputPair ?? 0) + 1]}
           onClose={closePhone}
         />
       )}

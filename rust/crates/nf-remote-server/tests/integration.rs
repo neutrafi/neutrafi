@@ -186,6 +186,7 @@ impl RemoteBackend for TestBackend {
                 channels: 1,
                 encoding: SampleEncoding::F32le,
                 max_chunk_bytes: 65_536,
+                output_route: None,
             }),
         })
     }

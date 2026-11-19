@@ -92,7 +92,7 @@ pub type SweepPlaybackSink =
     Arc<dyn Fn(SweepSettings) -> Result<PlaybackReport, String> + Send + Sync>;
 
 /// Sweep parameters the phone records and the desktop deconvolves.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SweepSettings {
     /// Lowest sweep frequency.
@@ -107,6 +107,9 @@ pub struct SweepSettings {
     pub sample_rate_hz: u32,
     /// Extra recording time after the sweep.
     pub tail_ms: u32,
+    /// Zero-based output channels carrying the sweep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_route: Option<Vec<u16>>,
 }
 
 impl Default for SweepSettings {
@@ -118,6 +121,7 @@ impl Default for SweepSettings {
             fade_s: DEFAULT_SWEEP_FADE_S,
             sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
             tail_ms: DEFAULT_CAPTURE_TAIL_MS,
+            output_route: None,
         }
     }
 }
@@ -125,6 +129,13 @@ impl Default for SweepSettings {
 impl SweepSettings {
     /// Validate the frequency/duration envelope before the survey starts.
     pub fn validate(&self) -> Result<(), SurveyError> {
+        if self.output_route.as_ref().is_some_and(|route| {
+            route.is_empty() || route.len() > 1024 || route.iter().any(|&channel| channel >= 1024)
+        }) {
+            return Err(SurveyError::InvalidSweep(
+                "output route must contain 1..=1024 channels below 1024".to_string(),
+            ));
+        }
         let spec = self.spec();
         spec.validate().map_err(SurveyError::Sweep)?;
         if self.sample_rate_hz != CAPTURE_SAMPLE_RATE_HZ {
@@ -564,7 +575,7 @@ impl ActiveSurvey {
             phone_joined: self.phone_joined,
             completed: self.completed,
             started_at_ms: self.started_at_ms,
-            sweep: self.sweep,
+            sweep: self.sweep.clone(),
             points,
             captures,
         }
@@ -693,6 +704,7 @@ impl ActiveSurvey {
             channels: 1,
             encoding: SampleEncoding::F32le,
             max_chunk_bytes: CAPTURE_MAX_CHUNK_BYTES,
+            output_route: self.sweep.output_route.clone(),
         })
     }
 
@@ -1140,7 +1152,7 @@ impl SurveyHub {
                 .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
             let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
             survey.capture_ready(survey_id, point_id)?;
-            (survey.sweep, survey.playback_sink.clone())
+            (survey.sweep.clone(), survey.playback_sink.clone())
         };
         let Some(sink) = playback_sink else {
             // No output configured (tests or a non-macOS build): move straight
@@ -1349,7 +1361,8 @@ mod tests {
             ..SweepSettings::default()
         };
         let mut survey =
-            ActiveSurvey::new(&root, "Phone ingest", 4, settings, None, None, None).unwrap();
+            ActiveSurvey::new(&root, "Phone ingest", 4, settings.clone(), None, None, None)
+                .unwrap();
         let sweep = Sweep::new(settings.spec()).unwrap();
         // Deterministic pseudo-random latency in 0..800 ms per case, plus the
         // boundary cases; nothing in the ingest path may trust the timestamp.
@@ -1436,6 +1449,7 @@ mod tests {
         let played = Arc::new(AtomicUsize::new(0));
         let play_count = Arc::clone(&played);
         hub.set_playback_sink(Arc::new(move |settings| {
+            assert_eq!(settings.output_route, Some(vec![2, 3]));
             play_count.fetch_add(1, Ordering::SeqCst);
             Ok(PlaybackReport {
                 start_host_time_ns: Some(42_000_000),
@@ -1447,11 +1461,15 @@ mod tests {
             .start_with_sweep(
                 Some("Playback".to_string()),
                 Some(3),
-                SweepSettings::default(),
+                SweepSettings {
+                    output_route: Some(vec![2, 3]),
+                    ..SweepSettings::default()
+                },
             )
             .unwrap();
         let session = hub.join(None, SurveyRole::PhoneMic).unwrap();
         let request = session.capture_request.expect("capture request");
+        assert_eq!(request.output_route, Some(vec![2, 3]));
         hub.capture_ready(&snapshot.survey_id, &request.point_id)
             .unwrap();
         let mut phase = None;

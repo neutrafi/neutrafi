@@ -984,6 +984,12 @@
           "type": "integer",
           "minimum": 4096,
           "maximum": 131072
+        },
+        "outputRoute": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1024,
+          "items": { "type": "integer", "minimum": 0, "maximum": 1023 }
         }
       },
       "required": [

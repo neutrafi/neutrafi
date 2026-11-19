@@ -34,6 +34,7 @@ export interface MeasurePermission {
 
 export interface MeasureOutput {
   uid: string
+  outputChannels: number
 }
 
 export interface MeasureLevelCheck {
@@ -129,6 +130,7 @@ export interface MeasureErrorPayload {
 export interface MeasureStartRequest {
   outputUid: string
   outputChannel?: number
+  outputRoute?: number[]
   inputUid: string
   inputChannel?: number
   loopbackChannel?: number | null
@@ -214,7 +216,7 @@ export const MOCK_INPUT_DEVICES: ReadonlyArray<MeasureInputDevice> = [
   },
 ]
 
-export const MOCK_OUTPUT: MeasureOutput = { uid: 'mock-system-output' }
+export const MOCK_OUTPUT: MeasureOutput = { uid: 'mock-system-output', outputChannels: 2 }
 
 export type MockLevelScenario = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 

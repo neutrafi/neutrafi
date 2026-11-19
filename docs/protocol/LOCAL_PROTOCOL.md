@@ -530,6 +530,7 @@ required in v1.
 | `channels` | integer | yes | Exactly `1` in v1. |
 | `encoding` | string | yes | Exactly `"f32le"` (32-bit little-endian float, −1…+1 nominal). |
 | `maxChunkBytes` | integer | yes | 4096–131072; decoded chunk payload cap (base64 must fit the 256 KiB text frame). |
+| `outputRoute` | integer array | no | Zero-based desktop output channels carrying the same sweep, each 0–1023. If absent, playback uses channel 0. The desktop validates against the selected device. |
 
 The phone SHOULD show a countdown and record with the platform's low-latency
 capture path. It MUST NOT clip: if the signal clips, the phone MUST stop and

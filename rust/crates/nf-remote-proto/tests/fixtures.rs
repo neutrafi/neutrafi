@@ -234,3 +234,17 @@ fn error_codes_are_stable() {
     assert!(json.contains("\"code\":\"pairing_invalid\""));
     Message::parse_json(&json).unwrap();
 }
+
+#[test]
+fn capture_request_optional_output_route_is_validated() {
+    let path = examples_dir().join("capture_request.json");
+    let mut json: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(Message::parse_json(&json.to_string()).is_ok());
+    json["payload"]["outputRoute"] = serde_json::json!([2, 3]);
+    let parsed = Message::parse_json(&json.to_string()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), json);
+    json["payload"]["outputRoute"] = serde_json::json!([]);
+    assert!(Message::parse_json(&json.to_string()).is_err());
+    json["payload"]["outputRoute"] = serde_json::json!([1024]);
+    assert!(Message::parse_json(&json.to_string()).is_err());
+}

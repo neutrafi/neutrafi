@@ -283,6 +283,24 @@ function SetupStep({ state, engine }: StepProps) {
           />
         </dl>
         <div className="mt-3">
+          <FieldLabel htmlFor="survey-output-channels">Output channels</FieldLabel>
+          <select
+            id="survey-output-channels"
+            className="ml-2 h-8 min-w-[100px] rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+            value={draft.setup.outputPair ?? 0}
+            onChange={(event) => engine.setSetup({ outputPair: Number(event.target.value) })}
+          >
+            {Array.from(
+              { length: Math.floor((draft.setup.outputChannels ?? 0) / 2) },
+              (_, index) => (
+                <option key={index} value={index * 2}>
+                  {index * 2 + 1}/{index * 2 + 2}
+                </option>
+              ),
+            )}
+          </select>
+        </div>
+        <div className="mt-3">
           <p className="nf-label text-[11px]">Measurement channels</p>
           <div className="mt-1">
             <Segmented
@@ -300,7 +318,7 @@ function SetupStep({ state, engine }: StepProps) {
           <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {draft.setup.channelMode === 'stereo'
               ? 'Each position is swept on the left speaker, then the right. Both responses are stored and designed separately.'
-              : 'One sweep covers the sub or mono output and applies to both channels. Use this for mono/sub-only setups.'}
+              : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'}
           </p>
         </div>
         <div className="mt-3">
@@ -1307,16 +1325,25 @@ function AnalysisStep({ state, engine }: StepProps) {
         <ResponseCurve
           measured={analysis.measuredLeft}
           target={analysis.target}
-          response={analysis.measuredRight}
+          response={state.draft.setup.channelMode === 'both' ? [] : analysis.measuredRight}
           height={252}
           showLegend={false}
-          ariaLabel="Measured left and right response against the target"
+          ariaLabel={
+            state.draft.setup.channelMode === 'both'
+              ? 'Summed response against the target'
+              : 'Measured left and right response against the target'
+          }
         />
         <SeriesLegend
           items={[
-            { label: 'measured L', colour: 'var(--nf-color-chart-series-measured)' },
+            {
+              label: state.draft.setup.channelMode === 'both' ? 'summed' : 'measured L',
+              colour: 'var(--nf-color-chart-series-measured)',
+            },
             { label: 'target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
-            { label: 'measured R', colour: 'var(--nf-color-chart-series-corrected)' },
+            ...(state.draft.setup.channelMode === 'both'
+              ? []
+              : [{ label: 'measured R', colour: 'var(--nf-color-chart-series-corrected)' }]),
           ]}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2">
@@ -1619,11 +1646,12 @@ function DesignStep({ state, engine }: StepProps) {
       >
         {design?.room?.channels ? (
           <div className="grid gap-3 md:grid-cols-2" data-testid="design-channels">
-            {(
-              [
-                ['Left', design.room.channels.left],
-                ['Right', design.room.channels.right],
-              ] as const
+            {(state.draft.setup.channelMode === 'both'
+              ? ([['Summed', design.room.channels.left]] as const)
+              : ([
+                  ['Left', design.room.channels.left],
+                  ['Right', design.room.channels.right],
+                ] as const)
             ).map(([label, channel]) => (
               <div key={label}>
                 <p className="mb-1 flex items-center justify-between font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
@@ -1655,6 +1683,9 @@ function DesignStep({ state, engine }: StepProps) {
             showLegend={false}
             ariaLabel="Predicted before and after response against the target"
           />
+        )}
+        {state.draft.setup.channelMode === 'both' && (
+          <p>Summed response · correction applies to both channels</p>
         )}
         <SeriesLegend
           items={[
@@ -2159,11 +2190,12 @@ function VerifyStep({ state, engine }: StepProps) {
       <Panel title="Response overlay" right="before · after · target">
         {curves?.channels?.left || curves?.channels?.right ? (
           <div className="grid gap-3 md:grid-cols-2" data-testid="verification-channels">
-            {(
-              [
-                ['Left', curves?.channels?.left],
-                ['Right', curves?.channels?.right],
-              ] as const
+            {(state.draft.setup.channelMode === 'both'
+              ? ([['Summed', curves?.channels?.left]] as const)
+              : ([
+                  ['Left', curves?.channels?.left],
+                  ['Right', curves?.channels?.right],
+                ] as const)
             ).map(([label, channel]) =>
               channel ? (
                 <div key={label}>

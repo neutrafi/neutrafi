@@ -50,6 +50,8 @@ struct FfiRequest {
     output_uid: *const c_char,
     input_uid: *const c_char,
     output_channel: u32,
+    route_channels: *const u16,
+    route_count: u32,
     input_channel: u32,
     loopback_channel: i32,
     sample_rate: f64,
@@ -69,6 +71,12 @@ unsafe extern "C" {
     fn nf_measure_default_output_uid(
         out: *mut c_char,
         out_len: usize,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> i32;
+    fn nf_measure_output_channels(
+        uid: *const c_char,
+        count: *mut u32,
         err: *mut c_char,
         err_len: usize,
     ) -> i32;
@@ -183,6 +191,20 @@ pub fn default_output_uid() -> Result<String, MeasureError> {
     Ok(c_string(&out))
 }
 
+pub fn output_channel_count(uid: &str) -> Result<u32, MeasureError> {
+    let uid = CString::new(uid)
+        .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".into()))?;
+    let mut count = 0;
+    let mut err = [0_i8; 512];
+    let code = unsafe {
+        nf_measure_output_channels(uid.as_ptr(), &mut count, err.as_mut_ptr(), err.len())
+    };
+    if code != 0 {
+        return Err(MeasureError::CoreAudio(last_error(&err)));
+    }
+    Ok(count)
+}
+
 /// Current microphone TCC status.
 pub fn permission_status() -> PermissionStatus {
     permission_from_code(unsafe { nf_measure_permission_status() })
@@ -240,6 +262,8 @@ impl MeasurementBackend for MacMeasurementBackend {
             output_uid: self.output_uid.as_ptr(),
             input_uid: self.input_uid.as_ptr(),
             output_channel: plan.output_channel,
+            route_channels: plan.output_route.channels().as_ptr(),
+            route_count: plan.output_route.channels().len() as u32,
             input_channel: plan.input_channel,
             loopback_channel: loopback,
             sample_rate: f64::from(plan.sample_rate),

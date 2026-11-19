@@ -152,8 +152,9 @@ export const remoteDevicesRevoke = (id: string): Promise<RemoteDevices> =>
 export const remoteSurveyStart = (
   name?: string,
   pointCount?: number,
+  outputRoute?: [number, number],
 ): Promise<RemoteSurveyStatus> =>
-  call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount })
+  call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount, outputRoute })
 
 export const remoteSurveyStop = (): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_stop')

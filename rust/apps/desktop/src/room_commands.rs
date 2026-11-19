@@ -1221,24 +1221,44 @@ fn analyze_captures_blocking(
         })
         .map(|(index, _)| index)
         .collect();
-    let left = channel_summary("left", &resolved, &curves, &left_indices);
-    let right = channel_summary("right", &resolved, &curves, &right_indices);
+    let summed = resolved
+        .iter()
+        .all(|capture| capture.summary.channel == CaptureChannel::Both);
+    let left = channel_summary(
+        if summed { "summed" } else { "left" },
+        &resolved,
+        &curves,
+        &left_indices,
+    );
+    let right = channel_summary(
+        if summed { "summed" } else { "right" },
+        &resolved,
+        &curves,
+        &right_indices,
+    );
+    // Summed captures do not contain independent channel levels or delays.
+    let left_only: Vec<usize> = left_indices
+        .iter()
+        .copied()
+        .filter(|&index| resolved[index].summary.channel == CaptureChannel::Left)
+        .collect();
+    let right_only: Vec<usize> = right_indices
+        .iter()
+        .copied()
+        .filter(|&index| resolved[index].summary.channel == CaptureChannel::Right)
+        .collect();
     let level_match_db = match (
-        mean_level(&resolved, &left_indices),
-        mean_level(&resolved, &right_indices),
+        mean_level(&resolved, &left_only),
+        mean_level(&resolved, &right_only),
     ) {
-        (Some(left), Some(right)) if !left_indices.is_empty() && !right_indices.is_empty() => {
-            Some(left - right)
-        }
+        (Some(left), Some(right)) => Some(left - right),
         _ => None,
     };
     let delay_match_ms = match (
-        mean_delay(&resolved, &left_indices),
-        mean_delay(&resolved, &right_indices),
+        mean_delay(&resolved, &left_only),
+        mean_delay(&resolved, &right_only),
     ) {
-        (Some(left), Some(right)) if !left_indices.is_empty() && !right_indices.is_empty() => {
-            Some(left - right)
-        }
+        (Some(left), Some(right)) => Some(left - right),
         _ => None,
     };
     let mut position_ids: Vec<&str> = resolved
@@ -3057,10 +3077,12 @@ mod tests {
         let analysis =
             analyze_captures_blocking(&store, "survey-mono", &handles).expect("mono analysis");
         let channels = analysis.channels.expect("channels");
-        assert_eq!(channels.left.expect("left").points, 3);
+        let left = channels.left.expect("left");
+        assert_eq!(left.points, 3);
+        assert_eq!(left.channel, "summed");
         assert_eq!(channels.right.expect("right").points, 3);
-        assert!((channels.level_match_db.unwrap()).abs() < 1e-9);
-        assert!((channels.delay_match_ms.unwrap()).abs() < 1e-9);
+        assert_eq!(channels.level_match_db, None);
+        assert_eq!(channels.delay_match_ms, None);
         let design = design_blocking(
             Some(analysis.analysis_id.clone()),
             None,
