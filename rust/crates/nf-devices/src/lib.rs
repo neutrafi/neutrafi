@@ -5,7 +5,9 @@
 //! actionable Unsupported error so the UI can state the platform limitation
 //! instead of silently pretending the control worked.
 
+mod coalesce;
 mod fake;
+mod resolve;
 mod service;
 mod types;
 
@@ -14,7 +16,11 @@ mod macos;
 #[cfg(not(target_os = "macos"))]
 mod stub;
 
-pub use fake::{sample_output, sample_process, FakeBackend};
+pub use coalesce::{CoalesceSink, Coalescer};
+pub use fake::{sample_output, sample_process, sample_process_with_object, FakeBackend};
+pub use resolve::{
+    resolve_exclusion_objects, resolve_exclusions, ExclusionResolution, ExclusionState,
+};
 pub use service::{DeviceBackend, DeviceMonitor, DeviceService};
 pub use types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,

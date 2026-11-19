@@ -1,5 +1,6 @@
 //! In-memory backend used by unit tests and UI-less command tests.
 
+use crate::coalesce::CoalesceSink;
 use crate::service::{DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
@@ -225,6 +226,12 @@ impl DeviceBackend for FakeBackend {
     }
 }
 
+impl CoalesceSink for FakeBackend {
+    fn write(&self, key: &str, value: f32) -> Result<(), DeviceError> {
+        self.set_volume(key, value).map(|_| ())
+    }
+}
+
 /// A concrete stereo USB output useful as a test fixture.
 pub fn sample_output(uid: &str, name: &str) -> AudioDevice {
     AudioDevice {
@@ -252,12 +259,24 @@ pub fn sample_output(uid: &str, name: &str) -> AudioDevice {
 }
 
 pub fn sample_process(bundle_id: &str, name: &str, pid: i32) -> AudioProcess {
+    sample_process_with_object(bundle_id, name, pid, 0)
+}
+
+/// A process fixture that carries the HAL process object ID a real tap would
+/// exclude.
+pub fn sample_process_with_object(
+    bundle_id: &str,
+    name: &str,
+    pid: i32,
+    object_id: u32,
+) -> AudioProcess {
     AudioProcess {
         pid,
         bundle_id: bundle_id.to_string(),
         name: name.to_string(),
         running_output: true,
         running_input: false,
+        object_id,
     }
 }
 

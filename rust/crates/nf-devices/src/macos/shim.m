@@ -49,6 +49,7 @@ typedef struct {
     char name[NF_DEVICE_NAME_MAX];
     uint8_t running_output;
     uint8_t running_input;
+    uint32_t object_id;
 } NFProcessInfo;
 
 typedef void (*NFDeviceEventFn)(uint32_t kind, void *context);
@@ -704,6 +705,16 @@ bool nf_devices_process_listing_supported(void) {
     return false;
 }
 
+bool nf_devices_exclusion_supported(void) {
+    // Excluding a process needs both the process object list and a process
+    // tap description, so it shares the same floor as listing. The Rust side
+    // only advertises exclusions when this is true.
+    if (@available(macOS 14.4, *)) {
+        return true;
+    }
+    return false;
+}
+
 int nf_devices_list_processes(NFProcessInfo *out, uint32_t capacity, uint32_t *count, char *err,
                               size_t err_len) {
     if (!out || !count) {
@@ -761,6 +772,7 @@ int nf_devices_list_processes(NFProcessInfo *out, uint32_t capacity, uint32_t *c
 
                 NFProcessInfo info;
                 memset(&info, 0, sizeof(info));
+                info.object_id = (uint32_t)process;
                 strlcpy(info.bundle_id, bundle_id, sizeof(info.bundle_id));
 
                 UInt32 pid = 0;

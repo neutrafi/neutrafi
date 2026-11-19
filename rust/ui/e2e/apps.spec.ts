@@ -64,6 +64,7 @@ test('exclusions are disabled with a reason on Windows and work on macOS', async
   await page.getByLabel('Exclusion identifier').fill('com.test.daw')
   await page.getByRole('button', { name: 'Exclude', exact: true }).click()
   await expect(page.getByText('com.test.daw', { exact: true })).toBeVisible()
+  await expect(page.getByText('App not running').first()).toBeVisible()
 })
 
 test('apps surface has no serious or critical accessibility violations', async ({ page }) => {

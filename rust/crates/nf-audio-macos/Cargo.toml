@@ -8,6 +8,7 @@ description = "Minimal live macOS Core Audio tap backend and room-measurement ba
 [dependencies]
 thiserror = "2"
 nf-room = { path = "../nf-room" }
+nf-devices = { path = "../nf-devices" }
 
 [dev-dependencies]
 nf-eq = { path = "../nf-eq" }

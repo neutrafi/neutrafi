@@ -142,6 +142,10 @@ pub struct AudioProcess {
     pub name: String,
     pub running_output: bool,
     pub running_input: bool,
+    /// CoreAudio process object ID, used to exclude this process from a tap.
+    /// Zero means the backend could not read one (for example a fake list).
+    #[serde(default)]
+    pub object_id: u32,
 }
 
 impl AudioProcess {
@@ -157,6 +161,9 @@ pub struct ProcessAudioCapability {
     pub list_processes: bool,
     pub per_app_volume: bool,
     pub per_app_mute: bool,
+    /// True when the live tap can omit a process from its capture, so an
+    /// excluded app keeps its direct output path.
+    pub exclusions: bool,
     pub detail: Option<String>,
 }
 
@@ -166,6 +173,7 @@ impl ProcessAudioCapability {
             list_processes: false,
             per_app_volume: false,
             per_app_mute: false,
+            exclusions: false,
             detail: Some(detail.into()),
         }
     }
@@ -176,6 +184,19 @@ impl ProcessAudioCapability {
             list_processes: true,
             per_app_volume: false,
             per_app_mute: false,
+            exclusions: false,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// The live tap can exclude processes even though per-app gain is still
+    /// out of scope for this slice.
+    pub fn listing_with_exclusions(detail: impl Into<String>) -> Self {
+        Self {
+            list_processes: true,
+            per_app_volume: false,
+            per_app_mute: false,
+            exclusions: true,
             detail: Some(detail.into()),
         }
     }

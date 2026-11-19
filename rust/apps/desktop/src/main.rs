@@ -635,7 +635,8 @@ fn main() {
             device_commands::apps_add,
             device_commands::apps_remove,
             device_commands::apps_add_exclusion,
-            device_commands::apps_remove_exclusion
+            device_commands::apps_remove_exclusion,
+            device_commands::apps_sync_exclusions
         ])
         .run(tauri::generate_context!())
         .expect("error while running Neutrafi EQ");

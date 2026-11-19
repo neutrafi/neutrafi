@@ -73,6 +73,7 @@ struct FfiProcessInfo {
     name: [c_char; NAME_MAX],
     running_output: u8,
     running_input: u8,
+    object_id: u32,
 }
 
 impl Default for FfiProcessInfo {
@@ -83,6 +84,7 @@ impl Default for FfiProcessInfo {
             name: [0; NAME_MAX],
             running_output: 0,
             running_input: 0,
+            object_id: 0,
         }
     }
 }
@@ -134,6 +136,7 @@ unsafe extern "C" {
         err_len: usize,
     ) -> i32;
     fn nf_devices_process_listing_supported() -> bool;
+    fn nf_devices_exclusion_supported() -> bool;
     fn nf_devices_list_processes(
         out: *mut FfiProcessInfo,
         capacity: u32,
@@ -429,6 +432,7 @@ impl DeviceBackend for MacOsBackend {
                     name: c_string(&item.name),
                     running_output: item.running_output != 0,
                     running_input: item.running_input != 0,
+                    object_id: item.object_id,
                 })
                 .filter(|process| !process.bundle_id.is_empty())
                 .collect());
@@ -437,9 +441,15 @@ impl DeviceBackend for MacOsBackend {
 
     fn process_capability(&self) -> ProcessAudioCapability {
         if unsafe { nf_devices_process_listing_supported() } {
-            ProcessAudioCapability::listing_only(
-                "Process audio objects are listed read-only. The live engine currently taps the system mix, so per-app gain and mute are not applied.",
-            )
+            if unsafe { nf_devices_exclusion_supported() } {
+                ProcessAudioCapability::listing_with_exclusions(
+                    "Process audio objects are listed read-only. Exclusions are applied by the live tap; per-app gain and mute are not applied.",
+                )
+            } else {
+                ProcessAudioCapability::listing_only(
+                    "Process audio objects are listed read-only. Excluding an app needs macOS 14.4 or newer.",
+                )
+            }
         } else {
             ProcessAudioCapability::unsupported(
                 "Listing apps that produce audio requires macOS 14.4 or newer.",
@@ -504,6 +514,10 @@ mod tests {
         assert_eq!(
             std::mem::offset_of!(FfiProcessInfo, running_output),
             4 + NAME_MAX * 2
+        );
+        assert_eq!(
+            std::mem::offset_of!(FfiProcessInfo, object_id),
+            4 + NAME_MAX * 2 + 4
         );
         assert!(std::mem::size_of::<FfiDeviceInfo>() > 0);
     }

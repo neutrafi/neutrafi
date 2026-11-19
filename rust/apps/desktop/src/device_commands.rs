@@ -12,7 +12,8 @@
 use crate::profile_store::ProfileStore;
 use crate::{CommandError, ProfileList};
 use nf_devices::{
-    AudioDevice, AudioProcess, DeviceError, DeviceService, ProcessAudioCapability, Transport,
+    AudioDevice, AudioProcess, CoalesceSink, Coalescer, DeviceError, DeviceService,
+    ProcessAudioCapability, Transport,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -29,9 +30,28 @@ const DEVICE_EVENT: &str = "device://changed";
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static WATCHER: OnceLock<()> = OnceLock::new();
+static VOLUME_COALESCER: OnceLock<Coalescer<BackendVolumeSink>> = OnceLock::new();
 
 fn service() -> &'static DeviceService {
     SERVICE.get_or_init(DeviceService::default)
+}
+
+/// The coalescer worker calls this off the command thread. It is the only
+/// place a volume drag becomes a CoreAudio write.
+struct BackendVolumeSink;
+
+impl CoalesceSink for BackendVolumeSink {
+    fn write(&self, uid: &str, level: f32) -> Result<(), DeviceError> {
+        service().backend().set_volume(uid, level).map(|_| ())
+    }
+}
+
+fn volume_coalescer() -> &'static Coalescer<BackendVolumeSink> {
+    VOLUME_COALESCER.get_or_init(|| {
+        // 30 ms: fast enough to feel immediate, slow enough that a drag of
+        // hundreds of events becomes a handful of property writes.
+        Coalescer::new(BackendVolumeSink, Duration::from_millis(30))
+    })
 }
 
 fn settings_guard() -> std::sync::MutexGuard<'static, ()> {
@@ -408,6 +428,8 @@ pub struct UiExclusion {
     id: String,
     name: String,
     identifier: String,
+    /// `applied`, `not-running`, or `unsupported`.
+    status: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -1458,6 +1480,13 @@ pub async fn outputs_delete_group(
     .await
 }
 
+/// Set the device's own master volume.
+///
+/// Drags can produce dozens of input events per second. The command validates
+/// the write once, then hands the latest level to the coalescer so CoreAudio
+/// sees at most one write per 30 ms with the final value always written. The
+/// UI keeps its own optimistic value until the device change event refreshes
+/// it, so the returned state may still show the previous level.
 #[tauri::command]
 pub async fn outputs_set_device_volume(
     app: AppHandle,
@@ -1472,7 +1501,22 @@ pub async fn outputs_set_device_volume(
                 "Volume must be between 0 and 100 percent.",
             ));
         }
-        service.backend().set_volume(&device_id, percent / 100.0)?;
+        match service.backend().get_volume(&device_id)? {
+            Some(volume) if volume.writable => {}
+            Some(_) => {
+                return Err(CommandError::new(
+                    "devices.not_supported",
+                    format!("`{device_id}` reports its volume read-only."),
+                ));
+            }
+            None => {
+                return Err(CommandError::new(
+                    "devices.not_supported",
+                    format!("`{device_id}` exposes no volume control."),
+                ));
+            }
+        }
+        volume_coalescer().submit(device_id.clone(), percent / 100.0);
         Ok(())
     })
     .await
@@ -1583,13 +1627,26 @@ fn build_apps_state(
         .map(|entry| entry.identifier.to_lowercase())
         .collect();
 
+    // Resolve the saved bundle IDs against the live process objects. This is
+    // the same resolution the live tap uses, so the per-app status the UI
+    // shows matches what the tap actually excludes.
+    let exclusion_resolution = nf_devices::resolve_exclusions(
+        &settings
+            .exclusions
+            .iter()
+            .map(|entry| entry.identifier.clone())
+            .collect::<Vec<_>>(),
+        &processes,
+    );
+    let exclusions_supported = capability.exclusions;
+
     let apps = settings
         .apps
         .iter()
         .enumerate()
         .map(|(index, app)| {
             let identifier = app.identifier.to_lowercase();
-            let excluded = exclusions.contains(&identifier);
+            let excluded = exclusions_supported && exclusions.contains(&identifier);
             let active = processes.iter().any(|process| {
                 process.running_output && process.bundle_id.to_lowercase() == identifier
             });
@@ -1623,10 +1680,12 @@ fn build_apps_state(
         per_app_volume: capability.per_app_volume,
         per_app_mute: capability.per_app_mute,
         list_processes: capability.list_processes,
-        exclusions: cfg!(target_os = "macos"),
-        // The live engine currently taps the system mix. The list is saved and
-        // shown, but it cannot bypass an app until process-scoped taps land.
-        exclusions_applied: false,
+        exclusions: exclusions_supported,
+        // The live tap really omits the resolved process objects when the
+        // platform supports it. Per-app status below says which saved apps are
+        // currently matched; a saved app that is not running is excluded the
+        // next time the watcher sees it.
+        exclusions_applied: exclusions_supported,
         ducking: false,
         activity_meter: false,
         detail: capability.detail.clone(),
@@ -1647,11 +1706,31 @@ fn build_apps_state(
                 id: entry.id.clone(),
                 name: entry.name.clone(),
                 identifier: entry.identifier.clone(),
+                status: exclusion_resolution
+                    .state(&entry.identifier, exclusions_supported)
+                    .as_str()
+                    .to_string(),
             })
             .collect(),
         running_apps: running,
         capabilities,
     })
+}
+
+fn sync_live_exclusions(settings: &AppsSettings) {
+    #[cfg(target_os = "macos")]
+    {
+        nf_audio_macos::set_excluded_bundles(
+            settings
+                .exclusions
+                .iter()
+                .map(|entry| entry.identifier.clone()),
+        );
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = settings;
+    }
 }
 
 async fn app_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
@@ -1663,6 +1742,7 @@ where
         let _guard = settings_guard();
         let mut settings = AppsSettings::load(&path)?;
         change(service(), &mut settings)?;
+        sync_live_exclusions(&settings);
         let state = build_apps_state(service(), &mut settings)?;
         settings.save(&path)?;
         Ok(state)
@@ -1674,6 +1754,22 @@ where
 #[tauri::command]
 pub async fn apps_state(app: AppHandle) -> Result<AppsState, CommandError> {
     app_command(app, |_, _| Ok(())).await
+}
+
+/// Load the saved exclusion list and hand it to the live engine without
+/// building the whole Apps page state. The shell calls this once at launch so
+/// a session started before the Apps page is opened still excludes DAWs.
+#[tauri::command]
+pub async fn apps_sync_exclusions(app: AppHandle) -> Result<(), CommandError> {
+    let path = apps_settings_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = settings_guard();
+        let settings = AppsSettings::load(&path)?;
+        sync_live_exclusions(&settings);
+        Ok(())
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
 }
 
 fn validate_identifier(value: &str) -> Result<String, CommandError> {
@@ -1869,15 +1965,20 @@ pub async fn apps_add_exclusion(
     identifier: String,
     name: Option<String>,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |_, settings| {
-        if !cfg!(target_os = "macos") {
+    app_command(app, move |service, settings| {
+        let capability = service.backend().process_capability();
+        if !capability.exclusions {
             return Err(CommandError::new(
                 "apps.exclusions_unsupported",
-                if cfg!(target_os = "windows") {
-                    "Arbitrary app exclusion is not possible on Windows A/B."
-                } else {
-                    "Linux app exclusions need PipeWire link management."
-                },
+                capability.detail.clone().unwrap_or_else(|| {
+                    if cfg!(target_os = "windows") {
+                        "Arbitrary app exclusion is not possible on Windows A/B.".to_string()
+                    } else if cfg!(target_os = "macos") {
+                        "Excluding an app from the live tap needs macOS 14.4 or newer.".to_string()
+                    } else {
+                        "Linux app exclusions need PipeWire link management.".to_string()
+                    }
+                }),
             ));
         }
         let identifier = validate_identifier(&identifier)?;
@@ -1953,8 +2054,20 @@ mod tests {
         }
     }
 
+    use nf_devices::sample_process_with_object;
+
     fn service_with(devices: Vec<AudioDevice>, processes: Vec<AudioProcess>) -> DeviceService {
         let backend = FakeBackend::with_devices(devices);
+        backend.set_processes(processes);
+        DeviceService::new(Box::new(backend))
+    }
+
+    fn service_with_capability(
+        devices: Vec<AudioDevice>,
+        processes: Vec<AudioProcess>,
+        capability: ProcessAudioCapability,
+    ) -> DeviceService {
+        let backend = FakeBackend::with_devices(devices).with_process_capability(capability);
         backend.set_processes(processes);
         DeviceService::new(Box::new(backend))
     }
@@ -2129,13 +2242,58 @@ mod tests {
         assert_eq!(state.running_apps.len(), 2);
         assert_eq!(state.apps.len(), 2);
         assert_eq!(state.apps[0].status, "active");
-        assert_eq!(state.apps[1].status, "excluded");
+        // The host cannot exclude processes, so an app must not render as
+        // "excluded"; it is simply waiting to play.
+        assert_eq!(state.apps[1].status, "waiting");
         assert_eq!(state.exclusions.len(), 1);
         assert!(!state.capabilities.per_app_volume);
         assert!(!state.capabilities.per_app_mute);
         assert!(state.capabilities.list_processes);
+        assert!(!state.capabilities.exclusions);
         assert!(!state.capabilities.exclusions_applied);
+        assert_eq!(state.exclusions[0].status, "unsupported");
         assert!(!state.capabilities.ducking);
+    }
+
+    #[test]
+    fn exclusion_status_separates_applied_from_not_running() {
+        let service = service_with_capability(
+            vec![sample_output("dev-a", "Main Output")],
+            vec![sample_process_with_object(
+                "com.ableton.live",
+                "Ableton Live",
+                12,
+                201,
+            )],
+            ProcessAudioCapability::listing_with_exclusions("test backend"),
+        );
+        let mut settings = AppsSettings::default();
+        for (id, name, identifier) in [
+            ("ex-ableton", "Ableton Live", "com.ableton.live"),
+            ("ex-reaper", "REAPER", "com.cockos.reaper"),
+        ] {
+            settings.exclusions.push(StoredExclusion {
+                id: id.to_string(),
+                name: name.to_string(),
+                identifier: identifier.to_string(),
+                extra: BTreeMap::new(),
+            });
+        }
+
+        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        assert!(state.capabilities.exclusions);
+        assert!(state.capabilities.exclusions_applied);
+        assert_eq!(state.exclusions.len(), 2);
+        assert_eq!(state.exclusions[0].status, "applied");
+        assert_eq!(state.exclusions[1].status, "not-running");
+
+        let unsupported = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+        let state = build_apps_state(&unsupported, &mut settings).expect("apps state");
+        assert!(!state.capabilities.exclusions_applied);
+        assert!(state
+            .exclusions
+            .iter()
+            .all(|entry| entry.status == "unsupported"));
     }
 
     #[test]

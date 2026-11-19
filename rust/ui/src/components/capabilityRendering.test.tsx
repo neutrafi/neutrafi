@@ -48,7 +48,8 @@ describe('capability rendering', () => {
           onUse={vi.fn()}
           onProfileChange={vi.fn()}
           onSampleRate={vi.fn()}
-          onVolumeChange={vi.fn()}
+          onVolumeInput={vi.fn()}
+          onVolumeSettled={vi.fn()}
           onMuteChange={vi.fn()}
         />
       </ul>,

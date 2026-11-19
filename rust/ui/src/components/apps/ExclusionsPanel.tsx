@@ -5,7 +5,13 @@ import { PlatformNote } from '@/components/apps/PlatformNote'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { addExclusion, removeExclusion, type AppsState, type Exclusion } from '@/lib/appsApi'
+import {
+  addExclusion,
+  removeExclusion,
+  type AppsState,
+  type Exclusion,
+  type ExclusionStatus,
+} from '@/lib/appsApi'
 import { exclusionsNote, supportsExclusions } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 
@@ -14,6 +20,24 @@ const QUICK_ADD: ReadonlyArray<{ name: string; identifier: string }> = [
   { name: 'Ableton Live', identifier: 'com.ableton.live' },
   { name: 'REAPER', identifier: 'com.cockos.reaper' },
 ]
+
+const STATUS_COPY: Record<ExclusionStatus, { label: string; detail: string; className: string }> = {
+  applied: {
+    label: 'Applied',
+    detail: 'Direct output · bypasses Neutrafi',
+    className: 'text-[var(--nf-color-feedback-live)]',
+  },
+  'not-running': {
+    label: 'App not running',
+    detail: 'Excluded when it next starts',
+    className: 'text-[var(--nf-color-text-secondary)]',
+  },
+  unsupported: {
+    label: 'Unsupported',
+    detail: 'This build cannot bypass apps',
+    className: 'text-[var(--nf-color-feedback-warning)]',
+  },
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -35,7 +59,9 @@ export function ExclusionsPanel({
   const inputId = useId()
   const supported = supportsExclusions(state.platform)
   const platformNote = exclusionsNote(state.platform)
-  const savedOnly = state.capabilities ? !state.capabilities.exclusionsApplied : false
+  const applied = state.capabilities ? state.capabilities.exclusionsApplied : false
+  const statusOf = (app: Exclusion): ExclusionStatus =>
+    app.status ?? (applied ? 'applied' : 'unsupported')
 
   const exclude = async (value: string, name?: string) => {
     if (busy || !supported) return
@@ -45,7 +71,7 @@ export function ExclusionsPanel({
       const next = await addExclusion(value, name)
       onState(next)
       setIdentifier('')
-      onToast(`${name ?? value} will stay on its direct path after the next rebuild.`)
+      onToast(`${name ?? value} is now excluded from the live tap.`)
     } catch (caught) {
       setError(messageOf(caught))
     } finally {
@@ -60,7 +86,7 @@ export function ExclusionsPanel({
     try {
       const next = await removeExclusion(pendingRemove.id)
       onState(next)
-      onToast(`${pendingRemove.name} rejoins processing after the next rebuild.`)
+      onToast(`${pendingRemove.name} rejoins processing after the tap rebuilds.`)
       setPendingRemove(null)
     } catch (caught) {
       setError(messageOf(caught))
@@ -82,11 +108,18 @@ export function ExclusionsPanel({
         </PlatformNote>
       )}
 
-      {savedOnly && (
-        <PlatformNote tone="warning" title="Saved, not applied yet">
-          This build records the list, but its system tap is one global mix. Excluded apps keep
-          playing through Neutrafi until process-scoped taps are wired.
+      {!applied && supported && (
+        <PlatformNote tone="warning" title="Exclusions are not applied on this macOS">
+          {state.capabilities?.detail ??
+            'This build cannot exclude processes from the system tap. The list is saved for a newer build.'}
         </PlatformNote>
+      )}
+
+      {applied && (
+        <p className="font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          The live tap leaves these process objects out of capture. An app that is not running is
+          excluded as soon as it starts.
+        </p>
       )}
 
       <section className="nf-card overflow-hidden" aria-labelledby="exclusions-list-title">
@@ -121,8 +154,19 @@ export function ExclusionsPanel({
                 <span className="truncate font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
                   {app.identifier}
                 </span>
-                <span className="col-span-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)] sm:col-span-1">
-                  Bypass · direct output
+                <span className="col-span-2 flex flex-col gap-0.5 sm:col-span-1">
+                  <span
+                    className={cn(
+                      'font-mono text-[9px] font-medium',
+                      STATUS_COPY[statusOf(app)].className,
+                    )}
+                    data-testid={`exclusion-status-${app.id}`}
+                  >
+                    {STATUS_COPY[statusOf(app)].label}
+                  </span>
+                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                    {STATUS_COPY[statusOf(app)].detail}
+                  </span>
                 </span>
                 <Button
                   type="button"
@@ -179,7 +223,7 @@ export function ExclusionsPanel({
           id={`${inputId}-help`}
           className="mt-1.5 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
         >
-          Applies on the next session rebuild with a 1 s fade. Duplicate IDs are a no-op.
+          Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
         </p>
         {supported && (
           <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -244,7 +288,7 @@ export function ExclusionsPanel({
           }
         >
           <p className="text-[11px] leading-5 text-[var(--nf-color-text-secondary)]">
-            {pendingRemove.identifier} rejoins Neutrafi after the next session rebuild.
+            {pendingRemove.identifier} rejoins Neutrafi after the tap rebuilds.
           </p>
         </AccessibleDialog>
       )}

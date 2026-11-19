@@ -159,7 +159,12 @@ export function DevicesView({
                 void run(() => setDefaultProfile(device.id, profileId))
               }
               onSampleRate={() => setSampleRateDevice(device)}
-              onVolumeChange={(percent) => void run(() => setDeviceVolume(device.id, percent))}
+              onVolumeInput={(percent) => {
+                void setDeviceVolume(device.id, percent).catch((error) =>
+                  onNotice(messageOf(error)),
+                )
+              }}
+              onVolumeSettled={() => void onReload()}
               onMuteChange={(muted) => void run(() => setDeviceMute(device.id, muted))}
             />
           ))}

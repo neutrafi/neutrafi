@@ -6,6 +6,7 @@ import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/u
 import { useEq } from '@/hooks/useEq'
 import { useTargetCurve } from '@/hooks/useTargetCurve'
 import * as api from '@/lib/api'
+import { syncExclusions } from '@/lib/appsApi'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -88,6 +89,12 @@ function MainWindow() {
     setBypass: setCorrectionBypass,
     applyProfile: applyCorrectionProfile,
   } = correction
+
+  useEffect(() => {
+    // Seed the live tap with the saved DAW exclusions even if the user never
+    // opens the Apps page in this run.
+    void syncExclusions()
+  }, [])
 
   useEffect(() => {
     // Room save commands persist through the profile store; this event asks the

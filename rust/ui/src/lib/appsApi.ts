@@ -31,7 +31,12 @@ export interface Exclusion {
   id: string
   name: string
   identifier: string
+  /** Whether the live tap currently omits this app. */
+  status?: ExclusionStatus
 }
+
+/** Per-app exclusion state reported by the host. */
+export type ExclusionStatus = 'applied' | 'not-running' | 'unsupported'
 
 export interface RunningApp {
   name: string
@@ -114,6 +119,7 @@ const RUNNING_APPS: Record<Platform, RunningApp[]> = {
     { name: 'Safari', identifier: 'com.apple.Safari', initial: 'S', color: '#2F4A63' },
     { name: 'Slack', identifier: 'com.tinyspeck.slackmacgap', initial: 'S', color: '#4A2733' },
     { name: 'Spotify', identifier: 'com.spotify.client', initial: 'S', color: '#24453A' },
+    { name: 'Ableton Live', identifier: 'com.ableton.live', initial: 'A', color: '#3C3A55' },
     { name: 'Zoom', identifier: 'us.zoom.xos', initial: 'Z', color: '#2B3D52' },
     { name: 'Chrome', identifier: 'com.google.Chrome', initial: 'C', color: '#4A3826' },
   ],
@@ -135,12 +141,35 @@ const RUNNING_APPS: Record<Platform, RunningApp[]> = {
 
 const DEFAULT_EXCLUSIONS: Record<Platform, Exclusion[]> = {
   mac: [
-    { id: 'ex-logic', name: 'Logic Pro', identifier: 'com.apple.logic10' },
-    { id: 'ex-ableton', name: 'Ableton Live', identifier: 'com.ableton.live' },
-    { id: 'ex-reaper', name: 'REAPER', identifier: 'com.cockos.reaper' },
+    {
+      id: 'ex-logic',
+      name: 'Logic Pro',
+      identifier: 'com.apple.logic10',
+      status: 'not-running',
+    },
+    {
+      id: 'ex-ableton',
+      name: 'Ableton Live',
+      identifier: 'com.ableton.live',
+      status: 'applied',
+    },
+    {
+      id: 'ex-reaper',
+      name: 'REAPER',
+      identifier: 'com.cockos.reaper',
+      status: 'not-running',
+    },
   ],
   win: [],
   linux: [],
+}
+
+/** The mock has no live tap, so it models status from the fake process list. */
+function mockExclusionStatus(platform: Platform, identifier: string): ExclusionStatus {
+  const running = RUNNING_APPS[platform].some(
+    (entry) => entry.identifier.toLowerCase() === identifier.toLowerCase(),
+  )
+  return running ? 'applied' : 'not-running'
 }
 
 let store: AppsState | null = null
@@ -306,6 +335,19 @@ export async function getAppsState(): Promise<AppsState> {
   return clone(ensureStore())
 }
 
+/**
+ * Push the persisted exclusion list into the live engine at launch, before the
+ * Apps page has been opened. Older hosts without the command are a no-op.
+ */
+export async function syncExclusions(): Promise<void> {
+  if (!isTauri) return
+  try {
+    await invokeReal<void>('apps_sync_exclusions')
+  } catch {
+    // The Apps page still syncs on load; a missing command is not fatal.
+  }
+}
+
 export function runningAppCandidates(platform: Platform): RunningApp[] {
   return RUNNING_APPS[platform].map((entry) => ({ ...entry }))
 }
@@ -418,6 +460,7 @@ export async function addExclusion(identifier: string, name?: string): Promise<A
     id: newId('ex'),
     name: name?.trim() || nameFromIdentifier(value),
     identifier: value,
+    status: mockExclusionStatus(current.platform, value),
   })
   return clone(current)
 }

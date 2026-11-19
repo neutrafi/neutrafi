@@ -3578,6 +3578,7 @@ name = "nf-audio-macos"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "nf-devices",
  "nf-eq",
  "nf-room",
  "thiserror 2.0.21",

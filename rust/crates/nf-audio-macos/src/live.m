@@ -6,15 +6,26 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
+#define NF_LIVE_BUNDLE_MAX 256
+#define NF_LIVE_MAX_FRAMES 8192
+
 typedef void (*NFLiveProcessFn)(void *ctx, const float *input, float *output, uint32_t frames);
+typedef void (*NFLiveProcessListFn)(void *ctx);
 
 typedef struct {
     double sample_rate;
     uint32_t buffer_frames;
 } NFLiveInfo;
+
+typedef struct {
+    uint32_t object_id;
+    int32_t pid;
+    char bundle_id[NF_LIVE_BUNDLE_MAX];
+} NFLiveProcess;
 
 static AudioObjectID g_output_device = kAudioObjectUnknown;
 static AudioObjectID g_tap = kAudioObjectUnknown;
@@ -26,6 +37,14 @@ static float *g_input = NULL;
 static float *g_output = NULL;
 static uint32_t g_max_frames = 0;
 static bool g_running = false;
+
+static NFLiveProcessListFn g_process_list_callback = NULL;
+static void *g_process_list_context = NULL;
+static AudioObjectPropertyAddress g_process_list_address = {
+    kAudioHardwarePropertyProcessObjectList,
+    kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyElementMain
+};
 
 static void set_error(char *err, size_t err_len, const char *message) {
     if (err && err_len > 0) {
@@ -81,6 +100,26 @@ static OSStatus get_tap_uid(AudioObjectID tap, CFStringRef *uid) {
     };
     UInt32 size = sizeof(CFStringRef);
     return AudioObjectGetPropertyData(tap, &address, 0, NULL, &size, uid);
+}
+
+static OSStatus get_process_bundle(AudioObjectID process, CFStringRef *bundle) {
+    AudioObjectPropertyAddress address = {
+        kAudioProcessPropertyBundleID,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    UInt32 size = sizeof(CFStringRef);
+    return AudioObjectGetPropertyData(process, &address, 0, NULL, &size, bundle);
+}
+
+static OSStatus get_process_pid(AudioObjectID process, UInt32 *pid) {
+    AudioObjectPropertyAddress address = {
+        kAudioProcessPropertyPID,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    UInt32 size = sizeof(UInt32);
+    return AudioObjectGetPropertyData(process, &address, 0, NULL, &size, pid);
 }
 
 static bool wait_for_rate(AudioObjectID device, Float64 expected, Float64 *actual, uint32_t *frames) {
@@ -142,7 +181,11 @@ static OSStatus live_io_proc(AudioObjectID device,
     return noErr;
 }
 
-static void cleanup(void) {
+// Tear down the IOProc, aggregate and tap, but keep the processor context and
+// scratch buffers. Used both for a clean stop and for a tap rebuild when the
+// excluded-process set changes.
+static void cleanup_pipeline(void) {
+    g_running = false;
     if (g_aggregate != kAudioObjectUnknown) {
         if (g_proc) {
             AudioDeviceStop(g_aggregate, g_proc);
@@ -156,13 +199,171 @@ static void cleanup(void) {
         AudioHardwareDestroyProcessTap(g_tap);
         g_tap = kAudioObjectUnknown;
     }
+    g_output_device = kAudioObjectUnknown;
+}
+
+static void cleanup(void) {
+    cleanup_pipeline();
     if (g_input) { free(g_input); g_input = NULL; }
     if (g_output) { free(g_output); g_output = NULL; }
     g_max_frames = 0;
-    g_output_device = kAudioObjectUnknown;
     g_process = NULL;
     g_ctx = NULL;
-    g_running = false;
+}
+
+static NSArray<NSNumber *> *excluded_process_array(const uint32_t *objects, uint32_t count) {
+    NSMutableArray<NSNumber *> *excluded = [NSMutableArray arrayWithCapacity:count];
+    if (objects) {
+        for (uint32_t index = 0; index < count; index++) {
+            if (objects[index] != 0) {
+                [excluded addObject:@(objects[index])];
+            }
+        }
+    }
+    return excluded;
+}
+
+// Build the tap description and start the IOProc. On failure the pipeline is
+// torn down; the caller decides whether to free the scratch buffers.
+static int start_pipeline(NSArray<NSNumber *> *excluded,
+                          NFLiveInfo *info,
+                          char *err,
+                          size_t err_len) {
+    AudioObjectID output = kAudioObjectUnknown;
+    OSStatus status = get_default_output(&output);
+    if (status != noErr || output == kAudioObjectUnknown) {
+        set_error(err, err_len, "no default output device");
+        return -2;
+    }
+
+    CFStringRef output_uid_ref = NULL;
+    if (get_device_uid(output, &output_uid_ref) != noErr || !output_uid_ref) {
+        set_error(err, err_len, "cannot read output UID");
+        return -3;
+    }
+    NSString *output_uid = (__bridge NSString *)output_uid_ref;
+
+    Float64 rate = 0;
+    UInt32 buffer_frames = 0;
+    if (get_nominal_rate(output, &rate) != noErr || get_buffer_frames(output, &buffer_frames) != noErr) {
+        CFRelease(output_uid_ref);
+        set_error(err, err_len, "cannot read output format");
+        return -3;
+    }
+
+    // initStereoGlobalTapButExcludeProcesses takes the HAL process object IDs
+    // to leave out of the tap. An empty array taps every process, which is the
+    // pre-exclusion behaviour.
+    CATapDescription *description =
+        [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
+    description.name = @"Neutrafi Live Tap";
+    description.privateTap = YES;
+    description.muteBehavior = CATapMutedWhenTapped;
+    description.UUID = [NSUUID UUID];
+
+    AudioObjectID tap = kAudioObjectUnknown;
+    status = AudioHardwareCreateProcessTap(description, &tap);
+    if (status != noErr || tap == kAudioObjectUnknown) {
+        CFRelease(output_uid_ref);
+        set_error(err, err_len, "cannot create system audio tap");
+        return -4;
+    }
+    g_tap = tap;
+
+    CFStringRef tap_uid_ref = NULL;
+    if (get_tap_uid(tap, &tap_uid_ref) != noErr || !tap_uid_ref) {
+        CFRelease(output_uid_ref);
+        cleanup_pipeline();
+        set_error(err, err_len, "cannot read tap UID");
+        return -5;
+    }
+    NSString *tap_uid = (__bridge NSString *)tap_uid_ref;
+
+    NSString *aggregate_uid = [NSString stringWithFormat:@"org.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
+    NSDictionary *subdevice = @{
+        @kAudioSubDeviceUIDKey: output_uid,
+        @kAudioSubDeviceOutputChannelsKey: @2,
+    };
+    NSDictionary *tap_entry = @{
+        @kAudioSubTapUIDKey: tap_uid,
+        @kAudioSubTapDriftCompensationKey: @YES,
+        @kAudioSubTapDriftCompensationQualityKey: @(kAudioAggregateDriftCompensationHighQuality),
+    };
+    NSDictionary *aggregate_description = @{
+        @kAudioAggregateDeviceNameKey: @"Neutrafi Live Aggregate",
+        @kAudioAggregateDeviceUIDKey: aggregate_uid,
+        @kAudioAggregateDeviceIsPrivateKey: @YES,
+        @kAudioAggregateDeviceMainSubDeviceKey: output_uid,
+        @kAudioAggregateDeviceSubDeviceListKey: @[subdevice],
+        @kAudioAggregateDeviceTapListKey: @[tap_entry],
+        @kAudioAggregateDeviceTapAutoStartKey: @YES,
+        @kAudioAggregateDeviceIsStackedKey: @NO,
+    };
+
+    AudioObjectID aggregate = kAudioObjectUnknown;
+    status = AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)aggregate_description, &aggregate);
+    CFRelease(tap_uid_ref);
+    CFRelease(output_uid_ref);
+    if (status != noErr || aggregate == kAudioObjectUnknown) {
+        cleanup_pipeline();
+        set_error(err, err_len, "cannot create private aggregate");
+        return -6;
+    }
+    g_aggregate = aggregate;
+    g_output_device = output;
+
+    Float64 actual_rate = 0;
+    UInt32 actual_frames = 0;
+    if (!wait_for_rate(aggregate, rate, &actual_rate, &actual_frames)) {
+        cleanup_pipeline();
+        set_error(err, err_len, "aggregate did not become ready");
+        return -7;
+    }
+    if (actual_frames == 0 || actual_frames > NF_LIVE_MAX_FRAMES) {
+        cleanup_pipeline();
+        set_error(err, err_len, "unsupported aggregate buffer size");
+        return -8;
+    }
+
+    // Allocate the maximum buffer once. A rebuild can change the aggregate
+    // frame size, and avoiding a reallocation keeps the rebuild path simple.
+    if (!g_input) {
+        g_input = calloc((size_t)NF_LIVE_MAX_FRAMES * 2, sizeof(float));
+    }
+    if (!g_output) {
+        g_output = calloc((size_t)NF_LIVE_MAX_FRAMES * 2, sizeof(float));
+    }
+    if (!g_input || !g_output) {
+        cleanup();
+        set_error(err, err_len, "out of memory");
+        return -9;
+    }
+    g_max_frames = actual_frames;
+    if (!g_process || !g_ctx) {
+        cleanup();
+        set_error(err, err_len, "no processor");
+        return -12;
+    }
+
+    status = AudioDeviceCreateIOProcID(aggregate, live_io_proc, NULL, &g_proc);
+    if (status != noErr || !g_proc) {
+        cleanup_pipeline();
+        set_error(err, err_len, "cannot create IOProc");
+        return -10;
+    }
+    status = AudioDeviceStart(aggregate, g_proc);
+    if (status != noErr) {
+        char message[128];
+        snprintf(message, sizeof(message), "cannot start IOProc (status %d)", (int)status);
+        cleanup_pipeline();
+        set_error(err, err_len, message);
+        return -11;
+    }
+
+    g_running = true;
+    info->sample_rate = actual_rate;
+    info->buffer_frames = actual_frames;
+    return 0;
 }
 
 int nf_live_probe(NFLiveInfo *info, char *err, size_t err_len) {
@@ -186,131 +387,62 @@ int nf_live_probe(NFLiveInfo *info, char *err, size_t err_len) {
     return 0;
 }
 
-int nf_live_start(NFLiveProcessFn process, void *ctx, NFLiveInfo *info, char *err, size_t err_len) {
+int nf_live_start_excluding(const uint32_t *objects,
+                            uint32_t count,
+                            NFLiveProcessFn process,
+                            void *ctx,
+                            NFLiveInfo *info,
+                            char *err,
+                            size_t err_len) {
     if (g_running) { set_error(err, err_len, "already running"); return -1; }
     if (!process || !info) { set_error(err, err_len, "invalid arguments"); return -1; }
 
     @autoreleasepool {
-        AudioObjectID output = kAudioObjectUnknown;
-        OSStatus status = get_default_output(&output);
-        if (status != noErr || output == kAudioObjectUnknown) {
-            set_error(err, err_len, "no default output device");
-            return -2;
-        }
-
-        CFStringRef output_uid_ref = NULL;
-        if (get_device_uid(output, &output_uid_ref) != noErr || !output_uid_ref) {
-            set_error(err, err_len, "cannot read output UID");
-            return -3;
-        }
-        NSString *output_uid = (__bridge NSString *)output_uid_ref;
-
-        Float64 rate = 0;
-        UInt32 buffer_frames = 0;
-        if (get_nominal_rate(output, &rate) != noErr || get_buffer_frames(output, &buffer_frames) != noErr) {
-            CFRelease(output_uid_ref);
-            set_error(err, err_len, "cannot read output format");
-            return -3;
-        }
-
-        CATapDescription *description = [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:@[]];
-        description.name = @"Neutrafi Live Tap";
-        description.privateTap = YES;
-        description.muteBehavior = CATapMutedWhenTapped;
-        description.UUID = [NSUUID UUID];
-
-        AudioObjectID tap = kAudioObjectUnknown;
-        status = AudioHardwareCreateProcessTap(description, &tap);
-        if (status != noErr || tap == kAudioObjectUnknown) {
-            CFRelease(output_uid_ref);
-            set_error(err, err_len, "cannot create system audio tap");
-            return -4;
-        }
-        g_tap = tap;
-
-        CFStringRef tap_uid_ref = NULL;
-        if (get_tap_uid(tap, &tap_uid_ref) != noErr || !tap_uid_ref) {
-            CFRelease(output_uid_ref);
-            cleanup();
-            set_error(err, err_len, "cannot read tap UID");
-            return -5;
-        }
-        NSString *tap_uid = (__bridge NSString *)tap_uid_ref;
-
-        NSString *aggregate_uid = [NSString stringWithFormat:@"org.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
-        NSDictionary *subdevice = @{
-            @kAudioSubDeviceUIDKey: output_uid,
-            @kAudioSubDeviceOutputChannelsKey: @2,
-        };
-        NSDictionary *tap_entry = @{
-            @kAudioSubTapUIDKey: tap_uid,
-            @kAudioSubTapDriftCompensationKey: @YES,
-            @kAudioSubTapDriftCompensationQualityKey: @(kAudioAggregateDriftCompensationHighQuality),
-        };
-        NSDictionary *aggregate_description = @{
-            @kAudioAggregateDeviceNameKey: @"Neutrafi Live Aggregate",
-            @kAudioAggregateDeviceUIDKey: aggregate_uid,
-            @kAudioAggregateDeviceIsPrivateKey: @YES,
-            @kAudioAggregateDeviceMainSubDeviceKey: output_uid,
-            @kAudioAggregateDeviceSubDeviceListKey: @[subdevice],
-            @kAudioAggregateDeviceTapListKey: @[tap_entry],
-            @kAudioAggregateDeviceTapAutoStartKey: @YES,
-            @kAudioAggregateDeviceIsStackedKey: @NO,
-        };
-
-        AudioObjectID aggregate = kAudioObjectUnknown;
-        status = AudioHardwareCreateAggregateDevice((__bridge CFDictionaryRef)aggregate_description, &aggregate);
-        CFRelease(tap_uid_ref);
-        CFRelease(output_uid_ref);
-        if (status != noErr || aggregate == kAudioObjectUnknown) {
-            cleanup();
-            set_error(err, err_len, "cannot create private aggregate");
-            return -6;
-        }
-        g_aggregate = aggregate;
-
-        Float64 actual_rate = 0;
-        UInt32 actual_frames = 0;
-        if (!wait_for_rate(aggregate, rate, &actual_rate, &actual_frames)) {
-            cleanup();
-            set_error(err, err_len, "aggregate did not become ready");
-            return -7;
-        }
-        if (actual_frames == 0 || actual_frames > 8192) {
-            cleanup();
-            set_error(err, err_len, "unsupported aggregate buffer size");
-            return -8;
-        }
-
-        g_input = calloc((size_t)actual_frames * 2, sizeof(float));
-        g_output = calloc((size_t)actual_frames * 2, sizeof(float));
-        if (!g_input || !g_output) {
-            cleanup();
-            set_error(err, err_len, "out of memory");
-            return -9;
-        }
-        g_max_frames = actual_frames;
         g_process = process;
         g_ctx = ctx;
-
-        status = AudioDeviceCreateIOProcID(aggregate, live_io_proc, NULL, &g_proc);
-        if (status != noErr || !g_proc) {
+        NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+        int code = start_pipeline(excluded, info, err, err_len);
+        if (code != 0) {
             cleanup();
-            set_error(err, err_len, "cannot create IOProc");
-            return -10;
         }
-        status = AudioDeviceStart(aggregate, g_proc);
-        if (status != noErr) {
-            char message[128];
-            snprintf(message, sizeof(message), "cannot start IOProc (status %d)", (int)status);
-            cleanup();
-            set_error(err, err_len, message);
-            return -11;
-        }
+        return code;
+    }
+}
 
-            g_running = true;
-        info->sample_rate = actual_rate;
-        info->buffer_frames = actual_frames;
+int nf_live_start(NFLiveProcessFn process, void *ctx, NFLiveInfo *info, char *err, size_t err_len) {
+    return nf_live_start_excluding(NULL, 0, process, ctx, info, err, err_len);
+}
+
+// Rebuild the tap with a new excluded-process set. The processor context and
+// scratch buffers are preserved; only the tap/aggregate are recreated. This
+// necessarily leaves a short silent gap (tens of milliseconds) while the old
+// IOProc stops and the new one starts. Callers rebuild only when the resolved
+// process set actually changed, and fall back to an unfiltered tap if the new
+// description is rejected so processing never stays down.
+int nf_live_rebuild(const uint32_t *objects,
+                    uint32_t count,
+                    NFLiveInfo *info,
+                    char *err,
+                    size_t err_len) {
+    if (!g_running) { set_error(err, err_len, "not running"); return -1; }
+    if (!info) { set_error(err, err_len, "invalid arguments"); return -1; }
+
+    @autoreleasepool {
+        cleanup_pipeline();
+        NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+        int code = start_pipeline(excluded, info, err, err_len);
+        if (code != 0) {
+            char ignored[256] = {0};
+            int fallback = start_pipeline(@[], info, ignored, sizeof(ignored));
+            if (fallback == 0) {
+                // Tell the caller the exclusions were not applied so it can
+                // retry the next time the process set or saved list changes.
+                return 1;
+            }
+            cleanup();
+            set_error(err, err_len, "rebuild failed; live audio stopped");
+            return code;
+        }
         return 0;
     }
 }
@@ -323,4 +455,149 @@ void nf_live_stop(void) {
 
 bool nf_live_is_running(void) {
     return g_running;
+}
+
+bool nf_live_exclusions_supported(void) {
+    if (@available(macOS 14.4, *)) {
+        return true;
+    }
+    return false;
+}
+
+// Build (but do not create) a tap description. Used by tests and by the UI
+// capability probe; this never asks for TCC because it does not create a tap.
+int nf_live_tap_description_probe(const uint32_t *objects,
+                                  uint32_t count,
+                                  char *err,
+                                  size_t err_len) {
+    if (@available(macOS 14.2, *)) {
+        @autoreleasepool {
+            NSArray<NSNumber *> *excluded = excluded_process_array(objects, count);
+            CATapDescription *description =
+                [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
+            if (!description) {
+                set_error(err, err_len, "cannot build an excluded-process tap description");
+                return -1;
+            }
+            description.name = @"Neutrafi Probe Tap";
+            description.privateTap = YES;
+            description.muteBehavior = CATapMutedWhenTapped;
+            description.UUID = [NSUUID UUID];
+        }
+        return 0;
+    }
+    set_error(err, err_len, "process taps require macOS 14.2 or newer");
+    return -2;
+}
+
+int nf_live_list_processes(NFLiveProcess *out,
+                           uint32_t capacity,
+                           uint32_t *count,
+                           char *err,
+                           size_t err_len) {
+    if (!out || !count) { set_error(err, err_len, "null output buffer"); return 5; }
+    if (@available(macOS 14.4, *)) {
+        @autoreleasepool {
+            UInt32 size = 0;
+            OSStatus status = AudioObjectGetPropertyDataSize(
+                kAudioObjectSystemObject, &g_process_list_address, 0, NULL, &size);
+            if (status != noErr) {
+                set_error(err, err_len, "cannot read the Core Audio process list");
+                return 1;
+            }
+            const uint32_t total = size / (UInt32)sizeof(AudioObjectID);
+            *count = total;
+            if (total > capacity || total == 0) {
+                return 0;
+            }
+            AudioObjectID *processes = (AudioObjectID *)malloc(size);
+            if (!processes) {
+                set_error(err, err_len, "out of memory");
+                return 1;
+            }
+            status = AudioObjectGetPropertyData(kAudioObjectSystemObject, &g_process_list_address, 0,
+                                                NULL, &size, processes);
+            if (status != noErr) {
+                free(processes);
+                set_error(err, err_len, "cannot read the Core Audio process list");
+                return 1;
+            }
+
+            uint32_t written = 0;
+            for (uint32_t index = 0; index < total; index++) {
+                AudioObjectID process = processes[index];
+                CFStringRef bundle = NULL;
+                if (get_process_bundle(process, &bundle) != noErr || !bundle) {
+                    continue;
+                }
+                NSString *bundle_string = (__bridge_transfer NSString *)bundle;
+                const char *bundle_id = bundle_string.UTF8String;
+                if (!bundle_id || bundle_id[0] == '\0') {
+                    continue;
+                }
+                NFLiveProcess info;
+                memset(&info, 0, sizeof(info));
+                info.object_id = (uint32_t)process;
+                strlcpy(info.bundle_id, bundle_id, sizeof(info.bundle_id));
+                UInt32 pid = 0;
+                if (get_process_pid(process, &pid) == noErr) {
+                    info.pid = (int32_t)pid;
+                }
+                out[written++] = info;
+            }
+            free(processes);
+            *count = written;
+            return 0;
+        }
+    }
+    set_error(err, err_len, "process audio objects require macOS 14.4 or newer");
+    return 2;
+}
+
+static OSStatus process_list_listener(AudioObjectID object,
+                                      UInt32 count,
+                                      const AudioObjectPropertyAddress addresses[],
+                                      void *client_data) {
+    (void)object; (void)count; (void)addresses; (void)client_data;
+    NFLiveProcessListFn callback = g_process_list_callback;
+    if (callback) {
+        callback(g_process_list_context);
+    }
+    return noErr;
+}
+
+int nf_live_process_listener_start(NFLiveProcessListFn callback,
+                                   void *ctx,
+                                   char *err,
+                                   size_t err_len) {
+    if (@available(macOS 14.4, *)) {
+        if (g_process_list_callback) {
+            set_error(err, err_len, "a process listener is already running");
+            return -1;
+        }
+        // The callback context is intentionally a plain pointer owned by the
+        // caller; the Rust watcher leaks it if a HAL callback may still be in
+        // flight, exactly like the device monitor.
+        OSStatus status = AudioObjectAddPropertyListener(
+            kAudioObjectSystemObject, &g_process_list_address, process_list_listener, NULL);
+        if (status != noErr) {
+            set_error(err, err_len, "cannot listen for process changes");
+            return -2;
+        }
+        g_process_list_context = ctx;
+        g_process_list_callback = callback;
+        return 0;
+    }
+    set_error(err, err_len, "process changes require macOS 14.4 or newer");
+    return -2;
+}
+
+void nf_live_process_listener_stop(void) {
+    if (!g_process_list_callback) {
+        return;
+    }
+    AudioObjectRemovePropertyListener(
+        kAudioObjectSystemObject, &g_process_list_address, process_list_listener, NULL);
+    g_process_list_callback = NULL;
+    g_process_list_context = NULL;
 }

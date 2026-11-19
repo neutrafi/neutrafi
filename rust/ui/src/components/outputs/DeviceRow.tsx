@@ -1,5 +1,6 @@
 import { Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
 import type { CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { AudioDevice } from '@/lib/outputsApi'
@@ -9,6 +10,7 @@ import {
   supportsSampleRateChange,
   type Platform,
 } from '@/lib/platform'
+import { VolumeThrottle } from '@/lib/volumeThrottle'
 import { cn } from '@/lib/utils'
 
 const TRANSPORTS: Record<AudioDevice['transport'], string> = {
@@ -49,7 +51,8 @@ export function DeviceRow({
   onUse,
   onProfileChange,
   onSampleRate,
-  onVolumeChange,
+  onVolumeInput,
+  onVolumeSettled,
   onMuteChange,
 }: {
   device: AudioDevice
@@ -60,7 +63,10 @@ export function DeviceRow({
   onUse: () => void
   onProfileChange: (profileId: string | null) => void
   onSampleRate: () => void
-  onVolumeChange: (percent: number) => void
+  /** Throttled during a drag; the parent should not replace its state here. */
+  onVolumeInput: (percent: number) => void
+  /** Called once after release, for a single state refresh. */
+  onVolumeSettled: () => void
   onMuteChange: (muted: boolean) => void
 }) {
   const input = device.kind === 'input'
@@ -82,6 +88,49 @@ export function DeviceRow({
   const volumePercent = Math.round(
     Math.max(0, Math.min(1, device.volumeLevel ?? (device.volume === 'hardware' ? 0.68 : 1))) * 100,
   )
+  const inputRef = useRef(onVolumeInput)
+  inputRef.current = onVolumeInput
+  const throttle = useMemo(
+    () =>
+      new VolumeThrottle({
+        intervalMs: 30,
+        commit: (value) => inputRef.current(value),
+      }),
+    [],
+  )
+  const [draft, setDraft] = useState<number | null>(null)
+  const [releaseTick, setReleaseTick] = useState(0)
+  const draggingRef = useRef(false)
+  const shownPercent = draft ?? volumePercent
+
+  useEffect(() => () => throttle.cancel(), [throttle])
+
+  // Keep the optimistic value while dragging (and until the device listener
+  // reports it back) so a stale `device://changed` refresh cannot drag the
+  // thumb backwards under the user's finger.
+  useEffect(() => {
+    if (draggingRef.current || draft === null) return
+    if (Math.abs(volumePercent - draft) <= 1) {
+      setDraft(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (!draggingRef.current) setDraft(null)
+    }, 800)
+    return () => window.clearTimeout(timer)
+  }, [volumePercent, draft, releaseTick])
+
+  const beginDrag = () => {
+    draggingRef.current = true
+  }
+  const settleDrag = () => {
+    if (!draggingRef.current) return
+    draggingRef.current = false
+    void throttle.flush()
+    setReleaseTick((value) => value + 1)
+    onVolumeSettled()
+  }
+
   const muteWritable = !input && device.muteWritable === true && (device.capabilities?.mute ?? true)
   const volumeReason = input
     ? 'This is an input; its level is not a playback control.'
@@ -176,16 +225,27 @@ export function DeviceRow({
                   min={0}
                   max={100}
                   step={1}
-                  value={volumePercent}
+                  value={shownPercent}
                   disabled={!volumeWritable}
                   aria-label={`${device.name} volume`}
-                  aria-valuetext={volumeWritable ? `${volumePercent} percent` : volumeReason}
+                  aria-valuetext={volumeWritable ? `${shownPercent} percent` : volumeReason}
                   title={volumeWritable ? 'Device hardware volume' : volumeReason}
-                  style={{ '--range-progress': `${volumePercent}%` } as CSSProperties}
-                  onChange={(event) => onVolumeChange(Number(event.target.value))}
+                  style={{ '--range-progress': `${shownPercent}%` } as CSSProperties}
+                  onPointerDown={beginDrag}
+                  onPointerUp={settleDrag}
+                  onPointerCancel={settleDrag}
+                  onKeyDown={beginDrag}
+                  onKeyUp={settleDrag}
+                  onBlur={settleDrag}
+                  onChange={(event) => {
+                    const next = Number(event.target.value)
+                    draggingRef.current = true
+                    setDraft(next)
+                    throttle.push(next)
+                  }}
                 />
                 <span className="w-8 text-right font-mono text-[10px] tabular-nums">
-                  {volumePercent}%
+                  {shownPercent}%
                 </span>
                 <Button
                   type="button"

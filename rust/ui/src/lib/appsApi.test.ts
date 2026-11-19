@@ -28,6 +28,11 @@ describe('apps mock', () => {
       'Ableton Live',
       'REAPER',
     ])
+    expect(state.exclusions.map((entry) => entry.status)).toEqual([
+      'not-running',
+      'applied',
+      'not-running',
+    ])
     expect(state.maxApps).toBe(8)
   })
 
@@ -93,6 +98,7 @@ describe('apps mock', () => {
     expect(added.exclusions.at(-1)).toMatchObject({
       name: 'Test DAW',
       identifier: 'com.test.daw',
+      status: 'not-running',
     })
     const duplicate = await addExclusion('com.test.daw')
     expect(duplicate.exclusions).toHaveLength(added.exclusions.length)
