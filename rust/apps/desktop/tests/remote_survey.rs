@@ -7,10 +7,15 @@
 
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
-use neutrafi_desktop::survey_session::{SurveyEvent, SurveyHub, SweepSettings};
+use neutrafi_desktop::capture_store::{store_phone_capture, CaptureStore};
+use neutrafi_desktop::survey_link::{self, LinkError};
+use neutrafi_desktop::survey_session::{
+    PhoneCaptureSink, SurveyError, SurveyEvent, SurveyHub, SweepSettings,
+};
 use nf_remote_proto::{
-    AuthMethod, Capability, CaptureReady, CaptureUpload, ErrorCode, Hello, Message, MessageBody,
-    Platform, ProfileKind, SetVolume, State, SurveyJoin, SurveyRole, CAPTURE_SAMPLE_RATE_HZ,
+    Auth, AuthMethod, AuthOk, Capability, CaptureReady, CaptureUpload, ErrorCode, Hello, Message,
+    MessageBody, Platform, ProfileKind, SetVolume, State, SurveyJoin, SurveyResume, SurveyRole,
+    CAPTURE_SAMPLE_RATE_HZ,
 };
 use nf_remote_server::{
     pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
@@ -122,6 +127,10 @@ impl RemoteBackend for TestBackend {
 
     fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
         self.surveys.capture_complete(capture)
+    }
+
+    fn resume_hint(&self, device_id: &str) -> Option<SurveyResume> {
+        self.surveys.resume_hint(device_id)
     }
 }
 
@@ -642,6 +651,337 @@ async fn a_mismatched_survey_id_is_refused() {
         other => panic!("expected survey_not_active, got {other:?}"),
     }
     server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A desktop server whose identity and paired devices live in `dir/server`, so
+/// a second instance started on the same directory is the same desktop.
+async fn start_desktop(dir: &std::path::Path, hub: Arc<SurveyHub>) -> Arc<RemoteServer> {
+    let mut config = RemoteServerConfig::loopback_for_tests(dir.join("server"));
+    config.desktop_name = "Studio Mac".to_string();
+    config.app_version = "0.1.0".to_string();
+    config.advertised_host = Some("127.0.0.1".to_string());
+    RemoteServer::start(config, Arc::new(TestBackend::new(hub)))
+        .await
+        .unwrap()
+}
+
+/// Pair a new phone with a QR token and return the `auth_ok` that carries its
+/// long-lived pairing token.
+async fn pair_phone(server: &RemoteServer, socket: &mut Socket) -> AuthOk {
+    let ticket = server.start_pairing().unwrap();
+    send(
+        socket,
+        "c-hello",
+        MessageBody::Hello(Hello {
+            client_name: "Test Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: Platform::Other,
+            capabilities: vec![Capability::Control, Capability::SurveyMic],
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(socket).await.body,
+        MessageBody::HelloAck(_)
+    ));
+    send(
+        socket,
+        "c-auth",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingToken,
+            token: Some(ticket.token),
+            code: None,
+            device_name: Some("Test Phone".to_string()),
+        }),
+    )
+    .await;
+    let auth_ok = match receive(socket).await.body {
+        MessageBody::AuthOk(auth_ok) => auth_ok,
+        other => panic!("expected auth_ok, got {other:?}"),
+    };
+    assert!(matches!(receive(socket).await.body, MessageBody::State(_)));
+    auth_ok
+}
+
+/// Reconnect a paired phone with its long-lived pairing token, as after a
+/// desktop restart. Returns the `auth_ok`.
+async fn reauthenticate(socket: &mut Socket, pairing_token: &str) -> AuthOk {
+    send(
+        socket,
+        "c-hello",
+        MessageBody::Hello(Hello {
+            client_name: "Test Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: Platform::Other,
+            capabilities: vec![Capability::Control, Capability::SurveyMic],
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(socket).await.body,
+        MessageBody::HelloAck(_)
+    ));
+    send(
+        socket,
+        "c-auth",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingToken,
+            token: Some(pairing_token.to_string()),
+            code: None,
+            device_name: Some("Test Phone".to_string()),
+        }),
+    )
+    .await;
+    let auth_ok = match receive(socket).await.body {
+        MessageBody::AuthOk(auth_ok) => auth_ok,
+        other => panic!("expected auth_ok, got {other:?}"),
+    };
+    assert!(auth_ok.pairing_token.is_none(), "reconnects do not mint tokens");
+    assert!(matches!(receive(socket).await.body, MessageBody::State(_)));
+    auth_ok
+}
+
+/// Join the survey as the phone on `socket`, and return the position it is asked to record.
+async fn join_and_request(socket: &mut Socket, survey_id: &str) -> (u32, String) {
+    send(
+        socket,
+        "c-join",
+        MessageBody::SurveyJoin(SurveyJoin {
+            survey_id: Some(survey_id.to_string()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive(socket).await.body,
+        MessageBody::Ack(_)
+    ));
+    let guidance = match receive_type(socket, "position_guidance").await.body {
+        MessageBody::PositionGuidance(guidance) => guidance,
+        other => panic!("expected guidance, got {other:?}"),
+    };
+    let request = match receive_type(socket, "capture_request").await.body {
+        MessageBody::CaptureRequest(request) => request,
+        other => panic!("expected capture_request, got {other:?}"),
+    };
+    (guidance.point_index, request.point_id)
+}
+
+/// Record and upload one position as the phone, and wait for the accepted result.
+async fn record_position(socket: &mut Socket, survey_id: &str, point_id: &str) {
+    send(
+        socket,
+        "c-ready",
+        MessageBody::CaptureReady(CaptureReady {
+            survey_id: survey_id.to_string(),
+            point_id: point_id.to_string(),
+            captured_at_ms: Some(1_790_000_000_123),
+        }),
+    )
+    .await;
+    assert!(matches!(
+        receive_type(socket, "ack").await.body,
+        MessageBody::Ack(_)
+    ));
+    upload_recording(socket, survey_id, point_id, &recording_for(&survey_sweep())).await;
+    assert!(matches!(
+        receive_type(socket, "ack").await.body,
+        MessageBody::Ack(_)
+    ));
+    match receive_type(socket, "capture_result").await.body {
+        MessageBody::CaptureResult(result) => {
+            assert!(result.accepted, "{:?}", result.reason);
+            assert_eq!(result.point_id, point_id);
+        }
+        other => panic!("expected capture_result, got {other:?}"),
+    }
+}
+
+/// A hub whose phone recordings are written to `captures` under `app_data`.
+fn hub_storing_phone_captures(app_data: &std::path::Path) -> Arc<SurveyHub> {
+    let hub = SurveyHub::new(app_data);
+    let store = Arc::new(CaptureStore::with_root(app_data));
+    let sink: PhoneCaptureSink = Arc::new(move |capture| store_phone_capture(&store, capture));
+    hub.set_capture_sink(sink);
+    hub
+}
+
+/// Stop the desktop and wait for its listener to close.
+fn stop(server: &RemoteServer) {
+    server.shutdown();
+    std::thread::sleep(Duration::from_millis(50));
+}
+
+#[tokio::test]
+async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
+    let dir = temp_dir("restart");
+    let app_data = dir.join("app-data");
+    let draft_id = "draft-restart";
+
+    // First run: a linked survey, and the paired phone records position 1.
+    let hub = hub_storing_phone_captures(&app_data);
+    let server = start_desktop(&dir, hub.clone()).await;
+    let pin = server.pin();
+    let survey_id = hub
+        .start_linked(
+            Some("Restart room".to_string()),
+            Some(3),
+            survey_sweep(),
+            Some(draft_id.to_string()),
+            Some(pin.clone()),
+        )
+        .unwrap()
+        .survey_id;
+    let mut phone = connect(&server).await;
+    let paired = pair_phone(&server, &mut phone).await;
+    let token = paired.pairing_token.clone().expect("first pairing token");
+    let (index, point) = join_and_request(&mut phone, &survey_id).await;
+    assert_eq!((index, point.as_str()), (1, "pt_001"));
+    record_position(&mut phone, &survey_id, &point).await;
+    drop(phone);
+    stop(&server);
+    drop(server);
+    drop(hub);
+
+    // Second run: the desktop starts from the same directories.
+    let hub = hub_storing_phone_captures(&app_data);
+    let server = start_desktop(&dir, hub.clone()).await;
+    assert_eq!(server.pin(), pin, "the desktop identity survives a restart");
+
+    // The paired phone reconnects and is told where to continue. Nothing is live yet.
+    let mut phone = connect(&server).await;
+    let auth_ok = reauthenticate(&mut phone, &token).await;
+    let hint = auth_ok.resume.clone().expect("auth_ok carries the resume hint");
+    assert_eq!(hint.survey_id, survey_id);
+    assert_eq!(hint.point_index, 2);
+    assert_eq!(hint.point_count, 3);
+    assert_eq!(hint.captured_point_ids, vec!["pt_001".to_string()]);
+    assert!(!hint.active, "the survey is not loaded until the wizard resumes it");
+
+    // The wizard resumes the survey the way the desktop command does: link, then
+    // the stored recordings, then re-arming the survey under its original id.
+    let link = survey_link::find_for_draft(&app_data, draft_id).expect("saved link");
+    let restored = CaptureStore::with_root(&app_data)
+        .load_survey(&survey_id)
+        .unwrap();
+    assert_eq!(restored.restored.len(), 1);
+    assert_eq!(restored.restored[0].upload_sha256.as_deref().map(str::len), Some(64));
+    assert!(restored.restored[0].captured_at_ms.is_some());
+    hub.resume(link, &restored.restored, &pin).unwrap();
+
+    // The phone continues at position 2. Position 1 is never asked again.
+    let (index, point) = join_and_request(&mut phone, &survey_id).await;
+    assert_eq!((index, point.as_str()), (2, "pt_002"));
+
+    // A reconnect now reports the survey as live.
+    drop(phone);
+    let mut again = connect(&server).await;
+    let live = reauthenticate(&mut again, &token).await.resume.expect("hint");
+    assert!(live.active);
+    assert_eq!(live.point_index, 2);
+
+    // A phone that never joined this survey is refused, with the reason.
+    let mut stranger = connect(&server).await;
+    let stranger_auth = pair_phone(&server, &mut stranger).await;
+    assert!(stranger_auth.resume.is_none(), "no hint for an unpaired phone");
+    send(
+        &mut stranger,
+        "c-join",
+        MessageBody::SurveyJoin(SurveyJoin {
+            survey_id: Some(survey_id.clone()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    match receive(&mut stranger).await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::PermissionDenied);
+            assert!(!error.retryable);
+            assert!(error.message.contains("not paired"), "{}", error.message);
+        }
+        other => panic!("expected permission_denied, got {other:?}"),
+    }
+
+    stop(&server);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn an_expired_link_is_not_offered_and_cannot_be_resumed() {
+    let dir = temp_dir("expired");
+    let app_data = dir.join("app-data");
+    let draft_id = "draft-expired";
+
+    let hub = hub_storing_phone_captures(&app_data);
+    let server = start_desktop(&dir, hub.clone()).await;
+    let pin = server.pin();
+    let survey_id = hub
+        .start_linked(
+            Some("Old room".to_string()),
+            Some(3),
+            survey_sweep(),
+            Some(draft_id.to_string()),
+            Some(pin.clone()),
+        )
+        .unwrap()
+        .survey_id;
+    let mut phone = connect(&server).await;
+    let token = pair_phone(&server, &mut phone)
+        .await
+        .pairing_token
+        .expect("first pairing token");
+    let (_, point) = join_and_request(&mut phone, &survey_id).await;
+    record_position(&mut phone, &survey_id, &point).await;
+    drop(phone);
+    stop(&server);
+    drop(server);
+    drop(hub);
+
+    // The link has not changed for thirty days and a little more.
+    let path = survey_link::link_path(&app_data, &survey_id);
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let stale = survey_link::now_ms() - survey_link::LINK_TTL_MS - 60_000;
+    value["updatedAtMs"] = serde_json::json!(stale);
+    std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+
+    let hub = hub_storing_phone_captures(&app_data);
+    let server = start_desktop(&dir, hub.clone()).await;
+    let mut phone = connect(&server).await;
+    let auth_ok = reauthenticate(&mut phone, &token).await;
+    assert!(auth_ok.resume.is_none(), "an expired link is not offered");
+
+    let link = survey_link::find_for_draft(&app_data, draft_id).expect("the file is still there");
+    assert_eq!(
+        link.check_resumable(survey_link::now_ms(), &server.pin()),
+        Err(LinkError::Expired)
+    );
+    let restored = CaptureStore::with_root(&app_data)
+        .load_survey(&survey_id)
+        .unwrap();
+    match hub.resume(link, &restored.restored, &server.pin()) {
+        Err(SurveyError::Link(LinkError::Expired)) => {}
+        Err(other) => panic!("expected an expired link, got {other}"),
+        Ok(_) => panic!("an expired link must not resume"),
+    }
+
+    // Nothing is live, so the phone's join is refused.
+    send(
+        &mut phone,
+        "c-join",
+        MessageBody::SurveyJoin(SurveyJoin {
+            survey_id: Some(survey_id.clone()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    match receive(&mut phone).await.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::SurveyNotActive),
+        other => panic!("expected survey_not_active, got {other:?}"),
+    }
+
+    stop(&server);
     let _ = std::fs::remove_dir_all(dir);
 }
 

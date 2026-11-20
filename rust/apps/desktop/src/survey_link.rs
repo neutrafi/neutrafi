@@ -208,6 +208,17 @@ pub fn find_for_draft(root: &Path, draft_id: &str) -> Option<SurveyLink> {
         .find(|link| link.draft_id.as_deref() == Some(draft_id))
 }
 
+/// Wizard position id for a phone position id.
+///
+/// The phone survey numbers its positions `pt_001`, `pt_002`, … and the wizard
+/// numbers the same positions (in the same order) `p0`, `p1`, …. A linked
+/// draft therefore maps `pt_NNN` to `p(NNN - 1)`. `None` for ids that are not
+/// phone positions.
+pub fn draft_point_id(phone_point_id: &str) -> Option<String> {
+    let number: usize = phone_point_id.strip_prefix("pt_")?.parse().ok()?;
+    number.checked_sub(1).map(|index| format!("p{index}"))
+}
+
 /// Most recently changed unexpired, unfinished survey this phone joined.
 pub fn find_for_device(root: &Path, device_id: &str, now_ms: u64) -> Option<SurveyLink> {
     all(root).into_iter().find(|link| {
@@ -267,6 +278,15 @@ mod tests {
         assert!(found.is_none());
         assert_eq!(all(&root).len(), 1);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn phone_positions_map_onto_wizard_positions_in_order() {
+        assert_eq!(draft_point_id("pt_001").as_deref(), Some("p0"));
+        assert_eq!(draft_point_id("pt_009").as_deref(), Some("p8"));
+        assert_eq!(draft_point_id("pt_000"), None);
+        assert_eq!(draft_point_id("p0"), None);
+        assert_eq!(draft_point_id("pt_x"), None);
     }
 
     #[test]

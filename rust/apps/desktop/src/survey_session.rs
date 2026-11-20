@@ -84,6 +84,10 @@ pub struct PhoneCapture<'a> {
     pub sweep: &'a SweepSettings,
     pub drift_ppm: Option<f64>,
     pub warning: Option<String>,
+    /// SHA-256 of the phone's upload, as received.
+    pub upload_sha256: &'a str,
+    /// Unix milliseconds when the desktop accepted the upload.
+    pub captured_at_ms: u64,
 }
 
 /// Store a phone capture before acknowledging it to the phone.
@@ -1032,6 +1036,7 @@ impl ActiveSurvey {
                 drift.ppm, DRIFT_WARN_PPM
             )
         });
+        let accepted_at_ms = unix_ms();
         if let Some(sink) = &self.capture_sink {
             sink(PhoneCapture {
                 survey_id: &self.survey_id,
@@ -1041,6 +1046,8 @@ impl ActiveSurvey {
                 sweep: &self.sweep,
                 drift_ppm,
                 warning: warning.clone(),
+                upload_sha256: &capture.sha256,
+                captured_at_ms: accepted_at_ms,
             })
             .map_err(BackendError::internal)?;
         }
@@ -1076,7 +1083,7 @@ impl ActiveSurvey {
             ir_path: Some(ir_rel),
             ir_sha256: Some(ir_sha256),
             analysis_id: analysis_id.clone(),
-            captured_at_ms: unix_ms(),
+            captured_at_ms: accepted_at_ms,
         };
 
         self.points[point_index].captured = true;
@@ -1487,13 +1494,14 @@ fn resume_hint_for(survey_id: &str, points: &[SurveyPoint], active: bool) -> Sur
     }
 }
 
-/// Position summary rebuilt from a restored recording. The SHA-256 of the
-/// upload is not kept in the store, so it is left empty here.
+/// Position summary rebuilt from a restored recording. The upload SHA-256 and
+/// capture time come from the sidecar when it has them; older recordings
+/// leave them empty.
 fn capture_record_from_summary(summary: &CaptureSummary, survey_id: &str) -> CaptureRecord {
     CaptureRecord {
         point_id: summary.point_id.clone(),
         sample_count: summary.samples,
-        sha256: String::new(),
+        sha256: summary.upload_sha256.clone().unwrap_or_default(),
         snr_db: summary.snr_db,
         direct_delay_samples: summary
             .direct_delay_ms
@@ -1506,7 +1514,7 @@ fn capture_record_from_summary(summary: &CaptureSummary, survey_id: &str) -> Cap
         ir_path: Some(format!("room/{survey_id}/ir/{}.wav", summary.point_id)),
         ir_sha256: None,
         analysis_id: None,
-        captured_at_ms: 0,
+        captured_at_ms: summary.captured_at_ms.unwrap_or(0),
     }
 }
 
@@ -1836,6 +1844,8 @@ mod tests {
             drift_ppm: None,
             drift_warning: None,
             preview: Vec::new(),
+            upload_sha256: None,
+            captured_at_ms: None,
         }
     }
 

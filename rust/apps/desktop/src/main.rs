@@ -564,9 +564,10 @@ fn capture_restore_survey(
     state: State<'_, AppState>,
     survey_id: String,
 ) -> Result<capture_store::RestoreResult, CommandError> {
+    // A draft with a saved phone link also gets the phone's recordings.
     state
         .captures
-        .load_survey(&survey_id)
+        .restore_draft(&survey_id)
         .map_err(|e| CommandError::new(e.code(), e.to_string()))
 }
 

@@ -420,6 +420,7 @@ pub async fn measure_start(
             })),
             input_device_id: Some(config.input_uid.clone()),
             output_device_id: Some(config.output_uid.clone()),
+            ..Default::default()
         };
         if capture_target
             .as_ref()

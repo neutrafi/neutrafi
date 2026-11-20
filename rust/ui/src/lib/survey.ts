@@ -1335,18 +1335,21 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         let reason: string | undefined = point.restoreError
         let restored = false
         for (const channel of expected) {
-          if (!pointChannelDone(point, channel) && !(point.captured && !point.channels)) continue
+          // A phone recording ("both") covers every required channel at its position.
           const capture = action.captures.find(
-            (item) => item.pointId === point.id && item.channel === channel,
+            (item) =>
+              item.pointId === point.id && (item.channel === channel || item.channel === 'both'),
           )
           if (capture) {
             channels[channel] = true
             restored = true
-          } else
-            reason ??=
-              action.failures.find(
-                (failure) => failure.position === point.id && failure.channel === channel,
-              )?.reason ?? 'recording is missing'
+            continue
+          }
+          if (!pointChannelDone(point, channel) && !(point.captured && !point.channels)) continue
+          reason ??=
+            action.failures.find(
+              (failure) => failure.position === point.id && failure.channel === channel,
+            )?.reason ?? 'recording is missing'
         }
         return {
           ...point,
@@ -2178,11 +2181,15 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         captures.clear()
         const accepted = result.restored.filter((capture) => {
           const point = state.draft.points.find((item) => item.id === capture.pointId)
+          if (!point || capture.handle !== `${surveyId}/${capture.pointId}/${capture.channel}`) {
+            return false
+          }
+          // The desktop has already picked the newest recording per position, so
+          // a phone recording is accepted even when the draft never saved it.
+          if (capture.channel === 'both') return true
           return (
-            point &&
             requiredChannels(state).includes(capture.channel) &&
-            (pointChannelDone(point, capture.channel) || (point.captured && !point.channels)) &&
-            capture.handle === `${surveyId}/${capture.pointId}/${capture.channel}`
+            (pointChannelDone(point, capture.channel) || (point.captured && !point.channels))
           )
         })
         for (const capture of accepted)

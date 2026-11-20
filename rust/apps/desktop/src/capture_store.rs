@@ -18,6 +18,7 @@
 //! handle, a handle from another survey or the same handle twice is an error,
 //! never a silent partial analysis.
 
+use crate::survey_link;
 use nf_room::{analyze, fractional_octave_smoothing};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -138,6 +139,14 @@ pub struct CaptureSummary {
     pub drift_warning: Option<String>,
     /// 256-point 1/6-octave smoothed magnitude preview.
     pub preview: Vec<CapturePreviewPoint>,
+    /// SHA-256 the phone reported for its upload. Phone recordings only, and
+    /// only when the sidecar was written with it (protocol v1.2 desktops on).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_sha256: Option<String>,
+    /// Unix milliseconds when the recording was accepted. Older sidecars do not
+    /// have it; those recordings count as the oldest when two conflict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_ms: Option<u64>,
 }
 
 /// A capture resolved for analysis or saving, including its IR.
@@ -255,6 +264,13 @@ pub struct CaptureMetadata {
     pub input_device_id: Option<String>,
     /// Output device identifier, when available.
     pub output_device_id: Option<String>,
+    /// SHA-256 of the phone's upload, for phone recordings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upload_sha256: Option<String>,
+    /// Unix milliseconds when the recording was accepted. Defaults to the time
+    /// the store saved it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_at_ms: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -434,6 +450,7 @@ impl CaptureStore {
             .sqrt();
         let level_db = amplitude_db(rms);
         let preview = preview_curve(&analysis.magnitude)?;
+        let captured_at_ms = metadata.captured_at_ms.unwrap_or_else(now_unix_ms);
         let summary = CaptureSummary {
             handle: handle.clone(),
             survey_id: survey_id.to_string(),
@@ -453,6 +470,8 @@ impl CaptureStore {
             drift_ppm: capture.drift_ppm,
             drift_warning: capture.drift_warning,
             preview,
+            upload_sha256: metadata.upload_sha256.clone(),
+            captured_at_ms: Some(captured_at_ms),
         };
         let mut inner = self.inner.lock().map_err(|_| {
             CaptureStoreError::Invalid(handle.clone(), "store lock poisoned".into())
@@ -581,7 +600,13 @@ impl CaptureStore {
                         }
                     }
                 }
-                let summary = sidecar.metrics;
+                let mut summary = sidecar.metrics;
+                if summary.upload_sha256.is_none() {
+                    summary.upload_sha256 = sidecar.metadata.upload_sha256.clone();
+                }
+                if summary.captured_at_ms.is_none() {
+                    summary.captured_at_ms = sidecar.metadata.captured_at_ms;
+                }
                 if !valid_id(position)
                     || CaptureChannel::parse(channel) != Some(summary.channel)
                     || summary.point_id != position
@@ -662,6 +687,163 @@ impl CaptureStore {
             }
         }
         Ok(result)
+    }
+
+    /// Restore a wizard draft's recordings, including the phone recordings of
+    /// the survey linked to it.
+    ///
+    /// Desktop recordings are stored under the draft id. The phone survey saved
+    /// for the same draft keeps its recordings under its own `srv_` id; each one
+    /// is copied under the draft as `draft/p<n>/both` (see
+    /// [`survey_link::draft_point_id`]), so analysis resolves it with the draft's
+    /// handles and it is never counted twice.
+    ///
+    /// Where a position has both a phone recording and desktop channel
+    /// recordings, the newest wins: the phone recording when it was accepted
+    /// after the newest desktop recording of that position, otherwise the
+    /// desktop channels. A recording without a time counts as the oldest and
+    /// ties keep the desktop recording. The losing recordings are left out of
+    /// the result and dropped from memory; they stay on disk.
+    pub fn restore_draft(&self, draft_id: &str) -> Result<RestoreResult, CaptureStoreError> {
+        let linked = self
+            .root
+            .as_deref()
+            .and_then(|root| survey_link::find_for_draft(root, draft_id))
+            .map(|link| link.survey_id)
+            .filter(|id| id != draft_id);
+        if self.root.is_some() {
+            // Reload from disk so a repeated restore cannot leave stale copies behind.
+            self.release_survey(draft_id);
+        }
+        let mut result = self.load_survey(draft_id)?;
+        let Some(phone_id) = linked else {
+            return Ok(result);
+        };
+        let phone = self.load_survey(&phone_id)?;
+        result.failures.extend(phone.failures);
+        for phone_summary in phone.restored {
+            let Some(point_id) = survey_link::draft_point_id(&phone_summary.point_id) else {
+                continue;
+            };
+            let desktop_newest = result
+                .restored
+                .iter()
+                .filter(|summary| summary.point_id == point_id)
+                .map(|summary| summary.captured_at_ms.unwrap_or(0))
+                .max();
+            let phone_time = phone_summary.captured_at_ms.unwrap_or(0);
+            let phone_wins = desktop_newest.is_none_or(|newest| phone_time > newest);
+            if !phone_wins {
+                continue;
+            }
+            let handle = make_handle(draft_id, &point_id, CaptureChannel::Both);
+            let samples = match self.resolve(&phone_id, std::slice::from_ref(&phone_summary.handle)) {
+                Ok(mut resolved) => resolved.remove(0).samples,
+                Err(error) => {
+                    result.failures.push(RestoreFailure {
+                        position: point_id,
+                        channel: CaptureChannel::Both.as_str().into(),
+                        reason: error.to_string(),
+                    });
+                    continue;
+                }
+            };
+            let adopted = CaptureSummary {
+                handle: handle.clone(),
+                survey_id: draft_id.to_string(),
+                point_id: point_id.clone(),
+                channel: CaptureChannel::Both,
+                ..phone_summary
+            };
+            if let Err(error) = self.adopt(draft_id, adopted.clone(), samples) {
+                result.failures.push(RestoreFailure {
+                    position: point_id,
+                    channel: CaptureChannel::Both.as_str().into(),
+                    reason: error.to_string(),
+                });
+                continue;
+            }
+            // The phone recording replaces the position's desktop channels. A
+            // desktop "both" recording shares this handle and was just replaced.
+            let superseded: Vec<String> = result
+                .restored
+                .iter()
+                .filter(|summary| summary.point_id == point_id && summary.handle != handle)
+                .map(|summary| summary.handle.clone())
+                .collect();
+            result
+                .restored
+                .retain(|summary| summary.point_id != point_id || summary.handle == handle);
+            for superseded in &superseded {
+                self.forget(draft_id, superseded);
+            }
+            result.restored.retain(|summary| summary.handle != handle);
+            result.restored.push(adopted);
+        }
+        Ok(result)
+    }
+
+    /// Store a recording under `survey_id` in memory only, replacing any
+    /// recording with the same handle.
+    fn adopt(
+        &self,
+        survey_id: &str,
+        summary: CaptureSummary,
+        samples: Vec<f64>,
+    ) -> Result<(), CaptureStoreError> {
+        let mut inner = self.inner.lock().map_err(|_| {
+            CaptureStoreError::Invalid(summary.handle.clone(), "store lock poisoned".into())
+        })?;
+        let existing = inner
+            .surveys
+            .get(survey_id)
+            .and_then(|captures| {
+                captures
+                    .iter()
+                    .find(|stored| stored.summary.handle == summary.handle)
+            })
+            .map_or(0, |stored| stored.samples.len());
+        let captures_after = inner.total_captures() + usize::from(existing == 0);
+        let samples_after = inner.total_samples - existing + samples.len();
+        if captures_after > MAX_CAPTURES || samples_after > MAX_TOTAL_SAMPLES {
+            return Err(CaptureStoreError::Full {
+                captures: captures_after,
+                samples: samples_after,
+                max_captures: MAX_CAPTURES,
+                max_samples: MAX_TOTAL_SAMPLES,
+            });
+        }
+        let stored = StoredCapture { summary, samples };
+        let captures = inner.surveys.entry(survey_id.to_string()).or_default();
+        if let Some(index) = captures
+            .iter()
+            .position(|capture| capture.summary.handle == stored.summary.handle)
+        {
+            captures[index] = stored;
+        } else {
+            captures.push(stored);
+        }
+        inner.total_samples = samples_after;
+        Ok(())
+    }
+
+    /// Drop one in-memory recording. The file on disk is kept.
+    fn forget(&self, survey_id: &str, handle: &str) {
+        let Ok(mut inner) = self.inner.lock() else {
+            return;
+        };
+        let mut freed = 0;
+        if let Some(captures) = inner.surveys.get_mut(survey_id) {
+            captures.retain(|capture| {
+                if capture.summary.handle == handle {
+                    freed += capture.samples.len();
+                    false
+                } else {
+                    true
+                }
+            });
+        }
+        inner.total_samples = inner.total_samples.saturating_sub(freed);
     }
 
     /// Resolve handles for one survey, preserving the caller's order.
@@ -782,6 +964,7 @@ impl CaptureStore {
                             sweep_params: None,
                             input_device_id: Some("phone".into()),
                             output_device_id: None,
+                            ..Default::default()
                         },
                     )
                     .map(|summary| summary.handle)
@@ -1048,6 +1231,8 @@ pub fn store_phone_capture(
         sweep_params: serde_json::to_value(capture.sweep).ok(),
         input_device_id: Some("phone".into()),
         output_device_id: None,
+        upload_sha256: Some(capture.upload_sha256.into()),
+        captured_at_ms: Some(capture.captured_at_ms),
     };
     store
         .insert_with_metadata(
@@ -1071,6 +1256,14 @@ pub fn store_phone_capture(
 /// Build the opaque handle for a capture.
 pub fn make_handle(survey_id: &str, point_id: &str, channel: CaptureChannel) -> String {
     format!("{survey_id}/{point_id}/{}", channel.as_str())
+}
+
+/// Current Unix time in milliseconds.
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 fn amplitude_db(amplitude: f64) -> f64 {
@@ -1103,6 +1296,8 @@ fn preview_curve(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::survey_link::{self, SurveyLink};
+    use crate::survey_session::SweepSettings;
     use nf_room::{ShoeboxDimensions, ShoeboxRoom, Vec3};
 
     const SAMPLE_RATE: u32 = 48_000;
@@ -1501,6 +1696,272 @@ mod tests {
         assert_eq!(restored.restored.len(), 1);
         assert_eq!(restored.restored[0].handle, "srv_legacy_1/pt_001/both");
         assert!(restored.failures.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn temp_root(label: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "nf-restore-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    /// Store one recording with an explicit acceptance time.
+    fn store_at(
+        store: &CaptureStore,
+        survey_id: &str,
+        point_id: &str,
+        channel: CaptureChannel,
+        samples: Vec<f64>,
+        captured_at_ms: u64,
+        upload_sha256: Option<&str>,
+    ) -> CaptureSummary {
+        store
+            .insert_with_metadata(
+                NewCapture {
+                    survey_id: survey_id.into(),
+                    point_id: point_id.into(),
+                    label: point_id.into(),
+                    channel,
+                    sample_rate: SAMPLE_RATE,
+                    samples,
+                    clipped: false,
+                    drift_ppm: None,
+                    drift_warning: None,
+                },
+                CaptureMetadata {
+                    captured_at_ms: Some(captured_at_ms),
+                    upload_sha256: upload_sha256.map(str::to_string),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    }
+
+    /// A saved phone link for `draft` whose phone recordings live under `srv`.
+    fn link_draft(root: &Path, srv: &str, draft: &str) {
+        let mut link = SurveyLink::new(srv, "Room", 3, SweepSettings::default(), 1_000);
+        link.draft_id = Some(draft.to_string());
+        survey_link::save(root, &link).unwrap();
+    }
+
+    fn handles_of(result: &RestoreResult) -> Vec<String> {
+        let mut handles: Vec<String> = result.restored.iter().map(|s| s.handle.clone()).collect();
+        handles.sort();
+        handles
+    }
+
+    #[test]
+    fn restore_draft_adds_phone_recordings_and_keeps_the_newest_per_position() {
+        let root = temp_root("merge");
+        link_draft(&root, "srv_phone_1", "draft-1");
+        let store = CaptureStore::with_root(&root);
+        // Position 1: desktop L/R (t=1000) against a phone recording (t=2000). Phone is newer.
+        store_at(&store, "draft-1", "p0", CaptureChannel::Left, impulse(0.0, 2_048), 1_000, None);
+        store_at(&store, "draft-1", "p0", CaptureChannel::Right, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "srv_phone_1",
+            "pt_001",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            2_000,
+            Some("sha-first"),
+        );
+        // Position 2: desktop L/R (t=5000) against a phone recording (t=3000). Desktop is newer.
+        store_at(&store, "draft-1", "p1", CaptureChannel::Left, impulse(0.0, 2_048), 5_000, None);
+        store_at(&store, "draft-1", "p1", CaptureChannel::Right, impulse(0.0, 2_048), 5_000, None);
+        store_at(
+            &store,
+            "srv_phone_1",
+            "pt_002",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            3_000,
+            Some("sha-second"),
+        );
+        // Position 3: only a phone recording, so it is added.
+        store_at(
+            &store,
+            "srv_phone_1",
+            "pt_003",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            100,
+            None,
+        );
+
+        // A fresh store reloads everything from disk, as after a restart.
+        let fresh = CaptureStore::with_root(&root);
+        let result = fresh.restore_draft("draft-1").unwrap();
+        assert!(result.failures.is_empty(), "{:?}", result.failures);
+        assert_eq!(
+            handles_of(&result),
+            vec![
+                "draft-1/p0/both".to_string(),
+                "draft-1/p1/left".to_string(),
+                "draft-1/p1/right".to_string(),
+                "draft-1/p2/both".to_string(),
+            ]
+        );
+        let adopted_first = result
+            .restored
+            .iter()
+            .find(|s| s.handle == "draft-1/p0/both")
+            .unwrap();
+        assert_eq!(adopted_first.survey_id, "draft-1");
+        assert_eq!(adopted_first.point_id, "p0");
+        assert_eq!(adopted_first.upload_sha256.as_deref(), Some("sha-first"));
+        assert_eq!(adopted_first.captured_at_ms, Some(2_000));
+
+        // Analysis resolves the draft's handles, and the phone samples are the ones stored.
+        let resolved = fresh
+            .resolve("draft-1", &handles_of(&result))
+            .expect("every restored handle resolves under the draft");
+        assert_eq!(resolved.len(), 4);
+        let phone_samples = fresh
+            .resolve("srv_phone_1", &["srv_phone_1/pt_001/both".to_string()])
+            .unwrap()
+            .remove(0)
+            .samples;
+        let adopted = resolved
+            .iter()
+            .find(|capture| capture.summary.handle == "draft-1/p0/both")
+            .unwrap();
+        assert_eq!(adopted.samples, phone_samples);
+
+        // Restoring again changes nothing: no duplicates, no double counting.
+        let again = fresh.restore_draft("draft-1").unwrap();
+        assert_eq!(handles_of(&again), handles_of(&result));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_position_captured_in_both_channel_modes_counts_once() {
+        let root = temp_root("collision");
+        link_draft(&root, "srv_phone_2", "draft-mono");
+        link_draft(&root, "srv_phone_3", "draft-sub");
+        let store = CaptureStore::with_root(&root);
+        // Mono draft: the desktop "both" recording shares the phone's handle. The phone is newer.
+        store_at(&store, "draft-mono", "p0", CaptureChannel::Both, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "srv_phone_2",
+            "pt_001",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            2_000,
+            Some("sha-mono"),
+        );
+        // Sub draft: the desktop recording is newer, so the phone one is left out.
+        store_at(&store, "draft-sub", "p0", CaptureChannel::Both, impulse(0.0, 2_048), 9_000, None);
+        store_at(
+            &store,
+            "srv_phone_3",
+            "pt_001",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            2_000,
+            Some("sha-sub"),
+        );
+
+        let fresh = CaptureStore::with_root(&root);
+        let mono = fresh.restore_draft("draft-mono").unwrap();
+        assert_eq!(handles_of(&mono), vec!["draft-mono/p0/both".to_string()]);
+        assert_eq!(mono.restored[0].upload_sha256.as_deref(), Some("sha-mono"));
+
+        let sub = fresh.restore_draft("draft-sub").unwrap();
+        assert_eq!(handles_of(&sub), vec!["draft-sub/p0/both".to_string()]);
+        assert_eq!(sub.restored[0].upload_sha256, None);
+        assert_eq!(sub.restored[0].captured_at_ms, Some(9_000));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_draft_without_a_link_restores_only_its_own_recordings() {
+        let root = temp_root("unlinked");
+        let store = CaptureStore::with_root(&root);
+        store_at(&store, "draft-solo", "p0", CaptureChannel::Left, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "srv_elsewhere",
+            "pt_001",
+            CaptureChannel::Both,
+            impulse(0.5, 2_048),
+            2_000,
+            None,
+        );
+        let result = CaptureStore::with_root(&root)
+            .restore_draft("draft-solo")
+            .unwrap();
+        assert_eq!(handles_of(&result), vec!["draft-solo/p0/left".to_string()]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn upload_hash_and_capture_time_survive_a_restart_and_old_sidecars_still_load() {
+        let root = temp_root("sidecar");
+        let store = CaptureStore::with_root(&root);
+        store_at(
+            &store,
+            "srv_sidecar",
+            "pt_001",
+            CaptureChannel::Both,
+            impulse(0.0, 2_048),
+            4_242,
+            Some("abc123"),
+        );
+        // A recording saved without a time gets the store's clock.
+        let desktop = store
+            .insert(NewCapture {
+                survey_id: "srv_sidecar".into(),
+                point_id: "pt_002".into(),
+                label: "pt_002".into(),
+                channel: CaptureChannel::Left,
+                sample_rate: SAMPLE_RATE,
+                samples: impulse(0.0, 2_048),
+                clipped: false,
+                drift_ppm: None,
+                drift_warning: None,
+            })
+            .unwrap();
+        assert!(desktop.captured_at_ms.is_some());
+
+        let restored = CaptureStore::with_root(&root)
+            .load_survey("srv_sidecar")
+            .unwrap();
+        let phone = restored
+            .restored
+            .iter()
+            .find(|s| s.point_id == "pt_001")
+            .unwrap();
+        assert_eq!(phone.upload_sha256.as_deref(), Some("abc123"));
+        assert_eq!(phone.captured_at_ms, Some(4_242));
+
+        // A sidecar written before these fields existed loads with them empty.
+        let sidecar = root.join("surveys/srv_sidecar/captures/pt_001-both.json");
+        let mut value: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+        value.as_object_mut().unwrap().remove("uploadSha256");
+        value.as_object_mut().unwrap().remove("capturedAtMs");
+        value["metrics"].as_object_mut().unwrap().remove("uploadSha256");
+        value["metrics"].as_object_mut().unwrap().remove("capturedAtMs");
+        std::fs::write(&sidecar, serde_json::to_vec(&value).unwrap()).unwrap();
+        let legacy = CaptureStore::with_root(&root)
+            .load_survey("srv_sidecar")
+            .unwrap();
+        let old = legacy
+            .restored
+            .iter()
+            .find(|s| s.point_id == "pt_001")
+            .unwrap();
+        assert_eq!(old.upload_sha256, None);
+        assert_eq!(old.captured_at_ms, None);
+        assert!(legacy.failures.is_empty(), "{:?}", legacy.failures);
         std::fs::remove_dir_all(root).unwrap();
     }
 
