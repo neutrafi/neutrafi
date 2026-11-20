@@ -312,9 +312,15 @@ pub struct LoadedProfile {
     pub name: String,
     /// Sample rate the profile was designed for.
     pub designed_sample_rate: u32,
-    /// Dedicated correction stage: room or headphone bands, including
-    /// per-channel bands and the correction design's preamp.
+    /// Dedicated correction stage: room or headphone parametric bands,
+    /// including per-channel bands and the correction design's preamp. A
+    /// sampled graphic headphone correction is not in here; see
+    /// `correction_graphic_db`.
     pub correction: CorrectionSettings,
+    /// ISO-centre gains of a sampled graphic/response headphone correction.
+    /// They are merged with the target and user gains into the tone stage's
+    /// graphic biquads, one per centre.
+    pub correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
     pub channel_delay_ms: [f32; 2],
     /// Tone stage: selected target, user EQ and safety headroom. This is the
     /// document compiled into the plugin's tone bank after correction.
@@ -495,7 +501,7 @@ pub fn load_profile_by_id_with_target(
     // Room and headphone corrections share the same dedicated stage; the
     // conversion (including graphic/response sampling and per-channel bands)
     // lives in `nf-correction` so the plugin cannot drift from the desktop.
-    let correction = CorrectionSettings::from_profile(&profile)
+    let (correction, correction_graphic_db) = CorrectionSettings::from_profile_split(&profile)
         .map_err(|error| ProfileLoadError::Correction(error.to_string()))?;
     let (tone_eq_without_target, mut notes) = compose_tone_eq(&profile, None)?;
     let (tone_eq, target_notes) = compose_tone_eq(&profile, selected_target.as_ref())?;
@@ -512,6 +518,7 @@ pub fn load_profile_by_id_with_target(
         name: profile.name,
         designed_sample_rate: profile.output.sample_rate,
         correction,
+        correction_graphic_db,
         tone_eq,
         tone_eq_without_target,
         target: selected_target,
@@ -958,31 +965,42 @@ impl ProfileRuntime {
                                     pointer.systemwide_device_uid.clone();
                             }
                         }
-                        let correction_bank = match CorrectionCoreBank::from_settings(
+                        let correction_bank =
+                            match CorrectionCoreBank::from_settings_with_merged_graphic(
+                                sample_rate,
+                                &loaded.correction,
+                                loaded.correction_graphic_db,
+                            )
+                            .and_then(|bank| {
+                                bank.with_channel_delay_ms(loaded.channel_delay_ms).map_err(
+                                    |error| {
+                                        nf_correction::CorrectionError::Profile(error.to_string())
+                                    },
+                                )
+                            }) {
+                                Ok(bank) => bank,
+                                Err(error) => {
+                                    return self
+                                        .fail(ProfileLoadError::Correction(error.to_string()));
+                                }
+                            };
+                        // The tone graphic stage merges the correction gains into
+                        // the same biquad as the target and user gains.
+                        let merged_graphic = correction_bank.merged_graphic_db();
+                        let tone_bank = match ToneBank::from_settings_with_correction(
                             sample_rate,
-                            &loaded.correction,
-                        )
-                        .and_then(|bank| {
-                            bank.with_channel_delay_ms(loaded.channel_delay_ms)
-                                .map_err(|error| {
-                                    nf_correction::CorrectionError::Profile(error.to_string())
-                                })
-                        }) {
-                            Ok(bank) => bank,
-                            Err(error) => {
-                                return self.fail(ProfileLoadError::Correction(error.to_string()));
-                            }
-                        };
-                        let tone_bank = match ToneBank::from_settings(sample_rate, &loaded.tone_eq)
-                        {
+                            &loaded.tone_eq,
+                            &merged_graphic,
+                        ) {
                             Ok(bank) => bank,
                             Err(error) => {
                                 return self.fail(ProfileLoadError::Eq(error));
                             }
                         };
-                        let tone_without_target = match ToneBank::from_settings(
+                        let tone_without_target = match ToneBank::from_settings_with_correction(
                             sample_rate,
                             &loaded.tone_eq_without_target,
+                            &merged_graphic,
                         ) {
                             Ok(bank) => bank,
                             Err(error) => {
@@ -1018,6 +1036,7 @@ impl ProfileRuntime {
                             previous.id == loaded.id
                                 && previous.designed_sample_rate == loaded.designed_sample_rate
                                 && previous.correction == loaded.correction
+                                && previous.correction_graphic_db == loaded.correction_graphic_db
                                 && previous.channel_delay_ms == loaded.channel_delay_ms
                                 && previous.tone_eq == loaded.tone_eq
                                 && previous.tone_eq_without_target == loaded.tone_eq_without_target
@@ -1588,9 +1607,12 @@ mod tests {
             .collect(),
             preamp_db: -1.5,
         });
-        // Correction only: the target and user EQ are a separate stage.
+        // Correction only: the target and user EQ are a separate stage. The
+        // desktop side has no tone stage, so the safety headroom that the tone
+        // stage would attenuate by is zero too.
         selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
         selected.tone.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
+        selected.safety.headroom_db = 0.0;
         selected
     }
 
@@ -1606,17 +1628,31 @@ mod tests {
         let loaded = load_profile_by_id(dir.path(), "graphic-parity").expect("plugin load");
 
         for sample_rate in [44_100_u32, 48_000, 96_000] {
-            let plugin = CorrectionCoreBank::from_settings(sample_rate, &loaded.correction)
-                .expect("plugin bank")
-                .with_channel_delay_ms(loaded.channel_delay_ms)
-                .expect("plugin delay");
+            // The plugin's graphic correction is merged into its tone graphic
+            // stage, so the plugin response is the correction stage plus the
+            // tone stage. The target is flat here, so the tone adds nothing.
+            let plugin = CorrectionCoreBank::from_settings_with_merged_graphic(
+                sample_rate,
+                &loaded.correction,
+                loaded.correction_graphic_db,
+            )
+            .expect("plugin bank")
+            .with_channel_delay_ms(loaded.channel_delay_ms)
+            .expect("plugin delay");
+            let plugin_tone = ToneBank::from_settings_with_correction(
+                sample_rate,
+                &loaded.tone_eq,
+                &plugin.merged_graphic_db(),
+            )
+            .expect("plugin tone");
             let desktop =
                 CorrectionCoreBank::from_profile(sample_rate, &selected).expect("desktop bank");
 
             let mut worst = 0.0_f32;
             let mut frequency = 20.0_f32;
             while frequency <= 20_000.0 {
-                let deviation = (plugin.response_db(frequency) - desktop.response_db(frequency)).abs();
+                let plugin_db = plugin.response_db(frequency) + plugin_tone.response_db(frequency);
+                let deviation = (plugin_db - desktop.response_db(frequency)).abs();
                 worst = worst.max(deviation);
                 frequency *= 1.005;
             }

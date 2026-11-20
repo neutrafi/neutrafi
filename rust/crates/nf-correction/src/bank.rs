@@ -2,9 +2,10 @@
 
 use crate::settings::{
     CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
+    MAX_CORRECTION_BOOST_DB, MIN_CORRECTION_GAIN_DB,
 };
 use crate::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
-use nf_eq::{BiquadCoeffs, Channel};
+use nf_eq::{BiquadCoeffs, Channel, FilterKind, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
 use nf_profile::Profile;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -52,6 +53,8 @@ pub struct CorrectionBank {
     sample_rate: u32,
     build_id: u64,
     delay_samples: [f32; 2],
+    /// Graphic gains summed by the caller; never part of this cascade.
+    graphic_db: [f32; GRAPHIC_BAND_COUNT],
 }
 
 impl CorrectionBank {
@@ -63,10 +66,46 @@ impl CorrectionBank {
         sample_rate: u32,
         settings: &CorrectionSettings,
     ) -> Result<Self, CorrectionError> {
+        Self::build(sample_rate, settings, [0.0; GRAPHIC_BAND_COUNT])
+    }
+
+    /// Compile a validated correction whose ISO-centre graphic gains are
+    /// applied by the caller, merged into the same biquad as its target and
+    /// user graphic gains.
+    ///
+    /// `settings.bands` become the cascade of this stage. `graphic_db` is not
+    /// run here; it is returned by [`merged_graphic_db`](Self::merged_graphic_db)
+    /// so the caller can sum it per centre. The automatic headroom still
+    /// accounts for it, so a graphic boost is cancelled exactly as it would be
+    /// in a cascade. Control-thread only, like [`from_settings`](Self::from_settings).
+    pub fn from_settings_with_merged_graphic(
+        sample_rate: u32,
+        settings: &CorrectionSettings,
+        graphic_db: [f32; GRAPHIC_BAND_COUNT],
+    ) -> Result<Self, CorrectionError> {
+        Self::build(sample_rate, settings, graphic_db)
+    }
+
+    fn build(
+        sample_rate: u32,
+        settings: &CorrectionSettings,
+        graphic_db: [f32; GRAPHIC_BAND_COUNT],
+    ) -> Result<Self, CorrectionError> {
         if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
             return Err(CorrectionError::InvalidSampleRate(sample_rate));
         }
         settings.validate()?;
+        for (index, gain_db) in graphic_db.iter().enumerate() {
+            if !gain_db.is_finite()
+                || *gain_db < MIN_CORRECTION_GAIN_DB
+                || *gain_db > MAX_CORRECTION_BOOST_DB
+            {
+                return Err(CorrectionError::InvalidGain {
+                    index,
+                    value: *gain_db,
+                });
+            }
+        }
 
         let mut stages = [Stage::identity(); MAX_CORRECTION_STAGES];
         let mut stage_count = 0_usize;
@@ -91,7 +130,40 @@ impl CorrectionBank {
             stage_count += 1;
         }
 
-        let filter_peak = peak_response(&stages[..stage_count], sample_rate, settings);
+        // The headroom search sees the response the stage will produce once
+        // the merged graphic gains are summed in: the cascade plus each
+        // non-zero graphic gain as a peaking band at its ISO centre.
+        let mut headroom_stages = [Stage::identity(); MAX_CORRECTION_STAGES + GRAPHIC_BAND_COUNT];
+        headroom_stages[..stage_count].copy_from_slice(&stages[..stage_count]);
+        let mut headroom_count = stage_count;
+        let mut graphic_centres = [0.0_f32; GRAPHIC_BAND_COUNT];
+        let mut graphic_centre_count = 0_usize;
+        for (index, gain_db) in graphic_db.iter().enumerate() {
+            if gain_db.abs() < 0.0001 {
+                continue;
+            }
+            let frequency_hz = GRAPHIC_FREQUENCIES_HZ[index];
+            headroom_stages[headroom_count] = Stage {
+                coeffs: BiquadCoeffs::new(
+                    FilterKind::Peaking,
+                    sample_rate as f32,
+                    frequency_hz,
+                    *gain_db,
+                    1.0,
+                ),
+                channel: Channel::Both,
+            };
+            headroom_count += 1;
+            graphic_centres[graphic_centre_count] = frequency_hz;
+            graphic_centre_count += 1;
+        }
+
+        let filter_peak = peak_response(
+            &headroom_stages[..headroom_count],
+            sample_rate,
+            settings,
+            &graphic_centres[..graphic_centre_count],
+        );
         // Cancelling the *summed* peak is stricter than cancelling the largest
         // single band, so overlapping boosts can never exceed 0 dBFS.
         let headroom_db = -filter_peak.gain_db.max(0.0);
@@ -110,7 +182,14 @@ impl CorrectionBank {
             sample_rate,
             build_id: next_build_id(),
             delay_samples: [0.0; 2],
+            graphic_db,
         })
+    }
+
+    /// The ISO-centre graphic gains this bank leaves for its caller to merge.
+    /// All zero for banks built with [`from_settings`](Self::from_settings).
+    pub fn merged_graphic_db(&self) -> [f32; GRAPHIC_BAND_COUNT] {
+        self.graphic_db
     }
 
     /// Build a bank directly from a profile.
@@ -227,6 +306,7 @@ fn peak_response(
     stages: &[Stage],
     sample_rate: u32,
     settings: &CorrectionSettings,
+    extra_centres: &[f32],
 ) -> CorrectionPeak {
     let mut peak = CorrectionPeak {
         frequency_hz: 0.0,
@@ -268,6 +348,9 @@ fn peak_response(
         if band.enabled {
             evaluate(band.frequency_hz);
         }
+    }
+    for frequency_hz in extra_centres {
+        evaluate(*frequency_hz);
     }
     peak.gain_db = peak.gain_db.max(0.0);
     peak
@@ -334,6 +417,70 @@ mod tests {
         };
         let bank = CorrectionBank::from_settings(48_000, &settings).expect("bank");
         assert!((bank.preamp_db() + 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn merged_graphic_headroom_matches_the_cascade_it_replaces() {
+        // A graphic boost that the caller merges downstream must be cancelled by
+        // the same automatic headroom as the cascade it replaces, so merging
+        // never changes the level.
+        let graphic = [0.0, 0.0, 0.0, 0.0, 0.0, 6.0, 4.0, 0.0, -2.0, 0.0];
+        let cascade_bands: Vec<ParametricBand> = graphic
+            .iter()
+            .enumerate()
+            .filter(|(_, gain)| **gain != 0.0)
+            .map(|(index, gain)| band(GRAPHIC_FREQUENCIES_HZ[index], *gain))
+            .collect();
+        let cascade = CorrectionBank::from_settings(
+            48_000,
+            &CorrectionSettings {
+                enabled: true,
+                source: CorrectionSource::Headphone,
+                bands: cascade_bands,
+                preamp_db: 0.0,
+            },
+        )
+        .expect("cascade bank");
+        let merged = CorrectionBank::from_settings_with_merged_graphic(
+            48_000,
+            &CorrectionSettings {
+                enabled: true,
+                source: CorrectionSource::Headphone,
+                bands: Vec::new(),
+                preamp_db: 0.0,
+            },
+            graphic,
+        )
+        .expect("merged bank");
+
+        assert_eq!(merged.stage_count(), 0, "graphic gains run downstream");
+        assert_eq!(merged.merged_graphic_db(), graphic);
+        assert!(merged.headroom_db() < -6.0);
+        assert!(
+            (merged.preamp_db() - cascade.preamp_db()).abs() < 1e-3,
+            "merged headroom {} vs cascade {}",
+            merged.preamp_db(),
+            cascade.preamp_db()
+        );
+    }
+
+    #[test]
+    fn merged_graphic_gains_are_validated() {
+        let mut graphic = [0.0_f32; GRAPHIC_BAND_COUNT];
+        graphic[3] = 6.5;
+        assert!(CorrectionBank::from_settings_with_merged_graphic(
+            48_000,
+            &CorrectionSettings::default(),
+            graphic
+        )
+        .is_err());
+        graphic[3] = f32::NAN;
+        assert!(CorrectionBank::from_settings_with_merged_graphic(
+            48_000,
+            &CorrectionSettings::default(),
+            graphic
+        )
+        .is_err());
     }
 
     #[test]

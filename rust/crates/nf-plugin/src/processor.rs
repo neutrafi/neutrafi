@@ -23,15 +23,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
-use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage};
+use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage, BYPASS_CROSSFADE_MS};
 use nf_eq::{
-    BiquadCoeffs, Channel, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ,
-    MAX_PARAMETRIC_BANDS,
+    BiquadCoeffs, Channel, EqError, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT,
+    GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS,
 };
-
-/// The largest possible correction chain: every graphic band plus every
-/// parametric band.
-pub const MAX_STAGES: usize = GRAPHIC_BAND_COUNT + MAX_PARAMETRIC_BANDS;
 
 /// Minimum supported sample rate, matching `nf_eq::EqEngine`.
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
@@ -62,7 +58,16 @@ impl Stage {
 /// run on the control thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToneBank {
-    stages: [Stage; MAX_STAGES],
+    /// Correction gain only, one biquad per ISO centre. The dry branch.
+    graphic_correction: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    /// Target and user gain only. The wet branch while the correction is bypassed.
+    graphic_tone: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    /// Correction, target and user gain summed into one biquad per centre. The
+    /// wet branch while the correction is active.
+    graphic_summed: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
+    /// User parametric bands, applied after the graphic stage.
+    stages: [Stage; MAX_PARAMETRIC_BANDS],
     stage_count: usize,
     preamp_linear: f32,
     sample_rate: u32,
@@ -70,15 +75,43 @@ pub struct ToneBank {
 }
 
 impl ToneBank {
-    /// Compile a bank from an `nf-eq` configuration.
+    /// Compile a bank from an `nf-eq` configuration with no correction graphic
+    /// gains. Used for stored (legacy whole-chain) corrections and tests.
+    pub fn from_settings(sample_rate: u32, settings: &GlobalEq) -> Result<Self, nf_eq::EqError> {
+        Self::from_settings_with_correction(sample_rate, settings, &[0.0; GRAPHIC_BAND_COUNT])
+    }
+
+    /// Compile a bank whose graphic stage also carries the correction stage's
+    /// ISO-centre gains.
+    ///
+    /// Each centre's target and user gain is summed with `correction_graphic_db`
+    /// into one biquad, which is the merged graphic stage. Pass the correction
+    /// bank's [`merged_graphic_db`](nf_correction::CorrectionBank::merged_graphic_db)
+    /// so the two banks always agree. Control-thread only.
     ///
     /// The returned bank is validated, so the audio thread can rely on finite
-    /// coefficients and a stage count within [`MAX_STAGES`].
-    pub fn from_settings(sample_rate: u32, settings: &GlobalEq) -> Result<Self, nf_eq::EqError> {
+    /// coefficients and a parametric stage count within
+    /// [`MAX_PARAMETRIC_BANDS`].
+    pub fn from_settings_with_correction(
+        sample_rate: u32,
+        settings: &GlobalEq,
+        correction_graphic_db: &[f32; GRAPHIC_BAND_COUNT],
+    ) -> Result<Self, nf_eq::EqError> {
         validate_sample_rate(sample_rate)?;
         settings.validate()?;
+        // The correction bank validates its own gains; this keeps the audio
+        // thread's inputs finite even for a caller that bypasses that check.
+        for (index, gain_db) in correction_graphic_db.iter().enumerate() {
+            if !gain_db.is_finite() || gain_db.abs() > MAX_GRAPHIC_GAIN_DB {
+                return Err(EqError::InvalidGraphicGain {
+                    index,
+                    value: *gain_db,
+                });
+            }
+        }
 
-        let mut stages = [Stage::identity(); MAX_STAGES];
+        let mut tone_graphic_db = [0.0_f32; GRAPHIC_BAND_COUNT];
+        let mut stages = [Stage::identity(); MAX_PARAMETRIC_BANDS];
         let mut stage_count = 0;
         let mut preamp_linear = 1.0;
 
@@ -86,25 +119,13 @@ impl ToneBank {
             preamp_linear = db_to_gain(settings.preamp_db);
 
             if settings.graphic.enabled {
-                for (index, gain_db) in settings.graphic.bands_db.iter().enumerate() {
-                    if gain_db.abs() < 0.0001 {
-                        continue;
-                    }
-                    // `settings.validate()` guarantees exactly
-                    // `GRAPHIC_BAND_COUNT` bands, so `index` is in range and
-                    // the stage count can never exceed `MAX_STAGES`.
-                    debug_assert!(stage_count < MAX_STAGES);
-                    stages[stage_count] = Stage {
-                        coeffs: BiquadCoeffs::new(
-                            FilterKind::Peaking,
-                            sample_rate as f32,
-                            GRAPHIC_FREQUENCIES_HZ[index],
-                            *gain_db,
-                            1.0,
-                        ),
-                        channel: Channel::Both,
-                    };
-                    stage_count += 1;
+                // `settings.validate()` guarantees exactly `GRAPHIC_BAND_COUNT`
+                // bands, so the zip covers every centre.
+                for (slot, gain_db) in tone_graphic_db
+                    .iter_mut()
+                    .zip(settings.graphic.bands_db.iter())
+                {
+                    *slot = *gain_db;
                 }
             }
 
@@ -116,7 +137,7 @@ impl ToneBank {
                     if band.kind.uses_gain() && band.gain_db.abs() < 0.0001 {
                         continue;
                     }
-                    debug_assert!(stage_count < MAX_STAGES);
+                    debug_assert!(stage_count < MAX_PARAMETRIC_BANDS);
                     stages[stage_count] = Stage {
                         coeffs: BiquadCoeffs::new(
                             band.kind,
@@ -132,7 +153,22 @@ impl ToneBank {
             }
         }
 
+        let mut graphic_correction = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
+        let mut graphic_tone = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
+        let mut graphic_summed = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
+        for index in 0..GRAPHIC_BAND_COUNT {
+            let correction_db = correction_graphic_db[index];
+            let tone_db = tone_graphic_db[index];
+            graphic_correction[index] = graphic_coeffs(sample_rate, index, correction_db);
+            graphic_tone[index] = graphic_coeffs(sample_rate, index, tone_db);
+            graphic_summed[index] = graphic_coeffs(sample_rate, index, correction_db + tone_db);
+        }
+
         Ok(Self {
+            graphic_correction,
+            graphic_tone,
+            graphic_summed,
+            correction_graphic_db: *correction_graphic_db,
             stages,
             stage_count,
             preamp_linear,
@@ -147,6 +183,7 @@ impl ToneBank {
             .expect("the default EQ configuration is valid")
     }
 
+    /// Number of user parametric stages. The graphic stage is not counted.
     pub fn stage_count(&self) -> usize {
         self.stage_count
     }
@@ -170,29 +207,74 @@ impl ToneBank {
         self.build_id
     }
 
-    #[cfg(test)]
-    pub fn is_flat(&self) -> bool {
-        self.stage_count == 0 && self.preamp_linear == 1.0
+    /// The correction gains this bank's graphic stage was merged with.
+    pub fn correction_graphic_db(&self) -> [f32; GRAPHIC_BAND_COUNT] {
+        self.correction_graphic_db
     }
 
-    /// Combined magnitude response of the compiled bank in dB at one
-    /// frequency, including the bank preamp.
+    #[cfg(test)]
+    pub fn is_flat(&self) -> bool {
+        self.stage_count == 0
+            && self.preamp_linear == 1.0
+            && self
+                .graphic_summed
+                .iter()
+                .all(|c| *c == BiquadCoeffs::identity())
+    }
+
+    /// Active response in dB at one frequency: the summed graphic stage, the
+    /// user parametric bands and the tone preamp. The correction stage's own
+    /// response is separate, see `CorrectionBank::response_db`.
     ///
     /// A channel-specific stage is counted once: the graph shows the response
     /// of either channel, not the sum of both. This is a control/GUI-thread
     /// operation; `process()` never calls it.
     pub fn response_db(&self, frequency_hz: f32) -> f32 {
+        self.response_with(frequency_hz, &self.graphic_summed)
+    }
+
+    /// Response in dB with the correction switched off: target and user
+    /// graphic gains, user parametric bands and the tone preamp. This is what a
+    /// bypassed chain plays.
+    #[cfg(test)]
+    pub fn bypass_response_db(&self, frequency_hz: f32) -> f32 {
+        self.response_with(frequency_hz, &self.graphic_tone)
+    }
+
+    fn response_with(
+        &self,
+        frequency_hz: f32,
+        graphic: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    ) -> f32 {
         let mut total = if self.preamp_linear > 0.0 {
             20.0 * self.preamp_linear.log10()
         } else {
             -120.0
         };
+        let sample_rate = self.sample_rate as f32;
+        for coeffs in graphic {
+            total += coeffs.response_db(frequency_hz, sample_rate);
+        }
         for stage in self.stages.iter().take(self.stage_count) {
-            total += stage
-                .coeffs
-                .response_db(frequency_hz, self.sample_rate as f32);
+            total += stage.coeffs.response_db(frequency_hz, sample_rate);
         }
         total
+    }
+}
+
+/// One ISO-centre peaking biquad with the given gain, or the identity when the
+/// gain is zero. The identity is bit-exact, so an empty centre adds nothing.
+fn graphic_coeffs(sample_rate: u32, index: usize, gain_db: f32) -> BiquadCoeffs {
+    if gain_db.abs() < 0.0001 {
+        BiquadCoeffs::identity()
+    } else {
+        BiquadCoeffs::new(
+            FilterKind::Peaking,
+            sample_rate as f32,
+            GRAPHIC_FREQUENCIES_HZ[index],
+            gain_db,
+            1.0,
+        )
     }
 }
 
@@ -219,6 +301,13 @@ pub struct BankSet {
 impl BankSet {
     /// Bundle two already-compiled banks for publication.
     pub fn new(correction: CorrectionCoreBank, tone: ToneBank, full_chain_bypass: bool) -> Self {
+        // The tone graphic stage must have been merged with exactly this
+        // correction's graphic gains, or the bypass and dry paths disagree with
+        // the summed path.
+        debug_assert!(
+            correction.merged_graphic_db() == tone.correction_graphic_db(),
+            "tone bank was not merged with this correction's graphic gains"
+        );
         Self {
             correction,
             tone,
@@ -382,20 +471,42 @@ pub struct MonitorProcessor {
     full_chain_bypass: bool,
     /// Identity of the last adopted [`BankSet`]; 0 before the first publish.
     banks_build_id: u64,
-    states: [[BiquadState; 2]; MAX_STAGES],
+    /// User parametric stages.
+    states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    /// One filter ladder per graphic coefficient set in [`ToneBank`]. All three
+    /// run on every block so the crossfade between them never resets state.
+    graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    /// 1.0 = correction active, 0.0 = bypassed. Ramped over the same
+    /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
+    graphic_mix: f32,
+    graphic_step: f32,
     meter: Arc<MeterState>,
 }
 
 impl MonitorProcessor {
     pub fn new(sample_rate: u32) -> Self {
         let sample_rate = sample_rate.clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
+        let correction = CorrectionStage::new(sample_rate);
+        // Start where the correction stage starts so the two ramps stay in step.
+        let graphic_mix = if correction.bank().enabled() {
+            1.0
+        } else {
+            0.0
+        };
         Self {
             sample_rate,
-            correction: CorrectionStage::new(sample_rate),
+            correction,
             tone: ToneBank::flat(sample_rate),
             full_chain_bypass: false,
             banks_build_id: 0,
-            states: [[BiquadState::default(); 2]; MAX_STAGES],
+            states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
+            graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            graphic_tone_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            graphic_mix,
+            graphic_step: crossfade_step(sample_rate),
             meter: Arc::new(MeterState::new()),
         }
     }
@@ -441,9 +552,17 @@ impl MonitorProcessor {
         }
         if banks.tone.build_id() != self.tone.build_id() {
             self.tone = banks.tone;
-            self.states = [[BiquadState::default(); 2]; MAX_STAGES];
+            self.reset_tone_states();
         }
+        self.graphic_step = crossfade_step(self.sample_rate);
         self.full_chain_bypass = banks.full_chain_bypass;
+    }
+
+    fn reset_tone_states(&mut self) {
+        self.states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
+        self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.graphic_tone_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
     /// Rebuild the tone coefficients for a new sample rate. Test/control-thread
@@ -466,7 +585,12 @@ impl MonitorProcessor {
     /// Clear recursive filter state without touching the coefficients.
     pub fn reset(&mut self) {
         self.correction.reset();
-        self.states = [[BiquadState::default(); 2]; MAX_STAGES];
+        self.reset_tone_states();
+        self.graphic_mix = if self.correction.bank().enabled() {
+            1.0
+        } else {
+            0.0
+        };
     }
 
     /// Process one stereo block in place.
@@ -515,17 +639,49 @@ impl MonitorProcessor {
 
         let bank = &self.tone;
         let states = &mut self.states;
+        let correction_states = &mut self.graphic_correction_states;
+        let tone_states = &mut self.graphic_tone_states;
+        let summed_states = &mut self.graphic_summed_states;
         let bank_preamp = bank.preamp_linear();
         let stage_count = bank.stage_count();
+        // Same activity rule as `CorrectionStage::is_active`: a disabled bank
+        // must not leak its merged graphic gains either.
+        let graphic_target = if !correction_bypassed && self.correction.bank().enabled() {
+            1.0
+        } else {
+            0.0
+        };
+        let step = self.graphic_step;
+        let mut graphic_mix = self.graphic_mix;
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
         for frame in 0..frames {
             let input_l = sanitize(left[frame]);
             let input_r = sanitize(right[frame]);
+            graphic_mix = approach(graphic_mix, graphic_target, step);
 
-            let mut wet_l = input_l * bank_preamp;
-            let mut wet_r = input_r * bank_preamp;
+            // Dry branch: the corrected signal, which carries the correction's
+            // graphic gain at each centre but not the target or user gain. While
+            // the correction is bypassed it falls back to the uncorrected input,
+            // exactly as the correction stage's own bypass does.
+            let corrected_l = run_graphic(correction_states, &bank.graphic_correction, 0, input_l);
+            let corrected_r = run_graphic(correction_states, &bank.graphic_correction, 1, input_r);
+            let dry_l = input_l + graphic_mix * (corrected_l - input_l);
+            let dry_r = input_r + graphic_mix * (corrected_r - input_r);
+
+            // Wet branch: tone preamp, then the merged graphic stage. Bypassed
+            // it is the target and user gains alone; active it is the summed
+            // biquad per centre. Both run every frame, so the crossfade moves
+            // between two live filters rather than restarting one.
+            let wet_in_l = input_l * bank_preamp;
+            let wet_in_r = input_r * bank_preamp;
+            let tone_l = run_graphic(tone_states, &bank.graphic_tone, 0, wet_in_l);
+            let tone_r = run_graphic(tone_states, &bank.graphic_tone, 1, wet_in_r);
+            let summed_l = run_graphic(summed_states, &bank.graphic_summed, 0, wet_in_l);
+            let summed_r = run_graphic(summed_states, &bank.graphic_summed, 1, wet_in_r);
+            let mut wet_l = tone_l + graphic_mix * (summed_l - tone_l);
+            let mut wet_r = tone_r + graphic_mix * (summed_r - tone_r);
             for (stage_index, state_pair) in states.iter_mut().enumerate().take(stage_count) {
                 let stage = &bank.stages[stage_index];
                 if stage.channel.applies_to(0) {
@@ -536,8 +692,8 @@ impl MonitorProcessor {
                 }
             }
 
-            let mut out_l = input_l * dry_factor + wet_l * wet_factor;
-            let mut out_r = input_r * dry_factor + wet_r * wet_factor;
+            let mut out_l = dry_l * dry_factor + wet_l * wet_factor;
+            let mut out_r = dry_r * dry_factor + wet_r * wet_factor;
 
             if mono {
                 let mid = 0.5 * (out_l + out_r);
@@ -559,8 +715,43 @@ impl MonitorProcessor {
             right[frame] = out_r;
         }
 
+        self.graphic_mix = graphic_mix;
         self.meter.record(peak_l, peak_r);
     }
+}
+
+/// Step `current` toward `target` by at most `step`.
+#[inline]
+fn approach(current: f32, target: f32, step: f32) -> f32 {
+    if current < target {
+        (current + step).min(target)
+    } else if current > target {
+        (current - step).max(target)
+    } else {
+        current
+    }
+}
+
+/// Run one channel through every centre of a graphic ladder, in centre order.
+#[inline]
+fn run_graphic(
+    states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    coeffs: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    channel: usize,
+    input: f32,
+) -> f32 {
+    let mut value = input;
+    for (state, coeff) in states.iter_mut().zip(coeffs.iter()) {
+        value = state[channel].process(value, coeff);
+    }
+    value
+}
+
+/// Per-sample ramp length for the graphic crossfade. Matches the correction
+/// stage so both switch over the same 10 ms.
+fn crossfade_step(sample_rate: u32) -> f32 {
+    let samples = (sample_rate as f32 * BYPASS_CROSSFADE_MS / 1_000.0).max(1.0);
+    1.0 / samples
 }
 
 fn validate_sample_rate(sample_rate: u32) -> Result<(), nf_eq::EqError> {
@@ -1142,5 +1333,262 @@ mod tests {
         let (peak_l, peak_r) = processor.meter().peaks();
         assert!((peak_l - 0.25).abs() < 1e-6);
         assert!((peak_r - 0.5).abs() < 1e-6);
+    }
+
+    /// Steady-state gain of the processor in dB at one frequency. A sine runs
+    /// through the whole `process_block` path and a Hann-windowed DFT of the
+    /// settled second half measures it, so this checks what the audio thread
+    /// plays rather than the coefficients alone.
+    fn measured_gain_db(
+        processor: &mut MonitorProcessor,
+        settings: &MonitorSettings,
+        sample_rate: u32,
+        frequency_hz: f32,
+    ) -> f32 {
+        use std::f64::consts::PI;
+        let sr = f64::from(sample_rate);
+        let f = f64::from(frequency_hz);
+        let window = (0.3 * sr) as usize;
+        let amp = 0.05_f64;
+        let mut left: Vec<f32> = (0..2 * window)
+            .map(|n| (amp * (2.0 * PI * f * n as f64 / sr).sin()) as f32)
+            .collect();
+        let mut right = left.clone();
+        processor.process_block(&mut left, &mut right, settings);
+        let (mut re, mut im, mut wsum) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for k in 0..window {
+            let n = window + k;
+            let w = 0.5 - 0.5 * (2.0 * PI * k as f64 / window as f64).cos();
+            let theta = 2.0 * PI * f * n as f64 / sr;
+            let y = f64::from(left[n]);
+            re += w * y * theta.cos();
+            im -= w * y * theta.sin();
+            wsum += w;
+        }
+        let magnitude = (re * re + im * im).sqrt() * 2.0 / wsum;
+        (20.0 * (magnitude / amp).log10()) as f32
+    }
+
+    /// Single-stage reference: one peaking biquad per ISO centre carrying the
+    /// given summed gain, plus the preamp in dB.
+    fn single_stage_db(
+        sample_rate: u32,
+        frequency_hz: f32,
+        graphic_db: &[f32; GRAPHIC_BAND_COUNT],
+        preamp_db: f32,
+    ) -> f32 {
+        let sr = sample_rate as f32;
+        let mut total = preamp_db;
+        for (index, gain_db) in graphic_db.iter().enumerate() {
+            total += BiquadCoeffs::new(
+                FilterKind::Peaking,
+                sr,
+                GRAPHIC_FREQUENCIES_HZ[index],
+                *gain_db,
+                1.0,
+            )
+            .response_db(frequency_hz, sr);
+        }
+        total
+    }
+
+    /// The ten ISO centres plus a 24-point log sweep from 20 Hz to 20 kHz.
+    fn check_frequencies() -> Vec<f32> {
+        let mut frequencies = GRAPHIC_FREQUENCIES_HZ.to_vec();
+        frequencies.extend((0..24).map(|i| 20.0 * 1_000.0_f32.powf(i as f32 / 23.0)));
+        frequencies
+    }
+
+    fn graphic_eq(bands_db: [f32; GRAPHIC_BAND_COUNT]) -> GlobalEq {
+        let mut eq = GlobalEq::default();
+        eq.graphic.bands_db = bands_db.to_vec();
+        eq
+    }
+
+    /// A processor built the way the plugin publishes one: the correction's
+    /// ISO gains are merged with the tone's graphic gains into one biquad per
+    /// centre, and the correction bank is headroom-compensated.
+    fn merged_processor(
+        sample_rate: u32,
+        correction_db: [f32; GRAPHIC_BAND_COUNT],
+        tone_eq: &GlobalEq,
+        correction_enabled: bool,
+    ) -> MonitorProcessor {
+        let settings = nf_correction::CorrectionSettings {
+            enabled: correction_enabled,
+            source: nf_correction::CorrectionSource::Headphone,
+            bands: Vec::new(),
+            preamp_db: 0.0,
+        };
+        let correction = CorrectionCoreBank::from_settings_with_merged_graphic(
+            sample_rate,
+            &settings,
+            correction_db,
+        )
+        .expect("merged correction");
+        let tone = ToneBank::from_settings_with_correction(
+            sample_rate,
+            tone_eq,
+            &correction.merged_graphic_db(),
+        )
+        .expect("merged tone");
+        let mut processor = MonitorProcessor::new(sample_rate);
+        processor.set_banks(BankSet::new(correction, tone, false));
+        processor
+    }
+
+    /// Correction gains and target+user gains used by the merged tests. The
+    /// tone gains are the sum of a target and a user graphic.
+    const CORRECTION_DB: [f32; GRAPHIC_BAND_COUNT] =
+        [-4.0, -2.5, -1.0, 0.0, 1.5, 2.5, 1.0, -1.5, -3.0, -4.5];
+    const TONE_DB: [f32; GRAPHIC_BAND_COUNT] =
+        [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -0.5, 0.5, 1.0];
+
+    #[test]
+    fn merged_active_response_matches_single_stage_reference() {
+        let mut summed = CORRECTION_DB;
+        for (slot, tone) in summed.iter_mut().zip(TONE_DB.iter()) {
+            *slot += tone;
+        }
+        for sample_rate in [44_100_u32, 48_000, 96_000] {
+            let mut processor =
+                merged_processor(sample_rate, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+            let preamp_db = 20.0
+                * (processor.correction_bank().preamp_linear()
+                    * processor.tone_bank().preamp_linear())
+                .log10();
+            let mut worst = 0.0_f32;
+            for frequency in check_frequencies() {
+                let reference = single_stage_db(sample_rate, frequency, &summed, preamp_db);
+                let measured = measured_gain_db(
+                    &mut processor,
+                    &MonitorSettings::default(),
+                    sample_rate,
+                    frequency,
+                );
+                worst = worst.max((measured - reference).abs());
+            }
+            assert!(
+                worst < 0.01,
+                "{sample_rate} Hz: merged response deviates {worst} dB from the single-stage reference"
+            );
+        }
+    }
+
+    #[test]
+    fn bypass_response_is_target_and_user_only() {
+        let bypass = MonitorSettings {
+            bypass: true,
+            ..MonitorSettings::default()
+        };
+        for sample_rate in [44_100_u32, 48_000, 96_000] {
+            let mut processor =
+                merged_processor(sample_rate, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+            // Bypass keeps the correction preamp for level matching, and removes
+            // only the correction's graphic gains from the wet branch.
+            let preamp_db = 20.0
+                * (processor.correction_bank().preamp_linear()
+                    * processor.tone_bank().preamp_linear())
+                .log10();
+            let mut worst = 0.0_f32;
+            for frequency in check_frequencies() {
+                let reference = single_stage_db(sample_rate, frequency, &TONE_DB, preamp_db);
+                let measured = measured_gain_db(&mut processor, &bypass, sample_rate, frequency);
+                worst = worst.max((measured - reference).abs());
+            }
+            assert!(
+                worst < 0.01,
+                "{sample_rate} Hz: bypass response deviates {worst} dB from target+user"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_correction_bank_does_not_apply_merged_graphic_gains() {
+        // The correction switch can be on while its bank is disabled. The
+        // merged graphic gains belong to that bank and must not play either.
+        let mut processor = merged_processor(48_000, CORRECTION_DB, &graphic_eq(TONE_DB), false);
+        let preamp_db = 20.0
+            * (processor.correction_bank().preamp_linear() * processor.tone_bank().preamp_linear())
+                .log10();
+        for frequency in GRAPHIC_FREQUENCIES_HZ {
+            let reference = single_stage_db(48_000, frequency, &TONE_DB, preamp_db);
+            let measured = measured_gain_db(
+                &mut processor,
+                &MonitorSettings::default(),
+                48_000,
+                frequency,
+            );
+            assert!(
+                (measured - reference).abs() < 0.01,
+                "{frequency} Hz: disabled bank played {measured} dB, expected {reference} dB"
+            );
+        }
+    }
+
+    #[test]
+    fn split_response_helpers_match_their_branches() {
+        let mut summed = CORRECTION_DB;
+        for (slot, tone) in summed.iter_mut().zip(TONE_DB.iter()) {
+            *slot += tone;
+        }
+        let processor = merged_processor(48_000, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+        let tone = processor.tone_bank();
+        let tone_preamp_db = 20.0 * tone.preamp_linear().log10();
+        for frequency in check_frequencies() {
+            let active = single_stage_db(48_000, frequency, &summed, tone_preamp_db);
+            let bypassed = single_stage_db(48_000, frequency, &TONE_DB, tone_preamp_db);
+            assert!((tone.response_db(frequency) - active).abs() < 1e-3);
+            assert!((tone.bypass_response_db(frequency) - bypassed).abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn zero_merged_gains_are_bit_exact_identity() {
+        let correction = CorrectionCoreBank::from_settings_with_merged_graphic(
+            48_000,
+            &nf_correction::CorrectionSettings {
+                enabled: true,
+                source: nf_correction::CorrectionSource::Headphone,
+                bands: Vec::new(),
+                preamp_db: 0.0,
+            },
+            [0.0; GRAPHIC_BAND_COUNT],
+        )
+        .expect("zero correction");
+        let tone = ToneBank::from_settings_with_correction(
+            48_000,
+            &GlobalEq::default(),
+            &correction.merged_graphic_db(),
+        )
+        .expect("zero tone");
+        let mut processor = MonitorProcessor::new(48_000);
+        processor.set_banks(BankSet::new(correction, tone, false));
+
+        let input: Vec<f32> = (0..512).map(|n| (n as f32 * 0.37).sin() * 0.5).collect();
+        for settings in [
+            MonitorSettings::default(),
+            MonitorSettings {
+                bypass: true,
+                ..MonitorSettings::default()
+            },
+        ] {
+            let mut left = input.clone();
+            let mut right = input.clone();
+            processor.process_block(&mut left, &mut right, &settings);
+            assert_eq!(bits(&left), bits(&input));
+            assert_eq!(bits(&right), bits(&input));
+        }
+    }
+
+    #[test]
+    fn merged_gains_are_validated_on_the_control_thread() {
+        let tone_eq = GlobalEq::default();
+        let mut gains = [0.0_f32; GRAPHIC_BAND_COUNT];
+        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_ok());
+        gains[2] = f32::NAN;
+        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_err());
+        gains[2] = 13.0;
+        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_err());
     }
 }
