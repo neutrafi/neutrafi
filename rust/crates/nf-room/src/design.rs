@@ -404,8 +404,8 @@ pub fn band_poles_inside_unit_circle(band: &RoomBand, sample_rate: u32) -> bool 
         band.gain_db as f32,
         band.q as f32,
     );
-    let a1 = f64::from(coefficients.a1);
-    let a2 = f64::from(coefficients.a2);
+    let a1 = coefficients.a1;
+    let a2 = coefficients.a2;
     let discriminant = a1 * a1 - 4.0 * a2;
     if discriminant >= 0.0 {
         let root = discriminant.sqrt();

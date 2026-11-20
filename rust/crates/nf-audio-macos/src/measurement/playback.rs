@@ -286,7 +286,7 @@ pub fn play_sweep(
     let hook = options.hook.take();
     let mut backend = options.backend.take().unwrap_or_else(default_backend);
     let mut guard = HookGuard::suspend(hook)?;
-    let cancel = options.cancel.take().unwrap_or_else(CancelToken::new);
+    let cancel = options.cancel.take().unwrap_or_default();
     let duration_ms = plan.duration_ms();
     let outcome = backend.play(&plan, &cancel);
     backend.stop();
