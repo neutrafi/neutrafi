@@ -23,6 +23,7 @@ sha2.workspace = true
 nf-remote-server = { path = "../../crates/nf-remote-server" }
 nf-remote-proto = { path = "../../crates/nf-remote-proto" }
 nf-devices = { path = "../../crates/nf-devices" }
+tauri-plugin-dialog = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }

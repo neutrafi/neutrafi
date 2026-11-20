@@ -312,7 +312,17 @@ export function RemoteDevices() {
             {devices.map((device) => (
               <li key={device.id} className="flex flex-wrap items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="text-[12px] font-medium">{device.label}</p>
+                  <p className="flex items-center gap-2 text-[12px] font-medium">
+                    {device.label}
+                    {device.connected && (
+                      <span
+                        data-testid={`device-connected-${device.id}`}
+                        className="rounded-control bg-[var(--nf-color-feedback-live-surface)] px-1.5 py-0.5 font-mono text-[9px] font-normal uppercase tracking-wide text-[var(--nf-color-feedback-live)]"
+                      >
+                        Connected now
+                      </span>
+                    )}
+                  </p>
                   <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
                     Paired {formatWhen(device.pairedAt)} · Last seen {formatWhen(device.lastSeenAt)}
                   </p>

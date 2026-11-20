@@ -279,6 +279,7 @@ function seedRemoteDevices(): RemoteDevice[] {
       label: 'Studio iPhone',
       pairedAt: '2026-11-18T10:00:00Z',
       lastSeenAt: '2026-11-18T10:05:00Z',
+      connected: false,
     },
   ]
 }
@@ -394,10 +395,29 @@ function currentRemotePairing(): RemotePairing | null {
   return remotePairing
 }
 
+/** Paired devices holding an open connection. The preview phone is "connected"
+ *  while the simulated survey join is active. */
+function liveDeviceIds(): string[] {
+  return remoteOn && remoteSurvey?.phoneJoined ? remoteDevices.map((device) => device.id) : []
+}
+
+function remoteDeviceRows(): RemoteDevice[] {
+  const live = liveDeviceIds()
+  return clone(remoteDevices).map((device) => ({ ...device, connected: live.includes(device.id) }))
+}
+
 function remoteStatus(): RemoteStatus {
   if (!remoteOn) {
-    return { enabled: false, running: false, desktopName: 'Studio Mac', mdns: false }
+    return {
+      enabled: false,
+      running: false,
+      desktopName: 'Studio Mac',
+      mdns: false,
+      connectedPhones: 0,
+      connectedDeviceIds: [],
+    }
   }
+  const live = liveDeviceIds()
   return {
     enabled: true,
     running: true,
@@ -408,6 +428,8 @@ function remoteStatus(): RemoteStatus {
     path: '/v1',
     mdns: true,
     pairing: currentRemotePairing() ?? undefined,
+    connectedPhones: live.length,
+    connectedDeviceIds: live,
   }
 }
 
@@ -864,11 +886,11 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'remote_pairing_start':
       return startRemotePairing() as T
     case 'remote_devices_list':
-      return { devices: clone(remoteDevices) } as T
+      return { devices: remoteDeviceRows() } as T
     case 'remote_devices_revoke': {
       const id = String(args?.id ?? '')
       remoteDevices = remoteDevices.filter((device) => device.id !== id)
-      return { devices: clone(remoteDevices) } as T
+      return { devices: remoteDeviceRows() } as T
     }
     case 'remote_survey_start':
       return startRemoteSurvey(
@@ -1072,14 +1094,14 @@ function mockDiagnostics<T>(command: string, args?: Record<string, unknown>): T 
         remoteOn
           ? {
               status: 'pass',
-              summary: `Remote is listening on port 8443 with a pinned certificate. ${remoteDevices.length} paired phone(s) on record.`,
+              summary: `Remote is listening on port 8443 with a pinned certificate. ${liveDeviceIds().length} phone connection(s) open right now.`,
               enabled: true,
               running: true,
               port: 8443,
               mdns: true,
               certificatePin: MOCK_REMOTE_PIN,
               pairedDevices: remoteDevices.length,
-              recentlySeen: 0,
+              connectedPhones: liveDeviceIds().length,
             }
           : {
               status: 'skipped',
@@ -1090,7 +1112,7 @@ function mockDiagnostics<T>(command: string, args?: Record<string, unknown>): T 
               mdns: false,
               certificatePin: null,
               pairedDevices: remoteDevices.length,
-              recentlySeen: 0,
+              connectedPhones: 0,
             }
       ) as T
     case 'diagnostics_report_path':

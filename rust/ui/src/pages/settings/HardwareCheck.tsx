@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { save } from '@tauri-apps/plugin-dialog'
 import { Button } from '@/components/ui/button'
+import { isTauri } from '@/lib/api'
 import * as diag from '@/lib/diagnosticsApi'
 import type {
   AppExclusionCheck,
@@ -33,7 +35,7 @@ const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> = [
   { id: 'correction', title: 'Correction stage', hint: 'Enables a test correction, toggles bypass and checks the crossfade and alignment delay. No audio plays.' },
   { id: 'exclusion', title: 'App exclusions', hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.' },
   { id: 'survey', title: 'Survey persistence', hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.' },
-  { id: 'phone', title: 'Phone link', hint: 'Remote listener status and pinned certificate. Never shows secrets.' },
+  { id: 'phone', title: 'Phone link', hint: 'Remote listener, pinned certificate and whether a paired phone is connected right now. Never shows secrets.' },
 ]
 
 const STATUS_LABEL: Record<CheckStatus, string> = {
@@ -365,7 +367,18 @@ export function HardwareCheck() {
       }
     })
     try {
-      setExported(await diag.diagnosticsExportReport(reportPath, checks))
+      let base = reportPath
+      if (isTauri) {
+        // The native Save panel picks the folder; the backend writes `<stem>.md`
+        // and `<stem>.json` next to it. Cancelling leaves the report unwritten.
+        const chosen = await save({
+          defaultPath: reportPath ? `${reportPath}.md` : undefined,
+          filters: [{ name: 'Markdown report', extensions: ['md'] }],
+        })
+        if (!chosen) return
+        base = chosen
+      }
+      setExported(await diag.diagnosticsExportReport(base, checks))
     } catch (caught) {
       setError(errorText(caught))
     }
@@ -623,24 +636,31 @@ export function HardwareCheck() {
             Export report
           </h3>
           <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            Writes a Markdown and a JSON file to this path. The home folder appears as ~. No email,
-            account name, serial numbers or device IDs are included. Nothing is uploaded.
+            Writes a Markdown and a JSON file with the same name. The home folder appears as ~. No
+            email, account name, serial numbers or device IDs are included. Nothing is uploaded.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
-            Report path (without extension)
-            <input
-              type="text"
-              aria-label="Report path"
-              value={reportPath}
-              spellCheck={false}
-              onChange={(event) => setReportPath(event.target.value)}
-              className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 font-mono text-[11px]"
-            />
-          </label>
-          <Button size="sm" onClick={() => void exportReport()} disabled={!reportPath.trim()}>
-            Export report
+          {!isTauri && (
+            // Browser preview only: there is no native Save panel to ask.
+            <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
+              Report path (without extension)
+              <input
+                type="text"
+                aria-label="Report path"
+                value={reportPath}
+                spellCheck={false}
+                onChange={(event) => setReportPath(event.target.value)}
+                className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 font-mono text-[11px]"
+              />
+            </label>
+          )}
+          <Button
+            size="sm"
+            onClick={() => void exportReport()}
+            disabled={!isTauri && !reportPath.trim()}
+          >
+            Export report…
           </Button>
         </div>
         {exported && (

@@ -49,9 +49,6 @@ pub const SWEEP_LEVEL_MAX_DBFS: f32 = -12.0;
 pub const ARRIVAL_LIMIT_MS: f64 = 20.0;
 /// Below this SNR the arrival timing is not trusted.
 pub const SNR_MIN_DB: f64 = 20.0;
-/// A phone seen within this many seconds counts as connected.
-pub const RECENT_PHONE_SECS: u64 = 600;
-
 const CHECK_SAMPLE_RATE: u32 = 48_000;
 const CHECK_DURATION_S: f64 = 2.0;
 const VOLUME_STEP: f32 = 0.01;
@@ -1155,23 +1152,12 @@ pub struct PhoneLinkCheck {
     /// Certificate pin (`sha256:…`). A public fingerprint, not a secret.
     pub certificate_pin: Option<String>,
     pub paired_devices: usize,
-    pub recently_seen: usize,
+    /// Authenticated phone connections open right now.
+    pub connected_phones: usize,
 }
 
-/// Compare two UTC timestamps in the `YYYY-MM-DDTHH:MM:SS` form the remote
-/// store writes. Lexicographic order matches time order for that form.
-pub(crate) fn recently_seen(last_seen: &str, cutoff: &str) -> bool {
-    match (last_seen.get(..19), cutoff.get(..19)) {
-        (Some(seen), Some(cut)) => seen >= cut,
-        _ => false,
-    }
-}
-
-pub(crate) fn phone_verdict(
-    status: &RemoteStatus,
-    paired_devices: usize,
-    recently_seen: usize,
-) -> PhoneLinkCheck {
+pub(crate) fn phone_verdict(status: &RemoteStatus, paired_devices: usize) -> PhoneLinkCheck {
+    let connected = status.connected_phones;
     let (state, summary) = if !status.running {
         (
             "skipped",
@@ -1181,10 +1167,10 @@ pub(crate) fn phone_verdict(
         ("fail", "Remote is listening but no certificate pin is available.".to_string())
     } else {
         let port = status.port.map(|port| port.to_string()).unwrap_or_else(|| "unknown".to_string());
-        let phones = if recently_seen > 0 {
-            format!("{recently_seen} paired phone(s) seen in the last 10 minutes.")
+        let phones = if connected > 0 {
+            format!("{connected} phone connection(s) open right now.")
         } else {
-            "No paired phone has been seen in the last 10 minutes.".to_string()
+            "No paired phone is connected right now.".to_string()
         };
         ("pass", format!("Remote is listening on port {port} with a pinned certificate. {phones}"))
     };
@@ -1197,7 +1183,7 @@ pub(crate) fn phone_verdict(
         mdns: status.mdns,
         certificate_pin: status.pin.clone(),
         paired_devices,
-        recently_seen,
+        connected_phones: connected,
     }
 }
 
@@ -1208,17 +1194,7 @@ pub fn diagnostics_phone_link(app: AppHandle) -> Result<PhoneLinkCheck, CommandE
     let devices = remote_commands::remote_devices_list(app)
         .map_err(|error| CommandError::new(error.code, error.message))?
         .devices;
-    let cutoff = iso_utc(unix_secs().saturating_sub(RECENT_PHONE_SECS));
-    let recent = devices
-        .iter()
-        .filter(|device| {
-            device
-                .last_seen_at
-                .as_deref()
-                .is_some_and(|seen| recently_seen(seen, &cutoff))
-        })
-        .count();
-    Ok(phone_verdict(&status, devices.len(), recent))
+    Ok(phone_verdict(&status, devices.len()))
 }
 
 // ---------------------------------------------------------------------------
@@ -1531,6 +1507,16 @@ pub(crate) fn resolve_report_base(path: &str, home: Option<&str>) -> Result<Path
             "Enter an absolute path, for example ~/Documents/hardware-check.",
         ));
     }
+    // The report stays in the folder the user picked; `..` could climb out.
+    if base
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir))
+    {
+        return Err(CommandError::new(
+            "report.path",
+            "The report path cannot contain .. parts.",
+        ));
+    }
     let lower = expanded.to_ascii_lowercase();
     if lower.ends_with(".md") || lower.ends_with(".json") {
         base.set_extension("");
@@ -1792,6 +1778,7 @@ mod tests {
         assert!(resolve_report_base("relative/report", None).is_err());
         assert!(resolve_report_base("~/x", None).is_err());
         assert!(resolve_report_base("/definitely/not/a/folder/report", None).is_err());
+        assert!(resolve_report_base(&format!("{temp_str}/../report.md"), None).is_err());
     }
 
     #[test]
@@ -1799,13 +1786,6 @@ mod tests {
         assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
         assert_eq!(iso_utc(1_700_000_000), "2023-11-14T22:13:20Z");
         assert_eq!(iso_utc(951_782_400), "2000-02-29T00:00:00Z");
-    }
-
-    #[test]
-    fn recently_seen_compares_utc_timestamps() {
-        assert!(recently_seen("2026-11-20T10:05:00Z", "2026-11-20T10:00:00Z"));
-        assert!(!recently_seen("2026-11-19T23:59:59Z", "2026-11-20T10:00:00Z"));
-        assert!(!recently_seen("", "2026-11-20T10:00:00Z"));
     }
 
     #[test]
@@ -2052,8 +2032,10 @@ mod tests {
             path: None,
             mdns: false,
             pairing: None,
+            connected_phones: 0,
+            connected_device_ids: Vec::new(),
         };
-        assert_eq!(phone_verdict(&off, 0, 0).status, "skipped");
+        assert_eq!(phone_verdict(&off, 0).status, "skipped");
 
         let on = RemoteStatus {
             enabled: true,
@@ -2061,17 +2043,30 @@ mod tests {
             pin: Some("sha256:abcd".to_string()),
             port: Some(8443),
             mdns: true,
+            connected_phones: 1,
+            connected_device_ids: vec!["dev_a".to_string()],
             ..off.clone()
         };
-        let verdict = phone_verdict(&on, 2, 1);
+        let verdict = phone_verdict(&on, 2);
         assert_eq!(verdict.status, "pass");
         assert_eq!(verdict.certificate_pin.as_deref(), Some("sha256:abcd"));
+        assert_eq!(verdict.connected_phones, 1);
         assert!(verdict.summary.contains("port 8443"));
-        assert!(verdict.summary.contains("1 paired phone"));
+        assert!(verdict.summary.contains("1 phone connection"));
+        assert!(!verdict.summary.contains("10 minutes"));
         assert!(!verdict.summary.to_lowercase().contains("token"));
 
+        let idle = RemoteStatus {
+            connected_phones: 0,
+            connected_device_ids: Vec::new(),
+            ..on.clone()
+        };
+        let verdict = phone_verdict(&idle, 2);
+        assert_eq!(verdict.status, "pass");
+        assert!(verdict.summary.contains("No paired phone is connected right now."));
+
         let no_pin = RemoteStatus { pin: None, ..on };
-        assert_eq!(phone_verdict(&no_pin, 0, 0).status, "fail");
+        assert_eq!(phone_verdict(&no_pin, 0).status, "fail");
     }
 
     #[test]

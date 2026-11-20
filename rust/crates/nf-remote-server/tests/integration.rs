@@ -798,3 +798,93 @@ async fn survey_ended_is_a_valid_server_event() {
     );
     assert!(message.to_json().is_ok());
 }
+
+fn test_hello() -> nf_remote_proto::Hello {
+    nf_remote_proto::Hello {
+        client_name: "Test Phone".to_string(),
+        client_version: "1.0.0".to_string(),
+        platform: nf_remote_proto::Platform::Other,
+        capabilities: vec![
+            nf_remote_proto::Capability::Control,
+            nf_remote_proto::Capability::SurveyMic,
+        ],
+    }
+}
+
+/// Poll the live registry; the server updates it on its own task.
+async fn wait_for_live(server: &RemoteServer, expected: usize) {
+    for _ in 0..300 {
+        if server.live_connections().connections == expected {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!(
+        "live connections never reached {expected}: {:?}",
+        server.live_connections()
+    );
+}
+
+/// Authenticate a socket with a pairing token and return the auth_ok token.
+async fn authenticate(socket: &mut Socket, token: &str) -> Option<String> {
+    send(socket, "h-1", MessageBody::Hello(test_hello())).await;
+    receive(socket).await;
+    send(
+        socket,
+        "a-1",
+        MessageBody::Auth(nf_remote_proto::Auth {
+            method: nf_remote_proto::AuthMethod::PairingToken,
+            token: Some(token.to_string()),
+            code: None,
+            device_name: Some("Test Phone".to_string()),
+        }),
+    )
+    .await;
+    match receive(socket).await.body {
+        MessageBody::AuthOk(ack) => ack.pairing_token,
+        other => panic!("expected auth_ok, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn live_count_follows_authenticated_sockets_only() {
+    let (server, _backend, dir) = start_server("live").await;
+    assert_eq!(server.live_connections().connections, 0);
+    let ticket = server.start_pairing().expect("pairing armed");
+
+    // A socket that never authenticates is never counted.
+    let mut unauthenticated = connect(&server, &server.pin()).await.expect("connect");
+    send(&mut unauthenticated, "h-0", MessageBody::Hello(test_hello())).await;
+    receive(&mut unauthenticated).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(server.live_connections().connections, 0);
+
+    // First pairing authenticates and counts as one live connection.
+    let mut phone = connect(&server, &server.pin()).await.expect("connect");
+    let pairing_token = authenticate(&mut phone, &ticket.token)
+        .await
+        .expect("first pairing returns a long-lived token");
+    wait_for_live(&server, 1).await;
+    let device_id = server.devices().unwrap()[0].id.clone();
+    let snapshot = server.live_connections();
+    assert!(snapshot.is_connected(&device_id));
+    assert_eq!(snapshot.device_ids, vec![device_id.clone()]);
+
+    // A clean close (close frame) releases it.
+    phone.close(None).await.expect("close frame");
+    wait_for_live(&server, 0).await;
+    assert!(!server.live_connections().is_connected(&device_id));
+
+    // A dropped socket with no close frame releases it too.
+    let mut reconnect = connect(&server, &server.pin()).await.expect("connect");
+    authenticate(&mut reconnect, &pairing_token).await;
+    wait_for_live(&server, 1).await;
+    drop(reconnect);
+    wait_for_live(&server, 0).await;
+
+    // The unauthenticated socket is still open and still uncounted.
+    assert_eq!(server.live_connections().connections, 0);
+    drop(unauthenticated);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -195,6 +195,8 @@ export function PhoneHandoff({
   const completed = survey?.completed ?? false
   const phoneJoined = survey?.phoneJoined ?? false
   const currentPoint = survey?.points.find((point) => point.status === 'current')
+  // Live authenticated connection, from the remote server, before the survey join.
+  const phoneConnected = (status?.remote.connectedPhones ?? 0) > 0
 
   const connection = useMemo(() => {
     if (completed) {
@@ -232,6 +234,17 @@ export function PhoneHandoff({
         spin: true,
       }
     }
+    if (phoneConnected) {
+      return {
+        icon: Loader2,
+        color: 'var(--nf-color-feedback-measuring)',
+        surface: 'var(--nf-color-feedback-measuring-surface)',
+        title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
+        copy: 'The phone is connected to this Mac and waiting to join the survey.',
+        label: 'Connected',
+        spin: true,
+      }
+    }
     return {
       icon: Loader2,
       color: 'var(--nf-color-feedback-measuring)',
@@ -241,7 +254,7 @@ export function PhoneHandoff({
       label: 'Waiting',
       spin: true,
     }
-  }, [busy, completed, currentPoint, phoneJoined])
+  }, [busy, completed, currentPoint, phoneConnected, phoneJoined])
   const StatusIcon = connection.icon
 
   const simulateJoin = async () => {

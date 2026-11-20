@@ -219,6 +219,10 @@ export interface RemoteStatus {
   path?: string
   mdns: boolean
   pairing?: RemotePairing
+  /** Authenticated phone connections open right now (sockets, not devices). */
+  connectedPhones: number
+  /** Paired device ids with at least one open authenticated connection. */
+  connectedDeviceIds: string[]
 }
 
 export interface RemoteDevice {
@@ -226,6 +230,8 @@ export interface RemoteDevice {
   label: string
   pairedAt: string
   lastSeenAt?: string
+  /** True while the phone holds an authenticated connection. */
+  connected: boolean
 }
 
 export interface RemoteDevices {

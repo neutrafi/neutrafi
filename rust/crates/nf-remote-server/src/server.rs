@@ -13,6 +13,7 @@
 use crate::advertise::{AdvertiseError, Advertisement, AdvertisementConfig};
 use crate::backend::{BackendError, CapturedPoint, RemoteBackend};
 use crate::config::{self, ConfigError, RemoteServerConfig};
+use crate::live::{LiveConnections, LiveGuard, LiveSnapshot};
 use crate::pairing::{PairingManager, PairingTicket, VerifyResult};
 use crate::rate::{SlidingWindow, TokenBucket};
 use crate::store::{
@@ -52,6 +53,10 @@ const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_CAPTURE_BYTES: usize = 128 * 1024;
 /// Capture chunks accepted per second per connection.
 const CAPTURE_CHUNKS_PER_SEC: f64 = 32.0;
+/// Ping cadence. A live phone answers each ping, so any inbound frame counts.
+const PING_INTERVAL: Duration = Duration::from_secs(30);
+/// A connection with no inbound frame for this long is treated as dropped.
+const IDLE_LIMIT: Duration = Duration::from_secs(90);
 
 struct Inner {
     config: RemoteServerConfig,
@@ -72,6 +77,7 @@ struct Inner {
     auth_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
     hello_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
     sessions: Mutex<HashMap<String, SessionToken>>,
+    live: Arc<LiveConnections>,
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +169,7 @@ impl RemoteServer {
             auth_windows: Mutex::new(HashMap::new()),
             hello_windows: Mutex::new(HashMap::new()),
             sessions: Mutex::new(HashMap::new()),
+            live: Arc::new(LiveConnections::default()),
         });
         let server = Arc::new(Self { inner, local_addr });
         let accept_server = server.clone();
@@ -248,6 +255,12 @@ impl RemoteServer {
     /// Forget a device. `true` means a row was removed.
     pub fn revoke_device(&self, id: &str) -> Result<bool, ServerError> {
         Ok(self.inner.devices.revoke(id)?)
+    }
+
+    /// Authenticated phone connections right now. Sockets that have not
+    /// completed `auth` are never counted.
+    pub fn live_connections(&self) -> LiveSnapshot {
+        self.inner.live.snapshot()
     }
 
     /// Whether mDNS is currently registered.
@@ -339,11 +352,12 @@ impl RemoteServer {
     ) {
         let mut state_rx = self.inner.state_tx.subscribe();
         let mut ping = tokio::time::interval_at(
-            tokio::time::Instant::now() + Duration::from_secs(30),
-            Duration::from_secs(30),
+            tokio::time::Instant::now() + PING_INTERVAL,
+            PING_INTERVAL,
         );
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut connection = ConnectionState::new();
+        let mut last_heard = Instant::now();
 
         loop {
             if self.inner.shutdown.load(Ordering::SeqCst) {
@@ -357,6 +371,7 @@ impl RemoteServer {
                 }
                 incoming = websocket.next() => {
                     let Some(incoming) = incoming else { break };
+                    last_heard = Instant::now();
                     match incoming {
                         Ok(WsMessage::Text(text)) => {
                             match self.handle_text(&mut websocket, &mut connection, peer, text.as_str()).await {
@@ -400,6 +415,10 @@ impl RemoteServer {
                     }
                 }
                 _ = ping.tick() => {
+                    if last_heard.elapsed() > IDLE_LIMIT {
+                        // A cable pull or a sleeping radio leaves no close frame.
+                        break;
+                    }
                     if websocket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {
                         break;
                     }
@@ -745,7 +764,7 @@ impl RemoteServer {
                 },
             );
         }
-        connection.authenticate(&device_id);
+        connection.authenticate(&device_id, &self.inner.live);
 
         let resume = self.inner.backend.resume_hint(&device_id);
         let auth_ok = AuthOk {
@@ -1507,6 +1526,8 @@ struct PendingUpload {
 struct ConnectionState {
     hello_seen: bool,
     device_id: Option<String>,
+    /// Held from a successful `auth` until this connection state is dropped.
+    live: Option<LiveGuard>,
     joined: Option<JoinedSurvey>,
     uploads: HashMap<(String, String), PendingUpload>,
     upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
@@ -1521,6 +1542,7 @@ impl ConnectionState {
         Self {
             hello_seen: false,
             device_id: None,
+            live: None,
             joined: None,
             uploads: HashMap::new(),
             upload_hashes: HashMap::new(),
@@ -1539,8 +1561,9 @@ impl ConnectionState {
         self.device_id.as_deref()
     }
 
-    fn authenticate(&mut self, device_id: &str) {
+    fn authenticate(&mut self, device_id: &str, registry: &Arc<LiveConnections>) {
         self.device_id = Some(device_id.to_string());
+        self.live = Some(LiveGuard::new(registry, device_id));
     }
 
     fn joined_status(&self) -> Option<SurveyStatus> {

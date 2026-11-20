@@ -145,7 +145,7 @@ describe('HardwareCheck', () => {
       expect(within(cardFor('survey')).getByTestId('check-status')).toHaveTextContent('Pass'),
     )
 
-    await user.click(screen.getByRole('button', { name: 'Export report' }))
+    await user.click(screen.getByRole('button', { name: 'Export report…' }))
     expect(await screen.findByTestId('report-exported')).toHaveTextContent(
       '~/Documents/Neutrafi-hardware-check-20261120-100000.md',
     )

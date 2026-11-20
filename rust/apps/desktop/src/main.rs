@@ -589,6 +589,7 @@ fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError>
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let captures = capture_store::CaptureStore::with_root(&data_dir);

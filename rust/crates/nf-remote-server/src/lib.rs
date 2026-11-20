@@ -49,6 +49,7 @@ pub mod store;
 pub mod tls;
 
 mod advertise;
+mod live;
 mod server;
 
 pub use backend::{
@@ -59,6 +60,7 @@ pub use config::{
     BindMode, ConfigError, RemoteServerConfig, DEFAULT_PAIRING_WINDOW, DEFAULT_PATH, DEFAULT_PORT,
     DEFAULT_SESSION_LIFETIME,
 };
+pub use live::LiveSnapshot;
 pub use pairing::{PairingManager, PairingTicket, VerifyResult};
 pub use server::{RemoteServer, ServerError, ServerInfo};
 pub use store::{PairedDevice, StoreError};

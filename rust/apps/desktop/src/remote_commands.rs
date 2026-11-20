@@ -52,12 +52,25 @@ pub struct RemoteStatus {
     pub path: Option<String>,
     pub mdns: bool,
     pub pairing: Option<RemotePairing>,
+    /// Authenticated phone connections open right now (sockets, not devices).
+    pub connected_phones: usize,
+    /// Paired device ids with at least one open authenticated connection.
+    pub connected_device_ids: Vec<String>,
+}
+
+/// A paired phone plus whether it has an open authenticated connection.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteDeviceEntry {
+    #[serde(flatten)]
+    pub device: PairedDevice,
+    pub connected: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDevices {
-    pub devices: Vec<PairedDevice>,
+    pub devices: Vec<RemoteDeviceEntry>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -642,11 +655,17 @@ pub fn remote_survey_status(app: AppHandle) -> Result<RemoteSurveyStatus, Remote
 #[tauri::command]
 pub fn remote_devices_list(app: AppHandle) -> Result<RemoteDevices, RemoteError> {
     let manager = manager(&app)?;
-    let devices = manager
-        .current()
-        .map(|server| server.devices())
-        .transpose()?
-        .unwrap_or_default();
+    let (devices, live) = match manager.current() {
+        Some(server) => (server.devices()?, server.live_connections()),
+        None => (Vec::new(), Default::default()),
+    };
+    let devices = devices
+        .into_iter()
+        .map(|device| {
+            let connected = live.is_connected(&device.id);
+            RemoteDeviceEntry { device, connected }
+        })
+        .collect();
     Ok(RemoteDevices { devices })
 }
 
@@ -668,6 +687,7 @@ fn status_for(
         let pairing = server
             .pairing_status()
             .map(|ticket| pairing_view(&server, ticket));
+        let live = server.live_connections();
         Ok(RemoteStatus {
             enabled: true,
             running: true,
@@ -678,6 +698,8 @@ fn status_for(
             path: Some(info.path),
             mdns: info.advertised,
             pairing,
+            connected_phones: live.connections,
+            connected_device_ids: live.device_ids,
         })
     } else {
         Ok(RemoteStatus {
@@ -690,6 +712,8 @@ fn status_for(
             path: None,
             mdns: false,
             pairing: None,
+            connected_phones: 0,
+            connected_device_ids: Vec::new(),
         })
     }
 }

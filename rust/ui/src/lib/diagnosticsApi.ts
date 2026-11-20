@@ -129,7 +129,8 @@ export interface PhoneLinkCheck {
   mdns: boolean
   certificatePin: string | null
   pairedDevices: number
-  recentlySeen: number
+  /** Authenticated phone connections open right now. */
+  connectedPhones: number
 }
 
 export interface ExportResult {
