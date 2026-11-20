@@ -16,6 +16,7 @@ import {
 } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 import { RemoteDevices } from '@/pages/settings/RemoteDevices'
+import { HardwareCheck } from '@/pages/settings/HardwareCheck'
 
 type SettingsSection =
   | 'appearance'
@@ -41,7 +42,7 @@ const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
 ]
 
 const STUBS: Record<
-  Exclude<SettingsSection, 'appearance' | 'remote'>,
+  Exclude<SettingsSection, 'appearance' | 'remote' | 'diagnostics'>,
   { title: string; purpose: string; body: string; designRef: string }
 > = {
   general: {
@@ -73,12 +74,6 @@ const STUBS: Record<
     purpose: 'Local-only data, recording disclosure, catalogue network and clear-all.',
     body: 'No account, no telemetry, no cloud audio. The privacy controls are designed and remain local-only by contract.',
     designRef: 'the interface spec §8 · S-SET-PRIVACY',
-  },
-  diagnostics: {
-    title: 'Diagnostics',
-    purpose: 'Support report, restart audio and a structured session summary.',
-    body: 'Diagnostics need the real audio engine. The designed support report is stubbed here rather than showing invented numbers.',
-    designRef: 'the interface spec §8 · S-SET-DIAGNOSTICS',
   },
   about: {
     title: 'About',
@@ -131,6 +126,8 @@ export function SettingsPage({
             <AppearancePanel />
           ) : section === 'remote' ? (
             <RemoteDevices />
+          ) : section === 'diagnostics' ? (
+            <HardwareCheck />
           ) : (
             <div data-testid={`settings-${section}`}>
               <h2 className="text-[17px] font-semibold leading-6">{STUBS[section].title}</h2>

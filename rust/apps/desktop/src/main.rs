@@ -3,6 +3,7 @@
 use neutrafi_desktop::capture_store;
 mod correction_commands;
 mod device_commands;
+mod diagnostics_commands;
 mod measure_commands;
 mod plugin_ipc;
 mod profile_store;
@@ -682,6 +683,16 @@ fn main() {
             remote_commands::remote_survey_status,
             remote_commands::remote_devices_list,
             remote_commands::remote_devices_revoke,
+            diagnostics_commands::diagnostics_devices,
+            diagnostics_commands::diagnostics_play_sweep,
+            diagnostics_commands::diagnostics_stop_audio,
+            diagnostics_commands::diagnostics_loopback,
+            diagnostics_commands::diagnostics_correction,
+            diagnostics_commands::diagnostics_app_exclusion,
+            diagnostics_commands::diagnostics_survey_roundtrip,
+            diagnostics_commands::diagnostics_phone_link,
+            diagnostics_commands::diagnostics_report_path,
+            diagnostics_commands::diagnostics_export_report,
             device_commands::outputs_state,
             device_commands::outputs_select_device,
             device_commands::outputs_set_default_profile,

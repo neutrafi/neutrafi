@@ -1,0 +1,2083 @@
+//! Hardware check: guided diagnostics the user runs on their own Mac.
+//!
+//! Tests cannot exercise a real interface, speakers or a phone, so this module
+//! gives the user one page of checks that each report what they observed:
+//!
+//! - devices and a reversible volume write on the default output,
+//! - a quiet sweep played to left, right or both channels (the user confirms
+//!   what they heard in the UI),
+//! - a loopback measurement through a selected input with per-channel arrival,
+//! - the Correction stage control path and its bypass crossfade,
+//! - live-tap exclusion status for one app,
+//! - a throwaway survey recording saved, reloaded, checksummed and deleted,
+//! - the Remote listener and paired-phone state (no secrets),
+//! - a local Markdown + JSON report with the home folder shown as `~`.
+//!
+//! Audio only starts when the user presses Run. Playback is capped well below
+//! full scale and always has a Stop control. Nothing leaves the machine.
+
+use crate::capture_store::{CaptureChannel, CaptureStore, NewCapture};
+use crate::device_commands;
+use crate::remote_commands::{self, RemoteStatus};
+use crate::{AppState, CommandError};
+use nf_devices::{AudioDevice, AudioProcess, DeviceBackend, DeviceKind};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager, State};
+
+#[cfg(target_os = "macos")]
+use crate::measure_commands::build_hook;
+#[cfg(target_os = "macos")]
+use nf_audio_macos::{
+    play_sweep, CancelToken, MeasureConfig, MeasurementResult, MeasurementSession, OutputRoute,
+    PlaybackOptions, SessionEvent, SessionOptions, SweepPlaybackConfig, SweepSpec,
+};
+#[cfg(target_os = "macos")]
+use std::sync::mpsc::RecvTimeoutError;
+
+/// Lowest level the check sweeps may play at, in dBFS.
+pub const SWEEP_LEVEL_MIN_DBFS: f32 = -60.0;
+/// Highest level the check sweeps may play at. Deliberately far below full scale.
+pub const SWEEP_LEVEL_MAX_DBFS: f32 = -12.0;
+/// Largest per-channel arrival difference the Correction "Align arrival times"
+/// control can compensate. Larger values are reported as a warning.
+pub const ARRIVAL_LIMIT_MS: f64 = 20.0;
+/// Below this SNR the arrival timing is not trusted.
+pub const SNR_MIN_DB: f64 = 20.0;
+/// A phone seen within this many seconds counts as connected.
+pub const RECENT_PHONE_SECS: u64 = 600;
+
+const CHECK_SAMPLE_RATE: u32 = 48_000;
+const CHECK_DURATION_S: f64 = 2.0;
+const VOLUME_STEP: f32 = 0.01;
+const VOLUME_TOLERANCE: f32 = 0.005;
+
+// ---------------------------------------------------------------------------
+// Shared run slot: one diagnostic audio job at a time, with a Stop handle.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+struct ActiveRun {
+    stop_requested: bool,
+    token: Option<CancelToken>,
+}
+
+#[cfg(target_os = "macos")]
+static ACTIVE: Mutex<Option<ActiveRun>> = Mutex::new(None);
+
+/// Marks an audio check as running; releases the slot on drop.
+#[cfg(target_os = "macos")]
+struct RunGuard;
+
+#[cfg(target_os = "macos")]
+impl RunGuard {
+    fn begin() -> Result<Self, CommandError> {
+        let mut slot = ACTIVE
+            .lock()
+            .map_err(|_| CommandError::internal("hardware check lock poisoned"))?;
+        if slot.is_some() {
+            return Err(CommandError::new(
+                "diagnostics.busy",
+                "Another hardware check is already playing audio.",
+            ));
+        }
+        *slot = Some(ActiveRun::default());
+        Ok(Self)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        if let Ok(mut slot) = ACTIVE.lock() {
+            *slot = None;
+        }
+    }
+}
+
+/// Hand the running playback or session to the Stop control.
+#[cfg(target_os = "macos")]
+fn attach(token: CancelToken) {
+    if let Ok(mut slot) = ACTIVE.lock() {
+        if let Some(run) = slot.as_mut() {
+            if run.stop_requested {
+                token.cancel();
+            }
+            run.token = Some(token);
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn stop_requested() -> bool {
+    ACTIVE
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|run| run.stop_requested))
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "macos")]
+fn request_stop() -> bool {
+    let Ok(mut slot) = ACTIVE.lock() else {
+        return false;
+    };
+    match slot.as_mut() {
+        Some(run) => {
+            run.stop_requested = true;
+            if let Some(token) = &run.token {
+                token.cancel();
+            }
+            true
+        }
+        None => false,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Check results (the UI sends these back when exporting)
+// ---------------------------------------------------------------------------
+
+/// Status values the report understands. Anything else becomes `notRun`.
+pub const STATUSES: [&str; 4] = ["pass", "fail", "skipped", "notRun"];
+
+/// One check result as the page shows it. `details` is the raw, sanitised
+/// payload that the report carries.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckInput {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub summary: String,
+    #[serde(default)]
+    pub answer: Option<String>,
+    #[serde(default)]
+    pub details: Value,
+}
+
+// ---------------------------------------------------------------------------
+// Devices
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeRow {
+    pub level_percent: f32,
+    pub writable: bool,
+    pub path: String,
+}
+
+/// One device as the page lists it. `uid` is needed to address the device in
+/// later checks; the report strips it.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceRow {
+    pub uid: String,
+    pub name: String,
+    pub kind: String,
+    pub transport: String,
+    pub input_channels: u32,
+    pub output_channels: u32,
+    pub nominal_sample_rate: f64,
+    pub available_sample_rates: Vec<f64>,
+    pub is_default: bool,
+    pub alive: bool,
+    pub volume: Option<VolumeRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeProbe {
+    pub status: String,
+    pub detail: String,
+    pub original_percent: Option<f32>,
+    pub probe_percent: Option<f32>,
+    pub restored_percent: Option<f32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicesCheck {
+    pub status: String,
+    pub summary: String,
+    pub devices: Vec<DeviceRow>,
+    pub volume_test: Option<VolumeProbe>,
+}
+
+pub(crate) fn device_rows(devices: &[AudioDevice]) -> Vec<DeviceRow> {
+    devices
+        .iter()
+        .map(|device| {
+            let is_default = match device.kind {
+                DeviceKind::Output => device.is_default_output,
+                DeviceKind::Input => device.is_default_input,
+            };
+            DeviceRow {
+                uid: device.uid.clone(),
+                name: device.name.clone(),
+                kind: match device.kind {
+                    DeviceKind::Output => "output".to_string(),
+                    DeviceKind::Input => "input".to_string(),
+                },
+                transport: device_commands::transport_label(device.transport).to_string(),
+                input_channels: device.input_channels,
+                output_channels: device.output_channels,
+                nominal_sample_rate: device.nominal_sample_rate,
+                available_sample_rates: device.available_sample_rates.clone(),
+                is_default,
+                alive: device.alive,
+                volume: device.volume.as_ref().map(|volume| VolumeRow {
+                    level_percent: round_percent(volume.level),
+                    writable: volume.writable,
+                    path: volume.path.clone(),
+                }),
+            }
+        })
+        .collect()
+}
+
+fn round_percent(level: f32) -> f32 {
+    (level * 100.0 * 10.0).round() / 10.0
+}
+
+/// The level the write test moves to: one percentage point, toward the middle
+/// of the range so it never clips at either end.
+pub(crate) fn probe_level(level: f32) -> f32 {
+    let next = if level > 0.5 {
+        level - VOLUME_STEP
+    } else {
+        level + VOLUME_STEP
+    };
+    next.clamp(0.0, 1.0)
+}
+
+/// Move the output volume one step, read it back, then restore the original.
+/// The restore runs even when the write or read-back fails.
+pub(crate) fn volume_round_trip(backend: &dyn DeviceBackend, uid: &str) -> VolumeProbe {
+    let skipped = |detail: &str| VolumeProbe {
+        status: "skipped".to_string(),
+        detail: detail.to_string(),
+        original_percent: None,
+        probe_percent: None,
+        restored_percent: None,
+    };
+    let original = match backend.get_volume(uid) {
+        Ok(Some(volume)) if volume.writable => volume,
+        Ok(Some(_)) => return skipped("This output reports its volume as read-only."),
+        Ok(None) => return skipped("This output exposes no volume control."),
+        Err(error) => return skipped(&format!("Volume could not be read: {error}")),
+    };
+    let target = probe_level(original.level);
+    let written = backend.set_volume(uid, target).is_ok();
+    let read_back = backend.get_volume(uid).ok().flatten().map(|v| v.level);
+    let restore_ok = backend.set_volume(uid, original.level).is_ok();
+    let restored = backend.get_volume(uid).ok().flatten().map(|v| v.level);
+
+    let wrote = written && read_back.is_some_and(|level| (level - target).abs() <= VOLUME_TOLERANCE);
+    let restored_ok =
+        restore_ok && restored.is_some_and(|level| (level - original.level).abs() <= VOLUME_TOLERANCE);
+    let detail = match (wrote, restored_ok) {
+        (true, true) => "Stepped the volume by one point and restored it.".to_string(),
+        (false, true) => "The device did not accept the one-point write. Volume was restored.".to_string(),
+        (_, false) => format!(
+            "Volume could not be restored automatically. Set the output volume back to {:.0}% in System Settings.",
+            round_percent(original.level)
+        ),
+    };
+    VolumeProbe {
+        status: if wrote && restored_ok { "pass" } else { "fail" }.to_string(),
+        detail,
+        original_percent: Some(round_percent(original.level)),
+        probe_percent: read_back.map(round_percent),
+        restored_percent: restored.map(round_percent),
+    }
+}
+
+pub(crate) fn devices_verdict(rows: Vec<DeviceRow>, volume_test: Option<VolumeProbe>) -> DevicesCheck {
+    let outputs = rows.iter().filter(|row| row.kind == "output").count();
+    let inputs = rows.iter().filter(|row| row.kind == "input").count();
+    let volume_failed = volume_test
+        .as_ref()
+        .is_some_and(|probe| probe.status == "fail");
+    let (status, mut summary) = if outputs == 0 {
+        ("fail", "No output device was found.".to_string())
+    } else if volume_failed {
+        ("fail", format!("{outputs} output and {inputs} input devices."))
+    } else {
+        ("pass", format!("{outputs} output and {inputs} input devices."))
+    };
+    if let Some(probe) = &volume_test {
+        summary.push(' ');
+        summary.push_str(&probe.detail);
+    }
+    DevicesCheck {
+        status: status.to_string(),
+        summary,
+        devices: rows,
+        volume_test,
+    }
+}
+
+#[tauri::command]
+pub async fn diagnostics_devices(write_test: bool) -> Result<DevicesCheck, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || -> Result<DevicesCheck, CommandError> {
+        let backend = device_commands::service().backend();
+        let devices = backend.list_devices()?;
+        let rows = device_rows(&devices);
+        let volume_test = if write_test {
+            devices
+                .iter()
+                .find(|device| device.kind == DeviceKind::Output && device.is_default_output)
+                .map(|device| volume_round_trip(backend, &device.uid))
+        } else {
+            None
+        };
+        Ok(devices_verdict(rows, volume_test))
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("device check failed: {error}")))?
+}
+
+// ---------------------------------------------------------------------------
+// Sweep playback
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepRequest {
+    pub output_uid: String,
+    /// Output channels to carry the sweep: `[left]`, `[right]` or `[left, right]`.
+    pub channels: Vec<u16>,
+    pub level_dbfs: f32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SweepOutcome {
+    pub completed: bool,
+    pub stopped: bool,
+    pub channels: Vec<u16>,
+    pub level_dbfs: f32,
+    pub duration_ms: u32,
+}
+
+pub(crate) fn validate_sweep_request(request: &SweepRequest) -> Result<(), CommandError> {
+    if request.output_uid.trim().is_empty() {
+        return Err(CommandError::new(
+            "diagnostics.invalid",
+            "Choose an output device first.",
+        ));
+    }
+    let channels = &request.channels;
+    let distinct = channels
+        .iter()
+        .enumerate()
+        .all(|(index, channel)| !channels[..index].contains(channel));
+    if channels.is_empty() || channels.len() > 2 || !distinct {
+        return Err(CommandError::new(
+            "diagnostics.invalid",
+            "Choose the left, the right or both output channels.",
+        ));
+    }
+    if !(SWEEP_LEVEL_MIN_DBFS..=SWEEP_LEVEL_MAX_DBFS).contains(&request.level_dbfs) {
+        return Err(CommandError::new(
+            "diagnostics.level",
+            format!(
+                "The check level must be between {SWEEP_LEVEL_MIN_DBFS} and {SWEEP_LEVEL_MAX_DBFS} dBFS."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The quiet 20 Hz to 20 kHz sweep used by every hardware check.
+#[cfg(target_os = "macos")]
+fn check_sweep_spec() -> SweepSpec {
+    SweepSpec {
+        start_hz: 20.0,
+        end_hz: 20_000.0,
+        duration_s: CHECK_DURATION_S,
+        sample_rate: CHECK_SAMPLE_RATE,
+        fade_s: 0.01,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn route_for(channels: &[u16]) -> OutputRoute {
+    match channels {
+        [single] => OutputRoute::Channel(*single),
+        many => OutputRoute::Channels(many.to_vec()),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn play_check_sweep(
+    app: &AppHandle,
+    request: &SweepRequest,
+) -> Result<SweepOutcome, CommandError> {
+    let token = CancelToken::new();
+    attach(token.clone());
+    let config = SweepPlaybackConfig {
+        output_uid: request.output_uid.clone(),
+        output_channel: u32::from(request.channels[0]),
+        sample_rate: CHECK_SAMPLE_RATE,
+        sweep_spec: check_sweep_spec(),
+        level_dbfs: request.level_dbfs,
+        ..SweepPlaybackConfig::default()
+    };
+    let options = PlaybackOptions::new()
+        .with_output_route(route_for(&request.channels))
+        .with_hook(build_hook(app, true)?)
+        .with_cancel(token.clone());
+    let result = play_sweep(&config, options);
+    let stopped = token.is_cancelled();
+    let outcome = |completed: bool| SweepOutcome {
+        completed,
+        stopped,
+        channels: request.channels.clone(),
+        level_dbfs: request.level_dbfs,
+        duration_ms: (CHECK_DURATION_S * 1_000.0 + 250.0) as u32,
+    };
+    match result {
+        Ok(_) => Ok(outcome(!stopped)),
+        Err(_) if stopped => Ok(outcome(false)),
+        Err(error) => Err(CommandError::new(error.code(), error.to_string())),
+    }
+}
+
+/// Play the check sweep to the chosen output channels. Returns when playback
+/// finishes or Stop is pressed.
+#[tauri::command]
+pub async fn diagnostics_play_sweep(
+    app: AppHandle,
+    request: SweepRequest,
+) -> Result<SweepOutcome, CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        validate_sweep_request(&request)?;
+        let guard = RunGuard::begin()?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = guard;
+            play_check_sweep(&app, &request)
+        })
+        .await
+        .map_err(|error| CommandError::internal(format!("playback worker failed: {error}")))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, request);
+        Err(unsupported())
+    }
+}
+
+/// Stop the sweep or loopback run that is in progress, if any.
+#[tauri::command]
+pub fn diagnostics_stop_audio() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        request_stop()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unsupported() -> CommandError {
+    CommandError::new(
+        "diagnostics.unsupported",
+        "The hardware check plays audio through Core Audio, so it runs on macOS.",
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Loopback measurement
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopbackRequest {
+    pub input_uid: String,
+    #[serde(default)]
+    pub input_channel: u32,
+    pub output_uid: String,
+    pub left_channel: u32,
+    pub right_channel: u32,
+    #[serde(default)]
+    pub loopback_channel: Option<u32>,
+    pub level_dbfs: f32,
+}
+
+/// Per-channel arrival derived from one measurement take.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelArrival {
+    pub direct_delay_ms: f64,
+    pub loopback_delay_ms: Option<f64>,
+    pub snr_db: Option<f64>,
+    pub peak_dbfs: f32,
+    pub clipped: bool,
+    pub too_quiet: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopbackVerdict {
+    pub status: String,
+    pub summary: String,
+    pub latency_ms: f64,
+    pub arrival_difference_ms: f64,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopbackCheck {
+    pub status: String,
+    pub summary: String,
+    pub stopped: bool,
+    pub left: Option<ChannelArrival>,
+    pub right: Option<ChannelArrival>,
+    pub latency_ms: Option<f64>,
+    pub arrival_difference_ms: Option<f64>,
+    pub warnings: Vec<String>,
+}
+
+/// Convert one take's delays (in samples) and metrics into a channel arrival.
+pub(crate) fn arrival_from_samples(
+    direct_delay_samples: f64,
+    snr_db: Option<f64>,
+    loopback_delay_samples: Option<f64>,
+    sample_rate: u32,
+    peak_dbfs: f32,
+    clipped: bool,
+    too_quiet: bool,
+) -> ChannelArrival {
+    let to_ms = |samples: f64| samples / f64::from(sample_rate.max(1)) * 1_000.0;
+    ChannelArrival {
+        direct_delay_ms: to_ms(direct_delay_samples),
+        loopback_delay_ms: loopback_delay_samples.map(to_ms),
+        snr_db,
+        peak_dbfs,
+        clipped,
+        too_quiet,
+    }
+}
+
+/// Judge the left and right arrivals of one loopback run.
+///
+/// Clipping, a signal too quiet to use, or an SNR under [`SNR_MIN_DB`] fails
+/// the check because the timing is not trustworthy. An arrival difference over
+/// [`ARRIVAL_LIMIT_MS`] is a warning: it is a real room or placement property.
+pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) -> LoopbackVerdict {
+    let latency = |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
+    let latency_ms = (latency(left) + latency(right)) / 2.0;
+    let arrival_difference_ms = right.direct_delay_ms - left.direct_delay_ms;
+
+    let mut warnings = Vec::new();
+    let mut failed = false;
+    for (name, arrival) in [("Left", left), ("Right", right)] {
+        if arrival.clipped {
+            failed = true;
+            warnings.push(format!("{name} clipped. Lower the check level and run again."));
+        }
+        if arrival.too_quiet {
+            failed = true;
+            warnings.push(format!(
+                "{name} was too quiet to measure. Raise the check level or check the input gain."
+            ));
+        }
+        match arrival.snr_db {
+            Some(snr) if snr < SNR_MIN_DB => {
+                failed = true;
+                warnings.push(format!(
+                    "{name} SNR is {snr:.0} dB, below {SNR_MIN_DB:.0} dB. Timing is not reliable."
+                ));
+            }
+            None => {
+                failed = true;
+                warnings.push(format!("{name} SNR could not be estimated."));
+            }
+            _ => {}
+        }
+    }
+    if arrival_difference_ms.abs() > ARRIVAL_LIMIT_MS {
+        warnings.push(format!(
+            "The L/R arrival difference is {:.1} ms, more than the {ARRIVAL_LIMIT_MS:.0} ms that Align arrival times can correct.",
+            arrival_difference_ms.abs()
+        ));
+    }
+    let status = if failed { "fail" } else { "pass" };
+    let summary = format!(
+        "Latency {latency_ms:.1} ms, L/R arrival difference {arrival_difference_ms:+.2} ms, peak {:.1} dBFS.",
+        left.peak_dbfs.max(right.peak_dbfs)
+    );
+    LoopbackVerdict {
+        status: status.to_string(),
+        summary,
+        latency_ms,
+        arrival_difference_ms,
+        warnings,
+    }
+}
+
+pub(crate) fn validate_loopback_request(request: &LoopbackRequest) -> Result<(), CommandError> {
+    if request.input_uid.trim().is_empty() || request.output_uid.trim().is_empty() {
+        return Err(CommandError::new(
+            "diagnostics.invalid",
+            "Choose an input and an output device first.",
+        ));
+    }
+    if request.left_channel == request.right_channel {
+        return Err(CommandError::new(
+            "diagnostics.invalid",
+            "The left and right output channels must differ.",
+        ));
+    }
+    if !(SWEEP_LEVEL_MIN_DBFS..=SWEEP_LEVEL_MAX_DBFS).contains(&request.level_dbfs) {
+        return Err(CommandError::new(
+            "diagnostics.level",
+            format!(
+                "The check level must be between {SWEEP_LEVEL_MIN_DBFS} and {SWEEP_LEVEL_MAX_DBFS} dBFS."
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn wait_for_result(session: &MeasurementSession) -> Result<MeasurementResult, CommandError> {
+    loop {
+        match session.recv_timeout(Duration::from_millis(200)) {
+            Ok(SessionEvent::Done(result)) => return Ok(result),
+            Ok(SessionEvent::Error(error)) => {
+                return Err(CommandError::new(error.code(), error.to_string()))
+            }
+            Ok(SessionEvent::Progress(_) | SessionEvent::Level(_)) => {}
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(CommandError::internal(
+                    "measurement worker exited without a result",
+                ))
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn arrival_from_result(result: &MeasurementResult) -> Result<ChannelArrival, CommandError> {
+    let take = result.takes.first().ok_or_else(|| {
+        CommandError::new(
+            "measure.no_signal",
+            "The measurement finished without a usable impulse response.",
+        )
+    })?;
+    Ok(arrival_from_samples(
+        take.direct_delay_samples,
+        take.analysis.snr_db,
+        take.loopback_delay_samples,
+        result.sample_rate,
+        result.diagnostics.peak_dbfs,
+        result.diagnostics.clipped,
+        result.diagnostics.too_quiet,
+    ))
+}
+
+#[cfg(target_os = "macos")]
+fn stopped_loopback() -> LoopbackCheck {
+    LoopbackCheck {
+        status: "skipped".to_string(),
+        summary: "Stopped before the check finished.".to_string(),
+        stopped: true,
+        left: None,
+        right: None,
+        latency_ms: None,
+        arrival_difference_ms: None,
+        warnings: Vec::new(),
+    }
+}
+
+/// Measure left and right in turn through the selected input, then judge the
+/// arrivals. Each channel gets its own exclusive session so the live tap is
+/// suspended and restored around each one.
+#[cfg(target_os = "macos")]
+fn run_loopback(app: &AppHandle, request: &LoopbackRequest) -> Result<LoopbackCheck, CommandError> {
+    let mut arrivals = Vec::with_capacity(2);
+    for channel in [request.left_channel, request.right_channel] {
+        if stop_requested() {
+            return Ok(stopped_loopback());
+        }
+        let config = MeasureConfig {
+            output_uid: request.output_uid.clone(),
+            output_channel: channel,
+            input_uid: request.input_uid.clone(),
+            input_channel: request.input_channel,
+            loopback_channel: request.loopback_channel,
+            sample_rate: CHECK_SAMPLE_RATE,
+            sweep_spec: check_sweep_spec(),
+            level_dbfs: request.level_dbfs,
+            repeats: 1,
+            ..MeasureConfig::default()
+        };
+        config
+            .validate()
+            .map_err(|error| CommandError::new(error.code(), error.to_string()))?;
+        let channel_u16 = u16::try_from(channel)
+            .map_err(|_| CommandError::new("diagnostics.invalid", "Output channel out of range."))?;
+        let options = SessionOptions::new()
+            .with_hook(build_hook(app, true)?)
+            .with_output_route(OutputRoute::Channel(channel_u16));
+        let session = MeasurementSession::start_with(config, options)
+            .map_err(|error| CommandError::new(error.code(), error.to_string()))?;
+        attach(session.cancel_token());
+        let outcome = wait_for_result(&session);
+        let _ = session.join();
+        match outcome {
+            Ok(result) => arrivals.push(arrival_from_result(&result)?),
+            Err(_) if stop_requested() => return Ok(stopped_loopback()),
+            Err(error) => return Err(error),
+        }
+    }
+    let (left, right) = (arrivals[0].clone(), arrivals[1].clone());
+    let verdict = summarize_loopback(&left, &right);
+    Ok(LoopbackCheck {
+        status: verdict.status,
+        summary: verdict.summary,
+        stopped: false,
+        left: Some(left),
+        right: Some(right),
+        latency_ms: Some(verdict.latency_ms),
+        arrival_difference_ms: Some(verdict.arrival_difference_ms),
+        warnings: verdict.warnings,
+    })
+}
+
+#[tauri::command]
+pub async fn diagnostics_loopback(
+    app: AppHandle,
+    request: LoopbackRequest,
+) -> Result<LoopbackCheck, CommandError> {
+    #[cfg(target_os = "macos")]
+    {
+        validate_loopback_request(&request)?;
+        let guard = RunGuard::begin()?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let _guard = guard;
+            run_loopback(&app, &request)
+        })
+        .await
+        .map_err(|error| CommandError::internal(format!("loopback worker failed: {error}")))?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, request);
+        Err(unsupported())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Correction stage
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectionCheck {
+    pub status: String,
+    pub summary: String,
+    pub enabled: bool,
+    pub stage_count: usize,
+    pub bypass_engaged: bool,
+    pub bypass_released: bool,
+    pub channel_delay_ms: [f32; 2],
+    pub crossfade_completed: bool,
+    pub crossfade_settle_ms: f64,
+    pub crossfade_max_error: f64,
+}
+
+/// A small test correction: one broad +3 dB boost at 1 kHz and a 1 ms
+/// alignment on the right channel, the same shape "Align arrival times" writes.
+fn test_correction_settings() -> nf_correction::CorrectionSettings {
+    use nf_correction::{CorrectionSettings, CorrectionSource};
+    use nf_eq::{Channel, FilterKind, ParametricBand};
+    CorrectionSettings {
+        enabled: true,
+        source: CorrectionSource::Room,
+        bands: vec![ParametricBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency_hz: 1_000.0,
+            gain_db: 3.0,
+            q: 1.0,
+            channel: Channel::Both,
+        }],
+        preamp_db: 0.0,
+    }
+}
+
+/// Run the Correction control path on a private stage, so the user's live
+/// Correction settings are never touched. No audio is played.
+pub(crate) fn correction_verdict() -> Result<CorrectionCheck, String> {
+    use crate::correction_commands::CorrectionControl;
+    let mut control = CorrectionControl::default();
+    let enabled = control.set_settings(test_correction_settings())?;
+    let delayed = control.set_channel_delay([0.0, 1.0])?;
+    let engaged = control.set_bypass(true);
+    let released = control.set_bypass(false);
+    let crossfade = control.bypass_crossfade_selftest();
+
+    let checks = [
+        enabled.settings.enabled && enabled.stage_count == 1,
+        delayed.channel_delay_ms == [0.0, 1.0],
+        engaged.bypassed,
+        !released.bypassed,
+        crossfade.completed,
+    ];
+    let passed = checks.iter().all(|ok| *ok);
+    let summary = if passed {
+        format!(
+            "Correction enabled with {} stage. Right channel aligned by {:.1} ms. Bypass crossfade settled in {:.1} ms.",
+            delayed.stage_count, delayed.channel_delay_ms[1], crossfade.settle_ms
+        )
+    } else {
+        "A Correction step did not behave as expected. See the details.".to_string()
+    };
+    Ok(CorrectionCheck {
+        status: if passed { "pass" } else { "fail" }.to_string(),
+        summary,
+        enabled: delayed.settings.enabled,
+        stage_count: delayed.stage_count,
+        bypass_engaged: engaged.bypassed,
+        bypass_released: !released.bypassed,
+        channel_delay_ms: delayed.channel_delay_ms,
+        crossfade_completed: crossfade.completed,
+        crossfade_settle_ms: crossfade.settle_ms,
+        crossfade_max_error: crossfade.max_error,
+    })
+}
+
+#[tauri::command]
+pub fn diagnostics_correction() -> Result<CorrectionCheck, CommandError> {
+    correction_verdict().map_err(CommandError::internal)
+}
+
+// ---------------------------------------------------------------------------
+// App exclusions
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppCandidate {
+    pub identifier: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppExclusionCheck {
+    pub status: String,
+    pub summary: String,
+    pub supported: bool,
+    pub identifier: Option<String>,
+    pub running: bool,
+    pub process_objects: usize,
+    pub live_tap_running: bool,
+    pub excluded_in_live_tap: bool,
+    pub candidates: Vec<AppCandidate>,
+}
+
+/// Candidate apps are the processes that currently output audio, one per
+/// bundle identifier.
+pub(crate) fn exclusion_candidates(processes: &[AudioProcess]) -> Vec<AppCandidate> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut candidates = Vec::new();
+    for process in processes
+        .iter()
+        .filter(|process| process.running_output && !process.bundle_id.trim().is_empty())
+    {
+        if seen.insert(process.bundle_id.trim().to_lowercase()) {
+            candidates.push(AppCandidate {
+                identifier: process.bundle_id.trim().to_string(),
+                name: process.name.clone(),
+            });
+        }
+    }
+    candidates.sort_by_key(|candidate| candidate.name.to_lowercase());
+    candidates
+}
+
+/// Whether one app is currently excluded from the live tap.
+pub(crate) fn exclusion_verdict(
+    identifier: Option<&str>,
+    processes: &[AudioProcess],
+    supported: bool,
+    live_tap_running: bool,
+    excluded_in_live_tap: bool,
+) -> AppExclusionCheck {
+    let candidates = exclusion_candidates(processes);
+    let base = |status: &str, summary: String, running: bool, objects: usize| AppExclusionCheck {
+        status: status.to_string(),
+        summary,
+        supported,
+        identifier: identifier.map(str::to_string),
+        running,
+        process_objects: objects,
+        live_tap_running,
+        excluded_in_live_tap,
+        candidates: candidates.clone(),
+    };
+    let Some(identifier) = identifier.map(str::trim).filter(|value| !value.is_empty()) else {
+        return base("skipped", "Choose an app to check.".to_string(), false, 0);
+    };
+    if !supported {
+        return base(
+            "skipped",
+            "Excluding an app from the live tap needs macOS 14.4 or newer.".to_string(),
+            false,
+            0,
+        );
+    }
+    let resolution = nf_devices::resolve_exclusions(&[identifier.to_string()], processes);
+    let running = resolution.applied.contains(&identifier.to_lowercase());
+    let objects = resolution.objects.len();
+    if !running {
+        return base(
+            "skipped",
+            format!("{identifier} is not playing audio right now. Start audio in the app and check again."),
+            false,
+            0,
+        );
+    }
+    if !live_tap_running {
+        return base(
+            "skipped",
+            "Start system audio so the live tap runs, then check again.".to_string(),
+            true,
+            objects,
+        );
+    }
+    if !excluded_in_live_tap {
+        return base(
+            "skipped",
+            format!("{identifier} is not in the live exclusion list. Add it under Apps, then check again."),
+            true,
+            objects,
+        );
+    }
+    if objects == 0 {
+        return base(
+            "fail",
+            format!("{identifier} is excluded, but no process object matched it."),
+            true,
+            0,
+        );
+    }
+    base(
+        "pass",
+        format!("{identifier} has {objects} process object(s) excluded from the live tap."),
+        true,
+        objects,
+    )
+}
+
+#[tauri::command]
+pub async fn diagnostics_app_exclusion(
+    state: State<'_, AppState>,
+    identifier: Option<String>,
+) -> Result<AppExclusionCheck, CommandError> {
+    #[cfg(target_os = "macos")]
+    let live_tap_running = state
+        .live
+        .lock()
+        .map(|live| live.is_some())
+        .unwrap_or(false);
+    #[cfg(target_os = "macos")]
+    let excluded_in_live_tap = identifier.as_ref().is_some_and(|id| {
+        nf_audio_macos::excluded_bundles()
+            .iter()
+            .any(|bundle| bundle.eq_ignore_ascii_case(id.trim()))
+    });
+    #[cfg(not(target_os = "macos"))]
+    let (live_tap_running, excluded_in_live_tap) = {
+        let _ = &state;
+        (false, false)
+    };
+    tauri::async_runtime::spawn_blocking(move || -> Result<AppExclusionCheck, CommandError> {
+        let backend = device_commands::service().backend();
+        let capability = backend.process_capability();
+        let processes = if capability.list_processes {
+            backend.list_audio_processes().unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Ok(exclusion_verdict(
+            identifier.as_deref(),
+            &processes,
+            capability.exclusions,
+            live_tap_running,
+            excluded_in_live_tap,
+        ))
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("exclusion check failed: {error}")))?
+}
+
+// ---------------------------------------------------------------------------
+// Survey persistence
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurveyCheck {
+    pub status: String,
+    pub summary: String,
+    pub samples: usize,
+    pub restored: usize,
+    pub restore_failures: usize,
+    pub sha256: Option<String>,
+    pub sha256_matches: bool,
+    pub deleted: bool,
+}
+
+/// A deterministic synthetic impulse response: a direct sound at sample 480,
+/// an exponential tail and a small fixed noise floor.
+pub(crate) fn synthetic_ir(length: usize) -> Vec<f64> {
+    let mut seed: u32 = 0x1234_5678;
+    (0..length)
+        .map(|index| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = f64::from(seed >> 8) / f64::from(1_u32 << 24) * 2.0 - 1.0;
+            let direct = if index == 480 { 1.0 } else { 0.0 };
+            let tail = (-(index as f64) / 400.0).exp();
+            direct * 0.8 + tail * 0.05 * noise + 0.0005 * noise
+        })
+        .collect()
+}
+
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Save one synthetic capture under `root`, reopen the store as if the app had
+/// restarted, verify the file checksum and delete the throwaway survey.
+pub(crate) fn survey_roundtrip(root: &Path, survey_id: &str) -> Result<SurveyCheck, String> {
+    let samples = synthetic_ir(4_096);
+    let sample_count = samples.len();
+    let point_id = "check";
+    let channel = CaptureChannel::Both;
+
+    {
+        let store = CaptureStore::with_root(root);
+        store
+            .insert(NewCapture {
+                survey_id: survey_id.to_string(),
+                point_id: point_id.to_string(),
+                label: "Hardware check".to_string(),
+                channel,
+                sample_rate: CHECK_SAMPLE_RATE,
+                samples,
+                clipped: false,
+                drift_ppm: None,
+                drift_warning: None,
+            })
+            .map_err(|error| error.to_string())?;
+    }
+
+    // A fresh store over the same folder is the restart: nothing is cached.
+    let resumed = CaptureStore::with_root(root);
+    let restore = resumed.load_survey(survey_id).map_err(|error| error.to_string())?;
+    let restored = restore.restored.len();
+    let restore_failures = restore.failures.len();
+
+    let captures_dir = root.join("surveys").join(survey_id).join("captures");
+    let stem = format!("{point_id}-{}", channel.as_str());
+    let wav_bytes = fs::read(captures_dir.join(format!("{stem}.wav"))).map_err(|error| error.to_string())?;
+    let sidecar: Value = serde_json::from_slice(
+        &fs::read(captures_dir.join(format!("{stem}.json"))).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let recorded = sidecar.get("sha256").and_then(Value::as_str).map(str::to_string);
+    let actual = sha256_hex(&wav_bytes);
+    let sha256_matches = recorded.as_deref() == Some(actual.as_str());
+
+    resumed.delete_survey(survey_id).map_err(|error| error.to_string())?;
+    let deleted = !root.join("surveys").join(survey_id).exists();
+
+    let ok = restored == 1 && restore_failures == 0 && sha256_matches && deleted;
+    Ok(SurveyCheck {
+        status: if ok { "pass" } else { "fail" }.to_string(),
+        summary: if ok {
+            "A synthetic recording saved, reloaded with a matching SHA-256, and was deleted."
+                .to_string()
+        } else {
+            "The recording did not survive the reload. See the details.".to_string()
+        },
+        samples: sample_count,
+        restored,
+        restore_failures,
+        sha256: Some(actual),
+        sha256_matches,
+        deleted,
+    })
+}
+
+#[tauri::command]
+pub fn diagnostics_survey_roundtrip(app: AppHandle) -> Result<SurveyCheck, CommandError> {
+    let root = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| CommandError::internal(error.to_string()))?
+        .join("diagnostics");
+    let survey_id = format!("hardware-check-{}", unix_millis());
+    survey_roundtrip(&root, &survey_id).map_err(CommandError::internal)
+}
+
+// ---------------------------------------------------------------------------
+// Phone link
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneLinkCheck {
+    pub status: String,
+    pub summary: String,
+    pub enabled: bool,
+    pub running: bool,
+    pub port: Option<u16>,
+    pub mdns: bool,
+    /// Certificate pin (`sha256:…`). A public fingerprint, not a secret.
+    pub certificate_pin: Option<String>,
+    pub paired_devices: usize,
+    pub recently_seen: usize,
+}
+
+/// Compare two UTC timestamps in the `YYYY-MM-DDTHH:MM:SS` form the remote
+/// store writes. Lexicographic order matches time order for that form.
+pub(crate) fn recently_seen(last_seen: &str, cutoff: &str) -> bool {
+    match (last_seen.get(..19), cutoff.get(..19)) {
+        (Some(seen), Some(cut)) => seen >= cut,
+        _ => false,
+    }
+}
+
+pub(crate) fn phone_verdict(
+    status: &RemoteStatus,
+    paired_devices: usize,
+    recently_seen: usize,
+) -> PhoneLinkCheck {
+    let (state, summary) = if !status.running {
+        (
+            "skipped",
+            "Remote is off. Turn it on under Remote devices, then run this check again.".to_string(),
+        )
+    } else if status.pin.is_none() {
+        ("fail", "Remote is listening but no certificate pin is available.".to_string())
+    } else {
+        let port = status.port.map(|port| port.to_string()).unwrap_or_else(|| "unknown".to_string());
+        let phones = if recently_seen > 0 {
+            format!("{recently_seen} paired phone(s) seen in the last 10 minutes.")
+        } else {
+            "No paired phone has been seen in the last 10 minutes.".to_string()
+        };
+        ("pass", format!("Remote is listening on port {port} with a pinned certificate. {phones}"))
+    };
+    PhoneLinkCheck {
+        status: state.to_string(),
+        summary,
+        enabled: status.enabled,
+        running: status.running,
+        port: status.port,
+        mdns: status.mdns,
+        certificate_pin: status.pin.clone(),
+        paired_devices,
+        recently_seen,
+    }
+}
+
+#[tauri::command]
+pub fn diagnostics_phone_link(app: AppHandle) -> Result<PhoneLinkCheck, CommandError> {
+    let status = remote_commands::remote_status(app.clone())
+        .map_err(|error| CommandError::new(error.code, error.message))?;
+    let devices = remote_commands::remote_devices_list(app)
+        .map_err(|error| CommandError::new(error.code, error.message))?
+        .devices;
+    let cutoff = iso_utc(unix_secs().saturating_sub(RECENT_PHONE_SECS));
+    let recent = devices
+        .iter()
+        .filter(|device| {
+            device
+                .last_seen_at
+                .as_deref()
+                .is_some_and(|seen| recently_seen(seen, &cutoff))
+        })
+        .count();
+    Ok(phone_verdict(&status, devices.len(), recent))
+}
+
+// ---------------------------------------------------------------------------
+// Report
+// ---------------------------------------------------------------------------
+
+/// Identifiers of the app and host the report describes.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppInfo {
+    pub name: String,
+    pub version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemInfo {
+    pub platform: String,
+    pub macos_version: String,
+    pub arch: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportCheck {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub summary: String,
+    pub answer: Option<String>,
+    pub details: Value,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    pub schema: String,
+    pub generated_at: String,
+    pub app: AppInfo,
+    pub system: SystemInfo,
+    pub overall: String,
+    pub checks: Vec<ReportCheck>,
+}
+
+/// Redacts the home folder, the macOS account name and email addresses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Redactor {
+    home: Option<String>,
+    user: Option<String>,
+}
+
+impl Redactor {
+    pub fn new(home: Option<&str>, user: Option<&str>) -> Self {
+        let home = home.map(str::trim).filter(|value| value.len() > 1).map(str::to_string);
+        let user = user
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .or_else(|| {
+                home.as_deref()
+                    .and_then(|path| path.rsplit('/').next())
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+            });
+        Self { home, user }
+    }
+
+    pub fn from_environment() -> Self {
+        let home = std::env::var("HOME").ok();
+        let user = std::env::var("USER").ok();
+        Self::new(home.as_deref(), user.as_deref())
+    }
+
+    pub fn apply(&self, text: &str) -> String {
+        // Emails first: a username inside an address must not split the token.
+        let mut out = redact_emails(text);
+        if let Some(home) = &self.home {
+            out = replace_bounded_ci(&out, home, "~");
+        }
+        if let Some(user) = &self.user {
+            out = replace_bounded_ci(&out, user, "<user>");
+        }
+        out
+    }
+}
+
+fn is_word_char(value: char) -> bool {
+    value.is_alphanumeric() || matches!(value, '_' | '-' | '.')
+}
+
+/// Replace whole-token, ASCII case-insensitive occurrences of `needle`.
+pub(crate) fn replace_bounded_ci(text: &str, needle: &str, replacement: &str) -> String {
+    if needle.is_empty() {
+        return text.to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    let needle_lower = needle.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    let mut search = 0;
+    while let Some(offset) = lower[search..].find(&needle_lower) {
+        let start = search + offset;
+        let end = start + needle_lower.len();
+        let before_ok = text[..start].chars().next_back().is_none_or(|c| !is_word_char(c));
+        let after_ok = text[end..].chars().next().is_none_or(|c| !is_word_char(c));
+        if before_ok && after_ok {
+            out.push_str(&text[cursor..start]);
+            out.push_str(replacement);
+            cursor = end;
+        }
+        search = end;
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+fn redact_token(token: &str) -> String {
+    let core = token.trim_matches(|c: char| "<>()[]{},;:\"'`".contains(c));
+    if let Some((local, domain)) = core.split_once('@') {
+        if !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') {
+            return token.replacen(core, "<email>", 1);
+        }
+    }
+    token.to_string()
+}
+
+/// Replace anything shaped like `local@domain.tld` with `<email>`.
+pub(crate) fn redact_emails(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut token = String::new();
+    for character in text.chars() {
+        if character.is_whitespace() {
+            out.push_str(&redact_token(&token));
+            token.clear();
+            out.push(character);
+        } else {
+            token.push(character);
+        }
+    }
+    out.push_str(&redact_token(&token));
+    out
+}
+
+/// Keys that never reach a report: identifiers, pairing material and serials.
+pub(crate) fn is_private_key(key: &str) -> bool {
+    let key = key.to_ascii_lowercase();
+    key.contains("serial")
+        || matches!(
+            key.as_str(),
+            "uid" | "handle" | "token" | "secret" | "password" | "code" | "uri" | "pairing"
+        )
+}
+
+pub(crate) fn sanitize_value(value: &Value, redactor: &Redactor) -> Value {
+    match value {
+        Value::String(text) => Value::String(redactor.apply(text)),
+        Value::Array(items) => Value::Array(items.iter().map(|item| sanitize_value(item, redactor)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .filter(|(key, _)| !is_private_key(key))
+                .map(|(key, item)| (key.clone(), sanitize_value(item, redactor)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
+}
+
+pub(crate) fn normalize_status(status: &str) -> &'static str {
+    STATUSES
+        .iter()
+        .copied()
+        .find(|known| *known == status)
+        .unwrap_or("notRun")
+}
+
+/// `fail` if any check failed, `pass` only when every check passed, and
+/// `incomplete` otherwise (skipped or not run checks).
+pub fn overall_status(statuses: &[&str]) -> &'static str {
+    if statuses.contains(&"fail") {
+        "fail"
+    } else if !statuses.is_empty() && statuses.iter().all(|status| *status == "pass") {
+        "pass"
+    } else {
+        "incomplete"
+    }
+}
+
+pub(crate) fn build_report(
+    checks: &[CheckInput],
+    app: AppInfo,
+    system: SystemInfo,
+    redactor: &Redactor,
+    generated_at: String,
+) -> Report {
+    let rows: Vec<ReportCheck> = checks
+        .iter()
+        .map(|check| ReportCheck {
+            id: check.id.clone(),
+            title: check.title.clone(),
+            status: normalize_status(&check.status).to_string(),
+            summary: redactor.apply(&check.summary),
+            answer: check.answer.as_deref().map(|answer| redactor.apply(answer)),
+            details: sanitize_value(&check.details, redactor),
+        })
+        .collect();
+    let statuses: Vec<&str> = rows.iter().map(|row| row.status.as_str()).collect();
+    Report {
+        schema: "neutrafi.hardware-check/1".to_string(),
+        generated_at,
+        app,
+        system,
+        overall: overall_status(&statuses).to_string(),
+        checks: rows,
+    }
+}
+
+fn status_label(status: &str) -> &'static str {
+    match status {
+        "pass" => "PASS",
+        "fail" => "FAIL",
+        "skipped" => "SKIPPED",
+        _ => "NOT RUN",
+    }
+}
+
+pub(crate) fn render_markdown(report: &Report) -> String {
+    let mut out = String::new();
+    out.push_str("# Neutrafi hardware check\n\n");
+    out.push_str(&format!("- Generated: {}\n", report.generated_at));
+    out.push_str(&format!("- App: {} {}\n", report.app.name, report.app.version));
+    out.push_str(&format!("- macOS: {} ({})\n", report.system.macos_version, report.system.arch));
+    out.push_str(&format!("- Overall: {}\n\n", report.overall));
+    out.push_str("Local report. Nothing was uploaded. The home folder appears as `~`.\n");
+    for check in &report.checks {
+        out.push_str(&format!("\n## {} - {}\n\n", check.title, status_label(&check.status)));
+        out.push_str(&format!("{}\n", check.summary));
+        if let Some(answer) = &check.answer {
+            out.push_str(&format!("\nUser observation: {answer}\n"));
+        }
+        if !check.details.is_null() {
+            let raw = serde_json::to_string_pretty(&check.details).unwrap_or_default();
+            out.push_str("\n<details>\n<summary>Raw details</summary>\n\n```json\n");
+            out.push_str(&raw);
+            out.push_str("\n```\n\n</details>\n");
+        }
+    }
+    out
+}
+
+/// Civil date from days since 1970-01-01 (proleptic Gregorian).
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let shifted = days + 719_468;
+    let era = (if shifted >= 0 { shifted } else { shifted - 146_096 }) / 146_097;
+    let day_of_era = (shifted - era * 146_097) as u64;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 } as u32;
+    let year = year_of_era as i64 + era * 400;
+    (if month <= 2 { year + 1 } else { year }, month, day)
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ` for a Unix timestamp in seconds.
+pub(crate) fn iso_utc(unix_secs: u64) -> String {
+    let days = (unix_secs / 86_400) as i64;
+    let seconds = unix_secs % 86_400;
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        seconds / 3_600,
+        (seconds % 3_600) / 60,
+        seconds % 60
+    )
+}
+
+fn unix_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs())
+        .unwrap_or_default()
+}
+
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or_default()
+}
+
+/// Turn the user's path into a base name for `<base>.md` and `<base>.json`.
+/// `~/` expands to the home folder; the path must be absolute and its parent
+/// folder must already exist.
+pub(crate) fn resolve_report_base(path: &str, home: Option<&str>) -> Result<PathBuf, CommandError> {
+    let trimmed = path.trim();
+    let expanded = match (trimmed.strip_prefix("~/"), home) {
+        (Some(rest), Some(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
+        (Some(_), None) => {
+            return Err(CommandError::new(
+                "report.path",
+                "The home folder is not known, so ~ cannot be expanded.",
+            ))
+        }
+        _ => trimmed.to_string(),
+    };
+    let mut base = PathBuf::from(&expanded);
+    if !base.is_absolute() {
+        return Err(CommandError::new(
+            "report.path",
+            "Enter an absolute path, for example ~/Documents/hardware-check.",
+        ));
+    }
+    let lower = expanded.to_ascii_lowercase();
+    if lower.ends_with(".md") || lower.ends_with(".json") {
+        base.set_extension("");
+    }
+    let name_ok = base
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| !name.trim().is_empty());
+    let parent_ok = base.parent().is_some_and(|parent| parent.is_dir());
+    if !name_ok || !parent_ok {
+        return Err(CommandError::new(
+            "report.path",
+            "The folder for the report must exist, and the file needs a name.",
+        ));
+    }
+    Ok(base)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_version() -> String {
+    std::process::Command::new("/usr/bin/sw_vers")
+        .arg("-productVersion")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+        .filter(|version| !version.is_empty())
+        .unwrap_or_else(|| "unknown".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn macos_version() -> String {
+    "not macOS".to_string()
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportPathSuggestion {
+    pub path: String,
+}
+
+/// A suggested base path for the report: `~/Documents/Neutrafi-hardware-check-<stamp>`.
+#[tauri::command]
+pub fn diagnostics_report_path() -> ReportPathSuggestion {
+    let home = std::env::var("HOME").ok().filter(|value| !value.is_empty());
+    let folder = match &home {
+        Some(home) => {
+            let documents = PathBuf::from(home).join("Documents");
+            if documents.is_dir() {
+                documents
+            } else {
+                PathBuf::from(home)
+            }
+        }
+        None => std::env::temp_dir(),
+    };
+    let stamp = iso_utc(unix_secs()).replace([':', '-'], "").replace('T', "-");
+    let stamp = stamp.trim_end_matches('Z');
+    ReportPathSuggestion {
+        path: folder
+            .join(format!("Neutrafi-hardware-check-{stamp}"))
+            .to_string_lossy()
+            .into_owned(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub markdown_path: String,
+    pub json_path: String,
+    pub overall: String,
+}
+
+/// Write the report as `<base>.md` and `<base>.json`. Everything in it passes
+/// through the redactor; the UI never sends identifiers it wants kept private.
+#[tauri::command]
+pub fn diagnostics_export_report(
+    app: AppHandle,
+    path: String,
+    checks: Vec<CheckInput>,
+) -> Result<ExportResult, CommandError> {
+    let redactor = Redactor::from_environment();
+    let base = resolve_report_base(&path, std::env::var("HOME").ok().as_deref())?;
+    let info = app.package_info();
+    let report = build_report(
+        &checks,
+        AppInfo {
+            name: info.name.clone(),
+            version: info.version.to_string(),
+        },
+        SystemInfo {
+            platform: "macOS".to_string(),
+            macos_version: macos_version(),
+            arch: std::env::consts::ARCH.to_string(),
+        },
+        &redactor,
+        iso_utc(unix_secs()),
+    );
+    let markdown = render_markdown(&report);
+    let json = serde_json::to_string_pretty(&report)
+        .map_err(|error| CommandError::internal(error.to_string()))?;
+    let markdown_path = format!("{}.md", base.display());
+    let json_path = format!("{}.json", base.display());
+    fs::write(&markdown_path, markdown)
+        .map_err(|error| CommandError::new("io", format!("could not write the report: {error}")))?;
+    fs::write(&json_path, format!("{json}\n"))
+        .map_err(|error| CommandError::new("io", format!("could not write the report: {error}")))?;
+    Ok(ExportResult {
+        markdown_path,
+        json_path,
+        overall: report.overall,
+    })
+}
+
+/// Details with identifiers and serials mixed in, for the sanitiser tests.
+#[cfg(test)]
+fn sample_details() -> Value {
+    serde_json::json!({ "uid": "dev-1", "name": "Studio", "nested": { "serialNumber": "C02X", "note": "/Users/alex/notes" } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nf_devices::{sample_output, sample_process_with_object, FakeBackend};
+    use serde_json::json;
+
+    fn redactor() -> Redactor {
+        Redactor::new(Some("/Users/alex"), Some("alex"))
+    }
+
+    fn arrival(delay_ms: f64, snr: Option<f64>) -> ChannelArrival {
+        ChannelArrival {
+            direct_delay_ms: delay_ms,
+            loopback_delay_ms: None,
+            snr_db: snr,
+            peak_dbfs: -18.0,
+            clipped: false,
+            too_quiet: false,
+        }
+    }
+
+    fn check(id: &str, status: &str) -> CheckInput {
+        CheckInput {
+            id: id.to_string(),
+            title: format!("Check {id}"),
+            status: status.to_string(),
+            summary: format!("Summary for {id}"),
+            answer: None,
+            details: json!({ "ok": true }),
+        }
+    }
+
+    fn app() -> AppInfo {
+        AppInfo {
+            name: "Neutrafi".to_string(),
+            version: "0.1.0".to_string(),
+        }
+    }
+
+    fn system() -> SystemInfo {
+        SystemInfo {
+            platform: "macOS".to_string(),
+            macos_version: "15.4".to_string(),
+            arch: "aarch64".to_string(),
+        }
+    }
+
+    #[test]
+    fn redaction_replaces_home_user_and_email_and_keeps_similar_words() {
+        let redactor = redactor();
+        assert_eq!(
+            redactor.apply("saved to /Users/alex/Documents/report.md"),
+            "saved to ~/Documents/report.md"
+        );
+        assert_eq!(redactor.apply("Alex's Mac"), "<user>'s Mac");
+        assert_eq!(redactor.apply("ALEX-Studio"), "ALEX-Studio");
+        assert_eq!(redactor.apply("/Users/alexandra/file"), "/Users/alexandra/file");
+        assert_eq!(redactor.apply("contact alex@example.com now"), "contact <email> now");
+        assert_eq!(redactor.apply("line one\nline two"), "line one\nline two");
+    }
+
+    #[test]
+    fn redactor_falls_back_to_the_home_folder_name() {
+        let redactor = Redactor::new(Some("/Users/sam"), None);
+        assert_eq!(redactor.apply("sam was here"), "<user> was here");
+    }
+
+    #[test]
+    fn sanitiser_strips_identifiers_and_serials_at_every_depth() {
+        let value = sanitize_value(&sample_details(), &redactor());
+        assert!(value.get("uid").is_none());
+        assert_eq!(value["name"], json!("Studio"));
+        assert!(value["nested"].get("serialNumber").is_none());
+        assert_eq!(value["nested"]["note"], json!("~/notes"));
+    }
+
+    #[test]
+    fn report_never_contains_uids_home_or_user_names() {
+        let mut check_with_uid = check("devices", "pass");
+        check_with_uid.details = json!({
+            "devices": [{ "uid": "AppleUSBAudio:SECRET", "name": "alex USB", "path": "/Users/alex/x" }]
+        });
+        check_with_uid.summary = "Looked at /Users/alex/Music".to_string();
+        let report = build_report(&[check_with_uid], app(), system(), &redactor(), "2026-11-20T10:00:00Z".to_string());
+        let json = serde_json::to_string(&report).expect("json");
+        let markdown = render_markdown(&report);
+        for text in [&json, &markdown] {
+            assert!(!text.contains("SECRET"), "uid leaked");
+            assert!(!text.contains("/Users/alex"), "home leaked");
+            assert!(!text.contains("alex USB"), "user name leaked");
+        }
+        assert!(json.contains("<user> USB"));
+    }
+
+    #[test]
+    fn status_normalisation_and_overall_aggregation() {
+        assert_eq!(normalize_status("pass"), "pass");
+        assert_eq!(normalize_status("weird"), "notRun");
+        assert_eq!(overall_status(&["pass", "pass"]), "pass");
+        assert_eq!(overall_status(&["pass", "fail", "skipped"]), "fail");
+        assert_eq!(overall_status(&["pass", "skipped"]), "incomplete");
+        assert_eq!(overall_status(&[]), "incomplete");
+    }
+
+    #[test]
+    fn build_report_normalises_statuses_and_counts_overall() {
+        let report = build_report(
+            &[check("a", "pass"), check("b", "bogus")],
+            app(),
+            system(),
+            &redactor(),
+            "t".to_string(),
+        );
+        assert_eq!(report.overall, "incomplete");
+        assert_eq!(report.checks[1].status, "notRun");
+        assert_eq!(report.schema, "neutrafi.hardware-check/1");
+    }
+
+    #[test]
+    fn markdown_lists_every_check_and_collapses_raw_details() {
+        let mut observed = check("sweep", "pass");
+        observed.answer = Some("I heard it".to_string());
+        let report = build_report(&[observed], app(), system(), &redactor(), "t".to_string());
+        let markdown = render_markdown(&report);
+        assert!(markdown.starts_with("# Neutrafi hardware check"));
+        assert!(markdown.contains("## Check sweep - PASS"));
+        assert!(markdown.contains("User observation: I heard it"));
+        assert!(markdown.contains("<details>"));
+        assert!(markdown.contains("macOS: 15.4 (aarch64)"));
+    }
+
+    #[test]
+    fn report_base_expands_home_and_drops_known_extensions() {
+        let temp = std::env::temp_dir();
+        let temp_str = temp.to_string_lossy().into_owned();
+        let base = resolve_report_base(&format!("{temp_str}/report.md"), None).expect("base");
+        assert_eq!(base, temp.join("report"));
+        assert!(resolve_report_base("relative/report", None).is_err());
+        assert!(resolve_report_base("~/x", None).is_err());
+        assert!(resolve_report_base("/definitely/not/a/folder/report", None).is_err());
+    }
+
+    #[test]
+    fn iso_utc_matches_known_timestamps() {
+        assert_eq!(iso_utc(0), "1970-01-01T00:00:00Z");
+        assert_eq!(iso_utc(1_700_000_000), "2023-11-14T22:13:20Z");
+        assert_eq!(iso_utc(951_782_400), "2000-02-29T00:00:00Z");
+    }
+
+    #[test]
+    fn recently_seen_compares_utc_timestamps() {
+        assert!(recently_seen("2026-11-20T10:05:00Z", "2026-11-20T10:00:00Z"));
+        assert!(!recently_seen("2026-11-19T23:59:59Z", "2026-11-20T10:00:00Z"));
+        assert!(!recently_seen("", "2026-11-20T10:00:00Z"));
+    }
+
+    #[test]
+    fn probe_level_moves_toward_the_middle_of_the_range() {
+        assert!((probe_level(0.5) - 0.51).abs() < 1e-6);
+        assert!((probe_level(0.8) - 0.79).abs() < 1e-6);
+        assert!((probe_level(0.0) - 0.01).abs() < 1e-6);
+        assert!((probe_level(1.0) - 0.99).abs() < 1e-6);
+    }
+
+    #[test]
+    fn volume_round_trip_steps_and_restores_a_writable_output() {
+        let mut device = sample_output("out-1", "Desk speakers");
+        device.volume = Some(nf_devices::DeviceVolume {
+            level: 0.40,
+            writable: true,
+            path: "hardware".to_string(),
+        });
+        let backend = FakeBackend::with_devices(vec![device]);
+        let probe = volume_round_trip(&backend, "out-1");
+        assert_eq!(probe.status, "pass", "{}", probe.detail);
+        assert_eq!(probe.original_percent, Some(40.0));
+        assert_eq!(probe.probe_percent, Some(41.0));
+        assert_eq!(probe.restored_percent, Some(40.0));
+        let level = backend.get_volume("out-1").expect("read").expect("volume").level;
+        assert!((level - 0.40).abs() < 1e-6, "restored level {level}");
+    }
+
+    #[test]
+    fn volume_round_trip_skips_read_only_and_missing_controls() {
+        let mut read_only = sample_output("ro", "Read only");
+        read_only.volume = Some(nf_devices::DeviceVolume {
+            level: 0.5,
+            writable: false,
+            path: "hardware".to_string(),
+        });
+        let mut none = sample_output("none", "No control");
+        none.volume = None;
+        let backend = FakeBackend::with_devices(vec![read_only, none]);
+        assert_eq!(volume_round_trip(&backend, "ro").status, "skipped");
+        assert_eq!(volume_round_trip(&backend, "none").status, "skipped");
+    }
+
+    #[test]
+    fn devices_verdict_fails_without_an_output_and_keeps_the_probe_detail() {
+        let mut input = sample_output("in", "Mic");
+        input.kind = DeviceKind::Input;
+        input.output_channels = 0;
+        input.input_channels = 1;
+        let rows = device_rows(&[input]);
+        let verdict = devices_verdict(rows, None);
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.summary.contains("No output device"));
+
+        let outputs = device_rows(&[sample_output("out", "Speakers")]);
+        let probe = VolumeProbe {
+            status: "pass".to_string(),
+            detail: "Stepped and restored.".to_string(),
+            original_percent: Some(50.0),
+            probe_percent: Some(49.0),
+            restored_percent: Some(50.0),
+        };
+        let verdict = devices_verdict(outputs, Some(probe));
+        assert_eq!(verdict.status, "pass");
+        assert!(verdict.summary.ends_with("Stepped and restored."));
+        assert_eq!(verdict.devices[0].volume.as_ref().map(|v| v.level_percent), Some(50.0));
+    }
+
+    #[test]
+    fn sweep_request_validation_caps_level_and_channels() {
+        let good = SweepRequest {
+            output_uid: "out".to_string(),
+            channels: vec![0, 1],
+            level_dbfs: -30.0,
+        };
+        assert!(validate_sweep_request(&good).is_ok());
+        let loud = SweepRequest { level_dbfs: -3.0, ..good.clone() };
+        assert!(validate_sweep_request(&loud).is_err());
+        let quiet_enough = SweepRequest { level_dbfs: -60.0, ..good.clone() };
+        assert!(validate_sweep_request(&quiet_enough).is_ok());
+        let duplicate = SweepRequest { channels: vec![1, 1], ..good.clone() };
+        assert!(validate_sweep_request(&duplicate).is_err());
+        let none = SweepRequest { channels: vec![], ..good.clone() };
+        assert!(validate_sweep_request(&none).is_err());
+        let no_device = SweepRequest { output_uid: " ".to_string(), ..good };
+        assert!(validate_sweep_request(&no_device).is_err());
+    }
+
+    #[test]
+    fn loopback_request_rejects_identical_channels_and_loud_levels() {
+        let good = LoopbackRequest {
+            input_uid: "in".to_string(),
+            input_channel: 0,
+            output_uid: "out".to_string(),
+            left_channel: 0,
+            right_channel: 1,
+            loopback_channel: None,
+            level_dbfs: -30.0,
+        };
+        assert!(validate_loopback_request(&good).is_ok());
+        assert!(validate_loopback_request(&LoopbackRequest { right_channel: 0, ..good.clone() }).is_err());
+        assert!(validate_loopback_request(&LoopbackRequest { level_dbfs: 0.0, ..good }).is_err());
+    }
+
+    #[test]
+    fn loopback_arrivals_from_a_synthetic_impulse_response_show_the_offset() {
+        let sample_rate = 48_000;
+        let left_ir = synthetic_ir(4_800);
+        let mut right_ir = vec![0.0; 48];
+        right_ir.extend_from_slice(&left_ir);
+        right_ir.truncate(4_800);
+        let left_analysis = nf_room::analysis::analyze(&left_ir, sample_rate).expect("left analysis");
+        let right_analysis = nf_room::analysis::analyze(&right_ir, sample_rate).expect("right analysis");
+        let left = arrival_from_samples(
+            left_analysis.direct.delay_samples,
+            left_analysis.snr_db,
+            None,
+            sample_rate,
+            -20.0,
+            false,
+            false,
+        );
+        let right = arrival_from_samples(
+            right_analysis.direct.delay_samples,
+            right_analysis.snr_db,
+            None,
+            sample_rate,
+            -20.0,
+            false,
+            false,
+        );
+        // The right channel is 48 samples (1 ms) later.
+        let verdict = summarize_loopback(&left, &right);
+        assert!((verdict.arrival_difference_ms - 1.0).abs() < 0.05, "{verdict:?}");
+        assert_eq!(verdict.status, "pass", "{:?}", verdict.warnings);
+        assert!(verdict.warnings.is_empty());
+    }
+
+    #[test]
+    fn loopback_verdict_fails_on_clipping_quiet_or_noisy_takes() {
+        let good = arrival(3.0, Some(40.0));
+        let clipped = ChannelArrival { clipped: true, ..good.clone() };
+        assert_eq!(summarize_loopback(&good, &clipped).status, "fail");
+        let quiet = ChannelArrival { too_quiet: true, ..good.clone() };
+        assert_eq!(summarize_loopback(&quiet, &good).status, "fail");
+        let noisy = arrival(3.0, Some(12.0));
+        let verdict = summarize_loopback(&good, &noisy);
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.warnings.iter().any(|w| w.contains("below 20 dB")));
+    }
+
+    #[test]
+    fn loopback_large_arrival_difference_is_a_warning_not_a_failure() {
+        let left = arrival(3.0, Some(40.0));
+        let right = arrival(30.0, Some(40.0));
+        let verdict = summarize_loopback(&left, &right);
+        assert_eq!(verdict.status, "pass");
+        assert!(verdict.warnings.iter().any(|w| w.contains("Align arrival times")));
+    }
+
+    #[test]
+    fn loopback_latency_prefers_the_loopback_reference_when_present() {
+        let mut left = arrival(3.0, Some(40.0));
+        left.loopback_delay_ms = Some(5.0);
+        let right = arrival(3.0, Some(40.0));
+        let verdict = summarize_loopback(&left, &right);
+        assert!((verdict.latency_ms - 4.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn correction_path_completes_with_delay_and_crossfade_on_a_private_stage() {
+        let verdict = correction_verdict().expect("correction");
+        assert_eq!(verdict.status, "pass", "{}", verdict.summary);
+        assert_eq!(verdict.channel_delay_ms, [0.0, 1.0]);
+        assert!(verdict.crossfade_completed);
+        assert!(verdict.crossfade_settle_ms <= f64::from(nf_correction::BYPASS_CROSSFADE_MS) + 2.0);
+        assert!(verdict.bypass_engaged && verdict.bypass_released);
+    }
+
+    #[test]
+    fn exclusion_candidates_are_unique_running_outputs_sorted_by_name() {
+        let mut silent = sample_process_with_object("com.example.silent", "Silent", 3, 9);
+        silent.running_output = false;
+        let processes = vec![
+            sample_process_with_object("com.example.zed", "Zed", 1, 7),
+            sample_process_with_object("COM.Example.Music", "Music", 2, 8),
+            sample_process_with_object("com.example.music", "Music helper", 4, 10),
+            silent,
+        ];
+        let candidates = exclusion_candidates(&processes);
+        let ids: Vec<&str> = candidates.iter().map(|c| c.identifier.as_str()).collect();
+        assert_eq!(ids, vec!["COM.Example.Music", "com.example.zed"]);
+    }
+
+    #[test]
+    fn exclusion_status_reports_applied_only_when_the_live_tap_excludes_it() {
+        let processes = vec![sample_process_with_object("com.example.player", "Player", 1, 42)];
+        let applied = exclusion_verdict(Some("com.example.player"), &processes, true, true, true);
+        assert_eq!(applied.status, "pass", "{}", applied.summary);
+        assert_eq!(applied.process_objects, 1);
+
+        let no_tap = exclusion_verdict(Some("com.example.player"), &processes, true, false, false);
+        assert_eq!(no_tap.status, "skipped");
+        assert!(no_tap.running);
+
+        let not_listed = exclusion_verdict(Some("com.example.player"), &processes, true, true, false);
+        assert_eq!(not_listed.status, "skipped");
+
+        let absent = exclusion_verdict(Some("com.example.absent"), &processes, true, true, true);
+        assert_eq!(absent.status, "skipped");
+        assert!(!absent.running);
+
+        let unsupported = exclusion_verdict(Some("com.example.player"), &processes, false, true, true);
+        assert_eq!(unsupported.status, "skipped");
+        assert!(unsupported.summary.contains("14.4"));
+
+        let nothing = exclusion_verdict(None, &processes, true, true, true);
+        assert_eq!(nothing.status, "skipped");
+        assert_eq!(nothing.candidates.len(), 1);
+    }
+
+    #[test]
+    fn survey_roundtrip_saves_reloads_checksums_and_deletes() {
+        let root = std::env::temp_dir().join(format!("nf-hardware-check-test-{}", unix_millis()));
+        let check = survey_roundtrip(&root, "hardware-check-test").expect("roundtrip");
+        assert_eq!(check.status, "pass", "{}", check.summary);
+        assert_eq!(check.restored, 1);
+        assert_eq!(check.restore_failures, 0);
+        assert!(check.sha256_matches);
+        assert!(check.deleted);
+        assert_eq!(check.samples, 4_096);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn phone_verdict_explains_each_remote_state_without_secrets() {
+        let off = RemoteStatus {
+            enabled: false,
+            running: false,
+            desktop_name: "Neutrafi".to_string(),
+            pin: None,
+            port: None,
+            host: None,
+            path: None,
+            mdns: false,
+            pairing: None,
+        };
+        assert_eq!(phone_verdict(&off, 0, 0).status, "skipped");
+
+        let on = RemoteStatus {
+            enabled: true,
+            running: true,
+            pin: Some("sha256:abcd".to_string()),
+            port: Some(8443),
+            mdns: true,
+            ..off.clone()
+        };
+        let verdict = phone_verdict(&on, 2, 1);
+        assert_eq!(verdict.status, "pass");
+        assert_eq!(verdict.certificate_pin.as_deref(), Some("sha256:abcd"));
+        assert!(verdict.summary.contains("port 8443"));
+        assert!(verdict.summary.contains("1 paired phone"));
+        assert!(!verdict.summary.to_lowercase().contains("token"));
+
+        let no_pin = RemoteStatus { pin: None, ..on };
+        assert_eq!(phone_verdict(&no_pin, 0, 0).status, "fail");
+    }
+
+    #[test]
+    fn report_path_suggestion_is_absolute_and_dated() {
+        let suggestion = diagnostics_report_path();
+        assert!(Path::new(&suggestion.path).is_absolute());
+        assert!(suggestion.path.contains("Neutrafi-hardware-check-"));
+    }
+}

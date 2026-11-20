@@ -862,7 +862,20 @@ pub struct CancelToken {
     control: Arc<SessionControl>,
 }
 
+impl Default for CancelToken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CancelToken {
+    /// A fresh, uncancelled token that a caller can share with a playback.
+    pub fn new() -> Self {
+        Self {
+            control: SessionControl::new(),
+        }
+    }
+
     pub fn cancel(&self) {
         self.control.cancel();
     }

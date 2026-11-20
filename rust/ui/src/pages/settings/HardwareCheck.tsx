@@ -1,0 +1,654 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import * as diag from '@/lib/diagnosticsApi'
+import type {
+  AppExclusionCheck,
+  CheckInput,
+  CheckStatus,
+  CorrectionCheck,
+  DeviceRow,
+  DevicesCheck,
+  ExportResult,
+  LoopbackCheck,
+  PhoneLinkCheck,
+  SurveyCheck,
+  SweepRoute,
+} from '@/lib/diagnosticsApi'
+
+type CheckId = 'devices' | 'sweep' | 'loopback' | 'correction' | 'exclusion' | 'survey' | 'phone'
+
+interface Result {
+  status: CheckStatus
+  summary: string
+  details: unknown
+  answer?: string
+}
+
+type Results = Partial<Record<CheckId, Result>>
+
+const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> = [
+  { id: 'devices', title: 'Devices', hint: 'Lists inputs and outputs and does a one-step volume write that is restored.' },
+  { id: 'sweep', title: 'Sweep playback', hint: 'Plays a quiet sweep to the left, right and both channels. Tell us what you heard.' },
+  { id: 'loopback', title: 'Loopback measurement', hint: 'Plays a quiet sweep and records it through the chosen input to check timing and level.' },
+  { id: 'correction', title: 'Correction stage', hint: 'Enables a test correction, toggles bypass and checks the crossfade and alignment delay. No audio plays.' },
+  { id: 'exclusion', title: 'App exclusions', hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.' },
+  { id: 'survey', title: 'Survey persistence', hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.' },
+  { id: 'phone', title: 'Phone link', hint: 'Remote listener status and pinned certificate. Never shows secrets.' },
+]
+
+const STATUS_LABEL: Record<CheckStatus, string> = {
+  pass: 'Pass',
+  fail: 'Fail',
+  skipped: 'Skipped',
+  notRun: 'Not run',
+}
+
+const STATUS_TONE: Record<CheckStatus, string> = {
+  pass: 'text-[var(--nf-color-feedback-live)]',
+  fail: 'text-[var(--nf-color-feedback-warning)]',
+  skipped: 'text-[var(--nf-color-text-secondary)]',
+  notRun: 'text-[var(--nf-color-text-tertiary)]',
+}
+
+const CHANNEL_CHOICES: ReadonlyArray<{ route: SweepRoute; label: string; channels: number[] }> = [
+  { route: 'left', label: 'Left', channels: [0] },
+  { route: 'right', label: 'Right', channels: [1] },
+  { route: 'both', label: 'Both', channels: [0, 1] },
+]
+
+function errorText(error: unknown): string {
+  if (error && typeof error === 'object' && 'message' in error) {
+    return String((error as { message: unknown }).message)
+  }
+  return String(error)
+}
+
+function StatusBadge({ status }: { status: CheckStatus }) {
+  return (
+    <span
+      data-testid="check-status"
+      data-status={status}
+      className={`font-mono text-[11px] font-medium uppercase tracking-wide ${STATUS_TONE[status]}`}
+    >
+      {STATUS_LABEL[status]}
+    </span>
+  )
+}
+
+function CheckCard({
+  id,
+  title,
+  hint,
+  result,
+  children,
+  action,
+}: {
+  id: CheckId
+  title: string
+  hint: string
+  result: Result | undefined
+  children?: ReactNode
+  action?: ReactNode
+}) {
+  const status = result?.status ?? 'notRun'
+  return (
+    <section className="nf-card p-4" aria-labelledby={`check-${id}-title`} data-testid={`check-${id}`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 id={`check-${id}-title`} className="text-[14px] font-semibold">
+            {title}
+          </h3>
+          <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">{hint}</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <StatusBadge status={status} />
+          {action}
+        </div>
+      </div>
+      {children}
+      {result && (
+        <>
+          <p className="mt-3 text-[12px] leading-5" data-testid={`check-${id}-summary`}>
+            {result.summary}
+          </p>
+          {result.answer && (
+            <p className="mt-1 text-[11px] text-[var(--nf-color-text-secondary)]">
+              You said: {result.answer}
+            </p>
+          )}
+          <details className="mt-2">
+            <summary className="cursor-pointer text-[11px] text-[var(--nf-color-text-secondary)]">
+              Raw details
+            </summary>
+            <pre className="mt-2 max-h-64 overflow-auto rounded-field bg-[var(--nf-color-surface-base)] p-2 font-mono text-[10px] leading-4">
+              {JSON.stringify(result.details, null, 2)}
+            </pre>
+          </details>
+        </>
+      )}
+    </section>
+  )
+}
+
+function LevelSlider({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: number
+  onChange: (next: number) => void
+  disabled?: boolean
+}) {
+  return (
+    <label className="flex items-center gap-2 text-[11px] text-[var(--nf-color-text-secondary)]">
+      <span className="whitespace-nowrap">Check level {value} dBFS</span>
+      <input
+        type="range"
+        aria-label="Check level"
+        min={diag.CHECK_LEVEL_MIN_DBFS}
+        max={diag.CHECK_LEVEL_MAX_DBFS}
+        step={1}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className="w-40"
+      />
+      <span className="font-mono text-[9px]">max {diag.CHECK_LEVEL_MAX_DBFS} dBFS</span>
+    </label>
+  )
+}
+
+function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string
+  value: string
+  options: Array<{ value: string; label: string }>
+  onChange: (value: string) => void
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
+      {label}
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 text-[12px] text-foreground"
+      >
+        {options.length === 0 && <option value="">None found</option>}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function HardwareCheck() {
+  const [results, setResults] = useState<Results>({})
+  const [busy, setBusy] = useState<CheckId | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [devices, setDevices] = useState<DeviceRow[]>([])
+  const [writeTest, setWriteTest] = useState(true)
+  const [level, setLevel] = useState<number>(diag.CHECK_LEVEL_DEFAULT_DBFS)
+  const [sweepOutput, setSweepOutput] = useState('')
+  const [sweepHeard, setSweepHeard] = useState<Partial<Record<SweepRoute, boolean>>>({})
+  const [sweepPlaying, setSweepPlaying] = useState<SweepRoute | null>(null)
+  const [loopbackInput, setLoopbackInput] = useState('')
+  const [loopbackOutput, setLoopbackOutput] = useState('')
+  const [appCandidates, setAppCandidates] = useState<diag.AppCandidate[]>([])
+  const [appChoice, setAppChoice] = useState('')
+  const [reportPath, setReportPath] = useState('')
+  const [exported, setExported] = useState<ExportResult | null>(null)
+
+  useEffect(() => {
+    void diag
+      .diagnosticsReportPath()
+      .then((suggestion) => setReportPath(suggestion.path))
+      .catch(() => setReportPath(''))
+  }, [])
+
+  const setResult = (id: CheckId, result: Result) =>
+    setResults((current) => ({ ...current, [id]: result }))
+
+  const outputs = devices.filter((device) => device.kind === 'output')
+  const inputs = devices.filter((device) => device.kind === 'input')
+  const sweepOutputUid = outputs.some((device) => device.uid === sweepOutput)
+    ? sweepOutput
+    : (outputs[0]?.uid ?? '')
+  const loopbackInputUid = inputs.some((device) => device.uid === loopbackInput)
+    ? loopbackInput
+    : (inputs[0]?.uid ?? '')
+  const loopbackOutputUid = outputs.some((device) => device.uid === loopbackOutput)
+    ? loopbackOutput
+    : (outputs[0]?.uid ?? '')
+
+  const runDevices = async () => {
+    setBusy('devices')
+    setError(null)
+    try {
+      const check: DevicesCheck = await diag.diagnosticsDevices(writeTest)
+      setDevices(check.devices)
+      setResult('devices', { status: check.status, summary: check.summary, details: check })
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const playSweep = async (route: SweepRoute) => {
+    const choice = CHANNEL_CHOICES.find((item) => item.route === route)
+    if (!choice || !sweepOutputUid) return
+    setSweepPlaying(route)
+    setError(null)
+    try {
+      const outcome = await diag.diagnosticsPlaySweep({
+        outputUid: sweepOutputUid,
+        channels: choice.channels,
+        levelDbfs: level,
+      })
+      if (outcome.stopped) setError('Sweep stopped.')
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setSweepPlaying(null)
+    }
+  }
+
+  const answerSweep = (route: SweepRoute, heard: boolean) => {
+    const next = { ...sweepHeard, [route]: heard }
+    setSweepHeard(next)
+    const answered = CHANNEL_CHOICES.map((item) => next[item.route])
+    const status: CheckStatus = answered.includes(false)
+      ? 'fail'
+      : answered.every((value) => value === true)
+        ? 'pass'
+        : 'skipped'
+    const said = CHANNEL_CHOICES.map((item) => `${item.label}: ${next[item.route] === undefined ? 'not asked' : next[item.route] ? 'heard' : 'did not hear'}`).join(', ')
+    setResult('sweep', {
+      status,
+      summary:
+        status === 'pass'
+          ? 'Heard the sweep on left, right and both.'
+          : status === 'fail'
+            ? 'At least one channel was not heard. Check cabling, output routing and the device channel map.'
+            : 'Play each channel and confirm what you heard.',
+      details: { route: next, level },
+      answer: said,
+    })
+  }
+
+  const runLoopback = async () => {
+    if (!loopbackInputUid || !loopbackOutputUid) return
+    setBusy('loopback')
+    setError(null)
+    try {
+      const check: LoopbackCheck = await diag.diagnosticsLoopback({
+        inputUid: loopbackInputUid,
+        inputChannel: 0,
+        outputUid: loopbackOutputUid,
+        leftChannel: 0,
+        rightChannel: 1,
+        loopbackChannel: null,
+        levelDbfs: level,
+      })
+      setResult('loopback', {
+        status: check.status,
+        summary: check.stopped ? 'Stopped before the check finished.' : [check.summary, ...check.warnings].join(' '),
+        details: check,
+      })
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runSimple = async <T,>(
+    id: CheckId,
+    call: () => Promise<T>,
+    toResult: (value: T) => Result,
+  ) => {
+    setBusy(id)
+    setError(null)
+    try {
+      setResult(id, toResult(await call()))
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runExclusion = async (identifier: string | null) => {
+    setBusy('exclusion')
+    setError(null)
+    try {
+      const check: AppExclusionCheck = await diag.diagnosticsAppExclusion(identifier)
+      setAppCandidates(check.candidates)
+      if (!appChoice && check.candidates[0]) setAppChoice(check.candidates[0].identifier)
+      if (identifier) {
+        setResult('exclusion', { status: check.status, summary: check.summary, details: check })
+      }
+    } catch (caught) {
+      setError(errorText(caught))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const stop = async () => {
+    try {
+      await diag.diagnosticsStopAudio()
+    } catch (caught) {
+      setError(errorText(caught))
+    }
+  }
+
+  const exportReport = async () => {
+    setError(null)
+    const checks: CheckInput[] = ORDER.map(({ id, title }) => {
+      const result = results[id]
+      return {
+        id,
+        title,
+        status: result?.status ?? 'notRun',
+        summary: result?.summary ?? 'Not run yet.',
+        answer: result?.answer,
+        details: result?.details ?? null,
+      }
+    })
+    try {
+      setExported(await diag.diagnosticsExportReport(reportPath, checks))
+    } catch (caught) {
+      setError(errorText(caught))
+    }
+  }
+
+  const audioBusy = sweepPlaying !== null || busy === 'loopback'
+
+  return (
+    <div className="flex flex-col gap-4" data-testid="hardware-check">
+      <div>
+        <p className="nf-eyebrow">Diagnostics</p>
+        <h2 className="mt-1 text-[17px] font-semibold">Hardware check</h2>
+        <p className="mt-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
+          Checks the things automated tests cannot reach: your devices, your speakers, your
+          microphone and your phone. Audio plays only when you press a Run or Play button, starts
+          quiet and never goes near full scale.
+        </p>
+      </div>
+
+      {error && (
+        <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-warning)]">
+          {error}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-[11px] text-[var(--nf-color-text-secondary)]">
+          <input
+            type="checkbox"
+            aria-label="Include volume write test"
+            checked={writeTest}
+            onChange={(event) => setWriteTest(event.target.checked)}
+          />
+          Include a one-point volume write (restored)
+        </label>
+        <LevelSlider value={level} onChange={setLevel} disabled={audioBusy} />
+        {audioBusy && (
+          <Button variant="destructive" size="sm" onClick={() => void stop()}>
+            Stop
+          </Button>
+        )}
+      </div>
+
+      <CheckCard
+        id="devices"
+        title={ORDER[0].title}
+        hint={ORDER[0].hint}
+        result={results.devices}
+        action={
+          <Button size="sm" onClick={() => void runDevices()} disabled={busy !== null}>
+            Run
+          </Button>
+        }
+      >
+        {devices.length > 0 && (
+          <ul className="mt-3 grid gap-1 text-[11px]" aria-label="Devices found">
+            {devices.map((device) => (
+              <li key={device.uid} className="flex flex-wrap gap-x-3">
+                <span className="font-medium">{device.name}</span>
+                <span className="text-[var(--nf-color-text-secondary)]">
+                  {device.kind} · {device.transport} · {device.kind === 'output' ? device.outputChannels : device.inputChannels} ch ·{' '}
+                  {(device.nominalSampleRate / 1000).toFixed(1)} kHz
+                  {device.volume ? ` · volume ${device.volume.levelPercent}%` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CheckCard>
+
+      <CheckCard
+        id="sweep"
+        title={ORDER[1].title}
+        hint={ORDER[1].hint}
+        result={results.sweep}
+      >
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <SelectField
+            label="Output device"
+            value={sweepOutputUid}
+            options={outputs.map((device) => ({ value: device.uid, label: device.name }))}
+            onChange={setSweepOutput}
+          />
+          {CHANNEL_CHOICES.map((choice) => (
+            <div key={choice.route} className="flex flex-col gap-1">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!sweepOutputUid || audioBusy}
+                onClick={() => void playSweep(choice.route)}
+              >
+                Play {choice.label.toLowerCase()}
+              </Button>
+              {sweepHeard[choice.route] === undefined ? null : (
+                <span className="text-[10px] text-[var(--nf-color-text-secondary)]">
+                  {sweepHeard[choice.route] ? 'Heard' : 'Not heard'}
+                </span>
+              )}
+              {sweepPlaying === null && (
+                <div className="flex gap-1">
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`I heard it on ${choice.label.toLowerCase()}`}
+                    onClick={() => answerSweep(choice.route, true)}
+                  >
+                    I heard it
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`Didn't hear it on ${choice.label.toLowerCase()}`}
+                    onClick={() => answerSweep(choice.route, false)}
+                  >
+                    Didn&apos;t hear it
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </CheckCard>
+
+      <CheckCard
+        id="loopback"
+        title={ORDER[2].title}
+        hint={ORDER[2].hint}
+        result={results.loopback}
+        action={
+          <Button
+            size="sm"
+            onClick={() => void runLoopback()}
+            disabled={busy !== null || !loopbackInputUid || !loopbackOutputUid}
+          >
+            Run
+          </Button>
+        }
+      >
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <SelectField
+            label="Measurement input"
+            value={loopbackInputUid}
+            options={inputs.map((device) => ({ value: device.uid, label: device.name }))}
+            onChange={setLoopbackInput}
+          />
+          <SelectField
+            label="Loopback output"
+            value={loopbackOutputUid}
+            options={outputs.map((device) => ({ value: device.uid, label: device.name }))}
+            onChange={setLoopbackOutput}
+          />
+        </div>
+      </CheckCard>
+
+      <CheckCard
+        id="correction"
+        title={ORDER[3].title}
+        hint={ORDER[3].hint}
+        result={results.correction}
+        action={
+          <Button
+            size="sm"
+            onClick={() =>
+              void runSimple<CorrectionCheck>(
+                'correction',
+                () => diag.diagnosticsCorrection(),
+                (check) => ({ status: check.status, summary: check.summary, details: check }),
+              )
+            }
+            disabled={busy !== null}
+          >
+            Run
+          </Button>
+        }
+      />
+
+      <CheckCard
+        id="exclusion"
+        title={ORDER[4].title}
+        hint={ORDER[4].hint}
+        result={results.exclusion}
+        action={
+          <Button
+            size="sm"
+            onClick={() => void runExclusion(appChoice || null)}
+            disabled={busy !== null}
+          >
+            Check app
+          </Button>
+        }
+      >
+        <div className="mt-3 flex flex-wrap items-end gap-3">
+          <div className="flex flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
+            <Button variant="outline" size="sm" onClick={() => void runExclusion(null)} disabled={busy !== null}>
+              List apps playing audio
+            </Button>
+          </div>
+          <SelectField
+            label="App to check"
+            value={appChoice}
+            options={appCandidates.map((app) => ({ value: app.identifier, label: app.name }))}
+            onChange={setAppChoice}
+          />
+        </div>
+      </CheckCard>
+
+      <CheckCard
+        id="survey"
+        title={ORDER[5].title}
+        hint={ORDER[5].hint}
+        result={results.survey}
+        action={
+          <Button
+            size="sm"
+            onClick={() =>
+              void runSimple<SurveyCheck>(
+                'survey',
+                () => diag.diagnosticsSurveyRoundtrip(),
+                (check) => ({ status: check.status, summary: check.summary, details: check }),
+              )
+            }
+            disabled={busy !== null}
+          >
+            Run
+          </Button>
+        }
+      />
+
+      <CheckCard
+        id="phone"
+        title={ORDER[6].title}
+        hint={ORDER[6].hint}
+        result={results.phone}
+        action={
+          <Button
+            size="sm"
+            onClick={() =>
+              void runSimple<PhoneLinkCheck>(
+                'phone',
+                () => diag.diagnosticsPhoneLink(),
+                (check) => ({ status: check.status, summary: check.summary, details: check }),
+              )
+            }
+            disabled={busy !== null}
+          >
+            Run
+          </Button>
+        }
+      />
+
+      <section className="nf-card flex flex-col gap-3 p-4" aria-labelledby="hardware-export-title">
+        <div>
+          <p className="nf-eyebrow">Report</p>
+          <h3 id="hardware-export-title" className="mt-1 text-[14px] font-semibold">
+            Export report
+          </h3>
+          <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            Writes a Markdown and a JSON file to this path. The home folder appears as ~. No email,
+            account name, serial numbers or device IDs are included. Nothing is uploaded.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
+            Report path (without extension)
+            <input
+              type="text"
+              aria-label="Report path"
+              value={reportPath}
+              spellCheck={false}
+              onChange={(event) => setReportPath(event.target.value)}
+              className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 font-mono text-[11px]"
+            />
+          </label>
+          <Button size="sm" onClick={() => void exportReport()} disabled={!reportPath.trim()}>
+            Export report
+          </Button>
+        </div>
+        {exported && (
+          <p className="text-[11px]" data-testid="report-exported">
+            Saved {exported.markdownPath} and {exported.jsonPath}. Overall: {exported.overall}.
+          </p>
+        )}
+      </section>
+    </div>
+  )
+}

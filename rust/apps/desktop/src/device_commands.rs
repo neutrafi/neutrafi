@@ -32,7 +32,7 @@ static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static WATCHER: OnceLock<()> = OnceLock::new();
 static VOLUME_COALESCER: OnceLock<Coalescer<BackendVolumeSink>> = OnceLock::new();
 
-fn service() -> &'static DeviceService {
+pub(crate) fn service() -> &'static DeviceService {
     SERVICE.get_or_init(DeviceService::default)
 }
 
@@ -477,7 +477,7 @@ fn app_color(index: usize) -> &'static str {
     APP_COLORS[index % APP_COLORS.len()]
 }
 
-fn transport_label(transport: Transport) -> &'static str {
+pub(crate) fn transport_label(transport: Transport) -> &'static str {
     match transport {
         Transport::BuiltIn => "builtin",
         Transport::Usb => "usb",

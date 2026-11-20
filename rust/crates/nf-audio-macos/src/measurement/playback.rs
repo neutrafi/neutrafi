@@ -11,7 +11,7 @@
 //! device opens and restored on every exit path.
 
 use super::{
-    frames, CancelToken, HookGuard, LiveTapHook, MeasureError, SessionControl, MAX_CAPTURE_SECONDS,
+    frames, CancelToken, HookGuard, LiveTapHook, MeasureError, MAX_CAPTURE_SECONDS,
 };
 use nf_room::sweep::{Sweep, SweepSpec};
 use std::sync::Arc;
@@ -201,6 +201,7 @@ pub struct PlaybackOptions {
     route: Option<super::OutputRoute>,
     hook: Option<Arc<dyn LiveTapHook>>,
     backend: Option<Box<dyn PlaybackBackend>>,
+    cancel: Option<CancelToken>,
 }
 
 impl std::fmt::Debug for PlaybackOptions {
@@ -230,6 +231,13 @@ impl PlaybackOptions {
 
     pub fn with_backend(mut self, backend: Box<dyn PlaybackBackend>) -> Self {
         self.backend = Some(backend);
+        self
+    }
+
+    /// Let another thread stop this playback. The backend checks the token
+    /// while it streams; a cancelled playback still restores the live tap.
+    pub fn with_cancel(mut self, cancel: CancelToken) -> Self {
+        self.cancel = Some(cancel);
         self
     }
 }
@@ -278,8 +286,7 @@ pub fn play_sweep(
     let hook = options.hook.take();
     let mut backend = options.backend.take().unwrap_or_else(default_backend);
     let mut guard = HookGuard::suspend(hook)?;
-    let control = SessionControl::new();
-    let cancel = CancelToken { control };
+    let cancel = options.cancel.take().unwrap_or_else(CancelToken::new);
     let duration_ms = plan.duration_ms();
     let outcome = backend.play(&plan, &cancel);
     backend.stop();
@@ -440,6 +447,7 @@ impl Drop for MacPlaybackBackend {
 mod tests {
     use super::*;
     use crate::measurement::fake::FakeHook;
+    use crate::measurement::SessionControl;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]

@@ -136,6 +136,8 @@ export interface CorrectionSnapshot {
   peakFrequencyHz: number
   stageCount: number
   sampleRate: number
+  /** Applied "Align arrival times" delay, (left, right) in milliseconds. */
+  channelDelayMs: [number, number]
 }
 
 export interface OutputBinding {
