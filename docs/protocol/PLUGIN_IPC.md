@@ -1,7 +1,7 @@
 # Neutrafi Plugin IPC v1
 
 **Status:** draft v1, 2026-11-19. **Protocol name:** `neutrafi.plugin-ipc`.
-**Wire version:** `1`. **Transport:** local Unix domain socket only.
+**Wire version:** `1`. **Transport:** local Unix domain socket or Windows named pipe.
 
 This protocol is the local control channel between the Neutrafi desktop app
 (GPL-3.0) and the Neutrafi Monitor Correction plugin. It exists so the
@@ -16,13 +16,16 @@ files, measurement data, plugin state, or commands that enable processing.
 ## 1. Scope and security
 
 * **No network sockets.** macOS and Linux use a Unix domain socket in the
-  desktop app's data directory. Windows compiles a stub that returns
-  `Unsupported`; the plugin keeps its instruction-only fallback there.
+  desktop app's data directory. Windows uses a local named pipe and rejects
+  remote clients with `PIPE_REJECT_REMOTE_CLIENTS`.
 * **Local user only.** The socket is created with mode `0600`; its parent
   `run` directory is mode `0700`. The server unlinks a stale socket left by a
-  previous process, but refuses to replace a non-socket file.
-* **No credentials.** Filesystem permissions are the authentication boundary.
-  The endpoint is reachable only by processes running as the same user.
+  previous process, but refuses to replace a non-socket file. Windows grants
+  access only to the current process user SID and requires the first pipe
+  instance, refusing to attach to an existing endpoint. The client also checks
+  the pipe server process user SID before trusting it.
+* **No credentials.** Filesystem permissions or the Windows pipe DACL are the
+  authentication boundary. The endpoint is reachable only by the same user.
 * **No silent bypass.** `disable_systemwide_correction` turns the desktop's
   Correction stage off. It never enables the plugin or bypasses the plugin;
   the plugin stays in the signal path.
@@ -33,10 +36,11 @@ files, measurement data, plugin state, or commands that enable processing.
 |---|---|---|
 | macOS | `~/Library/Application Support/org.neutrafi.eq/run/plugin-ipc.sock` | Tauri `app_data_dir()` + `run/plugin-ipc.sock` |
 | Linux | `$XDG_DATA_HOME/org.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/org.neutrafi.eq/run/plugin-ipc.sock` | same app-data layout |
-| Windows | n/a (v1) | stub returns unsupported |
+| Windows | `\\.\pipe\neutrafi-plugin-ipc-<hash>` | FNV-1a 64-bit hash of the current Windows username encoded as UTF-16LE |
 
-Both sides honour `NEUTRAFI_PLUGIN_IPC` as an absolute path override. It is
-intended for tests and local development, not for production configuration.
+Both sides honour `NEUTRAFI_PLUGIN_IPC` as an endpoint override. On Windows
+it must use the local `\\.\pipe\` namespace. This is intended for tests and
+local development, not production configuration.
 
 ---
 

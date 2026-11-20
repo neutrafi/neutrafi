@@ -1,0 +1,412 @@
+//! Windows transport shared by the plugin and desktop IPC implementations.
+use std::fs::File;
+use std::io::{self, Read, Write};
+use std::os::windows::ffi::OsStrExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::{
+    LocalFree, ERROR_BROKEN_PIPE, ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, GENERIC_READ,
+    GENERIC_WRITE, INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Security::Authorization::{
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+};
+use windows_sys::Win32::Security::{
+    EqualSid, GetTokenInformation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+};
+use windows_sys::Win32::System::Pipes::{
+    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PeekNamedPipe,
+    SetNamedPipeHandleState, PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES,
+};
+use windows_sys::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
+
+fn wide(path: &Path) -> io::Result<Vec<u16>> {
+    if !path.to_string_lossy().starts_with(r"\\.\pipe\") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "named pipe must be local",
+        ));
+    }
+    let mut wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    if wide.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "pipe name contains NUL",
+        ));
+    }
+    wide.push(0);
+    Ok(wide)
+}
+
+pub fn default_path() -> io::Result<PathBuf> {
+    let mut username = [0u16; 257];
+    let mut len = username.len() as u32;
+    if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut hash = 0xcbf29ce484222325u64;
+    for unit in &username[..len.saturating_sub(1) as usize] {
+        for byte in unit.to_le_bytes() {
+            hash = (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+        }
+    }
+    Ok(PathBuf::from(format!(
+        r"\\.\pipe\neutrafi-plugin-ipc-{hash:016x}"
+    )))
+}
+
+struct SecurityDescriptor(*mut core::ffi::c_void);
+impl Drop for SecurityDescriptor {
+    fn drop(&mut self) {
+        unsafe {
+            LocalFree(self.0);
+        }
+    }
+}
+
+fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> io::Result<Vec<usize>> {
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let token = OwnedHandle::from_raw_handle(token);
+        let mut bytes = 0;
+        GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut bytes);
+        if bytes == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut storage = vec![0usize; (bytes as usize).div_ceil(std::mem::size_of::<usize>())];
+        if GetTokenInformation(
+            token.as_raw_handle(),
+            TokenUser,
+            storage.as_mut_ptr().cast(),
+            bytes,
+            &mut bytes,
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(storage)
+    }
+}
+
+fn user_security() -> io::Result<SecurityDescriptor> {
+    unsafe {
+        let storage = token_user(GetCurrentProcess())?;
+        let user = &*(storage.as_ptr().cast::<TOKEN_USER>());
+        let mut sid = null_mut();
+        if ConvertSidToStringSidW(user.User.Sid, &mut sid) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let mut len = 0;
+        while *sid.add(len) != 0 {
+            len += 1;
+        }
+        let sid_string = String::from_utf16_lossy(std::slice::from_raw_parts(sid, len));
+        LocalFree(sid.cast());
+        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid_string})")
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut descriptor = null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut descriptor,
+            null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(SecurityDescriptor(descriptor))
+    }
+}
+
+pub fn listen(path: &Path, first: bool) -> io::Result<File> {
+    let name = wide(path)?;
+    let descriptor = user_security()?;
+    let attributes = SECURITY_ATTRIBUTES {
+        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+        lpSecurityDescriptor: descriptor.0,
+        bInheritHandle: 0,
+    };
+    let handle = unsafe {
+        CreateNamedPipeW(
+            name.as_ptr(),
+            PIPE_ACCESS_DUPLEX
+                | if first {
+                    FILE_FLAG_FIRST_PIPE_INSTANCE
+                } else {
+                    0
+                },
+            PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_UNLIMITED_INSTANCES,
+            65536,
+            65536,
+            0,
+            &attributes,
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_handle(handle) })
+}
+
+pub fn accept(file: &File) -> io::Result<bool> {
+    if unsafe { ConnectNamedPipe(file.as_raw_handle(), null_mut()) } != 0 {
+        return Ok(true);
+    }
+    let error = io::Error::last_os_error();
+    match error.raw_os_error().map(|v| v as u32) {
+        Some(ERROR_PIPE_CONNECTED) => Ok(true),
+        Some(ERROR_PIPE_LISTENING) => Ok(false),
+        _ => Err(error),
+    }
+}
+
+pub fn connect(path: &Path) -> io::Result<PipeStream> {
+    let name = wide(path)?;
+    let handle = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            0,
+            null(),
+            OPEN_EXISTING,
+            0,
+            null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    let file = unsafe { File::from_raw_handle(handle) };
+    // A different local user could pre-create the pipe before the desktop starts.
+    unsafe {
+        let mut pid = 0;
+        if GetNamedPipeServerProcessId(file.as_raw_handle(), &mut pid) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let process = OwnedHandle::from_raw_handle(process);
+        let server = token_user(process.as_raw_handle())?;
+        let current = token_user(GetCurrentProcess())?;
+        let server = &*(server.as_ptr().cast::<TOKEN_USER>());
+        let current = &*(current.as_ptr().cast::<TOKEN_USER>());
+        if EqualSid(server.User.Sid, current.User.Sid) == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "pipe server belongs to another user",
+            ));
+        }
+    }
+    let mode = PIPE_NOWAIT;
+    if unsafe { SetNamedPipeHandleState(file.as_raw_handle(), &mode, null(), null()) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(PipeStream::new(file))
+}
+
+/// A nonblocking reader that retains partial lines across polls.
+pub struct PipeStream {
+    file: File,
+    pending: Vec<u8>,
+    ready: usize,
+}
+impl PipeStream {
+    pub fn new(file: File) -> Self {
+        Self {
+            file,
+            pending: Vec::new(),
+            ready: 0,
+        }
+    }
+    pub fn try_clone(&self) -> io::Result<Self> {
+        Ok(Self::new(self.file.try_clone()?))
+    }
+}
+impl Read for PipeStream {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        if output.is_empty() {
+            return Ok(0);
+        }
+        if self.ready == 0 {
+            self.ready = self
+                .pending
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(0, |i| i + 1);
+        }
+        if self.ready == 0 {
+            let mut available = 0;
+            if unsafe {
+                PeekNamedPipe(
+                    self.file.as_raw_handle(),
+                    null_mut(),
+                    0,
+                    null_mut(),
+                    &mut available,
+                    null_mut(),
+                )
+            } == 0
+            {
+                let error = io::Error::last_os_error();
+                if error.raw_os_error() == Some(ERROR_BROKEN_PIPE as i32) {
+                    return Ok(0);
+                }
+                return Err(error);
+            }
+            if available > 0 {
+                let count = (available as usize).min(8193 - self.pending.len());
+                let old = self.pending.len();
+                self.pending.resize(old + count, 0);
+                let read = self.file.read(&mut self.pending[old..])?;
+                self.pending.truncate(old + read);
+            }
+            self.ready = self
+                .pending
+                .iter()
+                .position(|&byte| byte == b'\n')
+                .map_or(0, |i| i + 1);
+            if self.ready == 0 && self.pending.len() == 8193 {
+                self.ready = 8193;
+            }
+            if self.ready == 0 {
+                std::thread::sleep(Duration::from_millis(25));
+                return Err(io::Error::from(io::ErrorKind::WouldBlock));
+            }
+        }
+        let count = output.len().min(self.ready);
+        output[..count].copy_from_slice(&self.pending[..count]);
+        self.pending.drain(..count);
+        self.ready -= count;
+        Ok(count)
+    }
+}
+impl Write for PipeStream {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.file.write(data)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+
+    #[test]
+    fn pipe_keeps_fragments_and_rejects_a_second_first_instance() {
+        let path = PathBuf::from(format!(
+            r"\\.\pipe\neutrafi-plugin-test-{}-{}",
+            std::process::id(),
+            unsafe { GetCurrentThreadId() }
+        ));
+        let listener = listen(&path, true).expect("listen");
+        assert!(listen(&path, true).is_err());
+        let mut client = connect(&path).expect("connect");
+        assert!(accept(&listener).expect("accept"));
+        let mut reader = BufReader::new(PipeStream::new(listener));
+        client.write_all(b"{\"type\":").expect("fragment");
+        let mut line = String::new();
+        assert_eq!(
+            reader.read_line(&mut line).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        client
+            .write_all(b"\"hello\"}\nsecond\n")
+            .expect("complete lines");
+        reader.read_line(&mut line).expect("first line");
+        assert_eq!(line, "{\"type\":\"hello\"}\n");
+        line.clear();
+        reader.read_line(&mut line).expect("second line");
+        assert_eq!(line, "second\n");
+    }
+
+    #[test]
+    fn descriptor_has_only_the_current_user() {
+        use windows_sys::Win32::Security::{
+            AclSizeInformation, EqualSid, GetAce, GetAclInformation, GetSecurityDescriptorDacl,
+            ACCESS_ALLOWED_ACE, ACL_SIZE_INFORMATION,
+        };
+        unsafe {
+            let descriptor = user_security().expect("security descriptor");
+            let mut present = 0;
+            let mut defaulted = 0;
+            let mut acl = null_mut();
+            assert_ne!(
+                GetSecurityDescriptorDacl(descriptor.0, &mut present, &mut acl, &mut defaulted),
+                0
+            );
+            assert_ne!(present, 0);
+            assert!(!acl.is_null());
+            let mut info = ACL_SIZE_INFORMATION::default();
+            assert_ne!(
+                GetAclInformation(
+                    acl,
+                    (&mut info as *mut ACL_SIZE_INFORMATION).cast(),
+                    std::mem::size_of::<ACL_SIZE_INFORMATION>() as u32,
+                    AclSizeInformation
+                ),
+                0
+            );
+            assert_eq!(info.AceCount, 1);
+            let mut ace = null_mut();
+            assert_ne!(GetAce(acl, 0, &mut ace), 0);
+            let ace = &*(ace as *const ACCESS_ALLOWED_ACE);
+            assert_eq!(ace.Header.AceType, 0); // ACCESS_ALLOWED_ACE_TYPE
+            assert_eq!(ace.Mask, windows_sys::Win32::Foundation::GENERIC_ALL);
+            let mut token = null_mut();
+            assert_ne!(
+                OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token),
+                0
+            );
+            let token = OwnedHandle::from_raw_handle(token);
+            let mut bytes = 0;
+            GetTokenInformation(token.as_raw_handle(), TokenUser, null_mut(), 0, &mut bytes);
+            let mut storage = vec![0usize; (bytes as usize).div_ceil(std::mem::size_of::<usize>())];
+            assert_ne!(
+                GetTokenInformation(
+                    token.as_raw_handle(),
+                    TokenUser,
+                    storage.as_mut_ptr().cast(),
+                    bytes,
+                    &mut bytes
+                ),
+                0
+            );
+            let user = &*(storage.as_ptr().cast::<TOKEN_USER>());
+            assert_ne!(
+                EqualSid(
+                    (&ace.SidStart as *const u32).cast_mut().cast(),
+                    user.User.Sid
+                ),
+                0
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_nonlocal_pipe_paths() {
+        assert!(wide(Path::new(r"\\server\pipe\remote")).is_err());
+        assert!(wide(Path::new(r"C:\temp\socket")).is_err());
+        assert!(wide(&default_path().expect("username")).is_ok());
+    }
+}

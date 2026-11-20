@@ -3,8 +3,8 @@
 //!
 //! The endpoint is a Unix domain socket in the app data directory's `run`
 //! folder (`plugin-ipc.sock`) with `0600` permissions on macOS and Linux. It is
-//! never a network socket and never listens on a TCP port. Windows builds
-//! compile a stub that reports the feature as unsupported.
+//! never a network socket and never listens on a TCP port. On Windows it uses
+//! a local named pipe restricted to the current user.
 //!
 //! Wire format: JSON Lines, one object per line, versioned with a `hello`
 //! handshake. The normative description and examples live in
@@ -35,6 +35,10 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+#[path = "../../../crates/nf-plugin/src/ipc_windows.rs"]
+mod windows_transport;
+
 use crate::correction_commands::CorrectionControl;
 use crate::profile_store::ProfileStore;
 
@@ -48,6 +52,7 @@ pub const SOCKET_FILE: &str = "plugin-ipc.sock";
 pub const SOCKET_ENV: &str = "NEUTRAFI_PLUGIN_IPC";
 
 const MAX_MESSAGE_BYTES: usize = 8 * 1024;
+#[cfg(unix)]
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Status reported to the plugin.
@@ -165,6 +170,12 @@ pub fn socket_path(app_data_dir: &Path) -> PathBuf {
     if let Some(path) = std::env::var_os(SOCKET_ENV) {
         return PathBuf::from(path);
     }
+    #[cfg(windows)]
+    {
+        let _ = app_data_dir;
+        windows_transport::default_path().unwrap_or_default()
+    }
+    #[cfg(not(windows))]
     app_data_dir.join("run").join(SOCKET_FILE)
 }
 
@@ -241,17 +252,82 @@ impl Drop for PluginIpcServer {
     }
 }
 
-/// Windows stub: named pipes are not implemented in this slice. The plugin
-/// keeps its instruction-only copy and never silently bypasses itself.
-#[cfg(not(unix))]
-pub struct PluginIpcServer;
+#[cfg(windows)]
+pub struct PluginIpcServer {
+    shutdown: Arc<AtomicBool>,
+    handle: Option<JoinHandle<()>>,
+}
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+impl PluginIpcServer {
+    pub fn start(app_data_dir: &Path, core: Arc<IpcCore>) -> io::Result<Self> {
+        let path = socket_path(app_data_dir);
+        let first = windows_transport::listen(&path, true)?;
+        let shutdown = Arc::new(AtomicBool::new(false));
+        let thread_shutdown = Arc::clone(&shutdown);
+        let handle = thread::Builder::new()
+            .name("nf-plugin-ipc-server".to_string())
+            .spawn(move || {
+                let mut listener = first;
+                while !thread_shutdown.load(Ordering::Acquire) {
+                    match windows_transport::accept(&listener) {
+                        Ok(true) => {
+                            let next = match windows_transport::listen(&path, false) {
+                                Ok(next) => next,
+                                Err(_) => break,
+                            };
+                            let stream = windows_transport::PipeStream::new(std::mem::replace(
+                                &mut listener,
+                                next,
+                            ));
+                            let client_core = Arc::clone(&core);
+                            let client_shutdown = Arc::clone(&thread_shutdown);
+                            let _ = thread::Builder::new()
+                                .name("nf-plugin-ipc-client".to_string())
+                                .spawn(move || {
+                                    if let Ok(writer) = stream.try_clone() {
+                                        handle_protocol(
+                                            stream,
+                                            writer,
+                                            client_core,
+                                            client_shutdown,
+                                        );
+                                    }
+                                });
+                        }
+                        Ok(false) => thread::sleep(Duration::from_millis(25)),
+                        Err(_) => match windows_transport::listen(&path, false) {
+                            Ok(next) => listener = next,
+                            Err(_) => break,
+                        },
+                    }
+                }
+            })?;
+        Ok(Self {
+            shutdown,
+            handle: Some(handle),
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for PluginIpcServer {
+    fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+pub struct PluginIpcServer;
+#[cfg(not(any(unix, windows)))]
 impl PluginIpcServer {
     pub fn start(_app_data_dir: &Path, _core: Arc<IpcCore>) -> io::Result<Self> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
-            "the plugin IPC endpoint is not implemented on this platform",
+            "plugin IPC is unavailable",
         ))
     }
 }
@@ -291,10 +367,20 @@ fn handle_client(
 ) {
     let _ = stream.set_read_timeout(Some(POLL_INTERVAL));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-    let mut writer = match stream.try_clone() {
+    let writer = match stream.try_clone() {
         Ok(writer) => writer,
         Err(_) => return,
     };
+    handle_protocol(stream, writer, core, shutdown);
+}
+
+#[cfg(any(unix, windows))]
+fn handle_protocol(
+    stream: impl Read,
+    mut writer: impl Write,
+    core: Arc<IpcCore>,
+    shutdown: Arc<AtomicBool>,
+) {
     let mut reader = BufReader::new(stream);
     let mut hello_done = false;
     let mut subscribed = false;
@@ -423,7 +509,7 @@ fn handle_client(
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn send(writer: &mut impl Write, message: &ServerMessage) -> io::Result<()> {
     let text = serde_json::to_string(message)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;

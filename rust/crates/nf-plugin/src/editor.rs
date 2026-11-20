@@ -286,8 +286,6 @@ fn draw_panel(
             has_error = false;
         }
     }
-    let notice_count = has_double_warning as usize + has_mismatch as usize + has_error as usize;
-    let notices_height = notice_count as f32 * (NOTICE_HEIGHT + 6.0);
 
     if has_double_warning
         && draw_notice(
@@ -336,11 +334,23 @@ fn draw_panel(
         );
     }
 
-    let panel_height = if compact { 160.0 } else { 182.0 };
+    // Measure the controls without consuming space so the graph takes the slack.
+    let bounds = Rect::from_min_size(ui.cursor().min, Vec2::new(width, height));
+    let mut measuring = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("controls-measure")
+            .max_rect(bounds)
+            .layout(Layout::top_down(Align::Min))
+            .invisible(),
+    );
+    measuring.disable();
+    let panel_height = draw_controls(&mut measuring, state, setter, snapshot, &theme, compact);
     let chart_height =
-        (height - header_height - notices_height - panel_height - FOOTER_HEIGHT - 26.0).max(72.0);
+        (ui.available_height() - panel_height - FOOTER_HEIGHT - 2.0 * ui.spacing().item_spacing.y)
+            .max(0.0);
     draw_graph(ui, snapshot, &theme, chart_height, compact);
-    draw_controls(ui, state, setter, snapshot, &theme, compact, panel_height);
+    let actual_height = draw_controls(ui, state, setter, snapshot, &theme, compact);
+    let _ = actual_height;
     draw_footer(ui, snapshot, systemwide_active, &theme);
 }
 
@@ -908,7 +918,7 @@ struct ControlColumns {
 /// Target | Monitor + Latency | Output trim + Headroom + Clip.
 fn control_columns(available: f32, compact: bool) -> ControlColumns {
     let gap = if compact { 10.0 } else { 14.0 };
-    let output = if compact { 150.0 } else { 190.0 };
+    let output = (available * 0.27).clamp(150.0, 190.0);
     let flexible = (available - gap * 2.0 - output).max(240.0);
     let target = flexible * 0.54;
     ControlColumns {
@@ -926,8 +936,7 @@ fn draw_controls(
     snapshot: &EditorSnapshot,
     theme: &Theme,
     compact: bool,
-    panel_height: f32,
-) {
+) -> f32 {
     Frame::new()
         .fill(theme.raised)
         .stroke(Stroke::new(1.0_f32, theme.border))
@@ -939,17 +948,19 @@ fn draw_controls(
             // so the three columns use the whole editor instead of leaving an
             // empty block on the right.
             ui.set_min_width(available);
-            ui.set_height(panel_height - 16.0);
             let columns = control_columns(available, compact);
             let mut changed = false;
             ui.horizontal_top(|ui| {
-                let height = (panel_height - 16.0).max(0.0);
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let height = 0.0;
                 ui.allocate_ui_with_layout(
                     Vec2::new(columns.target, height),
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(columns.target);
                         changed |= draw_target_column(ui, state, setter, theme);
+                        #[cfg(test)]
+                        check_column_bounds(ui, columns.target);
                     },
                 );
                 ui.add_space(columns.gap);
@@ -959,6 +970,8 @@ fn draw_controls(
                     |ui| {
                         ui.set_width(columns.monitor);
                         draw_monitor_column(ui, state, setter, theme);
+                        #[cfg(test)]
+                        check_column_bounds(ui, columns.monitor);
                     },
                 );
                 ui.add_space(columns.gap);
@@ -968,13 +981,43 @@ fn draw_controls(
                     |ui| {
                         ui.set_width(columns.output);
                         draw_output_column(ui, state, setter, snapshot, theme, compact);
+                        #[cfg(test)]
+                        check_column_bounds(ui, columns.output);
                     },
                 );
             });
             if changed {
                 state.reload_worker();
             }
-        });
+        })
+        .response
+        .rect
+        .height()
+}
+
+#[cfg(test)]
+fn check_column_bounds(ui: &egui::Ui, width: f32) {
+    if !ui.ctx().data(|data| {
+        data.get_temp::<bool>(egui::Id::new("check-control-bounds"))
+            .unwrap_or(false)
+    }) || !ui.is_enabled()
+    {
+        return;
+    }
+    let controls = ui.min_rect();
+    let column = Rect::from_min_size(
+        ui.max_rect().min,
+        Vec2::new(width, ui.ctx().screen_rect().height()),
+    );
+    let window = ui.ctx().screen_rect();
+    assert!(
+        controls.left() >= column.left() - 0.1 && controls.right() <= column.right() + 0.1,
+        "controls {controls:?} exceed column {column:?}"
+    );
+    assert!(
+        window.contains_rect(controls),
+        "controls {controls:?} exceed window {window:?}"
+    );
 }
 
 /// Sync the visible target picker with the host parameter. Host automation
@@ -1159,7 +1202,8 @@ fn draw_output_column(
     ui.add_space(3.0);
     ui.horizontal(|ui| {
         overline(ui, "HEADROOM", theme);
-        ui.add_space(4.0);
+    });
+    ui.horizontal(|ui| {
         let mut preamp = state.params.preamp_db.value();
         if ui
             .add(
@@ -1344,8 +1388,10 @@ fn draw_switch(ui: &mut egui::Ui, checked: bool, theme: &Theme) -> Response {
 fn draw_meter(ui: &mut egui::Ui, state: &mut EditorState, theme: &Theme, height: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(18.0, height), Sense::hover());
     let (left, right) = state.meter.peaks();
-    state.meter_l = decay(state.meter_l, left);
-    state.meter_r = decay(state.meter_r, right);
+    if ui.is_enabled() {
+        state.meter_l = decay(state.meter_l, left);
+        state.meter_r = decay(state.meter_r, right);
+    }
     let painter = ui.painter();
     for (index, peak) in [state.meter_l, state.meter_r].iter().enumerate() {
         let bar = Rect::from_min_size(
@@ -1750,23 +1796,34 @@ mod tests {
     fn single_panel_renders_at_default_and_minimum_sizes() {
         let dummy = DummyGui;
         let setter = ParamSetter::new(&dummy);
-        for (width, height) in [(760.0, 480.0), (600.0, 360.0), (1140.0, 720.0)] {
-            let (mut state, _commands) = test_state();
-            let snapshot = state.snapshot.lock().expect("snapshot").clone();
-            let ctx = egui::Context::default();
-            let input = egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
-                ..Default::default()
-            };
-            let output = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    draw_panel(ui, &mut state, &setter, &snapshot);
+        for (width, height) in [(760.0, 480.0), (600.0, 360.0), (1200.0, 720.0)] {
+            for mode in [
+                TargetMode::Profile,
+                TargetMode::Preference,
+                TargetMode::Flat,
+                TargetMode::Custom,
+            ] {
+                let (mut state, _commands) = test_state();
+                Arc::get_mut(&mut state.params)
+                    .expect("unique params")
+                    .target_mode = EnumParam::new("Target", mode);
+                let snapshot = state.snapshot.lock().expect("snapshot").clone();
+                let ctx = egui::Context::default();
+                ctx.data_mut(|data| data.insert_temp(egui::Id::new("check-control-bounds"), true));
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
+                    ..Default::default()
+                };
+                let output = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        draw_panel(ui, &mut state, &setter, &snapshot);
+                    });
                 });
-            });
-            assert!(
-                !output.shapes.is_empty(),
-                "editor produced no shapes at {width}x{height}"
-            );
+                assert!(
+                    !output.shapes.is_empty(),
+                    "editor produced no shapes at {width}x{height}"
+                );
+            }
         }
     }
 

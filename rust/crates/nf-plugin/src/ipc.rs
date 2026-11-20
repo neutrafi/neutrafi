@@ -1,9 +1,8 @@
 //! Local control endpoint between the plugin editor and the Neutrafi
 //! desktop app.
 //!
-//! This client only ever talks to a Unix domain socket in the desktop app's
-//! data/runtime directory (a named-pipe stub on Windows). It never opens a
-//! network socket. All I/O happens on a dedicated background thread; the GUI
+//! This client talks to a local Unix domain socket or Windows named pipe.
+//! It never opens a network socket. All I/O happens on a dedicated background thread; the GUI
 //! thread only reads a small snapshot and sends commands over a channel, and
 //! the audio thread never touches this module.
 //!
@@ -21,11 +20,16 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+#[cfg(windows)]
+#[path = "ipc_windows.rs"]
+mod windows_transport;
+
 /// Protocol version understood by this client.
 pub const PROTOCOL_VERSION: u32 = 1;
 /// Environment override used by tests and by development builds.
 pub const SOCKET_ENV: &str = "NEUTRAFI_PLUGIN_IPC";
 const MAX_MESSAGE_BYTES: usize = 8 * 1024;
+#[cfg(unix)]
 const READ_TIMEOUT: Duration = Duration::from_millis(250);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const MIN_BACKOFF: Duration = Duration::from_millis(250);
@@ -260,7 +264,12 @@ pub fn default_socket_path() -> Option<PathBuf> {
         }
     }
 
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        windows_transport::default_path().ok()
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         None
     }
@@ -350,9 +359,32 @@ fn connect_and_run(
     use std::os::unix::net::UnixStream;
 
     let stream = UnixStream::connect(path)?;
-    stream.set_read_timeout(Some(CONNECT_TIMEOUT))?;
+    stream.set_read_timeout(Some(READ_TIMEOUT))?;
     stream.set_write_timeout(Some(CONNECT_TIMEOUT))?;
-    let mut writer = stream.try_clone()?;
+    let writer = stream.try_clone()?;
+    run_stream(stream, writer, shared, commands, stop)
+}
+
+#[cfg(windows)]
+fn connect_and_run(
+    path: &std::path::Path,
+    shared: &Arc<Mutex<IpcSnapshot>>,
+    commands: &Receiver<ClientCommand>,
+    stop: &Arc<AtomicBool>,
+) -> io::Result<()> {
+    let stream = windows_transport::connect(path)?;
+    let writer = stream.try_clone()?;
+    run_stream(stream, writer, shared, commands, stop)
+}
+
+#[cfg(any(unix, windows))]
+fn run_stream(
+    stream: impl Read,
+    mut writer: impl Write,
+    shared: &Arc<Mutex<IpcSnapshot>>,
+    commands: &Receiver<ClientCommand>,
+    stop: &Arc<AtomicBool>,
+) -> io::Result<()> {
     write_message(
         &mut writer,
         &ClientMessage::Hello {
@@ -361,8 +393,28 @@ fn connect_and_run(
     )?;
 
     let mut reader = BufReader::new(stream);
-    let line = read_line(&mut reader, MAX_MESSAGE_BYTES)?
-        .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "no hello response"))?;
+    let deadline = Instant::now() + CONNECT_TIMEOUT;
+    let line = loop {
+        match read_line(&mut reader, MAX_MESSAGE_BYTES) {
+            Ok(Some(line)) => break line,
+            Ok(None) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "no hello response",
+                ))
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) && Instant::now() < deadline
+                    && !stop.load(Ordering::Acquire) =>
+            {
+                continue
+            }
+            Err(error) => return Err(error),
+        }
+    };
     let message: ServerMessage = serde_json::from_str(&line)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     match message {
@@ -400,13 +452,6 @@ fn connect_and_run(
     write_message(&mut writer, &ClientMessage::Status)?;
     write_message(&mut writer, &ClientMessage::Subscribe)?;
     writer.flush()?;
-
-    // Normal operation: short read timeout so the thread can process commands
-    // and stop requests without blocking on the socket. `writer` is a dup of
-    // the same socket, so the timeout applies to the reader as well.
-    if let Ok(stream) = writer.try_clone() {
-        let _ = stream.set_read_timeout(Some(READ_TIMEOUT));
-    }
 
     let mut last_keepalive = Instant::now();
     loop {
@@ -481,7 +526,7 @@ fn connect_and_run(
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 fn connect_and_run(
     _path: &PathBuf,
     _shared: &Arc<Mutex<IpcSnapshot>>,
@@ -531,6 +576,7 @@ fn read_line(reader: &mut impl BufRead, max: usize) -> io::Result<Option<String>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::io::{BufRead, BufReader, Write};
     use std::path::Path;
     use std::sync::atomic::AtomicU64;
