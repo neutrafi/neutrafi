@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import {
   STEP_INDEX,
@@ -6,6 +6,7 @@ import {
   canContinue,
   capturedPoints,
   createMockSurveyEngine,
+  createDraft,
   type CaptureSummary,
   type LevelReading,
   type MeasureInputDevice,
@@ -97,6 +98,60 @@ function captureSummary(
 }
 
 describe('live measurement wizard flow', () => {
+  it('restores available channels and marks damaged recordings for re-measurement', async () => {
+    const draft = createDraft()
+    draft.points[0] = { ...draft.points[0], captured: true, channels: { left: true, right: true } }
+    draft.points[1] = { ...draft.points[1], captured: true, channels: { left: true, right: true } }
+    const saved = (point: SurveyPoint, channel: SurveyChannel) => ({
+      ...captureFor(point, channel),
+      handle: `${draft.id}/${point.id}/${channel}`,
+    })
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: draft,
+      providers: {
+        restore: async () => ({
+          restored: [
+            saved(draft.points[0], 'left'),
+            saved(draft.points[0], 'right'),
+            saved(draft.points[1], 'left'),
+          ],
+          failures: [
+            { position: draft.points[1].id, channel: 'right', reason: 'checksum mismatch' },
+          ],
+        }),
+      },
+    })
+    engine.resumeSurvey()
+    await vi.waitFor(() => expect(engine.getState().busy).toBeNull())
+    const [first, second] = engine.getState().draft.points
+    expect(first.captured).toBe(true)
+    expect(first.restored).toBe(true)
+    expect(second.captured).toBe(false)
+    expect(second.channels).toEqual({ left: true })
+    expect(second.restoreError).toBe('checksum mismatch')
+    const resumedDraft = engine.getState().draft
+    engine.dispose()
+    const resumed = createMockSurveyEngine({
+      persist: false,
+      initialDraft: resumedDraft,
+      providers: {
+        restore: async () => ({
+          restored: [
+            saved(draft.points[0], 'left'),
+            saved(draft.points[0], 'right'),
+            saved(draft.points[1], 'left'),
+          ],
+          failures: [],
+        }),
+      },
+    })
+    resumed.resumeSurvey()
+    await vi.waitFor(() => expect(resumed.getState().busy).toBeNull())
+    expect(resumed.getState().draft.points[1].restoreError).toBe('checksum mismatch')
+    resumed.dispose()
+  })
+
   it('loads devices and permission before Setup can continue', async () => {
     const providers: SurveyProviders = {
       listInputs: async () => DEVICES,

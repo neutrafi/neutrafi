@@ -47,7 +47,12 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     startedRef.current = true
     if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
-    else engine.startSurvey()
+    else {
+      engine.startSurvey()
+      const url = new URL(window.location.href)
+      url.searchParams.set('mode', 'resume')
+      window.history.replaceState(window.history.state, '', url)
+    }
     // Permission, inputs and the default output come from the live commands
     // in Tauri and from the deterministic mock client in the browser.
     void engine.loadDevices()

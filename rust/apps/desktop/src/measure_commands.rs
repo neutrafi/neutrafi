@@ -408,6 +408,19 @@ pub async fn measure_start(
         let capture_target = request.capture.clone();
         let mut route = request.output_route.clone();
         let config = request.into_config()?;
+        let capture_metadata = crate::capture_store::CaptureMetadata {
+            sweep_params: Some(serde_json::json!({
+                "startHz": config.sweep_spec.start_hz,
+                "endHz": config.sweep_spec.end_hz,
+                "durationS": config.sweep_spec.duration_s,
+                "fadeS": config.sweep_spec.fade_s,
+                "sampleRate": config.sample_rate,
+                "levelDbfs": config.level_dbfs,
+                "repeats": config.repeats,
+            })),
+            input_device_id: Some(config.input_uid.clone()),
+            output_device_id: Some(config.output_uid.clone()),
+        };
         if capture_target
             .as_ref()
             .is_some_and(|target| target.channel() == CaptureChannel::Both)
@@ -449,7 +462,7 @@ pub async fn measure_start(
         let pump_id = job_id.clone();
         std::thread::Builder::new()
             .name("nf-measure-events".to_string())
-            .spawn(move || pump_events(app, pump_id, session, capture_target))
+            .spawn(move || pump_events(app, pump_id, session, capture_target, capture_metadata))
             .map_err(|error| {
                 clear_active(&job_id);
                 CommandError::internal(format!("cannot start measurement event pump: {error}"))
@@ -597,6 +610,7 @@ fn pump_events(
     job_id: String,
     session: MeasurementSession,
     capture_target: Option<CaptureTargetRequest>,
+    metadata: crate::capture_store::CaptureMetadata,
 ) {
     let mut disconnected = false;
     loop {
@@ -627,7 +641,13 @@ fn pump_events(
             }
             Ok(SessionEvent::Done(result)) => {
                 let state = app.state::<AppState>();
-                match done_payload(&job_id, result, capture_target.as_ref(), &state.captures) {
+                match done_payload(
+                    &job_id,
+                    result,
+                    capture_target.as_ref(),
+                    &state.captures,
+                    metadata.clone(),
+                ) {
                     Ok(payload) => {
                         let _ = app.emit("measure://done", payload);
                     }
@@ -686,8 +706,9 @@ fn done_payload(
     result: MeasurementResult,
     capture_target: Option<&CaptureTargetRequest>,
     captures: &crate::capture_store::CaptureStore,
+    metadata: crate::capture_store::CaptureMetadata,
 ) -> Result<DoneDto, CommandError> {
-    let stored = store_capture(&result, capture_target, captures)?;
+    let stored = store_capture(&result, capture_target, captures, metadata)?;
     let takes = result
         .takes
         .into_iter()
@@ -738,6 +759,7 @@ fn store_capture(
     result: &MeasurementResult,
     target: Option<&CaptureTargetRequest>,
     captures: &crate::capture_store::CaptureStore,
+    metadata: crate::capture_store::CaptureMetadata,
 ) -> Result<Option<CaptureSummaryDto>, CommandError> {
     let Some(target) = target else {
         return Ok(None);
@@ -754,20 +776,23 @@ fn store_capture(
         .find(|warning| warning.code().contains("drift"))
         .map(|warning| warning.message().to_string());
     let summary = captures
-        .insert(NewCapture {
-            survey_id: target.survey_id.clone(),
-            point_id: target.point_id.clone(),
-            label: target
-                .label
-                .clone()
-                .unwrap_or_else(|| format!("Point {}", target.point_id)),
-            channel: target.channel(),
-            sample_rate: result.sample_rate,
-            samples: take.ir.iter().map(|sample| f64::from(*sample)).collect(),
-            clipped: result.diagnostics.clipped,
-            drift_ppm: result.drift.map(|drift| drift.ppm),
-            drift_warning,
-        })
+        .insert_with_metadata(
+            NewCapture {
+                survey_id: target.survey_id.clone(),
+                point_id: target.point_id.clone(),
+                label: target
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| format!("Point {}", target.point_id)),
+                channel: target.channel(),
+                sample_rate: result.sample_rate,
+                samples: take.ir.iter().map(|sample| f64::from(*sample)).collect(),
+                clipped: result.diagnostics.clipped,
+                drift_ppm: result.drift.map(|drift| drift.ppm),
+                drift_warning,
+            },
+            metadata,
+        )
         .map_err(capture_store_error)?;
     Ok(Some(summary))
 }

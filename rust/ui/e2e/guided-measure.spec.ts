@@ -80,6 +80,24 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('profile-chip')).toContainText('Studio room')
 })
 
+test('resumes a survey with restored recordings', async ({ page }) => {
+  await page.getByRole('button', { name: 'New survey' }).click()
+  await continueTo(page, 'Microphone')
+  await continueTo(page, 'Level & noise')
+  await page.getByTestId('check-level').click()
+  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await continueTo(page, 'Reference points')
+  await continueTo(page, 'Sample points')
+  await page.getByRole('button', { name: 'Start capturing' }).click()
+  await page.getByTestId('capture-now').click()
+  await expect(page.getByText('Point 1 R accepted')).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Measuring' })).toBeVisible()
+  await expect(page.getByTestId('point-p0-left')).toContainText('✓')
+  await expect(page.getByTestId('point-p0-right')).toContainText('✓')
+  await expect(page.getByText('restored', { exact: true })).toBeVisible()
+})
+
 test('a too-quiet level check explains the fix and blocks the survey', async ({ page }) => {
   await page.getByRole('button', { name: 'New survey' }).click()
   await continueTo(page, 'Microphone')

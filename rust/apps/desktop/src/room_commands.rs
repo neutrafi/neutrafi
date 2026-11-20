@@ -2324,8 +2324,11 @@ pub async fn room_analyze_captures(
 
 /// Release every IR a cancelled or completed survey left in the capture store.
 #[tauri::command]
-pub fn room_release_survey(app: AppHandle, survey_id: String) -> usize {
-    app.state::<AppState>().captures.release_survey(&survey_id)
+pub fn room_release_survey(app: AppHandle, survey_id: String) -> Result<usize, RoomCommandError> {
+    app.state::<AppState>()
+        .captures
+        .delete_survey(&survey_id)
+        .map_err(|e| RoomCommandError::new("io", e.to_string()))
 }
 
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
@@ -2382,6 +2385,7 @@ pub async fn room_save_profile(
             .resolve(&analysis.survey_id, &handles)
             .map_err(capture_error)?
     };
+    let survey_id = analysis.survey_id.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         save_room_profile_blocking(
             app_data,
@@ -2397,6 +2401,12 @@ pub async fn room_save_profile(
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
+    if !survey_id.is_empty() {
+        state
+            .captures
+            .delete_survey(&survey_id)
+            .map_err(|e| RoomCommandError::new("io", e.to_string()))?;
+    }
     // Apply the new profile's dedicated correction bands immediately, even if
     // the UI has not processed the `profiles-changed` event yet.
     {

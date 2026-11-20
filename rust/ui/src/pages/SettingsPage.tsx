@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { clearStorage, storageUsage } from '@/lib/capturePersistence'
 import { Check } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
 import { useAppearance } from '@/components/AppearanceProvider'
@@ -136,6 +137,7 @@ export function SettingsPage({
               <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
                 {STUBS[section].purpose}
               </p>
+              {section === 'privacy' && <SurveyRecordings />}
               <div className="mt-4">
                 <EmptyState
                   title={`${STUBS[section].title} is designed, not built yet`}
@@ -148,6 +150,50 @@ export function SettingsPage({
         </div>
       </div>
     </div>
+  )
+}
+
+function SurveyRecordings() {
+  const [bytes, setBytes] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    void storageUsage()
+      .then(setBytes)
+      .catch((e: unknown) => setError(String(e)))
+  }, [])
+  const remove = async () => {
+    try {
+      await clearStorage()
+      setBytes(0)
+      setError(null)
+    } catch (e: unknown) {
+      setError(String(e))
+    }
+  }
+  return (
+    <section
+      className="nf-card mt-4 flex flex-wrap items-center justify-between gap-3 p-4"
+      aria-label="Saved survey recordings"
+    >
+      <div>
+        <p className="text-[13px] font-medium">
+          Saved survey recordings: {bytes === null ? '…' : `${(bytes / 1_000_000).toFixed(1)} MB`}
+        </p>
+        {error && (
+          <p role="alert" className="text-[12px]">
+            {error}
+          </p>
+        )}
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => void remove()}
+        disabled={bytes === null || bytes === 0}
+      >
+        Delete
+      </Button>
+    </section>
   )
 }
 

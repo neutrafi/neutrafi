@@ -12,6 +12,7 @@ import type { Profile, ResponsePoint } from '@/types'
 import * as api from './api'
 import { ApiError, isTauri } from './api'
 import { defaultSettings } from './eq'
+import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersistence'
 import { measurementClient, type MeasureLevelCheck } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { targetResponseDb, targetResponsePoints } from './target'
@@ -1080,6 +1081,7 @@ async function capturePosition(
     driftWarning: stored.driftWarning,
     clipped: stored.clipped,
   }
+  if (!isTauri && !keepLiveProcessing) saveMockCapture(draft.id, capture)
   const summary: CaptureSummary = {
     pointId: point.id,
     channel: storedChannel,
@@ -1307,10 +1309,8 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     capture: (draft, point, channel, onLevel, onProgress) =>
       capturePosition(draft, point, channel, onLevel, onProgress),
     cancelCapture: () => measurementClient.cancel(),
-    async release(draft) {
-      if (!isTauri) return
-      await invokeRoom<number>('room_release_survey', { surveyId: draft.id })
-    },
+    restore: (draft) => restoreSurvey(draft.id),
+    release: (draft) => deleteSurvey(draft.id),
     verify: (draft, design) => verifyPosition(draft, design),
     async importMic(text, fileName) {
       importedMicText = text

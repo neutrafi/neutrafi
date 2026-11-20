@@ -20,7 +20,9 @@
 
 use nf_room::{analyze, fractional_octave_smoothing};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Maximum number of stored captures across all surveys.
@@ -240,6 +242,59 @@ impl Inner {
 #[derive(Default)]
 pub struct CaptureStore {
     inner: Mutex<Inner>,
+    root: Option<PathBuf>,
+}
+
+/// Capture provenance stored alongside the recording.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureMetadata {
+    /// Parameters used to generate the sweep.
+    pub sweep_params: Option<serde_json::Value>,
+    /// Input device identifier, when available.
+    pub input_device_id: Option<String>,
+    /// Output device identifier, when available.
+    pub output_device_id: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Sidecar {
+    sample_rate: u32,
+    metrics: CaptureSummary,
+    #[serde(flatten)]
+    metadata: CaptureMetadata,
+    created_at: u64,
+    sha256: String,
+}
+
+/// A recording that could not be restored.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreFailure {
+    pub position: String,
+    pub channel: String,
+    pub reason: String,
+}
+
+/// Results of restoring a survey.
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RestoreResult {
+    pub restored: Vec<CaptureSummary>,
+    pub failures: Vec<RestoreFailure>,
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && !id.contains(['/', '\\', ':'])
+        && !id.chars().any(char::is_control)
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
 }
 
 /// Snapshot used by tests and diagnostics.
@@ -260,10 +315,33 @@ impl CaptureStore {
         Self::default()
     }
 
+    /// Create a store backed by the application's local data directory.
+    pub fn with_root(root: impl Into<PathBuf>) -> Self {
+        Self {
+            inner: Mutex::new(Inner::default()),
+            root: Some(root.into()),
+        }
+    }
+
+    fn capture_dir(&self, survey_id: &str) -> Option<PathBuf> {
+        self.root
+            .as_ref()
+            .map(|root| root.join("surveys").join(survey_id).join("captures"))
+    }
+
     /// Validate, analyse and store one capture.
     ///
     /// Re-inserting the same `survey / position / channel` replaces the old IR.
     pub fn insert(&self, capture: NewCapture) -> Result<CaptureSummary, CaptureStoreError> {
+        self.insert_with_metadata(capture, CaptureMetadata::default())
+    }
+
+    /// Store a capture with its measurement provenance.
+    pub fn insert_with_metadata(
+        &self,
+        capture: NewCapture,
+        metadata: CaptureMetadata,
+    ) -> Result<CaptureSummary, CaptureStoreError> {
         let survey_id = capture.survey_id.trim();
         let point_id = capture.point_id.trim();
         if survey_id.is_empty() {
@@ -272,7 +350,7 @@ impl CaptureStore {
         if point_id.is_empty() {
             return Err(CaptureStoreError::EmptyId("point id"));
         }
-        if survey_id.contains('/') || point_id.contains('/') {
+        if !valid_id(survey_id) || !valid_id(point_id) {
             return Err(CaptureStoreError::Invalid(
                 format!("{survey_id}/{point_id}"),
                 "survey and point ids must not contain '/'".to_string(),
@@ -304,7 +382,11 @@ impl CaptureStore {
                 MAX_CAPTURE_SAMPLES,
             ));
         }
-        if capture.samples.iter().any(|sample| !sample.is_finite()) {
+        if capture
+            .samples
+            .iter()
+            .any(|sample| !sample.is_finite() || !(*sample as f32).is_finite())
+        {
             return Err(CaptureStoreError::Invalid(
                 handle,
                 "impulse response contains a non-finite sample".to_string(),
@@ -371,6 +453,14 @@ impl CaptureStore {
                 max_samples: MAX_TOTAL_SAMPLES,
             });
         }
+        if let Some(dir) = self.capture_dir(survey_id) {
+            persist(&dir, &summary, &capture.samples, metadata).map_err(|error| {
+                CaptureStoreError::Invalid(
+                    handle.clone(),
+                    format!("could not save recording: {error}"),
+                )
+            })?;
+        }
         let stored = StoredCapture {
             summary: summary.clone(),
             samples: capture.samples,
@@ -386,6 +476,168 @@ impl CaptureStore {
         }
         inner.total_samples = samples_after;
         Ok(summary)
+    }
+
+    /// Reload all valid recordings, reporting damaged or incomplete files individually.
+    pub fn load_survey(&self, survey_id: &str) -> Result<RestoreResult, CaptureStoreError> {
+        if !valid_id(survey_id) {
+            return Err(CaptureStoreError::Invalid(
+                survey_id.into(),
+                "invalid survey id".into(),
+            ));
+        }
+        let mut result = RestoreResult::default();
+        let Some(dir) = self.capture_dir(survey_id) else {
+            return Ok(result);
+        };
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(result),
+            Err(error) => {
+                return Err(CaptureStoreError::Invalid(
+                    survey_id.into(),
+                    error.to_string(),
+                ))
+            }
+        };
+        let mut names = std::collections::BTreeSet::new();
+        for entry in entries {
+            let entry =
+                entry.map_err(|e| CaptureStoreError::Invalid(survey_id.into(), e.to_string()))?;
+            let path = entry.path();
+            if matches!(
+                path.extension().and_then(|v| v.to_str()),
+                Some("wav" | "json")
+            ) {
+                if let Some(stem) = path.file_stem().and_then(|v| v.to_str()) {
+                    names.insert(stem.to_string());
+                }
+            }
+        }
+        for name in names {
+            let (position, channel) = name.rsplit_once('-').unwrap_or((&name, ""));
+            let loaded = (|| -> Result<StoredCapture, String> {
+                let bytes =
+                    std::fs::read(dir.join(format!("{name}.wav"))).map_err(|e| e.to_string())?;
+                let sidecar: Sidecar = serde_json::from_slice(
+                    &std::fs::read(dir.join(format!("{name}.json"))).map_err(|e| e.to_string())?,
+                )
+                .map_err(|e| e.to_string())?;
+                if digest(&bytes) != sidecar.sha256 {
+                    return Err("recording checksum mismatch".into());
+                }
+                if let Some(params) = &sidecar.metadata.sweep_params {
+                    let params = params.as_object().ok_or("invalid sweep parameters")?;
+                    for (key, min, max) in [
+                        ("startHz", 1.0, 192_000.0),
+                        ("endHz", 1.0, 192_000.0),
+                        ("durationS", 0.01, 60.0),
+                    ] {
+                        if let Some(value) = params.get(key).filter(|v| !v.is_null()) {
+                            if !value.as_f64().is_some_and(|value| {
+                                value.is_finite() && (min..=max).contains(&value)
+                            }) {
+                                return Err(format!("invalid sweep parameter {key}"));
+                            }
+                        }
+                    }
+                    if let (Some(start), Some(end)) = (
+                        params.get("startHz").and_then(|v| v.as_f64()),
+                        params.get("endHz").and_then(|v| v.as_f64()),
+                    ) {
+                        if start >= end {
+                            return Err("invalid sweep frequency range".into());
+                        }
+                    }
+                    for key in ["sampleRate", "sampleRateHz"] {
+                        if let Some(rate) = params.get(key).filter(|v| !v.is_null()) {
+                            if rate.as_u64() != Some(u64::from(sidecar.sample_rate)) {
+                                return Err("sweep sample rate mismatch".into());
+                            }
+                        }
+                    }
+                }
+                let summary = sidecar.metrics;
+                if !valid_id(position)
+                    || CaptureChannel::parse(channel) != Some(summary.channel)
+                    || summary.point_id != position
+                    || summary.survey_id != survey_id
+                    || summary.handle != make_handle(survey_id, position, summary.channel)
+                    || sidecar.sample_rate != summary.sample_rate
+                    || !(8_000..=384_000).contains(&summary.sample_rate)
+                {
+                    return Err("recording parameters do not match".into());
+                }
+                let mut reader = hound::WavReader::new(std::io::Cursor::new(bytes))
+                    .map_err(|e| e.to_string())?;
+                let spec = reader.spec();
+                if spec.channels != 1
+                    || spec.sample_rate != summary.sample_rate
+                    || spec.bits_per_sample != 32
+                    || spec.sample_format != hound::SampleFormat::Float
+                {
+                    return Err("invalid WAV parameters".into());
+                }
+                if !(MIN_CAPTURE_SAMPLES..=MAX_CAPTURE_SAMPLES)
+                    .contains(&(reader.duration() as usize))
+                {
+                    return Err("invalid recording length".into());
+                }
+                let samples: Vec<f64> = reader
+                    .samples::<f32>()
+                    .map(|s| s.map(f64::from))
+                    .collect::<Result<_, _>>()
+                    .map_err(|e| e.to_string())?;
+                if samples.len() != summary.samples || samples.iter().any(|s| !s.is_finite()) {
+                    return Err("invalid recording samples".into());
+                }
+                Ok(StoredCapture { summary, samples })
+            })();
+            match loaded {
+                Ok(stored) => {
+                    let mut inner = self.inner.lock().map_err(|_| {
+                        CaptureStoreError::Invalid(survey_id.into(), "store lock poisoned".into())
+                    })?;
+                    let old = inner
+                        .surveys
+                        .get(survey_id)
+                        .and_then(|items| {
+                            items
+                                .iter()
+                                .find(|v| v.summary.handle == stored.summary.handle)
+                        })
+                        .map_or(0, |v| v.samples.len());
+                    let total = inner.total_samples - old + stored.samples.len();
+                    if total > MAX_TOTAL_SAMPLES
+                        || (old == 0 && inner.total_captures() >= MAX_CAPTURES)
+                    {
+                        result.failures.push(RestoreFailure {
+                            position: position.into(),
+                            channel: channel.into(),
+                            reason: "capture store is full".into(),
+                        });
+                        continue;
+                    }
+                    result.restored.push(stored.summary.clone());
+                    let items = inner.surveys.entry(survey_id.into()).or_default();
+                    if let Some(index) = items
+                        .iter()
+                        .position(|v| v.summary.handle == stored.summary.handle)
+                    {
+                        items[index] = stored;
+                    } else {
+                        items.push(stored);
+                    }
+                    inner.total_samples = total;
+                }
+                Err(reason) => result.failures.push(RestoreFailure {
+                    position: position.into(),
+                    channel: channel.into(),
+                    reason,
+                }),
+            }
+        }
+        Ok(result)
     }
 
     /// Resolve handles for one survey, preserving the caller's order.
@@ -448,6 +700,143 @@ impl CaptureStore {
         released
     }
 
+    /// Delete a survey's persisted files and release its in-memory recordings.
+    pub fn delete_survey(&self, survey_id: &str) -> Result<usize, std::io::Error> {
+        if !valid_id(survey_id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid survey id",
+            ));
+        }
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| std::io::Error::other("store lock poisoned"))?;
+        if let Some(root) = &self.root {
+            if survey_id.starts_with("srv_") {
+                remove_directory(&root.join("room").join(survey_id).join("ir"))?;
+            }
+            remove_directory(&root.join("surveys").join(survey_id))?;
+        }
+        let captures = inner.surveys.remove(survey_id).unwrap_or_default();
+        inner.total_samples = inner
+            .total_samples
+            .saturating_sub(captures.iter().map(|capture| capture.samples.len()).sum());
+        Ok(captures.len())
+    }
+
+    /// Remove saved surveys untouched for thirty days, using the supplied clock.
+    pub fn retain_recent(&self, now: std::time::SystemTime) -> Result<(), std::io::Error> {
+        let Some(root) = &self.root else {
+            return Ok(());
+        };
+        let entries = match std::fs::read_dir(root.join("surveys")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        for entry in entries {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let captures = entry.path().join("captures");
+            let modified = match std::fs::metadata(&captures) {
+                Ok(meta) => meta.modified()?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            if now
+                .duration_since(modified)
+                .is_ok_and(|age| age > std::time::Duration::from_secs(30 * 24 * 60 * 60))
+            {
+                if let Some(id) = entry.file_name().to_str().filter(|id| valid_id(id)) {
+                    self.delete_survey(id)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Total bytes used by saved survey recordings.
+    pub fn storage_usage(&self) -> Result<u64, std::io::Error> {
+        fn size(path: &Path) -> Result<u64, std::io::Error> {
+            let entries = match std::fs::read_dir(path) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+                Err(e) => return Err(e),
+            };
+            let mut total = 0;
+            for entry in entries {
+                let entry = entry?;
+                let ty = entry.file_type()?;
+                if ty.is_dir() {
+                    total += size(&entry.path())?;
+                } else if ty.is_file() {
+                    total += entry.metadata()?.len();
+                }
+            }
+            Ok(total)
+        }
+        match &self.root {
+            Some(root) => {
+                let surveys = root.join("surveys");
+                let mut total = size(&surveys)?;
+                match std::fs::read_dir(&surveys) {
+                    Ok(entries) => {
+                        for entry in entries {
+                            let entry = entry?;
+                            if entry.file_type()?.is_dir() {
+                                let id = entry.file_name();
+                                if id
+                                    .to_str()
+                                    .is_some_and(|id| id.starts_with("srv_") && valid_id(id))
+                                {
+                                    total += size(&root.join("room").join(id).join("ir"))?;
+                                }
+                            }
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+                Ok(total)
+            }
+            None => Ok(0),
+        }
+    }
+
+    /// Delete all saved survey recordings and clear their in-memory copies.
+    pub fn clear_all(&self) -> Result<(), std::io::Error> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| std::io::Error::other("store lock poisoned"))?;
+        if let Some(root) = &self.root {
+            let surveys = root.join("surveys");
+            match std::fs::read_dir(&surveys) {
+                Ok(entries) => {
+                    for entry in entries {
+                        let entry = entry?;
+                        let id = entry.file_name();
+                        if entry.file_type()?.is_dir()
+                            && id
+                                .to_str()
+                                .is_some_and(|id| id.starts_with("srv_") && valid_id(id))
+                        {
+                            remove_directory(&root.join("room").join(id).join("ir"))?;
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+            remove_directory(&surveys)?;
+        }
+        *inner = Inner::default();
+        Ok(())
+    }
+
     /// Current capture/sample/survey counts.
     #[allow(dead_code)]
     pub fn stats(&self) -> CaptureStoreStats {
@@ -470,6 +859,79 @@ impl CaptureStore {
             .and_then(|inner| inner.surveys.get(survey_id).map(Vec::len))
             .unwrap_or(0)
     }
+}
+
+fn remove_directory(path: &Path) -> Result<(), std::io::Error> {
+    match std::fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn persist(
+    dir: &Path,
+    summary: &CaptureSummary,
+    samples: &[f64],
+    metadata: CaptureMetadata,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::fs::create_dir_all(dir)?;
+    let name = format!("{}-{}", summary.point_id, summary.channel.as_str());
+    let wav_tmp = dir.join(format!("{name}.wav.tmp"));
+    let json_tmp = dir.join(format!("{name}.json.tmp"));
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: summary.sample_rate,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&wav_tmp, spec)?;
+    for &sample in samples {
+        writer.write_sample(sample as f32)?;
+    }
+    writer.finalize()?;
+    let sidecar = Sidecar {
+        sample_rate: summary.sample_rate,
+        metrics: summary.clone(),
+        metadata,
+        created_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs(),
+        sha256: digest(&std::fs::read(&wav_tmp)?),
+    };
+    std::fs::write(&json_tmp, serde_json::to_vec(&sidecar)?)?;
+    std::fs::rename(wav_tmp, dir.join(format!("{name}.wav")))?;
+    std::fs::rename(json_tmp, dir.join(format!("{name}.json")))?;
+    Ok(())
+}
+
+/// Persist a deconvolved phone recording using the same store as desktop captures.
+pub fn store_phone_capture(
+    store: &CaptureStore,
+    capture: crate::survey_session::PhoneCapture<'_>,
+) -> Result<(), String> {
+    let metadata = CaptureMetadata {
+        sweep_params: serde_json::to_value(capture.sweep).ok(),
+        input_device_id: Some("phone".into()),
+        output_device_id: None,
+    };
+    store
+        .insert_with_metadata(
+            NewCapture {
+                survey_id: capture.survey_id.into(),
+                point_id: capture.point_id.into(),
+                label: capture.label.into(),
+                channel: CaptureChannel::Both,
+                sample_rate: capture.sweep.sample_rate_hz,
+                samples: capture.samples.to_vec(),
+                clipped: false,
+                drift_ppm: capture.drift_ppm,
+                drift_warning: capture.warning,
+            },
+            metadata,
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
 }
 
 /// Build the opaque handle for a capture.
@@ -537,6 +999,75 @@ mod tests {
             drift_ppm: Some(1.5),
             drift_warning: None,
         }
+    }
+
+    #[test]
+    fn disk_round_trip_and_corruption() {
+        let root = std::env::temp_dir().join(format!(
+            "nf-capture-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let source = capture("survey-a", "p0", CaptureChannel::Left);
+        let expected: Vec<f64> = source
+            .samples
+            .iter()
+            .map(|&s| f64::from(s as f32))
+            .collect();
+        CaptureStore::with_root(&root).insert(source).unwrap();
+        let store = CaptureStore::with_root(&root);
+        let result = store.load_survey("survey-a").unwrap();
+        assert_eq!(result.restored.len(), 1);
+        assert!(result.failures.is_empty());
+        assert_eq!(
+            store
+                .resolve("survey-a", &["survey-a/p0/left".into()])
+                .unwrap()[0]
+                .samples,
+            expected
+        );
+        std::fs::write(
+            root.join("surveys/survey-a/captures/p0-left.wav"),
+            b"broken",
+        )
+        .unwrap();
+        let result = CaptureStore::with_root(&root)
+            .load_survey("survey-a")
+            .unwrap();
+        assert!(result.restored.is_empty());
+        assert_eq!(result.failures[0].position, "p0");
+        assert!(result.failures[0].reason.contains("checksum"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn retention_uses_injected_clock() {
+        let root = std::env::temp_dir().join(format!(
+            "nf-retention-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let store = CaptureStore::with_root(&root);
+        store
+            .insert(capture("recent", "p0", CaptureChannel::Left))
+            .unwrap();
+        let now = std::time::SystemTime::now();
+        store
+            .retain_recent(now + std::time::Duration::from_secs(29 * 86400))
+            .unwrap();
+        assert!(store.storage_usage().unwrap() > 0);
+        store
+            .retain_recent(now + std::time::Duration::from_secs(31 * 86400))
+            .unwrap();
+        assert_eq!(store.storage_usage().unwrap(), 0);
+        assert_eq!(store.stats().captures, 0);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -684,6 +1215,14 @@ mod tests {
             store.insert(empty_survey).unwrap_err().code(),
             "capture.invalid"
         );
+
+        for bad in ["..", "C:outside", "bad\\name", "bad\nname"] {
+            let bad_capture = capture(bad, "p0", CaptureChannel::Left);
+            assert_eq!(
+                store.insert(bad_capture).unwrap_err().code(),
+                "capture.invalid"
+            );
+        }
 
         let mut too_long = capture("survey-a", "p0", CaptureChannel::Left);
         too_long.samples = vec![0.0; MAX_CAPTURE_SAMPLES + 1];

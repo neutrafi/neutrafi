@@ -361,6 +361,10 @@ impl RemoteManager {
         surveys.set_event_sink(Arc::new(move |event: SurveyEvent| {
             let _ = event_app.emit(event.event_name(), &event);
         }));
+        let capture_store = Arc::clone(&app.state::<AppState>().captures);
+        surveys.set_capture_sink(Arc::new(move |capture| {
+            crate::capture_store::store_phone_capture(&capture_store, capture)
+        }));
         surveys.set_analysis_sink(Arc::new(|ir, sample_rate, source| {
             crate::room_commands::ingest_survey_capture(ir, sample_rate, source)
         }));

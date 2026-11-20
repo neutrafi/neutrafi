@@ -33,7 +33,7 @@ export type CalibrateRoute =
 
 interface CalibrateHubProps {
   onNavigate: (route: CalibrateRoute) => void
-  onDiscardDraft: () => void
+  onDiscardDraft: () => Promise<void>
   revision?: number
 }
 
@@ -142,6 +142,8 @@ function HubCard({
 /** S-CAL-HUB — route to room, headphones, mic, import and verify. */
 export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: CalibrateHubProps) {
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [discardError, setDiscardError] = useState<string | null>(null)
+  const [discardBusy, setDiscardBusy] = useState(false)
   const [draftDismissed, setDraftDismissed] = useState(false)
   const room = hubRoomModel()
   const draft = mockDraft()
@@ -338,17 +340,34 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               {draft.captured} sample points will be lost. No profile has been saved from this
               survey.
             </p>
+            {discardError && (
+              <p role="alert" className="mt-2 text-[12px]">
+                {discardError}
+              </p>
+            )}
             <div className="mt-4 flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(false)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDiscardOpen(false)}
+                disabled={discardBusy}
+              >
                 Keep draft
               </Button>
               <Button
                 variant="destructive"
                 size="sm"
+                disabled={discardBusy}
                 onClick={() => {
-                  onDiscardDraft()
-                  setDiscardOpen(false)
-                  setDraftDismissed(true)
+                  setDiscardBusy(true)
+                  setDiscardError(null)
+                  void onDiscardDraft()
+                    .then(() => {
+                      setDiscardOpen(false)
+                      setDraftDismissed(true)
+                    })
+                    .catch((error: unknown) => setDiscardError(String(error)))
+                    .finally(() => setDiscardBusy(false))
                 }}
               >
                 Discard draft

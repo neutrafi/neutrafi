@@ -1272,7 +1272,15 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
                           : 'var(--nf-color-text-tertiary)',
                     }}
                   >
-                    {complete ? 'captured' : point.skipped ? 'skipped' : 'pending'}
+                    {point.restoreError
+                      ? `needs re-measure: ${point.restoreError}`
+                      : complete && point.restored
+                        ? 'restored'
+                        : complete
+                          ? 'captured'
+                          : point.skipped
+                            ? 'skipped'
+                            : 'pending'}
                   </span>
                   {channels.map(({ channel }) => (
                     <Button
@@ -1635,8 +1643,14 @@ function DesignStep({ state, engine }: StepProps) {
   const setCorrection = (patch: Partial<typeof correction>) => engine.setCorrection(patch)
   const arrivalDifference = state.analysis?.delayMatchMs
   const alignment = channelDelayFor(arrivalDifference, correction.alignArrival)
-  const canAlign = arrivalDifference != null && Number.isFinite(arrivalDifference) && Math.abs(arrivalDifference) <= 20
-  const alignmentOn = canAlign && (correction.alignArrival ?? (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
+  const canAlign =
+    arrivalDifference != null &&
+    Number.isFinite(arrivalDifference) &&
+    Math.abs(arrivalDifference) <= 20
+  const alignmentOn =
+    canAlign &&
+    (correction.alignArrival ??
+      (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
   return (
     <div className="space-y-4">
       <Panel
@@ -1793,14 +1807,24 @@ function DesignStep({ state, engine }: StepProps) {
             </div>
           </div>
           <div className="mt-3 flex items-start gap-2">
-            <Checkbox id="design-align-arrival" checked={alignmentOn} disabled={!canAlign}
-              onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })} />
+            <Checkbox
+              id="design-align-arrival"
+              checked={alignmentOn}
+              disabled={!canAlign}
+              onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })}
+            />
             <div>
-              <label htmlFor="design-align-arrival" className="text-[11px] font-medium">Align arrival times</label>
+              <label htmlFor="design-align-arrival" className="text-[11px] font-medium">
+                Align arrival times
+              </label>
               <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                {canAlign ? `Measured L−R ${arrivalDifference.toFixed(2)} ms` : 'Requires a measured L/R difference of at most 20 ms.'}
+                {canAlign
+                  ? `Measured L−R ${arrivalDifference.toFixed(2)} ms`
+                  : 'Requires a measured L/R difference of at most 20 ms.'}
               </p>
-              {canAlign && <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>}
+              {canAlign && (
+                <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
+              )}
             </div>
           </div>
           <div className="mt-3">

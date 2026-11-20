@@ -73,6 +73,20 @@ pub type SurveyEventSink = Arc<dyn Fn(SurveyEvent) + Send + Sync>;
 /// A callback that registers a deconvolved IR with room analysis.
 pub type AnalysisSink = Arc<dyn Fn(&[f64], u32, String) -> Result<String, String> + Send + Sync>;
 
+/// A phone IR ready for durable storage.
+pub struct PhoneCapture<'a> {
+    pub survey_id: &'a str,
+    pub point_id: &'a str,
+    pub label: &'a str,
+    pub samples: &'a [f64],
+    pub sweep: &'a SweepSettings,
+    pub drift_ppm: Option<f64>,
+    pub warning: Option<String>,
+}
+
+/// Store a phone capture before acknowledging it to the phone.
+pub type PhoneCaptureSink = Arc<dyn Fn(PhoneCapture<'_>) -> Result<(), String> + Send + Sync>;
+
 /// What the output side reports after playing one survey sweep.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PlaybackReport {
@@ -420,6 +434,7 @@ pub struct ActiveSurvey {
     phone_joined: bool,
     event_sink: Option<SurveyEventSink>,
     analysis_sink: Option<AnalysisSink>,
+    capture_sink: Option<PhoneCaptureSink>,
     playback_sink: Option<SweepPlaybackSink>,
     last_playback_error: Option<String>,
 }
@@ -502,6 +517,7 @@ impl ActiveSurvey {
             phone_joined: false,
             event_sink,
             analysis_sink,
+            capture_sink: None,
             playback_sink,
             last_playback_error: None,
         })
@@ -888,6 +904,18 @@ impl ActiveSurvey {
                 drift.ppm, DRIFT_WARN_PPM
             )
         });
+        if let Some(sink) = &self.capture_sink {
+            sink(PhoneCapture {
+                survey_id: &self.survey_id,
+                point_id: &capture.point_id,
+                label: &self.points[point_index].note,
+                samples: &ir,
+                sweep: &self.sweep,
+                drift_ppm,
+                warning: warning.clone(),
+            })
+            .map_err(BackendError::internal)?;
+        }
         let analysis = analyze(&ir, CAPTURE_SAMPLE_RATE_HZ).ok();
         let ir_rel = format!("room/{}/ir/{}.wav", self.survey_id, capture.point_id);
         let ir_abs = self.data_dir.join(&ir_rel);
@@ -1006,6 +1034,7 @@ pub struct SurveyHub {
     current: Mutex<Option<ActiveSurvey>>,
     event_sink: Mutex<Option<SurveyEventSink>>,
     analysis_sink: Mutex<Option<AnalysisSink>>,
+    capture_sink: Mutex<Option<PhoneCaptureSink>>,
     playback_sink: Mutex<Option<SweepPlaybackSink>>,
 }
 
@@ -1027,6 +1056,7 @@ impl SurveyHub {
             current: Mutex::new(None),
             event_sink: Mutex::new(None),
             analysis_sink: Mutex::new(None),
+            capture_sink: Mutex::new(None),
             playback_sink: Mutex::new(None),
         })
     }
@@ -1041,6 +1071,13 @@ impl SurveyHub {
     /// Install the room-analysis sink.
     pub fn set_analysis_sink(&self, sink: AnalysisSink) {
         if let Ok(mut slot) = self.analysis_sink.lock() {
+            *slot = Some(sink);
+        }
+    }
+
+    /// Install the durable capture sink.
+    pub fn set_capture_sink(&self, sink: PhoneCaptureSink) {
+        if let Ok(mut slot) = self.capture_sink.lock() {
             *slot = Some(sink);
         }
     }
@@ -1075,7 +1112,7 @@ impl SurveyHub {
         let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
         let analysis_sink = self.analysis_sink.lock().ok().and_then(|slot| slot.clone());
         let playback_sink = self.playback_sink.lock().ok().and_then(|slot| slot.clone());
-        let survey = ActiveSurvey::new(
+        let mut survey = ActiveSurvey::new(
             self.data_dir.clone(),
             name.unwrap_or_else(|| "Phone measurement".to_string()),
             point_count.unwrap_or(DEFAULT_POINT_COUNT),
@@ -1084,6 +1121,7 @@ impl SurveyHub {
             analysis_sink,
             playback_sink,
         )?;
+        survey.capture_sink = self.capture_sink.lock().ok().and_then(|slot| slot.clone());
         let snapshot = survey.snapshot();
         *slot = Some(survey);
         Ok(snapshot)
@@ -1363,6 +1401,11 @@ mod tests {
         let mut survey =
             ActiveSurvey::new(&root, "Phone ingest", 4, settings.clone(), None, None, None)
                 .unwrap();
+        let store = Arc::new(crate::capture_store::CaptureStore::with_root(&root));
+        let phone_store = Arc::clone(&store);
+        survey.capture_sink = Some(Arc::new(move |capture| {
+            crate::capture_store::store_phone_capture(&phone_store, capture)
+        }));
         let sweep = Sweep::new(settings.spec()).unwrap();
         // Deterministic pseudo-random latency in 0..800 ms per case, plus the
         // boundary cases; nothing in the ingest path may trust the timestamp.
@@ -1398,6 +1441,11 @@ mod tests {
             };
             let outcome = survey.capture_complete(capture).expect("capture accepted");
             assert!(outcome.result.accepted);
+            let restored = crate::capture_store::CaptureStore::with_root(&root)
+                .load_survey(&request.survey_id)
+                .unwrap();
+            assert_eq!(restored.restored.len(), case + 1);
+            assert!(restored.failures.is_empty());
             assert!(
                 outcome.result.metrics.snr_db > 12.0,
                 "case {case} snr {}",

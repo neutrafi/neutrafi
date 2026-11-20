@@ -6,3 +6,5 @@
 
 pub mod survey_ingest;
 pub mod survey_session;
+
+pub mod capture_store;

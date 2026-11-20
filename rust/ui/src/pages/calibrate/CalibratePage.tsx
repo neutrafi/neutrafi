@@ -1,3 +1,4 @@
+import { deleteSurvey } from '@/lib/capturePersistence'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CalibrateHub, type CalibrateRoute } from '@/pages/calibrate/CalibrateHub'
 import { HeadphonesRoute } from '@/pages/calibrate/HeadphonesRoute'
@@ -116,7 +117,9 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
           <CalibrateHub
             revision={revision}
             onNavigate={navigate}
-            onDiscardDraft={() => {
+            onDiscardDraft={async () => {
+              const draft = loadSavedDraft()
+              if (draft) await deleteSurvey(draft.id)
               clearSavedDraft()
               setRevision((value) => value + 1)
             }}

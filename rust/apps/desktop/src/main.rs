@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod capture_store;
+use neutrafi_desktop::capture_store;
 mod correction_commands;
 mod device_commands;
 mod measure_commands;
@@ -34,7 +34,7 @@ pub(crate) struct AppState {
     /// DAW and desktop UI Correction commands drive the same live stage.
     pub(crate) correction: Arc<Mutex<CorrectionControl>>,
     /// Live survey IRs kept on the desktop side; only handles cross IPC.
-    pub(crate) captures: capture_store::CaptureStore,
+    pub(crate) captures: Arc<capture_store::CaptureStore>,
     #[cfg(target_os = "macos")]
     live: Mutex<Option<MacAudioSession>>,
 }
@@ -44,7 +44,7 @@ impl Default for AppState {
         Self {
             settings: Mutex::new(GlobalEq::default()),
             correction: Arc::new(Mutex::new(CorrectionControl::default())),
-            captures: capture_store::CaptureStore::new(),
+            captures: Arc::new(capture_store::CaptureStore::new()),
             #[cfg(target_os = "macos")]
             live: Mutex::new(None),
         }
@@ -558,10 +558,45 @@ fn headphone_import_text(text: String, name: String) -> Result<HeadphoneCorrecti
     nf_headphone::import_text(&text, &name, "imported file", &sha256).map_err(CommandError::from)
 }
 
+#[tauri::command]
+fn capture_restore_survey(
+    state: State<'_, AppState>,
+    survey_id: String,
+) -> Result<capture_store::RestoreResult, CommandError> {
+    state
+        .captures
+        .load_survey(&survey_id)
+        .map_err(|e| CommandError::new(e.code(), e.to_string()))
+}
+
+#[tauri::command]
+fn capture_storage_usage(state: State<'_, AppState>) -> Result<u64, CommandError> {
+    state
+        .captures
+        .storage_usage()
+        .map_err(|e| CommandError::new("io", e.to_string()))
+}
+
+#[tauri::command]
+fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state
+        .captures
+        .clear_all()
+        .map_err(|e| CommandError::new("io", e.to_string()))
+}
+
 fn main() {
     tauri::Builder::default()
-        .manage(AppState::default())
         .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let captures = capture_store::CaptureStore::with_root(&data_dir);
+            if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {
+                eprintln!("Could not clean up old survey recordings: {error}");
+            }
+            app.manage(AppState {
+                captures: Arc::new(captures),
+                ..Default::default()
+            });
             let root = app.path().app_data_dir()?.join("profiles");
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
@@ -635,6 +670,9 @@ fn main() {
             room_commands::room_mic_import,
             room_commands::room_analyze_captures,
             room_commands::room_release_survey,
+            capture_restore_survey,
+            capture_storage_usage,
+            capture_storage_clear,
             remote_commands::remote_enable,
             remote_commands::remote_disable,
             remote_commands::remote_status,

@@ -227,6 +227,8 @@ export interface SurveyPoint {
   /** Per-channel acceptance; `captured` is true only when every one is done. */
   channels?: Partial<Record<SurveyChannel, boolean>>
   note?: string
+  restored?: boolean
+  restoreError?: string
 }
 
 export interface SurveyDraft {
@@ -1178,6 +1180,11 @@ function makeProfile(state: SurveyState): SavedRoomProfile {
 export type SurveyAction =
   | { type: 'start' }
   | { type: 'resume'; draft?: SurveyDraft | null }
+  | {
+      type: 'restored'
+      captures: SurveyCapture[]
+      failures: Array<{ position: string; channel: string; reason: string }>
+    }
   | { type: 'exit'; keepDraft: boolean }
   | { type: 'goto'; index: number }
   | { type: 'next' }
@@ -1308,13 +1315,48 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         ...createInitialState(draft),
         status: 'active',
         stepIndex: clamp(
-          draft.points.filter((point) => point.captured).length > 0
-            ? STEP_INDEX.points
+          draft.points.some(
+            (point) =>
+              point.captured ||
+              Boolean(point.restoreError) ||
+              Object.values(point.channels ?? {}).some(Boolean),
+          )
+            ? STEP_INDEX.measure
             : STEP_INDEX.setup,
           0,
           SURVEY_STEPS.length - 1,
         ),
       }
+    }
+    case 'restored': {
+      const expected = requiredChannels(state)
+      const points = state.draft.points.map((point) => {
+        const channels: Partial<Record<SurveyChannel, boolean>> = {}
+        let reason: string | undefined = point.restoreError
+        let restored = false
+        for (const channel of expected) {
+          if (!pointChannelDone(point, channel) && !(point.captured && !point.channels)) continue
+          const capture = action.captures.find(
+            (item) => item.pointId === point.id && item.channel === channel,
+          )
+          if (capture) {
+            channels[channel] = true
+            restored = true
+          } else
+            reason ??=
+              action.failures.find(
+                (failure) => failure.position === point.id && failure.channel === channel,
+              )?.reason ?? 'recording is missing'
+        }
+        return {
+          ...point,
+          channels,
+          captured: expected.every((channel) => channels[channel] === true),
+          restored,
+          restoreError: reason,
+        }
+      })
+      return { ...withDraft(state, { ...state.draft, points }), busy: null, progress: 0 }
     }
     case 'exit':
       return {
@@ -1523,7 +1565,16 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
       for (const channel of requiredChannels(state)) channels[channel] = true
       const points = state.draft.points.map((point) =>
-        point.id === target.id ? { ...point, captured: true, skipped: false, channels } : point,
+        point.id === target.id
+          ? {
+              ...point,
+              captured: true,
+              skipped: false,
+              channels,
+              restored: false,
+              restoreError: undefined,
+            }
+          : point,
       )
       const captured = points.filter((point) => point.captured).length
       const summary = action.summary ?? summaryFor(state, target.id)
@@ -1559,7 +1610,16 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
       const complete = requiredChannels(state).every((channel) => channels[channel] === true)
       const points = state.draft.points.map((point) =>
-        point.id === target.id ? { ...point, captured: complete, skipped: false, channels } : point,
+        point.id === target.id
+          ? {
+              ...point,
+              captured: complete,
+              skipped: false,
+              channels,
+              restored: false,
+              restoreError: complete ? undefined : point.restoreError,
+            }
+          : point,
       )
       const summary = action.summary ?? summaryFor(state, target.id, action.channel)
       return {
@@ -1893,6 +1953,10 @@ export interface SurveyProviders {
   demo?(
     draft: SurveyDraft,
   ): Promise<{ draft: SurveyDraft; analysis: AnalysisResult; design: CorrectionDesign | null }>
+  restore?(draft: SurveyDraft): Promise<{
+    restored: SurveyCapture[]
+    failures: Array<{ position: string; channel: string; reason: string }>
+  }>
   /** Live measurement hooks; absent in the plain mock engine. */
   listInputs?(): Promise<MeasureInputDevice[]>
   permission?(): Promise<{ status: string; authorized: boolean }>
@@ -2102,31 +2166,41 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     )
   }
   const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`
-  /** Rebuild handles for a resumed draft; the IRs stay in the desktop store. */
+  /** Restore only recordings that actually survived on disk. */
   const restoreCaptures = () => {
-    captures.clear()
-    for (const point of state.draft.points) {
-      if (!point.captured) continue
-      for (const channel of requiredChannels(state)) {
-        if (!pointChannelDone(point, channel)) continue
-        captures.set(captureKey(point.id, channel), {
-          handle: `${state.draft.id}/${point.id}/${channel}`,
-          pointId: point.id,
-          label: point.note ?? `Point ${point.label}`,
-          channel,
-          sampleRate: state.draft.setup.sampleRate,
-          preview: [],
-          peakDb: null,
-          levelDb: null,
-          directDelayMs: null,
-          snrDb: null,
-          rt60S: null,
-          driftPpm: null,
-          driftWarning: null,
-          clipped: false,
+    if (!providers?.restore) return
+    const surveyId = state.draft.id
+    commit({ type: 'busy', busy: 'capture' })
+    void providers
+      .restore(state.draft)
+      .then((result) => {
+        if (state.status !== 'active' || state.draft.id !== surveyId) return
+        captures.clear()
+        const accepted = result.restored.filter((capture) => {
+          const point = state.draft.points.find((item) => item.id === capture.pointId)
+          return (
+            point &&
+            requiredChannels(state).includes(capture.channel) &&
+            (pointChannelDone(point, capture.channel) || (point.captured && !point.channels)) &&
+            capture.handle === `${surveyId}/${capture.pointId}/${capture.channel}`
+          )
         })
-      }
-    }
+        for (const capture of accepted)
+          captures.set(captureKey(capture.pointId, capture.channel), capture)
+        commit({ type: 'restored', captures: accepted, failures: result.failures })
+      })
+      .catch((error: unknown) => {
+        if (state.status !== 'active' || state.draft.id !== surveyId) return
+        const reason = providerError(error)
+        const failures = state.draft.points.flatMap((point) =>
+          requiredChannels(state)
+            .filter(
+              (channel) => pointChannelDone(point, channel) || (point.captured && !point.channels),
+            )
+            .map((channel) => ({ position: point.id, channel, reason })),
+        )
+        commit({ type: 'restored', captures: [], failures })
+      })
   }
   const captureTask = (pointId?: string, onlyChannel?: SurveyChannel) => {
     const point = pointId
