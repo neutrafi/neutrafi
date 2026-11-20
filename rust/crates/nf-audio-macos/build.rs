@@ -5,9 +5,29 @@ fn main() {
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_live");
+    link_clang_runtime();
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AVFoundation");
     println!("cargo:rerun-if-changed=src/live.m");
     println!("cargo:rerun-if-changed=src/measurement.m");
+}
+
+/// `@available` checks compile to `__isPlatformVersionAtLeast` when the
+/// deployment target is older than the SDK (Tauri bundles set 14.2). That
+/// symbol lives in clang's runtime, which rustc does not link by default.
+fn link_clang_runtime() {
+    let compiler = cc::Build::new().get_compiler();
+    let Ok(output) = std::process::Command::new(compiler.path())
+        .arg("--print-resource-dir")
+        .output()
+    else {
+        return;
+    };
+    let resource_dir = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let darwin = std::path::Path::new(&resource_dir).join("lib/darwin");
+    if darwin.join("libclang_rt.osx.a").exists() {
+        println!("cargo:rustc-link-search=native={}", darwin.display());
+        println!("cargo:rustc-link-lib=static=clang_rt.osx");
+    }
 }
