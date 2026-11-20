@@ -283,13 +283,14 @@ impl Default for MonitorSettings {
 
 #[derive(Clone, Copy, Debug, Default)]
 struct BiquadState {
-    z1: f32,
-    z2: f32,
+    z1: f64,
+    z2: f64,
 }
 
 impl BiquadState {
     #[inline]
     fn process(&mut self, input: f32, coeffs: &BiquadCoeffs) -> f32 {
+        let input = f64::from(input);
         let output = coeffs.b0 * input + self.z1;
         if !output.is_finite() {
             // A non-finite result can only come from an overflowing state;
@@ -301,7 +302,7 @@ impl BiquadState {
 
         self.z1 = flush_subnormal(coeffs.b1 * input - coeffs.a1 * output + self.z2);
         self.z2 = flush_subnormal(coeffs.b2 * input - coeffs.a2 * output);
-        output
+        output as f32
     }
 }
 
@@ -579,7 +580,7 @@ fn db_to_gain(db: f32) -> f32 {
 }
 
 #[inline]
-fn flush_subnormal(value: f32) -> f32 {
+fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() {
         0.0
     } else {
@@ -601,7 +602,11 @@ fn sanitize(value: f32) -> f32 {
 #[inline]
 fn finalize(value: f32) -> f32 {
     if value.is_finite() {
-        flush_subnormal(value)
+        if value.is_subnormal() {
+            0.0
+        } else {
+            value
+        }
     } else {
         0.0
     }

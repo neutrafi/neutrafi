@@ -7,7 +7,6 @@
 //! PipeWire or UI dependencies.
 
 use serde::{Deserialize, Serialize};
-use std::f32::consts::PI;
 
 pub const GRAPHIC_BAND_COUNT: usize = 10;
 pub const MAX_PARAMETRIC_BANDS: usize = 16;
@@ -310,27 +309,28 @@ impl GlobalEq {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BiquadState {
-    z1: f32,
-    z2: f32,
+    z1: f64,
+    z2: f64,
 }
 
 impl BiquadState {
     #[inline]
     fn process(&mut self, input: f32, c: &BiquadCoeffs) -> f32 {
+        let input = f64::from(input);
         let output = c.b0 * input + self.z1;
         self.z1 = c.b1 * input - c.a1 * output + self.z2;
         self.z2 = c.b2 * input - c.a2 * output;
-        output
+        output as f32
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BiquadCoeffs {
-    pub b0: f32,
-    pub b1: f32,
-    pub b2: f32,
-    pub a1: f32,
-    pub a2: f32,
+    pub b0: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub a1: f64,
+    pub a2: f64,
 }
 
 impl BiquadCoeffs {
@@ -356,13 +356,18 @@ impl BiquadCoeffs {
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
             return Self::identity();
         }
+        // Design and coefficients stay in f64. In f32, `1 - cos(w0)` at low
+        // centres and high sample rates (for example 31 Hz at 96 kHz) loses
+        // most of its significant digits, which left the 31 Hz peaking band
+        // up to ~0.03 dB away from its RBJ response.
+        let sample_rate = f64::from(sample_rate);
         let nyquist = sample_rate * 0.5;
-        let frequency = frequency_hz.clamp(1.0, (nyquist - 1.0).max(1.0));
-        let w0 = 2.0 * PI * frequency / sample_rate;
+        let frequency = f64::from(frequency_hz).clamp(1.0, (nyquist - 1.0).max(1.0));
+        let w0 = 2.0 * std::f64::consts::PI * frequency / sample_rate;
         let (sin_w0, cos_w0) = w0.sin_cos();
-        let q = q.clamp(0.1, 18.0);
+        let q = f64::from(q).clamp(0.1, 18.0);
         let alpha = sin_w0 / (2.0 * q);
-        let a = 10.0_f32.powf(gain_db / 40.0);
+        let a = 10.0_f64.powf(f64::from(gain_db) / 40.0);
 
         let (b0, b1, b2, a0, a1, a2) = match kind {
             FilterKind::Peaking => (
@@ -430,7 +435,7 @@ impl BiquadCoeffs {
             ),
         };
 
-        if a0.abs() < f32::EPSILON || !a0.is_finite() {
+        if a0.abs() < f64::EPSILON || !a0.is_finite() {
             return Self::identity();
         }
         Self {
@@ -455,12 +460,12 @@ impl BiquadCoeffs {
         // z^-1 = cos(w) - j sin(w)
         let z1 = Complex::new(cos_w, -sin_w);
         let z2 = z1.mul(z1);
-        let numerator = Complex::new(self.b0 as f64, 0.0)
-            .add(z1.scale(self.b1 as f64))
-            .add(z2.scale(self.b2 as f64));
+        let numerator = Complex::new(self.b0, 0.0)
+            .add(z1.scale(self.b1))
+            .add(z2.scale(self.b2));
         let denominator = Complex::new(1.0, 0.0)
-            .add(z1.scale(self.a1 as f64))
-            .add(z2.scale(self.a2 as f64));
+            .add(z1.scale(self.a1))
+            .add(z2.scale(self.a2));
         let magnitude = numerator.div(denominator).norm();
         if magnitude > 0.0 && magnitude.is_finite() {
             (20.0 * magnitude.log10()) as f32
@@ -843,7 +848,7 @@ mod tests {
         let mut engine = engine(param(FilterKind::Peaking, 1_000.0, 12.0, 1.0));
         let mut samples = vec![0.0_f32; 48_000 * 2];
         for frame in samples.chunks_exact_mut(2) {
-            let phase = 2.0 * PI * 1_000.0 * (frame.as_ptr() as usize % 48_000) as f32 / 48_000.0;
+            let phase = 2.0 * std::f32::consts::PI * 1_000.0 * (frame.as_ptr() as usize % 48_000) as f32 / 48_000.0;
             let value = phase.sin() * 0.1;
             frame[0] = value;
             frame[1] = value;

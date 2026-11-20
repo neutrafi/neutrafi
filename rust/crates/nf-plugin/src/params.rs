@@ -136,7 +136,28 @@ pub struct PluginParams {
     /// Editor size, persisted so reopening a session keeps the user's resize.
     #[persist = "editor-state"]
     pub editor_state: Arc<EguiState>,
+
+    /// Processing topology the saved session was written with. Written as
+    /// [`PROCESSING_TOPOLOGY_VERSION`] on every save.
+    ///
+    /// Sessions saved before this field existed have no key. nih-plug leaves
+    /// an absent persisted field at its default, so they load as the current
+    /// topology. The pre-split topology cannot be recovered from the state; see
+    /// the "Dry/wet topology" section of the plugin README.
+    #[persist = "processing-topology"]
+    pub processing_topology: Mutex<u32>,
 }
+
+/// Version of the Correction/Tone/dry-wet topology written by this build.
+///
+/// * `1`: before the Correction stage split (`5742325`). The dry branch was the
+///   uncorrected input, and the wet branch was the whole merged chain.
+/// * `2`: the dedicated Correction stage runs first, so the dry branch is the
+///   corrected signal and the Correction is applied at every dry/wet value.
+///
+/// Version 1 is not written by any current build, and it cannot be detected
+/// from saved state, so no migration is attempted.
+pub const PROCESSING_TOPOLOGY_VERSION: u32 = 2;
 
 impl Default for PluginParams {
     fn default() -> Self {
@@ -211,6 +232,7 @@ impl Default for PluginParams {
             profile_settings: Mutex::new(ProfileSelection::default().to_json()),
             appearance: Mutex::new(AppearanceSettings::default()),
             editor_state: EguiState::from_size(760, 480),
+            processing_topology: Mutex::new(PROCESSING_TOPOLOGY_VERSION),
         }
     }
 }
@@ -506,5 +528,57 @@ mod profile_state_tests {
     fn editor_state_defaults_to_the_designed_panel_size() {
         let params = PluginParams::default();
         assert_eq!(params.editor_state.size(), (760, 480));
+    }
+
+    #[test]
+    fn saved_state_records_the_processing_topology_version() {
+        let params = PluginParams::default();
+        let fields = params.serialize_fields();
+        assert_eq!(
+            fields.get("processing-topology").map(String::as_str),
+            Some("2"),
+            "every save must carry the topology version"
+        );
+    }
+
+    /// A session saved before the topology field existed has no
+    /// `processing-topology` key. Restoring it must succeed, leave the field at
+    /// the current version, and keep every other persisted field intact.
+    #[test]
+    fn pre_version_session_state_restores_with_the_current_topology() {
+        // Fixture: the persisted fields of a session saved before the field existed.
+        let mut old_fields = std::collections::BTreeMap::new();
+        // Persisted `Mutex<String>` fields are stored as JSON strings.
+        old_fields.insert(
+            "profile-settings".to_string(),
+            serde_json::to_string(&ProfileSelection::default().to_json()).expect("serialises"),
+        );
+        old_fields.insert(
+            "correction-json".to_string(),
+            serde_json::to_string(&default_correction_json()).expect("serialises"),
+        );
+
+        let params = PluginParams::default();
+        params.deserialize_fields(&old_fields);
+
+        assert_eq!(
+            *params.processing_topology.lock().expect("lock"),
+            PROCESSING_TOPOLOGY_VERSION
+        );
+        assert_eq!(params.profile_selection(), ProfileSelection::default());
+        assert_eq!(params.correction_json_string(), default_correction_json());
+    }
+
+    #[test]
+    fn processing_topology_round_trips_through_the_persisted_field() {
+        let params = PluginParams::default();
+        let fields = params.serialize_fields();
+        let restored = PluginParams::default();
+        *restored.processing_topology.lock().expect("lock") = 7;
+        restored.deserialize_fields(&fields);
+        assert_eq!(
+            *restored.processing_topology.lock().expect("lock"),
+            PROCESSING_TOPOLOGY_VERSION
+        );
     }
 }

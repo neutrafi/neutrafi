@@ -1560,6 +1560,73 @@ mod tests {
         tone.validate().expect("composed tone EQ is valid");
     }
 
+    /// A representative graphic (GraphicEQ-style) headphone curve with a steep
+    /// low end, a presence bump and a treble roll-off.
+    fn representative_graphic_profile(id: &str) -> Profile {
+        let mut selected = profile(id, "Graphic parity");
+        selected.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
+            model_name: "Parity".to_string(),
+            source: "parity.txt".to_string(),
+            file_sha256: "b".repeat(64),
+            kind: HeadphoneCorrectionKind::Graphic,
+            bands: Vec::new(),
+            points: [
+                (20.0, -6.0),
+                (50.0, -4.0),
+                (100.0, -2.0),
+                (200.0, 0.0),
+                (500.0, 1.0),
+                (1_000.0, 0.0),
+                (2_000.0, -1.0),
+                (4_000.0, -2.0),
+                (8_000.0, -3.0),
+                (16_000.0, -4.0),
+                (20_000.0, -5.0),
+            ]
+            .into_iter()
+            .map(|(hz, db)| nf_profile::ResponsePoint { hz, db })
+            .collect(),
+            preamp_db: -1.5,
+        });
+        // Correction only: the target and user EQ are a separate stage.
+        selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
+        selected.tone.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
+        selected
+    }
+
+    /// The plugin loads a profile from disk and compiles its correction through
+    /// `nf_correction`; the desktop compiles the same profile with
+    /// `CorrectionBank::from_profile`. Both routes must give the same magnitude
+    /// response within 0.01 dB from 20 Hz to 20 kHz at 44.1, 48 and 96 kHz.
+    #[test]
+    fn graphic_profile_plugin_and_desktop_responses_match() {
+        let dir = TempDir::new();
+        let selected = representative_graphic_profile("graphic-parity");
+        write_profile(dir.path(), &selected);
+        let loaded = load_profile_by_id(dir.path(), "graphic-parity").expect("plugin load");
+
+        for sample_rate in [44_100_u32, 48_000, 96_000] {
+            let plugin = CorrectionCoreBank::from_settings(sample_rate, &loaded.correction)
+                .expect("plugin bank")
+                .with_channel_delay_ms(loaded.channel_delay_ms)
+                .expect("plugin delay");
+            let desktop =
+                CorrectionCoreBank::from_profile(sample_rate, &selected).expect("desktop bank");
+
+            let mut worst = 0.0_f32;
+            let mut frequency = 20.0_f32;
+            while frequency <= 20_000.0 {
+                let deviation = (plugin.response_db(frequency) - desktop.response_db(frequency)).abs();
+                worst = worst.max(deviation);
+                frequency *= 1.005;
+            }
+            assert!(
+                worst < 0.01,
+                "{sample_rate} Hz: plugin and desktop differ by {worst:.5} dB"
+            );
+        }
+    }
+
     #[test]
     fn graphic_correction_is_sampled_at_the_graphic_centres() {
         let mut selected = profile("graphic", "Graphic");

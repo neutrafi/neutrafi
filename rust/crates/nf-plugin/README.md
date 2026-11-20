@@ -124,6 +124,32 @@ high-frequency attenuation for bounded, stateless tap transitions. The other mod
 so sessions can store a future choice; selecting them logs one warning during
 initialization and uses the zero-latency path.
 
+## Dry/wet topology
+
+`drywet` mixes the dry branch with the tone-stage wet branch, after the
+dedicated Correction stage. The saved 0-100 value keeps the same meaning as in
+the first commit, but the signal it mixes changed when the Correction stage was
+split out (`5742325`):
+
+| Topology | Dry branch | Wet branch | Output |
+|---|---|---|---|
+| 1 (first commit to `5742325^`) | uncorrected input x preamp | whole merged chain (correction + tone) | dry x (1 - w) + wet x w |
+| 2 (`5742325` onward, current) | corrected signal x preamp | tone stage applied to the corrected signal | dry x (1 - w) + wet x w |
+
+So at `drywet` below 100 %, topology 1 blended uncorrected and corrected audio,
+while topology 2 always applies the correction and only blends tone. Sessions
+saved with topology 1 and `drywet` < 100 therefore sound more corrected now.
+At 0 % topology 1 is the uncorrected input and topology 2 is the corrected
+signal; at 100 % the two differ only by the pre-split merged-gain approximation.
+
+Every save writes the persisted field `processing-topology` (currently `2`).
+Sessions saved before the field existed have no key; nih-plug leaves the field
+at its default, so they load as topology 2. Topology 1 cannot be recovered from
+saved state: the `profile-settings` and `correction-json` keys and the nih-plug
+state `version` (which is `P::VERSION`, `0.1.0` in every build) are the same
+before and after the split. No migration is attempted, so pre-split sessions
+with partial dry/wet keep rendering as topology 2.
+
 ## Correction state
 
 There is no "path" parameter. The correction is a portable JSON document stored

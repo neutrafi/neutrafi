@@ -12,13 +12,14 @@ const DELAY_LEN: usize = 3842;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BiquadState {
-    z1: f32,
-    z2: f32,
+    z1: f64,
+    z2: f64,
 }
 
 impl BiquadState {
     #[inline]
     fn process(&mut self, input: f32, coeffs: &nf_eq::BiquadCoeffs) -> f32 {
+        let input = f64::from(input);
         let output = coeffs.b0 * input + self.z1;
         if !output.is_finite() {
             self.z1 = 0.0;
@@ -27,7 +28,7 @@ impl BiquadState {
         }
         self.z1 = flush_subnormal(coeffs.b1 * input - coeffs.a1 * output + self.z2);
         self.z2 = flush_subnormal(coeffs.b2 * input - coeffs.a2 * output);
-        output
+        output as f32
     }
 }
 
@@ -229,7 +230,7 @@ fn crossfade_step(sample_rate: u32) -> f32 {
 }
 
 #[inline]
-fn flush_subnormal(value: f32) -> f32 {
+fn flush_subnormal(value: f64) -> f64 {
     if value.is_subnormal() {
         0.0
     } else {
@@ -249,7 +250,11 @@ fn sanitize(value: f32) -> f32 {
 #[inline]
 fn finalize(value: f32) -> f32 {
     if value.is_finite() {
-        flush_subnormal(value)
+        if value.is_subnormal() {
+            0.0
+        } else {
+            value
+        }
     } else {
         0.0
     }
