@@ -33,6 +33,12 @@
   },
   "private": true,
   "description": "Neutrafi Remote companion (MIT/Apache-2.0) for the local-network protocol",
+  "overrides": {
+    "glob@^10.5.0": "^14.0.6",
+    "glob@^13.0.7": "^14.0.6",
+    "minimatch@^9.0.9": "^11.0.9",
+    "minimatch@^10.2.6": "^11.0.9"
+  },
   "jest": {
     "preset": "jest-expo",
     "testMatch": [

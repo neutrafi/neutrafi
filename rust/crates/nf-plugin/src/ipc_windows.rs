@@ -310,7 +310,92 @@ impl Write for PipeStream {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Instant;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+
+    static NEXT_PIPE: AtomicUsize = AtomicUsize::new(0);
+
+    fn unique_pipe(tag: &str) -> PathBuf {
+        PathBuf::from(format!(
+            r"\\.\pipe\neutrafi-plugin-{tag}-{}-{}",
+            std::process::id(),
+            NEXT_PIPE.fetch_add(1, Ordering::Relaxed)
+        ))
+    }
+
+    /// The pipe is nonblocking on both ends, so poll until a full line arrives.
+    /// The same `line` buffer is reused so partial bytes survive `WouldBlock`.
+    fn read_line_polled(reader: &mut impl BufRead) -> String {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut line = String::new();
+        loop {
+            match reader.read_line(&mut line) {
+                Ok(read) => {
+                    assert!(read > 0, "pipe closed before a line arrived");
+                    return line;
+                }
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    assert!(Instant::now() < deadline, "timed out waiting for a line");
+                }
+                Err(error) => panic!("unexpected pipe error: {error}"),
+            }
+        }
+    }
+
+    #[test]
+    fn server_and_client_round_trip_over_the_pipe() {
+        let path = unique_pipe("roundtrip");
+        let listener = listen(&path, true).expect("listen");
+        let mut client = connect(&path).expect("connect");
+        assert!(accept(&listener).expect("accept"));
+        let mut server = BufReader::new(PipeStream::new(listener));
+
+        client
+            .write_all(b"{\"type\":\"hello\",\"version\":1}\n")
+            .expect("client request");
+        assert_eq!(
+            read_line_polled(&mut server),
+            "{\"type\":\"hello\",\"version\":1}\n"
+        );
+
+        server
+            .get_mut()
+            .write_all(b"{\"type\":\"hello\",\"protocol\":\"neutrafi.plugin-ipc\"}\n")
+            .expect("server reply");
+        let mut client = BufReader::new(client);
+        assert_eq!(
+            read_line_polled(&mut client),
+            "{\"type\":\"hello\",\"protocol\":\"neutrafi.plugin-ipc\"}\n"
+        );
+    }
+
+    #[test]
+    fn next_instance_accepts_a_second_client_after_the_first() {
+        let path = unique_pipe("second-client");
+        let first = listen(&path, true).expect("listen");
+        let mut first_client = connect(&path).expect("first connect");
+        assert!(accept(&first).expect("first accept"));
+        // The desktop server creates the next instance before serving a client.
+        let next = listen(&path, false).expect("next instance");
+        first_client.write_all(b"status\n").expect("first write");
+        let mut first_server = BufReader::new(PipeStream::new(first));
+        assert_eq!(read_line_polled(&mut first_server), "status\n");
+
+        let mut second_client = connect(&path).expect("second connect");
+        assert!(accept(&next).expect("second accept"));
+        let mut second_server = BufReader::new(PipeStream::new(next));
+        second_client
+            .write_all(b"subscribe\n")
+            .expect("second write");
+        assert_eq!(read_line_polled(&mut second_server), "subscribe\n");
+    }
+
+    #[test]
+    fn connect_fails_when_no_server_is_listening() {
+        let path = unique_pipe("absent");
+        assert!(connect(&path).is_err());
+    }
 
     #[test]
     fn pipe_keeps_fragments_and_rejects_a_second_first_instance() {
