@@ -1591,4 +1591,347 @@ mod tests {
         gains[2] = 13.0;
         assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_err());
     }
+
+    /// Real per-centre gain limits behind the merged graphic stage, as enforced
+    /// by the code (not assumed):
+    ///
+    /// * correction graphic gain is `-12 ..= +6` dB: `MIN_CORRECTION_GAIN_DB` and
+    ///   `MAX_CORRECTION_BOOST_DB`, enforced by `CorrectionBank::build`.
+    /// * target + user graphic gain is `-12 ..= +12` dB: `MAX_GRAPHIC_GAIN_DB`,
+    ///   enforced by `GraphicEq::validate`. The plugin's `profile::finalize_eq`
+    ///   clamps the summed target + user band to the same range.
+    /// * the merged gain per centre is therefore `-24 ..= +18` dB. Nothing clamps
+    ///   that sum: `ToneBank` builds one biquad from `correction + tone` unchanged.
+    const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_CORRECTION_GAIN_DB;
+    const CORRECTION_LIMIT_MAX_DB: f32 = nf_correction::MAX_CORRECTION_BOOST_DB;
+    const TONE_LIMIT_DB: f32 = MAX_GRAPHIC_GAIN_DB;
+    const SAMPLE_RATES: [u32; 3] = [44_100, 48_000, 96_000];
+
+    struct StressCase {
+        name: &'static str,
+        correction_db: [f32; GRAPHIC_BAND_COUNT],
+        tone_db: [f32; GRAPHIC_BAND_COUNT],
+    }
+
+    fn stress_cases() -> Vec<StressCase> {
+        let alternating_correction = core::array::from_fn(|index| {
+            if index % 2 == 0 {
+                CORRECTION_LIMIT_MAX_DB
+            } else {
+                CORRECTION_LIMIT_MIN_DB
+            }
+        });
+        let alternating_tone = core::array::from_fn(|index| {
+            if index % 2 == 0 {
+                TONE_LIMIT_DB
+            } else {
+                -TONE_LIMIT_DB
+            }
+        });
+
+        // A strong Preference target (maximum bass, maximum tilt) plus a user
+        // curve. The target is sampled at the ISO centres the way the plugin
+        // fits it, then the summed band is clamped as `finalize_eq` does.
+        let target = nf_target::TargetParams {
+            bass_db: nf_target::MAX_BASS_DB,
+            tilt_db_at_20k: nf_target::MIN_TILT_DB,
+            treble_db: 0.0,
+        };
+        let user_db = [-4.0, -2.0, 0.0, 0.0, 2.0, 4.0, 3.0, 0.0, -3.0, -6.0];
+        let realistic_tone = core::array::from_fn(|index| {
+            let target_db =
+                nf_target::response_db(&target, f64::from(GRAPHIC_FREQUENCIES_HZ[index])) as f32;
+            (target_db + user_db[index]).clamp(-TONE_LIMIT_DB, TONE_LIMIT_DB)
+        });
+        // A measured room correction: deep cut at 62 Hz, boost at 8 kHz.
+        let room_correction = [-4.0, -12.0, -3.0, 0.0, -1.5, -1.0, 1.0, 2.5, 6.0, -2.0];
+
+        vec![
+            StressCase {
+                name: "max boost at every centre",
+                correction_db: [CORRECTION_LIMIT_MAX_DB; GRAPHIC_BAND_COUNT],
+                tone_db: [TONE_LIMIT_DB; GRAPHIC_BAND_COUNT],
+            },
+            StressCase {
+                name: "max cut at every centre",
+                correction_db: [CORRECTION_LIMIT_MIN_DB; GRAPHIC_BAND_COUNT],
+                tone_db: [-TONE_LIMIT_DB; GRAPHIC_BAND_COUNT],
+            },
+            StressCase {
+                name: "alternating +max/-max",
+                correction_db: alternating_correction,
+                tone_db: alternating_tone,
+            },
+            StressCase {
+                name: "room cut 62 Hz + boost 8 kHz with strong target and user EQ",
+                correction_db: room_correction,
+                tone_db: realistic_tone,
+            },
+        ]
+    }
+
+    fn summed_db(
+        correction_db: &[f32; GRAPHIC_BAND_COUNT],
+        tone_db: &[f32; GRAPHIC_BAND_COUNT],
+    ) -> [f32; GRAPHIC_BAND_COUNT] {
+        core::array::from_fn(|index| correction_db[index] + tone_db[index])
+    }
+
+    /// Full-scale (0 dBFS peak) sine through `process_block`. Returns the peak
+    /// over the whole block (transients included), the peak over the settled
+    /// second half, and whether every output sample is finite. The processor
+    /// is reset first so each frequency is measured in isolation.
+    fn full_scale_peak(
+        processor: &mut MonitorProcessor,
+        settings: &MonitorSettings,
+        sample_rate: u32,
+        frequency_hz: f32,
+    ) -> (f32, f32, bool) {
+        use std::f64::consts::PI;
+        let sr = f64::from(sample_rate);
+        let f = f64::from(frequency_hz);
+        let length = (0.6 * sr) as usize;
+        let mut left: Vec<f32> = (0..length)
+            .map(|n| (2.0 * PI * f * n as f64 / sr).sin() as f32)
+            .collect();
+        let mut right = left.clone();
+        processor.reset();
+        processor.process_block(&mut left, &mut right, settings);
+        let finite = left.iter().chain(right.iter()).all(|v| v.is_finite());
+        let peak_of = |range: std::ops::Range<usize>| {
+            left[range.clone()]
+                .iter()
+                .chain(right[range].iter())
+                .fold(0.0_f32, |max, v| max.max(v.abs()))
+        };
+        (peak_of(0..length), peak_of(length / 2..length), finite)
+    }
+
+    /// Stress cases: the merged stage must still equal one biquad per centre
+    /// carrying the summed gain, within the same 0.01 dB as the moderate test.
+    #[test]
+    fn stress_merged_response_matches_single_stage_reference() {
+        for case in stress_cases() {
+            let summed = summed_db(&case.correction_db, &case.tone_db);
+            for sample_rate in SAMPLE_RATES {
+                let mut processor = merged_processor(
+                    sample_rate,
+                    case.correction_db,
+                    &graphic_eq(case.tone_db),
+                    true,
+                );
+                let preamp_db = 20.0
+                    * (processor.correction_bank().preamp_linear()
+                        * processor.tone_bank().preamp_linear())
+                    .log10();
+                let mut worst = 0.0_f32;
+                for frequency in check_frequencies() {
+                    let reference = single_stage_db(sample_rate, frequency, &summed, preamp_db);
+                    let measured = measured_gain_db(
+                        &mut processor,
+                        &MonitorSettings::default(),
+                        sample_rate,
+                        frequency,
+                    );
+                    worst = worst.max((measured - reference).abs());
+                }
+                assert!(
+                    worst < 0.01,
+                    "{}, {sample_rate} Hz: merged response deviates {worst} dB from the single-stage reference",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// The bypass branch plays target and user gains only, even at the limits.
+    #[test]
+    fn stress_bypass_matches_target_and_user_only() {
+        let bypass = MonitorSettings {
+            bypass: true,
+            ..MonitorSettings::default()
+        };
+        for case in stress_cases() {
+            for sample_rate in SAMPLE_RATES {
+                let mut processor = merged_processor(
+                    sample_rate,
+                    case.correction_db,
+                    &graphic_eq(case.tone_db),
+                    true,
+                );
+                let preamp_db = 20.0
+                    * (processor.correction_bank().preamp_linear()
+                        * processor.tone_bank().preamp_linear())
+                    .log10();
+                let mut worst = 0.0_f32;
+                for frequency in check_frequencies() {
+                    let reference =
+                        single_stage_db(sample_rate, frequency, &case.tone_db, preamp_db);
+                    let measured =
+                        measured_gain_db(&mut processor, &bypass, sample_rate, frequency);
+                    worst = worst.max((measured - reference).abs());
+                }
+                assert!(
+                    worst < 0.01,
+                    "{}, {sample_rate} Hz: bypass deviates {worst} dB from target+user",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// Log grid of about 1/48 octave over 20 Hz to 20 kHz. The composite
+    /// response of overlapping peaking bands can peak between ISO centres, so
+    /// peak searches use this grid rather than the 34-point check set.
+    fn dense_frequencies() -> Vec<f32> {
+        (0..=480)
+            .map(|i| 20.0 * 1_000.0_f32.powf(i as f32 / 480.0))
+            .collect()
+    }
+
+    /// Analytic peak of the full single-stage response, searched densely.
+    /// Returns the peak in dB and the frequency where it occurs.
+    fn composite_peak(
+        sample_rate: u32,
+        summed: &[f32; GRAPHIC_BAND_COUNT],
+        preamp_db: f32,
+    ) -> (f32, f32) {
+        dense_frequencies()
+            .into_iter()
+            .map(|frequency| {
+                (
+                    single_stage_db(sample_rate, frequency, summed, preamp_db),
+                    frequency,
+                )
+            })
+            .fold((f32::NEG_INFINITY, 0.0), |best, candidate| {
+                if candidate.0 > best.0 {
+                    candidate
+                } else {
+                    best
+                }
+            })
+    }
+
+    /// Output of a full-scale sine must match the analytic composite peak, and
+    /// stay finite. Summed boosts of +18 dB per centre stack to a larger
+    /// composite peak between centres. The correction's automatic headroom
+    /// cancels only the correction graphic, so target and user boosts are not
+    /// headroomed here. This test documents that behaviour.
+    #[test]
+    fn stress_output_peak_matches_the_analytic_composite_peak() {
+        for case in stress_cases() {
+            let summed = summed_db(&case.correction_db, &case.tone_db);
+            for sample_rate in SAMPLE_RATES {
+                let mut processor = merged_processor(
+                    sample_rate,
+                    case.correction_db,
+                    &graphic_eq(case.tone_db),
+                    true,
+                );
+                let preamp_db = 20.0
+                    * (processor.correction_bank().preamp_linear()
+                        * processor.tone_bank().preamp_linear())
+                    .log10();
+                let (analytic_peak_db, peak_hz) = composite_peak(sample_rate, &summed, preamp_db);
+                let mut measured_peak = 0.0_f32;
+                // The check set plus the analytic peak frequency, which can sit
+                // between the check points.
+                for frequency in check_frequencies().into_iter().chain([peak_hz]) {
+                    let (_, settled, finite) = full_scale_peak(
+                        &mut processor,
+                        &MonitorSettings::default(),
+                        sample_rate,
+                        frequency,
+                    );
+                    assert!(finite, "{}: non-finite output", case.name);
+                    measured_peak = measured_peak.max(settled);
+                }
+                let measured_peak_db = 20.0 * measured_peak.log10();
+                assert!(
+                    (measured_peak_db - analytic_peak_db).abs() < 0.05,
+                    "{}, {sample_rate} Hz: output peak {measured_peak_db} dBFS vs analytic {analytic_peak_db} dB",
+                    case.name
+                );
+            }
+        }
+    }
+
+    /// With headroom on, the preamp is set to cancel the full composite peak
+    /// (the tone preamp is applied before the summed stage, so it covers both
+    /// boosts). A full-scale sine then stays at or below 0 dBFS, and the output
+    /// is finite in every case and sample rate.
+    #[test]
+    fn stress_headroom_for_the_composite_peak_prevents_clipping() {
+        for case in stress_cases() {
+            let summed = summed_db(&case.correction_db, &case.tone_db);
+            for sample_rate in SAMPLE_RATES {
+                let correction = CorrectionCoreBank::from_settings_with_merged_graphic(
+                    sample_rate,
+                    &nf_correction::CorrectionSettings {
+                        enabled: true,
+                        source: nf_correction::CorrectionSource::Headphone,
+                        bands: Vec::new(),
+                        preamp_db: 0.0,
+                    },
+                    case.correction_db,
+                )
+                .expect("stress correction");
+                let correction_preamp_db = 20.0 * correction.preamp_linear().log10();
+                let (unity_peak_db, peak_hz) =
+                    composite_peak(sample_rate, &summed, correction_preamp_db);
+                // The preamp is clamped to the `MIN_PREAMP_DB` floor, as the
+                // plugin's `finalize_eq` clamps it. Where the composite peak needs
+                // more attenuation than that, the floor wins and the overshoot is
+                // asserted below.
+                let tone_preamp_db = (-unity_peak_db.max(0.0)).max(nf_eq::MIN_PREAMP_DB);
+                let mut tone_eq = graphic_eq(case.tone_db);
+                tone_eq.preamp_db = tone_preamp_db;
+                let tone = ToneBank::from_settings_with_correction(
+                    sample_rate,
+                    &tone_eq,
+                    &correction.merged_graphic_db(),
+                )
+                .expect("stress tone");
+                let mut processor = MonitorProcessor::new(sample_rate);
+                processor.set_banks(BankSet::new(correction, tone, false));
+
+                let mut worst_peak = 0.0_f32;
+                let mut worst_settled = 0.0_f32;
+                for frequency in check_frequencies().into_iter().chain([peak_hz]) {
+                    let (peak, settled, finite) = full_scale_peak(
+                        &mut processor,
+                        &MonitorSettings::default(),
+                        sample_rate,
+                        frequency,
+                    );
+                    assert!(finite, "{}: non-finite output", case.name);
+                    worst_peak = worst_peak.max(peak);
+                    worst_settled = worst_settled.max(settled);
+                }
+                let worst_db = 20.0 * worst_peak.log10();
+                let settled_db = 20.0 * worst_settled.log10();
+                if unity_peak_db <= -nf_eq::MIN_PREAMP_DB {
+                    // The preamp can cancel the whole composite peak: no clipping.
+                    // The 1e-5 allowance is f32 rounding of an exact cancellation
+                    // (about 0.00001 dB), not a real overshoot.
+                    assert!(
+                        worst_peak <= 1.0 + 1e-5,
+                        "{}, {sample_rate} Hz: output peaks at {worst_db} dBFS with headroom on",
+                        case.name
+                    );
+                } else {
+                    // The preamp floor is the real limit. The settled output must
+                    // land where the clamped headroom predicts; the overshoot is
+                    // documented, not hidden.
+                    let predicted_db = unity_peak_db + tone_preamp_db;
+                    assert!(
+                        (settled_db - predicted_db).abs() < 0.05,
+                        "{}, {sample_rate} Hz: clamped headroom predicts {predicted_db} dBFS, got {settled_db}",
+                        case.name
+                    );
+                }
+            }
+        }
+    }
 }
