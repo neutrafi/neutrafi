@@ -67,7 +67,7 @@ test('bypass keeps Correction on and shows the Bypassed badge', async ({ page })
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
   await expect(switchControl).toBeChecked()
   await page.mouse.up()
-  await expect(page.getByTestId('status-badge')).toContainText('Corrected')
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
   await expect(switchControl).toBeChecked()
 })
 
@@ -77,12 +77,12 @@ test('Space holds a momentary bypass and latches after 600 ms', async ({ page })
   // the assertion time between down/up cannot itself trip the latch.
   await page.keyboard.down('Space')
   await page.keyboard.up('Space')
-  await expect(page.getByTestId('status-badge')).toContainText('Corrected')
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 
   await page.keyboard.down('Space')
   await page.waitForTimeout(700)
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
-  await expect(page.getByTestId('correction-status')).toContainText('correction still on')
+  await expect(page.getByTestId('correction-status')).toContainText('Bypassed')
   await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
   await page.keyboard.up('Space')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
@@ -145,4 +145,93 @@ test('the dense popover renders at 360 by 520 with live controls', async ({ page
 test('query-string popover view also renders', async ({ page }) => {
   await page.goto('/?view=popover')
   await expect(page.getByTestId('dense-popover')).toBeVisible()
+})
+
+test('Home fits 1280x800 without scrolling and shows the core controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  const scroll = await page.evaluate(() => ({
+    doc: document.documentElement.scrollHeight,
+    inner: window.innerHeight,
+    main:
+      document.querySelector('main')!.scrollHeight - document.querySelector('main')!.clientHeight,
+  }))
+  expect(scroll.doc).toBeLessThanOrEqual(scroll.inner)
+  expect(scroll.main).toBeLessThanOrEqual(0)
+  for (const locator of [
+    page.getByRole('slider', { name: 'Master volume' }),
+    page.getByRole('switch', { name: 'Correction' }),
+    page.getByTestId('bypass-button'),
+    page.getByRole('button', { name: /Studio room/ }),
+    page.getByRole('button', { name: 'Verify now' }),
+    page.getByRole('button', { name: /Advanced: software level/ }),
+  ]) {
+    await expect(locator).toBeInViewport({ ratio: 1 })
+  }
+  // One correction model: no A/B button, no duplicate key chip, one Verify now.
+  await expect(page.getByRole('button', { name: 'A/B' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Verify now' })).toHaveCount(1)
+})
+
+test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 520 })
+  await page.goto('/popover')
+  await expect(page.getByTestId('dense-popover')).toBeVisible()
+  const scroll = await page.evaluate(() => ({
+    h: document.documentElement.scrollHeight,
+    w: document.documentElement.scrollWidth,
+  }))
+  expect(scroll.h).toBeLessThanOrEqual(520)
+  expect(scroll.w).toBeLessThanOrEqual(360)
+  for (const locator of [
+    page.getByRole('slider', { name: 'Master volume' }),
+    page.getByRole('switch', { name: 'Correction' }),
+    page.getByTestId('bypass-button'),
+    page.getByRole('meter', { name: 'Right output level' }),
+    page.getByRole('button', { name: 'Verify', exact: true }),
+    page.getByRole('list', { name: 'Signal path' }),
+    page.getByRole('button', { name: 'Popover settings' }),
+  ]) {
+    await expect(locator).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('B holds a momentary bypass, latches after 600 ms and B again restores', async ({ page }) => {
+  await page.getByRole('heading', { name: 'Home', exact: true }).click()
+  await page.keyboard.down('b')
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await page.keyboard.up('b')
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+
+  await page.keyboard.down('b')
+  await page.waitForTimeout(700)
+  await page.keyboard.up('b')
+  await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
+  await expect(page.getByTestId('bypass-button')).toContainText('press to restore')
+  await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
+
+  await page.keyboard.press('b')
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+})
+
+test('hold to bypass is operable from the keyboard and announces its state', async ({ page }) => {
+  const bypass = page.getByTestId('bypass-button')
+  await expect(bypass).toHaveAttribute('aria-keyshortcuts', 'B')
+  await bypass.focus()
+  await page.keyboard.down('Space')
+  await expect(bypass).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('correction-status')).toHaveText('Bypassed')
+  await page.keyboard.up('Space')
+  await expect(bypass).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByTestId('correction-status')).toContainText('Correction on')
+})
+
+test('the status toast docks into the signal strip and auto-dismisses', async ({ page }) => {
+  const toast = page.getByTestId('toast')
+  await expect(toast).toContainText('Preview mode')
+  const position = await toast.evaluate((node) => getComputedStyle(node).position)
+  expect(position).not.toBe('fixed')
+  await expect(page.getByLabel(/Signal path:/).getByTestId('toast')).toBeVisible()
+  await expect(toast).toBeEmpty({ timeout: 8_000 })
 })

@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
-import { CorrectionControls } from '@/components/CorrectionControls'
+import { CorrectionControls, correctionStatusWord } from '@/components/CorrectionControls'
 import { HeadroomMeter, StereoMeter } from '@/components/Meters'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
@@ -44,7 +44,7 @@ export function HomePage({
   onTabChange,
   sampleRate,
 }: HomePageProps) {
-  const { enabled, bypassed, releaseBypass, latchBypass } = useCorrection()
+  const { enabled, bypassed } = useCorrection()
 
   const measuredPoints = useMemo<ResponsePoint[]>(
     () => targetPoints.map((point) => ({ hz: point.hz, db: point.db + measuredError(point.hz) })),
@@ -60,31 +60,19 @@ export function HomePage({
   )
 
   return (
-    <div className="nf-page">
+    <div className="nf-page !py-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Home</h1>
+          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.03em]">Home</h1>
           <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {profileName} · {profileMeta} · {(sampleRate / 1000).toFixed(0)} kHz · hardware volume
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            aria-pressed={bypassed}
-            onClick={() => (bypassed ? releaseBypass() : latchBypass())}
-            disabled={!enabled}
-          >
-            A/B
-          </Button>
-          <Button size="sm" onClick={() => onTabChange('calibrate')}>
-            Verify now
-          </Button>
-        </div>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_384px]">
+      {/* Slot: top-of-page cards (e.g. setup checklist) mount here, above the grid. */}
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_384px]">
         <div className="flex min-w-0 flex-col gap-4">
           <section className="nf-card p-5" aria-labelledby="home-correction-title">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -96,13 +84,9 @@ export function HomePage({
                 >
                   {profileName}
                 </h2>
-                <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                   {profileMeta} · active profile
                 </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="nf-keycap">B</span>
-                <span className="text-[10px] text-[var(--nf-color-text-tertiary)]">bypass</span>
               </div>
             </div>
 
@@ -112,7 +96,7 @@ export function HomePage({
                 response={correctedPoints}
                 target={targetPoints}
                 measured={measuredPoints}
-                height={216}
+                height={190}
                 bypassed={bypassed}
                 showLegend
                 showNodes={false}
@@ -121,11 +105,11 @@ export function HomePage({
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
                 ±2.0 dB · 45 Hz–16 kHz
               </span>
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-                {bypassed ? 'Bypassed' : enabled ? 'Correction active' : 'Correction off'}
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                {correctionStatusWord(enabled, bypassed)}
               </span>
             </div>
           </section>
@@ -169,15 +153,12 @@ export function HomePage({
                 <Button size="sm" onClick={() => onTabChange('calibrate')}>
                   Verify now
                 </Button>
-                <span className="nf-keycap" aria-hidden="true">
-                  V
-                </span>
               </div>
             </section>
           </div>
         </div>
 
-        <section className="nf-card flex min-w-0 flex-col p-5" aria-labelledby="home-master-title">
+        <section className="nf-card flex min-w-0 flex-col p-4" aria-labelledby="home-master-title">
           <p className="nf-eyebrow" id="home-master-title">
             Master volume
           </p>
@@ -188,16 +169,18 @@ export function HomePage({
               size="lg"
               label=""
               ariaLabel="Master volume"
+              hint=""
               className="mx-auto"
+              dialClassName="w-[188px]"
             />
-            <StereoMeter className="mx-auto lg:mx-0" />
+            <StereoMeter className="mx-auto lg:mx-0" height={96} />
           </div>
 
-          <hr className="my-4 border-[var(--nf-color-border-subtle)]" />
+          <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
 
           <CorrectionControls profileLabel={profileName} />
 
-          <hr className="my-4 border-[var(--nf-color-border-subtle)]" />
+          <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
 
           <HeadroomMeter />
 

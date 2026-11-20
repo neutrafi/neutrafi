@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { Check } from 'lucide-react'
-import { Header } from '@/components/Header'
+import { Check, RotateCcw } from 'lucide-react'
 import { ApoPanel } from '@/components/ApoPanel'
 import { GraphicEq } from '@/components/GraphicEq'
 import { ParametricPanel } from '@/components/ParametricPanel'
@@ -11,17 +10,22 @@ import { Slider } from '@/components/ui/slider'
 import { suggestedPreamp } from '@/lib/eq'
 import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
 import type { AudioStatus, GlobalEq, ResponsePoint, UiState } from '@/types'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { cn } from '@/lib/utils'
 
 interface SoundPageProps {
   snapshot: UiState
-  audio: AudioStatus
+  /** @deprecated System audio now lives behind the Home Correction switch. */
+  audio?: AudioStatus
   busy: boolean
   view: 'eq' | 'target'
   onViewChange: (view: 'eq' | 'target') => void
-  onToggleEnabled: (enabled: boolean) => void
-  onToggleAudio: () => void
-  onApplyLive: () => void
+  /** @deprecated The separate EQ "Processing" switch was removed; Correction is the one switch. */
+  onToggleEnabled?: (enabled: boolean) => void
+  /** @deprecated Start/stop system audio moved to the Correction switch. */
+  onToggleAudio?: () => void
+  /** @deprecated Apply live uses the shared system-audio path. */
+  onApplyLive?: () => void
   onReset: () => void
   onPreamp: (value: number) => void
   onGraphicBand: (index: number, gainDb: number) => void
@@ -42,13 +46,9 @@ interface SoundPageProps {
 
 export function SoundPage({
   snapshot,
-  audio,
   busy,
   view,
   onViewChange,
-  onToggleEnabled,
-  onToggleAudio,
-  onApplyLive,
   onReset,
   onPreamp,
   onGraphicBand,
@@ -67,6 +67,7 @@ export function SoundPage({
   onSaveTarget,
 }: SoundPageProps) {
   const { settings } = snapshot
+  const systemAudio = useSystemAudio()
   const suggestion = suggestedPreamp(settings)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [saveError, setSaveError] = useState('')
@@ -89,50 +90,58 @@ export function SoundPage({
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Sound</h1>
           <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-            One signal path · EQ and target live on the same stage
+            One signal path · EQ and target shape the same Correction
           </p>
         </div>
-        <div className="nf-segmented" role="group" aria-label="Sound view">
-          <button
-            type="button"
-            className="nf-segment"
-            aria-pressed={view === 'eq'}
-            onClick={() => onViewChange('eq')}
-          >
-            User EQ
-          </button>
-          <button
-            type="button"
-            className="nf-segment"
-            aria-pressed={view === 'target'}
-            onClick={() => onViewChange('target')}
-          >
-            Target
-          </button>
+        <div className="flex items-center gap-3">
+          <div className="nf-segmented" role="group" aria-label="Sound view">
+            <button
+              type="button"
+              className="nf-segment"
+              aria-pressed={view === 'eq'}
+              onClick={() => onViewChange('eq')}
+            >
+              User EQ
+            </button>
+            <button
+              type="button"
+              className="nf-segment"
+              aria-pressed={view === 'target'}
+              onClick={() => onViewChange('target')}
+            >
+              Target
+            </button>
+          </div>
         </div>
       </div>
 
       {view === 'eq' ? (
         <div className="mt-5">
-          <Header
-            audio={audio}
-            enabled={settings.enabled}
-            busy={busy}
-            onToggleEnabled={onToggleEnabled}
-            onToggleAudio={onToggleAudio}
-            onApplyLive={onApplyLive}
-            onReset={onReset}
-          />
-
-          <main className="mt-4 overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
+          <main className="overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
             <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px]">
               <div className="divide-y divide-[var(--nf-color-border-subtle)]">
                 <section className="p-5">
                   <div className="flex items-baseline justify-between gap-3">
                     <h2 className="text-[13px] font-medium tracking-[-0.01em]">Response</h2>
-                    <span className="nf-meta">
-                      {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="nf-meta">
+                        {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
+                      </span>
+                      {systemAudio.audio.running && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy || systemAudio.busy}
+                          onClick={() => void systemAudio.restart()}
+                        >
+                          Apply live
+                        </Button>
+                      )}
+                      <Button variant="ghost" size="sm" disabled={busy} onClick={onReset}>
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        Reset
+                      </Button>
+                    </div>
                   </div>
                   <div className="mt-3">
                     <ResponseCurve
@@ -144,11 +153,7 @@ export function SoundPage({
                     />
                   </div>
                 </section>
-                <GraphicEq
-                  settings={settings.graphic}
-                  enabled={settings.enabled}
-                  onChange={onGraphicBand}
-                />
+                <GraphicEq settings={settings.graphic} enabled onChange={onGraphicBand} />
               </div>
 
               <aside className="flex flex-col divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:border-l lg:border-t-0">
@@ -175,8 +180,23 @@ export function SoundPage({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Target curve</p>
-                <h2 id="target-presets-title" className="mt-1 text-[17px] font-semibold">
+                <h2
+                  id="target-presets-title"
+                  className="mt-1 flex items-center gap-2 text-[17px] font-semibold"
+                >
                   {presetById(targetPreset).name}
+                  <span
+                    data-testid="target-state-chip"
+                    data-state={targetDirty ? 'auditioning' : 'saved'}
+                    className={cn(
+                      'rounded-chip border px-1.5 py-0.5 font-mono text-[10px] font-medium',
+                      targetDirty
+                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent-subtle-fg)]'
+                        : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)]',
+                    )}
+                  >
+                    {targetDirty ? 'Auditioning' : 'Saved'}
+                  </span>
                 </h2>
               </div>
               <span className="nf-meta">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
@@ -234,10 +254,10 @@ export function SoundPage({
               />
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
                 0 dB at 1 kHz · client-computed from Neutrafi coefficients
               </span>
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {targetValues.earGainDb > 0
                   ? `Ear gain +${targetValues.earGainDb.toFixed(1)} dB @ 3 kHz`
                   : 'No ear-gain bell'}
@@ -253,35 +273,7 @@ export function SoundPage({
                   Bass · Tilt · Treble
                 </h2>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="nf-meta">
-                  {targetDirty ? `Unsaved changes · ${profileName}` : `Saved to ${profileName}`}
-                </span>
-                <Button
-                  size="sm"
-                  onClick={() => void saveTarget()}
-                  disabled={!targetDirty || saveState === 'saving'}
-                >
-                  {saveState === 'saving' ? 'Saving…' : 'Save to profile'}
-                </Button>
-              </div>
             </div>
-
-            {((saveState === 'saved' && !targetDirty) || saveState === 'error') && (
-              <p
-                role={saveState === 'error' ? 'alert' : 'status'}
-                className={cn(
-                  'mt-2 font-mono text-[10px]',
-                  saveState === 'error'
-                    ? 'text-[var(--nf-color-feedback-danger)]'
-                    : 'text-[var(--nf-color-feedback-live)]',
-                )}
-              >
-                {saveState === 'error'
-                  ? `Could not save: ${saveError}`
-                  : `Saved to ${profileName}.`}
-              </p>
-            )}
 
             <div className="mt-4 grid gap-4 md:grid-cols-3">
               <FineTune
@@ -321,6 +313,44 @@ export function SoundPage({
               published target points are bundled. The curve is not a lab-accurate measurement.
             </p>
           </section>
+
+          <div
+            data-testid="target-save-bar"
+            className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] px-4 py-3 shadow-overlay"
+          >
+            <div className="min-w-0">
+              <p className="text-[12px] font-semibold">
+                {targetDirty ? 'Auditioning · not saved' : `Saved · ${profileName}`}
+              </p>
+              <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
+                {targetDirty
+                  ? `Save to keep this target in ${profileName}, or switch preset to keep auditioning.`
+                  : 'This target is stored in the active profile.'}
+              </p>
+              {((saveState === 'saved' && !targetDirty) || saveState === 'error') && (
+                <p
+                  role={saveState === 'error' ? 'alert' : 'status'}
+                  className={cn(
+                    'mt-0.5 font-mono text-[10px]',
+                    saveState === 'error'
+                      ? 'text-[var(--nf-color-feedback-danger)]'
+                      : 'text-[var(--nf-color-feedback-live)]',
+                  )}
+                >
+                  {saveState === 'error'
+                    ? `Could not save: ${saveError}`
+                    : `Saved to ${profileName}.`}
+                </p>
+              )}
+            </div>
+            <Button
+              size="sm"
+              onClick={() => void saveTarget()}
+              disabled={!targetDirty || saveState === 'saving'}
+            >
+              {saveState === 'saving' ? 'Saving…' : 'Save to profile'}
+            </Button>
+          </div>
         </div>
       )}
     </div>
@@ -364,7 +394,7 @@ function FineTune({
         thumbLabel={label}
         className="mt-3"
       />
-      <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">{hint}</p>
+      <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">{hint}</p>
     </div>
   )
 }

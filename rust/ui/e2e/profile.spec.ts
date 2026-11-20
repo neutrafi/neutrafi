@@ -14,7 +14,7 @@ test('switches the active profile through the chip', async ({ page }) => {
   await page.getByTestId('profile-chip').click()
   await page.getByRole('menuitemradio', { name: /Studio room/ }).click()
   await expect(page.getByTestId('profile-chip')).toContainText('Studio room')
-  await expect(page.getByTestId('status-badge')).toContainText('Corrected')
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 })
 
 test('saves fine-tune target values to the active profile', async ({ page }) => {

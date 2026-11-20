@@ -1,5 +1,6 @@
 import { Settings } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { isValidElement, type ReactNode } from 'react'
+import { ToastDock, type DockMessage } from '@/components/ToastDock'
 import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
 import { ProfileChip } from '@/components/ProfileChip'
@@ -24,12 +25,28 @@ interface AppShellProps {
 
 const SIGNAL_STAGES = ['Apps', 'Correction', 'Tone', 'Safety', 'Output']
 
+/** Map any legacy status word onto the shared glossary (the glossary). */
+function normalizeStatus(label: string): string {
+  if (label === 'Corrected' || label === 'Live' || label === 'Processing') return 'Correction on'
+  if (label === 'Preview') return 'Correction off'
+  return label
+}
+
+/** The shell's toast prop carries an element wrapping a message; dock that message. */
+function dockMessageFrom(toast: ReactNode): DockMessage | undefined {
+  if (!isValidElement(toast)) return undefined
+  const message = (toast.props as { toast?: DockMessage }).toast
+  return message && typeof message.text === 'string' ? message : undefined
+}
+
 export function SignalStrip({
   active = true,
   sampleRate = 48000,
+  notice,
 }: {
   active?: boolean
   sampleRate?: number
+  notice?: DockMessage
 }) {
   return (
     <div
@@ -51,7 +68,7 @@ export function SignalStrip({
               />
               <span
                 className={cn(
-                  'font-mono text-[9px] leading-none',
+                  'font-mono text-[10px] leading-none',
                   isCorrection
                     ? 'text-[var(--nf-color-text-primary)]'
                     : 'text-[var(--nf-color-text-secondary)]',
@@ -61,7 +78,7 @@ export function SignalStrip({
               </span>
               {index < SIGNAL_STAGES.length - 1 && (
                 <span
-                  className="font-mono text-[9px] text-[var(--nf-color-border-strong)]"
+                  className="font-mono text-[10px] text-[var(--nf-color-border-strong)]"
                   aria-hidden="true"
                 >
                   ›
@@ -71,7 +88,8 @@ export function SignalStrip({
           )
         })}
       </ol>
-      <span className="ml-auto shrink-0 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+      <ToastDock message={notice} className="ml-auto" />
+      <span className="shrink-0 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
         {(sampleRate / 1000).toFixed(0)} kHz · 24-bit
       </span>
     </div>
@@ -92,6 +110,8 @@ export function AppShell({
   children,
   toast,
 }: AppShellProps) {
+  const status = normalizeStatus(statusLabel)
+  const notice = dockMessageFrom(toast)
   const activeIndex = Math.max(
     0,
     APP_TABS.findIndex((tab) => tab.id === activeTab),
@@ -100,7 +120,7 @@ export function AppShell({
 
   return (
     <div
-      className="flex min-h-screen flex-col bg-[var(--nf-color-surface-base)] text-foreground"
+      className="flex h-screen flex-col bg-[var(--nf-color-surface-base)] text-foreground"
       data-testid="app-shell"
     >
       <a className="nf-skip-link" href="#main-content">
@@ -123,7 +143,7 @@ export function AppShell({
 
           <div className="ml-auto flex items-center gap-2">
             <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
-            <StatusBadge label={statusLabel} tone={statusTone} />
+            <StatusBadge label={status} tone={statusTone} />
             <button
               type="button"
               aria-label="Open settings"
@@ -144,8 +164,9 @@ export function AppShell({
             </div>
 
             <SignalStrip
-              active={signalActive ?? statusLabel !== 'Correction off'}
+              active={signalActive ?? status !== 'Correction off'}
               sampleRate={sampleRate}
+              notice={notice}
             />
           </>
         )}
@@ -161,7 +182,12 @@ export function AppShell({
         {children}
       </main>
 
-      {toast}
+      {hideTabs && notice && (
+        <div className="shrink-0 border-t border-[var(--nf-color-border-subtle)] px-4 py-1.5">
+          <ToastDock message={notice} />
+        </div>
+      )}
+      {!notice && toast}
     </div>
   )
 }

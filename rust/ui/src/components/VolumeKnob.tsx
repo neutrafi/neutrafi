@@ -13,6 +13,8 @@ export interface VolumeKnobProps {
   disabled?: boolean
   hint?: string
   className?: string
+  /** Overrides the dial's width class (e.g. a slightly smaller hero knob). */
+  dialClassName?: string
   id?: string
 }
 
@@ -65,6 +67,7 @@ export function VolumeKnob({
   disabled = false,
   hint = '↑↓ adjust · PageUp/Down ±5 · type to set',
   className,
+  dialClassName,
   id,
 }: VolumeKnobProps) {
   const generatedId = useId()
@@ -211,6 +214,7 @@ export function VolumeKnob({
         className={cn(
           'relative touch-none select-none rounded-full outline-none',
           SIZE_CLASS[size],
+          dialClassName,
           disabled ? 'cursor-not-allowed opacity-45' : 'cursor-grab active:cursor-grabbing',
         )}
         onFocus={() => setFocused(true)}

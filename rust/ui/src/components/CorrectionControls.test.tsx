@@ -28,7 +28,7 @@ describe('CorrectionControls', () => {
     fireEvent.pointerDown(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('correction still on')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
 
     fireEvent.pointerUp(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'false')
@@ -46,7 +46,7 @@ describe('CorrectionControls', () => {
     })
     fireEvent.pointerUp(bypass)
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
-    expect(bypass).toHaveTextContent('Bypassed · click to release')
+    expect(bypass).toHaveTextContent('Bypassed · press to restore')
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
     expect(screen.getByRole('switch', { name: 'Correction' })).toBeChecked()
   })
@@ -68,7 +68,7 @@ describe('CorrectionControls', () => {
     fireEvent.click(switchControl)
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('On ·')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
   })
 
   it('disables bypass when Correction is switched off', () => {
@@ -76,6 +76,42 @@ describe('CorrectionControls', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Correction' }))
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Off · stage disabled')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction off')
+  })
+
+  it('holds bypass with the B key and releases on key up', () => {
+    render(<Harness />)
+    const bypass = screen.getByTestId('bypass-button')
+    fireEvent.keyDown(window, { key: 'b' })
+    expect(bypass).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    fireEvent.keyUp(window, { key: 'b' })
+    expect(bypass).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByTestId('enabled')).toHaveTextContent('on')
+  })
+
+  it('holds bypass from the focused button with Space and announces the state', () => {
+    render(<Harness />)
+    const bypass = screen.getByTestId('bypass-button')
+    expect(bypass).toHaveAttribute('aria-keyshortcuts', 'B')
+    bypass.focus()
+    fireEvent.keyDown(bypass, { key: ' ' })
+    expect(bypass).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('correction-status')).toHaveAttribute('role', 'status')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
+    fireEvent.keyUp(bypass, { key: ' ' })
+    expect(bypass).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('ignores the B key while typing in a field', () => {
+    render(
+      <>
+        <Harness />
+        <input aria-label="notes" />
+      </>,
+    )
+    const field = screen.getByLabelText('notes')
+    fireEvent.keyDown(field, { key: 'b' })
+    expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
   })
 })

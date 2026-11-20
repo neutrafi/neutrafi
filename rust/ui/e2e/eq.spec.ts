@@ -4,7 +4,6 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await page.getByRole('tab', { name: 'Sound' }).click()
   await expect(page.getByRole('heading', { name: 'Sound' })).toBeVisible()
-  await expect(page.getByTestId('audio-status')).toContainText('Preview')
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
 
@@ -14,12 +13,16 @@ test('loads the EQ console with ten graphic bands and flat response', async ({ p
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
 })
 
-test('bypass disables the graphic faders and re-enables them', async ({ page }) => {
-  const eqOn = page.getByRole('switch', { name: 'EQ on' })
-  await eqOn.click()
-  await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeDisabled()
-  await eqOn.click()
+test('Sound has no second on/off, Start or Preview controls (one Correction model)', async ({
+  page,
+}) => {
+  await expect(page.getByRole('switch', { name: 'EQ on' })).toHaveCount(0)
+  await expect(page.getByText('Processing')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /system audio/i })).toHaveCount(0)
+  await expect(page.getByTestId('audio-toggle')).toHaveCount(0)
+  await expect(page.getByTestId('audio-status')).toHaveCount(0)
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeEnabled()
+  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 })
 
 test('graphic band, preamp auto and reset round-trip through the backend', async ({ page }) => {
@@ -59,14 +62,19 @@ Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0`
   await expect(page.getByLabel('Equalizer APO configuration')).toHaveValue(/Filter: ON PK/)
 })
 
-test('starts, reapplies and stops the mock system-audio session', async ({ page }) => {
-  await page.getByTestId('audio-toggle').click()
-  await expect(page.getByTestId('audio-status')).toContainText('Live · 48.0 kHz')
-  await expect(page.getByRole('button', { name: 'Apply live' })).toBeVisible()
-  await page.getByRole('button', { name: 'Apply live' }).click()
-  await expect(page.getByTestId('toast')).toContainText('Live EQ updated')
-  await page.getByTestId('audio-toggle').click()
-  await expect(page.getByTestId('audio-status')).toContainText('Preview')
+test('the Home Correction switch starts the system-audio path; Sound re-applies it live', async ({
+  page,
+}) => {
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await expect(page.getByText('Audio idle').or(page.getByText('System audio idle'))).toBeVisible()
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Sound' }).click()
+  const applyLive = page.getByRole('button', { name: 'Apply live' })
+  await expect(applyLive).toBeVisible()
+  await applyLive.click()
+  await expect(applyLive).toBeEnabled()
 })
 
 test('rejects an unsupported APO configuration with a visible error', async ({ page }) => {
@@ -94,4 +102,18 @@ test('the target sub-view computes presets and fine-tune values client-side', as
   await bass.focus()
   await page.keyboard.press('Home')
   await expect(page.getByText('+0.0 dB').first()).toBeVisible()
+})
+
+test('Target shows Auditioning vs Saved and keeps a sticky save bar in view', async ({ page }) => {
+  await page.getByRole('button', { name: 'Target' }).click()
+  await expect(page.getByTestId('target-state-chip')).toHaveText('Saved')
+  await page.getByRole('button', { name: /Bass-forward/ }).click()
+  await expect(page.getByTestId('target-state-chip')).toHaveText('Auditioning')
+  await page.setViewportSize({ width: 1280, height: 600 })
+  const bar = page.getByTestId('target-save-bar')
+  await expect(bar).toBeInViewport({ ratio: 1 })
+  await expect(bar.getByRole('button', { name: 'Save to profile' })).toBeEnabled()
+  await page.getByRole('slider', { name: 'Treble' }).focus()
+  await page.keyboard.press('End')
+  await expect(bar).toBeInViewport({ ratio: 1 })
 })

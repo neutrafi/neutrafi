@@ -63,6 +63,15 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false
 }
 
+/** Targets where the B key stays a normal key (typing, sliders, tabs, switches). */
+function isTextTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  const tag = target.tagName.toLowerCase()
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return true
+  return Boolean(target.closest('[role="slider"], [role="tab"], [role="switch"]'))
+}
+
 /**
  * Correction is persistent; bypass is a temporary listening state that latches
  * after a 600 ms hold. A bypass NEVER turns Correction off (DECISIONS.md #4 and
@@ -180,25 +189,37 @@ export function CorrectionProvider({
   useEffect(() => () => clearTimer(), [clearTimer])
 
   useEffect(() => {
+    // Space and B both hold-to-bypass. Listeners run in the capture phase so B
+    // supersedes the older toggle-on-keydown handler for the same key.
+    const isSpace = (event: KeyboardEvent) => event.code === 'Space'
+    const isB = (event: KeyboardEvent) => event.key === 'b' || event.key === 'B'
+    const blocked = (event: KeyboardEvent) => event.metaKey || event.ctrlKey || event.altKey
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (isEditableTarget(event.target)) return
+      if (event.repeat || blocked(event)) return
+      if (isSpace(event)) {
+        if (isEditableTarget(event.target)) return
+      } else if (isB(event)) {
+        if (isTextTarget(event.target)) return
+        event.stopPropagation()
+      } else return
       event.preventDefault()
       beginBypass()
     }
     const onKeyUp = (event: KeyboardEvent) => {
-      if (event.code !== 'Space') return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      if (isEditableTarget(event.target)) return
+      if (blocked(event)) return
+      if (isSpace(event)) {
+        if (isEditableTarget(event.target)) return
+      } else if (isB(event)) {
+        if (isTextTarget(event.target)) return
+      } else return
       event.preventDefault()
       endBypass()
     }
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
     }
   }, [beginBypass, endBypass])
 

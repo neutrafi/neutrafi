@@ -1,0 +1,69 @@
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
+import * as api from '../lib/api'
+import type { AudioStatus } from '../types'
+
+/**
+ * Shared system-audio path state. The path is part of the single Correction
+ * model: the Home Correction switch starts it and the Sound page re-applies
+ * EQ edits to it. Module-level so every surface sees the same status.
+ */
+interface AudioSnapshot {
+  audio: AudioStatus
+  busy: boolean
+  error: string | null
+}
+
+let snapshot: AudioSnapshot = {
+  audio: { running: false, sampleRate: 0, bufferFrames: 0, message: 'Preview only' },
+  busy: false,
+  error: null,
+}
+let loaded = false
+const listeners = new Set<() => void>()
+
+function publish(patch: Partial<AudioSnapshot>) {
+  snapshot = { ...snapshot, ...patch }
+  listeners.forEach((listener) => listener())
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+async function run(action: () => Promise<AudioStatus>): Promise<void> {
+  if (snapshot.busy) return
+  publish({ busy: true, error: null })
+  try {
+    publish({ audio: await action() })
+  } catch (cause) {
+    publish({ error: cause instanceof Error ? cause.message : String(cause) })
+  } finally {
+    publish({ busy: false })
+  }
+}
+
+export function useSystemAudio() {
+  const current = useSyncExternalStore(subscribe, () => snapshot)
+
+  useEffect(() => {
+    if (loaded) return
+    loaded = true
+    void api
+      .audioStatus()
+      .then((audio) => publish({ audio }))
+      .catch(() => {
+        // Older backends have no audio_status; stay in preview.
+      })
+  }, [])
+
+  const start = useCallback(() => run(api.startAudio), [])
+  const stop = useCallback(() => run(api.stopAudio), [])
+  const restart = useCallback(async () => {
+    if (snapshot.audio.running) await run(api.restartAudio)
+  }, [])
+
+  return { ...current, start, stop, restart }
+}

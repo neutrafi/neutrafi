@@ -12,7 +12,7 @@ describe('App', () => {
       'aria-valuenow',
       '68',
     )
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('Corrected')
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on')
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
@@ -33,10 +33,10 @@ describe('App', () => {
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.pointerDown(bypass)
     expect(screen.getByTestId('status-badge')).toHaveTextContent('Bypassed')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('correction still on')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('On ·')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
   })
 
   it('persists appearance across a remount through localStorage', async () => {
