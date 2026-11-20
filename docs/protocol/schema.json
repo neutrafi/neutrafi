@@ -671,6 +671,9 @@
           "minItems": 0,
           "maxItems": 8,
           "uniqueItems": true
+        },
+        "resume": {
+          "$ref": "#/$defs/surveyResume"
         }
       },
       "required": [
@@ -1708,6 +1711,41 @@
           "$ref": "#/$defs/surveyEnded"
         }
       }
+    },
+    "surveyResume": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "pointIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "pointCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "capturedPointIds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/messageId"
+          },
+          "minItems": 0,
+          "maxItems": 64
+        },
+        "active": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "surveyId",
+        "pointIndex",
+        "pointCount"
+      ]
     }
   },
   "oneOf": [

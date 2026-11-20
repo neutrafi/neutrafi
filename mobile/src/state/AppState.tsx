@@ -6,6 +6,7 @@ import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '..
 import { makeMessage } from '../protocol/messages';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
+import { resumeNotice, shouldRecordPoint } from '../protocol/resume';
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session';
 import type {
   CaptureRequest,
@@ -14,6 +15,7 @@ import type {
   ProfileSummary,
   ServerEvent,
   State,
+  SurveyResume,
 } from '../protocol/types';
 
 const TOKEN_KEY = 'neutrafi.remote.pairingToken';
@@ -45,6 +47,10 @@ interface AppContextValue {
 
   surveyView: SurveyView;
   guidance: PositionGuidance | null;
+  /** Saved survey this phone reconnected to, when the desktop has one. */
+  resume: SurveyResume | null;
+  /** Copy for the resume banner, or null. */
+  resumeText: string | null;
   captureRequest: CaptureRequest | null;
   captureResult: CaptureResult | null;
   captureProgress: number;
@@ -90,6 +96,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [captureRequest, setCaptureRequest] = useState<CaptureRequest | null>(null);
   const [captureResult, setCaptureResult] = useState<CaptureResult | null>(null);
   const [captureProgress, setCaptureProgress] = useState(0);
+  const [resume, setResumeState] = useState<SurveyResume | null>(null);
+  // Mirrors `resume` for the message handler, which is subscribed once.
+  const resumeRef = useRef<SurveyResume | null>(null);
+  const setResume = useCallback((next: SurveyResume | null) => {
+    resumeRef.current = next;
+    setResumeState(next);
+  }, []);
 
   const captureTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const uploadedPoint = useRef<string | null>(null);
@@ -119,6 +132,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       switch (event.type) {
         case 'auth_ok':
           setDesktopName(event.payload.desktop.name);
+          setResume(event.payload.resume ?? null);
           setPhase('ready');
           return;
         case 'state':
@@ -131,6 +145,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           setSurveyView((current) => (current === 'capturing' ? current : 'position'));
           return;
         case 'capture_request':
+          // A position the desktop already stored is never recorded again.
+          if (!shouldRecordPoint(resumeRef.current, event.payload.pointId)) return;
           setCaptureRequest(event.payload);
           uploadedPoint.current = null;
           return;
@@ -276,7 +292,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSurveyView('idle');
     setGuidance(null);
     setCaptureResult(null);
-  }, [session]);
+    setResume(null);
+  }, [session, setResume]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -499,6 +516,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     forget,
     surveyView,
     guidance,
+    resume,
+    resumeText: resumeNotice(resume),
     captureRequest,
     captureResult,
     captureProgress,

@@ -747,6 +747,7 @@ impl RemoteServer {
         }
         connection.authenticate(&device_id);
 
+        let resume = self.inner.backend.resume_hint(&device_id);
         let auth_ok = AuthOk {
             session_token,
             pairing_token,
@@ -756,6 +757,7 @@ impl RemoteServer {
                 app_version: self.inner.config.app_version.clone(),
             },
             capabilities: vec![Capability::Control, Capability::SurveyMic],
+            resume,
         };
         if self
             .send_message(websocket, MessageBody::AuthOk(auth_ok))
@@ -929,10 +931,24 @@ impl RemoteServer {
                 .await;
             return HandleOutcome::Continue;
         }
-        let result = self
-            .inner
-            .backend
-            .join_survey(join.survey_id.as_deref(), SurveyRole::PhoneMic);
+        let Some(device_id) = connection.device_id().map(str::to_string) else {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::NotAuthenticated,
+                    "Pair with the desktop before joining a survey.",
+                    false,
+                    None,
+                )
+                .await;
+            return HandleOutcome::Continue;
+        };
+        let result = self.inner.backend.join_survey(
+            &device_id,
+            join.survey_id.as_deref(),
+            SurveyRole::PhoneMic,
+        );
         let session = match result {
             Ok(session) => session,
             Err(error) => {

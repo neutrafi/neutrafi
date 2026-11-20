@@ -109,10 +109,11 @@ impl RemoteBackend for TestBackend {
 
     fn join_survey(
         &self,
+        device_id: &str,
         survey_id: Option<&str>,
         role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
-        self.surveys.join(survey_id, role)
+        self.surveys.join(device_id, survey_id, role)
     }
 
     fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {

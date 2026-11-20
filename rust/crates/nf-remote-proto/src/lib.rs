@@ -396,6 +396,11 @@ pub struct AuthOk {
     pub desktop: DesktopInfo,
     /// Effective capabilities for this session.
     pub capabilities: Vec<Capability>,
+    /// Room survey this phone was measuring, when the desktop can continue it.
+    /// Additive: older phones ignore it and the desktop omits it when there is
+    /// nothing to resume (protocol §8.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<SurveyResume>,
 }
 
 impl AuthOk {
@@ -403,6 +408,9 @@ impl AuthOk {
         validate_token("sessionToken", &self.session_token)?;
         if let Some(token) = &self.pairing_token {
             validate_token("pairingToken", token)?;
+        }
+        if let Some(resume) = &self.resume {
+            resume.validate()?;
         }
         if !(60..=86_400).contains(&self.expires_in_sec) {
             return Err(invalid("expiresInSec", "must be 60..=86400"));
@@ -412,6 +420,45 @@ impl AuthOk {
         }
         if self.desktop.app_version.is_empty() || self.desktop.app_version.len() > 32 {
             return Err(invalid("desktop.appVersion", "must be 1..=32 characters"));
+        }
+        Ok(())
+    }
+}
+
+/// Resume hint inside [`AuthOk`]: the survey this phone was paired to, the
+/// next position the desktop expects and the positions already stored, so the
+/// phone can show where it continues and never record a restored point again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurveyResume {
+    /// Survey id the phone measured.
+    pub survey_id: String,
+    /// 1-based position the desktop will ask for next.
+    pub point_index: u32,
+    /// Total positions in the survey.
+    pub point_count: u32,
+    /// Point ids already captured and stored on the desktop.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub captured_point_ids: Vec<String>,
+    /// Whether the desktop has the survey loaded, so `survey_join` succeeds now.
+    #[serde(default)]
+    pub active: bool,
+}
+
+impl SurveyResume {
+    fn validate(&self) -> Result<(), ProtocolError> {
+        validate_message_id(&self.survey_id)?;
+        if self.point_count == 0 || self.point_count > 64 {
+            return Err(invalid("resume.pointCount", "must be 1..=64"));
+        }
+        if self.point_index == 0 || self.point_index > self.point_count {
+            return Err(invalid("resume.pointIndex", "must be within 1..=pointCount"));
+        }
+        if self.captured_point_ids.len() > self.point_count as usize {
+            return Err(invalid("resume.capturedPointIds", "must not exceed pointCount"));
+        }
+        for id in &self.captured_point_ids {
+            validate_message_id(id)?;
         }
         Ok(())
     }

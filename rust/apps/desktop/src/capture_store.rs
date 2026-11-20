@@ -277,6 +277,30 @@ pub struct RestoreFailure {
     pub reason: String,
 }
 
+/// A legacy phone impulse response that could not be imported.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyImportFailure {
+    /// Survey directory the file was found in.
+    pub survey_id: String,
+    /// Position the file belonged to.
+    pub point_id: String,
+    /// Why the file was skipped.
+    pub reason: String,
+}
+
+/// Outcome of [`CaptureStore::import_legacy_phone_irs`].
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LegacyImportReport {
+    /// Handles newly stored as `survey/point/both`.
+    pub imported: Vec<String>,
+    /// Positions that already had a stored recording and were left alone.
+    pub already_stored: usize,
+    /// Files that were skipped, each with its reason.
+    pub failures: Vec<LegacyImportFailure>,
+}
+
 /// Results of restoring a survey.
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -685,6 +709,97 @@ impl CaptureStore {
         Ok(resolved)
     }
 
+    /// Import phone impulse responses written before recordings were persisted.
+    ///
+    /// Earlier builds wrote each phone position to
+    /// `room/<survey>/ir/<point>.wav` as a mono 32-bit float WAV, with no JSON
+    /// sidecar and no checksum. Each such file is analysed and stored the way a
+    /// live capture is, so it reloads through [`Self::load_survey`]. A position
+    /// that already has a stored recording is skipped, so repeated runs import
+    /// nothing new. Damaged or unsupported files are skipped and reported.
+    pub fn import_legacy_phone_irs(&self) -> Result<LegacyImportReport, std::io::Error> {
+        let mut report = LegacyImportReport::default();
+        let Some(root) = &self.root else {
+            return Ok(report);
+        };
+        let entries = match std::fs::read_dir(root.join("room")) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+            Err(error) => return Err(error),
+        };
+        let mut surveys = std::collections::BTreeSet::new();
+        for entry in entries {
+            let entry = entry?;
+            let Some(id) = entry.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            if id.starts_with("srv_") && valid_id(&id) && entry.file_type()?.is_dir() {
+                surveys.insert(id);
+            }
+        }
+        for survey_id in surveys {
+            let ir_dir = root.join("room").join(&survey_id).join("ir");
+            let files = match std::fs::read_dir(&ir_dir) {
+                Ok(files) => files,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error),
+            };
+            let mut points = std::collections::BTreeSet::new();
+            for file in files {
+                let path = file?.path();
+                if path.extension().and_then(|v| v.to_str()) != Some("wav") {
+                    continue;
+                }
+                if let Some(stem) = path.file_stem().and_then(|v| v.to_str()) {
+                    points.insert(stem.to_string());
+                }
+            }
+            for point_id in points {
+                let sidecar = root
+                    .join("surveys")
+                    .join(&survey_id)
+                    .join("captures")
+                    .join(format!("{point_id}-both.json"));
+                if sidecar.exists() {
+                    report.already_stored += 1;
+                    continue;
+                }
+                let path = ir_dir.join(format!("{point_id}.wav"));
+                let outcome = read_legacy_ir(&path).and_then(|(samples, sample_rate)| {
+                    self.insert_with_metadata(
+                        NewCapture {
+                            survey_id: survey_id.clone(),
+                            point_id: point_id.clone(),
+                            label: point_id.clone(),
+                            channel: CaptureChannel::Both,
+                            sample_rate,
+                            samples,
+                            clipped: false,
+                            drift_ppm: None,
+                            drift_warning: None,
+                        },
+                        CaptureMetadata {
+                            sweep_params: None,
+                            input_device_id: Some("phone".into()),
+                            output_device_id: None,
+                        },
+                    )
+                    .map(|summary| summary.handle)
+                    .map_err(|error| error.to_string())
+                });
+                match outcome {
+                    Ok(handle) => report.imported.push(handle),
+                    Err(reason) => report.failures.push(LegacyImportFailure {
+                        survey_id: survey_id.clone(),
+                        point_id,
+                        reason,
+                    }),
+                }
+            }
+        }
+        Ok(report)
+    }
+
     /// Free every capture for a survey. Returns the number of released captures.
     pub fn release_survey(&self, survey_id: &str) -> usize {
         let Ok(mut inner) = self.inner.lock() else {
@@ -859,6 +974,25 @@ impl CaptureStore {
             .and_then(|inner| inner.surveys.get(survey_id).map(Vec::len))
             .unwrap_or(0)
     }
+}
+
+/// Read one legacy mono float WAV: its samples and sample rate.
+fn read_legacy_ir(path: &Path) -> Result<(Vec<f64>, u32), String> {
+    let mut reader = hound::WavReader::open(path)
+        .map_err(|error| format!("not a readable WAV file ({error})"))?;
+    let spec = reader.spec();
+    if spec.channels != 1
+        || spec.sample_format != hound::SampleFormat::Float
+        || spec.bits_per_sample != 32
+    {
+        return Err("unsupported WAV format; expected mono 32-bit float".to_string());
+    }
+    let samples = reader
+        .samples::<f32>()
+        .map(|sample| sample.map(f64::from))
+        .collect::<Result<Vec<f64>, _>>()
+        .map_err(|error| format!("damaged WAV data ({error})"))?;
+    Ok((samples, spec.sample_rate))
 }
 
 fn remove_directory(path: &Path) -> Result<(), std::io::Error> {
@@ -1290,6 +1424,84 @@ mod tests {
         );
         assert_eq!(store.release_survey("survey-b"), 1);
         assert_eq!(store.stats(), CaptureStoreStats::default());
+    }
+
+    fn write_float_ir(path: &Path, samples: &[f64]) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::create(path, spec).unwrap();
+        for &sample in samples {
+            writer.write_sample(sample as f32).unwrap();
+        }
+        writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn imports_legacy_phone_irs_once_and_reports_damage() {
+        let root = std::env::temp_dir().join(format!(
+            "nf-legacy-import-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let legacy = root.join("room/srv_legacy_1/ir");
+        write_float_ir(&legacy.join("pt_001.wav"), &impulse(0.0, 2_048));
+        std::fs::write(legacy.join("pt_002.wav"), b"RIFF but not really a wav").unwrap();
+        let int_path = legacy.join("pt_003.wav");
+        let int_spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut int_writer = hound::WavWriter::create(&int_path, int_spec).unwrap();
+        for _ in 0..2_048 {
+            int_writer.write_sample(0_i16).unwrap();
+        }
+        int_writer.finalize().unwrap();
+        // Room profiles keep their own IRs and must never be imported as phone captures.
+        write_float_ir(
+            &root.join("room/room_profile/ir/pt_009.wav"),
+            &impulse(0.0, 2_048),
+        );
+
+        let store = CaptureStore::with_root(&root);
+        let first = store.import_legacy_phone_irs().unwrap();
+        assert_eq!(first.imported, vec!["srv_legacy_1/pt_001/both".to_string()]);
+        assert_eq!(first.already_stored, 0);
+        assert_eq!(first.failures.len(), 2, "{:?}", first.failures);
+        assert!(first
+            .failures
+            .iter()
+            .any(|failure| failure.point_id == "pt_002"));
+        assert!(first
+            .failures
+            .iter()
+            .any(|failure| failure.point_id == "pt_003"
+                && failure.reason.contains("unsupported")));
+        assert!(!root.join("surveys/room_profile").exists());
+
+        // A second run imports nothing new; damaged files are still reported.
+        let second = store.import_legacy_phone_irs().unwrap();
+        assert!(second.imported.is_empty());
+        assert_eq!(second.already_stored, 1);
+        assert_eq!(second.failures.len(), 2);
+
+        // The imported position reloads through the normal sidecar path.
+        let restored = CaptureStore::with_root(&root)
+            .load_survey("srv_legacy_1")
+            .unwrap();
+        assert_eq!(restored.restored.len(), 1);
+        assert_eq!(restored.restored[0].handle, "srv_legacy_1/pt_001/both");
+        assert!(restored.failures.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

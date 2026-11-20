@@ -24,12 +24,14 @@
 //! desktop shell maps them to Tauri events for the phone-hand-off UI; the
 //! integration tests record them.
 
+use crate::capture_store::CaptureSummary;
 use crate::survey_ingest::{estimate_capture_drift, locate_response, CaptureDrift, DRIFT_WARN_PPM};
+use crate::survey_link::{self, LinkError, SurveyLink};
 use nf_remote_proto::{
-    CaptureMetrics, CaptureRequest, CaptureResult, Guidance, GuidanceAction, MapPoint, MapSeat,
-    MapSpeaker, PointStatus, PositionGuidance, ResponsePoint, SampleEncoding, SurveyEndReason,
-    SurveyEnded, SurveyMap, SurveyRole, SurveyStatus, Uncertainty, UncertaintyDelta,
-    CAPTURE_SAMPLE_RATE_HZ,
+    CaptureMetrics, CaptureRequest, CaptureResult, ErrorCode, Guidance, GuidanceAction, MapPoint,
+    MapSeat, MapSpeaker, PointStatus, PositionGuidance, ResponsePoint, SampleEncoding,
+    SurveyEndReason, SurveyEnded, SurveyMap, SurveyResume, SurveyRole, SurveyStatus, Uncertainty,
+    UncertaintyDelta, CAPTURE_SAMPLE_RATE_HZ,
 };
 use nf_remote_server::{BackendError, CaptureOutcome, CapturedPoint, SurveySession};
 use nf_room::{analyze, sweep::Sweep, AnalysisError, MagnitudeSpectrum, SweepError, SweepSpec};
@@ -300,6 +302,12 @@ pub struct SurveySnapshot {
     pub points: Vec<SurveyPointView>,
     /// Accepted captures in point order.
     pub captures: Vec<CaptureRecord>,
+    /// Restored from a saved link after a desktop restart.
+    #[serde(default)]
+    pub resumed: bool,
+    /// Why the last phone join was refused, when it was.
+    #[serde(default)]
+    pub join_rejection: Option<String>,
 }
 
 /// Events the desktop shell publishes for the phone hand-off.
@@ -419,6 +427,12 @@ pub enum SurveyError {
     /// The survey lock is poisoned.
     #[error("room survey state is unavailable")]
     Locked,
+    /// The saved phone link cannot be resumed.
+    #[error("{0}")]
+    Link(#[from] LinkError),
+    /// Another survey is running, so the saved one cannot be resumed.
+    #[error("a room survey is already active; stop it before resuming")]
+    ResumeBlocked,
 }
 
 /// One active survey.
@@ -437,6 +451,14 @@ pub struct ActiveSurvey {
     capture_sink: Option<PhoneCaptureSink>,
     playback_sink: Option<SweepPlaybackSink>,
     last_playback_error: Option<String>,
+    /// Phone association persisted under the survey's recordings directory.
+    link: SurveyLink,
+    /// Whether changes are written to disk (live surveys started by the hub).
+    persist_links: bool,
+    /// Restored from a saved link after a desktop restart.
+    resumed: bool,
+    /// Why the last phone join was refused, shown on the desktop.
+    join_rejection: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -482,6 +504,7 @@ impl ActiveSurvey {
         playback_sink: Option<SweepPlaybackSink>,
     ) -> Result<Self, SurveyError> {
         sweep.validate()?;
+        let name = name.into();
         let count = point_count.clamp(MIN_POINT_COUNT, MAX_POINT_COUNT);
         let sequence = NEXT_SURVEY.fetch_add(1, Ordering::Relaxed);
         let survey_id = format!("srv_{:x}_{sequence:x}", unix_ms());
@@ -505,9 +528,16 @@ impl ActiveSurvey {
                 capture: None,
             })
             .collect();
+        let link = SurveyLink::new(
+            survey_id.clone(),
+            name.clone(),
+            count,
+            sweep.clone(),
+            survey_link::now_ms(),
+        );
         Ok(Self {
             survey_id,
-            name: name.into(),
+            name,
             data_dir: data_dir.into(),
             sweep,
             started_at_ms: unix_ms(),
@@ -520,6 +550,10 @@ impl ActiveSurvey {
             capture_sink: None,
             playback_sink,
             last_playback_error: None,
+            link,
+            persist_links: false,
+            resumed: false,
+            join_rejection: None,
         })
     }
 
@@ -594,6 +628,8 @@ impl ActiveSurvey {
             sweep: self.sweep.clone(),
             points,
             captures,
+            resumed: self.resumed,
+            join_rejection: self.join_rejection.clone(),
         }
     }
 
@@ -724,9 +760,99 @@ impl ActiveSurvey {
         })
     }
 
-    /// Join this survey as the phone microphone.
+    /// Whether `device_id` may take part in this survey right now.
+    fn authorize_phone(&self, device_id: &str) -> Result<(), BackendError> {
+        if self.resumed && self.link.expired(survey_link::now_ms()) {
+            return Err(BackendError::new(
+                ErrorCode::SurveyNotActive,
+                LinkError::Expired.to_string(),
+                false,
+            ));
+        }
+        if self.resumed
+            && !self.link.paired_device_ids.is_empty()
+            && !self.link.is_paired_to(device_id)
+        {
+            return Err(BackendError::permission_denied(
+                "This phone is not paired with the resumed survey. Pair it again from the desktop's hand-off sheet.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Record that `device_id` joined, then persist the association.
+    fn bind_phone(&mut self, device_id: &str) -> Result<(), BackendError> {
+        self.link.bind_device(device_id, survey_link::now_ms());
+        self.persist_link().map_err(|error| {
+            eprintln!("The phone pairing could not be saved: {error}");
+            BackendError::internal("The desktop could not save the phone pairing. Try again.")
+        })
+    }
+
+    fn persist_link(&self) -> io::Result<()> {
+        if !self.persist_links {
+            return Ok(());
+        }
+        survey_link::save(&self.data_dir, &self.link)
+    }
+
+    /// What `auth_ok` tells a phone about this live survey.
+    fn resume_hint(&self, device_id: &str) -> Option<SurveyResume> {
+        if self.completed || self.authorize_phone(device_id).is_err() {
+            return None;
+        }
+        Some(resume_hint_for(&self.survey_id, &self.points, true))
+    }
+
+    /// Rebuild the per-position state from restored recordings. A restored
+    /// position is captured, so it is never requested from the phone again.
+    fn restore_positions(&mut self, restored: &[CaptureSummary]) {
+        for point in self.points.iter_mut() {
+            match restored.iter().find(|summary| summary.point_id == point.id) {
+                Some(summary) => {
+                    point.captured = true;
+                    point.phase = CapturePhase::Captured;
+                    point.capture = Some(capture_record_from_summary(summary, &self.survey_id));
+                }
+                None => {
+                    point.captured = false;
+                    point.phase = CapturePhase::Pending;
+                    point.capture = None;
+                }
+            }
+        }
+        self.current = self
+            .points
+            .iter()
+            .position(|point| !point.captured)
+            .unwrap_or(self.points.len().saturating_sub(1));
+        self.completed = self.points.iter().all(|point| point.captured);
+        if !self.completed {
+            self.points[self.current].phase = CapturePhase::Ready;
+        }
+        self.link.captured_point_ids = self
+            .points
+            .iter()
+            .filter(|point| point.captured)
+            .map(|point| point.id.clone())
+            .collect();
+    }
+
+    /// Join this survey as the phone microphone, as the paired phone `device_id`.
     pub fn join(
         &mut self,
+        device_id: &str,
+        survey_id: Option<&str>,
+        role: SurveyRole,
+    ) -> Result<SurveySession, BackendError> {
+        let result = self.try_join(device_id, survey_id, role);
+        self.join_rejection = result.as_ref().err().map(|error| error.message.clone());
+        result
+    }
+
+    fn try_join(
+        &mut self,
+        device_id: &str,
         survey_id: Option<&str>,
         _role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
@@ -738,6 +864,8 @@ impl ActiveSurvey {
                 return Err(BackendError::survey_not_active());
             }
         }
+        self.authorize_phone(device_id)?;
+        self.bind_phone(device_id)?;
         let first_join = !self.phone_joined;
         self.phone_joined = true;
         if first_join {
@@ -954,6 +1082,10 @@ impl ActiveSurvey {
         self.points[point_index].captured = true;
         self.points[point_index].phase = CapturePhase::Captured;
         self.points[point_index].capture = Some(record.clone());
+        self.link.mark_captured(&capture.point_id, survey_link::now_ms());
+        if let Err(error) = self.persist_link() {
+            eprintln!("The phone capture was stored, but the survey link could not be saved: {error}");
+        }
         self.current = self
             .points
             .iter()
@@ -1089,6 +1221,19 @@ impl SurveyHub {
         }
     }
 
+    /// Directory holding the survey recordings and links (the app data root).
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Draft id of the active survey, when it was started from the wizard.
+    pub fn active_draft_id(&self) -> Option<String> {
+        self.current
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().and_then(|survey| survey.link.draft_id.clone()))
+    }
+
     /// Start a survey unless one is already active.
     pub fn start(
         &self,
@@ -1104,6 +1249,20 @@ impl SurveyHub {
         name: Option<String>,
         point_count: Option<usize>,
         sweep: SweepSettings,
+    ) -> Result<SurveySnapshot, SurveyError> {
+        self.start_linked(name, point_count, sweep, None, None)
+    }
+
+    /// Start a survey whose phone association is saved, so a phone can rejoin
+    /// it after a restart. `draft_id` ties it to the wizard draft and
+    /// `desktop_pin` records the certificate the phone trusts.
+    pub fn start_linked(
+        &self,
+        name: Option<String>,
+        point_count: Option<usize>,
+        sweep: SweepSettings,
+        draft_id: Option<String>,
+        desktop_pin: Option<String>,
     ) -> Result<SurveySnapshot, SurveyError> {
         let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
         if slot.is_some() {
@@ -1122,6 +1281,10 @@ impl SurveyHub {
             playback_sink,
         )?;
         survey.capture_sink = self.capture_sink.lock().ok().and_then(|slot| slot.clone());
+        survey.link.draft_id = draft_id;
+        survey.link.desktop_pin = desktop_pin;
+        survey.persist_links = true;
+        survey.persist_link()?;
         let snapshot = survey.snapshot();
         *slot = Some(survey);
         Ok(snapshot)
@@ -1160,9 +1323,67 @@ impl SurveyHub {
             .unwrap_or(false)
     }
 
-    /// Join the active survey.
+    /// Reattach a saved survey after a restart. `restored` are the recordings
+    /// reloaded from the capture store; their positions are not asked again.
+    pub fn resume(
+        &self,
+        link: SurveyLink,
+        restored: &[CaptureSummary],
+        desktop_pin: &str,
+    ) -> Result<SurveySnapshot, SurveyError> {
+        let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
+        if slot.is_some() {
+            return Err(SurveyError::ResumeBlocked);
+        }
+        link.check_resumable(survey_link::now_ms(), desktop_pin)?;
+        let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
+        let analysis_sink = self.analysis_sink.lock().ok().and_then(|slot| slot.clone());
+        let playback_sink = self.playback_sink.lock().ok().and_then(|slot| slot.clone());
+        let mut survey = ActiveSurvey::new(
+            self.data_dir.clone(),
+            link.name.clone(),
+            link.point_count,
+            link.sweep.clone(),
+            event_sink,
+            analysis_sink,
+            playback_sink,
+        )?;
+        survey.capture_sink = self.capture_sink.lock().ok().and_then(|slot| slot.clone());
+        survey.survey_id = link.survey_id.clone();
+        survey.started_at_ms = link.created_at_ms;
+        survey.link = link;
+        survey.persist_links = true;
+        survey.resumed = true;
+        survey.restore_positions(restored);
+        survey.persist_link()?;
+        let snapshot = survey.snapshot();
+        *slot = Some(survey);
+        Ok(snapshot)
+    }
+
+    /// Resume hint for `auth_ok`: the live survey this phone may join, or else
+    /// a saved, unexpired survey it was paired to (inactive until resumed).
+    pub fn resume_hint(&self, device_id: &str) -> Option<SurveyResume> {
+        if let Ok(slot) = self.current.lock() {
+            if let Some(survey) = slot.as_ref() {
+                return survey.resume_hint(device_id);
+            }
+        }
+        let link = survey_link::find_for_device(&self.data_dir, device_id, survey_link::now_ms())?;
+        let hint = SurveyResume {
+            survey_id: link.survey_id.clone(),
+            point_index: next_point_index(link.point_count, &link.captured_point_ids),
+            point_count: link.point_count as u32,
+            captured_point_ids: link.captured_point_ids.clone(),
+            active: false,
+        };
+        Some(hint)
+    }
+
+    /// Join the active survey as the paired phone `device_id`.
     pub fn join(
         &self,
+        device_id: &str,
         survey_id: Option<&str>,
         role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
@@ -1171,7 +1392,7 @@ impl SurveyHub {
             .lock()
             .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
         let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
-        survey.join(survey_id, role)
+        survey.join(device_id, survey_id, role)
     }
 
     /// Phone is recording: mark the point playing and start the sweep worker.
@@ -1236,6 +1457,56 @@ impl SurveyHub {
             .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
         let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
         survey.capture_complete(capture)
+    }
+}
+
+/// Stable point id for the `index`th position (zero-based).
+fn point_id(index: usize) -> String {
+    format!("pt_{:03}", index + 1)
+}
+
+/// 1-based index of the first position without a recording (or the end).
+fn next_point_index(point_count: usize, captured: &[String]) -> u32 {
+    (0..point_count)
+        .find(|&index| !captured.iter().any(|id| *id == point_id(index)))
+        .map_or(point_count, |index| index + 1) as u32
+}
+
+fn resume_hint_for(survey_id: &str, points: &[SurveyPoint], active: bool) -> SurveyResume {
+    let captured_point_ids: Vec<String> = points
+        .iter()
+        .filter(|point| point.captured)
+        .map(|point| point.id.clone())
+        .collect();
+    SurveyResume {
+        survey_id: survey_id.to_string(),
+        point_index: next_point_index(points.len(), &captured_point_ids),
+        point_count: points.len() as u32,
+        captured_point_ids,
+        active,
+    }
+}
+
+/// Position summary rebuilt from a restored recording. The SHA-256 of the
+/// upload is not kept in the store, so it is left empty here.
+fn capture_record_from_summary(summary: &CaptureSummary, survey_id: &str) -> CaptureRecord {
+    CaptureRecord {
+        point_id: summary.point_id.clone(),
+        sample_count: summary.samples,
+        sha256: String::new(),
+        snr_db: summary.snr_db,
+        direct_delay_samples: summary
+            .direct_delay_ms
+            .map(|ms| ms * f64::from(summary.sample_rate) / 1_000.0),
+        onset_delay_samples: None,
+        drift_ppm: summary.drift_ppm,
+        drift_ms: None,
+        warning: summary.drift_warning.clone(),
+        playback_start_host_time_ns: None,
+        ir_path: Some(format!("room/{survey_id}/ir/{}.wav", summary.point_id)),
+        ir_sha256: None,
+        analysis_id: None,
+        captured_at_ms: 0,
     }
 }
 
@@ -1515,7 +1786,7 @@ mod tests {
                 },
             )
             .unwrap();
-        let session = hub.join(None, SurveyRole::PhoneMic).unwrap();
+        let session = hub.join("phone-test", None, SurveyRole::PhoneMic).unwrap();
         let request = session.capture_request.expect("capture request");
         assert_eq!(request.output_route, Some(vec![2, 3]));
         hub.capture_ready(&snapshot.survey_id, &request.point_id)
@@ -1535,6 +1806,133 @@ mod tests {
         }
         assert_eq!(phase, Some(CapturePhase::Uploading));
         assert_eq!(played.load(Ordering::SeqCst), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn restart_root(label: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!(
+            "nf-survey-resume-{label}-{}-{}",
+            std::process::id(),
+            unix_ms()
+        ))
+    }
+
+    fn restored_point(survey_id: &str, point_id: &str) -> CaptureSummary {
+        use crate::capture_store::CaptureChannel;
+        CaptureSummary {
+            handle: format!("{survey_id}/{point_id}/both"),
+            survey_id: survey_id.to_string(),
+            point_id: point_id.to_string(),
+            channel: CaptureChannel::Both,
+            label: point_id.to_string(),
+            sample_rate: CAPTURE_SAMPLE_RATE_HZ,
+            samples: 4_096,
+            peak_db: -6.0,
+            level_db: -30.0,
+            snr_db: Some(40.0),
+            rt60_s: None,
+            direct_delay_ms: Some(2.0),
+            clipped: false,
+            drift_ppm: None,
+            drift_warning: None,
+            preview: Vec::new(),
+        }
+    }
+
+    const PIN: &str = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+
+    #[test]
+    fn paired_phone_reconnects_to_the_resumed_survey_at_the_next_position() {
+        let root = restart_root("bind");
+        let hub = SurveyHub::new(&root);
+        let started = hub
+            .start_linked(
+                Some("Living room".into()),
+                Some(3),
+                SweepSettings::default(),
+                Some("draft-1".into()),
+                Some(PIN.into()),
+            )
+            .unwrap();
+        let survey_id = started.survey_id.clone();
+        hub.join("dev_paired", None, SurveyRole::PhoneMic).unwrap();
+        // Desktop restarts: the live hub is gone, only the saved link remains.
+        drop(hub);
+
+        let hub = SurveyHub::new(&root);
+        let hint = hub.resume_hint("dev_paired").expect("saved survey for this phone");
+        assert_eq!(hint.survey_id, survey_id);
+        assert_eq!(hint.point_index, 1);
+        assert!(!hint.active, "not live until the wizard resumes it");
+        assert!(hub.resume_hint("dev_stranger").is_none());
+        assert!(hub.join("dev_paired", None, SurveyRole::PhoneMic).is_err());
+
+        let link = survey_link::find_for_draft(&root, "draft-1").expect("link by draft");
+        assert_eq!(link.survey_id, survey_id);
+        let resumed = hub
+            .resume(link, &[restored_point(&survey_id, "pt_001")], PIN)
+            .unwrap();
+        assert!(resumed.resumed);
+        assert_eq!(resumed.points[0].captured, true);
+        assert_eq!(resumed.points[1].captured, false);
+
+        let session = hub.join("dev_paired", None, SurveyRole::PhoneMic).unwrap();
+        let request = session.capture_request.expect("next position");
+        assert_eq!(request.point_id, "pt_002", "restored positions are not re-requested");
+        let snapshot = hub.snapshot().unwrap();
+        assert!(snapshot.phone_joined);
+        assert_eq!(snapshot.join_rejection, None);
+        assert_eq!(snapshot.point_index, 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn unpaired_phone_is_refused_with_a_reason_on_a_resumed_survey() {
+        let root = restart_root("refuse");
+        let hub = SurveyHub::new(&root);
+        let started = hub
+            .start_linked(None, Some(3), SweepSettings::default(), Some("draft-2".into()), Some(PIN.into()))
+            .unwrap();
+        hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
+        drop(hub);
+
+        let hub = SurveyHub::new(&root);
+        let link = survey_link::find_for_draft(&root, "draft-2").unwrap();
+        hub.resume(link, &[], PIN).unwrap();
+        let error = hub
+            .join("dev_other", None, SurveyRole::PhoneMic)
+            .expect_err("a different phone must not join a resumed survey");
+        assert_eq!(error.code, ErrorCode::PermissionDenied);
+        assert!(error.message.contains("not paired"), "{}", error.message);
+        let snapshot = hub.snapshot().unwrap();
+        assert_eq!(snapshot.join_rejection.as_deref(), Some(error.message.as_str()));
+        assert!(!snapshot.phone_joined);
+        assert_eq!(snapshot.survey_id, started.survey_id);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn expired_and_re_keyed_links_are_refused_before_any_restore() {
+        let root = restart_root("expired");
+        let hub = SurveyHub::new(&root);
+        let started = hub
+            .start_linked(None, Some(3), SweepSettings::default(), Some("draft-3".into()), Some(PIN.into()))
+            .unwrap();
+        hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
+        drop(hub);
+
+        let mut link = survey_link::load(&root, &started.survey_id).unwrap().unwrap();
+        let hub = SurveyHub::new(&root);
+        let other_pin = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+        assert!(matches!(
+            hub.resume(link.clone(), &[], other_pin),
+            Err(SurveyError::Link(LinkError::PinChanged))
+        ));
+        link.updated_at_ms = 0;
+        let refused = hub.resume(link, &[], PIN).expect_err("stale link");
+        assert!(matches!(refused, SurveyError::Link(LinkError::Expired)));
+        assert!(refused.to_string().contains("expired"));
+        assert!(hub.snapshot().is_none(), "nothing is armed after a refusal");
         let _ = fs::remove_dir_all(root);
     }
 

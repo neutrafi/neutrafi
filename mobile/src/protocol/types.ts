@@ -63,12 +63,25 @@ export interface DesktopInfo {
   appVersion: string;
 }
 
+/** Survey this phone was paired to, sent in `auth_ok` (protocol §8.5). */
+export interface SurveyResume {
+  surveyId: string;
+  /** 1-based position the desktop will ask for next. */
+  pointIndex: number;
+  pointCount: number;
+  /** Point ids already stored on the desktop; never recorded again. */
+  capturedPointIds?: string[];
+  /** Whether the desktop has the survey loaded, so `survey_join` works now. */
+  active?: boolean;
+}
+
 export interface AuthOk {
   sessionToken: string;
   pairingToken?: string;
   expiresInSec: number;
   desktop: DesktopInfo;
   capabilities: Capability[];
+  resume?: SurveyResume;
 }
 
 export interface Ack {

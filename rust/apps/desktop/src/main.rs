@@ -594,6 +594,20 @@ fn main() {
             if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {
                 eprintln!("Could not clean up old survey recordings: {error}");
             }
+            match captures.import_legacy_phone_irs() {
+                Ok(report) => {
+                    if !report.imported.is_empty() {
+                        eprintln!("Imported {} earlier phone recording(s).", report.imported.len());
+                    }
+                    for failure in &report.failures {
+                        eprintln!(
+                            "Skipped earlier phone recording {}/{}: {}",
+                            failure.survey_id, failure.point_id, failure.reason
+                        );
+                    }
+                }
+                Err(error) => eprintln!("Could not import earlier phone recordings: {error}"),
+            }
             app.manage(AppState {
                 captures: Arc::new(captures),
                 ..Default::default()
@@ -679,6 +693,7 @@ fn main() {
             remote_commands::remote_status,
             remote_commands::remote_pairing_start,
             remote_commands::remote_survey_start,
+            remote_commands::remote_survey_resume,
             remote_commands::remote_survey_stop,
             remote_commands::remote_survey_status,
             remote_commands::remote_devices_list,

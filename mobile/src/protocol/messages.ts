@@ -124,6 +124,21 @@ function validateOutput(value: unknown, path: string): void {
   integerValue(output.channels, `${path}.channels`);
 }
 
+function validateSurveyResume(value: unknown, path: string): void {
+  const p = record(value, path);
+  stringValue(p.surveyId, `${path}.surveyId`);
+  const pointCount = integerValue(p.pointCount, `${path}.pointCount`);
+  const pointIndex = integerValue(p.pointIndex, `${path}.pointIndex`);
+  if (pointCount < 1 || pointCount > 64) fail(`${path}.pointCount`, 'expected 1..64');
+  if (pointIndex < 1 || pointIndex > pointCount) fail(`${path}.pointIndex`, 'expected 1..pointCount');
+  if (p.capturedPointIds !== undefined) {
+    arrayValue(p.capturedPointIds, `${path}.capturedPointIds`).forEach((id, index) =>
+      stringValue(id, `${path}.capturedPointIds[${index}]`),
+    );
+  }
+  if (p.active !== undefined) booleanValue(p.active, `${path}.active`);
+}
+
 function validateSurveyStatus(value: unknown, path: string): void {
   const survey = record(value, path);
   stringValue(survey.surveyId, `${path}.surveyId`);
@@ -202,6 +217,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       stringValue(desktop.name, `${path}.desktop.name`);
       stringValue(desktop.appVersion, `${path}.desktop.appVersion`);
       validateCapabilities(p.capabilities, `${path}.capabilities`);
+      if (p.resume !== undefined) validateSurveyResume(p.resume, `${path}.resume`);
       return;
     }
     case 'ack': {

@@ -10,8 +10,8 @@
 //! JSON documents, which is why the desktop backend is synchronous.
 
 use nf_remote_proto::{
-    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, State, SurveyEnded, SurveyRole,
-    SurveyStatus,
+    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, State, SurveyEnded, SurveyResume,
+    SurveyRole, SurveyStatus,
 };
 use serde_json::Value;
 
@@ -39,13 +39,23 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// Activate an existing profile atomically.
     fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError>;
 
-    /// Join the active survey, or the named one. Default: no survey support.
+    /// Join the active survey, or the named one, as the authenticated
+    /// `device_id`. The backend decides whether that phone may take part (for
+    /// a resumed survey, only a phone paired to it). Default: no survey support.
     fn join_survey(
         &self,
+        _device_id: &str,
         _survey_id: Option<&str>,
         _role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
         Err(BackendError::survey_not_active())
+    }
+
+    /// The survey this authenticated phone was paired to, when the desktop can
+    /// continue it. Sent in `auth_ok` so the phone can show where it resumes.
+    /// Default: nothing to resume.
+    fn resume_hint(&self, _device_id: &str) -> Option<SurveyResume> {
+        None
     }
 
     /// The phone has started recording and is ready for the sweep. The desktop

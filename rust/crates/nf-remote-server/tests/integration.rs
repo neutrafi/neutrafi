@@ -159,6 +159,7 @@ impl RemoteBackend for TestBackend {
 
     fn join_survey(
         &self,
+        _device_id: &str,
         survey_id: Option<&str>,
         _role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {

@@ -11,7 +11,9 @@ import {
   type SurveyDraft,
   type SurveyEngine,
 } from '@/lib/survey'
+import * as api from '@/lib/api'
 import { createSurveyEngine } from '@/lib/roomApi'
+import { phoneResumeNotice, resumeErrorNotice, type PhoneResumeNotice } from '@/lib/phoneResume'
 import { PhoneHandoff } from '@/pages/calibrate/PhoneHandoff'
 import { SurveyStepBody, primaryAction, stepContext } from '@/pages/calibrate/SurveySteps'
 import { cn } from '@/lib/utils'
@@ -41,6 +43,39 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
+  const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
+
+  // Resume mode: reattach the saved phone survey and report whether the paired
+  // phone has reconnected, where it continues, or why it could not.
+  useEffect(() => {
+    if (mode !== 'resume') return
+    let cancelled = false
+    let timer: number | undefined
+    const draftId = engine.getState().draft.id
+    const refresh = () =>
+      api
+        .remoteSurveyStatus()
+        .then((status) => {
+          if (!cancelled) setPhoneNotice(phoneResumeNotice(status))
+        })
+        .catch(() => {
+          // A transient poll failure keeps the last notice on screen.
+        })
+    api
+      .remoteSurveyResume(draftId)
+      .then((resumed) => {
+        if (cancelled) return
+        setPhoneNotice(phoneResumeNotice(resumed.status))
+        if (resumed.status.active) timer = window.setInterval(() => void refresh(), 1_500)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setPhoneNotice(resumeErrorNotice(error))
+      })
+    return () => {
+      cancelled = true
+      if (timer !== undefined) window.clearInterval(timer)
+    }
+  }, [engine, mode])
 
   useEffect(() => {
     if (startedRef.current) return
@@ -162,6 +197,23 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="mx-auto w-full max-w-[1120px]">
+          {phoneNotice ? (
+            <p
+              role="status"
+              data-testid="phone-resume-notice"
+              data-tone={phoneNotice.tone}
+              className={cn(
+                'mb-3 rounded-field border px-3 py-2 text-[11px] leading-4',
+                phoneNotice.tone === 'warning'
+                  ? 'border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] text-[var(--nf-color-feedback-warning)]'
+                  : phoneNotice.tone === 'live'
+                    ? 'border-[var(--nf-color-feedback-live)] bg-[var(--nf-color-feedback-live-surface)] text-[var(--nf-color-feedback-live)]'
+                    : 'border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-sunken)] text-[var(--nf-color-text-secondary)]',
+              )}
+            >
+              {phoneNotice.text}
+            </p>
+          ) : null}
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
@@ -277,6 +329,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           name={state.draft.name}
           pointCount={state.draft.points.length}
           outputRoute={[state.draft.setup.outputPair ?? 0, (state.draft.setup.outputPair ?? 0) + 1]}
+          draftId={state.draft.id}
           onClose={closePhone}
         />
       )}

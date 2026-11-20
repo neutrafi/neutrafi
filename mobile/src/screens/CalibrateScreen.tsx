@@ -64,6 +64,7 @@ export function CalibrateScreen() {
     captureRequest,
     captureResult,
     captureProgress,
+    resumeText,
     joinSurvey,
     beginCapture,
     cancelCapture,
@@ -187,6 +188,7 @@ export function CalibrateScreen() {
           <Title>Calibrate</Title>
           <Meta>{`Point ${index} of ${total}`}</Meta>
         </View>
+        {resumeText ? <Meta>{resumeText}</Meta> : null}
         <ProgressSegments index={index} count={total} />
 
         {guidance && current ? (

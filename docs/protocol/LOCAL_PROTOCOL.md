@@ -665,6 +665,27 @@ relative position and quick checks; users who keep a correction should use a
 calibrated mic. This is product copy from `the interface spec` §9, not a
 protocol guarantee.
 
+### 8.5 Resuming a survey after a restart
+
+When the desktop restarts during a survey, it keeps a link for the survey
+(survey id, layout, sweep and the paired phone's device id). It holds no
+tokens. A paired phone that reconnects with its pairing token receives an
+optional `resume` object inside `auth_ok`:
+
+| Field | Meaning |
+|---|---|
+| `surveyId` | Survey the phone was measuring. |
+| `pointIndex` | 1-based position the desktop asks for next. |
+| `pointCount` | Total positions. |
+| `capturedPointIds` | Points already stored; the phone MUST NOT record them again. |
+| `active` | `true` when the desktop has the survey loaded, so `survey_join` succeeds now. |
+
+The field is additive. Phones that ignore it keep working, and desktops omit it
+when there is nothing to resume. While a survey is resumed, `survey_join` is
+accepted only from a phone that was paired to it; other phones receive
+`permission_denied` with the reason. Links expire 30 days after their last
+change, and a link is refused when the desktop certificate pin has changed.
+
 ---
 
 ## 9. Command semantics
@@ -859,3 +880,4 @@ remote support.
 |---|---|---|
 | 1 | 2026-11-18 | Initial public v1: discovery, pairing, control, survey capture. |
 | 1.1 | 2026-11-19 | Additive: `capture_ready` client message, optional `capture_result.warning` and `capture_metrics.driftPpm`. No wire-major change; readers already ignore unknown fields. |
+| 1.2 | 2026-11-20 | Additive: optional `auth_ok.resume` hint (§8.5) for resuming a survey after a desktop restart. |

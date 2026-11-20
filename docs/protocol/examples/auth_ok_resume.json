@@ -1,0 +1,28 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-003",
+  "type": "auth_ok",
+  "payload": {
+    "sessionToken": "st_4kP8mW2nQ6rT0vY3zC7fH1jL5sD9bG2eA6xK8uN4oM",
+    "expiresInSec": 600,
+    "desktop": {
+      "name": "Studio Mac",
+      "appVersion": "2.4.0"
+    },
+    "capabilities": [
+      "control",
+      "survey_mic"
+    ],
+    "resume": {
+      "surveyId": "srv_1a2b3c_4",
+      "pointIndex": 3,
+      "pointCount": 9,
+      "capturedPointIds": [
+        "pt_001",
+        "pt_002"
+      ],
+      "active": true
+    }
+  }
+}

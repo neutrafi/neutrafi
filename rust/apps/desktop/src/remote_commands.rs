@@ -8,6 +8,8 @@
 use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
 use crate::AppState;
+use neutrafi_desktop::capture_store::RestoreFailure;
+use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
     PlaybackReport, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
 };
@@ -110,7 +112,9 @@ impl From<std::io::Error> for RemoteError {
 impl From<SurveyError> for RemoteError {
     fn from(error: SurveyError) -> Self {
         let code = match error {
-            SurveyError::AlreadyActive => "remote.survey.active",
+            SurveyError::AlreadyActive | SurveyError::ResumeBlocked => "remote.survey.active",
+            SurveyError::Link(LinkError::Expired) => "remote.survey.link_expired",
+            SurveyError::Link(LinkError::PinChanged) => "remote.survey.link_pin",
             SurveyError::NotActive => "remote.survey.not_active",
             SurveyError::InvalidSweep(_) => "remote.survey.sweep",
             SurveyError::Io(_) | SurveyError::Sidecar(_) => "remote.survey.io",
@@ -325,10 +329,15 @@ impl RemoteBackend for DesktopRemoteBackend {
 
     fn join_survey(
         &self,
+        device_id: &str,
         survey_id: Option<&str>,
         role: SurveyRole,
     ) -> Result<SurveySession, BackendError> {
-        self.surveys.join(survey_id, role)
+        self.surveys.join(device_id, survey_id, role)
+    }
+
+    fn resume_hint(&self, device_id: &str) -> Option<nf_remote_proto::SurveyResume> {
+        self.surveys.resume_hint(device_id)
     }
 
     fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
@@ -517,16 +526,31 @@ pub fn remote_pairing_start(app: AppHandle) -> Result<RemotePairing, RemoteError
     Ok(pairing_view(&server, ticket))
 }
 
+/// Outcome of resuming a saved phone survey.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteSurveyResume {
+    /// Survey status after the resume. The paired phone's join is reflected in
+    /// `survey.phoneJoined` and `survey.joinRejection` once it reconnects.
+    pub status: RemoteSurveyStatus,
+    /// Positions restored from the desktop's recordings.
+    pub restored_positions: usize,
+    /// Recordings that could not be reloaded, each with its reason.
+    pub restore_failures: Vec<RestoreFailure>,
+}
+
 /// Start a room survey that accepts the phone as a measurement microphone.
 ///
 /// The remote listener must already be on. A pairing window is armed when one
-/// is not already open so the hand-off sheet has a code to show.
+/// is not already open so the hand-off sheet has a code to show. `draft_id`
+/// ties the saved phone association to the wizard draft so it can be resumed.
 #[tauri::command]
 pub fn remote_survey_start(
     app: AppHandle,
     name: Option<String>,
     point_count: Option<usize>,
     output_route: Option<Vec<u16>>,
+    draft_id: Option<String>,
 ) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     let server = manager.current().ok_or_else(|| {
@@ -542,8 +566,64 @@ pub fn remote_survey_start(
         output_route,
         ..Default::default()
     };
-    manager.surveys.start_with_sweep(name, point_count, sweep)?;
+    manager
+        .surveys
+        .start_linked(name, point_count, sweep, draft_id, Some(server.pin()))?;
     survey_status_for(&manager, &app)
+}
+
+/// Reattach the phone survey saved for `draft_id` after a desktop restart.
+///
+/// Reloads the survey's recordings and re-arms the survey under its original
+/// id. A phone that was paired to it then rejoins with its existing pairing
+/// token: the `auth_ok` resume hint tells it where to continue, and the desktop
+/// accepts the join only from a phone paired to this survey. Expired or
+/// re-keyed pairings fail here with a reason the UI shows.
+#[tauri::command]
+pub fn remote_survey_resume(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    draft_id: String,
+) -> Result<RemoteSurveyResume, RemoteError> {
+    let manager = manager(&app)?;
+    if manager.surveys.active_draft_id().as_deref() == Some(draft_id.as_str()) {
+        let status = survey_status_for(&manager, &app)?;
+        let restored_positions = status.survey.as_ref().map_or(0, |survey| survey.captures.len());
+        return Ok(RemoteSurveyResume {
+            status,
+            restored_positions,
+            restore_failures: Vec::new(),
+        });
+    }
+    // No saved link means this survey never had a phone: report that first, so
+    // the resume screen stays quiet instead of asking the user to enable Remote.
+    let link = survey_link::find_for_draft(manager.surveys.data_dir(), &draft_id).ok_or_else(|| {
+        RemoteError::new(
+            "remote.survey.link_unknown",
+            "No phone pairing was saved for this survey on this desktop. Start a phone hand-off to pair a phone.",
+        )
+    })?;
+    let server = manager.current().ok_or_else(|| {
+        RemoteError::new(
+            "remote.disabled",
+            "Turn on Remote to reconnect your phone.",
+        )
+    })?;
+    let pin = server.pin();
+    link.check_resumable(survey_link::now_ms(), &pin)
+        .map_err(|error| RemoteError::from(SurveyError::from(error)))?;
+    let restored = state
+        .captures
+        .load_survey(&link.survey_id)
+        .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
+    manager
+        .surveys
+        .resume(link, &restored.restored, &pin)?;
+    Ok(RemoteSurveyResume {
+        status: survey_status_for(&manager, &app)?,
+        restored_positions: restored.restored.len(),
+        restore_failures: restored.failures,
+    })
 }
 
 #[tauri::command]
@@ -838,7 +918,9 @@ mod tests {
     fn survey_join_reports_not_active_without_an_active_survey() {
         let (root, store) = temp_store();
         let (backend, _, _) = backend_with_correction(&root, store);
-        let error = backend.join_survey(None, SurveyRole::PhoneMic).unwrap_err();
+        let error = backend
+            .join_survey("phone-test", None, SurveyRole::PhoneMic)
+            .unwrap_err();
         assert_eq!(error.code, nf_remote_proto::ErrorCode::SurveyNotActive);
         let _ = fs::remove_dir_all(root);
     }

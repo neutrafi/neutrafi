@@ -293,6 +293,24 @@ export interface RemoteSurveySnapshot {
   sweep: RemoteSurveySweep
   points: RemoteSurveyPoint[]
   captures: RemoteSurveyCapture[]
+  /** Restored from a saved phone link after a desktop restart. */
+  resumed?: boolean
+  /** Why the last phone join was refused, when it was. */
+  joinRejection?: string | null
+}
+
+/** A recording that could not be reloaded after a restart. */
+export interface RemoteSurveyRestoreFailure {
+  position: string
+  channel: string
+  reason: string
+}
+
+/** Result of `remote_survey_resume`. */
+export interface RemoteSurveyResume {
+  status: RemoteSurveyStatus
+  restoredPositions: number
+  restoreFailures: RemoteSurveyRestoreFailure[]
 }
 
 /** Result of the remote-survey Tauri commands. */

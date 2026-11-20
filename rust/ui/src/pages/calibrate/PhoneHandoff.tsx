@@ -19,6 +19,8 @@ interface PhoneHandoffProps {
   /** Position count the desktop survey should use. */
   pointCount?: number
   outputRoute?: [number, number]
+  /** Wizard draft this survey belongs to, so a restart can resume it. */
+  draftId?: string
   onClose: () => void
 }
 
@@ -57,6 +59,7 @@ export function PhoneHandoff({
   name = 'Phone measurement',
   pointCount = 9,
   outputRoute,
+  draftId,
   onClose,
 }: PhoneHandoffProps) {
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -85,7 +88,7 @@ export function PhoneHandoff({
         await api.remoteEnable()
       }
       if (!next.active) {
-        next = await api.remoteSurveyStart(name, pointCount, outputRoute)
+        next = await api.remoteSurveyStart(name, pointCount, outputRoute, draftId)
       }
       setStatus(next)
       if (next.pairing) {
@@ -101,7 +104,7 @@ export function PhoneHandoff({
     } finally {
       setBusy(false)
     }
-  }, [name, pointCount, outputRoute])
+  }, [name, pointCount, outputRoute, draftId])
 
   const close = useCallback(async () => {
     try {

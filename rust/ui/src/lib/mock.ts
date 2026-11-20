@@ -16,7 +16,9 @@ import {
   type RemoteDevice,
   type RemotePairing,
   type RemoteStatus,
+  type RemoteSurveyCapture,
   type RemoteSurveyPoint,
+  type RemoteSurveyResume,
   type RemoteSurveySnapshot,
   type RemoteSurveyStatus,
   type RemoteSurveySweep,
@@ -38,6 +40,9 @@ let remoteOn = false
 let remotePairing: RemotePairing | null = null
 let remoteDevices: RemoteDevice[] = seedRemoteDevices()
 let remoteSurvey: RemoteSurveySnapshot | null = null
+/** Draft whose phone link the mock desktop keeps after a survey stops. */
+let mockSavedDraftId: string | null = null
+let mockLinkExpired = false
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
   { xM: 3.0, yM: 2.76, note: 'Seat centre' },
@@ -106,15 +111,104 @@ function remoteSurveyStatus(): RemoteSurveyStatus {
   }
 }
 
-function startRemoteSurvey(name = 'Phone measurement', pointCount = 9): RemoteSurveyStatus {
+function startRemoteSurvey(
+  name = 'Phone measurement',
+  pointCount = 9,
+  draftId?: string,
+): RemoteSurveyStatus {
   if (!remoteOn) mockError('remote.disabled', 'Turn on Remote before starting a phone survey.')
   if (!remoteSurvey) remoteSurvey = surveySnapshot(name, pointCount)
+  if (draftId) mockSavedDraftId = draftId
   return remoteSurveyStatus()
+}
+
+/**
+ * Reattach the saved phone survey, as the desktop does after a restart. The
+ * first position is restored as captured; the phone is still to reconnect.
+ */
+function resumeRemoteSurvey(draftId: string): RemoteSurveyResume {
+  if (remoteSurvey && mockSavedDraftId === draftId) {
+    return {
+      status: remoteSurveyStatus(),
+      restoredPositions: remoteSurvey.captures.length,
+      restoreFailures: [],
+    }
+  }
+  if (!mockSavedDraftId || mockSavedDraftId !== draftId) {
+    mockError(
+      'remote.survey.link_unknown',
+      'No phone pairing was saved for this survey on this desktop. Start a phone hand-off to pair a phone.',
+    )
+  }
+  if (!remoteOn) mockError('remote.disabled', 'Turn on Remote to reconnect your phone.')
+  if (mockLinkExpired) {
+    mockError(
+      'remote.survey.link_expired',
+      "This survey's phone pairing expired after 30 days. Start a new phone hand-off from the calibration survey.",
+    )
+  }
+  if (remoteSurvey) mockError('remote.survey.active', 'A room survey is already active.')
+  const survey = surveySnapshot('Phone measurement', 9)
+  survey.surveyId = `srv_resumed_${survey.pointCount}`
+  survey.resumed = true
+  survey.joinRejection = null
+  const first = survey.points[0]
+  first.captured = true
+  first.status = 'captured'
+  first.phase = 'captured'
+  first.capture = restoredCapture(first.id, survey.surveyId)
+  survey.captures = [first.capture]
+  survey.points[1].status = 'current'
+  survey.points[1].phase = 'ready'
+  survey.pointIndex = 2
+  remoteSurvey = survey
+  return {
+    status: remoteSurveyStatus(),
+    restoredPositions: 1,
+    restoreFailures: [],
+  }
+}
+
+function restoredCapture(pointId: string, surveyId: string): RemoteSurveyCapture {
+  return {
+    pointId,
+    sampleCount: MOCK_SURVEY_SWEEP.durationS * 48000,
+    sha256: '0'.repeat(64),
+    snrDb: 42,
+    directDelaySamples: 168,
+    irPath: `room/${surveyId}/ir/${pointId}.wav`,
+    irSha256: '1'.repeat(64),
+    analysisId: 'analysis-browser-survey',
+    driftPpm: 12,
+    driftMs: 0.05,
+    warning: undefined,
+    playbackStartHostTimeNs: 42_000_000,
+    capturedAtMs: Date.now(),
+  }
 }
 
 function stopRemoteSurvey(): RemoteSurveyStatus {
   remoteSurvey = null
   return remoteSurveyStatus()
+}
+
+/** Browser-mock only: the phone reconnects to a resumed survey. */
+export function simulateRemotePhoneReconnect(): void {
+  if (!remoteSurvey) return
+  remoteSurvey.phoneJoined = true
+  remoteSurvey.joinRejection = null
+}
+
+/** Browser-mock only: the desktop refuses the reconnecting phone, with a reason. */
+export function simulateRemotePhoneRejected(reason: string): void {
+  if (!remoteSurvey) return
+  remoteSurvey.phoneJoined = false
+  remoteSurvey.joinRejection = reason
+}
+
+/** Browser-mock only: make the saved phone link look older than thirty days. */
+export function simulateRemoteLinkExpired(expired: boolean): void {
+  mockLinkExpired = expired
 }
 
 /** Browser-mock only: a phone joins the active survey. */
@@ -291,6 +385,8 @@ export function resetMockBackend(): void {
   remoteDevices = seedRemoteDevices()
   remoteSurvey = null
   diagnosticsVolume = 0.4
+  mockSavedDraftId = null
+  mockLinkExpired = false
 }
 
 function currentRemotePairing(): RemotePairing | null {
@@ -778,7 +874,10 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return startRemoteSurvey(
         typeof args?.name === 'string' ? args.name : undefined,
         typeof args?.pointCount === 'number' ? args.pointCount : undefined,
+        typeof args?.draftId === 'string' ? args.draftId : undefined,
       ) as T
+    case 'remote_survey_resume':
+      return resumeRemoteSurvey(String(args?.draftId ?? '')) as T
     case 'remote_survey_stop':
       return stopRemoteSurvey() as T
     case 'remote_survey_status':

@@ -215,6 +215,7 @@ fn auth_ok_token_lengths_are_checked() {
             app_version: "2.4.0".into(),
         },
         capabilities: vec![],
+        resume: None,
     };
     let message = Message::new("s-1", MessageBody::AuthOk(bad));
     assert!(message.validate().is_err());

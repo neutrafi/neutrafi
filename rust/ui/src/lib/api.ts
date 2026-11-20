@@ -10,6 +10,7 @@ import type {
   RemoteDevices,
   RemotePairing,
   RemoteStatus,
+  RemoteSurveyResume,
   RemoteSurveyStatus,
   ResponsePoint,
   TargetParams,
@@ -153,8 +154,13 @@ export const remoteSurveyStart = (
   name?: string,
   pointCount?: number,
   outputRoute?: [number, number],
+  draftId?: string,
 ): Promise<RemoteSurveyStatus> =>
-  call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount, outputRoute })
+  call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount, outputRoute, draftId })
+
+/** Reattach the phone survey saved for a draft after a desktop restart. */
+export const remoteSurveyResume = (draftId: string): Promise<RemoteSurveyResume> =>
+  call<RemoteSurveyResume>('remote_survey_resume', { draftId })
 
 export const remoteSurveyStop = (): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_stop')
