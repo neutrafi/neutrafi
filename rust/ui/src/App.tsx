@@ -32,7 +32,7 @@ import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
 import { OnboardingHost } from '@/onboarding/OnboardingHost'
 import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import { SoundPage } from '@/pages/SoundPage'
-import type { HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
+import type { CorrectionSnapshot, HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 
 function initialTab(): AppTabId {
   if (typeof window === 'undefined') return 'home'
@@ -81,7 +81,6 @@ function MainWindow() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
-  const [volume, setVolume] = useState(68)
   const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
@@ -207,8 +206,7 @@ function MainWindow() {
         profiles={profiles}
         onProfileSelect={onProfileSelect}
         profileError={profileError}
-        volume={volume}
-        onVolumeChange={setVolume}
+        correction={correctionSnapshot}
         soundView={soundView}
         onSoundViewChange={setSoundView}
         targetPreset={targetPreset}
@@ -236,8 +234,7 @@ function MainShell({
   profiles,
   onProfileSelect,
   profileError,
-  volume,
-  onVolumeChange,
+  correction,
   soundView,
   onSoundViewChange,
   targetPreset,
@@ -258,8 +255,7 @@ function MainShell({
   profiles: ReadonlyArray<ProfileSummary>
   onProfileSelect: (profile: ProfileSummary) => void
   profileError: string | null
-  volume: number
-  onVolumeChange: (value: number) => void
+  correction: CorrectionSnapshot | null
   soundView: 'eq' | 'target'
   onSoundViewChange: (view: 'eq' | 'target') => void
   targetPreset: TargetPresetId
@@ -334,8 +330,7 @@ function MainShell({
       {activeTab === 'home' && (
         <HomePage
           settings={snapshot.settings}
-          volume={volume}
-          onVolumeChange={onVolumeChange}
+          correction={correction}
           targetValues={targetValues}
           targetPoints={targetPoints}
           targetPreset={targetPreset}

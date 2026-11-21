@@ -1,20 +1,22 @@
 import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { CorrectionControls, correctionStatusWord } from '@/components/CorrectionControls'
-import { HeadroomMeter, StereoMeter } from '@/components/Meters'
+import { HeadroomMeter } from '@/components/Meters'
+import { headroomDetail } from '@/components/headroomDetail'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
+import { useMasterVolume } from '@/hooks/useMasterVolume'
+import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
 import { approximateResponse } from '@/lib/eq'
 import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
 import type { AppTabId } from '@/components/TabBar'
-import type { GlobalEq, ResponsePoint } from '@/types'
+import type { CorrectionSnapshot, GlobalEq, ResponsePoint } from '@/types'
 
 interface HomePageProps {
   settings: GlobalEq
-  volume: number
-  onVolumeChange: (value: number) => void
+  correction: CorrectionSnapshot | null
   targetValues: TargetValues
   targetPoints: ResponsePoint[]
   targetPreset: TargetPresetId
@@ -24,19 +26,9 @@ interface HomePageProps {
   sampleRate: number
 }
 
-function measuredError(hz: number): number {
-  const log = Math.log10(hz)
-  return (
-    1.6 * Math.exp(-(((log - Math.log10(58)) / 0.14) ** 2)) -
-    0.9 * Math.exp(-(((log - Math.log10(1300)) / 0.18) ** 2)) +
-    0.5 * Math.exp(-(((log - Math.log10(7200)) / 0.2) ** 2))
-  )
-}
-
 export function HomePage({
   settings,
-  volume,
-  onVolumeChange,
+  correction,
   targetValues,
   targetPoints,
   targetPreset,
@@ -45,20 +37,20 @@ export function HomePage({
   onTabChange,
   sampleRate,
 }: HomePageProps) {
-  const { enabled, bypassed, headroomDb } = useCorrection()
+  const { enabled, bypassed } = useCorrection()
 
-  const measuredPoints = useMemo<ResponsePoint[]>(
-    () => targetPoints.map((point) => ({ hz: point.hz, db: point.db + measuredError(point.hz) })),
-    [targetPoints],
-  )
+  // The curve is the response of the filters actually applied, drawn against the
+  // target. It is not a room measurement; Home has none to show.
   const correctedPoints = useMemo<ResponsePoint[]>(
     () =>
-      measuredPoints.map((point) => ({
+      targetPoints.map((point) => ({
         hz: point.hz,
-        db: point.db + approximateResponse(settings, point.hz),
+        db: approximateResponse(settings, point.hz),
       })),
-    [measuredPoints, settings],
+    [targetPoints, settings],
   )
+  const master = useMasterVolume()
+  const room = useMemo(() => loadRoomProfile(), [])
 
   return (
     <div className="nf-page !py-4">
@@ -96,18 +88,17 @@ export function HomePage({
                 settings={settings}
                 response={correctedPoints}
                 target={targetPoints}
-                measured={measuredPoints}
                 height={190}
                 bypassed={bypassed}
                 showLegend
                 showNodes={false}
-                ariaLabel="Correction response: measured, target and corrected"
+                ariaLabel="Applied filter response against the target"
               />
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
-                ±2.0 dB · 45 Hz–16 kHz
+                Applied filter response · not a room measurement
               </span>
               <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {correctionStatusWord(enabled, bypassed)}
@@ -144,10 +135,12 @@ export function HomePage({
 
             <section className="nf-card p-4" aria-labelledby="home-next-title">
               <h2 id="home-next-title" className="mt-1 text-[15px] font-semibold leading-5">
-                Re-verify this room
+                {room ? 'Re-verify this room' : 'Measure this room'}
               </h2>
               <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                41 days since the last measurement. Verify again to confirm Correction still fits the room.
+                {room
+                  ? `Last measured ${formatAge(room.verifiedAt)}. Verify again to confirm Correction still fits the room.`
+                  : 'No room has been measured yet. Measure once to verify Correction against the room.'}
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <Button size="sm" onClick={() => onTabChange('calibrate')}>
@@ -164,8 +157,9 @@ export function HomePage({
           </p>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
             <VolumeKnob
-              value={volume}
-              onChange={onVolumeChange}
+              value={master.value ?? 0}
+              onChange={master.setValue}
+              disabled={!master.writable}
               size="lg"
               label=""
               ariaLabel="Master volume"
@@ -173,8 +167,12 @@ export function HomePage({
               className="mx-auto"
               dialClassName="w-[188px]"
             />
-            <StereoMeter className="mx-auto lg:mx-0" height={96} />
           </div>
+          {master.reason && (
+            <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              {master.reason}
+            </p>
+          )}
 
           <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
 
@@ -182,14 +180,7 @@ export function HomePage({
 
           <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
 
-          <HeadroomMeter headroomDb={headroomDb} />
-
-          <button
-            type="button"
-            className="mt-3 self-start text-[10px] text-[var(--accent)] hover:underline"
-          >
-            Advanced: software level
-          </button>
+          <HeadroomMeter headroomDb={correction?.headroomDb ?? null} detail={headroomDetail(correction)} />
         </section>
       </div>
     </div>

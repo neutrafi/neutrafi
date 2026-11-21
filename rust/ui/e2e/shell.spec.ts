@@ -130,9 +130,11 @@ test('the dense popover renders at 360 by 520 with live controls', async ({ page
   await expect(page.getByRole('slider', { name: 'Master volume' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Correction' })).toBeChecked()
   await expect(page.getByRole('button', { name: /Hold to bypass/i })).toBeVisible()
-  await expect(page.getByRole('meter', { name: 'Left output level' })).toBeVisible()
-  await expect(page.getByRole('meter', { name: 'Right output level' })).toBeVisible()
-  await expect(page.getByText('Re-verify this room (41 days)')).toBeVisible()
+  // No live level meters and no fake bass/tilt sliders: only wired controls.
+  await expect(page.getByRole('meter', { name: 'Left output level' })).toHaveCount(0)
+  await expect(page.getByRole('slider', { name: 'Bass' })).toHaveCount(0)
+  await expect(page.getByRole('meter', { name: 'Safety headroom' })).toBeVisible()
+  await expect(page.getByText('No room measured yet')).toBeVisible()
 
   await page.getByRole('slider', { name: 'Master volume' }).focus()
   await page.keyboard.press('ArrowUp')
@@ -165,7 +167,6 @@ test('Home fits 1280x800 without scrolling and shows the core controls', async (
     page.getByTestId('bypass-button'),
     page.getByRole('button', { name: /Studio room/ }),
     page.getByRole('button', { name: 'Verify now' }),
-    page.getByRole('button', { name: /Advanced: software level/ }),
   ]) {
     await expect(locator).toBeInViewport({ ratio: 1 })
   }
@@ -188,7 +189,7 @@ test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
     page.getByRole('slider', { name: 'Master volume' }),
     page.getByRole('switch', { name: 'Correction' }),
     page.getByTestId('bypass-button'),
-    page.getByRole('meter', { name: 'Right output level' }),
+    page.getByRole('meter', { name: 'Safety headroom' }),
     page.getByRole('button', { name: 'Verify', exact: true }),
     page.getByRole('list', { name: 'Signal path' }),
     page.getByRole('button', { name: 'Popover settings' }),
