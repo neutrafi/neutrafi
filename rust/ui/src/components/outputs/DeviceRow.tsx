@@ -1,6 +1,6 @@
 import { Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { AudioDevice } from '@/lib/outputsApi'
@@ -89,34 +89,35 @@ export function DeviceRow({
     Math.max(0, Math.min(1, device.volumeLevel ?? (device.volume === 'hardware' ? 0.68 : 1))) * 100,
   )
   const inputRef = useRef(onVolumeInput)
-  inputRef.current = onVolumeInput
-  const throttle = useMemo(
-    () =>
-      new VolumeThrottle({
-        intervalMs: 30,
-        commit: (value) => inputRef.current(value),
-      }),
-    [],
-  )
+  useLayoutEffect(() => {
+    inputRef.current = onVolumeInput
+  }, [onVolumeInput])
+  // Created on first use from an event handler, so render never touches refs.
+  const throttleRef = useRef<VolumeThrottle | null>(null)
+  const throttle = () =>
+    (throttleRef.current ??= new VolumeThrottle({
+      intervalMs: 30,
+      commit: (value) => inputRef.current(value),
+    }))
   const [draft, setDraft] = useState<number | null>(null)
   const [releaseTick, setReleaseTick] = useState(0)
   const draggingRef = useRef(false)
   const shownPercent = draft ?? volumePercent
 
-  useEffect(() => () => throttle.cancel(), [throttle])
+  useEffect(() => () => throttleRef.current?.cancel(), [])
 
   // Keep the optimistic value while dragging (and until the device listener
   // reports it back) so a stale `device://changed` refresh cannot drag the
   // thumb backwards under the user's finger.
   useEffect(() => {
     if (draggingRef.current || draft === null) return
-    if (Math.abs(volumePercent - draft) <= 1) {
-      setDraft(null)
-      return
-    }
+    // Clear right away once the device echoes the value back, otherwise
+    // after 800 ms. Always deferred, so the effect never sets state
+    // synchronously.
+    const settled = Math.abs(volumePercent - draft) <= 1
     const timer = window.setTimeout(() => {
       if (!draggingRef.current) setDraft(null)
-    }, 800)
+    }, settled ? 0 : 800)
     return () => window.clearTimeout(timer)
   }, [volumePercent, draft, releaseTick])
 
@@ -126,7 +127,7 @@ export function DeviceRow({
   const settleDrag = () => {
     if (!draggingRef.current) return
     draggingRef.current = false
-    void throttle.flush()
+    void throttle().flush()
     setReleaseTick((value) => value + 1)
     onVolumeSettled()
   }
@@ -242,7 +243,7 @@ export function DeviceRow({
                       const next = Number(event.target.value)
                       draggingRef.current = true
                       setDraft(next)
-                      throttle.push(next)
+                      throttle().push(next)
                     }}
                   />
                   <span className="w-8 text-right font-mono text-[10px] tabular-nums">

@@ -46,7 +46,7 @@ export function AddAppDialog({
           app.name.toLowerCase().includes(query) ||
           app.identifier.toLowerCase().includes(query),
       )
-  }, [added, search, state.platform])
+  }, [added, search, state])
 
   const submit = async (input: AddAppInput) => {
     if (busy) return

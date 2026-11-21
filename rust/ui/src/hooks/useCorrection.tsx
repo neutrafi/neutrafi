@@ -278,8 +278,14 @@ export function useCorrectionStage() {
   }, [adopt])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    const request = generation.current
+    api.getCorrection().then(
+      (next) => {
+        if (request === generation.current) adopt(next)
+      },
+      (cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)),
+    )
+  }, [adopt])
 
   // The desktop emits this event whenever the live Correction stage changes,
   // whether the change came from this window, the paired phone or the DAW
