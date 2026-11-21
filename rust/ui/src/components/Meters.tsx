@@ -62,9 +62,6 @@ export function HeadroomMeter({
           />
         )}
       </div>
-      <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-        Peak −6.0 dBFS · 2.1 ms · safe
-      </p>
     </div>
   )
 }
