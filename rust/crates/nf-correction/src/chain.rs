@@ -4,31 +4,41 @@
 //! correction bank's own preamp only covers its cascade, so a boost in the tone
 //! stage (target, user EQ) can still overshoot 0 dBFS. This module measures the
 //! composite peak of both played branches, with the same search the plugin uses
-//! ([`nf_eq::headroom`]), and applies one shared gain to both:
+//! ([`nf_eq::headroom`]), and gives each branch its own gain (DECISIONS row 21):
 //!
 //! * **active**: correction preamp, correction cascade, then the tone stage;
 //! * **bypass**: correction preamp, then the tone stage (the cascade is skipped).
 //!
-//! The shared gain is the deeper of the two cuts. Hold-to-bypass and the
-//! Correction switch therefore keep the level difference the correction makes,
-//! with or without headroom. The gain sits between the correction stage and the
-//! tone engine, so the engine's hard clip only ever sees the headroomed signal
-//! and stays a last-resort safety net.
+//! Each branch is as loud as it can safely be, so switching or holding Compare
+//! may change the level. The gains are applied inside the correction stage,
+//! before its bypass crossfade, so each gain fades together with its branch and
+//! the crossfade never sums to more than either branch's safe peak. The gain
+//! sits between the correction stage and the tone engine, so the engine's hard
+//! clip only ever sees the headroomed signal and stays a last-resort safety net.
 
 use crate::bank::CorrectionBank;
-use crate::stage::{CorrectionStage, BYPASS_CROSSFADE_MS};
+use crate::stage::CorrectionStage;
 use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{EqEngine, EqError};
 
-/// Automatic headroom of a whole chain, in dB (<= 0).
+/// Automatic headroom of a whole chain, per played branch, in dB (<= 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ChainHeadroom {
-    /// Cut that the active branch needs on its own.
+    /// Gain of the active (correction on) branch.
     pub active_db: f32,
-    /// Cut that the bypass branch needs on its own.
+    /// Gain of the bypass (correction off / Compare held) branch.
     pub bypass_db: f32,
-    /// The shared gain actually applied: the deeper of the two.
-    pub applied_db: f32,
+}
+
+impl ChainHeadroom {
+    /// The gain of the branch that is heard: bypass when `bypassed`.
+    pub fn heard_db(&self, bypassed: bool) -> f32 {
+        if bypassed {
+            self.bypass_db
+        } else {
+            self.active_db
+        }
+    }
 }
 
 /// Measure the whole-chain automatic headroom of a correction bank followed by
@@ -48,98 +58,34 @@ pub fn chain_headroom(correction: &CorrectionBank, tone: &EqEngine) -> ChainHead
     let (bypass_peak_db, _) = composite_peak(sample_rate, |channel, frequency_hz| {
         preamp_db + tone.channel_response_db(channel, frequency_hz)
     });
-    let active_db = headroom_gain_db(active_peak_db);
-    let bypass_db = headroom_gain_db(bypass_peak_db);
     ChainHeadroom {
-        active_db,
-        bypass_db,
-        applied_db: active_db.min(bypass_db),
-    }
-}
-
-/// Smoothed linear gain for the shared headroom. The target is set from the
-/// control thread through an atomic; the audio thread only calls
-/// [`apply_interleaved`](Self::apply_interleaved), which never allocates.
-#[derive(Clone, Debug)]
-pub struct HeadroomRamp {
-    current: f32,
-    step: f32,
-}
-
-impl HeadroomRamp {
-    /// A ramp at unity gain, moving over [`BYPASS_CROSSFADE_MS`].
-    pub fn new(sample_rate: u32) -> Self {
-        let samples = (sample_rate as f32 * BYPASS_CROSSFADE_MS / 1_000.0).max(1.0);
-        Self {
-            current: 1.0,
-            step: 1.0 / samples,
-        }
-    }
-
-    /// Jump to `applied_db` without ramping. Used when the stream starts.
-    pub fn snap(&mut self, applied_db: f32) {
-        self.current = db_to_gain(applied_db);
-    }
-
-    /// Current linear gain.
-    pub fn current(&self) -> f32 {
-        self.current
-    }
-
-    /// Multiply interleaved samples by the ramped gain, moving toward the
-    /// target `applied_db` by at most one ramp step per frame.
-    pub fn apply_interleaved(&mut self, samples: &mut [f32], channels: usize, applied_db: f32) {
-        let target = db_to_gain(applied_db);
-        if channels == 0 {
-            return;
-        }
-        for frame in samples.chunks_exact_mut(channels) {
-            self.current = approach(self.current, target, self.step);
-            for sample in frame {
-                *sample *= self.current;
-            }
-        }
+        active_db: headroom_gain_db(active_peak_db),
+        bypass_db: headroom_gain_db(bypass_peak_db),
     }
 }
 
 /// One audio block through the desktop chain, in the product order:
-/// Correction -> whole-chain headroom -> tone engine. `samples` is interleaved
-/// stereo and is processed in place.
+/// Correction (with per-branch headroom) -> tone engine. `samples` is
+/// interleaved stereo and is processed in place.
 ///
-/// With `applied_db == 0` the headroom gain is exactly 1.0 and the output is
-/// bit-identical to running the correction stage and the engine alone.
+/// With zero headroom on both branches the output is bit-identical to running
+/// the correction stage and the engine alone.
 pub fn process_chain(
     correction: &mut CorrectionStage,
     tone: &mut EqEngine,
-    ramp: &mut HeadroomRamp,
-    applied_db: f32,
+    headroom: ChainHeadroom,
     bypassed: bool,
     samples: &mut [f32],
 ) -> Result<(), EqError> {
     // The correction stage works on the same buffer and only rejects odd
     // lengths, which the engine rejects too.
-    let _ = correction.process_interleaved(samples, bypassed);
-    ramp.apply_interleaved(samples, 2, applied_db);
+    let _ = correction.process_interleaved_with_headroom(
+        samples,
+        bypassed,
+        headroom.active_db,
+        headroom.bypass_db,
+    );
     tone.process_interleaved(samples)
-}
-
-#[inline]
-fn approach(current: f32, target: f32, step: f32) -> f32 {
-    if current < target {
-        (current + step).min(target)
-    } else if current > target {
-        (current - step).max(target)
-    } else {
-        current
-    }
-}
-
-fn db_to_gain(db: f32) -> f32 {
-    if db.is_finite() {
-        10.0_f32.powf(db / 20.0)
-    } else {
-        1.0
-    }
 }
 
 #[cfg(test)]
@@ -202,7 +148,7 @@ mod tests {
     fn chain_sine(
         correction: &CorrectionBank,
         tone: &EqEngine,
-        applied_db: f32,
+        headroom: ChainHeadroom,
         bypassed: bool,
         frequency_hz: f32,
     ) -> ChainRun {
@@ -217,28 +163,11 @@ mod tests {
         }
         let mut stage = CorrectionStage::with_bank(*correction);
         let mut engine = tone.clone();
-        let mut ramp = HeadroomRamp::new(correction.sample_rate());
-        ramp.snap(applied_db);
+        stage.snap_headroom(headroom.active_db, headroom.bypass_db);
         let (first, second) = buffer.split_at_mut(half * 2);
-        process_chain(
-            &mut stage,
-            &mut engine,
-            &mut ramp,
-            applied_db,
-            bypassed,
-            first,
-        )
-        .expect("process");
+        process_chain(&mut stage, &mut engine, headroom, bypassed, first).expect("process");
         let transient_clips = engine.clipped_samples();
-        process_chain(
-            &mut stage,
-            &mut engine,
-            &mut ramp,
-            applied_db,
-            bypassed,
-            second,
-        )
-        .expect("process");
+        process_chain(&mut stage, &mut engine, headroom, bypassed, second).expect("process");
         let settled_clips = engine.clipped_samples() - transient_clips;
         let peak_of = |range: std::ops::Range<usize>| {
             buffer[range.start * 2..range.end * 2]
@@ -251,52 +180,6 @@ mod tests {
             settled_clips,
             transient_clips,
         }
-    }
-
-    /// Settled gain in dB at one frequency, measured through the chain with a
-    /// Hann-windowed DFT of the second half.
-    fn chain_gain_db(
-        correction: &CorrectionBank,
-        tone: &EqEngine,
-        applied_db: f32,
-        bypassed: bool,
-        frequency_hz: f32,
-    ) -> f32 {
-        let sr = f64::from(correction.sample_rate());
-        let f = f64::from(frequency_hz);
-        let window = (0.3 * sr) as usize;
-        let amp = 0.05_f64;
-        let mut buffer = vec![0.0_f32; 2 * window * 2];
-        for n in 0..2 * window {
-            let value = (amp * (2.0 * PI * f * n as f64 / sr).sin()) as f32;
-            buffer[2 * n] = value;
-            buffer[2 * n + 1] = value;
-        }
-        let mut stage = CorrectionStage::with_bank(*correction);
-        let mut engine = tone.clone();
-        let mut ramp = HeadroomRamp::new(correction.sample_rate());
-        ramp.snap(applied_db);
-        process_chain(
-            &mut stage,
-            &mut engine,
-            &mut ramp,
-            applied_db,
-            bypassed,
-            &mut buffer,
-        )
-        .expect("process");
-        let (mut re, mut im, mut wsum) = (0.0_f64, 0.0_f64, 0.0_f64);
-        for k in 0..window {
-            let n = window + k;
-            let w = 0.5 - 0.5 * (2.0 * PI * k as f64 / window as f64).cos();
-            let theta = 2.0 * PI * f * n as f64 / sr;
-            let y = f64::from(buffer[2 * n]);
-            re += w * y * theta.cos();
-            im -= w * y * theta.sin();
-            wsum += w;
-        }
-        let magnitude = (re * re + im * im).sqrt() * 2.0 / wsum;
-        (20.0 * (magnitude / amp).log10()) as f32
     }
 
     struct StressCase {
@@ -385,6 +268,7 @@ mod tests {
         .1
     }
 
+
     #[test]
     fn headroom_is_zero_for_a_flat_chain() {
         let correction = correction_bank(48_000, &[0.0; GRAPHIC_BAND_COUNT]);
@@ -395,16 +279,17 @@ mod tests {
     #[test]
     fn tone_boost_alone_is_covered_by_headroom() {
         // No correction at all: a +12 dB target and user boost must still be
-        // cancelled by the whole-chain headroom.
+        // cancelled by the whole-chain headroom, on both branches.
         for sample_rate in SAMPLE_RATES {
             let correction = correction_bank(sample_rate, &[0.0; GRAPHIC_BAND_COUNT]);
             let tone = tone_engine(sample_rate, &[MAX_GRAPHIC_GAIN_DB; GRAPHIC_BAND_COUNT]);
             let head = chain_headroom(&correction, &tone);
-            assert!(head.applied_db < -6.0, "{sample_rate} Hz: {head:?}");
+            assert!(head.active_db < -6.0, "{sample_rate} Hz: {head:?}");
+            assert!(head.bypass_db < -6.0, "{sample_rate} Hz: {head:?}");
             let peak_hz = branch_peak_hz(&correction, &tone, false);
             let mut worst = 0.0_f32;
             for frequency in sweep_frequencies(sample_rate, peak_hz) {
-                let run = chain_sine(&correction, &tone, head.applied_db, false, frequency);
+                let run = chain_sine(&correction, &tone, head, false, frequency);
                 assert_eq!(run.settled_clips, 0, "{sample_rate} Hz: hard clip engaged");
                 worst = worst.max(run.settled_peak);
             }
@@ -418,7 +303,7 @@ mod tests {
 
     #[test]
     fn auto_off_is_bit_identical_to_the_previous_chain() {
-        // With a zero headroom target the output must equal the correction stage
+        // With zero headroom the output must equal the correction stage
         // followed by the engine, bit for bit: the off switch is exact.
         let gains = [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -0.5, 0.5, 1.0];
         let correction = correction_bank(
@@ -437,18 +322,29 @@ mod tests {
         let mut actual = input.clone();
         let mut stage = CorrectionStage::with_bank(correction);
         let mut engine = tone;
-        let mut ramp = HeadroomRamp::new(48_000);
-        process_chain(&mut stage, &mut engine, &mut ramp, 0.0, false, &mut actual).unwrap();
+        process_chain(
+            &mut stage,
+            &mut engine,
+            ChainHeadroom::default(),
+            false,
+            &mut actual,
+        )
+        .unwrap();
         let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert_eq!(bits(&actual), bits(&expected));
     }
 
     #[test]
     fn headroom_gain_ramps_without_steps() {
-        let mut ramp = HeadroomRamp::new(48_000);
+        let mut stage = CorrectionStage::with_bank(correction_bank(
+            48_000,
+            &[0.0; GRAPHIC_BAND_COUNT],
+        ));
         let mut buffer = vec![0.5_f32; 4_800 * 2];
-        ramp.apply_interleaved(&mut buffer, 2, -6.0);
-        let target = db_to_gain(-6.0);
+        stage
+            .process_interleaved_with_headroom(&mut buffer, false, -6.0, -6.0)
+            .unwrap();
+        let target = 0.5 * 10.0_f32.powf(-6.0 / 20.0);
         let mut previous = 0.5_f32;
         let mut largest_step = 0.0_f32;
         for frame in buffer.as_chunks::<2>().0 {
@@ -459,12 +355,12 @@ mod tests {
             largest_step <= 0.5 / 480.0 + 1e-6,
             "stepped by {largest_step}"
         );
-        assert!((ramp.current() - target).abs() < 1e-6);
+        assert!((previous - target).abs() < 1e-4, "settled at {previous}");
     }
 
-    /// Every stress case, rate and played branch: the settled output must stay
-    /// at or below 0 dBFS with headroom on and the engine's hard clip must
-    /// never engage. Run with `--release`; the debug sweep is too slow.
+    /// Every stress case, rate and played branch, each with its own headroom:
+    /// the settled output must stay at or below 0 dBFS and the engine's hard
+    /// clip must never engage. Run with `--release`; the debug sweep is too slow.
     #[test]
     #[cfg_attr(debug_assertions, ignore = "heavy sweep; run with --release")]
     fn stress_chain_headroom_keeps_every_branch_at_or_below_full_scale() {
@@ -474,32 +370,27 @@ mod tests {
                 let tone = tone_engine(sample_rate, &case.tone_db);
                 let head = chain_headroom(&correction, &tone);
                 assert!(
-                    head.applied_db > -48.0,
+                    head.active_db > -48.0 && head.bypass_db > -48.0,
                     "{}: headroom hit the floor",
                     case.name
                 );
                 for (name, bypassed) in [("active", false), ("bypass", true)] {
-                    let own = if bypassed {
-                        head.bypass_db
-                    } else {
-                        head.active_db
-                    };
+                    let applied = head.heard_db(bypassed);
                     let peak_hz = branch_peak_hz(&correction, &tone, bypassed);
                     let mut worst_settled = 0.0_f32;
                     let mut worst_block = 0.0_f32;
                     let mut clips = 0_u64;
                     let mut transients = 0_u64;
                     for frequency in sweep_frequencies(sample_rate, peak_hz) {
-                        let run =
-                            chain_sine(&correction, &tone, head.applied_db, bypassed, frequency);
+                        let run = chain_sine(&correction, &tone, head, bypassed, frequency);
                         worst_settled = worst_settled.max(run.settled_peak);
                         worst_block = worst_block.max(run.block_peak);
                         clips += run.settled_clips;
                         transients += run.transient_clips;
                     }
                     eprintln!(
-                        "{:<60} {:>6} Hz  {:<6}  own {:>7.2} dB  applied {:>7.2} dB  settled {:>8.4} dBFS  block {:>8.4} dBFS  settled clips {}  start-up clips {}",
-                        case.name, sample_rate, name, own, head.applied_db,
+                        "{:<60} {:>6} Hz  {:<6}  applied {:>7.2} dB  settled {:>8.4} dBFS  block {:>8.4} dBFS  settled clips {}  start-up clips {}",
+                        case.name, sample_rate, name, applied,
                         20.0 * worst_settled.log10(), 20.0 * worst_block.log10(), clips, transients
                     );
                     assert!(
@@ -508,6 +399,14 @@ mod tests {
                         case.name,
                         20.0 * worst_settled.log10()
                     );
+                    if applied < -1.0e-3 {
+                        assert!(
+                            worst_settled > 0.994,
+                            "{}, {sample_rate} Hz, {name}: headroom {applied} dB is over-cautious, settled {} dBFS",
+                            case.name,
+                            20.0 * worst_settled.log10()
+                        );
+                    }
                     assert_eq!(
                         clips, 0,
                         "{}, {sample_rate} Hz, {name}: hard clip engaged",
@@ -518,26 +417,55 @@ mod tests {
         }
     }
 
-    /// Hold-to-bypass must not change the level beyond what the correction does:
-    /// with headroom on, the bypass-minus-active difference at each ISO centre
-    /// must match the difference with headroom off, within 0.01 dB.
+    /// Toggling the bypass crossfades each branch with its own headroom gain. A
+    /// full-scale sine at the peak of either branch, through repeated toggles,
+    /// must never exceed 0 dBFS plus the 0.25 dB start-up tolerance, and the
+    /// hard clip must stay out of it once the filters are settled.
     #[test]
-    fn headroom_keeps_the_bypass_level_difference_unchanged() {
+    fn switching_branches_never_overshoots() {
+        let limit = 10.0_f32.powf(0.25 / 20.0);
         for case in stress_cases() {
             for sample_rate in SAMPLE_RATES {
                 let correction = correction_bank(sample_rate, &case.correction_db);
                 let tone = tone_engine(sample_rate, &case.tone_db);
-                let applied = chain_headroom(&correction, &tone).applied_db;
-                for frequency in GRAPHIC_FREQUENCIES_HZ {
-                    let diff = |head: f32| {
-                        chain_gain_db(&correction, &tone, head, true, frequency)
-                            - chain_gain_db(&correction, &tone, head, false, frequency)
-                    };
-                    let (on, off) = (diff(applied), diff(0.0));
+                let head = chain_headroom(&correction, &tone);
+                for bypass_peak in [false, true] {
+                    let frequency = branch_peak_hz(&correction, &tone, bypass_peak);
+                    let sr = f64::from(sample_rate);
+                    let chunk = (0.05 * sr) as usize;
+                    let mut stage = CorrectionStage::with_bank(correction);
+                    let mut engine = tone.clone();
+                    stage.snap_headroom(head.active_db, head.bypass_db);
+                    let mut sample_index = 0_usize;
+                    let mut worst = 0.0_f32;
+                    for toggle in 0..8 {
+                        let mut buffer = vec![0.0_f32; chunk * 2];
+                        for n in 0..chunk {
+                            let t = (sample_index + n) as f64 / sr;
+                            let v = (2.0 * PI * f64::from(frequency) * t).sin() as f32;
+                            buffer[2 * n] = v;
+                            buffer[2 * n + 1] = v;
+                        }
+                        sample_index += chunk;
+                        process_chain(&mut stage, &mut engine, head, toggle % 2 == 1, &mut buffer)
+                            .expect("process");
+                        // The first chunk is the filter start-up transient.
+                        if toggle > 0 {
+                            worst = buffer.iter().fold(worst, |m, v| m.max(v.abs()));
+                        }
+                    }
+                    eprintln!(
+                        "switch {:<60} {:>6} Hz  at {} peak  worst {:>8.4} dBFS",
+                        case.name,
+                        sample_rate,
+                        if bypass_peak { "bypass" } else { "active" },
+                        20.0 * worst.log10()
+                    );
                     assert!(
-                        (on - off).abs() < 0.01,
-                        "{}, {sample_rate} Hz, {frequency} Hz: bypass-minus-active {on} dB with headroom, {off} dB without",
-                        case.name
+                        worst <= limit,
+                        "{}, {sample_rate} Hz: switching overshoots to {} dBFS",
+                        case.name,
+                        20.0 * worst.log10()
                     );
                 }
             }

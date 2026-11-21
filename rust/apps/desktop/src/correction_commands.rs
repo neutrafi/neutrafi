@@ -19,7 +19,7 @@
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_correction::{
-    chain_headroom, triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage,
+    chain_headroom, triple_buffer, ChainHeadroom, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage,
     Producer,
 };
 use nf_eq::{EqEngine, GlobalEq};
@@ -54,8 +54,9 @@ pub struct CorrectionControl {
     tone: GlobalEq,
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
     auto_headroom: bool,
-    /// Applied whole-chain headroom in dB (<= 0), the value the audio thread ramps to.
-    applied_headroom_db: f32,
+    /// Applied whole-chain headroom per branch (<= 0 dB each), the values the
+    /// audio thread ramps to. Each branch has its own gain (DECISIONS row 21).
+    applied_headroom: ChainHeadroom,
     /// Control side of the tone hand-off, present while a session is attached.
     tone_producer: Option<Producer<TonePacket>>,
     /// Sequence number of the last published [`TonePacket`].
@@ -77,7 +78,7 @@ impl Default for CorrectionControl {
             sample_rate,
             tone: GlobalEq::default(),
             auto_headroom: true,
-            applied_headroom_db: 0.0,
+            applied_headroom: ChainHeadroom::default(),
             tone_producer: None,
             tone_seq: 0,
             live_rate: Arc::new(AtomicU32::new(0)),
@@ -96,7 +97,9 @@ impl CorrectionControl {
         CorrectionSnapshot {
             settings: self.settings.clone(),
             bypassed: self.bypassed.load(Ordering::Relaxed),
-            headroom_db: self.reported_headroom_db(),
+            headroom_db: self.reported_headroom_db(self.branch_is_bypass()),
+            active_headroom_db: self.reported_headroom_db(false),
+            bypass_headroom_db: self.reported_headroom_db(true),
             preamp_db: self.bank.preamp_db(),
             peak_gain_db: self.bank.peak_gain_db(),
             peak_frequency_hz: self.bank.peak_frequency_hz(),
@@ -130,13 +133,20 @@ impl CorrectionControl {
         self.refresh_headroom();
     }
 
-    /// The total automatic attenuation the chain applies, for the Safety meter.
-    /// With `safety.autoGain` on, both branches carry the correction preamp and
-    /// the shared headroom gain, so the total is their sum (<= 0). With it off,
-    /// this is the pre-existing cascade-only value.
-    fn reported_headroom_db(&self) -> f32 {
+    /// Whether the branch currently heard is the bypass one: the correction is
+    /// off or Compare is held.
+    fn branch_is_bypass(&self) -> bool {
+        !self.bank.enabled() || self.bypassed.load(Ordering::Relaxed)
+    }
+
+    /// The total automatic attenuation one branch plays, for the Safety meter.
+    /// With `safety.autoGain` on, a branch carries the correction preamp and its
+    /// own whole-chain headroom gain, so the total is their sum (<= 0). The two
+    /// branches differ, so the level may change when Compare is held. With it
+    /// off, this is the pre-existing cascade-only value for both.
+    fn reported_headroom_db(&self, bypass_branch: bool) -> f32 {
         if self.auto_headroom {
-            (self.bank.preamp_db() + self.applied_headroom_db).min(0.0)
+            (self.bank.preamp_db() + self.applied_headroom.heard_db(bypass_branch)).min(0.0)
         } else {
             self.bank.headroom_db()
         }
@@ -177,10 +187,10 @@ impl CorrectionControl {
     fn refresh_headroom(&mut self) {
         let engine = EqEngine::new(self.sample_rate, 2, self.tone.clone()).ok();
         let applied = match (&engine, self.auto_headroom) {
-            (Some(engine), true) => chain_headroom(&self.bank, engine).applied_db,
-            _ => 0.0,
+            (Some(engine), true) => chain_headroom(&self.bank, engine),
+            _ => ChainHeadroom::default(),
         };
-        self.applied_headroom_db = applied;
+        self.applied_headroom = applied;
         self.publish_tone(engine, applied);
     }
 
@@ -188,13 +198,13 @@ impl CorrectionControl {
     /// The value the triple buffer returns is the engine the audio thread
     /// swapped out earlier (or an unread one); it is dropped here, never on the
     /// audio thread.
-    fn publish_tone(&mut self, engine: Option<EqEngine>, headroom_db: f32) {
+    fn publish_tone(&mut self, engine: Option<EqEngine>, headroom: ChainHeadroom) {
         if let Some(producer) = self.tone_producer.as_mut() {
             self.tone_seq += 1;
             let retired = producer.write(TonePacket {
                 seq: self.tone_seq,
                 engine: engine.map(Box::new),
-                headroom_db,
+                headroom,
             });
             drop(retired);
         }
@@ -372,7 +382,7 @@ impl CorrectionControl {
         let initial = TonePacket {
             seq: 0,
             engine: None,
-            headroom_db: self.applied_headroom_db,
+            headroom: self.applied_headroom,
         };
         let (tone_producer, tone_consumer) = triple_buffer(initial);
         self.tone_producer = Some(tone_producer);
@@ -382,7 +392,7 @@ impl CorrectionControl {
             consumer,
             bypassed: self.bypassed_flag(),
             tone: Box::new(tone),
-            headroom_db: self.applied_headroom_db,
+            headroom: self.applied_headroom,
             tone_consumer,
             live_rate: Arc::clone(&self.live_rate),
         })
@@ -410,16 +420,17 @@ pub struct CorrectionRuntime {
     pub bypassed: Arc<AtomicBool>,
     /// The tone engine at the session rate, owned by the audio thread.
     pub tone: Box<EqEngine>,
-    /// Whole-chain headroom in dB that goes with `tone`.
-    pub headroom_db: f32,
+    /// Whole-chain headroom of both branches that goes with `tone`.
+    pub headroom: ChainHeadroom,
     /// Later tone and headroom updates, adopted together.
     pub tone_consumer: Consumer<TonePacket>,
     /// The audio thread stores its actual sample rate here in `prepare`.
     pub live_rate: Arc<AtomicU32>,
 }
 
-/// A tone engine and the whole-chain headroom computed for it, published as one
-/// unit so the audio thread can never apply one without the other.
+/// A tone engine and the whole-chain headroom of both branches computed for it,
+/// published as one unit so the audio thread can never apply one without the
+/// other.
 ///
 /// `engine` is `None` only in the initial buffer contents and when the engine
 /// could not be built (the audio thread then keeps what it has).
@@ -427,7 +438,7 @@ pub struct CorrectionRuntime {
 pub struct TonePacket {
     pub seq: u64,
     pub engine: Option<Box<EqEngine>>,
-    pub headroom_db: f32,
+    pub headroom: ChainHeadroom,
 }
 
 /// UI/diagnostics view of the Correction stage.
@@ -436,12 +447,17 @@ pub struct TonePacket {
 pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
-    /// Total automatic attenuation of the whole chain, in dB (<= 0): the
-    /// correction preamp plus the shared whole-chain headroom that covers
-    /// correction, target and user boosts together. Both the active and bypass
-    /// branches carry this total, so the A/B level is unchanged. With
-    /// `safety.autoGain` off it is the cascade-only value, as before.
+    /// Total automatic attenuation of the branch currently heard, in dB (<= 0):
+    /// the active branch when correction is on and not bypassed, else the bypass
+    /// branch. Each is the correction preamp plus that branch's own whole-chain
+    /// headroom (correction, target and user boosts together), so the level may
+    /// change when Compare is held. With `safety.autoGain` off it is the
+    /// cascade-only value, as before.
     pub headroom_db: f32,
+    /// Total automatic attenuation of the active (correction on) branch, in dB.
+    pub active_headroom_db: f32,
+    /// Total automatic attenuation of the bypass (correction off) branch, in dB.
+    pub bypass_headroom_db: f32,
     pub preamp_db: f32,
     pub peak_gain_db: f32,
     pub peak_frequency_hz: f32,
@@ -696,14 +712,19 @@ mod tests {
             "headroom {}",
             snapshot.headroom_db
         );
-        assert_eq!(control.applied_headroom_db, snapshot.headroom_db);
+        // Correction is off, so the bypass branch is the one heard.
+        assert_eq!(
+            control.applied_headroom.bypass_db + control.bank.preamp_db(),
+            snapshot.headroom_db
+        );
+        assert_eq!(snapshot.headroom_db, snapshot.bypass_headroom_db);
 
         let mut profile = room_profile("Room");
         profile.safety.auto_gain = false;
         let off = control.apply_profile(&profile).expect("apply");
         // Off reports the cascade-only value as before and publishes no shared gain.
         assert_eq!(off.headroom_db, control.bank.headroom_db());
-        assert_eq!(control.applied_headroom_db, 0.0);
+        assert_eq!(control.applied_headroom, ChainHeadroom::default());
 
         profile.safety.auto_gain = true;
         let on = control.apply_profile(&profile).expect("apply");
@@ -717,8 +738,9 @@ mod tests {
         tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
         control.set_tone(tone);
         let runtime = control.prepare_session(48_000).expect("session");
-        assert!(control.applied_headroom_db < -6.0);
-        assert_eq!(runtime.headroom_db, control.applied_headroom_db);
+        assert!(control.applied_headroom.active_db < -6.0);
+        assert!(control.applied_headroom.bypass_db < -6.0);
+        assert_eq!(runtime.headroom, control.applied_headroom);
         control.clear_session();
     }
 }

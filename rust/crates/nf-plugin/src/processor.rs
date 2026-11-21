@@ -39,7 +39,9 @@ pub const MAX_SAMPLE_RATE: u32 = 384_000;
 /// Automatic headroom gains for the three played branches, in dB (<= 0).
 ///
 /// Each branch is headroomed against its own composite response, so each is
-/// level-safe on its own. The values are zero when automatic headroom is off.
+/// level-safe on its own and as loud as it can safely be (DECISIONS row 21).
+/// Switching or holding Compare may therefore change the level. The values are
+/// zero when automatic headroom is off.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AutoHeadroom {
     /// Dry branch: correction cascade and correction graphic only.
@@ -51,11 +53,6 @@ pub struct AutoHeadroom {
     /// user parametric stages, with the correction preamp kept for level
     /// matching.
     pub bypass_db: f32,
-    /// Shared gain for both wet branches: the deeper of `active_db` and
-    /// `bypass_db`. Hold-to-bypass must not change the level, so the two wet
-    /// branches always carry the same gain. A deeper cut on the quieter branch
-    /// only lowers it further, so both stay at or below 0 dBFS.
-    pub wet_db: f32,
 }
 
 /// The three played branches the composite search covers.
@@ -454,7 +451,6 @@ fn compute_auto_headroom(correction: &CorrectionCoreBank, tone: &ToneBank) -> Au
         dry_db: gain_for(Branch::Dry),
         active_db,
         bypass_db,
-        wet_db: active_db.min(bypass_db),
     }
 }
 
@@ -649,14 +645,14 @@ pub struct MonitorProcessor {
     graphic_mix: f32,
     graphic_step: f32,
     /// Automatic headroom targets in linear gain, from the adopted [`BankSet`]:
-    /// `[dry, wet]`. The wet gain is shared by both wet branches. Unity when
-    /// headroom is off or nothing overshoots.
-    auto_linear: [f32; 2],
-    /// Smoothed headroom gains: the dry branch's corrected side, and the shared
-    /// wet gain. Each ramps toward its fixed target over [`BYPASS_CROSSFADE_MS`],
-    /// so a change in headroom never steps the output.
+    /// `[dry, active, bypass]`. Unity when headroom is off or nothing overshoots.
+    auto_linear: [f32; 3],
+    /// Smoothed headroom gains: the dry branch's corrected side, the active wet
+    /// branch and the bypass wet branch. Each ramps toward its fixed target over
+    /// [`BYPASS_CROSSFADE_MS`], so a change in headroom never steps the output.
     head_dry: f32,
-    head_wet: f32,
+    head_active: f32,
+    head_bypass: f32,
     meter: Arc<MeterState>,
 }
 
@@ -682,9 +678,10 @@ impl MonitorProcessor {
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_mix,
             graphic_step: crossfade_step(sample_rate),
-            auto_linear: [1.0; 2],
+            auto_linear: [1.0; 3],
             head_dry: 1.0,
-            head_wet: 1.0,
+            head_active: 1.0,
+            head_bypass: 1.0,
             meter: Arc::new(MeterState::new()),
         }
     }
@@ -735,7 +732,11 @@ impl MonitorProcessor {
         self.graphic_step = crossfade_step(self.sample_rate);
         self.full_chain_bypass = banks.full_chain_bypass;
         let headroom = banks.applied_headroom();
-        self.auto_linear = [db_to_gain(headroom.dry_db), db_to_gain(headroom.wet_db)];
+        self.auto_linear = [
+            db_to_gain(headroom.dry_db),
+            db_to_gain(headroom.active_db),
+            db_to_gain(headroom.bypass_db),
+        ];
     }
 
     fn reset_tone_states(&mut self) {
@@ -769,9 +770,10 @@ impl MonitorProcessor {
         let active = self.correction.bank().enabled();
         self.graphic_mix = if active { 1.0 } else { 0.0 };
         // Like the graphic mix, the headroom gains snap to their targets on reset.
-        let [dry, wet] = self.auto_linear;
+        let [dry, active, bypass] = self.auto_linear;
         self.head_dry = dry;
-        self.head_wet = wet;
+        self.head_active = active;
+        self.head_bypass = bypass;
     }
 
     /// Process one stereo block in place.
@@ -835,8 +837,9 @@ impl MonitorProcessor {
         let step = self.graphic_step;
         let mut graphic_mix = self.graphic_mix;
         let mut head_dry = self.head_dry;
-        let mut head_wet = self.head_wet;
-        let [dry_target, wet_target] = self.auto_linear;
+        let mut head_active = self.head_active;
+        let mut head_bypass = self.head_bypass;
+        let [dry_target, active_target, bypass_target] = self.auto_linear;
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
@@ -845,7 +848,8 @@ impl MonitorProcessor {
             let input_r = sanitize(right[frame]);
             graphic_mix = approach(graphic_mix, graphic_target, step);
             head_dry = approach(head_dry, dry_target, step);
-            head_wet = approach(head_wet, wet_target, step);
+            head_active = approach(head_active, active_target, step);
+            head_bypass = approach(head_bypass, bypass_target, step);
 
             // Dry branch: the corrected signal, which carries the correction's
             // graphic gain at each centre but not the target or user gain. While
@@ -864,15 +868,21 @@ impl MonitorProcessor {
             // biquad per centre. Both run every frame, so the crossfade moves
             // between two live filters rather than restarting one.
             //
-            // Both wet branches share one headroom gain, applied after the
-            // filters. Hold-to-bypass therefore keeps the level difference the
-            // correction makes, with or without headroom.
+            // Each wet branch carries its own headroom gain, applied to the
+            // branch before the crossfade. The gain therefore fades together
+            // with its branch, and since each gained branch peaks at or below
+            // 0 dBFS the crossfade (a convex mix) never exceeds either peak.
+            // The user parametric stages are linear and follow the mix.
             let wet_in_l = input_l * bank_preamp;
             let wet_in_r = input_r * bank_preamp;
             let tone_l = run_graphic(tone_states, &bank.graphic_tone, 0, wet_in_l);
             let tone_r = run_graphic(tone_states, &bank.graphic_tone, 1, wet_in_r);
             let summed_l = run_graphic(summed_states, &bank.graphic_summed, 0, wet_in_l);
             let summed_r = run_graphic(summed_states, &bank.graphic_summed, 1, wet_in_r);
+            let tone_l = tone_l * head_bypass;
+            let tone_r = tone_r * head_bypass;
+            let summed_l = summed_l * head_active;
+            let summed_r = summed_r * head_active;
             let mut wet_l = tone_l + graphic_mix * (summed_l - tone_l);
             let mut wet_r = tone_r + graphic_mix * (summed_r - tone_r);
             for (stage_index, state_pair) in states.iter_mut().enumerate().take(stage_count) {
@@ -884,8 +894,6 @@ impl MonitorProcessor {
                     wet_r = state_pair[1].process(wet_r, &stage.coeffs);
                 }
             }
-            wet_l *= head_wet;
-            wet_r *= head_wet;
 
             // A dry/wet blend weights the two branches by `dry_factor` and
             // `wet_factor`, which sum to the preamp (at most 1). Each branch is
@@ -916,7 +924,8 @@ impl MonitorProcessor {
 
         self.graphic_mix = graphic_mix;
         self.head_dry = head_dry;
-        self.head_wet = head_wet;
+        self.head_active = head_active;
+        self.head_bypass = head_bypass;
         self.meter.record(peak_l, peak_r);
     }
 }
@@ -1682,7 +1691,7 @@ mod tests {
         }
         for sample_rate in [44_100_u32, 48_000, 96_000] {
             let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(TONE_DB), true);
-            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().wet_db);
+            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
@@ -1714,7 +1723,7 @@ mod tests {
             // Bypass keeps the correction preamp for level matching, and removes
             // only the correction's graphic gains from the wet branch. Its own
             // headroom is added on top.
-            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().wet_db);
+            let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
@@ -1735,7 +1744,7 @@ mod tests {
         // The correction switch can be on while its bank is disabled. The
         // merged graphic gains belong to that bank and must not play either.
         let banks = merged_banks(48_000, CORRECTION_DB, &graphic_eq(TONE_DB), false);
-        let preamp_db = played_preamp_db(&banks, banks.applied_headroom().wet_db);
+        let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
         let mut processor = MonitorProcessor::new(48_000);
         processor.set_banks(banks);
         for frequency in GRAPHIC_FREQUENCIES_HZ {
@@ -1947,7 +1956,7 @@ mod tests {
                     &graphic_eq(case.tone_db),
                     true,
                 );
-                let preamp_db = played_preamp_db(&banks, banks.applied_headroom().wet_db);
+                let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
                 let mut processor = MonitorProcessor::new(sample_rate);
                 processor.set_banks(banks);
                 let mut worst = 0.0_f32;
@@ -1985,7 +1994,7 @@ mod tests {
                     &graphic_eq(case.tone_db),
                     true,
                 );
-                let preamp_db = played_preamp_db(&banks, banks.applied_headroom().wet_db);
+                let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
                 let mut processor = MonitorProcessor::new(sample_rate);
                 processor.set_banks(banks);
                 let mut worst = 0.0_f32;
@@ -2147,11 +2156,11 @@ mod tests {
                 );
                 let head = banks.applied_headroom();
                 for (name, settings, branch) in &branches {
-                    // The wet branches share one gain, the deeper of the two.
+                    // Each branch plays its own gain.
                     let (applied_db, own_db) = match branch {
                         Branch::Dry => (head.dry_db, head.dry_db),
-                        Branch::Active => (head.wet_db, head.active_db),
-                        Branch::Bypass => (head.wet_db, head.bypass_db),
+                        Branch::Active => (head.active_db, head.active_db),
+                        Branch::Bypass => (head.bypass_db, head.bypass_db),
                     };
                     assert!(
                         applied_db > MIN_AUTO_HEADROOM_DB,
@@ -2186,10 +2195,8 @@ mod tests {
                         "{}, {sample_rate} Hz, {name}: block transient {block_db} dBFS",
                         case.name
                     );
-                    // Tightness applies where this branch sets the shared gain. On
-                    // the quieter wet branch the shared cut is deeper than its own
-                    // need, so it only has to stay at or below 0 dBFS.
-                    if own_db < -1.0e-3 && (applied_db - own_db).abs() < 1.0e-6 {
+                    // Each branch has its own gain, so each must land on 0 dBFS.
+                    if own_db < -1.0e-3 {
                         assert!(
                             settled_db > -0.05,
                             "{}, {sample_rate} Hz, {name}: headroom {applied_db} dB is over-cautious, settled {settled_db} dBFS",
@@ -2201,46 +2208,124 @@ mod tests {
         }
     }
 
-    /// Hold-to-bypass must not change the level beyond what the correction does.
-    /// Both wet branches share one headroom gain, so the bypass-minus-active
-    /// difference at each ISO centre must be the same with automatic headroom on
-    /// and off, within 0.01 dB, for every stress case and rate.
+    /// DECISIONS row 21: each wet branch has its own headroom, so the corrected
+    /// sound is as loud as it can safely be. In the room-correction case with a
+    /// strong target the active branch must keep its natural level (it sat at about
+    /// -8.9 dBFS while it shared the bypass branch's deeper cut), and every
+    /// branch must stay at or below 0 dBFS on its own.
     #[test]
-    fn headroom_keeps_the_bypass_level_difference_unchanged() {
+    fn active_branch_is_not_cut_by_the_bypass_branch() {
+        let case = stress_cases()
+            .into_iter()
+            .find(|case| case.name.starts_with("room cut"))
+            .expect("room case");
+        for sample_rate in SAMPLE_RATES {
+            let banks = merged_banks(
+                sample_rate,
+                case.correction_db,
+                &graphic_eq(case.tone_db),
+                true,
+            );
+            let head = banks.applied_headroom();
+            let (_, peak_hz) = branch_peak(&banks.correction, &banks.tone, Branch::Active);
+            let mut processor = MonitorProcessor::new(sample_rate);
+            processor.set_banks(banks);
+            let mut worst = 0.0_f32;
+            for frequency in sweep_frequencies(sample_rate, peak_hz) {
+                let (_, settled, _) = full_scale_peak(
+                    &mut processor,
+                    &MonitorSettings::default(),
+                    sample_rate,
+                    frequency,
+                );
+                worst = worst.max(settled);
+            }
+            let settled_db = 20.0 * worst.log10();
+            eprintln!(
+                "room case {sample_rate} Hz: active H {:.2} dB, bypass H {:.2} dB, active settled {settled_db:.3} dBFS",
+                head.active_db, head.bypass_db
+            );
+            assert!(worst <= 1.0 + 1e-5, "{sample_rate} Hz: active {settled_db} dBFS");
+            // The room correction cuts more than the target boosts, so the
+            // active branch never overshoots and needs no headroom (it is never
+            // boosted either): it plays at its natural level, about -2.9 dBFS,
+            // instead of the -8.8 dBFS it had under the shared bypass cut.
+            assert!(
+                head.active_db > -1.0e-3,
+                "{sample_rate} Hz: active branch needs no headroom, got {} dB",
+                head.active_db
+            );
+            assert!(
+                head.bypass_db < -3.0,
+                "{sample_rate} Hz: the bypass branch still carries its own cut"
+            );
+            assert!(
+                settled_db > -3.5,
+                "{sample_rate} Hz: active branch settles at {settled_db} dBFS, expected about -2.9"
+            );
+        }
+    }
+
+    /// Switching or holding Compare crossfades each branch together with its own
+    /// headroom gain. A full-scale sine at the peak of either branch is played
+    /// through repeated active/bypass toggles; the output must never exceed the
+    /// safe peak (0 dBFS plus the existing 0.25 dB transient tolerance).
+    #[test]
+    fn switching_branches_never_overshoots() {
+        use std::f64::consts::PI;
+        let limit = 10.0_f32.powf(0.25 / 20.0);
         for case in stress_cases() {
             for sample_rate in SAMPLE_RATES {
-                let gains = |auto: bool, bypass: bool| -> Vec<f32> {
-                    let banks = merged_banks(
-                        sample_rate,
-                        case.correction_db,
-                        &graphic_eq(case.tone_db),
-                        true,
-                    )
-                    .with_auto_headroom(auto);
-                    let mut processor = MonitorProcessor::new(sample_rate);
-                    processor.set_banks(banks);
-                    let settings = MonitorSettings {
-                        bypass,
-                        ..MonitorSettings::default()
-                    };
-                    GRAPHIC_FREQUENCIES_HZ
-                        .iter()
-                        .map(|frequency| {
-                            measured_gain_db(&mut processor, &settings, sample_rate, *frequency)
-                        })
-                        .collect()
-                };
-                let active_on = gains(true, false);
-                let bypass_on = gains(true, true);
-                let active_off = gains(false, false);
-                let bypass_off = gains(false, true);
-                for (index, frequency) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
-                    let difference_on = bypass_on[index] - active_on[index];
-                    let difference_off = bypass_off[index] - active_off[index];
+                let banks = merged_banks(
+                    sample_rate,
+                    case.correction_db,
+                    &graphic_eq(case.tone_db),
+                    true,
+                );
+                let peaks = [
+                    branch_peak(&banks.correction, &banks.tone, Branch::Active).1,
+                    branch_peak(&banks.correction, &banks.tone, Branch::Bypass).1,
+                ];
+                let mut processor = MonitorProcessor::new(sample_rate);
+                processor.set_banks(banks);
+                for frequency in peaks {
+                    processor.reset();
+                    let sr = f64::from(sample_rate);
+                    let chunk = (0.05 * sr) as usize;
+                    let mut sample_index = 0_usize;
+                    let mut worst = 0.0_f32;
+                    for toggle in 0..8 {
+                        let settings = MonitorSettings {
+                            bypass: toggle % 2 == 1,
+                            ..MonitorSettings::default()
+                        };
+                        let mut left: Vec<f32> = (0..chunk)
+                            .map(|n| {
+                                let t = (sample_index + n) as f64 / sr;
+                                (2.0 * PI * f64::from(frequency) * t).sin() as f32
+                            })
+                            .collect();
+                        sample_index += chunk;
+                        let mut right = left.clone();
+                        processor.process_block(&mut left, &mut right, &settings);
+                        // Skip the first chunk: it is the filter start-up
+                        // transient, covered by the stress sweep.
+                        if toggle > 0 {
+                            worst = left.iter().fold(worst, |m, v| m.max(v.abs()));
+                        }
+                    }
                     assert!(
-                        (difference_on - difference_off).abs() < 0.01,
-                        "{}, {sample_rate} Hz, {frequency} Hz: bypass-minus-active is {difference_on} dB with headroom, {difference_off} dB without",
-                        case.name
+                        worst <= limit,
+                        "{}, {sample_rate} Hz, {frequency} Hz: switching overshoots to {} dBFS",
+                        case.name,
+                        20.0 * worst.log10()
+                    );
+                    eprintln!(
+                        "switch {:<60} {:>6} Hz  {:>8.1} Hz  worst {:>8.4} dBFS",
+                        case.name,
+                        sample_rate,
+                        frequency,
+                        20.0 * worst.log10()
                     );
                 }
             }
@@ -2255,7 +2340,7 @@ mod tests {
         let boost = graphic_eq([MAX_GRAPHIC_GAIN_DB; GRAPHIC_BAND_COUNT]);
         for sample_rate in SAMPLE_RATES {
             let banks = merged_banks(sample_rate, [0.0; GRAPHIC_BAND_COUNT], &boost, true);
-            let applied_db = banks.applied_headroom().wet_db;
+            let applied_db = banks.applied_headroom().active_db;
             assert!(
                 applied_db < -6.0,
                 "{sample_rate} Hz: a +12 dB target and user boost needs headroom, got {applied_db} dB"
@@ -2294,7 +2379,7 @@ mod tests {
         let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
         let on = BankSet::new(CorrectionCoreBank::flat(48_000), tone, false);
         let off = on.with_auto_headroom(false);
-        assert!(on.applied_headroom().wet_db < -5.9);
+        assert!(on.applied_headroom().active_db < -5.9);
         assert_eq!(off.applied_headroom(), AutoHeadroom::default());
 
         let mut processor = MonitorProcessor::new(48_000);
@@ -2303,7 +2388,7 @@ mod tests {
         let mut right = left.clone();
         processor.process_block(&mut left, &mut right, &MonitorSettings::default());
         let settled_on = left[left.len() - 1];
-        let headroomed_output = 0.5 * 10.0_f32.powf((6.0 + on.applied_headroom().wet_db) / 20.0);
+        let headroomed_output = 0.5 * 10.0_f32.powf((6.0 + on.applied_headroom().active_db) / 20.0);
         assert!(
             (settled_on - headroomed_output).abs() < 1e-5,
             "+6 dB preamp with the applied headroom should hold {headroomed_output}, got {settled_on}"

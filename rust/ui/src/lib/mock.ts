@@ -308,6 +308,8 @@ function correctionSnapshot(settings: CorrectionSettings): CorrectionSnapshot {
     settings,
     bypassed: false,
     headroomDb,
+    activeHeadroomDb: headroomDb,
+    bypassHeadroomDb: 0,
     preampDb: Math.min(settings.preampDb, 0),
     peakGainDb,
     peakFrequencyHz,

@@ -8,8 +8,10 @@
 //! as one [`TonePacket`] through a lock-free triple buffer. At the top of each
 //! block the audio thread adopts a new packet by swapping engine contents with
 //! the packet's slot (pointer moves, no allocation, no lock) and takes the
-//! headroom target from the same packet, so tone and headroom change in the
-//! same block. The swapped-out engine stays in the slot and is dropped by the
+//! headroom targets of both branches (active and bypass) from the same packet,
+//! so tone and headroom change in the same block. Each branch gain is applied
+//! inside the correction stage before its bypass crossfade, so it fades with
+//! its branch. The swapped-out engine stays in the slot and is dropped by the
 //! control thread when it next writes; the audio thread never frees memory.
 //!
 //! Clicks: when the new engine has the same stage layout as the old one the
@@ -18,7 +20,9 @@
 //! change) resets filter memory; the 10 ms headroom ramp is unaffected.
 
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
-use nf_correction::{process_chain, Consumer, CorrectionBank, CorrectionStage, HeadroomRamp};
+use nf_correction::{
+    process_chain, ChainHeadroom, Consumer, CorrectionBank, CorrectionStage,
+};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -31,14 +35,12 @@ pub struct LiveChain {
     live_rate: Arc<AtomicU32>,
     tone: Box<EqEngine>,
     seen_seq: u64,
-    headroom_db: f32,
-    headroom_ramp: HeadroomRamp,
+    headroom: ChainHeadroom,
     scratch: Vec<f32>,
 }
 
 impl LiveChain {
     pub fn new(runtime: CorrectionRuntime) -> Self {
-        let rate = runtime.tone.sample_rate().round() as u32;
         let mut chain = Self {
             correction: runtime.stage,
             correction_consumer: runtime.consumer,
@@ -47,11 +49,12 @@ impl LiveChain {
             live_rate: runtime.live_rate,
             tone: runtime.tone,
             seen_seq: 0,
-            headroom_db: runtime.headroom_db,
-            headroom_ramp: HeadroomRamp::new(rate),
+            headroom: runtime.headroom,
             scratch: Vec::new(),
         };
-        chain.headroom_ramp.snap(chain.headroom_db);
+        chain
+            .correction
+            .snap_headroom(chain.headroom.active_db, chain.headroom.bypass_db);
         chain
     }
 
@@ -68,8 +71,8 @@ impl LiveChain {
         // Tell the control side the real rate so its next publish matches.
         self.live_rate.store(rate, Ordering::Release);
         self.adopt_published();
-        self.headroom_ramp = HeadroomRamp::new(rate);
-        self.headroom_ramp.snap(self.headroom_db);
+        self.correction
+            .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
 
@@ -86,7 +89,7 @@ impl LiveChain {
             if let Some(new) = packet.engine.as_deref_mut() {
                 if new.sample_rate() == self.tone.sample_rate() {
                     self.seen_seq = packet.seq;
-                    self.headroom_db = packet.headroom_db;
+                    self.headroom = packet.headroom;
                     new.adopt_state_from(&mut self.tone);
                     std::mem::swap(new, &mut *self.tone);
                 }
@@ -94,7 +97,7 @@ impl LiveChain {
         }
     }
 
-    /// Apps -> Correction -> whole-chain headroom -> tone -> output.
+    /// Apps -> Correction (with per-branch headroom) -> tone -> output.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
         if count > self.scratch.len() {
@@ -107,8 +110,7 @@ impl LiveChain {
         let _ = process_chain(
             &mut self.correction,
             &mut self.tone,
-            &mut self.headroom_ramp,
-            self.headroom_db,
+            self.headroom,
             bypassed,
             &mut self.scratch[..count],
         );
@@ -229,16 +231,20 @@ mod tests {
     fn tone_and_headroom_are_adopted_in_the_same_block() {
         let (mut control, mut chain) = setup(GlobalEq::default());
         control.set_tone(peak_tone(12.0));
-        let headroom = control.snapshot().headroom_db;
+        let snapshot = control.snapshot();
+        let (headroom, preamp) = (snapshot.headroom_db, snapshot.preamp_db);
         assert!(headroom < -6.0);
-        assert_eq!(chain.headroom_db, 0.0);
+        assert_eq!(chain.headroom, ChainHeadroom::default());
 
         let seen_before = chain.seen_seq;
         let input = vec![0.0_f32; 1024];
         let mut output = vec![0.0_f32; 1024];
         chain.process(&input, &mut output, 512);
         assert_ne!(chain.seen_seq, seen_before);
-        assert_eq!(chain.headroom_db, headroom);
+        assert_eq!(
+            chain.headroom.active_db.min(chain.headroom.bypass_db) + preamp,
+            headroom
+        );
         assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 12.0);
     }
 
@@ -256,7 +262,7 @@ mod tests {
         let headroom = control.snapshot().headroom_db;
         let boosted = sine_rms(&mut chain, 60);
         assert_eq!(chain.tone.sample_rate(), 48_000.0);
-        assert_eq!(chain.headroom_db, headroom);
+        assert_eq!(chain.headroom.active_db + control.snapshot().preamp_db, headroom);
         let gain = db(boosted / flat);
         assert!(
             (gain - (6.0 + headroom)).abs() < 0.3,

@@ -113,7 +113,11 @@ the original bit-exact pass-through; this is why old sessions sound unchanged.
 parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
 channel, so a full-scale input stays at or below 0 dBFS. The dry, active-wet and
 bypass-wet branches each get their own gain, measured on the control thread and
-ramped over 10 ms. The gain is clamped to −48 dB. It is controlled by the
+ramped over 10 ms. The two wet gains are applied to their own branch before the
+Compare crossfade, so each fades with its branch and the crossfade never
+exceeds either branch's safe peak. Because the corrected sound is headroomed as
+little as it safely can be, holding Compare may change the level (DECISIONS
+row 21). The gain is clamped to −48 dB. It is controlled by the
 profile's `safety.autoGain` (default on); off restores the pre-headroom output
 level. Only the correction stage's own preamp remains when it is off.
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently fall back to zero-latency |

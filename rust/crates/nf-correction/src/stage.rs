@@ -50,6 +50,18 @@ pub struct CorrectionStage {
     delay_from: [f32; CHANNELS],
     delay_to: [f32; CHANNELS],
     delay_mix: f32,
+    /// Smoothed whole-chain headroom gain (linear) of each branch: the
+    /// corrected side and the bypassed side. They are applied before the
+    /// bypass crossfade, so each gain fades together with its own branch.
+    head_active: f32,
+    head_bypass: f32,
+}
+
+/// Linear targets for the two branch headroom gains.
+#[derive(Clone, Copy)]
+struct HeadroomTargets {
+    active: f32,
+    bypass: f32,
 }
 
 impl CorrectionStage {
@@ -76,7 +88,16 @@ impl CorrectionStage {
             delay_from: bank.delay_samples(),
             delay_to: bank.delay_samples(),
             delay_mix: 1.0,
+            head_active: 1.0,
+            head_bypass: 1.0,
         }
+    }
+
+    /// Jump both branch headroom gains to `active_db` / `bypass_db` without
+    /// ramping. Used when the stream starts.
+    pub fn snap_headroom(&mut self, active_db: f32, bypass_db: f32) {
+        self.head_active = db_to_gain(active_db);
+        self.head_bypass = db_to_gain(bypass_db);
     }
 
     pub fn sample_rate(&self) -> u32 {
@@ -133,6 +154,26 @@ impl CorrectionStage {
         samples: &mut [f32],
         bypassed: bool,
     ) -> Result<(), CorrectionError> {
+        self.process_interleaved_with_headroom(samples, bypassed, 0.0, 0.0)
+    }
+
+    /// As [`process_interleaved`](Self::process_interleaved), with whole-chain
+    /// automatic headroom per branch: `active_db` scales the corrected path and
+    /// `bypass_db` the bypassed path (both <= 0). Each smoothed gain is applied
+    /// before the crossfade, so the output is the convex mix of two branches
+    /// that are each level-safe on their own and never exceeds either peak.
+    /// With both at 0 dB the output is bit-identical to `process_interleaved`.
+    pub fn process_interleaved_with_headroom(
+        &mut self,
+        samples: &mut [f32],
+        bypassed: bool,
+        active_db: f32,
+        bypass_db: f32,
+    ) -> Result<(), CorrectionError> {
+        let targets = HeadroomTargets {
+            active: db_to_gain(active_db),
+            bypass: db_to_gain(bypass_db),
+        };
         if !samples.len().is_multiple_of(CHANNELS) {
             return Err(CorrectionError::InvalidBufferLength {
                 len: samples.len(),
@@ -142,7 +183,7 @@ impl CorrectionStage {
 
         let active = self.is_active(bypassed);
         for frame in samples.as_chunks_mut::<CHANNELS>().0 {
-            let output = self.process_frame([frame[0], frame[1]], active);
+            let output = self.process_frame([frame[0], frame[1]], active, targets);
             frame[0] = output[0];
             frame[1] = output[1];
         }
@@ -158,8 +199,12 @@ impl CorrectionStage {
     pub fn process_stereo(&mut self, left: &mut [f32], right: &mut [f32], bypassed: bool) {
         let active = self.is_active(bypassed);
         let frames = left.len().min(right.len());
+        let targets = HeadroomTargets {
+            active: 1.0,
+            bypass: 1.0,
+        };
         for frame in 0..frames {
-            let output = self.process_frame([left[frame], right[frame]], active);
+            let output = self.process_frame([left[frame], right[frame]], active, targets);
             left[frame] = output[0];
             right[frame] = output[1];
         }
@@ -171,7 +216,12 @@ impl CorrectionStage {
     }
 
     #[inline]
-    fn process_frame(&mut self, input: [f32; CHANNELS], active: bool) -> [f32; CHANNELS] {
+    fn process_frame(
+        &mut self,
+        input: [f32; CHANNELS],
+        active: bool,
+        targets: HeadroomTargets,
+    ) -> [f32; CHANNELS] {
         // Alignment remains active in bypass so A/B compares EQ at matched timing.
         // Linear interpolation is bounded and stateless; unlike a Thiran allpass,
         // switching taps requires no additional recursive state (at the cost of HF loss).
@@ -204,6 +254,9 @@ impl CorrectionStage {
             self.mix = (self.mix - self.crossfade_step).max(target);
         }
         let mix = self.mix;
+        self.head_active = approach(self.head_active, targets.active, self.crossfade_step);
+        self.head_bypass = approach(self.head_bypass, targets.bypass, self.crossfade_step);
+        let (head_active, head_bypass) = (self.head_active, self.head_bypass);
         let preamp = self.bank.preamp_linear();
         let stages = self.bank.stages();
         let states = &mut self.states;
@@ -217,10 +270,30 @@ impl CorrectionStage {
                     filtered = states[stage_index][channel].process(filtered, &stage.coeffs);
                 }
             }
-            let mixed = input + mix * (filtered - input);
+            let bypass_side = input * head_bypass;
+            let mixed = bypass_side + mix * (filtered * head_active - bypass_side);
             *slot = finalize(mixed * preamp);
         }
         output
+    }
+}
+
+#[inline]
+fn approach(current: f32, target: f32, step: f32) -> f32 {
+    if current < target {
+        (current + step).min(target)
+    } else if current > target {
+        (current - step).max(target)
+    } else {
+        current
+    }
+}
+
+fn db_to_gain(db: f32) -> f32 {
+    if db.is_finite() {
+        10.0_f32.powf(db / 20.0)
+    } else {
+        1.0
     }
 }
 

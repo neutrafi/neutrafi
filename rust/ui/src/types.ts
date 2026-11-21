@@ -130,7 +130,12 @@ export interface CorrectionSettings {
 export interface CorrectionSnapshot {
   settings: CorrectionSettings
   bypassed: boolean
+  /** Total attenuation (<= 0 dB) of the branch currently heard. */
   headroomDb: number
+  /** Total attenuation of the corrected branch; each branch has its own. */
+  activeHeadroomDb: number
+  /** Total attenuation of the bypassed branch. */
+  bypassHeadroomDb: number
   preampDb: number
   peakGainDb: number
   peakFrequencyHz: number

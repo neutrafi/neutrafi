@@ -944,7 +944,7 @@ impl ProfileRuntime {
                     &tone_bank,
                     &base_bank,
                     selected_target.as_ref(),
-                    banks.applied_headroom().wet_db,
+                    banks.applied_headroom().active_db,
                 );
                 // Legacy documents contain the whole chain, so their Correction
                 // switch keeps the original bit-exact pass-through.
@@ -1040,7 +1040,7 @@ impl ProfileRuntime {
                             &tone_bank,
                             &tone_without_target,
                             loaded.target.as_ref(),
-                            banks.applied_headroom().wet_db,
+                            banks.applied_headroom().active_db,
                         );
 
                         // Polling re-reads the same files every 300 ms. Only
