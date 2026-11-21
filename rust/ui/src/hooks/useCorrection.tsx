@@ -16,6 +16,8 @@ export interface CorrectionContextValue {
   enabled: boolean
   bypassed: boolean
   latched: boolean
+  /** Live whole-chain headroom (<= 0 dB), or null before the first snapshot. */
+  headroomDb: number | null
   setEnabled: (enabled: boolean) => void
   beginBypass: () => void
   endBypass: () => void
@@ -83,12 +85,14 @@ function isTextTarget(target: EventTarget | null): boolean {
 export function CorrectionProvider({
   enabled,
   bypassed: bypassedProp = false,
+  headroomDb = null,
   onEnabledChange,
   onBypassChange,
   children,
 }: {
   enabled: boolean
   bypassed?: boolean
+  headroomDb?: number | null
   onEnabledChange: (enabled: boolean) => void
   onBypassChange?: (bypassed: boolean) => void
   children: ReactNode
@@ -230,13 +234,24 @@ export function CorrectionProvider({
       enabled,
       bypassed,
       latched,
+      headroomDb,
       setEnabled,
       beginBypass,
       endBypass,
       releaseBypass,
       latchBypass,
     }),
-    [enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass, latchBypass],
+    [
+      enabled,
+      bypassed,
+      latched,
+      headroomDb,
+      setEnabled,
+      beginBypass,
+      endBypass,
+      releaseBypass,
+      latchBypass,
+    ],
   )
 
   return <CorrectionContext.Provider value={value}>{children}</CorrectionContext.Provider>

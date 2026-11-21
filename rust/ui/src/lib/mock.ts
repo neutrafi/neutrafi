@@ -298,12 +298,17 @@ function correctionSnapshot(settings: CorrectionSettings): CorrectionSnapshot {
       }
     }
   }
-  const headroomDb = -Math.max(0, peakGainDb)
+  // Whole-chain automatic headroom (mirrors CorrectionSnapshot::headroom_db with
+  // safety.autoGain on): the correction preamp plus the cut needed to cover the
+  // largest boost. Zero when Correction is off, so toggling it moves the meter.
+  const headroomDb = settings.enabled
+    ? Math.min(0, Math.min(settings.preampDb, 0) - Math.max(0, peakGainDb))
+    : 0
   return {
     settings,
     bypassed: false,
     headroomDb,
-    preampDb: Math.min(settings.preampDb, headroomDb, 0),
+    preampDb: Math.min(settings.preampDb, 0),
     peakGainDb,
     peakFrequencyHz,
     stageCount,

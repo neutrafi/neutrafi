@@ -45,7 +45,7 @@ export function HomePage({
   onTabChange,
   sampleRate,
 }: HomePageProps) {
-  const { enabled, bypassed } = useCorrection()
+  const { enabled, bypassed, headroomDb } = useCorrection()
 
   const measuredPoints = useMemo<ResponsePoint[]>(
     () => targetPoints.map((point) => ({ hz: point.hz, db: point.db + measuredError(point.hz) })),
@@ -182,7 +182,7 @@ export function HomePage({
 
           <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
 
-          <HeadroomMeter />
+          <HeadroomMeter headroomDb={headroomDb} />
 
           <button
             type="button"

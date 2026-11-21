@@ -18,6 +18,7 @@ export function PopoverPage() {
     <CorrectionProvider
       enabled={correction.snapshot?.settings.enabled ?? false}
       bypassed={correction.snapshot?.bypassed ?? false}
+      headroomDb={correction.snapshot?.headroomDb ?? null}
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
     >
@@ -27,7 +28,7 @@ export function PopoverPage() {
 }
 
 function PopoverPanel() {
-  const { bypassed, enabled } = useCorrection()
+  const { bypassed, enabled, headroomDb } = useCorrection()
   const [volume, setVolume] = useState(68)
   const [bass, setBass] = useState(2)
   const [tilt, setTilt] = useState(-6)
@@ -91,7 +92,7 @@ function PopoverPanel() {
           <div className="w-[160px]">
             <CorrectionControls compact profileLabel="speaker & room" />
             <hr className="my-2 border-[var(--nf-color-border-subtle)]" />
-            <HeadroomMeter compact />
+            <HeadroomMeter compact headroomDb={headroomDb} />
             <div className="mt-2">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="nf-eyebrow">Bass</span>
