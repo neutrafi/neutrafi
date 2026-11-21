@@ -291,6 +291,21 @@ impl CorrectionBank {
             .sum()
     }
 
+    /// Filter cascade response in dB for one channel (0 = left, 1 = right),
+    /// excluding the preamp. Stages that apply only to the other channel are
+    /// left out, so per-channel headroom sees exactly what that channel plays.
+    pub fn channel_filter_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
+        self.stages()
+            .iter()
+            .filter(|stage| stage.channel.applies_to(channel))
+            .map(|stage| {
+                stage
+                    .coeffs
+                    .response_db(frequency_hz, self.sample_rate as f32)
+            })
+            .sum()
+    }
+
     /// Active-stage response in dB, including the applied preamp.
     pub fn response_db(&self, frequency_hz: f32) -> f32 {
         self.filter_response_db(frequency_hz) + self.preamp_db

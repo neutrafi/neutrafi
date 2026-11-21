@@ -85,8 +85,9 @@ input
   -> dedicated Correction stage (nf-correction; room or headphone bands)
        active: correction preamp + per-channel biquad cascade
        bypassed/off: correction preamp only (A/B level matching)
-  -> Tone stage: preamp (auto-headroom) -> target + user-EQ bank
+  -> Tone stage: preamp -> target + user-EQ bank
        wet mixed with preamped post-correction dry
+       automatic headroom applied to each branch before the crossfade
   -> output trim
   -> mono fold-down
   -> solo L/R
@@ -105,7 +106,16 @@ the original bit-exact pass-through; this is why old sessions sound unchanged.
 | `corr` | Correction enabled | on | Off is the level-matched correction preamp; tone keeps running (stored legacy documents are bit-exact) |
 | `bypass` | Bypass | off | Independent of `corr`; same preamp-only A/B |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
-| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Applied in the tone stage before its filters |
+| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the tone stage before its filters. Automatic headroom is separate (see below) |
+
+**Automatic headroom** cancels the composite peak of each played branch
+(correction cascade, correction graphic, target and user graphic, user
+parametric stages and preamps) on a dense log grid from 10 Hz to Nyquist, per
+channel, so a full-scale input stays at or below 0 dBFS. The dry, active-wet and
+bypass-wet branches each get their own gain, measured on the control thread and
+ramped over 10 ms. The gain is clamped to −48 dB. It is controlled by the
+profile's `safety.autoGain` (default on); off restores the pre-headroom output
+level. Only the correction stage's own preamp remains when it is off.
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently fall back to zero-latency |
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |

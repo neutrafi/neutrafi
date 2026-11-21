@@ -322,6 +322,8 @@ pub struct LoadedProfile {
     /// graphic biquads, one per centre.
     pub correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
     pub channel_delay_ms: [f32; 2],
+    /// Automatic headroom switch, from the profile's `safety.autoGain`.
+    pub auto_headroom: bool,
     /// Tone stage: selected target, user EQ and safety headroom. This is the
     /// document compiled into the plugin's tone bank after correction.
     pub tone_eq: GlobalEq,
@@ -512,8 +514,10 @@ pub fn load_profile_by_id_with_target(
         }
         _ => [0.0; 2],
     };
+    let auto_headroom = profile.safety.auto_gain;
     Ok(LoadedProfile {
         channel_delay_ms,
+        auto_headroom,
         id: profile.id,
         name: profile.name,
         designed_sample_rate: profile.output.sample_rate,
@@ -743,10 +747,12 @@ impl CurvePreview {
         tone_bank: &ToneBank,
         tone_without_target: &ToneBank,
         target: Option<&TargetRef>,
+        headroom_active_db: f32,
     ) -> Self {
         let frequencies = graph_frequencies();
         // Correction view: profile correction plus user EQ/safety, without the
-        // target. Result view: the complete correction + tone chain.
+        // target. Result view: the complete correction + tone chain, plus the
+        // automatic headroom the active branch plays.
         let correction_db: Vec<f32> = frequencies
             .iter()
             .map(|frequency| {
@@ -767,7 +773,9 @@ impl CurvePreview {
         let result_db: Vec<f32> = frequencies
             .iter()
             .map(|frequency| {
-                (correction_bank.response_db(*frequency) + tone_bank.response_db(*frequency))
+                (correction_bank.response_db(*frequency)
+                    + tone_bank.response_db(*frequency)
+                    + headroom_active_db)
                     .clamp(-120.0, 48.0)
             })
             .collect();
@@ -928,15 +936,19 @@ impl ProfileRuntime {
                     "Using the correction stored in the plugin state".to_string()
                 };
                 let flat_correction = CorrectionCoreBank::flat(sample_rate);
+                // Stored documents have no safety block, so automatic headroom
+                // keeps its default (on).
+                let banks = BankSet::new(flat_correction, tone_bank, true);
                 self.preview = CurvePreview::compute(
                     &flat_correction,
                     &tone_bank,
                     &base_bank,
                     selected_target.as_ref(),
+                    banks.applied_headroom().wet_db,
                 );
                 // Legacy documents contain the whole chain, so their Correction
                 // switch keeps the original bit-exact pass-through.
-                Some(BankSet::new(flat_correction, tone_bank, true))
+                Some(banks)
             }
             ProfileMode::FollowActiveDesktop | ProfileMode::Fixed => {
                 let Some(profiles_dir) = profiles_dir else {
@@ -1021,11 +1033,14 @@ impl ProfileRuntime {
                         } else {
                             loaded.notes.join("; ")
                         };
+                        let banks = BankSet::new(correction_bank, tone_bank, false)
+                            .with_auto_headroom(loaded.auto_headroom);
                         self.preview = CurvePreview::compute(
                             &correction_bank,
                             &tone_bank,
                             &tone_without_target,
                             loaded.target.as_ref(),
+                            banks.applied_headroom().wet_db,
                         );
 
                         // Polling re-reads the same files every 300 ms. Only
@@ -1038,6 +1053,7 @@ impl ProfileRuntime {
                                 && previous.correction == loaded.correction
                                 && previous.correction_graphic_db == loaded.correction_graphic_db
                                 && previous.channel_delay_ms == loaded.channel_delay_ms
+                                && previous.auto_headroom == loaded.auto_headroom
                                 && previous.tone_eq == loaded.tone_eq
                                 && previous.tone_eq_without_target == loaded.tone_eq_without_target
                                 && previous.target == loaded.target
@@ -1046,7 +1062,7 @@ impl ProfileRuntime {
                         if unchanged {
                             None
                         } else {
-                            Some(BankSet::new(correction_bank, tone_bank, false))
+                            Some(banks)
                         }
                     }
                     Err(error) => self.fail(error),
@@ -2254,6 +2270,12 @@ mod tests {
             .is_some());
         let with_target = runtime.editor_snapshot(48_000, vec![], preference);
         assert!(with_target.target_db[0] > 1.0);
-        assert!(with_target.result_db[0] > profile_mode.result_db[0]);
+        // The played result includes automatic headroom. A strong Preference
+        // target overshoots 0 dBFS at the bass, so headroom pulls the result
+        // curve back under 0 dB rather than letting it rise with the target.
+        assert!(
+            with_target.result_db.iter().all(|value| *value <= 0.01),
+            "played result must stay at or below 0 dB with headroom on"
+        );
     }
 }
