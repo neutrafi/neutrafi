@@ -9,7 +9,7 @@ describe('PhoneHandoff', () => {
     resetMockBackend()
   })
 
-  it('starts a survey, pairs in the browser mock and tracks each position', async () => {
+  it('starts a measurement, pairs in the browser mock and tracks each position', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     render(<PhoneHandoff name="Studio room" pointCount={9} onClose={onClose} />)
@@ -53,12 +53,12 @@ describe('PhoneHandoff', () => {
     expect(screen.getByTestId('phone-position-2')).toHaveTextContent('Current')
   })
 
-  it('can stop the survey from the sheet', async () => {
+  it('can stop the measurement from the sheet', async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
     render(<PhoneHandoff onClose={onClose} />)
     await screen.findByTestId('phone-handoff-code')
-    await user.click(screen.getByRole('button', { name: 'Stop survey' }))
+    await user.click(screen.getByRole('button', { name: 'Stop measurement' }))
     expect(onClose).toHaveBeenCalled()
   })
 })

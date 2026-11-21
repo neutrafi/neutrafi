@@ -14,7 +14,7 @@ export function CheckOverview({
       <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Check</h1>
       <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
         Audition the mix through other playback systems, then compare mono, solo, reference level
-        and correction A/B. Checks are temporary and never change the saved profile.
+        and Correction compare. Checks are temporary and never change the saved profile.
       </p>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
@@ -29,7 +29,7 @@ export function CheckOverview({
             Hear your mix on laptop, phone, earbuds, car, club and TV. Emulation is level-matched;
             built-ins are original parametric approximations, not vendor curves.
           </p>
-          <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Up to 4 devices at once · Built-in model / Your file
           </p>
           <Button className="mt-3 self-start" size="sm" onClick={onTranslation}>
@@ -46,10 +46,10 @@ export function CheckOverview({
             Compare
           </h2>
           <p className="mt-1 flex-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Reference level, mono, L/R solo and gain-matched correction A/B. Everything here is
+            Reference level, mono, L/R solo and gain-matched Correction before and after. Everything here is
             temporary and reverts when you leave the screen.
           </p>
-          <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Solo is not a balance change · notes are saved locally
           </p>
           <Button className="mt-3 self-start" size="sm" variant="secondary" onClick={onCompare}>

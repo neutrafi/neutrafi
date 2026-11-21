@@ -399,7 +399,7 @@ export function VolumeKnob({
       </div>
 
       {hint && (
-        <p className="mt-1.5 max-w-[220px] text-center font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-1.5 max-w-[220px] text-center font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           {hint}
         </p>
       )}

@@ -80,12 +80,12 @@ export function AppLevelRow({
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[12px] font-medium">{app.name}</span>
             {app.muted && !excluded && (
-              <span className="shrink-0 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
+              <span className="shrink-0 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
                 Muted
               </span>
             )}
           </div>
-          <p className="truncate font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="truncate font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {app.identifier}
           </p>
         </div>
@@ -114,7 +114,7 @@ export function AppLevelRow({
       </div>
 
       {excluded ? (
-        <p className="col-span-2 flex items-center gap-1.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)] lg:col-span-1">
+        <p className="col-span-2 flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] lg:col-span-1">
           <ShieldOff className="h-3 w-3" aria-hidden="true" />
           Bypassed · direct path, no gain or DSP
         </p>
@@ -207,7 +207,7 @@ export function AppLevelRow({
       </div>
 
       {disabledReason && (
-        <p className="col-span-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)] lg:col-span-4">
+        <p className="col-span-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] lg:col-span-4">
           {disabledReason}
         </p>
       )}

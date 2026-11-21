@@ -90,8 +90,8 @@ export function SampleRateDialog({
       </label>
 
       {surveyActive && (
-        <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
-          Exit the survey first. Rate changes are disabled while measuring.
+        <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+          Finish or exit the measurement first. Rate changes are disabled while measuring.
         </p>
       )}
       {error && (

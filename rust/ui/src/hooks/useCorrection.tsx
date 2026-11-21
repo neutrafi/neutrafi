@@ -189,8 +189,8 @@ export function CorrectionProvider({
   useEffect(() => () => clearTimer(), [clearTimer])
 
   useEffect(() => {
-    // Space and B both hold-to-bypass. Listeners run in the capture phase so B
-    // supersedes the older toggle-on-keydown handler for the same key.
+    // Space and B both hold-to-bypass: tap = momentary, hold > 600 ms latches.
+    // Capture phase so focused controls cannot swallow the key first.
     const isSpace = (event: KeyboardEvent) => event.code === 'Space'
     const isB = (event: KeyboardEvent) => event.key === 'b' || event.key === 'B'
     const blocked = (event: KeyboardEvent) => event.metaKey || event.ctrlKey || event.altKey
@@ -200,7 +200,6 @@ export function CorrectionProvider({
         if (isEditableTarget(event.target)) return
       } else if (isB(event)) {
         if (isTextTarget(event.target)) return
-        event.stopPropagation()
       } else return
       event.preventDefault()
       beginBypass()

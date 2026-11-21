@@ -52,7 +52,7 @@ function RoomVerifyScorecard({
           </h2>
         </div>
         <span
-          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[9px] font-semibold"
+          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold"
           style={{ background: tone.surface, color: tone.color }}
           data-testid="verify-role-outcome"
         >
@@ -68,7 +68,7 @@ function RoomVerifyScorecard({
           {result.rmsAfterDb.toFixed(1)}
         </span>
         <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
-        <span className="ml-auto font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+        <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
           was {result.rmsBeforeDb.toFixed(1)} dB · 0.5–10 kHz
         </span>
       </div>
@@ -178,7 +178,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
       <div className="mt-2">
         <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Verify</h1>
         <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-          Re-check a saved room profile with the same output and microphone. Quiet room, mic at ear
+          Verify a saved room profile with the same output and microphone. Quiet room, mic at ear
           height.
         </p>
       </div>
@@ -196,9 +196,9 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
             <p className="text-[11px] font-semibold text-[var(--nf-color-feedback-warning)]">
               Room changed
             </p>
-            <p className="text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
-              The drift fingerprint moved since the last survey. Quick re-verify one point, or run a
-              new survey if the furniture moved.
+            <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              The drift fingerprint moved since the last measurement. Quick re-verify one point, or run a
+              new measurement if the furniture moved.
             </p>
           </div>
         </div>
@@ -266,7 +266,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                   Full verification · 3 points, ~3 min
                 </Button>
               </div>
-              <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Quick re-verify uses one held-out point at the seat. The microphone and output must
                 match the profile.
               </p>
@@ -285,7 +285,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                     aria-pressed={outcome === item.value}
                     onClick={() => setOutcome(item.value)}
                     className={cn(
-                      'rounded-chip border px-2 py-1 text-[9px] font-medium transition-colors',
+                      'rounded-chip border px-2 py-1 text-[10px] font-medium transition-colors',
                       outcome === item.value
                         ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
                         : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
@@ -295,7 +295,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Changing this only picks which designed scorecard to show. No audio is measured in
                 the browser preview.
               </p>
@@ -326,7 +326,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                     style={{ width: `calc(${progress}% - 2px)` }}
                   />
                 </div>
-                <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                   {mode === 'quick' ? 'Point 1 of 1' : 'Point 1 of 3'} · listening for the sweep ·
                   do not move the mic
                 </p>
@@ -355,7 +355,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                   latency and clipping against the saved baseline. Accepting updates the profile
                   confidence and date.
                 </p>
-                <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   A below-threshold result is shown, never hidden. Fail offers “Keep previous”.
                 </p>
               </section>
@@ -366,7 +366,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                 <h2 id="verify-curve-title" className="text-[15px] font-semibold">
                   Response overlay
                 </h2>
-                <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                   before · target · after
                 </span>
               </div>

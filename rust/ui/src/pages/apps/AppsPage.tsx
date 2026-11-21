@@ -87,7 +87,7 @@ export function AppsPage() {
   const disabledReason = permissionDenied
     ? 'Per-app levels are paused until System Audio Recording is allowed.'
     : processingOff
-      ? 'Processing is off. Saved levels apply when you turn it on.'
+      ? 'Correction is off. Saved levels apply when you turn it on.'
       : perAppUnsupported
         ? (capability?.detail ??
           'Per-app gain is not available in this build. Apps are listed read-only.')
@@ -100,8 +100,8 @@ export function AppsPage() {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Apps</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Give one app its own attenuation or mute without touching the master. Excluded apps keep
-            their original output path.
+            Turn one app down or mute it without touching the master. A level only ever lowers an
+            app, and apps you exclude skip Correction.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -151,7 +151,7 @@ export function AppsPage() {
           <span className="flex-1">{notice}</span>
           <button
             type="button"
-            className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)] hover:text-foreground"
+            className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)] hover:text-foreground"
             onClick={() => setNotice(null)}
           >
             Dismiss
@@ -205,7 +205,7 @@ export function AppsPage() {
               <h2 id="apps-levels-title" className="text-[12px] font-semibold">
                 App levels
               </h2>
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {state ? `${state.apps.length} of ${state.maxApps} app levels` : 'Loading…'}
               </span>
             </div>
@@ -268,10 +268,6 @@ export function AppsPage() {
           </section>
 
           <div className="mt-3 grid gap-2">
-            <PlatformNote title="Attenuation only">
-              An app’s level only ever reduces its signal (0–100%). Apps that are not playing keep
-              their saved level and apply it when they next play. Excluded apps keep their own path.
-            </PlatformNote>
             {platformNote && <PlatformNote tone="warning">{platformNote}</PlatformNote>}
             {perAppUnsupported && (
               <PlatformNote tone="warning" title="Per-app control is read-only here">
@@ -285,9 +281,8 @@ export function AppsPage() {
                 disabled instead of pretending to lower other apps.
               </PlatformNote>
             )}
-            <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               Capture mode: {perAppCaptureMode(platform)}
-              {state ? ` · ${state.apps.length} of ${state.maxApps} app levels` : ''}
             </p>
           </div>
         </>
@@ -335,7 +330,7 @@ export function AppsPage() {
             </span>
             <div className="min-w-0">
               <p className="text-[11px] font-medium">{pendingRemove.name}</p>
-              <p className="truncate font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <p className="truncate font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {pendingRemove.identifier}
               </p>
             </div>

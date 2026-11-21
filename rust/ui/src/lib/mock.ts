@@ -116,14 +116,14 @@ function startRemoteSurvey(
   pointCount = 9,
   draftId?: string,
 ): RemoteSurveyStatus {
-  if (!remoteOn) mockError('remote.disabled', 'Turn on Remote before starting a phone survey.')
+  if (!remoteOn) mockError('remote.disabled', 'Turn on Remote before starting a phone measurement.')
   if (!remoteSurvey) remoteSurvey = surveySnapshot(name, pointCount)
   if (draftId) mockSavedDraftId = draftId
   return remoteSurveyStatus()
 }
 
 /**
- * Reattach the saved phone survey, as the desktop does after a restart. The
+ * Reattach the saved phone measurement, as the desktop does after a restart. The
  * first position is restored as captured; the phone is still to reconnect.
  */
 function resumeRemoteSurvey(draftId: string): RemoteSurveyResume {
@@ -137,7 +137,7 @@ function resumeRemoteSurvey(draftId: string): RemoteSurveyResume {
   if (!mockSavedDraftId || mockSavedDraftId !== draftId) {
     mockError(
       'remote.survey.link_unknown',
-      'No phone pairing was saved for this survey on this desktop. Start a phone hand-off to pair a phone.',
+      'No phone pairing was saved for this measurement on this desktop. Start a phone hand-off to pair a phone.',
     )
   }
   if (!remoteOn) mockError('remote.disabled', 'Turn on Remote to reconnect your phone.')
@@ -147,7 +147,7 @@ function resumeRemoteSurvey(draftId: string): RemoteSurveyResume {
       "This survey's phone pairing expired after 30 days. Start a new phone hand-off from the calibration survey.",
     )
   }
-  if (remoteSurvey) mockError('remote.survey.active', 'A room survey is already active.')
+  if (remoteSurvey) mockError('remote.survey.active', 'A room measurement is already active.')
   const survey = surveySnapshot('Phone measurement', 9)
   survey.surveyId = `srv_resumed_${survey.pointCount}`
   survey.resumed = true

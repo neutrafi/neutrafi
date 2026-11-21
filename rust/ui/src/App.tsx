@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
+import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
@@ -32,7 +33,6 @@ import { OnboardingHost } from '@/onboarding/OnboardingHost'
 import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import { SoundPage } from '@/pages/SoundPage'
 import type { HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
-import { cn } from '@/lib/utils'
 
 function initialTab(): AppTabId {
   if (typeof window === 'undefined') return 'home'
@@ -75,7 +75,7 @@ export default function App() {
 function MainWindow() {
   const eq = useEq()
   const correction = useCorrectionStage()
-  const { audio, toast, busy } = eq
+  const { toast, busy } = eq
   const [activeTab, setActiveTab] = useState<AppTabId>(initialTab)
   const [soundView, setSoundView] = useState<'eq' | 'target'>('eq')
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
@@ -219,9 +219,8 @@ function MainWindow() {
         onSaveTarget={onSaveTarget}
         onSaveHeadphoneProfile={onSaveHeadphoneProfile}
         eq={eq}
-        audio={audio}
         busy={busy}
-        toast={toast}
+        notice={toast}
       />
     </CorrectionProvider>
   )
@@ -249,9 +248,8 @@ function MainShell({
   onSaveTarget,
   onSaveHeadphoneProfile,
   eq,
-  audio,
   busy,
-  toast,
+  notice,
 }: {
   activeTab: AppTabId
   onTabChange: (tab: AppTabId) => void
@@ -272,11 +270,10 @@ function MainShell({
   onSaveTarget: () => Promise<void>
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<Profile>
   eq: EqController
-  audio: ReturnType<typeof useEq>['audio']
   busy: boolean
-  toast: ReturnType<typeof useEq>['toast']
+  notice: DockMessage
 }) {
-  const { enabled, bypassed, releaseBypass, latchBypass } = useCorrection()
+  const { enabled, bypassed } = useCorrection()
   const [calibrateImmersive, setCalibrateImmersive] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<{
     section?: SettingsSection
@@ -296,33 +293,20 @@ function MainShell({
     return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
   }, [onTabChange])
   const { snapshot } = eq
-  const statusLabel = !enabled ? 'Correction off' : bypassed ? 'Bypassed' : 'Corrected'
+  const statusLabel = !enabled ? 'Correction off' : bypassed ? 'Bypassed' : 'Correction on'
   const statusTone = !enabled ? 'danger' : bypassed ? 'bypassed' : 'live'
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const editable =
-        target instanceof HTMLElement &&
-        (target.isContentEditable ||
-          ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
-          target.closest('[role="slider"], [role="tab"], [role="switch"]'))
       if ((event.metaKey || event.ctrlKey) && !event.altKey && /^[1-7]$/.test(event.key)) {
         event.preventDefault()
         onTabChange(APP_TABS[Number(event.key) - 1].id)
         return
       }
-      if (editable) return
-      if ((event.key === 'b' || event.key === 'B') && !event.metaKey && !event.ctrlKey) {
-        if (!enabled) return
-        event.preventDefault()
-        if (bypassed) releaseBypass()
-        else latchBypass()
-      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [bypassed, enabled, latchBypass, onTabChange, releaseBypass])
+  }, [onTabChange])
 
   return (
     <AppShell
@@ -336,7 +320,7 @@ function MainShell({
       signalActive={enabled}
       sampleRate={snapshot.sampleRate}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
-      toast={<Toast toast={toast} />}
+      notice={notice}
     >
       {profileError && (
         <div
@@ -363,13 +347,9 @@ function MainShell({
       {activeTab === 'sound' && (
         <SoundPage
           snapshot={snapshot}
-          audio={audio}
           busy={busy}
           view={soundView}
           onViewChange={onSoundViewChange}
-          onToggleEnabled={eq.setEnabled}
-          onToggleAudio={() => void eq.toggleAudio()}
-          onApplyLive={() => void eq.applyLive()}
           onReset={() => void eq.resetAll()}
           onPreamp={eq.setPreamp}
           onGraphicBand={eq.setGraphicBand}
@@ -402,27 +382,5 @@ function MainShell({
       )}
       <OnboardingHost />
     </AppShell>
-  )
-}
-
-function Toast({ toast }: { toast: ReturnType<typeof useEq>['toast'] }) {
-  const tone =
-    toast.tone === 'good'
-      ? 'text-[var(--nf-color-feedback-live)]'
-      : toast.tone === 'error'
-        ? 'text-[var(--nf-color-feedback-danger)]'
-        : 'text-[var(--nf-color-text-secondary)]'
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      data-testid="toast"
-      className={cn(
-        'pointer-events-none fixed bottom-4 right-4 z-50 max-w-[360px] rounded-control border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] px-3 py-2 font-mono text-[10px] shadow-overlay',
-        tone,
-      )}
-    >
-      {toast.text}
-    </div>
   )
 }

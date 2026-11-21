@@ -158,7 +158,7 @@ export const remoteSurveyStart = (
 ): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_start', { name, pointCount, outputRoute, draftId })
 
-/** Reattach the phone survey saved for a draft after a desktop restart. */
+/** Reattach the phone measurement saved for a draft after a desktop restart. */
 export const remoteSurveyResume = (draftId: string): Promise<RemoteSurveyResume> =>
   call<RemoteSurveyResume>('remote_survey_resume', { draftId })
 

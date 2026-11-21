@@ -11,7 +11,7 @@ export function SurveyPhases({ flow, stepIndex }: { flow: SurveyFlow; stepIndex:
   const phases = surveyPhases(flow)
   const current = phaseIndexFor(flow, stepIndex)
   return (
-    <nav aria-label="Survey phases" data-testid="survey-phases">
+    <nav aria-label="Measurement phases" data-testid="survey-phases">
       <ol className="flex flex-wrap items-center gap-x-1 gap-y-1">
         {phases.map((phase, index) => {
           const active = index === current

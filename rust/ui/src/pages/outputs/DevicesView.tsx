@@ -77,7 +77,7 @@ export function DevicesView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[12px] font-semibold">Stereo outputs</h2>
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {outputs.length} found · {active ? `${active.name} active` : 'none active'} · only
             stereo outputs appear
           </p>
@@ -113,7 +113,7 @@ export function DevicesView({
           <div className="min-w-0 flex-1">
             <p className="font-semibold">{disconnected.name} is disconnected</p>
             <p>
-              Playing through {active?.name ?? 'the system default'}. The profile and A/B pair are
+              Playing through {active?.name ?? 'the system default'}. The profile and Compare pair are
               kept; routes wait for a rebind.
             </p>
           </div>
@@ -204,12 +204,12 @@ export function DevicesView({
             </label>
           </div>
         </div>
-        <p className="mt-1.5 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Off by default to avoid surprise speaker activation. Silence stops playback instead of
           rerouting. The profile is kept unless Silence is chosen.
         </p>
-        <p className="mt-1 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Rate changes are disabled while a survey is running. {sampleRateNote(state.platform)}
+        <p className="mt-1 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          Rate changes are disabled while a measurement is running. {sampleRateNote(state.platform)}
         </p>
       </section>
 
@@ -221,8 +221,8 @@ export function DevicesView({
       )}
 
       {state.surveyActive && (
-        <PlatformNote tone="warning" className="mt-2" title="Survey is running">
-          Finish or exit the survey before changing an output rate. Measurement depends on a stable
+        <PlatformNote tone="warning" className="mt-2" title="Measurement is running">
+          Finish or exit the measurement before changing an output rate. Measurement depends on a stable
           clock.
         </PlatformNote>
       )}

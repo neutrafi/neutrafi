@@ -127,5 +127,5 @@ export function mockDraft(now = Date.now()): HubDraftModel {
 
 export const HUB_IR_IMPORT = {
   last: 'studio.ir.wav · 12 Mar · mono 48 kHz',
-  note: 'Live convolution needs the FIR engine (R2).',
+  note: 'Applying it live is not available yet.',
 } as const

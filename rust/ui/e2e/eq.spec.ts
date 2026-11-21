@@ -117,3 +117,17 @@ test('Target shows Auditioning vs Saved and keeps a sticky save bar in view', as
   await page.keyboard.press('End')
   await expect(bar).toBeInViewport({ ratio: 1 })
 })
+
+test('Settings > General stops system audio once it is running', async ({ page }) => {
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
+  await page.getByTestId('settings-gear').click()
+  await page.getByRole('button', { name: 'General' }).click()
+  const stop = page.getByTestId('stop-system-audio')
+  await expect(stop).toBeEnabled()
+  await stop.click()
+  await expect(stop).toBeDisabled()
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await expect(page.getByTestId('audio-start')).toBeVisible()
+})

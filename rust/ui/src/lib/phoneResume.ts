@@ -21,7 +21,7 @@ export function phoneResumeNotice(
     return { tone: 'warning', text: `Phone not reconnected. ${survey.joinRejection}` }
   }
   if (survey.completed) {
-    return { tone: 'live', text: 'Survey complete. Every position is stored on this desktop.' }
+    return { tone: 'live', text: 'Measurement complete. Every position is stored on this desktop.' }
   }
   if (survey.phoneJoined) {
     return { tone: 'live', text: `Phone reconnected — continuing at position ${survey.pointIndex}` }
@@ -36,7 +36,7 @@ export function phoneResumeNotice(
 export function resumeErrorNotice(error: unknown): PhoneResumeNotice | null {
   const code = errorField(error, 'code')
   if (code === 'remote.survey.link_unknown') return null
-  const message = errorField(error, 'message') || 'The phone survey could not be resumed.'
+  const message = errorField(error, 'message') || 'The phone measurement could not be resumed.'
   return { tone: 'warning', text: `Phone not reconnected. ${message}` }
 }
 

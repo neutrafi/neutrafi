@@ -51,14 +51,14 @@ export function RouteRow({
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="truncate text-[12px] font-medium">{route.name}</span>
             {tag && (
-              <span className="rounded-badge border border-[var(--accent)] px-1 font-mono text-[8px] leading-4 text-[var(--accent)]">
+              <span className="rounded-badge border border-[var(--accent)] px-1 font-mono text-[10px] leading-4 text-[var(--accent)]">
                 {tag}
               </span>
             )}
             {active && <StatusBadge label="Used" tone="live" />}
             {unavailable && <StatusBadge label="Unavailable" tone="danger" />}
           </div>
-          <p className="font-mono text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
             Outputs {route.leftChannel}–{route.rightChannel} · {deviceName}
           </p>
         </div>
@@ -79,7 +79,7 @@ export function RouteRow({
         <span className="font-mono text-[10px]">{formatBalance(route.balance)}</span>
       </div>
       <div className="flex items-center gap-2 lg:block">
-        <span className="nf-eyebrow lg:hidden">A/B</span>
+        <span className="nf-eyebrow lg:hidden">Compare</span>
         <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
           {tag ?? '—'}
         </span>

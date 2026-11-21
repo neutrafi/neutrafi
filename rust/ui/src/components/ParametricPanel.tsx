@@ -24,7 +24,7 @@ export function ParametricPanel({ bands, onChange, onAdd, onRemove }: Parametric
     <section className="flex flex-col p-6">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-[13px] font-medium tracking-[-0.01em]">Parametric</h2>
-        <span className="font-mono text-[9.5px] text-muted-foreground">{bands.length} / 16</span>
+        <span className="font-mono text-[10px] text-muted-foreground">{bands.length} / 16</span>
       </div>
 
       {bands.length === 0 ? (
@@ -33,7 +33,7 @@ export function ParametricPanel({ bands, onChange, onAdd, onRemove }: Parametric
         </p>
       ) : (
         <>
-          <div className="mt-4 grid grid-cols-[14px_52px_1fr_1fr_1fr_1fr_18px] gap-1 px-1 pb-1 text-[9px] text-muted-foreground">
+          <div className="mt-4 grid grid-cols-[14px_52px_1fr_1fr_1fr_1fr_18px] gap-1 px-1 pb-1 text-[10px] text-muted-foreground">
             <span />
             <span>Type</span>
             <span>Freq</span>

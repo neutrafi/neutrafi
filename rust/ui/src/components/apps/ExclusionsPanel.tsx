@@ -86,7 +86,7 @@ export function ExclusionsPanel({
     try {
       const next = await removeExclusion(pendingRemove.id)
       onState(next)
-      onToast(`${pendingRemove.name} rejoins processing after the tap rebuilds.`)
+      onToast(`${pendingRemove.name} rejoins Correction after the tap rebuilds.`)
       setPendingRemove(null)
     } catch (caught) {
       setError(messageOf(caught))
@@ -116,7 +116,7 @@ export function ExclusionsPanel({
       )}
 
       {applied && (
-        <p className="font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           The live tap leaves these process objects out of capture. An app that is not running is
           excluded as soon as it starts.
         </p>
@@ -127,7 +127,7 @@ export function ExclusionsPanel({
           <h2 id="exclusions-list-title" className="text-[12px] font-semibold">
             Excluded apps
           </h2>
-          <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {state.exclusions.length} excluded
           </span>
         </div>
@@ -151,20 +151,20 @@ export function ExclusionsPanel({
                 className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[180px_220px_minmax(0,1fr)_auto]"
               >
                 <span className="truncate text-[12px] font-medium">{app.name}</span>
-                <span className="truncate font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                <span className="truncate font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
                   {app.identifier}
                 </span>
                 <span className="col-span-2 flex flex-col gap-0.5 sm:col-span-1">
                   <span
                     className={cn(
-                      'font-mono text-[9px] font-medium',
+                      'font-mono text-[10px] font-medium',
                       STATUS_COPY[statusOf(app)].className,
                     )}
                     data-testid={`exclusion-status-${app.id}`}
                   >
                     {STATUS_COPY[statusOf(app)].label}
                   </span>
-                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                     {STATUS_COPY[statusOf(app)].detail}
                   </span>
                 </span>
@@ -221,7 +221,7 @@ export function ExclusionsPanel({
         </form>
         <p
           id={`${inputId}-help`}
-          className="mt-1.5 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
+          className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
         >
           Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
         </p>
@@ -240,7 +240,7 @@ export function ExclusionsPanel({
                 {app.name}
               </Button>
             ))}
-            <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               Edition variants share the same identifier.
             </span>
           </div>

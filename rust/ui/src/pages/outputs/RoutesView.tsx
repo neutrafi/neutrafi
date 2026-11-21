@@ -73,7 +73,7 @@ export function RoutesView({
       )
       void run(() => setAbPair(next))
     } else {
-      setAbNote('Select exactly two routes to enable A/B.')
+      setAbNote('Select exactly two routes to enable Compare.')
     }
   }
 
@@ -85,8 +85,8 @@ export function RoutesView({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-[12px] font-semibold">Routes</h2>
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-            {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} · A/B{' '}
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} · Compare{' '}
             {abDraft.length === 2 ? 'ready' : 'incomplete'}
           </p>
         </div>
@@ -104,7 +104,7 @@ export function RoutesView({
       {nonStereo.length > 0 && (
         <p
           role="status"
-          className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]"
+          className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
         >
           <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
           {nonStereo.length === 1 ? nonStereo[0].name : `${nonStereo.length} routes`} use a
@@ -141,10 +141,10 @@ export function RoutesView({
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 id="ab-pair-title" className="text-[12px] font-semibold">
-              A/B monitor pair
+              Compare pair
             </h2>
-            <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-              Select exactly two routes. Each keeps its own level; correction does not change.
+            <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              Select exactly two routes. Each keeps its own level; Correction does not change.
             </p>
           </div>
           <Button
@@ -153,10 +153,10 @@ export function RoutesView({
             disabled={abDraft.length !== 2}
             onClick={() => void run(() => switchAb())}
           >
-            A/B switch
+            Switch
           </Button>
         </div>
-        <ul className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="A/B pair candidates">
+        <ul className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="Compare pair candidates">
           {state.routes.map((route) => {
             const id = `ab-${route.id}`
             return (
@@ -170,7 +170,7 @@ export function RoutesView({
                   {route.name}
                 </label>
                 {route.unavailable && (
-                  <span className="font-mono text-[9px] text-[var(--nf-color-feedback-danger)]">
+                  <span className="font-mono text-[10px] text-[var(--nf-color-feedback-danger)]">
                     Unavailable
                   </span>
                 )}
@@ -181,7 +181,7 @@ export function RoutesView({
         {abNote && (
           <p
             role="status"
-            className="mt-2 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]"
+            className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]"
           >
             {abNote}
           </p>
@@ -190,7 +190,7 @@ export function RoutesView({
 
       <PlatformNote className="mt-3">
         Routes are channel mappings on one device. Groups play one mix on several devices
-        (experimental). A/B fades through silence for 30 ms and never changes correction.
+        (experimental). Compare fades through silence for 30 ms and never changes Correction.
       </PlatformNote>
 
       {editor && (

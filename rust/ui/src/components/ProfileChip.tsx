@@ -120,7 +120,7 @@ export function ProfileChip({
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-[12px] font-medium">{profile.name}</span>
-                  <span className="block font-mono text-[9px] leading-4 opacity-70">
+                  <span className="block font-mono text-[10px] leading-4 opacity-70">
                     {profile.meta}
                   </span>
                 </span>

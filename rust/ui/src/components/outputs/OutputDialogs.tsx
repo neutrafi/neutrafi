@@ -43,7 +43,7 @@ export function DeviceWriteDialog({
         </span>
         <div className="min-w-0">
           <p className="text-[11px] font-medium">{device.name}</p>
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Hardware volume · shared with every app · persists after quit
           </p>
         </div>
@@ -105,8 +105,8 @@ export function DeviceLostDialog({
           channel numbers; rebind a route when the device returns.
         </p>
       </div>
-      <p className="mt-3 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-        Last used 2 min ago · profile and A/B pair kept
+      <p className="mt-3 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        Last used 2 min ago · profile and Compare pair kept
       </p>
     </AccessibleDialog>
   )
@@ -159,7 +159,7 @@ export function RebindDialog({
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
-          <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Never guesses channel numbers when the channel count differs.
           </p>
         </div>

@@ -284,17 +284,26 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
               What Neutrafi accepts
             </h2>
             <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-              <li>ParametricEQ with a Preamp line and PK, LSC or HSC filters.</li>
-              <li>GraphicEQ kept as a response table; no fitting or extrapolation.</li>
-              <li>Two-column frequency/gain rows; raw tables normalise to 0 dB at 1 kHz.</li>
-              <li>Correction gain caps are +6 dB boost and −12 dB cut.</li>
-              <li>Duplicate or non-monotonic frequencies are rejected with the line number.</li>
+              <li>AutoEQ ParametricEQ or GraphicEQ files, or a text file of frequency and gain.</li>
+              <li>Boost is limited to +6 dB and cut to −12 dB.</li>
+              <li>A bad line is reported with its line number.</li>
             </ul>
-            <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-              Your file stays on this machine. Licence and attribution for the data are your
-              responsibility; Neutrafi stores the file’s SHA-256 and does not ship headphone
-              curves.
-            </p>
+            <details className="mt-3">
+              <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--accent)] hover:underline">
+                Details
+              </summary>
+              <ul className="mt-2 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                <li>ParametricEQ needs a Preamp line and PK, LSC or HSC filters.</li>
+                <li>GraphicEQ is kept as a response table; nothing is fitted or extrapolated.</li>
+                <li>Plain tables are normalised to 0 dB at 1 kHz.</li>
+                <li>Duplicate or out-of-order frequencies are rejected.</li>
+              </ul>
+              <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                Your file stays on this machine. Licence and attribution for the data are your
+                responsibility; Neutrafi keeps a SHA-256 fingerprint of the file and does not ship
+                headphone curves.
+              </p>
+            </details>
           </aside>
         </div>
       </div>

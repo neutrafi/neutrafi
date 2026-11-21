@@ -90,7 +90,7 @@ export function AddAppDialog({
       closeLabel="Close add application"
       footer={
         <>
-          <span className="mr-auto font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <span className="mr-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {state.apps.length} of {state.maxApps} app levels used
           </span>
           <Button type="button" variant="ghost" onClick={onClose}>
@@ -149,7 +149,7 @@ export function AddAppDialog({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[11px] font-medium">{app.name}</span>
-                    <span className="block truncate font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                    <span className="block truncate font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                       {app.identifier}
                     </span>
                   </span>
@@ -194,7 +194,7 @@ export function AddAppDialog({
             Add ID
           </Button>
         </div>
-        <p className="mt-1.5 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Unknown IDs save as “Waiting for this app”. Already-added apps are hidden.
         </p>
         {error && (

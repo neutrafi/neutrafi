@@ -84,7 +84,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
           Check
         </Button>
         <div className="ml-auto flex items-center gap-2">
-          <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-1 font-mono text-[9px] text-[var(--nf-color-feedback-live)]">
+          <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-1 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
             {matchLabel}
           </span>
           <Button variant="secondary" size="sm" onClick={onExit}>
@@ -139,10 +139,10 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                     <Check className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
                 </span>
-                <span className="mt-1 font-mono text-[8px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
+                <span className="mt-1 font-mono text-[10px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
                   {device.provenance === 'built-in' ? 'Built-in model' : 'Your file'}
                 </span>
-                <span className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+                <span className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
                   {isBroken ? 'Missing file' : device.summary}
                 </span>
               </button>
@@ -174,7 +174,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                 {active ? active.name : 'Nothing selected'}
               </h2>
             </div>
-            <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               {selection.length} of {MAX_TRANSLATION_DEVICES} active
             </span>
           </div>
@@ -218,7 +218,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
             {selection.length === 0 && (
               <span
                 id="translation-empty-reason"
-                className="font-mono text-[9px] text-[var(--nf-color-feedback-warning)]"
+                className="font-mono text-[10px] text-[var(--nf-color-feedback-warning)]"
               >
                 Pick at least one device
               </span>
@@ -244,8 +244,8 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
               onValueChange={([value]) => setOffsetDb(value)}
               thumbLabel="Emulation level offset"
             />
-            <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-              Default auto-match ±0.5 dB. Double-click reset in the full build; Match level here.
+            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              Default auto-match ±0.5 dB. Use Match level to re-align.
             </p>
           </div>
         </section>
@@ -271,14 +271,14 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">
                     {device.name}
                   </dt>
-                  <dd className="font-mono text-[8px] uppercase text-[var(--nf-color-text-tertiary)]">
+                  <dd className="font-mono text-[10px] uppercase text-[var(--nf-color-text-tertiary)]">
                     {device.provenance === 'built-in' ? 'built-in' : 'your file'}
                   </dd>
                 </div>
               )
             })}
           </dl>
-          <p className="mt-3 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Exiting restores the un-emulated path with a 30 ms fade. The saved profile is untouched.
           </p>
         </section>

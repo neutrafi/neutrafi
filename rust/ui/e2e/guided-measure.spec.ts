@@ -72,7 +72,7 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('verification-measured')).toBeVisible()
   await expect(page.getByTestId('verification-channels')).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toContainText(
-    'Live processing stayed on during this sweep',
+    'Correction stayed on during this sweep',
   )
   await expect(page.getByTestId('verification-outcome')).toContainText(/Verified|Marginal/)
   await page.getByTestId('survey-primary').click()
@@ -81,7 +81,7 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('profile-chip')).toContainText('Studio room')
 })
 
-test('resumes a survey with restored recordings', async ({ page }) => {
+test('resumes a measurement with restored recordings', async ({ page }) => {
   await startDetailed(page)
   await continueTo(page, 'Microphone')
   await continueTo(page, 'Level & noise')
@@ -99,7 +99,7 @@ test('resumes a survey with restored recordings', async ({ page }) => {
   await expect(page.getByText('restored', { exact: true })).toBeVisible()
 })
 
-test('a too-quiet level check explains the fix and blocks the survey', async ({ page }) => {
+test('a too-quiet level check explains the fix and blocks the measurement', async ({ page }) => {
   await startDetailed(page)
   await continueTo(page, 'Microphone')
   await continueTo(page, 'Level & noise')

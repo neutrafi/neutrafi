@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { navigateTo } from '@/onboarding/navigation'
 import { openWizard } from '@/onboarding/onboardingStore'
 import { Row, SettingsCard, SettingsPanel } from './SettingsParts'
@@ -8,9 +9,28 @@ import { Row, SettingsCard, SettingsPanel } from './SettingsParts'
  * autostart support yet, and a switch that does nothing would be untrue.
  */
 export function GeneralPanel() {
+  const systemAudio = useSystemAudio()
   return (
     <SettingsPanel id="general" title="General">
       <SettingsCard>
+        <Row
+          label="System audio"
+          action={
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!systemAudio.audio.running || systemAudio.busy}
+              onClick={() => void systemAudio.stop()}
+              data-testid="stop-system-audio"
+            >
+              Stop system audio
+            </Button>
+          }
+        >
+          {systemAudio.audio.running
+            ? 'Neutrafi is applying Correction to your Mac’s sound. Stop it to hear the original sound.'
+            : 'System audio is idle. Start it from Correction on Home.'}
+        </Row>
         <Row
           label="Setup guide"
           action={

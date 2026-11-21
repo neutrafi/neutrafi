@@ -113,7 +113,7 @@ test('a phone microphone is chosen in Setup and opens the shared pairing sheet',
 
 test('Quick keeps the mode when resuming a kept draft', async ({ page }) => {
   await startQuick(page)
-  await page.getByRole('button', { name: 'Exit survey' }).click()
+  await page.getByRole('button', { name: 'Exit measurement' }).click()
   await page.getByRole('button', { name: 'Keep draft & exit' }).click()
   await expect(page.getByTestId('hub-draft')).toBeVisible()
   await page.getByRole('button', { name: 'Resume' }).click()

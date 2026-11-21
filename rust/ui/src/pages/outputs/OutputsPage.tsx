@@ -22,7 +22,7 @@ const VIEWS: ReadonlyArray<{
   icon: typeof Volume2
 }> = [
   { id: 'devices', label: 'Devices', icon: Volume2 },
-  { id: 'routes', label: 'Routes & A/B', icon: Cable },
+  { id: 'routes', label: 'Routes & Compare', icon: Cable },
   { id: 'groups', label: 'Groups', icon: FlaskConical },
 ]
 
@@ -94,7 +94,7 @@ export function OutputsPage() {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Outputs</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Pick the device, map channels to routes, and keep an A/B pair for monitoring. Sample
+            Pick the device, map channels to routes, and keep a Compare pair for monitoring. Sample
             rates stay read-only except on macOS.
           </p>
         </div>
@@ -130,7 +130,7 @@ export function OutputsPage() {
           <span className="flex-1">{notice}</span>
           <button
             type="button"
-            className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)] hover:text-foreground"
+            className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)] hover:text-foreground"
             onClick={() => setNotice(null)}
           >
             Dismiss

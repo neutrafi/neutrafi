@@ -51,7 +51,7 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
   }
 
   return (
-    <nav aria-label="Survey steps" className="min-w-0">
+    <nav aria-label="Measurement steps" className="min-w-0">
       <ol className="flex items-center gap-0 overflow-x-auto pb-1" data-testid="survey-step-rail">
         {SURVEY_STEPS.map((step, index) => {
           const current = index === currentIndex
@@ -95,7 +95,7 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
               >
                 <span
                   className={cn(
-                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border font-mono text-[8px] leading-none tabular-nums',
+                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] leading-none tabular-nums',
                     current
                       ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
                       : complete

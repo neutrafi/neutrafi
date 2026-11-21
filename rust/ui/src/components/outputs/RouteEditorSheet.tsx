@@ -179,7 +179,7 @@ export function RouteEditorSheet({
             ))}
           </select>
           {deviceChanged && (
-            <p className="mt-1 flex items-center gap-1.5 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
+            <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
               <AlertTriangle
                 className="h-3 w-3 text-[var(--nf-color-feedback-warning)]"
                 aria-hidden="true"
@@ -244,7 +244,7 @@ export function RouteEditorSheet({
         </div>
 
         {draft.mode !== 'stereo' && (
-          <p className="flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-1.5 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]">
+          <p className="flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             Left-only and right-only silence the other channel; they do not duplicate it.
           </p>
@@ -275,7 +275,7 @@ export function RouteEditorSheet({
             onChange={(event) => patch({ trimDb: Number(event.target.value) })}
           />
           {draft.trimDb > 0 && (
-            <p className="font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
+            <p className="font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
               Positive trim raises the output level; watch the safety headroom.
             </p>
           )}
@@ -307,13 +307,13 @@ export function RouteEditorSheet({
             }
             onChange={(event) => patch({ balance: Number(event.target.value) })}
           />
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             A balance control is not a substitute for speaker placement.
           </p>
         </div>
 
         {duplicate && (
-          <p className="flex items-center gap-1.5 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
+          <p className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
             <AlertTriangle className="h-3 w-3" aria-hidden="true" />
             Another route already uses outputs {draft.leftChannel}–{draft.rightChannel} on this
             device.
@@ -331,7 +331,7 @@ export function RouteEditorSheet({
           </p>
         )}
         {!route && !duplicate && (
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Changes rebuild the session with a 30 ms fade.
           </p>
         )}

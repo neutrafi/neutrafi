@@ -63,7 +63,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   const autoFinishRef = useRef(false)
   const phoneAutoRef = useRef(false)
 
-  // Resume mode: reattach the saved phone survey and report whether the paired
+  // Resume mode: reattach the saved phone measurement and report whether the paired
   // phone has reconnected, where it continues, or why it could not.
   useEffect(() => {
     if (mode !== 'resume') return
@@ -232,14 +232,14 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-4 py-2">
         <Button variant="ghost" size="xs" onClick={() => setCancelOpen(true)}>
           <ChevronLeft className="h-3 w-3" aria-hidden="true" />
-          Exit survey
+          Exit measurement
         </Button>
         <span
           className="hidden h-4 w-px bg-[var(--nf-color-border-subtle)] sm:block"
           aria-hidden="true"
         />
         <div className="min-w-0">
-          <p className="text-[12px] font-semibold leading-4">Speaker &amp; room survey</p>
+          <p className="text-[12px] font-semibold leading-4">Speaker &amp; room measurement</p>
           <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {state.draft.name} · {state.draft.seat} · {SURVEY_FLOWS[flow].label}
           </p>
@@ -369,7 +369,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
             Back
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>
-            Cancel survey
+            Cancel measurement
           </Button>
           <p
             className={cn(
@@ -420,7 +420,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
             className="relative z-10 w-full max-w-[460px] rounded-dialog border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-5 shadow-overlay"
           >
             <h2 id="cancel-survey-title" className="text-[16px] font-semibold">
-              Stop this survey?
+              Stop this measurement?
             </h2>
             <p
               id="cancel-survey-copy"

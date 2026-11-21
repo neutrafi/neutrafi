@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('opens the route editor and saves a renamed route', async ({ page }) => {
-  await page.getByRole('button', { name: 'Routes & A/B' }).click()
+  await page.getByRole('button', { name: 'Routes & Compare' }).click()
   await page.getByRole('button', { name: 'Edit Main Monitors' }).click()
 
   const dialog = page.getByRole('dialog', { name: 'Edit route' })
@@ -22,6 +22,7 @@ test('opens the route editor and saves a renamed route', async ({ page }) => {
 })
 
 test('sample-rate sheet warns on macOS and is disabled on Windows', async ({ page }) => {
+  await page.getByTestId('device-details-out-main').getByText('Details').click()
   const open = page.getByRole('button', {
     name: /Change sample rate for Main Output/,
   })
@@ -35,6 +36,7 @@ test('sample-rate sheet warns on macOS and is disabled on Windows', async ({ pag
 
   await page.goto('/?platform=win')
   await page.getByRole('tab', { name: 'Outputs' }).click()
+  await page.getByTestId('device-details-out-main').getByText('Details').click()
   const disabled = page.getByRole('button', {
     name: /Change sample rate for Main Output/,
   })
@@ -52,7 +54,7 @@ test('device-lost state opens the recovery dialog and routes can be rebound', as
   await lost.getByRole('button', { name: 'Keep playing' }).click()
   await expect(lost).toBeHidden()
 
-  await page.getByRole('button', { name: 'Routes & A/B' }).click()
+  await page.getByRole('button', { name: 'Routes & Compare' }).click()
   await page.getByRole('button', { name: 'Rebind Main Monitors' }).click()
   const rebind = page.getByRole('dialog', {
     name: 'This route was made for a different output',

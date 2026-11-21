@@ -1,5 +1,5 @@
 import { Settings } from 'lucide-react'
-import { isValidElement, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { ToastDock, type DockMessage } from '@/components/ToastDock'
 import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
@@ -20,7 +20,8 @@ interface AppShellProps {
   sampleRate?: number
   hideTabs?: boolean
   children: ReactNode
-  toast?: ReactNode
+  /** Latest status message, docked into the signal strip. */
+  notice?: DockMessage
 }
 
 const SIGNAL_STAGES = ['Apps', 'Correction', 'Tone', 'Safety', 'Output']
@@ -30,13 +31,6 @@ function normalizeStatus(label: string): string {
   if (label === 'Corrected' || label === 'Live' || label === 'Processing') return 'Correction on'
   if (label === 'Preview') return 'Correction off'
   return label
-}
-
-/** The shell's toast prop carries an element wrapping a message; dock that message. */
-function dockMessageFrom(toast: ReactNode): DockMessage | undefined {
-  if (!isValidElement(toast)) return undefined
-  const message = (toast.props as { toast?: DockMessage }).toast
-  return message && typeof message.text === 'string' ? message : undefined
 }
 
 export function SignalStrip({
@@ -108,10 +102,9 @@ export function AppShell({
   sampleRate = 48000,
   hideTabs = false,
   children,
-  toast,
+  notice,
 }: AppShellProps) {
   const status = normalizeStatus(statusLabel)
-  const notice = dockMessageFrom(toast)
   const activeIndex = Math.max(
     0,
     APP_TABS.findIndex((tab) => tab.id === activeTab),
@@ -176,7 +169,7 @@ export function AppShell({
         id="main-content"
         role="tabpanel"
         aria-labelledby={hideTabs ? undefined : `shell-tab-${activeTab}`}
-        aria-label={hideTabs ? 'Speaker and room survey' : undefined}
+        aria-label={hideTabs ? 'Speaker and room measurement' : undefined}
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {children}
@@ -187,7 +180,6 @@ export function AppShell({
           <ToastDock message={notice} />
         </div>
       )}
-      {!notice && toast}
     </div>
   )
 }

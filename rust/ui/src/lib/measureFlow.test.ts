@@ -171,7 +171,7 @@ describe('live measurement wizard flow', () => {
     engine.dispose()
   })
 
-  it('reports no inputs honestly and blocks the survey', async () => {
+  it('reports no inputs honestly and blocks the measurement', async () => {
     const providers: SurveyProviders = {
       listInputs: async () => [],
       permission: async () => ({ status: 'authorized', authorized: true }),

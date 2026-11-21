@@ -9,23 +9,15 @@ import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { suggestedPreamp } from '@/lib/eq'
 import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
-import type { AudioStatus, GlobalEq, ResponsePoint, UiState } from '@/types'
+import type { GlobalEq, ResponsePoint, UiState } from '@/types'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { cn } from '@/lib/utils'
 
 interface SoundPageProps {
   snapshot: UiState
-  /** @deprecated System audio now lives behind the Home Correction switch. */
-  audio?: AudioStatus
   busy: boolean
   view: 'eq' | 'target'
   onViewChange: (view: 'eq' | 'target') => void
-  /** @deprecated The separate EQ "Processing" switch was removed; Correction is the one switch. */
-  onToggleEnabled?: (enabled: boolean) => void
-  /** @deprecated Start/stop system audio moved to the Correction switch. */
-  onToggleAudio?: () => void
-  /** @deprecated Apply live uses the shared system-audio path. */
-  onApplyLive?: () => void
   onReset: () => void
   onPreamp: (value: number) => void
   onGraphicBand: (index: number, gainDb: number) => void

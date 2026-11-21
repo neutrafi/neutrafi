@@ -43,7 +43,7 @@ export function GroupCard({
               tone={blocked ? 'danger' : group.playing ? 'live' : 'bypassed'}
             />
           </div>
-          <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {group.destinations.length} destinations · {(group.sampleRate / 1000).toFixed(1)} kHz ·{' '}
             {blocked ? 'clock mismatch' : 'level matched'}
           </p>
@@ -112,12 +112,12 @@ export function GroupCard({
                   <span className="block truncate">{route?.name ?? 'Missing route'}</span>
                 </label>
               </div>
-              <p className="col-span-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)] sm:col-span-1">
+              <p className="col-span-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] sm:col-span-1">
                 {unavailable
                   ? 'Unavailable'
                   : `Outputs ${route?.leftChannel}–${route?.rightChannel}`}
               </p>
-              <label className="flex items-center gap-1.5 justify-self-end font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <label className="flex items-center gap-1.5 justify-self-end font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 <span className="sr-only">
                   Trim for {route?.name ?? 'destination'} in {group.name}
                 </span>
@@ -160,7 +160,7 @@ export function GroupCard({
         <Button type="button" variant="ghost" size="xs" disabled={disabled} onClick={onDelete}>
           Delete group
         </Button>
-        <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+        <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
           Trims apply live · each destination keeps its own level
         </span>
       </div>

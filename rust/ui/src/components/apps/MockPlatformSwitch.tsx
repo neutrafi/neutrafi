@@ -30,7 +30,7 @@ export function MockPlatformSwitch({ platform }: { platform: Platform }) {
           </button>
         ))}
       </div>
-      <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+      <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
         ?platform={platform}
       </span>
     </div>

@@ -79,7 +79,7 @@ export function DeviceRow({
       : rateUnsupported
         ? sampleRateNote(platform)
         : surveyActive
-          ? 'Exit the survey first.'
+          ? 'Finish or exit the measurement first.'
           : 'Change sample rate'
   const volumeUnsupported =
     input || device.volume === 'none' || device.capabilities?.volume === false
@@ -162,134 +162,133 @@ export function DeviceRow({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="truncate text-[12px] font-medium">{device.name}</span>
-            {selected && <StatusBadge label="Used" tone="live" />}
             {!device.connected && <StatusBadge label="Disconnected" tone="danger" />}
             {input && <StatusBadge label="Input" tone="bypassed" />}
           </div>
-          <p className="mt-0.5 font-mono text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-0.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
             {TRANSPORTS[device.transport]} · {input ? 'input' : 'output'} ·{' '}
-            {device.connected
-              ? `${(device.sampleRate / 1000).toFixed(1)} kHz read-only`
-              : 'not connected'}
+            {device.connected ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : 'not connected'}
             {' · '}
             {hardwareVolumeLabel(device.volume)}
           </p>
           {!input && (
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <label className="flex items-center gap-1.5 text-[9px] text-[var(--nf-color-text-tertiary)]">
-                <span className="nf-eyebrow">Default profile</span>
-                <select
-                  className="h-6 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[10px] text-foreground disabled:opacity-50"
-                  aria-label={`Default profile for ${device.name}`}
-                  value={device.defaultProfileId ?? ''}
-                  disabled={!device.connected}
-                  onChange={(event) => onProfileChange(event.target.value || null)}
-                >
-                  <option value="">No profile (Flat)</option>
-                  {profiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  aria-label={`Change sample rate for ${device.name} (currently ${(device.sampleRate / 1000).toFixed(1)} kHz)`}
-                  disabled={rateDisabled || !device.connected}
-                  title={rateLabel}
-                  onClick={onSampleRate}
-                >
-                  Sample rate {(device.sampleRate / 1000).toFixed(1)} kHz
-                </Button>
-                {rateUnsupported && (
-                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
-                    {rateLabel}
-                  </span>
-                )}
-              </div>
-              <div className="flex min-w-[240px] flex-1 items-center gap-2">
-                <label
-                  className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]"
-                  htmlFor={`volume-${device.id}`}
-                >
-                  Volume
+            <details className="group mt-1" data-testid={`device-details-${device.id}`}>
+              <summary className="inline-flex cursor-pointer select-none items-center text-[11px] font-medium text-[var(--accent)] hover:underline">
+                Details
+              </summary>
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <label className="flex items-center gap-1.5 text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <span>Default profile</span>
+                  <select
+                    className="h-6 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[10px] text-foreground disabled:opacity-50"
+                    aria-label={`Default profile for ${device.name}`}
+                    value={device.defaultProfileId ?? ''}
+                    disabled={!device.connected}
+                    onChange={(event) => onProfileChange(event.target.value || null)}
+                  >
+                    <option value="">No profile (Flat)</option>
+                    {profiles.map((profile) => (
+                      <option key={profile.id} value={profile.id}>
+                        {profile.name}
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                <input
-                  id={`volume-${device.id}`}
-                  type="range"
-                  className="nf-range min-w-20 flex-1"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={shownPercent}
-                  disabled={!volumeWritable}
-                  aria-label={`${device.name} volume`}
-                  aria-valuetext={volumeWritable ? `${shownPercent} percent` : volumeReason}
-                  title={volumeWritable ? 'Device hardware volume' : volumeReason}
-                  style={{ '--range-progress': `${shownPercent}%` } as CSSProperties}
-                  onPointerDown={beginDrag}
-                  onPointerUp={settleDrag}
-                  onPointerCancel={settleDrag}
-                  onKeyDown={beginDrag}
-                  onKeyUp={settleDrag}
-                  onBlur={settleDrag}
-                  onChange={(event) => {
-                    const next = Number(event.target.value)
-                    draggingRef.current = true
-                    setDraft(next)
-                    throttle.push(next)
-                  }}
-                />
-                <span className="w-8 text-right font-mono text-[10px] tabular-nums">
-                  {shownPercent}%
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={device.muted ? `Unmute ${device.name}` : `Mute ${device.name}`}
-                  aria-pressed={device.muted === true}
-                  disabled={!muteWritable}
-                  title={muteWritable ? 'Device mute' : 'This device reports mute read-only.'}
-                  onClick={() => onMuteChange(!(device.muted === true))}
-                >
-                  {device.muted ? (
-                    <VolumeX className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Volume2 className="h-4 w-4" aria-hidden="true" />
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    aria-label={`Change sample rate for ${device.name} (currently ${(device.sampleRate / 1000).toFixed(1)} kHz)`}
+                    disabled={rateDisabled || !device.connected}
+                    title={rateLabel}
+                    onClick={onSampleRate}
+                  >
+                    Sample rate {(device.sampleRate / 1000).toFixed(1)} kHz
+                  </Button>
+                  {rateUnsupported && (
+                    <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                      {rateLabel}
+                    </span>
                   )}
-                </Button>
-                {!muteWritable && (
-                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
-                    Mute is read-only on this device.
+                </div>
+                <div className="flex min-w-[240px] flex-1 items-center gap-2">
+                  <label
+                    className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
+                    htmlFor={`volume-${device.id}`}
+                  >
+                    Volume
+                  </label>
+                  <input
+                    id={`volume-${device.id}`}
+                    type="range"
+                    className="nf-range min-w-20 flex-1"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={shownPercent}
+                    disabled={!volumeWritable}
+                    aria-label={`${device.name} volume`}
+                    aria-valuetext={volumeWritable ? `${shownPercent} percent` : volumeReason}
+                    title={volumeWritable ? 'Device hardware volume' : volumeReason}
+                    style={{ '--range-progress': `${shownPercent}%` } as CSSProperties}
+                    onPointerDown={beginDrag}
+                    onPointerUp={settleDrag}
+                    onPointerCancel={settleDrag}
+                    onKeyDown={beginDrag}
+                    onKeyUp={settleDrag}
+                    onBlur={settleDrag}
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      draggingRef.current = true
+                      setDraft(next)
+                      throttle.push(next)
+                    }}
+                  />
+                  <span className="w-8 text-right font-mono text-[10px] tabular-nums">
+                    {shownPercent}%
+                  </span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={device.muted ? `Unmute ${device.name}` : `Mute ${device.name}`}
+                    aria-pressed={device.muted === true}
+                    disabled={!muteWritable}
+                    title={muteWritable ? 'Device mute' : 'This device reports mute read-only.'}
+                    onClick={() => onMuteChange(!(device.muted === true))}
+                  >
+                    {device.muted ? (
+                      <VolumeX className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Volume2 className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                  {!muteWritable && (
+                    <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                      Mute is read-only on this device.
+                    </span>
+                  )}
+                </div>
+                {!volumeWritable && (
+                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                    {volumeReason}
                   </span>
                 )}
               </div>
-              {!volumeWritable && (
-                <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
-                  {volumeReason}
-                </span>
-              )}
-            </div>
+            </details>
           )}
           {input && (
-            <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-              Input only. Choose an output to hear the processed mix.
+            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              Input only. Choose an output to hear the corrected mix.
             </p>
           )}
         </div>
       </div>
 
       <div className="flex items-center justify-end gap-2 sm:pl-2">
-        <span className="hidden font-mono text-[9px] text-[var(--nf-color-text-tertiary)] sm:inline">
-          {device.volume === 'hardware' ? 'Hardware volume' : 'Software only'}
-        </span>
         {input ? (
-          <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Not a playback target
           </span>
         ) : selected ? (

@@ -13,12 +13,12 @@ export function GraphicEq({ settings, enabled, onChange }: GraphicEqProps) {
     <section className="p-6">
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="text-[13px] font-medium tracking-[-0.01em]">Graphic EQ</h2>
-        <span className="font-mono text-[9.5px] text-muted-foreground">10 bands · ±12 dB</span>
+        <span className="font-mono text-[10px] text-muted-foreground">10 bands · ±12 dB</span>
       </div>
 
       <div className="mt-4 grid grid-cols-[26px_minmax(0,1fr)] gap-3 max-[720px]:grid-cols-1">
         <div
-          className="mt-5 flex h-[168px] flex-col items-end justify-between font-mono text-[8.5px] text-muted-foreground max-[720px]:hidden"
+          className="mt-5 flex h-[168px] flex-col items-end justify-between font-mono text-[10px] text-muted-foreground max-[720px]:hidden"
           aria-hidden="true"
         >
           <span>+12</span>
@@ -52,7 +52,7 @@ export function GraphicEq({ settings, enabled, onChange }: GraphicEqProps) {
                       thumbClassName="h-[18px] w-2.5 rounded-[3px] border-0 bg-primary"
                     />
                   </div>
-                  <div className="font-mono text-[9px] text-muted-foreground">
+                  <div className="font-mono text-[10px] text-muted-foreground">
                     {formatHz(frequency)}
                   </div>
                 </div>

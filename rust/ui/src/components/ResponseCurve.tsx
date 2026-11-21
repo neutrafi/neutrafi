@@ -282,7 +282,7 @@ function LegendItem({
   dashed?: boolean
 }) {
   return (
-    <span className="flex items-center gap-1.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+    <span className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
       <span
         className="inline-block h-[1.5px] w-3.5"
         style={{

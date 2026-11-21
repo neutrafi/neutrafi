@@ -25,7 +25,7 @@ export interface PairingSheetProps {
   /** Position count the desktop survey should use. */
   pointCount?: number
   outputRoute?: [number, number]
-  /** Wizard draft this survey belongs to, so a restart can resume it. */
+  /** Wizard draft this measurement belongs to, so a restart can resume it. */
   draftId?: string
   onClose: () => void
 }
@@ -219,7 +219,7 @@ export function PairingSheet({
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
         surface: 'var(--nf-color-feedback-live-surface)',
-        title: 'Survey complete',
+        title: 'Measurement complete',
         copy: 'Every point reached the desktop and was converted to a room impulse response.',
         label: 'Complete',
         spin: false,
@@ -233,7 +233,7 @@ export function PairingSheet({
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
         copy: currentPoint
           ? `The phone is guiding point ${currentPoint.label} · ${currentPoint.note}.`
-          : 'The phone joined the survey and is waiting for the next capture.',
+          : 'The phone joined the measurement and is waiting for the next capture.',
         label: 'Paired',
         spin: false,
       }
@@ -254,7 +254,7 @@ export function PairingSheet({
         icon: Loader2,
         color: 'var(--nf-color-feedback-measuring)',
         surface: 'var(--nf-color-feedback-measuring-surface)',
-        title: surveyMode ? 'Starting the survey…' : 'Turning Remote on…',
+        title: surveyMode ? 'Starting the measurement…' : 'Turning Remote on…',
         copy: surveyMode
           ? 'Turning Remote on and telling the desktop which positions to expect.'
           : 'Remote listens on your local network only while it is on.',
@@ -268,7 +268,7 @@ export function PairingSheet({
         color: 'var(--nf-color-feedback-measuring)',
         surface: 'var(--nf-color-feedback-measuring-surface)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
-        copy: 'The phone is connected to this Mac and waiting to join the survey.',
+        copy: 'The phone is connected to this Mac and waiting to join the measurement.',
         label: 'Connected',
         spin: true,
       }
@@ -343,7 +343,7 @@ export function PairingSheet({
               className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
             >
               {surveyMode
-                ? 'Use your phone as the measurement microphone. Positions and captures stay on your local network. The phone survey measures the summed response of the selected output pair.'
+                ? 'Use your phone as the measurement microphone. Positions and captures stay on your local network. The phone measurement measures the summed response of the selected output pair.'
                 : 'Turns Remote on if needed, then shows a one-use code. Same Wi-Fi only; there is no cloud relay or account.'}
             </p>
           </div>
@@ -506,7 +506,7 @@ export function PairingSheet({
                 ))}
                 {!survey ? (
                   <li className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                    Starting the survey…
+                    Starting the measurement…
                   </li>
                 ) : null}
               </ol>
@@ -579,7 +579,7 @@ export function PairingSheet({
             {surveyMode && status?.active ? (
               <Button variant="ghost" size="sm" onClick={() => void close()}>
                 <Square className="h-3 w-3" aria-hidden="true" />
-                Stop survey
+                Stop measurement
               </Button>
             ) : null}
             {!surveyMode ? (

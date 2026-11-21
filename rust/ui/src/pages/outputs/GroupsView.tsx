@@ -112,13 +112,13 @@ function CreateGroupDialog({
               />
               <label htmlFor={id} className="min-w-0 flex-1 text-[11px]">
                 <span className="block truncate">{route.name}</span>
-                <span className="block font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                <span className="block font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                   {device?.name ?? 'Missing device'} ·{' '}
                   {device ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : '—'}
                 </span>
               </label>
               {route.unavailable && (
-                <span className="font-mono text-[9px] text-[var(--nf-color-feedback-danger)]">
+                <span className="font-mono text-[10px] text-[var(--nf-color-feedback-danger)]">
                   Unavailable
                 </span>
               )}
@@ -127,7 +127,7 @@ function CreateGroupDialog({
         })}
       </ul>
       {selected.length === 1 && (
-        <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-feedback-warning)]">
+        <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
           Pick one more route.
         </p>
       )}
@@ -174,11 +174,11 @@ export function GroupsView({
     <div className="mt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-badge bg-[var(--nf-color-feedback-measuring-surface)] px-1.5 py-0.5 font-mono text-[8px] font-semibold uppercase tracking-wide text-[var(--nf-color-feedback-measuring)]">
+          <span className="inline-flex items-center gap-1 rounded-badge bg-[var(--nf-color-feedback-measuring-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--nf-color-feedback-measuring)]">
             <FlaskConical className="h-3 w-3" aria-hidden="true" />
             Experimental
           </span>
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             macOS only · devices must share a sample rate
           </p>
         </div>

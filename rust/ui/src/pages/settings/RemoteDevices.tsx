@@ -110,9 +110,9 @@ export function RemoteDevices() {
               Phone remote &amp; measurement mic
             </h2>
             <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-              Off by default. When on, this Mac listens only on your local network with a pinned
-              certificate. There is no account, cloud relay or telemetry, and no desktop audio is
-              sent to the phone.
+              Off by default. When on, your phone can control this Mac and act as a measurement
+              microphone over your home network. No account, no cloud, and no audio is sent to the
+              phone.
             </p>
           </div>
           <label className="flex items-center gap-2 rounded-control border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-3 py-2">
@@ -128,31 +128,37 @@ export function RemoteDevices() {
           </label>
         </div>
 
-        <dl className="mt-4 grid gap-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)] sm:grid-cols-2">
-          <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-            <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
-              Network
-            </dt>
-            <dd className="mt-0.5 break-all">
-              {enabled && status?.host
-                ? `${status.host}:${status.port ?? 47931}${status.path ?? '/v1'}`
-                : 'LAN only · not listening'}
-            </dd>
-          </div>
-          <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-            <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
-              Certificate pin
-            </dt>
-            <dd className="mt-0.5 break-all">
-              {enabled && status?.pin ? status.pin : 'Generated on first enable'}
-            </dd>
-          </div>
-        </dl>
+        <details className="mt-4">
+          <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--accent)] hover:underline">
+            Details
+          </summary>
+          <dl className="mt-3 grid gap-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)] sm:grid-cols-2">
+            <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
+              <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+                Network
+              </dt>
+              <dd className="mt-0.5 break-all">
+                {enabled && status?.host
+                  ? `${status.host}:${status.port ?? 47931}${status.path ?? '/v1'}`
+                  : 'LAN only · not listening'}
+              </dd>
+            </div>
+            <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
+              <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+                Security fingerprint
+              </dt>
+              <dd className="mt-0.5 break-all">
+                {enabled && status?.pin ? status.pin : 'Generated on first enable'}
+              </dd>
+            </div>
+          </dl>
 
-        <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Discovery uses mDNS <span className="font-mono">_neutrafi._tcp</span>. The phone
-          verifies the certificate fingerprint from the QR code before sending anything.
-        </p>
+          <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            This Mac listens on your local network only, announced as{' '}
+            <span className="font-mono">_neutrafi._tcp</span>. The phone checks the fingerprint in
+            the QR code before sending anything.
+          </p>
+        </details>
       </section>
 
       <section className="nf-card p-5" aria-labelledby="remote-pair-title">
@@ -163,7 +169,7 @@ export function RemoteDevices() {
               Pair a phone
             </h2>
           </div>
-          <span className="nf-meta">One code · one use · two minutes</span>
+          <span className="nf-meta">The code works once, for two minutes</span>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -172,7 +178,7 @@ export function RemoteDevices() {
           </Button>
           <p className="max-w-[520px] text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
             {enabled
-              ? 'Open Neutrafi Remote on the phone, then scan the QR. Manual entry uses the same six-digit code.'
+              ? 'Open Neutrafi Remote on the phone, then scan the QR code, or type the six-digit code.'
               : 'Turns Remote on, then shows a one-use code to scan or type on the phone.'}
           </p>
         </div>
@@ -236,8 +242,7 @@ export function RemoteDevices() {
           </ul>
         )}
         <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Forgetting removes the pairing token on both sides the next time the phone connects. A
-          forgotten phone must pair again and re-verify the certificate pin.
+          A forgotten phone must pair again before it can connect.
         </p>
       </section>
       {pairOpen ? <PairingSheet variant="pair" onClose={() => void closePairing()} /> : null}

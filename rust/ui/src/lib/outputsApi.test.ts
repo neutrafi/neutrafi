@@ -65,7 +65,7 @@ describe('outputs mock', () => {
     await expect(changeSampleRate('out-main', 96_000)).rejects.toThrow(/OS sound settings/)
 
     resetOutputsMock('mac', 'survey')
-    await expect(changeSampleRate('out-main', 96_000)).rejects.toThrow('Exit the survey first.')
+    await expect(changeSampleRate('out-main', 96_000)).rejects.toThrow('Finish or exit the measurement first.')
   })
 
   it('validates and saves route edits', async () => {

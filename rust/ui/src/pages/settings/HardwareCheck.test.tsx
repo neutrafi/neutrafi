@@ -32,7 +32,7 @@ describe('HardwareCheck', () => {
       'Loopback measurement',
       'Correction stage',
       'App exclusions',
-      'Survey persistence',
+      'Measurement persistence',
       'Phone link',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()

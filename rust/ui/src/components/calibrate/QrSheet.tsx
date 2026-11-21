@@ -215,7 +215,7 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
                 'Point the phone at the seat and keep it still',
               ].map((step, index) => (
                 <li key={step} className="flex items-start gap-2 text-[10px] leading-4">
-                  <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--nf-color-surface-sunken)] font-mono text-[8px]">
+                  <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--nf-color-surface-sunken)] font-mono text-[10px]">
                     {index + 1}
                   </span>
                   <span className="text-[var(--nf-color-text-secondary)]">{step}</span>
@@ -232,11 +232,11 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
           />
           <div className="min-w-0">
             <p className="text-[10px] font-semibold">Local network only · Studio Wi-Fi</p>
-            <p className="text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+            <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
               Nothing is uploaded. If the devices are on different networks, pairing will fail.
             </p>
           </div>
-          <span className="ml-auto shrink-0 rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-live)]">
+          <span className="ml-auto shrink-0 rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
             No cloud
           </span>
         </div>
@@ -251,7 +251,7 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
             <div>
               <p className="text-[11px] font-semibold">{status.title}</p>
               <p
-                className="max-w-[360px] text-[9px] leading-4"
+                className="max-w-[360px] text-[10px] leading-4"
                 style={{
                   color: state === 'failed' ? status.color : 'var(--nf-color-text-tertiary)',
                 }}
@@ -261,7 +261,7 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
             </div>
           </div>
           <span
-            className="rounded-full px-2 py-0.5 font-mono text-[8px] font-semibold"
+            className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
             style={{ background: status.surface, color: status.color }}
           >
             {status.label}

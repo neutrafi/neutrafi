@@ -1,5 +1,5 @@
 /**
- * Speaker & room survey: the 11-step state machine plus a mock `SurveyEngine`.
+ * Speaker & room measurement: the 11-step state machine plus a mock `SurveyEngine`.
  *
  * The real measurement engine (`nf-room`) lands later. This module owns the
  * product state machine now so the UI, tests and the eventual Tauri bridge can
@@ -1998,7 +1998,7 @@ export function clearSavedDraft(): void {
   }
 }
 
-/** True when the user finished or discarded the last survey. */
+/** True when the user finished or discarded the last measurement. */
 export function wasDraftCleared(): boolean {
   if (typeof window === 'undefined') return false
   try {

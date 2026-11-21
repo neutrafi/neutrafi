@@ -203,7 +203,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
           serial, orientation and sensitivity.
         </p>
         {fileName && (
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
             {fileName}
             {calibration ? ` · ${calibration.pointCount} points · ${calibration.rangeLabel}` : ''}
           </p>
@@ -221,12 +221,12 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
           </p>
           <ul className="mt-1.5 space-y-1">
             {errors.map((error, index) => (
-              <li key={`${error.line}-${index}`} className="font-mono text-[9px] leading-4">
+              <li key={`${error.line}-${index}`} className="font-mono text-[10px] leading-4">
                 Line {error.line}: {error.message}
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
             Accepted formats: two-column Hz/dB text or CSV. Fix the line and choose the file again.
           </p>
         </div>
@@ -242,7 +242,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   {calibration.model}
                 </h2>
               </div>
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {calibration.pointCount} points · {calibration.rangeLabel}
               </span>
             </div>
@@ -254,11 +254,11 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                 ariaLabel="Imported microphone calibration response"
               />
             </div>
-            <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               Raw file response · relative dB
             </p>
             {calibration.headerLines.length > 0 && (
-              <pre className="mt-2 max-h-20 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[8px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <pre className="mt-2 max-h-20 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
                 {calibration.headerLines.slice(0, 6).join('\n')}
               </pre>
             )}
@@ -312,7 +312,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
               {calibration.orientation !== null && calibration.orientation !== orientation && (
-                <p className="mt-1.5 flex items-start gap-1.5 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]">
+                <p className="mt-1.5 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                   This file says {calibration.orientation}°, you chose {orientation}°.
                 </p>
@@ -320,7 +320,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             </div>
 
             {calibration.polarity === 'ambiguous' && (
-              <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
                 The header does not say whether the response is measured or already inverted. Saving
                 keeps the file as measured.
               </p>
@@ -355,7 +355,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
               Imported calibration files
             </h2>
           </div>
-          <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {mics.length} files
           </span>
         </div>
@@ -369,17 +369,17 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   <p className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
                     {mic.model}
                     {isDefault && (
-                      <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-live)]">
+                      <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
                         Default
                       </span>
                     )}
                   </p>
-                  <p className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+                  <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
                     {mic.serial ? `serial ${mic.serial} · ` : 'model average · '}
                     {mic.orientation ?? '—'}° · {mic.range} · {mic.points} points · used by{' '}
                     {mic.usedBy}
                   </p>
-                  <p className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                  <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                     {mic.fileName}
                   </p>
                 </div>
@@ -407,7 +407,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             )
           })}
         </ul>
-        <p className="mt-2 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Only one default at a time. Saved profiles keep their own microphone hash, so switching
           the default does not rewrite them.
         </p>

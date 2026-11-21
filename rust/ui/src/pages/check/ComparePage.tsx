@@ -37,7 +37,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
           Check
         </Button>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Correction
           </span>
           <Switch
@@ -78,7 +78,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
       {(!correctionOn || bypassed) && (
         <p
           role="status"
-          className="mt-3 flex items-center gap-1.5 rounded-field bg-[var(--nf-color-feedback-neutral-surface)] px-2.5 py-2 font-mono text-[9px] text-[var(--nf-color-feedback-neutral)]"
+          className="mt-3 flex items-center gap-1.5 rounded-field bg-[var(--nf-color-feedback-neutral-surface)] px-2.5 py-2 font-mono text-[10px] text-[var(--nf-color-feedback-neutral)]"
         >
           <Volume2 className="h-3 w-3" aria-hidden="true" />
           {correctionOn ? 'Bypassed · correction still on' : 'Correction off · both paths flat'}
@@ -94,7 +94,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                 Mono · solo · reference
               </h2>
             </div>
-            <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               level match ✓ {COMPARE_LEVEL_MATCH_DB.toFixed(1)} dB · peak{' '}
               {COMPARE_PEAK_DBFS.toFixed(1)} dBFS
             </span>
@@ -112,7 +112,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                   onCheckedChange={(value) => update({ referenceLevel: value })}
                 />
               </div>
-              <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 {settings.referenceLevel
                   ? `${settings.referenceSpl} dB SPL target · output supports SPL`
                   : 'Off · relative only, fixed gain'}
@@ -129,7 +129,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                   onCheckedChange={(value) => update({ mono: value })}
                 />
               </div>
-              <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Temporary; not saved. A profile-level mono stays separate.
               </p>
             </div>
@@ -157,14 +157,14 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
               ))}
             </div>
             {soloWarning && (
-              <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]">
+              <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 Solo is temporary and hard-pans {soloLabel.toLowerCase()}. This is not a balance
                 change.
               </p>
             )}
             {settings.mono && (
-              <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]">
+              <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 Mono is temporary. It reverts on navigation.
               </p>
@@ -186,7 +186,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                   onChange={(event) => update({ referenceSpl: Number(event.target.value) || 85 })}
                   className="h-8 w-20 font-mono text-[11px]"
                 />
-                <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                   dB SPL
                 </span>
                 <Button variant="secondary" size="sm" onClick={() => update({})}>
@@ -194,7 +194,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                 </Button>
               </div>
             </div>
-            <p className="max-w-[38ch] text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            <p className="max-w-[38ch] text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
               Calibrates only when the output supports SPL. Without SPL data the control reads
               “Relative only” and adjusts by a fixed gain.
             </p>
@@ -216,7 +216,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             placeholder="What did you hear? (optional)"
             onChange={(event) => update({ note: event.target.value })}
           />
-          <p className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
             The report writes Markdown + JSON locally. It includes settings and the note only; no
             audio or track metadata.
           </p>
@@ -235,7 +235,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
           {saved && (
             <p
               role="status"
-              className="mt-2 font-mono text-[9px] text-[var(--nf-color-feedback-live)]"
+              className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
             >
               Report saved locally · nothing uploaded
             </p>
@@ -243,7 +243,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
           {report && (
             <pre
               className={cn(
-                'mt-2 max-h-48 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[8px] leading-4 text-[var(--nf-color-text-secondary)]',
+                'mt-2 max-h-48 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]',
               )}
               aria-label="Saved report preview"
             >
@@ -263,7 +263,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             key={label}
             className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-3 py-2"
           >
-            <p className="font-mono text-[8px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
+            <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
               {label}
             </p>
             <p className="mt-0.5 font-mono text-[13px] tabular-nums">{value}</p>

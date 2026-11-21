@@ -34,7 +34,7 @@ const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> = [
   { id: 'loopback', title: 'Loopback measurement', hint: 'Plays a quiet sweep and records it through the chosen input to check timing and level.' },
   { id: 'correction', title: 'Correction stage', hint: 'Enables a test correction, toggles bypass and checks the crossfade and alignment delay. No audio plays.' },
   { id: 'exclusion', title: 'App exclusions', hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.' },
-  { id: 'survey', title: 'Survey persistence', hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.' },
+  { id: 'survey', title: 'Measurement persistence', hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.' },
   { id: 'phone', title: 'Phone link', hint: 'Remote listener, pinned certificate and whether a paired phone is connected right now. Never shows secrets.' },
 ]
 
@@ -155,7 +155,7 @@ function LevelSlider({
         onChange={(event) => onChange(Number(event.target.value))}
         className="w-40"
       />
-      <span className="font-mono text-[9px]">max {diag.CHECK_LEVEL_MAX_DBFS} dBFS</span>
+      <span className="font-mono text-[10px]">max {diag.CHECK_LEVEL_MAX_DBFS} dBFS</span>
     </label>
   )
 }

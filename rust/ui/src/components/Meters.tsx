@@ -43,7 +43,7 @@ export function HeadroomMeter({
           style={{ width: `calc(${percent}% - 2px)` }}
         />
       </div>
-      <p className="font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+      <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
         Peak −6.0 dBFS · 2.1 ms · safe
       </p>
     </div>
@@ -106,10 +106,10 @@ export function StereoMeter({
                 style={{ bottom: `calc(${toPercent(channel.peak) * 100}% - 1px)` }}
               />
             </div>
-            <span className="font-mono text-[8px] text-[var(--nf-color-text-secondary)]">
+            <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
               {channel.short}
             </span>
-            <span className="font-mono text-[7px] tabular-nums text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[10px] tabular-nums text-[var(--nf-color-text-tertiary)]">
               {channel.value.toFixed(1)}
             </span>
           </div>

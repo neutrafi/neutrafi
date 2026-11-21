@@ -30,7 +30,7 @@ export function DuckingControls({
       <div className="flex min-w-[240px] flex-1 items-center gap-2 sm:max-w-[380px]">
         <label
           htmlFor="duck-level"
-          className="whitespace-nowrap font-mono text-[9px] text-[var(--nf-color-text-tertiary)]"
+          className="whitespace-nowrap font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
         >
           others hold at
         </label>
@@ -52,9 +52,6 @@ export function DuckingControls({
           {state.duckLevel}%
         </span>
       </div>
-      <p className="w-full font-mono text-[9px] text-[var(--nf-color-text-tertiary)] sm:w-auto">
-        Others hold at this % of their own saved level. Off resets ducking immediately.
-      </p>
     </div>
   )
 }

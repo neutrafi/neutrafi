@@ -129,12 +129,12 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
           files are rejected.
         </p>
         {busy && (
-          <p className="font-mono text-[9px] text-[var(--nf-color-feedback-measuring)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-feedback-measuring)]">
             Analysing with nf-room…
           </p>
         )}
         {summary && (
-          <p className="font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
             {summary.fileName} · {summary.format === 'wav' ? 'WAV' : 'REW text'}
             {summary.channels === 1 ? ' · mono' : ' · stereo'}
             {summary.format === 'wav'
@@ -153,7 +153,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
             That file could not be imported
           </p>
-          <ul className="mt-1.5 space-y-1 font-mono text-[9px] leading-4">
+          <ul className="mt-1.5 space-y-1 font-mono text-[10px] leading-4">
             {errors.map((error) => (
               <li key={error}>{error}</li>
             ))}
@@ -208,7 +208,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
               {summary.channels === 1 && channels === 'L+R' && (
-                <p className="mt-1.5 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   Mono duplicates to L/R with a note.
                 </p>
               )}
@@ -233,7 +233,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 </Button>
               </div>
               {rate !== '48 kHz' && (
-                <p className="mt-1.5 text-[9px] leading-4 text-[var(--nf-color-feedback-warning)]">
+                <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
                   Rate mismatch: resample, or keep and re-design. Unknown rates block activation.
                 </p>
               )}
@@ -248,7 +248,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                   Correction curve
                 </h2>
               </div>
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {channels} · {rate}
               </span>
             </div>
@@ -257,7 +257,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 className="mt-3 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-2.5"
                 data-testid="ir-analysis"
               >
-                <p className="nf-eyebrow">nf-room analysis</p>
+                <p className="nf-eyebrow">Room analysis</p>
                 <dl className="mt-1.5">
                   {[
                     [
@@ -266,7 +266,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                         ? 'unavailable (magnitude only)'
                         : `${analysis.directDelayMs.toFixed(2)} ms`,
                     ],
-                    ['SNR', analysis.snrDb === null ? '—' : `${analysis.snrDb.toFixed(0)} dB`],
+                    ['Signal vs noise', analysis.snrDb === null ? '—' : `${analysis.snrDb.toFixed(0)} dB`],
                     [
                       'RT60',
                       analysis.rt60?.rt60S === null || analysis.rt60?.rt60S === undefined
@@ -280,8 +280,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                       key={label}
                       className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1 last:border-b-0"
                     >
-                      <dt className="text-[9px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-                      <dd className="font-mono text-[9px] tabular-nums">{value}</dd>
+                      <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+                      <dd className="font-mono text-[10px] tabular-nums">{value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -290,7 +290,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                     {analysis.rt60Bands.map((band) => (
                       <span
                         key={band.centerHz}
-                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[8px] text-[var(--nf-color-text-secondary)]"
+                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
                       >
                         {band.centerHz} Hz ·{' '}
                         {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
@@ -301,7 +301,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 {analysis.notes.map((note) => (
                   <p
                     key={note}
-                    className="mt-1 text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                    className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
                   >
                     {note}
                   </p>
@@ -314,14 +314,14 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 height={228}
                 showLegend={false}
                 ariaLabel={
-                  analysis ? 'Measured room magnitude from nf-room' : 'Imported correction preview'
+                  analysis ? 'Measured room response' : 'Imported correction preview'
                 }
               />
             </div>
-            <p className="mt-2 rounded-field bg-[var(--nf-color-feedback-info-surface)] px-2.5 py-2 text-[9px] leading-4 text-[var(--nf-color-feedback-info)]">
+            <p className="mt-2 rounded-field bg-[var(--nf-color-feedback-info-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-info)]">
               <Info className="mr-1 inline h-3 w-3" aria-hidden="true" />
               {isTauri
-                ? 'The desktop app analyses and saves room profiles through nf-room. Live convolution still needs the FIR engine (R2).'
+                ? 'The desktop app analyses and saves room profiles on this Mac. Applying an imported impulse response live is not available yet.'
                 : 'Browser preview shows mock analysis. In the desktop app the same screen calls room_import_ir.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -343,7 +343,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             {saved && (
               <p
                 role="status"
-                className="mt-2 font-mono text-[9px] text-[var(--nf-color-feedback-live)]"
+                className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
               >
                 {saved}
               </p>

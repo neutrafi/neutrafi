@@ -174,7 +174,6 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           className="mt-5 flex flex-wrap items-center gap-4 rounded-card border border-[var(--accent)] bg-[var(--nf-color-surface-raised)] p-5 shadow-raised"
         >
           <div className="min-w-0 flex-1">
-            <p className="nf-eyebrow">Next step</p>
             <h2 id="hub-next-title" className="mt-0.5 text-[17px] font-semibold">
               Measure your room
             </h2>

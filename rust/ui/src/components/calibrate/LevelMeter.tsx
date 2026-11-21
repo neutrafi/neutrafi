@@ -44,7 +44,7 @@ export function LevelMeter({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="nf-eyebrow">Input level</span>
         <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[9px] font-semibold"
+          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
           style={{ color: tone.color, background: 'var(--nf-color-surface-sunken)' }}
           data-testid="level-state"
         >
@@ -81,7 +81,7 @@ export function LevelMeter({
           aria-hidden="true"
         />
       </div>
-      <div className="-mt-2 flex justify-between font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+      <div className="-mt-2 flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
         <span>−60</span>
         <span>noise floor</span>
         <span>target −20</span>
@@ -92,7 +92,7 @@ export function LevelMeter({
         <Row label="Peak" value={`${reading.levelDb.toFixed(1)} dBFS`} />
         <Row label="Noise floor" value={`${reading.noiseFloorDb.toFixed(0)} dBFS`} />
         <Row
-          label="SNR"
+          label="Signal vs noise"
           value={`${reading.snrDb.toFixed(0)} dB`}
           state={reading.snrDb >= 20 ? 'pass' : 'warn'}
         />

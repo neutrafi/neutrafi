@@ -17,7 +17,7 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByTestId('room-survey')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
 
-  // The survey hides the tab row; Exit survey is always available.
+  // The survey hides the tab row; Exit measurement is always available.
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(0)
 
   await page.getByTestId('survey-primary').click()
@@ -103,8 +103,8 @@ test('moves the step rail with the keyboard and keeps a cancelled draft', async 
     'step',
   )
 
-  await page.getByRole('button', { name: 'Exit survey' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Stop this survey?' })
+  await page.getByRole('button', { name: 'Exit measurement' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Stop this measurement?' })
   await expect(dialog).toBeVisible()
   await dialog.getByRole('button', { name: 'Keep draft & exit' }).click()
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
@@ -200,7 +200,7 @@ test('analyses an imported REW text export with the room bridge', async ({ page 
 
   const analysis = page.getByTestId('ir-analysis')
   await expect(analysis).toBeVisible()
-  await expect(analysis).toContainText('nf-room analysis')
+  await expect(analysis).toContainText('Room analysis')
   await expect(analysis).toContainText('smoothed points')
   await expect(analysis).toContainText('magnitude only')
 })

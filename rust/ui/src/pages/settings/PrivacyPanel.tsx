@@ -40,7 +40,7 @@ export function PrivacyPanel() {
           Saved in Neutrafi&apos;s data folder on this computer.
         </Row>
         <Row label="Measurement recordings">
-          Raw sweeps from your microphone are kept in the same folder so a survey can be resumed.
+          Raw sweeps from your microphone are kept in the same folder so a measurement can be resumed.
           Nothing is recorded outside a measurement.
         </Row>
         <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
@@ -49,7 +49,7 @@ export function PrivacyPanel() {
 
       <SettingsCard title="Measurement data">
         <Row
-          label="Saved survey recordings"
+          label="Saved measurement recordings"
           action={
             <Button
               variant="secondary"
@@ -80,7 +80,7 @@ export function PrivacyPanel() {
       {confirming && (
         <AccessibleDialog
           title="Clear measurement data?"
-          description="This permanently deletes the recordings saved from room surveys. Your profiles and saved corrections are kept."
+          description="This permanently deletes the recordings saved from room measurements. Your profiles and saved corrections are kept."
           onClose={() => setConfirming(false)}
           testId="privacy-confirm"
           widthClass="max-w-[440px]"
@@ -96,7 +96,7 @@ export function PrivacyPanel() {
           }
         >
           <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
-            You cannot undo this. A survey that is still in progress would need to be measured
+            You cannot undo this. A measurement that is still in progress would need to be measured
             again.
           </p>
         </AccessibleDialog>

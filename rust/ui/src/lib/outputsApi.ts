@@ -497,7 +497,7 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
     throw new OutputsApiError('outputs.sample_rate_unsupported', sampleRateNote(state.platform))
   }
   if (state.surveyActive) {
-    throw new OutputsApiError('outputs.survey_active', 'Exit the survey first.')
+    throw new OutputsApiError('outputs.survey_active', 'Finish or exit the measurement first.')
   }
   if (!SAMPLE_RATES.includes(rate as (typeof SAMPLE_RATES)[number])) {
     throw new OutputsApiError('outputs.sample_rate_invalid', 'That sample rate is not supported.')

@@ -236,7 +236,7 @@ export function useEq() {
       setAudio(status)
       audioRef.current = status
       setToast({
-        text: status.running ? 'Live system audio active.' : status.message,
+        text: status.running ? 'System audio is on.' : status.message,
         tone: status.running ? 'good' : 'muted',
       })
     } catch (error) {
@@ -253,7 +253,7 @@ export function useEq() {
       const status = await api.restartAudio()
       setAudio(status)
       audioRef.current = status
-      setToast({ text: 'Live EQ updated.', tone: 'good' })
+      setToast({ text: 'EQ updated.', tone: 'good' })
     } catch (error) {
       setToast({ text: String(error), tone: 'error' })
     } finally {

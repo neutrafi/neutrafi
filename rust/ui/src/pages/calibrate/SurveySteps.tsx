@@ -296,7 +296,7 @@ function SetupStep({ state, engine }: StepProps) {
                   ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
                   : denied
                     ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
-                    : 'The first sweep asks macOS for permission. Denying it stops the survey honestly instead of silently skipping the mic.'}
+                    : 'The first sweep asks macOS for permission. Denying it stops the measurement honestly instead of silently skipping the mic.'}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button
@@ -479,7 +479,7 @@ function SetupStep({ state, engine }: StepProps) {
       </Panel>
 
       <Panel
-        title="Survey"
+        title="Measurement"
         right={`Estimated ${BUDGET_BY_ID[draft.budget].minutes} min · ${BUDGET_BY_ID[draft.budget].points} points`}
       >
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,150px)]">
@@ -519,7 +519,7 @@ function SetupStep({ state, engine }: StepProps) {
             <p className="nf-label text-[11px]">Detail</p>
             <div className="mt-1">
               <Segmented
-                label="Survey budget"
+                label="Measurement budget"
                 value={draft.budget}
                 options={SURVEY_BUDGETS.filter((budget) => budget.id !== 'express').map(
                   (budget) => ({
@@ -887,7 +887,7 @@ function LevelStep({ state, engine }: StepProps) {
         <dl className="space-y-1">
           <KV label="Target" value="−20 dBFS" />
           <KV label="Noise floor" value={`${reading.noiseFloorDb.toFixed(0)} dBFS`} />
-          <KV label="SNR" value={`${reading.snrDb.toFixed(0)} dB`} warn={reading.snrDb < 20} />
+          <KV label="Signal vs noise" value={`${reading.snrDb.toFixed(0)} dB`} warn={reading.snrDb < 20} />
           <KV label="Clipping" value={reading.clipping} warn={reading.clipping !== 'none'} />
           <KV label="Input" value={state.draft.setup.input || '—'} />
         </dl>
@@ -1218,7 +1218,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             ['Mic level', `${reading.levelDb.toFixed(1)} dBFS`],
             ['Drift', drift ?? (busy ? 'measuring' : '—')],
             ['Warnings', `${warnings.length}`],
-            ['SNR', summary?.snrDb != null ? `${summary.snrDb.toFixed(0)} dB` : '—'],
+            ['Signal vs noise', summary?.snrDb != null ? `${summary.snrDb.toFixed(0)} dB` : '—'],
           ].map(([label, value]) => (
             <div
               key={label}
@@ -1279,7 +1279,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             Stop sweep
           </Button>
           <Button variant="ghost" size="sm" onClick={onCancel}>
-            Cancel survey
+            Cancel measurement
           </Button>
           <span className="self-center font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             {paused
@@ -1477,7 +1477,7 @@ function AnalysisStep({ state, engine }: StepProps) {
             />
             {!room && <KV label="Drift" value="0.2 ms" />}
             {!room && <KV label="Window" value="18 ms" />}
-            <KV label="SNR" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '46 dB'} />
+            <KV label="Signal vs noise" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '46 dB'} />
             <KV label="RT60" value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`} />
           </dl>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1649,7 +1649,7 @@ function TargetStep({ state, engine }: StepProps) {
       </Panel>
 
       {editing && (
-        <Panel title="Fine tune" right="applies to this survey">
+        <Panel title="Fine tune" right="applies to this measurement">
           <div className="grid gap-4 md:grid-cols-3">
             {[
               { key: 'bassDb' as const, label: 'Bass', min: 0, max: 12, step: 0.5, suffix: 'dB' },
@@ -1918,13 +1918,13 @@ function DesignStep({ state, engine }: StepProps) {
                     value: 'mixed',
                     label: 'Mixed — planned',
                     disabled: true,
-                    hint: 'Planned for the FIR engine',
+                    hint: 'Planned for a later version',
                   },
                   {
                     value: 'linear',
                     label: 'Linear — planned',
                     disabled: true,
-                    hint: 'Planned for the FIR engine',
+                    hint: 'Planned for a later version',
                   },
                 ]}
                 onChange={(latency) => setCorrection({ latency })}
@@ -2001,7 +2001,7 @@ function DesignStep({ state, engine }: StepProps) {
       {design?.room && (
         <div data-testid="design-room">
           <Panel
-            title="nf-room design"
+            title="Room design"
             right={`${design.room.bands.length} bands · preamp ${design.room.preampDb.toFixed(1)} dB`}
           >
             <div className="grid gap-4 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
@@ -2142,7 +2142,7 @@ function ApplyStep({ state }: StepProps) {
             <span>
               <span className="block text-[11px] font-medium">Activate after saving</span>
               <span className="block text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Turns processing on for {state.draft.setup.output}.
+                Turns Correction on for {state.draft.setup.output}.
               </span>
             </span>
           </label>
@@ -2160,7 +2160,7 @@ function ApplyStep({ state }: StepProps) {
             </span>
           </label>
           <p className="mt-2 border-t border-[var(--nf-color-border-subtle)] pt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Activation turns processing on. Volume is unaffected. A 30 ms fade-in avoids a click.
+            Activation turns Correction on. Volume is unaffected. A 30 ms fade-in avoids a click.
           </p>
           {state.savedProfile && (
             <p className="mt-2 flex items-center gap-1.5 text-[10px] text-[var(--nf-color-feedback-live)]">
@@ -2170,7 +2170,7 @@ function ApplyStep({ state }: StepProps) {
           )}
         </Panel>
 
-        <Panel title="A/B preview" right="not saved">
+        <Panel title="Compare preview" right="not saved">
           <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
             Level-matched corrected / bypassed.
           </p>
@@ -2294,7 +2294,7 @@ function VerifyStep({ state, engine }: StepProps) {
             className="mt-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
             data-testid="verification-measured"
           >
-            Live processing stayed on during this sweep. After is the measured response, not the
+            Correction stayed on during this sweep. After is the measured response, not the
             prediction.
           </p>
         )}
@@ -2633,7 +2633,7 @@ export function primaryAction(state: SurveyState): {
 export function stepContext(state: SurveyState): string {
   switch (state.stepIndex) {
     case 0:
-      return `${BUDGET_BY_ID[state.draft.budget].label} survey · ${BUDGET_BY_ID[state.draft.budget].points} points`
+      return `${BUDGET_BY_ID[state.draft.budget].label} measurement · ${BUDGET_BY_ID[state.draft.budget].points} points`
     case 1:
       return `${MIC_FILES.find((mic) => mic.id === state.draft.micId)?.model ?? 'Microphone'} · ${
         state.draft.orientation

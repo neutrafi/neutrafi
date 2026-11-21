@@ -89,7 +89,6 @@
   --nf-font-sans: 'IBM Plex Sans Variable', 'Helvetica Neue', system-ui, sans-serif;
   --nf-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --nf-font-size-9: 9px;
   --nf-font-size-10: 10px;
   --nf-font-size-11: 11px;
   --nf-font-size-12: 12px;
@@ -1140,7 +1139,7 @@ textarea {
   background: var(--nf-color-surface-sunken);
   color: var(--nf-color-text-secondary);
   font-family: var(--nf-font-mono);
-  font-size: 9px;
+  font-size: 10px;
   line-height: 1;
   white-space: nowrap;
 }

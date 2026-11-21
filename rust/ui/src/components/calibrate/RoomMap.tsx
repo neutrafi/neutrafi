@@ -178,7 +178,7 @@ export function RoomMap({
             x={VIEW_W / 2}
             y={PAD.top - 8}
             textAnchor="middle"
-            fontSize="9"
+            fontSize="10"
             fontFamily="var(--nf-font-mono)"
             fill="var(--nf-color-text-tertiary)"
           >
@@ -203,7 +203,7 @@ export function RoomMap({
             x={sx(3.0)}
             y={sy(3.02) + 12}
             textAnchor="middle"
-            fontSize="8"
+            fontSize="10"
             fontFamily="var(--nf-font-mono)"
             fill="var(--nf-color-text-tertiary)"
           >
@@ -229,7 +229,7 @@ export function RoomMap({
                 x={x}
                 y={y + 3}
                 textAnchor="middle"
-                fontSize="8"
+                fontSize="10"
                 fontFamily="var(--nf-font-mono)"
                 fontWeight="600"
                 fill={point.active ? 'var(--accent-fg)' : 'var(--nf-color-text-secondary)'}
@@ -294,7 +294,7 @@ export function RoomMap({
               x={sx(suggested.x)}
               y={sy(suggested.y) - 34}
               textAnchor="middle"
-              fontSize="8.5"
+              fontSize="10"
               fontFamily="var(--nf-font-mono)"
               fill="var(--nf-color-feedback-measuring)"
             >
@@ -307,7 +307,7 @@ export function RoomMap({
           <text
             x={PAD.left}
             y={VIEW_H - 8}
-            fontSize="8"
+            fontSize="10"
             fontFamily="var(--nf-font-mono)"
             fill="var(--nf-color-text-tertiary)"
           >
@@ -331,7 +331,7 @@ export function RoomMap({
         )}
       </ul>
 
-      <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+      <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
         <span className="inline-flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />
           captured

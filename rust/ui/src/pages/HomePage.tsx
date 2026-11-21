@@ -79,7 +79,6 @@ export function HomePage({
           <section className="nf-card p-5" aria-labelledby="home-correction-title">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="nf-eyebrow text-[var(--accent)]">Correction</p>
                 <h2
                   id="home-correction-title"
                   className="mt-1 text-[17px] font-semibold leading-6 tracking-[-0.01em]"
@@ -144,12 +143,11 @@ export function HomePage({
             </section>
 
             <section className="nf-card p-4" aria-labelledby="home-next-title">
-              <p className="nf-eyebrow">Next step</p>
               <h2 id="home-next-title" className="mt-1 text-[15px] font-semibold leading-5">
                 Re-verify this room
               </h2>
               <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                41 days since the last sweep. A fresh check keeps the correction honest.
+                41 days since the last measurement. Verify again to confirm Correction still fits the room.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <Button size="sm" onClick={() => onTabChange('calibrate')}>
