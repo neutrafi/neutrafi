@@ -103,3 +103,25 @@ test('calibrate and check surfaces have no serious or critical violations', asyn
   await expect(page.getByRole('heading', { name: 'Compare' })).toBeVisible()
   await expectNoSeriousViolations(page)
 })
+
+test('Sound > EQ (graph, inspector, Advanced) has no serious or critical violations', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Sound' }).click()
+  await expect(page.getByTestId('eq-graph')).toBeVisible()
+  await expectNoSeriousViolations(page)
+
+  await page.getByRole('button', { name: 'Add band' }).click()
+  await expect(page.getByTestId('eq-node-0')).toBeVisible()
+  await page.getByTestId('eq-advanced').locator('summary').click()
+  await expectNoSeriousViolations(page)
+
+  await page.getByRole('tab', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Appearance' }).click()
+  await page.getByRole('button', { name: 'Dark', exact: true }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
+  await page.getByRole('tab', { name: 'Sound' }).click()
+  await expect(page.getByTestId('eq-node-0')).toBeVisible()
+  await expectNoSeriousViolations(page)
+})

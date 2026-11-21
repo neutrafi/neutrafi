@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useAppearance } from '@/components/AppearanceProvider'
 import { approximateResponse, formatHz } from '../lib/eq'
+import { GRAPH } from '../lib/eqGraph'
 import { GRAPHIC_FREQUENCIES, type GlobalEq, type ResponsePoint } from '../types'
 
 export interface ResponseCurveProps {
@@ -16,6 +17,8 @@ export interface ResponseCurveProps {
   showLegend?: boolean
   showNodes?: boolean
   title?: string
+  /** Rendered over the canvas (interactive overlays). */
+  children?: ReactNode
 }
 
 const DB_MIN = -18
@@ -60,6 +63,7 @@ export function ResponseCurve({
   showLegend = false,
   showNodes = true,
   title,
+  children,
 }: ResponseCurveProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const { mode, accent, contrast } = useAppearance()
@@ -95,9 +99,7 @@ export function ResponseCurve({
       ctx.fillStyle = chart
       ctx.fillRect(0, 0, width, canvasHeight)
 
-      const pad = compact
-        ? { left: 30, right: 10, top: 12, bottom: 18 }
-        : { left: 40, right: 16, top: 24, bottom: 28 }
+      const pad = compact ? { left: 30, right: 10, top: 12, bottom: 18 } : GRAPH.pad
       const plotWidth = width - pad.left - pad.right
       const plotHeight = canvasHeight - pad.top - pad.bottom
       const fMin = 20
@@ -109,8 +111,8 @@ export function ResponseCurve({
       const y = (db: number) => pad.top + ((DB_MAX - db) / (DB_MAX - DB_MIN)) * plotHeight
 
       ctx.font = compact
-        ? '8px ui-monospace, Menlo, monospace'
-        : '9px ui-monospace, Menlo, monospace'
+        ? '10px ui-monospace, Menlo, monospace'
+        : '10px ui-monospace, Menlo, monospace'
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
       const dbTicks = compact ? [12, 0, -12] : [18, 12, 6, 0, -6, -12, -18]
@@ -258,6 +260,7 @@ export function ResponseCurve({
             <LegendItem colour="var(--nf-color-chart-series-corrected)" label="With correction" />
           </div>
         )}
+        {children}
       </div>
       <p className="sr-only">
         Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are corrected, target and measured

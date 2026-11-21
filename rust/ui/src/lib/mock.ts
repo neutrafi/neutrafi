@@ -770,6 +770,11 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return state() as T
     case 'set_settings': {
       const next = args?.settings
+      // Test hook: lets e2e assert how often the apply API is hit.
+      if (typeof window !== 'undefined') {
+        const w = window as unknown as { __ovSetSettingsCalls?: number }
+        w.__ovSetSettingsCalls = (w.__ovSetSettingsCalls ?? 0) + 1
+      }
       if (next) settings = structuredClone(next as GlobalEq)
       return state() as T
     }

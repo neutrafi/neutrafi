@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AudioStatus, GlobalEq, ParametricBand, ToastMessage, UiState } from '../types'
 import { defaultBand, defaultUiState, responsePoints, suggestedPreamp } from '../lib/eq'
+import { clampBand, EQ_LIMITS } from '../lib/eqGraph'
 import * as api from '../lib/api'
 
 const initialAudio: AudioStatus = {
@@ -90,7 +91,7 @@ export function useEq() {
   }, [flush])
 
   const mutate = useCallback(
-    (updater: (settings: GlobalEq) => GlobalEq, immediate = false) => {
+    (updater: (settings: GlobalEq) => GlobalEq, mode: 'debounce' | 'immediate' | 'local' = 'debounce') => {
       const next = updater(settingsRef.current)
       settingsRef.current = next
       generation.current += 1
@@ -101,8 +102,15 @@ export function useEq() {
         suggestedPreampDb: suggestedPreamp(next),
         response: responsePoints(next),
       }))
-      if (immediate) void flush()
-      else schedule()
+      if (mode === 'immediate') void flush()
+      else if (mode === 'local') {
+        // Live preview while dragging: update the curve, hold the engine call
+        // until `commitBands` so the apply API is hit once per gesture.
+        if (timer.current !== null) {
+          window.clearTimeout(timer.current)
+          timer.current = null
+        }
+      } else schedule()
     },
     [flush, schedule],
   )
@@ -151,18 +159,45 @@ export function useEq() {
     [mutate],
   )
 
-  const addBand = useCallback(() => {
-    mutate((settings) => {
-      if (settings.parametric.bands.length >= 16) return settings
-      return {
-        ...settings,
-        parametric: {
-          ...settings.parametric,
-          bands: [...settings.parametric.bands, defaultBand()],
-        },
-      }
-    })
-  }, [mutate])
+  /** Local-only band update (no engine call) for drags, wheel and keys. */
+  const previewBand = useCallback(
+    (index: number, patch: Partial<ParametricBand>) => {
+      mutate(
+        (settings) => ({
+          ...settings,
+          parametric: {
+            ...settings.parametric,
+            bands: settings.parametric.bands.map((band, bandIndex) =>
+              bandIndex === index ? { ...band, ...patch } : band,
+            ),
+          },
+        }),
+        'local',
+      )
+    },
+    [mutate],
+  )
+
+  /** Send the previewed settings to the engine now (once per gesture). */
+  const commitBands = useCallback(() => {
+    void flush()
+  }, [flush])
+
+  const addBand = useCallback(
+    (band?: ParametricBand) => {
+      mutate((settings) => {
+        if (settings.parametric.bands.length >= EQ_LIMITS.maxBands) return settings
+        return {
+          ...settings,
+          parametric: {
+            ...settings.parametric,
+            bands: [...settings.parametric.bands, clampBand(band ?? defaultBand())],
+          },
+        }
+      }, 'immediate')
+    },
+    [mutate],
+  )
 
   const removeBand = useCallback(
     (index: number) => {
@@ -278,6 +313,8 @@ export function useEq() {
     setPreamp,
     setGraphicBand,
     setBand,
+    previewBand,
+    commitBands,
     addBand,
     removeBand,
     applyApoText,

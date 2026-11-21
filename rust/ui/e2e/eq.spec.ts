@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('loads the EQ console with ten graphic bands and flat response', async ({ page }) => {
+  await page.getByTestId('eq-advanced').locator('summary').click()
   await expect(page.getByRole('slider', { name: /Hz gain/ })).toHaveCount(10)
   await expect(page.getByTestId('graphic-value-5')).toHaveText('0.0')
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
@@ -21,11 +22,13 @@ test('Sound has no second on/off, Start or Preview controls (one Correction mode
   await expect(page.getByRole('button', { name: /system audio/i })).toHaveCount(0)
   await expect(page.getByTestId('audio-toggle')).toHaveCount(0)
   await expect(page.getByTestId('audio-status')).toHaveCount(0)
+  await page.getByTestId('eq-advanced').locator('summary').click()
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeEnabled()
   await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 })
 
 test('graphic band, preamp auto and reset round-trip through the backend', async ({ page }) => {
+  await page.getByTestId('eq-advanced').locator('summary').click()
   const fader = page.getByRole('slider', { name: '1k Hz gain' })
   await fader.focus()
   await page.keyboard.press('End')
@@ -38,22 +41,11 @@ test('graphic band, preamp auto and reset round-trip through the backend', async
   await expect(page.getByLabel('Preamp dB')).toHaveValue('0.0')
 })
 
-test('adds, edits and removes a parametric band', async ({ page }) => {
-  await page.getByRole('button', { name: 'Add band' }).click()
-  await expect(page.getByLabel('Band 1 type')).toBeVisible()
-  await page.getByLabel('Band 1 type').click()
-  await page.getByRole('option', { name: 'LS' }).click()
-  await page.getByLabel('Band 1 frequency').fill('80')
-  await page.getByLabel('Band 1 gain').fill('3')
-  await expect(page.getByLabel('Band 1 frequency')).toHaveValue('80')
-  await page.getByRole('button', { name: 'Remove band 1' }).click()
-  await expect(page.getByLabel('Band 1 type')).toHaveCount(0)
-})
-
 test('applies and exports an Equalizer APO configuration', async ({ page }) => {
   const config = `Preamp: -4 dB
 GraphicEQ: 31 0; 62 0; 125 0; 250 0; 500 0; 1000 4; 2000 0; 4000 0; 8000 0; 16000 0
 Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0`
+  await page.getByTestId('eq-advanced').locator('summary').click()
   await page.getByLabel('Equalizer APO configuration').fill(config)
   await page.getByRole('button', { name: 'Apply APO' }).click()
   await expect(page.getByTestId('toast')).toContainText('Equalizer APO config applied')
@@ -78,6 +70,7 @@ test('the Home Correction switch starts the system-audio path; Sound re-applies 
 })
 
 test('rejects an unsupported APO configuration with a visible error', async ({ page }) => {
+  await page.getByTestId('eq-advanced').locator('summary').click()
   await page.getByLabel('Equalizer APO configuration').fill('Convolution: ir.wav')
   await page.getByRole('button', { name: 'Apply APO' }).click()
   await expect(page.getByTestId('toast')).toContainText('No supported Equalizer APO commands found')

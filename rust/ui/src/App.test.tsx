@@ -16,14 +16,15 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
-  it('switches to the Sound tab and adds a parametric band from the empty state', async () => {
+  it('switches to the Sound tab and adds a band from the inspector empty state', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
     expect(await screen.findByRole('heading', { name: 'Sound' })).toBeInTheDocument()
     expect(screen.getByText('Graphic EQ')).toBeInTheDocument()
     const addBand = await screen.findByRole('button', { name: /add band/i })
     fireEvent.click(addBand)
-    expect(await screen.findByLabelText('Band 1 type')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Band 1' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Type')).toBeInTheDocument()
   })
 
   it('bypassing from the Home surface never turns Correction off', async () => {

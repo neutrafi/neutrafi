@@ -354,6 +354,8 @@ function MainShell({
           onPreamp={eq.setPreamp}
           onGraphicBand={eq.setGraphicBand}
           onBand={eq.setBand}
+          onPreviewBand={eq.previewBand}
+          onCommitBands={eq.commitBands}
           onAddBand={eq.addBand}
           onRemoveBand={eq.removeBand}
           onApplyApo={eq.applyApoText}
