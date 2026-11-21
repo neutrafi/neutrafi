@@ -255,7 +255,7 @@ export function ResponseCurve({
             {target.length > 0 && (
               <LegendItem colour="var(--nf-color-chart-series-target)" label="Target" dashed />
             )}
-            <LegendItem colour="var(--nf-color-chart-series-corrected)" label="Corrected" />
+            <LegendItem colour="var(--nf-color-chart-series-corrected)" label="With correction" />
           </div>
         )}
       </div>

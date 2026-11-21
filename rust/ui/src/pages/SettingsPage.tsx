@@ -385,7 +385,7 @@ function AppearancePanel() {
           {[
             ['Measured', '--nf-color-chart-series-measured'],
             ['Target', '--nf-color-chart-series-target'],
-            ['Corrected', '--nf-color-chart-series-corrected'],
+            ['With correction', '--nf-color-chart-series-corrected'],
             ['L', '--nf-color-chart-series-left'],
             ['R', '--nf-color-chart-series-right'],
           ].map(([label, variable]) => (
