@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import QRCode from 'qrcode'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { PairingSheet } from '@/components/remote/PairingSheet'
 import * as api from '@/lib/api'
-import type { RemoteDevice, RemotePairing, RemoteStatus } from '@/types'
+import type { RemoteDevice, RemoteStatus } from '@/types'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -21,15 +21,6 @@ function formatWhen(value: string | undefined): string {
   })
 }
 
-function formatRemaining(seconds: number): string {
-  const safe = Math.max(0, seconds)
-  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
-}
-
-function formatCode(code: string): string {
-  return `${code.slice(0, 3)} ${code.slice(3)}`
-}
-
 /**
  * Settings › Remote devices.
  *
@@ -39,10 +30,8 @@ function formatCode(code: string): string {
  */
 export function RemoteDevices() {
   const [status, setStatus] = useState<RemoteStatus | null>(null)
-  const [pairing, setPairing] = useState<RemotePairing | null>(null)
+  const [pairOpen, setPairOpen] = useState(false)
   const [devices, setDevices] = useState<RemoteDevice[]>([])
-  const [qr, setQr] = useState<{ uri: string; svg?: string; failed?: boolean } | null>(null)
-  const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -56,7 +45,6 @@ export function RemoteDevices() {
         ])
         if (cancelled) return
         setStatus(nextStatus)
-        setPairing(nextStatus.pairing ?? null)
         setDevices(nextDevices.devices)
       } catch (loadError) {
         if (!cancelled) setError(errorMessage(loadError))
@@ -67,35 +55,6 @@ export function RemoteDevices() {
     }
   }, [])
 
-  const remaining = pairing ? Math.ceil((pairing.expiresAtMs - now) / 1_000) : 0
-  const activePairing = pairing && remaining > 0 ? pairing : null
-
-  useEffect(() => {
-    if (!activePairing) return
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000)
-    return () => window.clearInterval(timer)
-  }, [activePairing])
-
-  useEffect(() => {
-    if (!pairing) return
-    let cancelled = false
-    void QRCode.toString(pairing.uri, {
-      type: 'svg',
-      margin: 1,
-      width: 176,
-      color: { dark: '#121413', light: '#ffffff' },
-    })
-      .then((svg) => {
-        if (!cancelled) setQr({ uri: pairing.uri, svg })
-      })
-      .catch(() => {
-        if (!cancelled) setQr({ uri: pairing.uri, failed: true })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [pairing])
-
   const enabled = status?.enabled ?? false
 
   async function toggleEnabled(next: boolean) {
@@ -104,7 +63,6 @@ export function RemoteDevices() {
     try {
       const nextStatus = next ? await api.remoteEnable() : await api.remoteDisable()
       setStatus(nextStatus)
-      setPairing(nextStatus.pairing ?? null)
       const nextDevices = await api.remoteDevicesList()
       setDevices(nextDevices.devices)
     } catch (toggleError) {
@@ -114,18 +72,18 @@ export function RemoteDevices() {
     }
   }
 
-  async function startPairing() {
-    setBusy(true)
-    setError(null)
+  /** The sheet turns Remote on and may pair a phone, so re-read both lists. */
+  async function closePairing() {
+    setPairOpen(false)
     try {
-      const nextPairing = await api.remotePairingStart()
-      setPairing(nextPairing)
-      setNow(Date.now())
-      setStatus((current) => (current ? { ...current, pairing: nextPairing } : current))
-    } catch (pairingError) {
-      setError(errorMessage(pairingError))
-    } finally {
-      setBusy(false)
+      const [nextStatus, nextDevices] = await Promise.all([
+        api.remoteStatus(),
+        api.remoteDevicesList(),
+      ])
+      setStatus(nextStatus)
+      setDevices(nextDevices.devices)
+    } catch (refreshError) {
+      setError(errorMessage(refreshError))
     }
   }
 
@@ -172,7 +130,7 @@ export function RemoteDevices() {
 
         <dl className="mt-4 grid gap-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)] sm:grid-cols-2">
           <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-            <dt className="text-[9px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+            <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
               Network
             </dt>
             <dd className="mt-0.5 break-all">
@@ -182,7 +140,7 @@ export function RemoteDevices() {
             </dd>
           </div>
           <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-            <dt className="text-[9px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+            <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
               Certificate pin
             </dt>
             <dd className="mt-0.5 break-all">
@@ -208,79 +166,16 @@ export function RemoteDevices() {
           <span className="nf-meta">One code · one use · two minutes</span>
         </div>
 
-        {!enabled ? (
-          <p className="mt-3 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-            Turn Remote on to show a pairing code.
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <Button size="sm" onClick={() => setPairOpen(true)} disabled={busy}>
+            Pair a phone
+          </Button>
+          <p className="max-w-[520px] text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            {enabled
+              ? 'Open Neutrafi Remote on the phone, then scan the QR. Manual entry uses the same six-digit code.'
+              : 'Turns Remote on, then shows a one-use code to scan or type on the phone.'}
           </p>
-        ) : activePairing ? (
-          <div className="mt-4 grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)]">
-            <div
-              className="flex h-[196px] w-[196px] items-center justify-center rounded-panel border border-[var(--nf-color-border-subtle)] bg-white p-2"
-              data-testid="remote-qr"
-              aria-label="QR code for pairing the phone"
-            >
-              {qr?.uri === activePairing.uri && qr.svg ? (
-                <div
-                  className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
-                  // Generated locally by qrcode; the URI is the server's own pairing URI.
-                  dangerouslySetInnerHTML={{ __html: qr.svg }}
-                />
-              ) : qr?.uri === activePairing.uri && qr.failed ? (
-                <span className="px-3 text-center font-mono text-[10px] text-black">
-                  QR rendering unavailable. Use the six-digit code.
-                </span>
-              ) : (
-                <span className="font-mono text-[10px] text-black/60">Rendering QR…</span>
-              )}
-            </div>
-            <div className="min-w-0">
-              <p className="text-[11px] font-medium text-[var(--nf-color-text-secondary)]">
-                Scan the code on your phone, or enter
-              </p>
-              <p
-                className="mt-1 font-mono text-[30px] font-semibold tracking-[0.08em] tabular-nums"
-                data-testid="remote-pairing-code"
-              >
-                {formatCode(activePairing.code)}
-              </p>
-              <p
-                className="mt-1 text-[11px] text-[var(--nf-color-text-secondary)]"
-                aria-live="polite"
-                data-testid="remote-pairing-countdown"
-              >
-                Expires in{' '}
-                <span className="font-mono tabular-nums">{formatRemaining(remaining)}</span>
-              </p>
-              <p className="mt-3 max-w-[360px] text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Same Wi-Fi only. No cloud. The code works once; generate a new one to cancel the
-                previous QR and code.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void startPairing()}
-                >
-                  New code
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => setPairing(null)}>
-                  Hide
-                </Button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Button size="sm" disabled={busy} onClick={() => void startPairing()}>
-              Pair a phone
-            </Button>
-            <p className="max-w-[520px] text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-              Open Neutrafi Remote on the phone, then scan the QR. Manual entry uses the same
-              six-digit code.
-            </p>
-          </div>
-        )}
+        </div>
 
         {error ? (
           <p
@@ -317,13 +212,13 @@ export function RemoteDevices() {
                     {device.connected && (
                       <span
                         data-testid={`device-connected-${device.id}`}
-                        className="rounded-control bg-[var(--nf-color-feedback-live-surface)] px-1.5 py-0.5 font-mono text-[9px] font-normal uppercase tracking-wide text-[var(--nf-color-feedback-live)]"
+                        className="rounded-control bg-[var(--nf-color-feedback-live-surface)] px-1.5 py-0.5 font-mono text-[10px] font-normal uppercase tracking-wide text-[var(--nf-color-feedback-live)]"
                       >
                         Connected now
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+                  <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                     Paired {formatWhen(device.pairedAt)} · Last seen {formatWhen(device.lastSeenAt)}
                   </p>
                 </div>
@@ -345,6 +240,7 @@ export function RemoteDevices() {
           forgotten phone must pair again and re-verify the certificate pin.
         </p>
       </section>
+      {pairOpen ? <PairingSheet variant="pair" onClose={() => void closePairing()} /> : null}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import {
   correctionKindLabel,
   correctionPreviewPoints,
 } from '@/lib/headphone'
+import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 import type { HeadphoneCorrection, Profile } from '@/types'
 
 interface ImportErrorRow {
@@ -62,6 +63,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
   const [errors, setErrors] = useState<ImportErrorRow[]>([])
   const [busy, setBusy] = useState(false)
   const [savedName, setSavedName] = useState('')
+  const [revision, setRevision] = useState(0)
+  const savedCorrections = useHeadphoneProfiles(revision)
 
   const importFile = async (file: File) => {
     setFileName(file.name)
@@ -93,6 +96,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
         source: fileName || correction.source,
       })
       setSavedName(profile.name)
+      setRevision((value) => value + 1)
     } catch (error) {
       setErrors(toImportErrors(error))
     } finally {
@@ -170,7 +174,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
           </div>
 
           {fileName && (
-            <p className="mt-2 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               Selected {fileName}
             </p>
           )}
@@ -245,23 +249,54 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
           )}
         </section>
 
-        <aside className="nf-card p-5" aria-labelledby="headphone-rules-title">
-          <p className="nf-eyebrow">Import rules</p>
-          <h2 id="headphone-rules-title" className="mt-1 text-[15px] font-semibold">
-            What Neutrafi accepts
-          </h2>
-          <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            <li>ParametricEQ with a Preamp line and PK, LSC or HSC filters.</li>
-            <li>GraphicEQ kept as a response table; no fitting or extrapolation.</li>
-            <li>Two-column frequency/gain rows; raw tables normalise to 0 dB at 1 kHz.</li>
-            <li>Correction gain caps are +6 dB boost and −12 dB cut.</li>
-            <li>Duplicate or non-monotonic frequencies are rejected with the line number.</li>
-          </ul>
-          <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Your file stays on this machine. Licence and attribution for the data are your
-            responsibility; Neutrafi stores the file’s SHA-256 and does not ship headphone curves.
-          </p>
-        </aside>
+        <div className="flex flex-col gap-4">
+          <section
+            className="nf-card p-5"
+            aria-labelledby="headphone-saved-title"
+            data-testid="headphone-saved"
+          >
+            <p className="nf-eyebrow">Saved</p>
+            <h2 id="headphone-saved-title" className="mt-1 text-[15px] font-semibold">
+              Your headphone corrections
+            </h2>
+            {savedCorrections === null ? (
+              <p className="mt-2 text-[11px] text-[var(--nf-color-text-tertiary)]">Loading…</p>
+            ) : savedCorrections.length === 0 ? (
+              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                None yet. Import a file and save it as a profile.
+              </p>
+            ) : (
+              <ul className="mt-2 divide-y divide-[var(--nf-color-border-subtle)]">
+                {savedCorrections.map((profile) => (
+                  <li key={profile.id} className="py-2" data-testid="headphone-saved-item">
+                    <p className="text-[12px] font-medium">{profile.name}</p>
+                    <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                      {profile.meta}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <aside className="nf-card p-5" aria-labelledby="headphone-rules-title">
+            <p className="nf-eyebrow">Import rules</p>
+            <h2 id="headphone-rules-title" className="mt-1 text-[15px] font-semibold">
+              What Neutrafi accepts
+            </h2>
+            <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <li>ParametricEQ with a Preamp line and PK, LSC or HSC filters.</li>
+              <li>GraphicEQ kept as a response table; no fitting or extrapolation.</li>
+              <li>Two-column frequency/gain rows; raw tables normalise to 0 dB at 1 kHz.</li>
+              <li>Correction gain caps are +6 dB boost and −12 dB cut.</li>
+              <li>Duplicate or non-monotonic frequencies are rejected with the line number.</li>
+            </ul>
+            <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              Your file stays on this machine. Licence and attribution for the data are your
+              responsibility; Neutrafi stores the file’s SHA-256 and does not ship headphone
+              curves.
+            </p>
+          </aside>
+        </div>
       </div>
     </div>
   )

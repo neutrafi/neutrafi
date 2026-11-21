@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { startDetailed } from './survey-helpers'
 
 const SYNTHETIC_PARAMETRIC = `Preamp: -6.0 dB
 Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.700
@@ -12,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('completes the mock speaker and room survey end to end', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await expect(page.getByTestId('room-survey')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
 
@@ -68,11 +69,11 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
   await expect(page.getByText('Done · verified')).toBeVisible()
-  await expect(page.getByText('No survey in progress')).toBeVisible()
+  await expect(page.getByTestId('hub-draft')).toHaveCount(0)
 })
 
 test('opens the phone hand-off sheet from Points onward', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
   // Go to Points quickly: Setup → Mic → Level → Anchors → Points.
   for (let step = 0; step < 4; step += 1) {
@@ -90,7 +91,7 @@ test('opens the phone hand-off sheet from Points onward', async ({ page }) => {
 })
 
 test('moves the step rail with the keyboard and keeps a cancelled draft', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await page.getByTestId('survey-primary').click()
   await expect(page.getByRole('heading', { name: 'Microphone' })).toBeVisible()
 
@@ -154,7 +155,7 @@ test('shows the line-numbered import error in the browser mock', async ({ page }
 })
 
 test('runs the simulated demo room through nf-room and saves it', async ({ page }) => {
-  await page.getByRole('button', { name: 'Demo room (simulated)' }).click()
+  await page.getByRole('button', { name: 'Try with a demo room' }).click()
   await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
   await expect(page.getByTestId('room-analysis')).toBeVisible()
   await expect(page.getByTestId('room-analysis')).toContainText('RT60 bands')

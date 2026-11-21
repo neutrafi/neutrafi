@@ -48,7 +48,11 @@ export const SURVEY_STEPS = [
 export type SurveyStepId = (typeof SURVEY_STEPS)[number]['id']
 export type SurveyStatus = 'idle' | 'active' | 'finished'
 export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 'verify' | null
-export type SurveyBudgetId = 'quick' | 'standard' | 'thorough'
+export type SurveyBudgetId = 'express' | 'quick' | 'standard' | 'thorough'
+/** Chosen up front (decision 18): Quick = few positions + defaults, Detailed = every step. */
+export type SurveyFlow = 'quick' | 'detailed'
+/** Where the measurement microphone is: an input on this Mac or the paired phone. */
+export type MicSource = 'device' | 'phone'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 export type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
 export type VerificationOutcome = 'pass' | 'marginal' | 'fail'
@@ -64,11 +68,18 @@ export const SURVEY_BUDGETS: ReadonlyArray<{
   note: string
 }> = [
   {
+    id: 'express',
+    label: 'Quick 3',
+    points: 3,
+    minutes: 3,
+    note: 'Quick 3 is the smallest set the analysis accepts: centre plus left and right.',
+  },
+  {
     id: 'quick',
-    label: 'Quick 5',
+    label: 'Light 5',
     points: 5,
     minutes: 4,
-    note: 'Quick lowers confidence below 200 Hz.',
+    note: 'Light lowers confidence below 200 Hz.',
   },
   {
     id: 'standard',
@@ -87,9 +98,36 @@ export const SURVEY_BUDGETS: ReadonlyArray<{
 ]
 
 export const BUDGET_BY_ID: Record<SurveyBudgetId, (typeof SURVEY_BUDGETS)[number]> = {
-  quick: SURVEY_BUDGETS[0],
-  standard: SURVEY_BUDGETS[1],
-  thorough: SURVEY_BUDGETS[2],
+  express: SURVEY_BUDGETS[0],
+  quick: SURVEY_BUDGETS[1],
+  standard: SURVEY_BUDGETS[2],
+  thorough: SURVEY_BUDGETS[3],
+}
+
+/**
+ * Quick mode measures the smallest set the wizard (and the analysis gate,
+ * `MIN_POINTS`) accepts. nf-room itself averages whatever positions it is
+ * given with no hard minimum; three positions (centre seat plus one either
+ * side) is enough to keep a single-position null from dominating the average.
+ */
+export const QUICK_POINTS = 3
+
+export const SURVEY_FLOWS: Record<
+  SurveyFlow,
+  { label: string; positions: number; minutes: number; summary: string }
+> = {
+  quick: {
+    label: 'Quick',
+    positions: QUICK_POINTS,
+    minutes: 5,
+    summary: 'Three positions, then one review and one Apply. Defaults for everything else.',
+  },
+  detailed: {
+    label: 'Detailed',
+    positions: 9,
+    minutes: 12,
+    summary: 'Nine positions and every step: anchors, target, design limits and verification.',
+  },
 }
 
 export const MIC_FILES: ReadonlyArray<{
@@ -154,6 +192,8 @@ export interface SurveySetup {
   timing: TimingReference
   timingTested: boolean
   timingMessage: string
+  /** `phone` skips the Mac microphone and level steps; defaults to `device`. */
+  micSource?: MicSource
 }
 
 export type PermissionState = 'unknown' | 'notDetermined' | 'restricted' | 'denied' | 'authorized'
@@ -239,6 +279,8 @@ export interface SurveyDraft {
   name: string
   seat: string
   budget: SurveyBudgetId
+  /** Quick or Detailed, chosen before the first step. Older drafts are Detailed. */
+  flow: SurveyFlow
   micId: string
   orientation: 0 | 30 | 90
   setup: SurveySetup
@@ -532,7 +574,7 @@ export interface SurveyState {
 export interface SurveyEngine {
   getState(): SurveyState
   subscribe(listener: (state: SurveyState) => void): () => void
-  startSurvey(): void
+  startSurvey(flow?: SurveyFlow): void
   resumeSurvey(): void
   /** Progressively enhanced on top of the existing engine contract. */
   loadDevices(): Promise<void>
@@ -592,6 +634,67 @@ export const STEP_INDEX: Record<SurveyStepId, number> = {
   design: 8,
   apply: 9,
   verify: 10,
+}
+
+/** Steps Quick mode never shows: the defaults are applied for the person. */
+const QUICK_SKIPPED: ReadonlyArray<number> = [
+  STEP_INDEX.anchors,
+  STEP_INDEX.points,
+  STEP_INDEX.target,
+  STEP_INDEX.design,
+]
+/** Steps that only matter when the microphone is an input on this Mac. */
+const DEVICE_MIC_ONLY: ReadonlyArray<number> = [STEP_INDEX.mic, STEP_INDEX.level]
+
+/** The step indexes the current flow walks through, in order. */
+export function stepPath(draft: Pick<SurveyDraft, 'flow' | 'setup'>): number[] {
+  return SURVEY_STEPS.map((_, index) => index).filter(
+    (index) =>
+      !(draft.flow === 'quick' && QUICK_SKIPPED.includes(index)) &&
+      !(draft.setup.micSource === 'phone' && DEVICE_MIC_ONLY.includes(index)),
+  )
+}
+
+export function nextStepIndex(state: SurveyState): number {
+  const path = stepPath(state.draft)
+  return path.find((index) => index > state.stepIndex) ?? state.stepIndex
+}
+
+export function previousStepIndex(state: SurveyState): number {
+  const path = stepPath(state.draft)
+  return [...path].reverse().find((index) => index < state.stepIndex) ?? state.stepIndex
+}
+
+/** Coarse phases shown in the header. Quick shows four, Detailed five. */
+export interface SurveyPhase {
+  id: string
+  label: string
+  steps: number[]
+}
+
+export function surveyPhases(flow: SurveyFlow): SurveyPhase[] {
+  const s = STEP_INDEX
+  return flow === 'quick'
+    ? [
+        { id: 'setup', label: 'Setup', steps: [s.setup, s.mic, s.level] },
+        { id: 'measure', label: 'Measure', steps: [s.measure] },
+        { id: 'review', label: 'Review & apply', steps: [s.analyze, s.apply] },
+        { id: 'verify', label: 'Verify', steps: [s.verify] },
+      ]
+    : [
+        { id: 'setup', label: 'Setup', steps: [s.setup, s.mic, s.level] },
+        { id: 'measure', label: 'Measure', steps: [s.anchors, s.points, s.measure] },
+        { id: 'review', label: 'Review', steps: [s.analyze, s.target, s.design] },
+        { id: 'apply', label: 'Apply', steps: [s.apply] },
+        { id: 'verify', label: 'Verify', steps: [s.verify] },
+      ]
+}
+
+export function phaseIndexFor(flow: SurveyFlow, stepIndex: number): number {
+  return Math.max(
+    0,
+    surveyPhases(flow).findIndex((phase) => phase.steps.includes(stepIndex)),
+  )
 }
 
 const DRAFT_STORAGE_KEY = 'neutrafi.survey.draft.v1'
@@ -692,6 +795,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     name: 'Studio room',
     seat: 'Main seat',
     budget: 'standard',
+    flow: 'detailed',
     micId: 'umik-1',
     orientation: 0,
     setup: {
@@ -757,6 +861,7 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
   return {
     ...base,
     ...draft,
+    flow: draft.flow === 'quick' ? 'quick' : 'detailed',
     setup: {
       ...base.setup,
       ...savedSetup,
@@ -898,14 +1003,17 @@ export function budgetProgress(state: SurveyState): {
 export function continueHint(state: SurveyState): string | null {
   if (state.busy) return 'Working…'
   switch (currentStep(state).id) {
-    case 'setup':
-      if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
-      if (state.permission !== 'authorized') {
-        return 'Allow microphone access before continuing.'
+    case 'setup': {
+      const phone = state.draft.setup.micSource === 'phone'
+      if (!phone) {
+        if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
+        if (state.permission !== 'authorized') {
+          return 'Allow microphone access before continuing.'
+        }
+        if (state.devicesError) return state.devicesError
       }
-      if (state.devicesError) return state.devicesError
       if (!state.draft.name.trim()) return 'Name the profile before continuing.'
-      if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
+      if (!phone && !state.draft.setup.inputUid) return 'Choose a microphone input.'
       if (!state.draft.setup.outputUid) return 'Choose a playback output.'
       if ((state.draft.setup.outputChannels ?? 0) < 2)
         return 'Choose an output with at least two channels.'
@@ -916,8 +1024,9 @@ export function continueHint(state: SurveyState): string | null {
         (state.draft.setup.outputPair ?? 0) + 1 >= (state.draft.setup.outputChannels ?? 0)
       )
         return 'Choose a valid output channel pair.'
-      if (!state.draft.setup.timingTested) return 'Test the timing reference first.'
+      if (!phone && !state.draft.setup.timingTested) return 'Test the timing reference first.'
       return null
+    }
     case 'mic':
       if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
       return state.draft.micId || state.draft.importedMic ? null : 'Choose a microphone file.'
@@ -1178,7 +1287,7 @@ function makeProfile(state: SurveyState): SavedRoomProfile {
 }
 
 export type SurveyAction =
-  | { type: 'start' }
+  | { type: 'start'; flow?: SurveyFlow }
   | { type: 'resume'; draft?: SurveyDraft | null }
   | {
       type: 'restored'
@@ -1303,12 +1412,15 @@ function summaryFor(
 
 export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyState {
   switch (action.type) {
-    case 'start':
+    case 'start': {
+      const flow = action.flow ?? 'detailed'
+      const budget: SurveyBudgetId = flow === 'quick' ? 'express' : 'standard'
       return {
-        ...createInitialState(createDraft()),
+        ...createInitialState(createDraft({ flow, budget, points: makePoints(budget) })),
         status: 'active',
         level: LEVEL_READINGS.good,
       }
+    }
     case 'resume': {
       const draft = action.draft ?? createDraft()
       return {
@@ -1377,12 +1489,12 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     }
     case 'back':
       if (state.busy || state.stepIndex === 0) return state
-      return jumpTo(state, state.stepIndex - 1)
+      return jumpTo(state, previousStepIndex(state))
     case 'next': {
       if (!canContinue(state)) return state
       const step = currentStep(state).id
       if (step === 'verify') return state
-      let nextIndex = state.stepIndex + 1
+      let nextIndex = nextStepIndex(state)
       if (step === 'points') {
         nextIndex = isPointsComplete(state) ? STEP_INDEX.analyze : STEP_INDEX.measure
       }
@@ -2314,12 +2426,12 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    startSurvey() {
+    startSurvey(flow) {
       clearTimer()
       void providers?.release?.(state.draft).catch(() => undefined)
       captures.clear()
       clearSavedDraft()
-      commit({ type: 'start' })
+      commit({ type: 'start', flow })
     },
     resumeSurvey() {
       clearTimer()

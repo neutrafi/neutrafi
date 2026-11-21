@@ -125,12 +125,6 @@ export function mockDraft(now = Date.now()): HubDraftModel {
   }
 }
 
-export const HUB_HEADPHONES = {
-  count: 2,
-  names: 'HD 600 · DT 770 Pro',
-  lastUsed: 'Last used yesterday · safety gain −3.2 dB',
-} as const
-
 export const HUB_IR_IMPORT = {
   last: 'studio.ir.wav · 12 Mar · mono 48 kHz',
   note: 'Live convolution needs the FIR engine (R2).',

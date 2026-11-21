@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { startDetailed } from './survey-helpers'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -13,7 +14,7 @@ async function continueTo(page: import('@playwright/test').Page, heading: string
 }
 
 test('guides a live measurement from permission to a measured verification', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await expect(page.getByTestId('room-survey')).toBeVisible()
 
   // Permission and device discovery are resolved before Setup can continue.
@@ -81,7 +82,7 @@ test('guides a live measurement from permission to a measured verification', asy
 })
 
 test('resumes a survey with restored recordings', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await continueTo(page, 'Microphone')
   await continueTo(page, 'Level & noise')
   await page.getByTestId('check-level').click()
@@ -99,7 +100,7 @@ test('resumes a survey with restored recordings', async ({ page }) => {
 })
 
 test('a too-quiet level check explains the fix and blocks the survey', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await continueTo(page, 'Microphone')
   await continueTo(page, 'Level & noise')
 
@@ -112,7 +113,7 @@ test('a too-quiet level check explains the fix and blocks the survey', async ({ 
 })
 
 test('cancelling a sweep reports it honestly and allows a retry', async ({ page }) => {
-  await page.getByRole('button', { name: 'New survey' }).click()
+  await startDetailed(page)
   await continueTo(page, 'Microphone')
   await continueTo(page, 'Level & noise')
   await continueTo(page, 'Reference points')

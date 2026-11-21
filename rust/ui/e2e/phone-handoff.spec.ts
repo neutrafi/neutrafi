@@ -4,6 +4,7 @@ test('phone hand-off shows pairing, connection and per-position capture status',
   page,
 }) => {
   await page.goto('/calibrate/survey?mode=new')
+  await page.getByTestId('survey-mode-detailed').click()
   await expect(page.getByTestId('room-survey')).toBeVisible()
   // Setup → Mic → Level → Anchors → Points.
   for (let step = 0; step < 4; step += 1) {

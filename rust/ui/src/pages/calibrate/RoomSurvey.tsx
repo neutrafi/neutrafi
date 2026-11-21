@@ -3,19 +3,30 @@ import { ChevronLeft, CircleAlert, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StepRail } from '@/components/calibrate/StepRail'
 import {
-  SURVEY_STEPS,
+  STEP_INDEX,
+  SURVEY_FLOWS,
   canContinue,
+  capturedPoints,
   continueHint,
-  currentStep,
   loadSavedDraft,
+  stepPath,
+  BUDGET_BY_ID,
   type SurveyDraft,
   type SurveyEngine,
+  type SurveyFlow,
 } from '@/lib/survey'
 import * as api from '@/lib/api'
 import { createSurveyEngine } from '@/lib/roomApi'
 import { phoneResumeNotice, resumeErrorNotice, type PhoneResumeNotice } from '@/lib/phoneResume'
 import { PhoneHandoff } from '@/pages/calibrate/PhoneHandoff'
-import { SurveyStepBody, primaryAction, stepContext } from '@/pages/calibrate/SurveySteps'
+import {
+  SurveyStepBody,
+  primaryAction,
+  stepContext,
+  stepHeading,
+} from '@/pages/calibrate/SurveySteps'
+import { SurveyModeChoice } from '@/pages/calibrate/SurveyModeChoice'
+import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
 import { cn } from '@/lib/utils'
 
 interface RoomSurveyProps {
@@ -44,6 +55,13 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   const [cancelOpen, setCancelOpen] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
+  // A new measurement starts with the Quick / Detailed choice (decision 18).
+  const [chosenFlow, setChosenFlow] = useState<SurveyFlow | null>(null)
+  const awaitingMode = mode === 'new' && chosenFlow === null
+  const designAttemptRef = useRef<unknown>(null)
+  const reviewedRef = useRef<unknown>(null)
+  const autoFinishRef = useRef(false)
+  const phoneAutoRef = useRef(false)
 
   // Resume mode: reattach the saved phone survey and report whether the paired
   // phone has reconnected, where it continues, or why it could not.
@@ -78,12 +96,12 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   }, [engine, mode])
 
   useEffect(() => {
-    if (startedRef.current) return
+    if (startedRef.current || awaitingMode) return
     startedRef.current = true
     if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
     else {
-      engine.startSurvey()
+      engine.startSurvey(chosenFlow ?? 'detailed')
       const url = new URL(window.location.href)
       url.searchParams.set('mode', 'resume')
       window.history.replaceState(window.history.state, '', url)
@@ -91,7 +109,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     // Permission, inputs and the default output come from the live commands
     // in Tauri and from the deterministic mock client in the browser.
     void engine.loadDevices()
-  }, [engine, mode])
+  }, [awaitingMode, chosenFlow, engine, mode])
 
   useEffect(() => () => engine.dispose(), [engine])
 
@@ -113,7 +131,44 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     void engine.verify()
   }, [engine, state.busy, state.stepIndex, state.verification])
 
+  const flow = state.draft.flow
+  const budgetPoints = BUDGET_BY_ID[state.draft.budget].points
+
+  // Quick mode: the last planned position finishes the measurement by itself.
   useEffect(() => {
+    if (flow !== 'quick' || state.status !== 'active') return
+    if (state.stepIndex !== STEP_INDEX.measure || state.busy !== null || state.error) return
+    if (autoFinishRef.current || capturedPoints(state).length < budgetPoints) return
+    autoFinishRef.current = true
+    engine.finishEarly()
+  }, [budgetPoints, engine, flow, state])
+
+  // Quick mode: design with the defaults as soon as the analysis is in, then
+  // move to the single review screen.
+  useEffect(() => {
+    if (flow !== 'quick' || state.stepIndex !== STEP_INDEX.analyze || state.busy !== null) return
+    if (state.analysis && !state.design && designAttemptRef.current !== state.analysis) {
+      designAttemptRef.current = state.analysis
+      void engine.designCorrection()
+      return
+    }
+    if (state.design && reviewedRef.current !== state.design) {
+      reviewedRef.current = state.design
+      engine.next()
+    }
+  }, [engine, flow, state.analysis, state.busy, state.design, state.stepIndex])
+
+  // Phone microphone: open the pairing sheet once, where capturing starts.
+  useEffect(() => {
+    if (state.status !== 'active' || state.draft.setup.micSource !== 'phone') return
+    if (phoneAutoRef.current || state.stepIndex < STEP_INDEX.points) return
+    phoneAutoRef.current = true
+    setPhoneOpen(true)
+    engine.openPhone()
+  }, [engine, state.draft.setup.micSource, state.status, state.stepIndex])
+
+  useEffect(() => {
+    if (awaitingMode) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !cancelOpen) {
         event.preventDefault()
@@ -122,12 +177,15 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelOpen])
+  }, [awaitingMode, cancelOpen])
 
-  const step = currentStep(state)
+  const path = stepPath(state.draft)
+  const stepNumber = Math.max(0, path.indexOf(state.stepIndex)) + 1
+  const heading = stepHeading(state)
   const primary = primaryAction(state)
   const hint = continueHint(state)
-  const phoneEligible = state.stepIndex >= 4
+  const phoneEligible =
+    state.stepIndex >= STEP_INDEX.points && state.stepIndex <= STEP_INDEX.measure
 
   const runPrimary = () => {
     switch (primary.action) {
@@ -146,6 +204,11 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
       case 'verify':
         void engine.verify()
         return
+      case 'check-level':
+        void engine.checkLevel().then(() => {
+          if (engine.getState().level.state === 'good') engine.next()
+        })
+        return
       default:
         engine.next()
     }
@@ -156,10 +219,15 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     setPhoneOpen(false)
   }
 
+  if (awaitingMode) {
+    return <SurveyModeChoice onChoose={setChosenFlow} onBack={() => onExit(true)} />
+  }
+
   return (
     <div
       className="flex min-h-[calc(100vh-52px)] flex-col bg-[var(--nf-color-surface-base)]"
       data-testid="room-survey"
+      data-flow={flow}
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-4 py-2">
         <Button variant="ghost" size="xs" onClick={() => setCancelOpen(true)}>
@@ -172,27 +240,30 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
         />
         <div className="min-w-0">
           <p className="text-[12px] font-semibold leading-4">Speaker &amp; room survey</p>
-          <p className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
-            {state.draft.name} · {state.draft.seat}
+          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            {state.draft.name} · {state.draft.seat} · {SURVEY_FLOWS[flow].label}
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2">
-          <span className="rounded-full bg-[var(--nf-color-feedback-measuring-surface)] px-2 py-0.5 font-mono text-[8px] text-[var(--nf-color-feedback-measuring)]">
+          <span className="rounded-full bg-[var(--nf-color-feedback-measuring-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-measuring)]">
             Draft saved
           </span>
-          <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
-            Step {state.stepIndex + 1} of {SURVEY_STEPS.length}
+          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            Step {stepNumber} of {path.length}
           </span>
         </div>
       </div>
 
-      <div className="border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-4 py-1.5">
-        <StepRail
-          currentIndex={state.stepIndex}
-          maxVisitedIndex={state.stepIndex}
-          onSelect={(index) => engine.goToStep(index)}
-          busy={state.busy !== null}
-        />
+      <div className="space-y-1 border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-4 py-1.5">
+        <SurveyPhases flow={flow} stepIndex={state.stepIndex} />
+        {flow === 'detailed' && (
+          <StepRail
+            currentIndex={state.stepIndex}
+            maxVisitedIndex={state.stepIndex}
+            onSelect={(index) => engine.goToStep(index)}
+            busy={state.busy !== null}
+          />
+        )}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -217,13 +288,13 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
-                Step {state.stepIndex + 1} of {SURVEY_STEPS.length}
+                Step {stepNumber} of {path.length}
               </p>
               <h1 className="mt-0.5 text-[20px] font-semibold leading-7 tracking-[-0.02em]">
-                {step.heading}
+                {heading}
               </h1>
             </div>
-            <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               {stepContext(state)}
             </span>
           </div>
@@ -265,8 +336,8 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
             <div className="mt-3 space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-3 py-2">
                 <div>
-                  <p className="text-[10px] font-medium">Continue on phone from Points onward</p>
-                  <p className="text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  <p className="text-[10px] font-medium">Continue on phone from here</p>
+                  <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
                     Use the phone as the measurement microphone. Local network only.
                   </p>
                 </div>
@@ -302,7 +373,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           </Button>
           <p
             className={cn(
-              'mx-2 hidden min-w-0 flex-1 text-[9px] leading-4 sm:block',
+              'mx-2 hidden min-w-0 flex-1 text-[10px] leading-4 sm:block',
               primary.hint || hint
                 ? 'text-[var(--nf-color-feedback-warning)]'
                 : 'text-[var(--nf-color-text-tertiary)]',

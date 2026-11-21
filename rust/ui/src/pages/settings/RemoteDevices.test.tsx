@@ -15,20 +15,23 @@ describe('RemoteDevices', () => {
     render(<RemoteDevices />)
 
     expect(await screen.findByText('Remote is off')).toBeInTheDocument()
-    expect(screen.getByText('Turn Remote on to show a pairing code.')).toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
     expect(await screen.findByText('Remote is on')).toBeInTheDocument()
     expect(screen.queryByText(/LAN only · not listening/)).not.toBeInTheDocument()
 
+    // Pairing opens the same sheet the survey uses (F-08).
     await user.click(screen.getByRole('button', { name: 'Pair a phone' }))
-    const code = await screen.findByTestId('remote-pairing-code')
+    expect(await screen.findByTestId('phone-handoff-sheet')).toBeInTheDocument()
+    const code = await screen.findByTestId('phone-handoff-code')
     expect(code).toHaveTextContent('428 137')
-    expect(await screen.findByTestId('remote-pairing-countdown')).toHaveTextContent(/Expires in/)
+    expect(await screen.findByTestId('phone-handoff-countdown')).toHaveTextContent(/Expires in/)
 
     await waitFor(() => {
-      expect(document.querySelector('[data-testid="remote-qr"] svg')).toBeTruthy()
+      expect(document.querySelector('[data-testid="phone-handoff-qr"] svg')).toBeTruthy()
     })
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.queryByTestId('phone-handoff-sheet')).not.toBeInTheDocument())
 
     expect(screen.getByText('Studio iPhone')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Forget Studio iPhone' }))
@@ -37,7 +40,18 @@ describe('RemoteDevices', () => {
 
     await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
     expect(await screen.findByText('Remote is off')).toBeInTheDocument()
-    expect(screen.queryByTestId('remote-pairing-code')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('phone-handoff-code')).not.toBeInTheDocument()
+  })
+
+  it('turns Remote on from the pairing sheet when it is off', async () => {
+    const user = userEvent.setup()
+    render(<RemoteDevices />)
+    expect(await screen.findByText('Remote is off')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Pair a phone' }))
+    expect(await screen.findByTestId('phone-handoff-code')).toHaveTextContent('428 137')
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('Remote is on')).toBeInTheDocument()
   })
 
   it('is reachable from the Settings sub-navigation', () => {
