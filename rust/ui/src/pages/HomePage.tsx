@@ -5,6 +5,7 @@ import { HeadroomMeter, StereoMeter } from '@/components/Meters'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
+import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
 import { approximateResponse } from '@/lib/eq'
 import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
 import type { AppTabId } from '@/components/TabBar'
@@ -71,6 +72,7 @@ export function HomePage({
       </div>
 
       {/* Slot: top-of-page cards (e.g. setup checklist) mount here, above the grid. */}
+      <HomeSetupChecklist />
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_384px]">
         <div className="flex min-w-0 flex-col gap-4">

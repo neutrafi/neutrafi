@@ -60,6 +60,25 @@ async function expectNoSeriousViolations(page: import('@playwright/test').Page) 
   ).toEqual([])
 }
 
+test('new Settings sections, wizard and manage-profiles sheet pass axe', async ({ page }) => {
+  await page.goto('/settings?mockPlugin=clap')
+  for (const name of ['General', 'Shortcuts', 'HUD', 'Plugin', 'Permissions', 'Privacy', 'About']) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(page.getByTestId(`settings-${name.toLowerCase()}`)).toBeVisible()
+    await expectNoSeriousViolations(page)
+  }
+
+  await page.goto('/?onboarding=1')
+  await expect(page.getByTestId('onboarding-wizard')).toBeVisible()
+  await expectNoSeriousViolations(page)
+  await page.getByTestId('wizard-skip').click()
+
+  await page.getByTestId('profile-chip').click()
+  await page.getByRole('menuitem', { name: /Manage profiles/ }).click()
+  await expect(page.getByTestId('manage-profiles')).toBeVisible()
+  await expectNoSeriousViolations(page)
+})
+
 test('calibrate and check surfaces have no serious or critical violations', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('tab', { name: 'Calibrate' }).click()

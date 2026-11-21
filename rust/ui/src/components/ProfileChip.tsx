@@ -1,5 +1,7 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
@@ -20,6 +22,7 @@ export function ProfileChip({
   compact = false,
 }: ProfileChipProps) {
   const [open, setOpen] = useState(false)
+  const [managing, setManaging] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
@@ -125,11 +128,28 @@ export function ProfileChip({
             )
           })}
           <div className="my-1 h-px bg-[var(--nf-color-border-subtle)]" />
-          <p className="px-2.5 py-1 text-[10px] text-[var(--nf-color-text-tertiary)]">
-            Manage profiles · mock in browser preview
-          </p>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false)
+              setManaging(true)
+            }}
+            className="w-full rounded-chip px-2.5 py-1.5 text-left text-[12px] font-medium transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+          >
+            Manage profiles…
+          </button>
         </div>
       )}
+      {managing &&
+        createPortal(
+          <ProfileManagerSheet
+            onClose={() => {
+              setManaging(false)
+            }}
+          />,
+          document.body,
+        )}
     </div>
   )
 }

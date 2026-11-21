@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { clearStorage, storageUsage } from '@/lib/capturePersistence'
 import { Check } from 'lucide-react'
-import { EmptyState } from '@/components/EmptyState'
 import { useAppearance } from '@/components/AppearanceProvider'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,71 +15,33 @@ import {
 import { cn } from '@/lib/utils'
 import { RemoteDevices } from '@/pages/settings/RemoteDevices'
 import { HardwareCheck } from '@/pages/settings/HardwareCheck'
+import { AboutPanel } from '@/pages/settings/AboutPanel'
+import { GeneralPanel } from '@/pages/settings/GeneralPanel'
+import { HudPanel } from '@/pages/settings/HudPanel'
+import { PermissionsPanel } from '@/pages/settings/PermissionsPanel'
+import { PluginPanel } from '@/pages/settings/PluginPanel'
+import { PrivacyPanel } from '@/pages/settings/PrivacyPanel'
+import { ShortcutsPanel } from '@/pages/settings/ShortcutsPanel'
+import {
+  NAVIGATE_EVENT,
+  type NavigateDetail,
+  type SettingsSectionId,
+} from '@/onboarding/navigation'
 
-type SettingsSection =
-  | 'appearance'
-  | 'remote'
-  | 'general'
-  | 'shortcuts'
-  | 'hud'
-  | 'permissions'
-  | 'privacy'
-  | 'diagnostics'
-  | 'about'
+export type SettingsSection = SettingsSectionId
 
 const SECTIONS: ReadonlyArray<{ id: SettingsSection; label: string }> = [
   { id: 'appearance', label: 'Appearance' },
-  { id: 'remote', label: 'Remote devices' },
   { id: 'general', label: 'General' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'hud', label: 'HUD' },
+  { id: 'remote', label: 'Remote devices' },
+  { id: 'plugin', label: 'Plugin' },
   { id: 'permissions', label: 'Permissions' },
   { id: 'privacy', label: 'Privacy' },
   { id: 'diagnostics', label: 'Diagnostics' },
   { id: 'about', label: 'About' },
 ]
-
-const STUBS: Record<
-  Exclude<SettingsSection, 'appearance' | 'remote' | 'diagnostics'>,
-  { title: string; purpose: string; body: string; designRef: string }
-> = {
-  general: {
-    title: 'General',
-    purpose: 'Startup, levels, latency defaults, recording and migration.',
-    body: 'The general settings groups are specified in the Daylight Studio design. They are stubbed in this preview so the appearance work can land first.',
-    designRef: 'the interface spec §8 · S-SET-GENERAL',
-  },
-  shortcuts: {
-    title: 'Shortcuts',
-    purpose: 'Record and reset global shortcuts and media keys, with conflict reporting.',
-    body: 'Shortcut recording is not implemented yet. The global tab shortcuts and bypass key already work in this preview.',
-    designRef: 'the interface spec §8 · S-SET-SHORTCUTS',
-  },
-  hud: {
-    title: 'HUD',
-    purpose: 'Visibility, position, focus behaviour and a live HUD preview.',
-    body: 'The compact and metered HUD variants are designed; this preview does not open an OS-level HUD.',
-    designRef: 'the interface spec §8 · S-SET-HUD',
-  },
-  permissions: {
-    title: 'Permissions',
-    purpose: 'System audio, microphone and accessibility status with OS pane shortcuts.',
-    body: 'Permission detection belongs to the desktop host. No permission state is faked in browser mock mode.',
-    designRef: 'the interface spec §8 · S-SET-PERMISSIONS',
-  },
-  privacy: {
-    title: 'Privacy',
-    purpose: 'Local-only data, recording disclosure, catalogue network and clear-all.',
-    body: 'No account, no telemetry, no cloud audio. The privacy controls are designed and remain local-only by contract.',
-    designRef: 'the interface spec §8 · S-SET-PRIVACY',
-  },
-  about: {
-    title: 'About',
-    purpose: 'Version, license, source links and the hardware-qualification notice.',
-    body: 'Neutrafi is GPL-3.0-or-later. The about surface is specified in the Daylight Studio design.',
-    designRef: 'the interface spec §8 · S-SET-ABOUT',
-  },
-}
 
 export function SettingsPage({
   initialSection = 'appearance',
@@ -90,13 +50,19 @@ export function SettingsPage({
 }) {
   const [section, setSection] = useState<SettingsSection>(initialSection)
 
+  useEffect(() => {
+    // Deep links from the wizard, the Home checklist and General.
+    const onNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<NavigateDetail>).detail
+      if (detail.tab === 'settings' && detail.section) setSection(detail.section)
+    }
+    window.addEventListener(NAVIGATE_EVENT, onNavigate)
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
+  }, [])
+
   return (
     <div className="nf-page">
       <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Settings</h1>
-      <p className="mt-1 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-        Appearance and Remote are live. The rest of the settings surface follows the Daylight Studio
-        design.
-      </p>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[180px_minmax(0,760px)]">
         <nav aria-label="Settings sections" className="lg:sticky lg:top-4 lg:self-start">
@@ -122,75 +88,19 @@ export function SettingsPage({
         </nav>
 
         <div className="min-w-0">
-          {section === 'appearance' ? (
-            <AppearancePanel />
-          ) : section === 'remote' ? (
-            <RemoteDevices />
-          ) : section === 'diagnostics' ? (
-            <HardwareCheck />
-          ) : (
-            <div data-testid={`settings-${section}`}>
-              <h2 className="text-[17px] font-semibold leading-6">{STUBS[section].title}</h2>
-              <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-                {STUBS[section].purpose}
-              </p>
-              {section === 'privacy' && <SurveyRecordings />}
-              <div className="mt-4">
-                <EmptyState
-                  title={`${STUBS[section].title} is designed, not built yet`}
-                  body={STUBS[section].body}
-                  designRef={STUBS[section].designRef}
-                />
-              </div>
-            </div>
-          )}
+          {section === 'appearance' && <AppearancePanel />}
+          {section === 'general' && <GeneralPanel />}
+          {section === 'shortcuts' && <ShortcutsPanel />}
+          {section === 'hud' && <HudPanel />}
+          {section === 'remote' && <RemoteDevices />}
+          {section === 'plugin' && <PluginPanel />}
+          {section === 'permissions' && <PermissionsPanel />}
+          {section === 'privacy' && <PrivacyPanel />}
+          {section === 'diagnostics' && <HardwareCheck />}
+          {section === 'about' && <AboutPanel />}
         </div>
       </div>
     </div>
-  )
-}
-
-function SurveyRecordings() {
-  const [bytes, setBytes] = useState<number | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => {
-    void storageUsage()
-      .then(setBytes)
-      .catch((e: unknown) => setError(String(e)))
-  }, [])
-  const remove = async () => {
-    try {
-      await clearStorage()
-      setBytes(0)
-      setError(null)
-    } catch (e: unknown) {
-      setError(String(e))
-    }
-  }
-  return (
-    <section
-      className="nf-card mt-4 flex flex-wrap items-center justify-between gap-3 p-4"
-      aria-label="Saved survey recordings"
-    >
-      <div>
-        <p className="text-[13px] font-medium">
-          Saved survey recordings: {bytes === null ? '…' : `${(bytes / 1_000_000).toFixed(1)} MB`}
-        </p>
-        {error && (
-          <p role="alert" className="text-[12px]">
-            {error}
-          </p>
-        )}
-      </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => void remove()}
-        disabled={bytes === null || bytes === 0}
-      >
-        Delete
-      </Button>
-    </section>
   )
 }
 
@@ -240,7 +150,7 @@ function AppearancePanel() {
                 </button>
               ))}
             </div>
-            <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               System follows prefers-color-scheme ({mode})
             </p>
           </div>
@@ -267,7 +177,7 @@ function AppearancePanel() {
                 Compact
               </button>
             </div>
-            <p className="mt-1 font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
               Rows and controls shrink; layout and type roles stay fixed
             </p>
           </div>
@@ -365,7 +275,7 @@ function AppearancePanel() {
                 Reset
               </Button>
             </div>
-            <p className="mt-2 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
               Auto-adjusted to keep text-on-accent ≥ 4.5:1 and accent-vs-surface ≥ 3:1.
             </p>
           </div>
@@ -378,7 +288,7 @@ function AppearancePanel() {
                 aria-hidden="true"
               />
               <span className="font-mono text-[11px] uppercase">{derived.accent}</span>
-              <span className="ml-auto font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+              <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 seed {accent}
               </span>
             </div>
@@ -394,13 +304,13 @@ function AppearancePanel() {
                     style={{ background: colour }}
                     aria-hidden="true"
                   />
-                  <span className="font-mono text-[8px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                     {label}
                   </span>
                 </div>
               ))}
             </div>
-            <dl className="mt-3 space-y-1 font-mono text-[9px] text-[var(--nf-color-text-secondary)]">
+            <dl className="mt-3 space-y-1 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
               <div className="flex justify-between gap-2">
                 <dt>on-accent</dt>
                 <dd>{onAccent.toFixed(2)}:1</dd>
@@ -445,7 +355,7 @@ function AppearancePanel() {
             style={{ ['--range-progress' as string]: `${contrast}%` }}
             data-testid="contrast-slider"
           />
-          <div className="flex justify-between font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+          <div className="flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             <span>0 Standard</span>
             <span>{contrast === 100 ? 'AAA · 7:1 text / 4.5:1 UI' : '100 AAA'}</span>
           </div>
@@ -457,7 +367,7 @@ function AppearancePanel() {
           <RatioRow label="Strong border" value={readout.border} threshold={3} />
         </div>
 
-        <p className="mt-3 font-mono text-[9px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-3 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Interpolates text, border and surface roles from Daylight Studio to High Contrast Pro.
           Chart series, feedback hues and the accent derivation stay fixed.
         </p>
@@ -485,7 +395,7 @@ function AppearancePanel() {
                 style={{ background: `var(${variable})` }}
                 aria-hidden="true"
               />
-              <span className="font-mono text-[9px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
                 {label}
               </span>
             </span>

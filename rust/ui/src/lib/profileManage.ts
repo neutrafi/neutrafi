@@ -1,0 +1,44 @@
+import type { Profile } from '../types'
+
+const MAX_ID = 64
+
+/** An id valid for the profile store (letters, digits, `-`, `_`; at most 64). */
+export function uniqueProfileId(base: string, taken: ReadonlyArray<string>): string {
+  const slug =
+    base
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'profile'
+  const used = new Set(taken)
+  let candidate = slug.slice(0, MAX_ID)
+  for (let n = 2; used.has(candidate); n += 1) {
+    const suffix = `-${n}`
+    candidate = `${slug.slice(0, MAX_ID - suffix.length)}${suffix}`
+  }
+  return candidate
+}
+
+/** A copy of `profile` under a new id and name. Never the active one. */
+export function duplicateProfile(
+  profile: Profile,
+  takenIds: ReadonlyArray<string>,
+  name: string = `${profile.name} copy`,
+): Profile {
+  const id = uniqueProfileId(`${profile.id}-copy`, takenIds)
+  return { ...structuredClone(profile), id, name }
+}
+
+export function renameProfile(profile: Profile, name: string): Profile {
+  return { ...profile, name: name.trim() }
+}
+
+/** Why a profile cannot be deleted, or null when it can. */
+export function deleteBlockedReason(
+  id: string,
+  activeId: string | null,
+  count: number,
+): string | null {
+  if (count <= 1) return 'The last profile cannot be deleted.'
+  if (id === activeId) return 'Switch to another profile before deleting this one.'
+  return null
+}

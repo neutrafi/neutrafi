@@ -27,7 +27,9 @@ import { HomePage } from '@/pages/HomePage'
 import { AppsPage } from '@/pages/apps/AppsPage'
 import { OutputsPage } from '@/pages/outputs/OutputsPage'
 import { PopoverPage } from '@/pages/PopoverPage'
-import { SettingsPage } from '@/pages/SettingsPage'
+import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
+import { OnboardingHost } from '@/onboarding/OnboardingHost'
+import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import { SoundPage } from '@/pages/SoundPage'
 import type { HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
@@ -38,6 +40,8 @@ function initialTab(): AppTabId {
   if (path.startsWith('/calibrate')) return 'calibrate'
   if (path.startsWith('/check')) return 'check'
   if (path.startsWith('/sound')) return 'sound'
+  if (path.startsWith('/apps')) return 'apps'
+  if (path.startsWith('/outputs')) return 'outputs'
   if (path.startsWith('/settings')) return 'settings'
   return 'home'
 }
@@ -274,6 +278,23 @@ function MainShell({
 }) {
   const { enabled, bypassed, releaseBypass, latchBypass } = useCorrection()
   const [calibrateImmersive, setCalibrateImmersive] = useState(false)
+  const [settingsTarget, setSettingsTarget] = useState<{
+    section?: SettingsSection
+    nonce: number
+  }>({ nonce: 0 })
+
+  useEffect(() => {
+    // Deep links from the first-run wizard, the Home checklist and Settings.
+    const onNavigate = (event: Event) => {
+      const detail = (event as CustomEvent<NavigateDetail>).detail
+      if (detail.tab === 'settings') {
+        setSettingsTarget((previous) => ({ section: detail.section, nonce: previous.nonce + 1 }))
+      }
+      onTabChange(detail.tab)
+    }
+    window.addEventListener(NAVIGATE_EVENT, onNavigate)
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
+  }, [onTabChange])
   const { snapshot } = eq
   const statusLabel = !enabled ? 'Correction off' : bypassed ? 'Bypassed' : 'Corrected'
   const statusTone = !enabled ? 'danger' : bypassed ? 'bypassed' : 'live'
@@ -376,7 +397,10 @@ function MainShell({
       {activeTab === 'check' && <CheckPage />}
       {activeTab === 'apps' && <AppsPage />}
       {activeTab === 'outputs' && <OutputsPage />}
-      {activeTab === 'settings' && <SettingsPage />}
+      {activeTab === 'settings' && (
+        <SettingsPage key={settingsTarget.nonce} initialSection={settingsTarget.section} />
+      )}
+      <OnboardingHost />
     </AppShell>
   )
 }

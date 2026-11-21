@@ -4,6 +4,7 @@ use neutrafi_desktop::capture_store;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
+mod host_commands;
 mod measure_commands;
 mod plugin_ipc;
 mod profile_store;
@@ -700,6 +701,11 @@ fn main() {
             remote_commands::remote_survey_status,
             remote_commands::remote_devices_list,
             remote_commands::remote_devices_revoke,
+            host_commands::host_app_info,
+            host_commands::host_permissions,
+            host_commands::host_open_system_settings,
+            host_commands::host_open_url,
+            host_commands::host_plugin_status,
             diagnostics_commands::diagnostics_devices,
             diagnostics_commands::diagnostics_play_sweep,
             diagnostics_commands::diagnostics_stop_audio,
