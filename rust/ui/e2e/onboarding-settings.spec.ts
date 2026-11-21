@@ -61,7 +61,7 @@ test('Settings sections are real: About, Privacy, Permissions, Shortcuts, HUD', 
 
   await page.getByRole('button', { name: 'About' }).click()
   await expect(page.getByTestId('about-version')).toHaveText(/\d+\.\d+\.\d+/)
-  await expect(page.getByTestId('about-licence')).toHaveText('GPL-3.0-or-later')
+  await expect(page.getByTestId('about-licence')).toHaveText('AGPL-3.0-or-later')
 
   await page.getByRole('button', { name: 'Shortcuts' }).click()
   await expect(page.getByText('Go to Home, Calibrate, Sound')).toBeVisible()

@@ -67,7 +67,7 @@ export async function hostAppInfo(): Promise<HostInfo> {
   return {
     version: pkg.version,
     platform: 'browser preview',
-    license: 'GPL-3.0-or-later',
+    license: 'AGPL-3.0-or-later',
     sourceUrl: SOURCE_URL,
   }
 }

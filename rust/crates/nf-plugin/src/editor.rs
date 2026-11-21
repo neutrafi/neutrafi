@@ -1299,7 +1299,7 @@ fn draw_footer(
                         );
                         ui.label(
                             RichText::new(format!(
-                                "{:.1} kHz · GPL-3.0 · local only",
+                                "{:.1} kHz · AGPL-3.0 · local only",
                                 snapshot.sample_rate as f32 / 1000.0
                             ))
                             .monospace()

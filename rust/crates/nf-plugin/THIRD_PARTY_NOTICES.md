@@ -1,6 +1,6 @@
 # Third-party notices — Neutrafi Monitor Correction
 
-The plugin is part of Neutrafi and is licensed **GPL-3.0-or-later** (see the
+The plugin is part of Neutrafi and is licensed **AGPL-3.0-or-later** (see the
 repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
 [`the licence policy`](../../../the licence policy) §C:
 
@@ -22,7 +22,7 @@ repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
 `vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
 `default-features = false` and this crate does not implement `Vst3Plugin`.
 `nf-eq`, `nf-profile` and `nf-target` are the workspace's own
-GPL-3.0-or-later crates.
+AGPL-3.0-or-later crates.
 
 ## Modifications to nih-plug
 

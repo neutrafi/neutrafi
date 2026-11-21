@@ -462,7 +462,7 @@ implement.
 
 ## Licensing
 
-The plugin is **GPL-3.0-or-later**, like the rest of Neutrafi. Third-party
+The plugin is **AGPL-3.0-or-later**, like the rest of Neutrafi. Third-party
 licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
 - nih-plug and `nih_plug_egui` — ISC, from the same pinned revision; `nih_plug`

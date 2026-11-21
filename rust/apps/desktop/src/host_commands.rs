@@ -162,7 +162,7 @@ pub fn host_app_info() -> HostInfo {
     HostInfo {
         version: env!("CARGO_PKG_VERSION").to_string(),
         platform: platform_name().to_string(),
-        license: "GPL-3.0-or-later".to_string(),
+        license: "AGPL-3.0-or-later".to_string(),
         source_url: SOURCE_URL.to_string(),
     }
 }

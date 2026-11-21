@@ -2,7 +2,7 @@
 //!
 //! Remote is **off by default**. Nothing binds, advertises or generates a
 //! certificate until the user calls [`remote_enable`]. The server core lives in
-//! the GPL-3.0 `nf-remote-server` crate; this module only supplies the desktop
+//! the AGPL-3.0 `nf-remote-server` crate; this module only supplies the desktop
 //! state seam and Tauri command shapes.
 
 use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};

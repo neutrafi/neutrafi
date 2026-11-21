@@ -1,6 +1,6 @@
 # nf-remote-server
 
-GPL-3.0-or-later desktop server for **Neutrafi Remote Protocol v1**.
+AGPL-3.0-or-later desktop server for **Neutrafi Remote Protocol v1**.
 The wire types are shared with the MIT/Apache-2.0 mobile companion through
 [`nf-remote-proto`](../nf-remote-proto); this crate is never linked into the
 phone app.

@@ -3,13 +3,13 @@
 //! Pure Serde types for the local-network protocol documented in
 //! [`docs/protocol/LOCAL_PROTOCOL.md`](../../../../docs/protocol/LOCAL_PROTOCOL.md).
 //! This crate deliberately performs **no networking**, TLS, discovery or
-//! audio work. It is a shared DTO layer: the GPL-3.0 desktop may use it, and
+//! audio work. It is a shared DTO layer: the AGPL-3.0 desktop may use it, and
 //! the MIT/Apache-2.0 mobile companion can mirror the same JSON contract.
 //!
 //! ## Licence
 //!
-//! `MIT OR Apache-2.0`. It is a separate protocol description, not GPL DSP
-//! code; the desktop remains GPL-3.0.
+//! `MIT OR Apache-2.0`. It is a separate protocol description, not AGPL DSP
+//! code; the desktop remains AGPL-3.0.
 //!
 //! ## Envelope
 //!

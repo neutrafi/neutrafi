@@ -2,12 +2,12 @@
 
 Typed Serde message model for **Neutrafi Remote Protocol v1**
 (`neutrafi.remote`). This crate is a pure document layer: no networking, TLS,
-mDNS discovery, audio I/O or UI. It exists so the GPL-3.0 desktop and the
+mDNS discovery, audio I/O or UI. It exists so the AGPL-3.0 desktop and the
 MIT/Apache-2.0 mobile companion share one tested JSON contract without sharing
 licence-encumbered code.
 
 **Licence:** `MIT OR Apache-2.0` (see `LICENSE-MIT`, `LICENSE-APACHE`). The
-crate is not GPL; the desktop application remains GPL-3.0.
+crate is not AGPL; the desktop application remains AGPL-3.0.
 
 Specification: [`docs/protocol/LOCAL_PROTOCOL.md`](../../../docs/protocol/LOCAL_PROTOCOL.md).
 JSON Schema: [`docs/protocol/schema.json`](../../../docs/protocol/schema.json).

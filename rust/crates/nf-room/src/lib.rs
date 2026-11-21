@@ -29,7 +29,7 @@
 //!
 //! # Licence and clean-room statement
 //!
-//! The crate is GPL-3.0-or-later. The methods implemented here come from public
+//! The crate is AGPL-3.0-or-later. The methods implemented here come from public
 //! papers and standards (Farina, Allen & Berkley, Schroeder, Sabine/Eyring,
 //! RBJ biquads). No proprietary project format, curve or binary is parsed.
 //! Room correction is kept independent of headphone correction: nothing here
