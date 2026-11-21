@@ -9,7 +9,6 @@ import {
   type MicOrientation,
   type MicParseError,
 } from '@/lib/micFile'
-import { defaultMicrophone } from '@/pages/calibrate/calibrateMock'
 import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -26,39 +25,11 @@ interface StoredMic {
   usedBy: number
 }
 
-function initialMics(): StoredMic[] {
-  const hub = defaultMicrophone()
-  return [
-    {
-      id: 'umik-1',
-      model: hub.model,
-      serial: hub.serial,
-      orientation: hub.orientation as MicOrientation | null,
-      sensitivityDb: -38,
-      range: hub.range,
-      points: 412,
-      fileName: 'umik-1_0deg.txt',
-      usedBy: hub.usedBy,
-    },
-    {
-      id: 'm30',
-      model: 'Earthworks M30',
-      serial: null,
-      orientation: 0,
-      sensitivityDb: null,
-      range: '20 Hz – 20 kHz',
-      points: 286,
-      fileName: 'm30-average.txt',
-      usedBy: 0,
-    },
-  ]
-}
-
 const ORIENTATIONS: ReadonlyArray<MicOrientation> = [0, 30, 90]
 
 export function MicrophonePage({ onBack }: { onBack: () => void }) {
-  const [mics, setMics] = useState<StoredMic[]>(initialMics)
-  const [defaultId, setDefaultId] = useState('umik-1')
+  const [mics, setMics] = useState<StoredMic[]>([])
+  const [defaultId, setDefaultId] = useState('')
   const [calibration, setCalibration] = useState<MicCalibration | null>(null)
   const [errors, setErrors] = useState<MicParseError[]>([])
   const [fileName, setFileName] = useState('')
@@ -359,6 +330,12 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             {mics.length} files
           </span>
         </div>
+        {mics.length === 0 && (
+          <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            No calibration file added yet. Add one above; files added here are kept for this
+            window only.
+          </p>
+        )}
         <ul className="mt-3 divide-y divide-[var(--nf-color-border-subtle)]">
           {mics.map((mic) => {
             const isDefault = mic.id === defaultId

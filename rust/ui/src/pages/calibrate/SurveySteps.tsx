@@ -412,9 +412,9 @@ function SetupStep({ state, engine }: StepProps) {
                     timingTested: true,
                     timingMessage:
                       draft.setup.timing === 'loopback'
-                        ? 'Reference heard on both channels · 3.1 ms'
+                        ? 'Loopback reference selected. Timing is measured with each capture.'
                         : draft.setup.timing === 'acoustic'
-                          ? 'Acoustic chirp heard · 4.8 ms'
+                          ? 'Acoustic reference selected. Timing is measured with each capture.'
                           : 'No phase alignment or time-of-flight',
                   })
                 }}
@@ -1038,7 +1038,7 @@ function AnchorsStep({ state, engine }: StepProps) {
           inconsistent geometry warns but does not block.
         </p>
         <p className="mt-2 rounded-field bg-[var(--nf-color-surface-sunken)] px-2.5 py-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
-          Tracking · {anchors.length >= 3 ? '3-D' : '2-D'} · ±4 cm
+          Tracking · {anchors.length >= 3 ? '3-D' : '2-D'}
         </p>
       </Panel>
     </div>
@@ -1067,8 +1067,7 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
         <RoomMap points={state.draft.points} suggested={nextPoint} heat={heat} />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
           <span>
-            Coverage {Math.round(progress.percent * 0.78)}% · predicted uncertainty{' '}
-            {(2.6 - progress.captured * 0.19).toFixed(1)} dB above 200 Hz
+            {progress.captured} of {progress.budget} points captured
           </span>
           <span>Heat is predicted field uncertainty, not loudness.</span>
         </div>
@@ -1083,26 +1082,6 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
           <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {suggestion.reason}
           </p>
-          <div className="mt-3 space-y-2">
-            {[
-              ['Low · 20–80 Hz', 0.52],
-              ['Mid · 100–500 Hz', 0.72],
-              ['High · 1–10 kHz', 0.88],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <div className="flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                  <span>{label}</span>
-                  <span>±{((1 - Number(value)) * 3 + 0.4).toFixed(1)} dB</span>
-                </div>
-                <div className="nf-meter-track mt-0.5 h-1.5">
-                  <span
-                    className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--accent)]"
-                    style={{ width: `calc(${Number(value) * 100}% - 2px)` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
           <div className="mt-3 flex flex-col gap-1.5">
             <Button size="sm" onClick={() => engine.next()} disabled={complete}>
               {progress.captured === 0 ? 'Capture here' : 'Capture next point'}
@@ -1120,7 +1099,7 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
             <KV label="Captured" value={`${progress.captured} of ${progress.budget}`} />
             <KV
               label="Position"
-              value={state.draft.anchors.length >= 3 ? '3-D · ±4 cm' : '2-D · ±4 cm'}
+              value={state.draft.anchors.length >= 3 ? '3-D' : '2-D'}
             />
             <KV
               label="Skipped"
@@ -1446,7 +1425,8 @@ function AnalysisStep({ state, engine }: StepProps) {
       </Panel>
 
       <div className="flex flex-col gap-4">
-        <Panel title="Impulse response" right={room ? room.source : 'direct 3.2 ms'}>
+        <Panel title="Impulse response" right={room ? room.source : 'not measured'}>
+          {room && (
           <div className="flex h-16 items-end gap-0.5" aria-hidden="true">
             {Array.from({ length: 40 }, (_, index) => {
               const tail = Math.exp(-index / 9)
@@ -1466,18 +1446,17 @@ function AnalysisStep({ state, engine }: StepProps) {
               )
             })}
           </div>
+          )}
           <dl className="mt-2">
             <KV
               label="Direct"
               value={
                 room?.directDelayMs !== null && room?.directDelayMs !== undefined
                   ? `${room.directDelayMs.toFixed(2)} ms`
-                  : '3.2 ms'
+                  : '—'
               }
             />
-            {!room && <KV label="Drift" value="0.2 ms" />}
-            {!room && <KV label="Window" value="18 ms" />}
-            <KV label="Signal vs noise" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '46 dB'} />
+            <KV label="Signal vs noise" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '—'} />
             <KV label="RT60" value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`} />
           </dl>
           <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1913,7 +1892,7 @@ function DesignStep({ state, engine }: StepProps) {
                 label="Latency mode"
                 value={correction.latency}
                 options={[
-                  { value: 'minimum', label: 'Minimum 2.1 ms' },
+                  { value: 'minimum', label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum' },
                   {
                     value: 'mixed',
                     label: 'Mixed — planned',
@@ -1948,7 +1927,17 @@ function DesignStep({ state, engine }: StepProps) {
           <dl className="mt-2" data-testid="design-summary">
             <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
             <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
-            <KV label="Abstained" value={design?.room ? 'none' : '60–90 Hz'} warn={!design?.room} />
+            <KV
+              label="Abstained"
+              value={
+                !design
+                  ? '—'
+                  : design.abstainedHz
+                    ? `${design.abstainedHz[0]}–${design.abstainedHz[1]} Hz`
+                    : 'none'
+              }
+              warn={Boolean(design?.abstainedHz)}
+            />
             <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
             <KV
               label="L/R level match"
@@ -1966,7 +1955,6 @@ function DesignStep({ state, engine }: StepProps) {
                   : '—'
               }
             />
-            <KV label="CPU" value="1.8%" />
           </dl>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button size="sm" onClick={() => void engine.designCorrection()} disabled={busy}>
@@ -2184,9 +2172,7 @@ function ApplyStep({ state }: StepProps) {
             </span>
           </div>
           <dl className="mt-3">
-            <KV label="Headroom" value="3.2 dB" />
             <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
-            <KV label="Level match" value="±0.1 dB" />
           </dl>
         </Panel>
       </div>
@@ -2260,9 +2246,9 @@ function VerifyStep({ state, engine }: StepProps) {
           {!result && (
             <>
               <KV label="Spatial variance" value="—" />
-              <KV label="RT60" value="0.31 s" />
-              <KV label="Latency" value="2.1 ms" />
-              <KV label="Clipping" value="none" />
+              <KV label="RT60" value="—" />
+              <KV label="Latency" value="—" />
+              <KV label="Clipping" value="—" />
             </>
           )}
         </dl>

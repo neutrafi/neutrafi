@@ -12,7 +12,6 @@ import {
   type VerificationOutcome,
   type VerificationResult,
 } from '@/lib/survey'
-import { hubRoomModel } from '@/pages/calibrate/calibrateMock'
 import { cn } from '@/lib/utils'
 
 function RoomVerifyScorecard({
@@ -110,7 +109,7 @@ function RoomVerifyScorecard({
 
 /** S-CAL-VERIFY — one-point quick re-verify and the full check. */
 export function VerifyPage({ onBack }: { onBack: () => void }) {
-  const initialProfile = useMemo(() => loadRoomProfile() ?? hubRoomModel().profile, [])
+  const initialProfile = useMemo(() => loadRoomProfile(), [])
   const [profile, setProfile] = useState<SavedRoomProfile | null>(initialProfile)
   const [phase, setPhase] = useState<'idle' | 'running' | 'result'>('idle')
   const [progress, setProgress] = useState(0)
@@ -144,7 +143,12 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
       if (step >= total) {
         if (timer.current) clearInterval(timer.current)
         timer.current = null
-        setResult(buildVerification(outcome))
+        setResult(
+          buildVerification(outcome, {
+            latencyMs: profile?.latencyMs,
+            rt60S: profile?.rt60S,
+          }),
+        )
         setPhase('result')
       }
     }, 70)
@@ -183,7 +187,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
         </p>
       </div>
 
-      {room.stale && (
+      {room?.stale && (
         <div
           className="mt-4 flex items-start gap-2 rounded-panel border border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] px-3 py-2"
           role="status"

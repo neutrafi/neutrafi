@@ -15,7 +15,6 @@ import { cn } from '@/lib/utils'
 import { loadSavedDraft } from '@/lib/survey'
 import {
   HUB_IR_IMPORT,
-  defaultMicrophone,
   hubRoomModel,
   mockDraft,
 } from '@/pages/calibrate/calibrateMock'
@@ -152,7 +151,6 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const [draftDismissed, setDraftDismissed] = useState(false)
   const room = hubRoomModel()
   const draft = mockDraft()
-  const microphone = defaultMicrophone()
   const headphones = useHeadphoneProfiles(revision)
   const showDraft = !draftDismissed && (draft.captured > 0 || loadSavedDraft() !== null)
   const headphoneCount = headphones?.length ?? 0
@@ -212,12 +210,11 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <ChecklistRow
           title="Microphone"
           icon={<Mic className="h-3.5 w-3.5" />}
-          tone="done"
-          stateLabel="Done · default"
-          meta={`${microphone.model} · ${microphone.orientation ?? 0}° · serial ${
-            microphone.serial ?? '—'
-          }`}
-          detail={`${microphone.range} · used by ${microphone.usedBy} profiles`}
+          optional
+          tone="empty"
+          stateLabel="Optional"
+          meta="Add a calibration file for your measurement microphone."
+          detail="Without one, measurements assume a flat microphone."
         >
           <Button variant="ghost" size="sm" onClick={() => onNavigate('microphones')}>
             Manage microphones
@@ -229,11 +226,17 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           icon={<ShieldCheck className="h-3.5 w-3.5" />}
           tone={room.stale ? 'stale' : 'done'}
           stateLabel={room.stale ? 'Needs measuring' : 'Done · verified'}
-          meta={`${room.profile.name} · ${room.profile.points} points · ${room.ageLabel}`}
+          meta={
+            room.profile
+              ? `${room.profile.name} · ${room.profile.points} points · ${room.ageLabel}`
+              : 'No room measured yet'
+          }
           detail={
-            room.stale
-              ? 'Furniture or placement changed since the last measurement.'
-              : `14 bands · IIR · ${room.profile.latencyMs.toFixed(1)} ms · safety gain ${room.profile.safetyGainDb.toFixed(1)} dB`
+            !room.profile
+              ? 'Measure once to design a Correction for this room.'
+              : room.stale
+                ? 'The last verification failed. Measure again or re-verify.'
+                : `${room.profile.latencyMs.toFixed(1)} ms latency · safety gain ${room.profile.safetyGainDb.toFixed(1)} dB`
           }
         >
           {!room.stale && (
@@ -253,19 +256,30 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
             )
           }
           tone={room.stale ? 'empty' : 'done'}
-          stateLabel={room.stale ? 'After measuring' : `${room.profile.rmsDb.toFixed(1)} dB RMS`}
+          stateLabel={
+            room.profile && !room.stale
+              ? `${room.profile.rmsDb.toFixed(1)} dB RMS`
+              : 'After measuring'
+          }
           meta={
-            room.stale
+            room.profile
               ? `Last verified ${room.ageLabel} · ${room.profile.rmsDb.toFixed(1)} dB RMS`
-              : `Verified ${room.ageLabel} · 3 held-out points`
+              : 'Nothing to verify yet'
           }
           detail={
-            room.stale
-              ? 'A quick re-verify of one point shows whether the old correction still holds.'
-              : `RT60 ${room.profile.rt60S.toFixed(2)} s · latency ${room.profile.latencyMs.toFixed(1)} ms`
+            !room.profile
+              ? 'Verification compares a new point against the saved measurement.'
+              : room.stale
+                ? 'A quick re-verify of one point shows whether the old correction still holds.'
+                : `RT60 ${room.profile.rt60S.toFixed(2)} s · latency ${room.profile.latencyMs.toFixed(1)} ms`
           }
         >
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('verify')}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => onNavigate('verify')}
+            disabled={!room.profile}
+          >
             {room.stale ? 'Quick re-verify' : 'Open verification'}
           </Button>
         </ChecklistRow>
@@ -308,7 +322,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           optional
           tone="empty"
           stateLabel="Not set up"
-          meta={HUB_IR_IMPORT.last}
+          meta="No impulse response imported"
           detail={HUB_IR_IMPORT.note}
         >
           <Button variant="secondary" size="sm" onClick={() => onNavigate('import-ir')}>

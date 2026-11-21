@@ -1219,7 +1219,18 @@ export function curveDeviation(
   }
 }
 
-export function buildVerification(outcome: VerificationOutcome): VerificationResult {
+/**
+ * Browser-preview scorecard. The RMS and spatial numbers are designed
+ * examples; latency and RT60 come from the saved design/analysis when the
+ * caller has them, so the preview does not invent a second set of values.
+ */
+export function buildVerification(
+  outcome: VerificationOutcome,
+  baseline: { latencyMs?: number | null; rt60S?: number | null } = {},
+): VerificationResult {
+  const latency = baseline.latencyMs ?? null
+  const rt60 = baseline.rt60S ?? null
+  const latencyLabel = latency === null ? '—' : `${latency.toFixed(1)} ms`
   const pass = outcome === 'pass'
   const marginal = outcome === 'marginal'
   const rmsAfter = pass ? 1.4 : marginal ? 1.9 : 3.4
@@ -1235,8 +1246,8 @@ export function buildVerification(outcome: VerificationOutcome): VerificationRes
     rmsAfterDb: rmsAfter,
     spatialBeforeDb: 1.6,
     spatialAfterDb: spatialAfter,
-    rt60S: 0.31,
-    latencyMs: 2.1,
+    rt60S: rt60 ?? 0,
+    latencyMs: latency ?? 0,
     clipping: 'none',
     note,
     rows: [
@@ -1252,8 +1263,13 @@ export function buildVerification(outcome: VerificationOutcome): VerificationRes
         after: `${spatialAfter.toFixed(1)} dB`,
         state: pass ? 'pass' : marginal ? 'marginal' : 'fail',
       },
-      { label: 'RT60', before: '0.31 s', after: 'not corrected', state: 'pass' },
-      { label: 'Latency', before: '2.1 ms', after: '2.1 ms', state: 'pass' },
+      {
+        label: 'RT60',
+        before: rt60 === null ? '—' : `${rt60.toFixed(2)} s`,
+        after: 'not corrected',
+        state: 'pass',
+      },
+      { label: 'Latency', before: latencyLabel, after: latencyLabel, state: 'pass' },
       { label: 'Clipping', before: 'none', after: 'none', state: 'pass' },
     ],
   }
@@ -1406,7 +1422,7 @@ function summaryFor(
     pointId,
     channel,
     accepted: true,
-    message: `Point ${captured} ${channelLabel(channel)} accepted · drift 0.4 ms · SNR 46 dB`,
+    message: `Point ${captured} ${channelLabel(channel)} accepted`,
   }
 }
 
@@ -1704,7 +1720,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
               ...summary,
               pointId: target.id,
               accepted: true,
-              message: summary.message || `Point ${captured} accepted · drift 0.4 ms · SNR 46 dB`,
+              message: summary.message || `Point ${captured} accepted`,
             },
           },
           { ...state.draft, points },
@@ -1909,7 +1925,10 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'verifyDone':
       return {
         ...state,
-        verification: buildVerification(state.verificationOutcome),
+        verification: buildVerification(state.verificationOutcome, {
+          latencyMs: state.design?.latencyMs,
+          rt60S: state.analysis?.rt60S,
+        }),
         busy: null,
         progress: 100,
       }
@@ -1926,7 +1945,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'setVerificationOutcome':
       return { ...state, verificationOutcome: action.outcome, verification: null }
     case 'acceptVerification': {
-      const verification = state.verification ?? buildVerification(state.verificationOutcome)
+      const verification = state.verification ??
+        buildVerification(state.verificationOutcome, {
+          latencyMs: state.design?.latencyMs,
+          rt60S: state.analysis?.rt60S,
+        })
       const profile = {
         ...(state.savedProfile ?? makeProfile({ ...state, verification })),
         verifiedAt: Date.now(),
