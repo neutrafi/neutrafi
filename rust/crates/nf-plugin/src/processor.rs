@@ -24,6 +24,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage, BYPASS_CROSSFADE_MS};
+/// The headroom search and its limits live in `nf-eq`, shared with the desktop.
+use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{
     BiquadCoeffs, Channel, EqError, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT,
     GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS,
@@ -33,36 +35,6 @@ use nf_eq::{
 pub const MIN_SAMPLE_RATE: u32 = 8_000;
 /// Maximum supported sample rate, matching `nf_eq::EqEngine`.
 pub const MAX_SAMPLE_RATE: u32 = 384_000;
-
-/// Deepest automatic headroom cut, in dB.
-///
-/// The composite of a whole chain can stack more than the 24 dB of the
-/// manual preamp range: every centre can carry +18 dB (correction +6 plus
-/// target and user +12) and the peaks of neighbouring peaking bands add up
-/// between centres. -48 dB is twice the deepest composite peak the stress
-/// cases reach, so the clamp never hides a real overshoot in practice. It is a
-/// floor against a pathological design, not a level the designer should aim
-/// for; the stress tests assert that no case reaches it.
-pub const MIN_AUTO_HEADROOM_DB: f32 = -48.0;
-
-/// Margin left below 0 dBFS by the automatic cut, in dB. Measured processed
-/// output sits a few 1e-4 dB above the analytic response (f32 coefficient and
-/// response rounding), so the cut aims 0.005 dB under full scale.
-const HEADROOM_MARGIN_DB: f32 = 0.005;
-
-/// Composite peaks at or below this are treated as no overshoot. A flat bank
-/// then gets exactly unity gain, so the bit-exact identity guarantees hold.
-const HEADROOM_EPSILON_DB: f32 = 1.0e-4;
-
-/// Points per octave of the composite peak search grid. 96 keeps the grid
-/// step under 0.7 % of the frequency, and local maxima are refined anyway.
-const PEAK_GRID_PER_OCTAVE: u32 = 96;
-
-/// Lowest frequency searched for the composite peak.
-const PEAK_GRID_MIN_HZ: f32 = 10.0;
-
-/// Local maxima within this many dB of the best grid value are refined.
-const PEAK_REFINE_WINDOW_DB: f32 = 1.0;
 
 /// Automatic headroom gains for the three played branches, in dB (<= 0).
 ///
@@ -469,16 +441,12 @@ impl BankSet {
 ///
 /// Each branch is searched per channel, so a per-channel band is only counted
 /// on the channel it plays on. The gain for a branch is the negative of its
-/// composite peak, clamped to [`MIN_AUTO_HEADROOM_DB`]. A branch with no
+/// composite peak, clamped to [`nf_eq::headroom::MIN_AUTO_HEADROOM_DB`]. A branch with no
 /// overshoot gets exactly 0 dB.
 fn compute_auto_headroom(correction: &CorrectionCoreBank, tone: &ToneBank) -> AutoHeadroom {
     let gain_for = |branch| {
         let (peak_db, _) = branch_peak(correction, tone, branch);
-        if peak_db > HEADROOM_EPSILON_DB {
-            (-(peak_db + HEADROOM_MARGIN_DB)).max(MIN_AUTO_HEADROOM_DB)
-        } else {
-            0.0
-        }
+        headroom_gain_db(peak_db)
     };
     let active_db = gain_for(Branch::Active);
     let bypass_db = gain_for(Branch::Bypass);
@@ -530,110 +498,6 @@ fn branch_peak(correction: &CorrectionCoreBank, tone: &ToneBank, branch: Branch)
     composite_peak(tone.sample_rate, |channel, frequency_hz| {
         branch_response_db(correction, tone, branch, channel, frequency_hz)
     })
-}
-
-/// Search the composite peak on a log grid from [`PEAK_GRID_MIN_HZ`] to just
-/// under Nyquist, plus the ISO centres.
-///
-/// Every local maximum of the grid within [`PEAK_REFINE_WINDOW_DB`] of the best
-/// grid value is refined by a golden-section search between its neighbours.
-/// The grid is coarse enough that a flat response costs one refinement, and fine
-/// enough that a narrow composite peak is still a grid local maximum.
-fn composite_peak(sample_rate: u32, response_db: impl Fn(usize, f32) -> f32) -> (f32, f32) {
-    let top_hz = sample_rate as f32 * 0.5 * 0.999;
-    let mut grid = Vec::new();
-    let mut step = 0_u32;
-    loop {
-        let frequency_hz =
-            PEAK_GRID_MIN_HZ * 2.0_f32.powf(step as f32 / PEAK_GRID_PER_OCTAVE as f32);
-        if frequency_hz > top_hz {
-            break;
-        }
-        grid.push(frequency_hz);
-        step += 1;
-    }
-    grid.extend(
-        GRAPHIC_FREQUENCIES_HZ
-            .iter()
-            .copied()
-            .filter(|frequency_hz| *frequency_hz < top_hz),
-    );
-    grid.sort_by(f32::total_cmp);
-
-    let mut best = (f32::NEG_INFINITY, PEAK_GRID_MIN_HZ);
-    for channel in 0..2 {
-        let values: Vec<f32> = grid
-            .iter()
-            .map(|frequency_hz| response_db(channel, *frequency_hz))
-            .collect();
-        let channel_max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        for (index, value) in values.iter().enumerate() {
-            if *value > best.0 {
-                best = (*value, grid[index]);
-            }
-        }
-        let last = values.len() - 1;
-        for index in 0..values.len() {
-            let left = if index == 0 {
-                f32::NEG_INFINITY
-            } else {
-                values[index - 1]
-            };
-            let right = if index == last {
-                f32::NEG_INFINITY
-            } else {
-                values[index + 1]
-            };
-            let is_local_max = values[index] >= left && values[index] > right;
-            if is_local_max && values[index] >= channel_max - PEAK_REFINE_WINDOW_DB {
-                let low = grid[index.saturating_sub(1)];
-                let high = grid[(index + 1).min(last)];
-                let refined =
-                    refine_peak(low, high, |frequency_hz| response_db(channel, frequency_hz));
-                if refined.0 > best.0 {
-                    best = refined;
-                }
-            }
-        }
-    }
-    best
-}
-
-/// Golden-section maximum of `response_db` between `low_hz` and `high_hz`, in
-/// the log-frequency domain. Returns the best (dB, Hz) found.
-fn refine_peak(low_hz: f32, high_hz: f32, response_db: impl Fn(f32) -> f32) -> (f32, f32) {
-    const INVPHI: f32 = 0.618_034;
-    let frequency = |log2: f32| 2.0_f32.powf(log2);
-    let (mut low, mut high) = (low_hz.log2(), high_hz.log2());
-    let mut best = (f32::NEG_INFINITY, low_hz);
-    let probe = |log2: f32, best: &mut (f32, f32)| {
-        let hz = frequency(log2);
-        let value = response_db(hz);
-        if value > best.0 {
-            *best = (value, hz);
-        }
-        value
-    };
-    let mut left = high - INVPHI * (high - low);
-    let mut right = low + INVPHI * (high - low);
-    let mut left_value = probe(left, &mut best);
-    let mut right_value = probe(right, &mut best);
-    for _ in 0..32 {
-        if left_value > right_value {
-            high = right;
-            right = left;
-            right_value = left_value;
-            left = high - INVPHI * (high - low);
-            left_value = probe(left, &mut best);
-        } else {
-            low = left;
-            left = right;
-            left_value = right_value;
-            right = low + INVPHI * (high - low);
-            right_value = probe(right, &mut best);
-        }
-    }
-    best
 }
 
 /// L/R solo state.
@@ -1149,6 +1013,7 @@ fn next_build_id() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nf_eq::headroom::MIN_AUTO_HEADROOM_DB;
     use nf_eq::{Channel, ParametricBand};
 
     fn peaking(frequency_hz: f32, gain_db: f32) -> GlobalEq {

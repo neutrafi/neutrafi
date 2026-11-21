@@ -26,6 +26,7 @@
 //! never starts from stale/zero filter state.
 
 mod bank;
+pub mod chain;
 mod settings;
 mod stage;
 mod triple;
@@ -36,6 +37,7 @@ pub const MIN_SAMPLE_RATE: u32 = 8_000;
 pub const MAX_SAMPLE_RATE: u32 = 384_000;
 
 pub use bank::{CorrectionBank, CorrectionPeak, MAX_CORRECTION_STAGES};
+pub use chain::{chain_headroom, process_chain, ChainHeadroom, HeadroomRamp};
 pub use settings::{
     CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
     MAX_CORRECTION_BOOST_DB, MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_GAIN_DB,

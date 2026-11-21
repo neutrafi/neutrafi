@@ -1883,8 +1883,8 @@ mod tests {
             .resume(link, &[restored_point(&survey_id, "pt_001")], PIN)
             .unwrap();
         assert!(resumed.resumed);
-        assert_eq!(resumed.points[0].captured, true);
-        assert_eq!(resumed.points[1].captured, false);
+        assert!(resumed.points[0].captured);
+        assert!(!resumed.points[1].captured);
 
         let session = hub.join("dev_paired", None, SurveyRole::PhoneMic).unwrap();
         let request = session.capture_request.expect("next position");

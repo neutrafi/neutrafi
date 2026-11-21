@@ -19,11 +19,13 @@
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_correction::{
-    triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage, Producer,
+    chain_headroom, triple_buffer, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage,
+    Producer,
 };
+use nf_eq::{EqEngine, GlobalEq};
 use nf_profile::Profile;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
@@ -47,6 +49,15 @@ pub struct CorrectionControl {
     bypassed: Arc<AtomicBool>,
     producer: Option<Producer<CorrectionBank>>,
     sample_rate: u32,
+    /// The tone (user EQ) the live engine plays, used for the whole-chain
+    /// headroom search. Set from the app's settings via [`set_tone`](Self::set_tone).
+    tone: GlobalEq,
+    /// `safety.autoGain` of the active profile. On by default, as in the profile.
+    auto_headroom: bool,
+    /// Applied whole-chain headroom in dB (<= 0), the value the audio thread ramps to.
+    applied_headroom_db: f32,
+    /// Shared with the audio thread as the bits of `applied_headroom_db`.
+    headroom: Arc<AtomicU32>,
 }
 
 impl Default for CorrectionControl {
@@ -59,6 +70,10 @@ impl Default for CorrectionControl {
             bypassed: Arc::new(AtomicBool::new(false)),
             producer: None,
             sample_rate,
+            tone: GlobalEq::default(),
+            auto_headroom: true,
+            applied_headroom_db: 0.0,
+            headroom: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
         }
     }
 }
@@ -74,7 +89,7 @@ impl CorrectionControl {
         CorrectionSnapshot {
             settings: self.settings.clone(),
             bypassed: self.bypassed.load(Ordering::Relaxed),
-            headroom_db: self.bank.headroom_db(),
+            headroom_db: self.reported_headroom_db(),
             preamp_db: self.bank.preamp_db(),
             peak_gain_db: self.bank.peak_gain_db(),
             peak_frequency_hz: self.bank.peak_frequency_hz(),
@@ -95,7 +110,43 @@ impl CorrectionControl {
         self.delay_ms = delay;
         self.bank = bank;
         self.publish();
+        self.refresh_headroom();
         Ok(self.snapshot())
+    }
+
+    /// Record the tone (user EQ) the app plays and recompute the whole-chain
+    /// headroom against it. Called whenever the app's EQ settings change.
+    pub fn set_tone(&mut self, tone: GlobalEq) {
+        self.tone = tone;
+        self.refresh_headroom();
+    }
+
+    /// The total automatic attenuation the chain applies, for the Safety meter.
+    /// With `safety.autoGain` on, both branches carry the correction preamp and
+    /// the shared headroom gain, so the total is their sum (<= 0). With it off,
+    /// this is the pre-existing cascade-only value.
+    fn reported_headroom_db(&self) -> f32 {
+        if self.auto_headroom {
+            (self.bank.preamp_db() + self.applied_headroom_db).min(0.0)
+        } else {
+            self.bank.headroom_db()
+        }
+    }
+
+    /// Recompute the whole-chain automatic headroom for the current correction
+    /// and tone, store it for the snapshot, and publish it to the audio thread.
+    /// The headroom is zero when `safety.autoGain` is off. Control thread only.
+    fn refresh_headroom(&mut self) {
+        let applied = if self.auto_headroom {
+            match EqEngine::new(self.sample_rate, 2, self.tone.clone()) {
+                Ok(engine) => chain_headroom(&self.bank, &engine).applied_db,
+                Err(_) => 0.0,
+            }
+        } else {
+            0.0
+        };
+        self.applied_headroom_db = applied;
+        self.headroom.store(applied.to_bits(), Ordering::Release);
     }
 
     /// Offline self-test of the bypass crossfade on the live stage code.
@@ -132,7 +183,9 @@ impl CorrectionControl {
         // Expected bypass output: the input, delayed per channel, at the
         // designed preamp level. Delays are whole samples in this check.
         let preamp = self.bank.preamp_linear();
-        let delays = self.delay_ms.map(|ms| ms * self.sample_rate as f32 / 1_000.0);
+        let delays = self
+            .delay_ms
+            .map(|ms| ms * self.sample_rate as f32 / 1_000.0);
         let reference = |frame: usize, channel: usize| -> f32 {
             let delay = delays[channel].round() as usize;
             if frame < delay {
@@ -145,9 +198,8 @@ impl CorrectionControl {
         let mut max_error = 0.0_f64;
         for frame in phase..total {
             for channel in 0..2 {
-                let error = f64::from(
-                    (interleaved[frame * 2 + channel] - reference(frame, channel)).abs(),
-                );
+                let error =
+                    f64::from((interleaved[frame * 2 + channel] - reference(frame, channel)).abs());
                 max_error = max_error.max(error);
                 if error > CROSSFADE_TOLERANCE {
                     last_bad = Some(frame);
@@ -189,6 +241,7 @@ impl CorrectionControl {
         self.settings = settings;
         self.bank = bank;
         self.publish();
+        self.refresh_headroom();
         Ok(self.snapshot())
     }
 
@@ -241,7 +294,9 @@ impl CorrectionControl {
         };
         self.settings = settings;
         self.bank = bank;
+        self.auto_headroom = profile.safety.auto_gain;
         self.publish();
+        self.refresh_headroom();
         Ok(self.snapshot())
     }
 
@@ -256,12 +311,14 @@ impl CorrectionControl {
             .with_channel_delay_ms(self.delay_ms)
             .map_err(str::to_string)?;
         self.bank = bank;
+        self.refresh_headroom();
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
         Ok(CorrectionRuntime {
             stage: CorrectionStage::with_bank(bank),
             consumer,
             bypassed: self.bypassed_flag(),
+            headroom: Arc::clone(&self.headroom),
         })
     }
 
@@ -283,6 +340,8 @@ pub struct CorrectionRuntime {
     pub stage: CorrectionStage,
     pub consumer: Consumer<CorrectionBank>,
     pub bypassed: Arc<AtomicBool>,
+    /// Whole-chain headroom in dB, as bits of an `f32`, read per block.
+    pub headroom: Arc<AtomicU32>,
 }
 
 /// UI/diagnostics view of the Correction stage.
@@ -291,6 +350,11 @@ pub struct CorrectionRuntime {
 pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
+    /// Total automatic attenuation of the whole chain, in dB (<= 0): the
+    /// correction preamp plus the shared whole-chain headroom that covers
+    /// correction, target and user boosts together. Both the active and bypass
+    /// branches carry this total, so the A/B level is unchanged. With
+    /// `safety.autoGain` off it is the cascade-only value, as before.
     pub headroom_db: f32,
     pub preamp_db: f32,
     pub peak_gain_db: f32,
@@ -386,7 +450,7 @@ pub async fn correction_apply_profile(
 mod tests {
     use super::*;
     use nf_correction::CorrectionSource;
-    use nf_eq::{Channel, FilterKind, ParametricBand};
+    use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
     use nf_profile::{
         Correction, LatencyMode, OutputBinding, Profile, RoomRef, Safety, TargetRef, Tone,
         PROFILE_KIND, SCHEMA_VERSION,
@@ -531,5 +595,50 @@ mod tests {
             control.snapshot().settings.source,
             CorrectionSource::Headphone
         );
+    }
+    #[test]
+    fn reported_headroom_is_the_whole_chain_value_and_follows_auto_gain() {
+        // A tone boost alone overshoots; the reported headroom must cover it,
+        // and turning safety.autoGain off must report and apply zero.
+        let mut control = CorrectionControl::default();
+        let mut tone = GlobalEq::default();
+        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_tone(tone);
+        let snapshot = control.set_enabled(false).expect("snapshot");
+        assert!(
+            snapshot.headroom_db < -6.0,
+            "headroom {}",
+            snapshot.headroom_db
+        );
+        assert_eq!(
+            control.headroom.load(Ordering::Acquire),
+            snapshot.headroom_db.to_bits()
+        );
+
+        let mut profile = room_profile("Room");
+        profile.safety.auto_gain = false;
+        let off = control.apply_profile(&profile).expect("apply");
+        // Off reports the cascade-only value as before and publishes no shared gain.
+        assert_eq!(off.headroom_db, control.bank.headroom_db());
+        assert_eq!(control.headroom.load(Ordering::Acquire), 0.0_f32.to_bits());
+
+        profile.safety.auto_gain = true;
+        let on = control.apply_profile(&profile).expect("apply");
+        assert!(on.headroom_db < 0.0);
+    }
+
+    #[test]
+    fn session_start_publishes_the_headroom_for_the_audio_thread() {
+        let mut control = CorrectionControl::default();
+        let mut tone = GlobalEq::default();
+        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_tone(tone);
+        let runtime = control.prepare_session(48_000).expect("session");
+        assert!(control.applied_headroom_db < -6.0);
+        assert_eq!(
+            f32::from_bits(runtime.headroom.load(Ordering::Acquire)),
+            control.applied_headroom_db
+        );
+        control.clear_session();
     }
 }

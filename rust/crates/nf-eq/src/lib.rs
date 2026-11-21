@@ -8,6 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod headroom;
+
 pub const GRAPHIC_BAND_COUNT: usize = 10;
 pub const MAX_PARAMETRIC_BANDS: usize = 16;
 pub const MAX_CHANNELS: usize = 32;
@@ -704,6 +706,27 @@ impl EqEngine {
         total
     }
 
+    /// Response in dB for one channel: the preamp and the stages that play on
+    /// that channel. The per-channel counterpart of `response_db`, used by the
+    /// automatic headroom search. Control-thread only; `process_interleaved`
+    /// never calls it.
+    pub fn channel_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
+        if !self.settings.enabled {
+            return 0.0;
+        }
+        let mut total = if self.preamp_linear > 0.0 {
+            20.0 * self.preamp_linear.log10()
+        } else {
+            -120.0
+        };
+        for stage in &self.stages {
+            if stage.channel.applies_to(channel) {
+                total += stage.coeffs.response_db(frequency_hz, self.sample_rate);
+            }
+        }
+        total
+    }
+
     pub fn response_curve(&self, frequencies_hz: &[f32]) -> Vec<f32> {
         frequencies_hz
             .iter()
@@ -830,13 +853,17 @@ mod tests {
 
     #[test]
     fn preamp_and_bypass_are_exact() {
-        let mut eq = GlobalEq::default();
-        eq.preamp_db = -6.0;
+        let eq = GlobalEq {
+            preamp_db: -6.0,
+            ..GlobalEq::default()
+        };
         let engine = engine(eq);
         assert!((engine.response_db(1_000.0) + 6.0).abs() < 0.01);
 
-        let mut bypassed = GlobalEq::default();
-        bypassed.enabled = false;
+        let bypassed = GlobalEq {
+            enabled: false,
+            ..GlobalEq::default()
+        };
         let mut engine = self::engine(bypassed);
         let mut samples = [0.25_f32, -0.25, 0.5, -0.5];
         engine.process_interleaved(&mut samples).unwrap();
@@ -847,8 +874,10 @@ mod tests {
     fn processing_does_not_allocate_or_produce_invalid_samples() {
         let mut engine = engine(param(FilterKind::Peaking, 1_000.0, 12.0, 1.0));
         let mut samples = vec![0.0_f32; 48_000 * 2];
-        for frame in samples.chunks_exact_mut(2) {
-            let phase = 2.0 * std::f32::consts::PI * 1_000.0 * (frame.as_ptr() as usize % 48_000) as f32 / 48_000.0;
+        for frame in samples.as_chunks_mut::<2>().0 {
+            let phase =
+                2.0 * std::f32::consts::PI * 1_000.0 * (frame.as_ptr() as usize % 48_000) as f32
+                    / 48_000.0;
             let value = phase.sin() * 0.1;
             frame[0] = value;
             frame[1] = value;
@@ -873,11 +902,15 @@ mod tests {
         let mut samples = vec![0.5_f32; 2 * 4_800];
         engine.process_interleaved(&mut samples).unwrap();
         let left_peak = samples
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|f| f[0].abs())
             .fold(0.0_f32, f32::max);
         let right_peak = samples
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|f| f[1].abs())
             .fold(0.0_f32, f32::max);
         assert!(left_peak > 0.5);
@@ -910,8 +943,10 @@ mod tests {
 
     #[test]
     fn validation_rejects_bad_values() {
-        let mut eq = GlobalEq::default();
-        eq.preamp_db = 99.0;
+        let eq = GlobalEq {
+            preamp_db: 99.0,
+            ..GlobalEq::default()
+        };
         assert!(EqEngine::new(48_000, 2, eq).is_err());
 
         let mut eq = GlobalEq::default();

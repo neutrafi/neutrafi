@@ -25,7 +25,9 @@ use tauri::{Manager, State};
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
 #[cfg(target_os = "macos")]
-use nf_correction::{Consumer, CorrectionBank, CorrectionStage};
+use nf_correction::{process_chain, Consumer, CorrectionBank, CorrectionStage, HeadroomRamp};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::AtomicU32;
 
 const SAMPLE_RATE: u32 = 48_000;
 const RESPONSE_POINTS: usize = 192;
@@ -196,6 +198,9 @@ fn replace_settings(state: &State<'_, AppState>, settings: GlobalEq) -> Result<U
         .map_err(|_| "EQ state lock poisoned".to_string())?;
     *guard = settings.clone();
     drop(guard);
+    if let Ok(mut control) = state.correction.lock() {
+        control.set_tone(settings.clone());
+    }
     ui_state(settings)
 }
 
@@ -276,6 +281,9 @@ struct LiveEqProcessor {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
     bypassed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// Whole-chain automatic headroom published by the control thread (dB bits).
+    headroom: std::sync::Arc<AtomicU32>,
+    headroom_ramp: HeadroomRamp,
     engine: Option<EqEngine>,
     scratch: Vec<f32>,
 }
@@ -288,6 +296,8 @@ impl LiveEqProcessor {
             correction: runtime.stage,
             correction_consumer: runtime.consumer,
             bypassed: runtime.bypassed,
+            headroom: runtime.headroom,
+            headroom_ramp: HeadroomRamp::new(SAMPLE_RATE),
             engine: None,
             scratch: Vec::new(),
         }
@@ -302,6 +312,10 @@ impl StereoProcessor for LiveEqProcessor {
         let published = *self.correction_consumer.read();
         self.correction.set_bank_if_newer(published);
         self.engine = EqEngine::new(sample_rate.round() as u32, 2, self.settings.clone()).ok();
+        self.headroom_ramp = HeadroomRamp::new(sample_rate.round() as u32);
+        self.headroom_ramp.snap(f32::from_bits(
+            self.headroom.load(std::sync::atomic::Ordering::Acquire),
+        ));
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
 
@@ -313,19 +327,31 @@ impl StereoProcessor for LiveEqProcessor {
         }
         self.scratch[..count].copy_from_slice(&input[..count]);
 
-        // Correction first: Apps -> Correction -> Tone -> Safety -> Output.
-        // Bypass is a single atomic load; the stage ramps internally.
+        // Apps -> Correction -> whole-chain Headroom -> Tone -> Output. Bypass
+        // is a single atomic load; the stage ramps internally. The headroom is
+        // one shared gain for the active and bypass branches, ramped per sample,
+        // and the engine's hard clip stays as the last-resort safety net.
         let published = *self.correction_consumer.read();
         self.correction.set_bank_if_newer(published);
         let bypassed = self.bypassed.load(std::sync::atomic::Ordering::Relaxed);
-        let _ = self
-            .correction
-            .process_interleaved(&mut self.scratch[..count], bypassed);
-
-        // Tone/user EQ remains a separate stage and is unaffected by the
-        // Correction switch or bypass.
-        if let Some(engine) = self.engine.as_mut() {
-            let _ = engine.process_interleaved(&mut self.scratch[..count]);
+        let applied_db = f32::from_bits(self.headroom.load(std::sync::atomic::Ordering::Acquire));
+        match self.engine.as_mut() {
+            Some(engine) => {
+                let _ = process_chain(
+                    &mut self.correction,
+                    engine,
+                    &mut self.headroom_ramp,
+                    applied_db,
+                    bypassed,
+                    &mut self.scratch[..count],
+                );
+            }
+            // Without an engine the correction still runs, as before.
+            None => {
+                let _ = self
+                    .correction
+                    .process_interleaved(&mut self.scratch[..count], bypassed);
+            }
         }
         output[..count].copy_from_slice(&self.scratch[..count]);
     }
@@ -369,6 +395,9 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
             return mac_audio_status(&state);
         }
         let settings = current_settings(&state)?;
+        if let Ok(mut control) = state.correction.lock() {
+            control.set_tone(settings.clone());
+        }
         let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
             .await
             .map_err(|error| format!("audio worker failed: {error}"))?
@@ -600,7 +629,10 @@ fn main() {
             match captures.import_legacy_phone_irs() {
                 Ok(report) => {
                     if !report.imported.is_empty() {
-                        eprintln!("Imported {} earlier phone recording(s).", report.imported.len());
+                        eprintln!(
+                            "Imported {} earlier phone recording(s).",
+                            report.imported.len()
+                        );
                     }
                     for failure in &report.failures {
                         eprintln!(
