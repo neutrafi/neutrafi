@@ -560,21 +560,22 @@ impl LiveTapHook for DesktopLiveTapHook {
         let sample_rate = nf_audio_macos::MacAudioSession::probe()
             .map(|info| info.sample_rate.round() as u32)
             .unwrap_or(48_000);
-        let Ok(runtime) = state
-            .correction
-            .lock()
-            .map(|mut control| control.prepare_session(sample_rate))
-        else {
+        let Ok(runtime) = state.correction.lock().map(|mut control| {
+            control.set_tone(self.settings.clone());
+            control.prepare_session(sample_rate)
+        }) else {
             return;
         };
         let Ok(runtime) = runtime else {
             return;
         };
-        match nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(
-            self.settings.clone(),
-            runtime,
-        ))) {
-            Ok(session) => *live = Some(session),
+        match nf_audio_macos::MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime))) {
+            Ok(session) => {
+                *live = Some(session);
+                if let Ok(mut control) = state.correction.lock() {
+                    control.refresh_after_start();
+                }
+            }
             Err(error) => {
                 if let Ok(mut control) = state.correction.lock() {
                     control.clear_session();

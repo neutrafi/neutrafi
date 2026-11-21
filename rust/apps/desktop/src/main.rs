@@ -5,6 +5,8 @@ mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
 mod host_commands;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod live_chain;
 mod measure_commands;
 mod plugin_ipc;
 mod profile_store;
@@ -24,10 +26,6 @@ use tauri::{Manager, State};
 
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
-#[cfg(target_os = "macos")]
-use nf_correction::{process_chain, Consumer, CorrectionBank, CorrectionStage, HeadroomRamp};
-#[cfg(target_os = "macos")]
-use std::sync::atomic::AtomicU32;
 
 const SAMPLE_RATE: u32 = 48_000;
 const RESPONSE_POINTS: usize = 192;
@@ -275,85 +273,25 @@ fn make_band(
 }
 
 #[cfg(target_os = "macos")]
-struct LiveEqProcessor {
-    settings: GlobalEq,
-    /// Dedicated Correction stage, applied before the tone/user EQ engine.
-    correction: CorrectionStage,
-    correction_consumer: Consumer<CorrectionBank>,
-    bypassed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Whole-chain automatic headroom published by the control thread (dB bits).
-    headroom: std::sync::Arc<AtomicU32>,
-    headroom_ramp: HeadroomRamp,
-    engine: Option<EqEngine>,
-    scratch: Vec<f32>,
-}
+struct LiveEqProcessor(live_chain::LiveChain);
 
 #[cfg(target_os = "macos")]
 impl LiveEqProcessor {
-    fn new(settings: GlobalEq, runtime: correction_commands::CorrectionRuntime) -> Self {
-        Self {
-            settings,
-            correction: runtime.stage,
-            correction_consumer: runtime.consumer,
-            bypassed: runtime.bypassed,
-            headroom: runtime.headroom,
-            headroom_ramp: HeadroomRamp::new(SAMPLE_RATE),
-            engine: None,
-            scratch: Vec::new(),
-        }
+    /// The tone comes from the runtime, which the control side built from its
+    /// current tone at the session rate.
+    fn new(runtime: correction_commands::CorrectionRuntime) -> Self {
+        Self(live_chain::LiveChain::new(runtime))
     }
 }
 
 #[cfg(target_os = "macos")]
 impl StereoProcessor for LiveEqProcessor {
     fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
-        // Adopt the control thread's bank, which was compiled at the probed
-        // session rate. This runs before the first Core Audio callback.
-        let published = *self.correction_consumer.read();
-        self.correction.set_bank_if_newer(published);
-        self.engine = EqEngine::new(sample_rate.round() as u32, 2, self.settings.clone()).ok();
-        self.headroom_ramp = HeadroomRamp::new(sample_rate.round() as u32);
-        self.headroom_ramp.snap(f32::from_bits(
-            self.headroom.load(std::sync::atomic::Ordering::Acquire),
-        ));
-        self.scratch = vec![0.0; max_frames.max(4096) * 2];
+        self.0.prepare(sample_rate, max_frames);
     }
 
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
-        let count = frames * 2;
-        if count > self.scratch.len() {
-            output[..count].copy_from_slice(&input[..count]);
-            return;
-        }
-        self.scratch[..count].copy_from_slice(&input[..count]);
-
-        // Apps -> Correction -> whole-chain Headroom -> Tone -> Output. Bypass
-        // is a single atomic load; the stage ramps internally. The headroom is
-        // one shared gain for the active and bypass branches, ramped per sample,
-        // and the engine's hard clip stays as the last-resort safety net.
-        let published = *self.correction_consumer.read();
-        self.correction.set_bank_if_newer(published);
-        let bypassed = self.bypassed.load(std::sync::atomic::Ordering::Relaxed);
-        let applied_db = f32::from_bits(self.headroom.load(std::sync::atomic::Ordering::Acquire));
-        match self.engine.as_mut() {
-            Some(engine) => {
-                let _ = process_chain(
-                    &mut self.correction,
-                    engine,
-                    &mut self.headroom_ramp,
-                    applied_db,
-                    bypassed,
-                    &mut self.scratch[..count],
-                );
-            }
-            // Without an engine the correction still runs, as before.
-            None => {
-                let _ = self
-                    .correction
-                    .process_interleaved(&mut self.scratch[..count], bypassed);
-            }
-        }
-        output[..count].copy_from_slice(&self.scratch[..count]);
+        self.0.process(input, output, frames);
     }
 }
 
@@ -396,7 +334,7 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
         }
         let settings = current_settings(&state)?;
         if let Ok(mut control) = state.correction.lock() {
-            control.set_tone(settings.clone());
+            control.set_tone(settings);
         }
         let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
             .await
@@ -411,7 +349,7 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
             control.prepare_session(sample_rate)?
         };
         let started = tauri::async_runtime::spawn_blocking(move || {
-            MacAudioSession::start(Box::new(LiveEqProcessor::new(settings, runtime)))
+            MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
         })
         .await
         .map_err(|error| format!("audio worker failed: {error}"))?;
@@ -424,6 +362,11 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
                 return Err(format!("{error}"));
             }
         };
+        // Core Audio may have settled on a rate other than the probe's; have
+        // the control side rebuild bank, tone and headroom at the live rate.
+        if let Ok(mut control) = state.correction.lock() {
+            control.refresh_after_start();
+        }
         *state
             .live
             .lock()
@@ -817,8 +760,10 @@ mod tests {
             channel: nf_eq::Channel::Both,
         });
         let mut control = correction_commands::CorrectionControl::default();
+        control.set_tone(eq);
+        let headroom_db = control.snapshot().headroom_db;
         let runtime = control.prepare_session(48_000).expect("correction runtime");
-        let mut processor = LiveEqProcessor::new(eq, runtime);
+        let mut processor = LiveEqProcessor::new(runtime);
         processor.prepare(48_000.0, 8192);
         let frames = 4_800;
         let mut input = vec![0.0_f32; frames * 2];
@@ -836,9 +781,11 @@ mod tests {
         let output_peak = output
             .iter()
             .fold(0.0_f32, |peak, value| peak.max(value.abs()));
+        // +6 dB peak, less the automatic whole-chain headroom for it.
+        let expected = input_peak * 10.0_f32.powf((6.0 + headroom_db) / 20.0);
         assert!(
-            output_peak > input_peak * 1.5,
-            "input {input_peak} output {output_peak}"
+            (output_peak / expected - 1.0).abs() < 0.1,
+            "input {input_peak} output {output_peak} expected {expected}"
         );
     }
 
@@ -874,9 +821,10 @@ mod tests {
                 preamp_db: 0.0,
             })
             .expect("correction settings");
+        control.set_tone(user_eq);
         let runtime = control.prepare_session(48_000).expect("runtime");
         let bypassed = control.bypassed_flag();
-        let mut processor = LiveEqProcessor::new(user_eq, runtime);
+        let mut processor = LiveEqProcessor::new(runtime);
         processor.prepare(48_000.0, 8192);
 
         let frames = 4_800;

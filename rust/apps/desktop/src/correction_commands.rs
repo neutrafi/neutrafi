@@ -56,8 +56,13 @@ pub struct CorrectionControl {
     auto_headroom: bool,
     /// Applied whole-chain headroom in dB (<= 0), the value the audio thread ramps to.
     applied_headroom_db: f32,
-    /// Shared with the audio thread as the bits of `applied_headroom_db`.
-    headroom: Arc<AtomicU32>,
+    /// Control side of the tone hand-off, present while a session is attached.
+    tone_producer: Option<Producer<TonePacket>>,
+    /// Sequence number of the last published [`TonePacket`].
+    tone_seq: u64,
+    /// Rate the audio thread actually runs at (0 until `prepare`), reported
+    /// by the live chain so later bank and tone builds match it.
+    live_rate: Arc<AtomicU32>,
 }
 
 impl Default for CorrectionControl {
@@ -73,7 +78,9 @@ impl Default for CorrectionControl {
             tone: GlobalEq::default(),
             auto_headroom: true,
             applied_headroom_db: 0.0,
-            headroom: Arc::new(AtomicU32::new(0.0_f32.to_bits())),
+            tone_producer: None,
+            tone_seq: 0,
+            live_rate: Arc::new(AtomicU32::new(0)),
         }
     }
 }
@@ -103,6 +110,7 @@ impl CorrectionControl {
     /// republish the bank. The bank validates that at most one channel is
     /// delayed and that each value is within 0..=20 ms.
     pub fn set_channel_delay(&mut self, delay: [f32; 2]) -> Result<CorrectionSnapshot, String> {
+        self.sync_live_rate();
         let bank = self
             .bank
             .with_channel_delay_ms(delay)
@@ -117,6 +125,7 @@ impl CorrectionControl {
     /// Record the tone (user EQ) the app plays and recompute the whole-chain
     /// headroom against it. Called whenever the app's EQ settings change.
     pub fn set_tone(&mut self, tone: GlobalEq) {
+        self.sync_live_rate();
         self.tone = tone;
         self.refresh_headroom();
     }
@@ -133,20 +142,62 @@ impl CorrectionControl {
         }
     }
 
+    /// If the audio thread reported a rate other than the one the bank and
+    /// tone were built for (Core Audio started at a different rate than the
+    /// probe), adopt it and republish the bank at that rate. Control thread only.
+    fn sync_live_rate(&mut self) {
+        let live = self.live_rate.load(Ordering::Acquire);
+        if live == 0 || live == self.sample_rate {
+            return;
+        }
+        self.sample_rate = live;
+        if let Ok(bank) = CorrectionBank::from_settings(live, &self.settings)
+            .map_err(|e| e.to_string())
+            .and_then(|b| {
+                b.with_channel_delay_ms(self.delay_ms)
+                    .map_err(str::to_string)
+            })
+        {
+            self.bank = bank;
+            self.publish();
+        }
+    }
+
+    /// Call once the live session has started: picks up the rate the audio
+    /// thread settled on and republishes bank, tone and headroom at it.
+    pub fn refresh_after_start(&mut self) {
+        self.sync_live_rate();
+        self.refresh_headroom();
+    }
+
     /// Recompute the whole-chain automatic headroom for the current correction
-    /// and tone, store it for the snapshot, and publish it to the audio thread.
-    /// The headroom is zero when `safety.autoGain` is off. Control thread only.
+    /// and tone, store it for the snapshot, and publish tone and headroom to
+    /// the audio thread as one [`TonePacket`]. The headroom is zero when
+    /// `safety.autoGain` is off. Control thread only.
     fn refresh_headroom(&mut self) {
-        let applied = if self.auto_headroom {
-            match EqEngine::new(self.sample_rate, 2, self.tone.clone()) {
-                Ok(engine) => chain_headroom(&self.bank, &engine).applied_db,
-                Err(_) => 0.0,
-            }
-        } else {
-            0.0
+        let engine = EqEngine::new(self.sample_rate, 2, self.tone.clone()).ok();
+        let applied = match (&engine, self.auto_headroom) {
+            (Some(engine), true) => chain_headroom(&self.bank, engine).applied_db,
+            _ => 0.0,
         };
         self.applied_headroom_db = applied;
-        self.headroom.store(applied.to_bits(), Ordering::Release);
+        self.publish_tone(engine, applied);
+    }
+
+    /// Hand a freshly built tone engine and its headroom to the audio thread.
+    /// The value the triple buffer returns is the engine the audio thread
+    /// swapped out earlier (or an unread one); it is dropped here, never on the
+    /// audio thread.
+    fn publish_tone(&mut self, engine: Option<EqEngine>, headroom_db: f32) {
+        if let Some(producer) = self.tone_producer.as_mut() {
+            self.tone_seq += 1;
+            let retired = producer.write(TonePacket {
+                seq: self.tone_seq,
+                engine: engine.map(Box::new),
+                headroom_db,
+            });
+            drop(retired);
+        }
     }
 
     /// Offline self-test of the bypass crossfade on the live stage code.
@@ -227,6 +278,7 @@ impl CorrectionControl {
         &mut self,
         settings: CorrectionSettings,
     ) -> Result<CorrectionSnapshot, String> {
+        self.sync_live_rate();
         settings.validate().map_err(|error| error.to_string())?;
         let delay = if settings.source == self.settings.source {
             self.delay_ms
@@ -282,6 +334,7 @@ impl CorrectionControl {
     /// Load a profile's correction into the stage. A profile with no
     /// correction disables the stage rather than leaving a stale design.
     pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
+        self.sync_live_rate();
         let settings =
             CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
         let bank = CorrectionBank::from_profile(self.sample_rate, profile)
@@ -306,25 +359,40 @@ impl CorrectionControl {
     /// side. The returned consumer belongs to the live processor.
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
+        self.live_rate.store(0, Ordering::Release);
         let bank = CorrectionBank::from_settings(sample_rate, &self.settings)
             .map_err(|error| error.to_string())?
             .with_channel_delay_ms(self.delay_ms)
             .map_err(str::to_string)?;
         self.bank = bank;
         self.refresh_headroom();
+        let tone = EqEngine::new(sample_rate, 2, self.tone.clone()).map_err(|e| e.to_string())?;
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
+        let initial = TonePacket {
+            seq: 0,
+            engine: None,
+            headroom_db: self.applied_headroom_db,
+        };
+        let (tone_producer, tone_consumer) = triple_buffer(initial);
+        self.tone_producer = Some(tone_producer);
+        self.tone_seq = 0;
         Ok(CorrectionRuntime {
             stage: CorrectionStage::with_bank(bank),
             consumer,
             bypassed: self.bypassed_flag(),
-            headroom: Arc::clone(&self.headroom),
+            tone: Box::new(tone),
+            headroom_db: self.applied_headroom_db,
+            tone_consumer,
+            live_rate: Arc::clone(&self.live_rate),
         })
     }
 
     /// Drop the audio-thread handoff when the session stops.
     pub fn clear_session(&mut self) {
         self.producer = None;
+        self.tone_producer = None;
+        self.live_rate.store(0, Ordering::Release);
     }
 
     /// Publish the current bank if a session is attached.
@@ -340,8 +408,26 @@ pub struct CorrectionRuntime {
     pub stage: CorrectionStage,
     pub consumer: Consumer<CorrectionBank>,
     pub bypassed: Arc<AtomicBool>,
-    /// Whole-chain headroom in dB, as bits of an `f32`, read per block.
-    pub headroom: Arc<AtomicU32>,
+    /// The tone engine at the session rate, owned by the audio thread.
+    pub tone: Box<EqEngine>,
+    /// Whole-chain headroom in dB that goes with `tone`.
+    pub headroom_db: f32,
+    /// Later tone and headroom updates, adopted together.
+    pub tone_consumer: Consumer<TonePacket>,
+    /// The audio thread stores its actual sample rate here in `prepare`.
+    pub live_rate: Arc<AtomicU32>,
+}
+
+/// A tone engine and the whole-chain headroom computed for it, published as one
+/// unit so the audio thread can never apply one without the other.
+///
+/// `engine` is `None` only in the initial buffer contents and when the engine
+/// could not be built (the audio thread then keeps what it has).
+#[derive(Clone)]
+pub struct TonePacket {
+    pub seq: u64,
+    pub engine: Option<Box<EqEngine>>,
+    pub headroom_db: f32,
 }
 
 /// UI/diagnostics view of the Correction stage.
@@ -610,17 +696,14 @@ mod tests {
             "headroom {}",
             snapshot.headroom_db
         );
-        assert_eq!(
-            control.headroom.load(Ordering::Acquire),
-            snapshot.headroom_db.to_bits()
-        );
+        assert_eq!(control.applied_headroom_db, snapshot.headroom_db);
 
         let mut profile = room_profile("Room");
         profile.safety.auto_gain = false;
         let off = control.apply_profile(&profile).expect("apply");
         // Off reports the cascade-only value as before and publishes no shared gain.
         assert_eq!(off.headroom_db, control.bank.headroom_db());
-        assert_eq!(control.headroom.load(Ordering::Acquire), 0.0_f32.to_bits());
+        assert_eq!(control.applied_headroom_db, 0.0);
 
         profile.safety.auto_gain = true;
         let on = control.apply_profile(&profile).expect("apply");
@@ -635,10 +718,7 @@ mod tests {
         control.set_tone(tone);
         let runtime = control.prepare_session(48_000).expect("session");
         assert!(control.applied_headroom_db < -6.0);
-        assert_eq!(
-            f32::from_bits(runtime.headroom.load(Ordering::Acquire)),
-            control.applied_headroom_db
-        );
+        assert_eq!(runtime.headroom_db, control.applied_headroom_db);
         control.clear_session();
     }
 }

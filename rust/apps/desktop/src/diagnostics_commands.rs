@@ -277,9 +277,10 @@ pub(crate) fn volume_round_trip(backend: &dyn DeviceBackend, uid: &str) -> Volum
     let restore_ok = backend.set_volume(uid, original.level).is_ok();
     let restored = backend.get_volume(uid).ok().flatten().map(|v| v.level);
 
-    let wrote = written && read_back.is_some_and(|level| (level - target).abs() <= VOLUME_TOLERANCE);
-    let restored_ok =
-        restore_ok && restored.is_some_and(|level| (level - original.level).abs() <= VOLUME_TOLERANCE);
+    let wrote =
+        written && read_back.is_some_and(|level| (level - target).abs() <= VOLUME_TOLERANCE);
+    let restored_ok = restore_ok
+        && restored.is_some_and(|level| (level - original.level).abs() <= VOLUME_TOLERANCE);
     let detail = match (wrote, restored_ok) {
         (true, true) => "Stepped the volume by one point and restored it.".to_string(),
         (false, true) => "The device did not accept the one-point write. Volume was restored.".to_string(),
@@ -297,7 +298,10 @@ pub(crate) fn volume_round_trip(backend: &dyn DeviceBackend, uid: &str) -> Volum
     }
 }
 
-pub(crate) fn devices_verdict(rows: Vec<DeviceRow>, volume_test: Option<VolumeProbe>) -> DevicesCheck {
+pub(crate) fn devices_verdict(
+    rows: Vec<DeviceRow>,
+    volume_test: Option<VolumeProbe>,
+) -> DevicesCheck {
     let outputs = rows.iter().filter(|row| row.kind == "output").count();
     let inputs = rows.iter().filter(|row| row.kind == "input").count();
     let volume_failed = volume_test
@@ -306,9 +310,15 @@ pub(crate) fn devices_verdict(rows: Vec<DeviceRow>, volume_test: Option<VolumePr
     let (status, mut summary) = if outputs == 0 {
         ("fail", "No output device was found.".to_string())
     } else if volume_failed {
-        ("fail", format!("{outputs} output and {inputs} input devices."))
+        (
+            "fail",
+            format!("{outputs} output and {inputs} input devices."),
+        )
     } else {
-        ("pass", format!("{outputs} output and {inputs} input devices."))
+        (
+            "pass",
+            format!("{outputs} output and {inputs} input devices."),
+        )
     };
     if let Some(probe) = &volume_test {
         summary.push(' ');
@@ -415,10 +425,7 @@ fn route_for(channels: &[u16]) -> OutputRoute {
 }
 
 #[cfg(target_os = "macos")]
-fn play_check_sweep(
-    app: &AppHandle,
-    request: &SweepRequest,
-) -> Result<SweepOutcome, CommandError> {
+fn play_check_sweep(app: &AppHandle, request: &SweepRequest) -> Result<SweepOutcome, CommandError> {
     let token = CancelToken::new();
     attach(token.clone());
     let config = SweepPlaybackConfig {
@@ -575,7 +582,8 @@ pub(crate) fn arrival_from_samples(
 /// the check because the timing is not trustworthy. An arrival difference over
 /// [`ARRIVAL_LIMIT_MS`] is a warning: it is a real room or placement property.
 pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) -> LoopbackVerdict {
-    let latency = |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
+    let latency =
+        |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
     let latency_ms = (latency(left) + latency(right)) / 2.0;
     let arrival_difference_ms = right.direct_delay_ms - left.direct_delay_ms;
 
@@ -584,7 +592,9 @@ pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) 
     for (name, arrival) in [("Left", left), ("Right", right)] {
         if arrival.clipped {
             failed = true;
-            warnings.push(format!("{name} clipped. Lower the check level and run again."));
+            warnings.push(format!(
+                "{name} clipped. Lower the check level and run again."
+            ));
         }
         if arrival.too_quiet {
             failed = true;
@@ -727,8 +737,9 @@ fn run_loopback(app: &AppHandle, request: &LoopbackRequest) -> Result<LoopbackCh
         config
             .validate()
             .map_err(|error| CommandError::new(error.code(), error.to_string()))?;
-        let channel_u16 = u16::try_from(channel)
-            .map_err(|_| CommandError::new("diagnostics.invalid", "Output channel out of range."))?;
+        let channel_u16 = u16::try_from(channel).map_err(|_| {
+            CommandError::new("diagnostics.invalid", "Output channel out of range.")
+        })?;
         let options = SessionOptions::new()
             .with_hook(build_hook(app, true)?)
             .with_output_route(OutputRoute::Channel(channel_u16));
@@ -1089,22 +1100,30 @@ pub(crate) fn survey_roundtrip(root: &Path, survey_id: &str) -> Result<SurveyChe
 
     // A fresh store over the same folder is the restart: nothing is cached.
     let resumed = CaptureStore::with_root(root);
-    let restore = resumed.load_survey(survey_id).map_err(|error| error.to_string())?;
+    let restore = resumed
+        .load_survey(survey_id)
+        .map_err(|error| error.to_string())?;
     let restored = restore.restored.len();
     let restore_failures = restore.failures.len();
 
     let captures_dir = root.join("surveys").join(survey_id).join("captures");
     let stem = format!("{point_id}-{}", channel.as_str());
-    let wav_bytes = fs::read(captures_dir.join(format!("{stem}.wav"))).map_err(|error| error.to_string())?;
+    let wav_bytes =
+        fs::read(captures_dir.join(format!("{stem}.wav"))).map_err(|error| error.to_string())?;
     let sidecar: Value = serde_json::from_slice(
         &fs::read(captures_dir.join(format!("{stem}.json"))).map_err(|error| error.to_string())?,
     )
     .map_err(|error| error.to_string())?;
-    let recorded = sidecar.get("sha256").and_then(Value::as_str).map(str::to_string);
+    let recorded = sidecar
+        .get("sha256")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let actual = sha256_hex(&wav_bytes);
     let sha256_matches = recorded.as_deref() == Some(actual.as_str());
 
-    resumed.delete_survey(survey_id).map_err(|error| error.to_string())?;
+    resumed
+        .delete_survey(survey_id)
+        .map_err(|error| error.to_string())?;
     let deleted = !root.join("surveys").join(survey_id).exists();
 
     let ok = restored == 1 && restore_failures == 0 && sha256_matches && deleted;
@@ -1161,18 +1180,28 @@ pub(crate) fn phone_verdict(status: &RemoteStatus, paired_devices: usize) -> Pho
     let (state, summary) = if !status.running {
         (
             "skipped",
-            "Remote is off. Turn it on under Remote devices, then run this check again.".to_string(),
+            "Remote is off. Turn it on under Remote devices, then run this check again."
+                .to_string(),
         )
     } else if status.pin.is_none() {
-        ("fail", "Remote is listening but no certificate pin is available.".to_string())
+        (
+            "fail",
+            "Remote is listening but no certificate pin is available.".to_string(),
+        )
     } else {
-        let port = status.port.map(|port| port.to_string()).unwrap_or_else(|| "unknown".to_string());
+        let port = status
+            .port
+            .map(|port| port.to_string())
+            .unwrap_or_else(|| "unknown".to_string());
         let phones = if connected > 0 {
             format!("{connected} phone connection(s) open right now.")
         } else {
             "No paired phone is connected right now.".to_string()
         };
-        ("pass", format!("Remote is listening on port {port} with a pinned certificate. {phones}"))
+        (
+            "pass",
+            format!("Remote is listening on port {port} with a pinned certificate. {phones}"),
+        )
     };
     PhoneLinkCheck {
         status: state.to_string(),
@@ -1248,7 +1277,10 @@ pub struct Redactor {
 
 impl Redactor {
     pub fn new(home: Option<&str>, user: Option<&str>) -> Self {
-        let home = home.map(str::trim).filter(|value| value.len() > 1).map(str::to_string);
+        let home = home
+            .map(str::trim)
+            .filter(|value| value.len() > 1)
+            .map(str::to_string);
         let user = user
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -1298,7 +1330,10 @@ pub(crate) fn replace_bounded_ci(text: &str, needle: &str, replacement: &str) ->
     while let Some(offset) = lower[search..].find(&needle_lower) {
         let start = search + offset;
         let end = start + needle_lower.len();
-        let before_ok = text[..start].chars().next_back().is_none_or(|c| !is_word_char(c));
+        let before_ok = text[..start]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !is_word_char(c));
         let after_ok = text[end..].chars().next().is_none_or(|c| !is_word_char(c));
         if before_ok && after_ok {
             out.push_str(&text[cursor..start]);
@@ -1314,7 +1349,11 @@ pub(crate) fn replace_bounded_ci(text: &str, needle: &str, replacement: &str) ->
 fn redact_token(token: &str) -> String {
     let core = token.trim_matches(|c: char| "<>()[]{},;:\"'`".contains(c));
     if let Some((local, domain)) = core.split_once('@') {
-        if !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') {
+        if !local.is_empty()
+            && domain.contains('.')
+            && !domain.starts_with('.')
+            && !domain.ends_with('.')
+        {
             return token.replacen(core, "<email>", 1);
         }
     }
@@ -1351,7 +1390,12 @@ pub(crate) fn is_private_key(key: &str) -> bool {
 pub(crate) fn sanitize_value(value: &Value, redactor: &Redactor) -> Value {
     match value {
         Value::String(text) => Value::String(redactor.apply(text)),
-        Value::Array(items) => Value::Array(items.iter().map(|item| sanitize_value(item, redactor)).collect()),
+        Value::Array(items) => Value::Array(
+            items
+                .iter()
+                .map(|item| sanitize_value(item, redactor))
+                .collect(),
+        ),
         Value::Object(map) => Value::Object(
             map.iter()
                 .filter(|(key, _)| !is_private_key(key))
@@ -1424,12 +1468,22 @@ pub(crate) fn render_markdown(report: &Report) -> String {
     let mut out = String::new();
     out.push_str("# Neutrafi hardware check\n\n");
     out.push_str(&format!("- Generated: {}\n", report.generated_at));
-    out.push_str(&format!("- App: {} {}\n", report.app.name, report.app.version));
-    out.push_str(&format!("- macOS: {} ({})\n", report.system.macos_version, report.system.arch));
+    out.push_str(&format!(
+        "- App: {} {}\n",
+        report.app.name, report.app.version
+    ));
+    out.push_str(&format!(
+        "- macOS: {} ({})\n",
+        report.system.macos_version, report.system.arch
+    ));
     out.push_str(&format!("- Overall: {}\n\n", report.overall));
     out.push_str("Local report. Nothing was uploaded. The home folder appears as `~`.\n");
     for check in &report.checks {
-        out.push_str(&format!("\n## {} - {}\n\n", check.title, status_label(&check.status)));
+        out.push_str(&format!(
+            "\n## {} - {}\n\n",
+            check.title,
+            status_label(&check.status)
+        ));
         out.push_str(&format!("{}\n", check.summary));
         if let Some(answer) = &check.answer {
             out.push_str(&format!("\nUser observation: {answer}\n"));
@@ -1447,13 +1501,22 @@ pub(crate) fn render_markdown(report: &Report) -> String {
 /// Civil date from days since 1970-01-01 (proleptic Gregorian).
 fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let shifted = days + 719_468;
-    let era = (if shifted >= 0 { shifted } else { shifted - 146_096 }) / 146_097;
+    let era = (if shifted >= 0 {
+        shifted
+    } else {
+        shifted - 146_096
+    }) / 146_097;
     let day_of_era = (shifted - era * 146_097) as u64;
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_index = (5 * day_of_year + 2) / 153;
     let day = (day_of_year - (153 * month_index + 2) / 5 + 1) as u32;
-    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 } as u32;
+    let month = if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    } as u32;
     let year = year_of_era as i64 + era * 400;
     (if month <= 2 { year + 1 } else { year }, month, day)
 }
@@ -1573,7 +1636,9 @@ pub fn diagnostics_report_path() -> ReportPathSuggestion {
         }
         None => std::env::temp_dir(),
     };
-    let stamp = iso_utc(unix_secs()).replace([':', '-'], "").replace('T', "-");
+    let stamp = iso_utc(unix_secs())
+        .replace([':', '-'], "")
+        .replace('T', "-");
     let stamp = stamp.trim_end_matches('Z');
     ReportPathSuggestion {
         path: folder
@@ -1694,8 +1759,14 @@ mod tests {
         );
         assert_eq!(redactor.apply("Alex's Mac"), "<user>'s Mac");
         assert_eq!(redactor.apply("ALEX-Studio"), "ALEX-Studio");
-        assert_eq!(redactor.apply("/Users/alexandra/file"), "/Users/alexandra/file");
-        assert_eq!(redactor.apply("contact alex@example.com now"), "contact <email> now");
+        assert_eq!(
+            redactor.apply("/Users/alexandra/file"),
+            "/Users/alexandra/file"
+        );
+        assert_eq!(
+            redactor.apply("contact alex@example.com now"),
+            "contact <email> now"
+        );
         assert_eq!(redactor.apply("line one\nline two"), "line one\nline two");
     }
 
@@ -1721,7 +1792,13 @@ mod tests {
             "devices": [{ "uid": "AppleUSBAudio:SECRET", "name": "alex USB", "path": "/Users/alex/x" }]
         });
         check_with_uid.summary = "Looked at /Users/alex/Music".to_string();
-        let report = build_report(&[check_with_uid], app(), system(), &redactor(), "2026-11-20T10:00:00Z".to_string());
+        let report = build_report(
+            &[check_with_uid],
+            app(),
+            system(),
+            &redactor(),
+            "2026-11-20T10:00:00Z".to_string(),
+        );
         let json = serde_json::to_string(&report).expect("json");
         let markdown = render_markdown(&report);
         for text in [&json, &markdown] {
@@ -1810,7 +1887,11 @@ mod tests {
         assert_eq!(probe.original_percent, Some(40.0));
         assert_eq!(probe.probe_percent, Some(41.0));
         assert_eq!(probe.restored_percent, Some(40.0));
-        let level = backend.get_volume("out-1").expect("read").expect("volume").level;
+        let level = backend
+            .get_volume("out-1")
+            .expect("read")
+            .expect("volume")
+            .level;
         assert!((level - 0.40).abs() < 1e-6, "restored level {level}");
     }
 
@@ -1851,7 +1932,10 @@ mod tests {
         let verdict = devices_verdict(outputs, Some(probe));
         assert_eq!(verdict.status, "pass");
         assert!(verdict.summary.ends_with("Stepped and restored."));
-        assert_eq!(verdict.devices[0].volume.as_ref().map(|v| v.level_percent), Some(50.0));
+        assert_eq!(
+            verdict.devices[0].volume.as_ref().map(|v| v.level_percent),
+            Some(50.0)
+        );
     }
 
     #[test]
@@ -1862,15 +1946,30 @@ mod tests {
             level_dbfs: -30.0,
         };
         assert!(validate_sweep_request(&good).is_ok());
-        let loud = SweepRequest { level_dbfs: -3.0, ..good.clone() };
+        let loud = SweepRequest {
+            level_dbfs: -3.0,
+            ..good.clone()
+        };
         assert!(validate_sweep_request(&loud).is_err());
-        let quiet_enough = SweepRequest { level_dbfs: -60.0, ..good.clone() };
+        let quiet_enough = SweepRequest {
+            level_dbfs: -60.0,
+            ..good.clone()
+        };
         assert!(validate_sweep_request(&quiet_enough).is_ok());
-        let duplicate = SweepRequest { channels: vec![1, 1], ..good.clone() };
+        let duplicate = SweepRequest {
+            channels: vec![1, 1],
+            ..good.clone()
+        };
         assert!(validate_sweep_request(&duplicate).is_err());
-        let none = SweepRequest { channels: vec![], ..good.clone() };
+        let none = SweepRequest {
+            channels: vec![],
+            ..good.clone()
+        };
         assert!(validate_sweep_request(&none).is_err());
-        let no_device = SweepRequest { output_uid: " ".to_string(), ..good };
+        let no_device = SweepRequest {
+            output_uid: " ".to_string(),
+            ..good
+        };
         assert!(validate_sweep_request(&no_device).is_err());
     }
 
@@ -1886,8 +1985,16 @@ mod tests {
             level_dbfs: -30.0,
         };
         assert!(validate_loopback_request(&good).is_ok());
-        assert!(validate_loopback_request(&LoopbackRequest { right_channel: 0, ..good.clone() }).is_err());
-        assert!(validate_loopback_request(&LoopbackRequest { level_dbfs: 0.0, ..good }).is_err());
+        assert!(validate_loopback_request(&LoopbackRequest {
+            right_channel: 0,
+            ..good.clone()
+        })
+        .is_err());
+        assert!(validate_loopback_request(&LoopbackRequest {
+            level_dbfs: 0.0,
+            ..good
+        })
+        .is_err());
     }
 
     #[test]
@@ -1897,8 +2004,10 @@ mod tests {
         let mut right_ir = vec![0.0; 48];
         right_ir.extend_from_slice(&left_ir);
         right_ir.truncate(4_800);
-        let left_analysis = nf_room::analysis::analyze(&left_ir, sample_rate).expect("left analysis");
-        let right_analysis = nf_room::analysis::analyze(&right_ir, sample_rate).expect("right analysis");
+        let left_analysis =
+            nf_room::analysis::analyze(&left_ir, sample_rate).expect("left analysis");
+        let right_analysis =
+            nf_room::analysis::analyze(&right_ir, sample_rate).expect("right analysis");
         let left = arrival_from_samples(
             left_analysis.direct.delay_samples,
             left_analysis.snr_db,
@@ -1919,7 +2028,10 @@ mod tests {
         );
         // The right channel is 48 samples (1 ms) later.
         let verdict = summarize_loopback(&left, &right);
-        assert!((verdict.arrival_difference_ms - 1.0).abs() < 0.05, "{verdict:?}");
+        assert!(
+            (verdict.arrival_difference_ms - 1.0).abs() < 0.05,
+            "{verdict:?}"
+        );
         assert_eq!(verdict.status, "pass", "{:?}", verdict.warnings);
         assert!(verdict.warnings.is_empty());
     }
@@ -1927,9 +2039,15 @@ mod tests {
     #[test]
     fn loopback_verdict_fails_on_clipping_quiet_or_noisy_takes() {
         let good = arrival(3.0, Some(40.0));
-        let clipped = ChannelArrival { clipped: true, ..good.clone() };
+        let clipped = ChannelArrival {
+            clipped: true,
+            ..good.clone()
+        };
         assert_eq!(summarize_loopback(&good, &clipped).status, "fail");
-        let quiet = ChannelArrival { too_quiet: true, ..good.clone() };
+        let quiet = ChannelArrival {
+            too_quiet: true,
+            ..good.clone()
+        };
         assert_eq!(summarize_loopback(&quiet, &good).status, "fail");
         let noisy = arrival(3.0, Some(12.0));
         let verdict = summarize_loopback(&good, &noisy);
@@ -1943,7 +2061,10 @@ mod tests {
         let right = arrival(30.0, Some(40.0));
         let verdict = summarize_loopback(&left, &right);
         assert_eq!(verdict.status, "pass");
-        assert!(verdict.warnings.iter().any(|w| w.contains("Align arrival times")));
+        assert!(verdict
+            .warnings
+            .iter()
+            .any(|w| w.contains("Align arrival times")));
     }
 
     #[test]
@@ -1982,7 +2103,12 @@ mod tests {
 
     #[test]
     fn exclusion_status_reports_applied_only_when_the_live_tap_excludes_it() {
-        let processes = vec![sample_process_with_object("com.example.player", "Player", 1, 42)];
+        let processes = vec![sample_process_with_object(
+            "com.example.player",
+            "Player",
+            1,
+            42,
+        )];
         let applied = exclusion_verdict(Some("com.example.player"), &processes, true, true, true);
         assert_eq!(applied.status, "pass", "{}", applied.summary);
         assert_eq!(applied.process_objects, 1);
@@ -1991,14 +2117,16 @@ mod tests {
         assert_eq!(no_tap.status, "skipped");
         assert!(no_tap.running);
 
-        let not_listed = exclusion_verdict(Some("com.example.player"), &processes, true, true, false);
+        let not_listed =
+            exclusion_verdict(Some("com.example.player"), &processes, true, true, false);
         assert_eq!(not_listed.status, "skipped");
 
         let absent = exclusion_verdict(Some("com.example.absent"), &processes, true, true, true);
         assert_eq!(absent.status, "skipped");
         assert!(!absent.running);
 
-        let unsupported = exclusion_verdict(Some("com.example.player"), &processes, false, true, true);
+        let unsupported =
+            exclusion_verdict(Some("com.example.player"), &processes, false, true, true);
         assert_eq!(unsupported.status, "skipped");
         assert!(unsupported.summary.contains("14.4"));
 
@@ -2063,7 +2191,9 @@ mod tests {
         };
         let verdict = phone_verdict(&idle, 2);
         assert_eq!(verdict.status, "pass");
-        assert!(verdict.summary.contains("No paired phone is connected right now."));
+        assert!(verdict
+            .summary
+            .contains("No paired phone is connected right now."));
 
         let no_pin = RemoteStatus { pin: None, ..on };
         assert_eq!(phone_verdict(&no_pin, 0).status, "fail");

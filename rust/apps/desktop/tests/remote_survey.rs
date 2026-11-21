@@ -737,7 +737,10 @@ async fn reauthenticate(socket: &mut Socket, pairing_token: &str) -> AuthOk {
         MessageBody::AuthOk(auth_ok) => auth_ok,
         other => panic!("expected auth_ok, got {other:?}"),
     };
-    assert!(auth_ok.pairing_token.is_none(), "reconnects do not mint tokens");
+    assert!(
+        auth_ok.pairing_token.is_none(),
+        "reconnects do not mint tokens"
+    );
     assert!(matches!(receive(socket).await.body, MessageBody::State(_)));
     auth_ok
 }
@@ -753,10 +756,7 @@ async fn join_and_request(socket: &mut Socket, survey_id: &str) -> (u32, String)
         }),
     )
     .await;
-    assert!(matches!(
-        receive(socket).await.body,
-        MessageBody::Ack(_)
-    ));
+    assert!(matches!(receive(socket).await.body, MessageBody::Ack(_)));
     let guidance = match receive_type(socket, "position_guidance").await.body {
         MessageBody::PositionGuidance(guidance) => guidance,
         other => panic!("expected guidance, got {other:?}"),
@@ -852,12 +852,18 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
     // The paired phone reconnects and is told where to continue. Nothing is live yet.
     let mut phone = connect(&server).await;
     let auth_ok = reauthenticate(&mut phone, &token).await;
-    let hint = auth_ok.resume.clone().expect("auth_ok carries the resume hint");
+    let hint = auth_ok
+        .resume
+        .clone()
+        .expect("auth_ok carries the resume hint");
     assert_eq!(hint.survey_id, survey_id);
     assert_eq!(hint.point_index, 2);
     assert_eq!(hint.point_count, 3);
     assert_eq!(hint.captured_point_ids, vec!["pt_001".to_string()]);
-    assert!(!hint.active, "the survey is not loaded until the wizard resumes it");
+    assert!(
+        !hint.active,
+        "the survey is not loaded until the wizard resumes it"
+    );
 
     // The wizard resumes the survey the way the desktop command does: link, then
     // the stored recordings, then re-arming the survey under its original id.
@@ -866,7 +872,10 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
         .load_survey(&survey_id)
         .unwrap();
     assert_eq!(restored.restored.len(), 1);
-    assert_eq!(restored.restored[0].upload_sha256.as_deref().map(str::len), Some(64));
+    assert_eq!(
+        restored.restored[0].upload_sha256.as_deref().map(str::len),
+        Some(64)
+    );
     assert!(restored.restored[0].captured_at_ms.is_some());
     hub.resume(link, &restored.restored, &pin).unwrap();
 
@@ -877,14 +886,20 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
     // A reconnect now reports the survey as live.
     drop(phone);
     let mut again = connect(&server).await;
-    let live = reauthenticate(&mut again, &token).await.resume.expect("hint");
+    let live = reauthenticate(&mut again, &token)
+        .await
+        .resume
+        .expect("hint");
     assert!(live.active);
     assert_eq!(live.point_index, 2);
 
     // A phone that never joined this survey is refused, with the reason.
     let mut stranger = connect(&server).await;
     let stranger_auth = pair_phone(&server, &mut stranger).await;
-    assert!(stranger_auth.resume.is_none(), "no hint for an unpaired phone");
+    assert!(
+        stranger_auth.resume.is_none(),
+        "no hint for an unpaired phone"
+    );
     send(
         &mut stranger,
         "c-join",

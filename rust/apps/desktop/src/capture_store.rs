@@ -737,7 +737,8 @@ impl CaptureStore {
                 continue;
             }
             let handle = make_handle(draft_id, &point_id, CaptureChannel::Both);
-            let samples = match self.resolve(&phone_id, std::slice::from_ref(&phone_summary.handle)) {
+            let samples = match self.resolve(&phone_id, std::slice::from_ref(&phone_summary.handle))
+            {
                 Ok(mut resolved) => resolved.remove(0).samples,
                 Err(error) => {
                     result.failures.push(RestoreFailure {
@@ -1679,8 +1680,7 @@ mod tests {
         assert!(first
             .failures
             .iter()
-            .any(|failure| failure.point_id == "pt_003"
-                && failure.reason.contains("unsupported")));
+            .any(|failure| failure.point_id == "pt_003" && failure.reason.contains("unsupported")));
         assert!(!root.join("surveys/room_profile").exists());
 
         // A second run imports nothing new; damaged files are still reported.
@@ -1761,8 +1761,24 @@ mod tests {
         link_draft(&root, "srv_phone_1", "draft-1");
         let store = CaptureStore::with_root(&root);
         // Position 1: desktop L/R (t=1000) against a phone recording (t=2000). Phone is newer.
-        store_at(&store, "draft-1", "p0", CaptureChannel::Left, impulse(0.0, 2_048), 1_000, None);
-        store_at(&store, "draft-1", "p0", CaptureChannel::Right, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "draft-1",
+            "p0",
+            CaptureChannel::Left,
+            impulse(0.0, 2_048),
+            1_000,
+            None,
+        );
+        store_at(
+            &store,
+            "draft-1",
+            "p0",
+            CaptureChannel::Right,
+            impulse(0.0, 2_048),
+            1_000,
+            None,
+        );
         store_at(
             &store,
             "srv_phone_1",
@@ -1773,8 +1789,24 @@ mod tests {
             Some("sha-first"),
         );
         // Position 2: desktop L/R (t=5000) against a phone recording (t=3000). Desktop is newer.
-        store_at(&store, "draft-1", "p1", CaptureChannel::Left, impulse(0.0, 2_048), 5_000, None);
-        store_at(&store, "draft-1", "p1", CaptureChannel::Right, impulse(0.0, 2_048), 5_000, None);
+        store_at(
+            &store,
+            "draft-1",
+            "p1",
+            CaptureChannel::Left,
+            impulse(0.0, 2_048),
+            5_000,
+            None,
+        );
+        store_at(
+            &store,
+            "draft-1",
+            "p1",
+            CaptureChannel::Right,
+            impulse(0.0, 2_048),
+            5_000,
+            None,
+        );
         store_at(
             &store,
             "srv_phone_1",
@@ -1847,7 +1879,15 @@ mod tests {
         link_draft(&root, "srv_phone_3", "draft-sub");
         let store = CaptureStore::with_root(&root);
         // Mono draft: the desktop "both" recording shares the phone's handle. The phone is newer.
-        store_at(&store, "draft-mono", "p0", CaptureChannel::Both, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "draft-mono",
+            "p0",
+            CaptureChannel::Both,
+            impulse(0.0, 2_048),
+            1_000,
+            None,
+        );
         store_at(
             &store,
             "srv_phone_2",
@@ -1858,7 +1898,15 @@ mod tests {
             Some("sha-mono"),
         );
         // Sub draft: the desktop recording is newer, so the phone one is left out.
-        store_at(&store, "draft-sub", "p0", CaptureChannel::Both, impulse(0.0, 2_048), 9_000, None);
+        store_at(
+            &store,
+            "draft-sub",
+            "p0",
+            CaptureChannel::Both,
+            impulse(0.0, 2_048),
+            9_000,
+            None,
+        );
         store_at(
             &store,
             "srv_phone_3",
@@ -1885,7 +1933,15 @@ mod tests {
     fn a_draft_without_a_link_restores_only_its_own_recordings() {
         let root = temp_root("unlinked");
         let store = CaptureStore::with_root(&root);
-        store_at(&store, "draft-solo", "p0", CaptureChannel::Left, impulse(0.0, 2_048), 1_000, None);
+        store_at(
+            &store,
+            "draft-solo",
+            "p0",
+            CaptureChannel::Left,
+            impulse(0.0, 2_048),
+            1_000,
+            None,
+        );
         store_at(
             &store,
             "srv_elsewhere",
@@ -1948,8 +2004,14 @@ mod tests {
             serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
         value.as_object_mut().unwrap().remove("uploadSha256");
         value.as_object_mut().unwrap().remove("capturedAtMs");
-        value["metrics"].as_object_mut().unwrap().remove("uploadSha256");
-        value["metrics"].as_object_mut().unwrap().remove("capturedAtMs");
+        value["metrics"]
+            .as_object_mut()
+            .unwrap()
+            .remove("uploadSha256");
+        value["metrics"]
+            .as_object_mut()
+            .unwrap()
+            .remove("capturedAtMs");
         std::fs::write(&sidecar, serde_json::to_vec(&value).unwrap()).unwrap();
         let legacy = CaptureStore::with_root(&root)
             .load_survey("srv_sidecar")

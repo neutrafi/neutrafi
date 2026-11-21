@@ -1089,9 +1089,12 @@ impl ActiveSurvey {
         self.points[point_index].captured = true;
         self.points[point_index].phase = CapturePhase::Captured;
         self.points[point_index].capture = Some(record.clone());
-        self.link.mark_captured(&capture.point_id, survey_link::now_ms());
+        self.link
+            .mark_captured(&capture.point_id, survey_link::now_ms());
         if let Err(error) = self.persist_link() {
-            eprintln!("The phone capture was stored, but the survey link could not be saved: {error}");
+            eprintln!(
+                "The phone capture was stored, but the survey link could not be saved: {error}"
+            );
         }
         self.current = self
             .points
@@ -1235,10 +1238,10 @@ impl SurveyHub {
 
     /// Draft id of the active survey, when it was started from the wizard.
     pub fn active_draft_id(&self) -> Option<String> {
-        self.current
-            .lock()
-            .ok()
-            .and_then(|slot| slot.as_ref().and_then(|survey| survey.link.draft_id.clone()))
+        self.current.lock().ok().and_then(|slot| {
+            slot.as_ref()
+                .and_then(|survey| survey.link.draft_id.clone())
+        })
     }
 
     /// Start a survey unless one is already active.
@@ -1870,7 +1873,9 @@ mod tests {
         drop(hub);
 
         let hub = SurveyHub::new(&root);
-        let hint = hub.resume_hint("dev_paired").expect("saved survey for this phone");
+        let hint = hub
+            .resume_hint("dev_paired")
+            .expect("saved survey for this phone");
         assert_eq!(hint.survey_id, survey_id);
         assert_eq!(hint.point_index, 1);
         assert!(!hint.active, "not live until the wizard resumes it");
@@ -1888,7 +1893,10 @@ mod tests {
 
         let session = hub.join("dev_paired", None, SurveyRole::PhoneMic).unwrap();
         let request = session.capture_request.expect("next position");
-        assert_eq!(request.point_id, "pt_002", "restored positions are not re-requested");
+        assert_eq!(
+            request.point_id, "pt_002",
+            "restored positions are not re-requested"
+        );
         let snapshot = hub.snapshot().unwrap();
         assert!(snapshot.phone_joined);
         assert_eq!(snapshot.join_rejection, None);
@@ -1901,7 +1909,13 @@ mod tests {
         let root = restart_root("refuse");
         let hub = SurveyHub::new(&root);
         let started = hub
-            .start_linked(None, Some(3), SweepSettings::default(), Some("draft-2".into()), Some(PIN.into()))
+            .start_linked(
+                None,
+                Some(3),
+                SweepSettings::default(),
+                Some("draft-2".into()),
+                Some(PIN.into()),
+            )
             .unwrap();
         hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
         drop(hub);
@@ -1915,7 +1929,10 @@ mod tests {
         assert_eq!(error.code, ErrorCode::PermissionDenied);
         assert!(error.message.contains("not paired"), "{}", error.message);
         let snapshot = hub.snapshot().unwrap();
-        assert_eq!(snapshot.join_rejection.as_deref(), Some(error.message.as_str()));
+        assert_eq!(
+            snapshot.join_rejection.as_deref(),
+            Some(error.message.as_str())
+        );
         assert!(!snapshot.phone_joined);
         assert_eq!(snapshot.survey_id, started.survey_id);
         let _ = fs::remove_dir_all(root);
@@ -1926,12 +1943,20 @@ mod tests {
         let root = restart_root("expired");
         let hub = SurveyHub::new(&root);
         let started = hub
-            .start_linked(None, Some(3), SweepSettings::default(), Some("draft-3".into()), Some(PIN.into()))
+            .start_linked(
+                None,
+                Some(3),
+                SweepSettings::default(),
+                Some("draft-3".into()),
+                Some(PIN.into()),
+            )
             .unwrap();
         hub.join("dev_owner", None, SurveyRole::PhoneMic).unwrap();
         drop(hub);
 
-        let mut link = survey_link::load(&root, &started.survey_id).unwrap().unwrap();
+        let mut link = survey_link::load(&root, &started.survey_id)
+            .unwrap()
+            .unwrap();
         let hub = SurveyHub::new(&root);
         let other_pin = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
         assert!(matches!(

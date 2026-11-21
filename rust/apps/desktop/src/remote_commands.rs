@@ -601,7 +601,10 @@ pub fn remote_survey_resume(
     let manager = manager(&app)?;
     if manager.surveys.active_draft_id().as_deref() == Some(draft_id.as_str()) {
         let status = survey_status_for(&manager, &app)?;
-        let restored_positions = status.survey.as_ref().map_or(0, |survey| survey.captures.len());
+        let restored_positions = status
+            .survey
+            .as_ref()
+            .map_or(0, |survey| survey.captures.len());
         return Ok(RemoteSurveyResume {
             status,
             restored_positions,
@@ -617,10 +620,7 @@ pub fn remote_survey_resume(
         )
     })?;
     let server = manager.current().ok_or_else(|| {
-        RemoteError::new(
-            "remote.disabled",
-            "Turn on Remote to reconnect your phone.",
-        )
+        RemoteError::new("remote.disabled", "Turn on Remote to reconnect your phone.")
     })?;
     let pin = server.pin();
     link.check_resumable(survey_link::now_ms(), &pin)
@@ -629,9 +629,7 @@ pub fn remote_survey_resume(
         .captures
         .load_survey(&link.survey_id)
         .map_err(|error| RemoteError::new(error.code(), error.to_string()))?;
-    manager
-        .surveys
-        .resume(link, &restored.restored, &pin)?;
+    manager.surveys.resume(link, &restored.restored, &pin)?;
     Ok(RemoteSurveyResume {
         status: survey_status_for(&manager, &app)?,
         restored_positions: restored.restored.len(),

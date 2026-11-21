@@ -602,6 +602,34 @@ impl EqEngine {
         Ok(())
     }
 
+    /// Take the filter memory of `old` so a freshly built engine can replace it
+    /// mid-stream without a click.
+    ///
+    /// State is only transferred when both engines have the same sample rate,
+    /// channel count and stage layout (same number of stages, each applying to
+    /// the same channels). Then the per-stage state vectors are swapped, which
+    /// moves pointers only and never allocates, so this is real-time safe.
+    /// Returns whether the state was adopted; on `false` the new engine keeps
+    /// its zeroed state (a reset).
+    pub fn adopt_state_from(&mut self, old: &mut EqEngine) -> bool {
+        if self.sample_rate != old.sample_rate
+            || self.channels != old.channels
+            || self.stages.len() != old.stages.len()
+            || self
+                .stages
+                .iter()
+                .zip(&old.stages)
+                .any(|(a, b)| a.channel != b.channel)
+        {
+            return false;
+        }
+        for (a, b) in self.stages.iter_mut().zip(old.stages.iter_mut()) {
+            std::mem::swap(&mut a.states, &mut b.states);
+        }
+        self.clipped_samples = old.clipped_samples;
+        true
+    }
+
     fn rebuild(&mut self) {
         let mut stages = Vec::new();
         if self.settings.enabled {

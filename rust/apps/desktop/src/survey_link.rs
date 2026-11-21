@@ -221,9 +221,9 @@ pub fn draft_point_id(phone_point_id: &str) -> Option<String> {
 
 /// Most recently changed unexpired, unfinished survey this phone joined.
 pub fn find_for_device(root: &Path, device_id: &str, now_ms: u64) -> Option<SurveyLink> {
-    all(root).into_iter().find(|link| {
-        link.is_paired_to(device_id) && !link.expired(now_ms) && !link.completed()
-    })
+    all(root)
+        .into_iter()
+        .find(|link| link.is_paired_to(device_id) && !link.expired(now_ms) && !link.completed())
 }
 
 #[cfg(test)]
