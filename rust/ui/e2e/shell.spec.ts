@@ -133,7 +133,7 @@ test('the dense popover renders at 360 by 520 with live controls', async ({ page
   // No live level meters and no fake bass/tilt sliders: only wired controls.
   await expect(page.getByRole('meter', { name: 'Left output level' })).toHaveCount(0)
   await expect(page.getByRole('slider', { name: 'Bass' })).toHaveCount(0)
-  await expect(page.getByRole('meter', { name: 'Safety headroom' })).toBeVisible()
+  await expect(page.getByRole('meter', { name: 'Headroom' })).toBeVisible()
   await expect(page.getByText('No room measured yet')).toBeVisible()
 
   await page.getByRole('slider', { name: 'Master volume' }).focus()
@@ -189,7 +189,7 @@ test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
     page.getByRole('slider', { name: 'Master volume' }),
     page.getByRole('switch', { name: 'Correction' }),
     page.getByTestId('bypass-button'),
-    page.getByRole('meter', { name: 'Safety headroom' }),
+    page.getByRole('meter', { name: 'Headroom' }),
     page.getByRole('button', { name: 'Verify', exact: true }),
     page.getByRole('list', { name: 'Signal path' }),
     page.getByRole('button', { name: 'Popover settings' }),
