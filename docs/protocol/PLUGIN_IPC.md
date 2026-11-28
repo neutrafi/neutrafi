@@ -34,8 +34,8 @@ files, measurement data, plugin state, or commands that enable processing.
 
 | Platform | Path | Notes |
 |---|---|---|
-| macOS | `~/Library/Application Support/org.neutrafi.eq/run/plugin-ipc.sock` | Tauri `app_data_dir()` + `run/plugin-ipc.sock` |
-| Linux | `$XDG_DATA_HOME/org.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/org.neutrafi.eq/run/plugin-ipc.sock` | same app-data layout |
+| macOS | `~/Library/Application Support/com.neutrafi.eq/run/plugin-ipc.sock` | Tauri `app_data_dir()` + `run/plugin-ipc.sock` |
+| Linux | `$XDG_DATA_HOME/com.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/com.neutrafi.eq/run/plugin-ipc.sock` | same app-data layout |
 | Windows | `\\.\pipe\neutrafi-plugin-ipc-<hash>` | FNV-1a 64-bit hash of the current Windows username encoded as UTF-16LE |
 
 Both sides honour `NEUTRAFI_PLUGIN_IPC` as an endpoint override. On Windows
