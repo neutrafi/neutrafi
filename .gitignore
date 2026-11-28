@@ -1,12 +1,4 @@
-.build/
-.build-tsan/
-.swiftpm/
 .DS_Store
-dist/
-*.xcuserstate
-xcuserdata/
-TestResults/
 .commandcode/
 .vscode/
 __pycache__/
-CRealtime.plist

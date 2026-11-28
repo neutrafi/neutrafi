@@ -7,7 +7,6 @@ tested:
   macos: []
   architecture: []
   driver: []
-volume_keys: untested
 route_switching: untested
 sample_rate_change: untested
 sleep_wake: untested

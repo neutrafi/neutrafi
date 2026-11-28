@@ -1,13 +1,17 @@
 # Releasing
 
-Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, check the status report, confirm the final bundle ID/name/license, and supply a Developer ID Application signing identity and notarization profile. Do not add certificates or credentials to git.
+Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, check the project status, confirm the final bundle ID, name and licence, and supply the signing identities and notarization profile for each platform. Do not add certificates or credentials to git.
 
-```sh
-SIGN_IDENTITY='Developer ID Application: Your Name (TEAMID)' \
-NOTARY_PROFILE='neutrafi-notary' VERSION='0.1.0' \
-bash scripts/package-release.sh
-```
+## Desktop app
 
-This builds a signed application and DMG, submits it to Apple, staples the ticket and prints a SHA-256 checksum. It does not publish a release. Upload only the tested signed DMG and checksum after reviewing the release report. A development ad-hoc signature is not Developer ID signing and is not notarization.
+Build with `npm run tauri:build` in `rust/ui`. A public macOS build must be signed with a Developer ID Application identity and notarized with Apple, then stapled. A development build is not Developer ID signed and is not notarized. Upload only the tested signed artifact and its SHA-256 checksum after reviewing the release report. Release automation is not yet in place and nothing here publishes a release.
 
-The first Homebrew Cask needs the actual release URL and checksum; do not publish placeholders. Sparkle feeds and automatic updates are deferred until a signed public distribution exists. Core functionality is entirely offline.
+## Plugin
+
+`rust/scripts/build-plugin.sh` builds the CLAP, VST3 and AUv2 bundles and signs them ad hoc. Public distribution needs Developer ID signing and notarization of the same bundles, and a passing `auval` run (`--auval`).
+
+## Mobile companion
+
+Store builds go through Expo / EAS with the owner's Apple and Google accounts. Never commit signing keys.
+
+Sparkle-style update feeds and package-manager entries are deferred until a signed public distribution exists. Do not publish placeholder URLs or checksums. Core functionality is entirely offline.

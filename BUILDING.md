@@ -1,28 +1,46 @@
 # Building Neutrafi
 
-Requires macOS 14.2+, Swift 6 and the macOS SDK. A compatible Command Line Tools installation can build the core app; the XCTest suite requires Xcode. No package downloads or virtual driver installation are required. When full Xcode is installed, `scripts/build-app.sh` selects it automatically (or honors an explicit `DEVELOPER_DIR`) so it can package App Intents metadata.
+Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+
+## Rust workspace and desktop app
 
 ```sh
-bash scripts/test.sh
-bash scripts/build-app.sh
-open dist/Neutrafi.app
+cd rust
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cd ui
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+npm run tauri:dev        # desktop app in development
+npm run tauri:build      # bundled desktop app
 ```
 
-The app bundle contains App Intents discovery metadata at `Contents/Resources/Metadata.appintents`. The build first compiles `Sources/NeutrafiApp/AppIntents.swift` with Xcode's const-value extraction flags, then runs Xcode's `appintentsmetadataprocessor`; the generated `extract.actionsdata` is checked for `ApplyPresetIntent`, `SetMonitorVolumeIntent`, and `ToggleMonitorMuteIntent` before signing. `APP_DIR=/path/to/Neutrafi.app bash scripts/build-app.sh` can place the bundle elsewhere for inspection. Xcode 27's SwiftPM layout is supported: its product modules are read directly from the products directory, and metadata-only CRealtime typechecking uses a private temporary module map when SwiftPM does not emit one beside the products.
+`rust/scripts/test-all.sh` runs the full local gate: format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
 
-Runtime qualification: ad-hoc signing is sufficient for local launch and metadata discovery, but macOS 27 may reject App Intent execution from Shortcuts when the bundle has no Team ID. In that case `linkd` logs `requiresValidatedBundle` / inability to generate a bundle identity. Use a validated Developer ID or development signature with a Team ID for runtime Shortcuts testing; metadata discovery alone does not prove dispatch will work.
+Starting live processing on macOS asks for System Audio Recording permission. The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`. A development build is not Developer ID signed and not notarized, and macOS may ask again for permission after a rebuild.
 
-If only Command Line Tools are installed, a compatible toolchain may build and sign the app, but the script reports the exact missing `appintentsmetadataprocessor` tool and omits `Metadata.appintents`; newer or mismatched SDK/toolchain combinations can fail the app build itself. Install full Xcode or set `DEVELOPER_DIR` to its `Contents/Developer` directory to make the actions discoverable.
-
-Build the application bundle before testing system audio permission. The bundle includes `NSAudioCaptureUsageDescription` and a stable identifier. The script signs development builds ad hoc. Use `SIGN_IDENTITY` for a Developer ID build. Replacing a local ad-hoc build can cause macOS to request permissions again.
-
-The app starts disabled. It detects stereo output devices and creates a default route when you select one; manual route setup is only for advanced channel pairs. Set the physical monitor level conservatively, then enable processing. macOS presents the system audio permission dialog when capture starts. If media-key interception requires permission, the app offers an explicit permission action; command shortcuts and menu controls remain available. Any hardware sample-rate change requires an explicit choice and can interrupt other apps.
+## Plugin (CLAP, VST3, AU)
 
 ```sh
-swift run neutrafi-audio-probe devices
-swift run neutrafi-audio-probe stress
+cd rust
+cargo xtask bundle nf-plugin --release     # CLAP
+scripts/build-plugin.sh                    # also VST3 and AUv2 (needs CMake 3.21+ and network)
+scripts/build-plugin.sh --install          # copy into ~/Library/Audio/Plug-Ins
 ```
 
-`devices` only enumerates hardware; `stress` uses generated samples in memory. Neither changes the default device or records audio.
+Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`. See `rust/crates/nf-plugin/README.md`.
 
-To build Intel on Apple Silicon with the matching Xcode SDK: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun swift build --disable-sandbox --triple x86_64-apple-macosx14.2 -c release`. For a packaged Intel app, pass the same target through `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer SWIFT_TARGET_TRIPLE=x86_64-apple-macosx14.2 bash scripts/build-app.sh`. Cross-compilation does not replace execution testing on an Intel Mac.
+## Mobile companion
+
+```sh
+cd mobile
+npm ci
+npm run typecheck && npm test
+npx expo start
+```
+
+A development build is needed for the real pinned-TLS transport. See `mobile/README.md`.
+
+## Offline audio fixture helper
+
+`rust/scripts/audio-verification.py` generates and measures bounded WAV fixtures without opening audio devices. Run its tests with `python3 -I rust/scripts/test_audio_verification.py`.
