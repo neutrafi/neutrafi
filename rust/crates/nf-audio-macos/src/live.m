@@ -279,7 +279,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
     NSString *tap_uid = (__bridge NSString *)tap_uid_ref;
 
-    NSString *aggregate_uid = [NSString stringWithFormat:@"org.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
+    NSString *aggregate_uid = [NSString stringWithFormat:@"com.neutrafi.live.%@", [[NSUUID UUID] UUIDString]];
     NSDictionary *subdevice = @{
         @kAudioSubDeviceUIDKey: output_uid,
         @kAudioSubDeviceOutputChannelsKey: @2,

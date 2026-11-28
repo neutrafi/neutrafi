@@ -221,7 +221,7 @@ impl Drop for IpcClient {
 
 /// Default socket path used by both the plugin and the desktop app.
 ///
-/// Mirrors the Tauri app-data directory for `org.neutrafi.eq` plus `run`.
+/// Mirrors the Tauri app-data directory for `com.neutrafi.eq` plus `run`.
 /// The desktop app passes its own `app_data_dir()` to the server, so this
 /// function only needs to agree on macOS and Linux layouts.
 pub fn default_socket_path() -> Option<PathBuf> {
@@ -236,7 +236,7 @@ pub fn default_socket_path() -> Option<PathBuf> {
             PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("org.neutrafi.eq")
+                .join("com.neutrafi.eq")
                 .join("run")
                 .join("plugin-ipc.sock"),
         )
@@ -247,7 +247,7 @@ pub fn default_socket_path() -> Option<PathBuf> {
         if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
             Some(
                 PathBuf::from(data_home)
-                    .join("org.neutrafi.eq")
+                    .join("com.neutrafi.eq")
                     .join("run")
                     .join("plugin-ipc.sock"),
             )
@@ -257,7 +257,7 @@ pub fn default_socket_path() -> Option<PathBuf> {
                 PathBuf::from(home)
                     .join(".local")
                     .join("share")
-                    .join("org.neutrafi.eq")
+                    .join("com.neutrafi.eq")
                     .join("run")
                     .join("plugin-ipc.sock"),
             )

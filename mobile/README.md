@@ -3,7 +3,7 @@
 Expo / React Native companion for the Neutrafi desktop, built as a **separate
 MIT/Apache-2.0 client** of the documented
 [Neutrafi Remote Protocol v1](../../docs/protocol/LOCAL_PROTOCOL.md). It links
-no GPL DSP code and is App Store compatible. The desktop stays GPL-3.0.
+no GPL DSP code and is App Store compatible. The desktop stays AGPL-3.0-only.
 
 The app is a local-network remote, not a streaming client: no desktop audio is
 received or processed, and survey captures go phone → desktop only. There is no

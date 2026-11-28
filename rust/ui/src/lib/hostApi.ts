@@ -13,6 +13,7 @@ import { invokeReal, isTauri } from './api'
  *   ?mockMic=authorized|denied|restricted|notDetermined   (default notDetermined)
  */
 
+// TODO(owner): confirm the public source URL (AGPL §13)
 export const SOURCE_URL = 'https://github.com/neutrafi/neutrafi'
 
 export type PermissionState =

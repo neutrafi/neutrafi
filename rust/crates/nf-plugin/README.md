@@ -224,13 +224,13 @@ below.
 
 **Store location.** The desktop app writes `<app data>/profiles/<id>.json` and
 `active.json` (see `rust/apps/desktop/src/profile_store.rs`). For the identifier
-`org.neutrafi.eq` in `rust/apps/desktop/tauri.conf.json` that is:
+`com.neutrafi.eq` in `rust/apps/desktop/tauri.conf.json` that is:
 
 | Platform | Directory |
 |---|---|
-| macOS | `~/Library/Application Support/org.neutrafi.eq/profiles/` |
-| Windows | `%APPDATA%\org.neutrafi.eq\profiles\` |
-| Linux | `$XDG_DATA_HOME/org.neutrafi.eq/profiles/` (or `~/.local/share/...`) |
+| macOS | `~/Library/Application Support/com.neutrafi.eq/profiles/` |
+| Windows | `%APPDATA%\com.neutrafi.eq\profiles\` |
+| Linux | `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` (or `~/.local/share/...`) |
 
 Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
 development. In follow/fixed mode the worker re-reads the pointer and profile

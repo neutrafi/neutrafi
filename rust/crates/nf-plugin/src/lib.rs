@@ -181,10 +181,12 @@ impl Drop for MonitorCorrection {
     }
 }
 
+use nf_profile::SOURCE_URL;
+
 impl Plugin for MonitorCorrection {
     const NAME: &'static str = "Neutrafi Monitor Correction";
     const VENDOR: &'static str = "Neutrafi";
-    const URL: &'static str = "https://github.com/neutrafi/neutrafi";
+    const URL: &'static str = SOURCE_URL;
     const EMAIL: &'static str = "maintainers@neutrafi.app";
     const VERSION: &'static str = env!("CARGO_PKG_VERSION");
 
@@ -295,11 +297,11 @@ impl Plugin for MonitorCorrection {
 }
 
 impl ClapPlugin for MonitorCorrection {
-    const CLAP_ID: &'static str = "org.neutrafi.monitor-correction";
+    const CLAP_ID: &'static str = "com.neutrafi.monitor-correction";
     const CLAP_DESCRIPTION: Option<&'static str> =
         Some("Monitor and headphone correction with dry/wet, mono check and L/R solo");
     const CLAP_MANUAL_URL: Option<&'static str> =
-        Some("https://github.com/neutrafi/neutrafi/tree/main/rust/crates/nf-plugin");
+        Some(SOURCE_URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
         ClapFeature::AudioEffect,

@@ -62,7 +62,7 @@ export function SettingsScreen() {
         <Eyebrow>Licence</Eyebrow>
         <SectionTitle>MIT / Apache-2.0</SectionTitle>
         <Text style={{ color: theme.color.inkSecondary, fontSize: 11.5, lineHeight: 17 }}>
-          The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop app stays GPL-3.0. Design token values are reused from the
+          The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop app stays AGPL-3.0-only. Design token values are reused from the
           Neutrafi design system.
         </Text>
         <Pressable onPress={() => setLicencesOpen(true)} style={{ minHeight: 36, justifyContent: 'center' }}>
@@ -103,7 +103,7 @@ export function SettingsScreen() {
               <SectionTitle>Neutrafi Remote</SectionTitle>
               <Meta>MIT OR Apache-2.0</Meta>
               <Text style={{ color: theme.color.inkSecondary, fontSize: 11, lineHeight: 16 }}>
-                See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop Neutrafi app is licensed GPL-3.0 separately; this companion does not link or copy GPL code.
+                See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop Neutrafi app is licensed AGPL-3.0-only separately; this companion does not link or copy GPL code.
               </Text>
             </Card>
             {[

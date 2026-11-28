@@ -606,7 +606,7 @@ int nf_measure_start(const NFMeasureRequest *request, NFMeasureSinkFn sink, void
         }
 
         NSString *aggregate_uid =
-            [NSString stringWithFormat:@"org.neutrafi.measure.%@", [[NSUUID UUID] UUIDString]];
+            [NSString stringWithFormat:@"com.neutrafi.measure.%@", [[NSUUID UUID] UUIDString]];
         NSMutableDictionary *subdevice = [@{
             @kAudioSubDeviceUIDKey : input_uid,
             @kAudioSubDeviceInputChannelsKey : @(input_channels),

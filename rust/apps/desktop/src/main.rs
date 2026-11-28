@@ -723,7 +723,7 @@ fn main() {
             device_commands::apps_sync_exclusions
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Neutrafi EQ");
+        .expect("error while running Neutrafi");
 }
 
 #[cfg(test)]

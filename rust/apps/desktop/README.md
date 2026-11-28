@@ -1,4 +1,4 @@
-# Neutrafi EQ desktop shell
+# Neutrafi desktop shell
 
 Tauri 2 shell for the Rust global EQ. The frontend is React 19 + TypeScript +
 Vite, styled with Tailwind CSS and shadcn/ui, in `rust/ui`.

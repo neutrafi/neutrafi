@@ -78,10 +78,11 @@ add_library(neutrafi_monitor_correction_vst3 MODULE)
 target_add_vst3_wrapper(
     TARGET neutrafi_monitor_correction_vst3
     OUTPUT_NAME "${CLAP_WRAPPER_OUTPUT_NAME}"
-    BUNDLE_IDENTIFIER "org.neutrafi.monitor-correction.vst3"
+    BUNDLE_IDENTIFIER "com.neutrafi.monitor-correction.vst3"
     BUNDLE_VERSION "${CLAP_WRAPPER_BUNDLE_VERSION}"
-    # Stable TUID for "NeutrafiMonCor" so sessions survive wrapper rebuilds.
-    SINGLE_PLUGIN_TUID "4f70656e566f6c756d654d6f6e436f72"
+    # Stable random TUID (new for Neutrafi; never reuse the old Neutrafi id)
+    # so sessions survive wrapper rebuilds.
+    SINGLE_PLUGIN_TUID "5c5a931807ae36c78b2c9f1a2a7fa12e"
     # Embed the CLAP in Contents/PlugIns so the wrapper is self-contained on
     # macOS. clap-wrapper also searches the standard CLAP directories.
     MACOS_EMBEDDED_CLAP_LOCATION "${CLAP_BUNDLE}"
@@ -94,11 +95,11 @@ add_library(neutrafi_monitor_correction_auv2 MODULE)
 target_add_auv2_wrapper(
     TARGET neutrafi_monitor_correction_auv2
     OUTPUT_NAME "${CLAP_WRAPPER_OUTPUT_NAME}"
-    BUNDLE_IDENTIFIER "org.neutrafi.monitor-correction.auv2"
+    BUNDLE_IDENTIFIER "com.neutrafi.monitor-correction.auv2"
     BUNDLE_VERSION "${CLAP_WRAPPER_BUNDLE_VERSION}"
     MANUFACTURER_NAME "Neutrafi"
-    # Four-character codes used by `auval -v aufx mcor OpVo`.
-    MANUFACTURER_CODE "OpVo"
+    # Four-character codes used by `auval -v aufx mcor Ntrf`.
+    MANUFACTURER_CODE "Ntrf"
     SUBTYPE_CODE "mcor"
     INSTRUMENT_TYPE "aufx"
     MACOS_EMBEDDED_CLAP_LOCATION "${CLAP_BUNDLE}"

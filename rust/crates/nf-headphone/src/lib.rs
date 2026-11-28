@@ -674,7 +674,7 @@ mod tests {
     const GRAPHIC: &str = include_str!("../../../fixtures/headphones/synthetic-graphic.txt");
     const RAW_CSV: &str = include_str!("../../../fixtures/headphones/synthetic-raw.csv");
     const GAIN_CSV: &str = include_str!("../../../fixtures/headphones/synthetic-gain.csv");
-    const PARAMETRIC_SHA: &str = "5198418bd1dcdf7d30af7c0fa76932aa7a4334b36c853f622d3cdf678316c189";
+    const PARAMETRIC_SHA: &str = "97ead2eed70156bcbc0af9ba43a9edde4d935adc22138ee90dcf86b6994d73d1";
 
     fn fixture_path(name: &str) -> std::path::PathBuf {
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

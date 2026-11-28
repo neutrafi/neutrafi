@@ -9,8 +9,8 @@ use crate::CommandError;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// Public source repository (also the `repository` of the `nf-plugin` crate).
-const SOURCE_URL: &str = "https://github.com/neutrafi/neutrafi";
+/// Public source repository; defined once in `nf-profile`.
+use nf_profile::SOURCE_URL;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -335,10 +335,10 @@ mod tests {
     fn only_the_source_page_may_be_opened() {
         assert!(is_allowed_url(SOURCE_URL));
         assert!(is_allowed_url(
-            "https://github.com/neutrafi/neutrafi/issues"
+            &format!("{SOURCE_URL}/issues")
         ));
         assert!(!is_allowed_url(
-            "https://github.com/neutrafi/neutrafi-evil"
+            &format!("{SOURCE_URL}-evil")
         ));
         assert!(!is_allowed_url("file:///etc/passwd"));
         assert!(!is_allowed_url("https://example.com"));

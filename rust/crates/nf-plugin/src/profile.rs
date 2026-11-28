@@ -18,7 +18,7 @@
 //! ```
 //!
 //! The directory is the platform app-data directory for the identifier in
-//! `rust/apps/desktop/tauri.conf.json` (`org.neutrafi.eq`), suffixed with
+//! `rust/apps/desktop/tauri.conf.json` (`com.neutrafi.eq`), suffixed with
 //! `profiles`. Set `NEUTRAFI_PROFILE_DIR` to override it (tests and local
 //! development).
 //!
@@ -102,7 +102,7 @@ const PROFILE_POLL_INTERVAL: Duration = Duration::from_millis(300);
 ///
 /// Keep this in sync when the app identifier changes; the plugin store path
 /// depends on it.
-pub const DESKTOP_APP_IDENTIFIER: &str = "org.neutrafi.eq";
+pub const DESKTOP_APP_IDENTIFIER: &str = "com.neutrafi.eq";
 
 /// Which correction source the plugin should apply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

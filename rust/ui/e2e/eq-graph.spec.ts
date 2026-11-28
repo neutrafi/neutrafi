@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 const calls = (page: Page) =>
   page.evaluate(
-    () => (window as unknown as { __ovSetSettingsCalls?: number }).__ovSetSettingsCalls ?? 0,
+    () => (window as unknown as { __nfSetSettingsCalls?: number }).__nfSetSettingsCalls ?? 0,
   )
 
 test.beforeEach(async ({ page }) => {

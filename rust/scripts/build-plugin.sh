@@ -137,7 +137,7 @@ if [[ "${run_auval}" -eq 1 ]]; then
   killall -9 AudioComponentRegistrar 2>/dev/null || true
   sleep 1
   status=0
-  auval -v aufx mcor OpVo || status=$?
+  auval -v aufx mcor Ntrf || status=$?
   if [[ "${cleanup_installed}" -eq 1 ]]; then
     rm -rf "${installed}"
   fi

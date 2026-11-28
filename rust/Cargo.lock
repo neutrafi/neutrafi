@@ -2889,10 +2889,205 @@ dependencies = [
 ]
 
 [[package]]
+name = "neutrafi-desktop"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "hound",
+ "nf-apo",
+ "nf-audio-macos",
+ "nf-correction",
+ "nf-devices",
+ "nf-eq",
+ "nf-headphone",
+ "nf-plugin",
+ "nf-profile",
+ "nf-remote-proto",
+ "nf-remote-server",
+ "nf-room",
+ "nf-target",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nf-apo"
+version = "0.1.0"
+dependencies = [
+ "nf-eq",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-audio-macos"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "nf-devices",
+ "nf-eq",
+ "nf-room",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-cli"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "hound",
+ "nf-apo",
+ "nf-eq",
+ "nf-headphone",
+ "nf-profile",
+ "nf-target",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "nf-correction"
+version = "0.1.0"
+dependencies = [
+ "nf-eq",
+ "nf-profile",
+ "nf-room",
+ "nf-target",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-devices"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-eq"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-headphone"
+version = "0.1.0"
+dependencies = [
+ "nf-apo",
+ "nf-eq",
+ "nf-profile",
+ "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-plugin"
+version = "0.1.0"
+dependencies = [
+ "nf-correction",
+ "nf-eq",
+ "nf-profile",
+ "nf-target",
+ "nih_plug",
+ "nih_plug_egui",
+ "png",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "nf-profile"
+version = "0.1.0"
+dependencies = [
+ "nf-eq",
+ "nf-target",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-remote-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-remote-server"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "futures-util",
+ "getrandom 0.3.4",
+ "if-addrs",
+ "mdns-sd",
+ "nf-remote-proto",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "nf-room"
+version = "0.1.0"
+dependencies = [
+ "hound",
+ "nf-eq",
+ "nf-target",
+ "proptest",
+ "realfft",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-target"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "nih_log"
@@ -3519,39 +3714,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "neutrafi-desktop"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "hound",
- "nf-apo",
- "nf-audio-macos",
- "nf-correction",
- "nf-devices",
- "nf-eq",
- "nf-headphone",
- "nf-plugin",
- "nf-profile",
- "nf-remote-proto",
- "nf-remote-server",
- "nf-room",
- "nf-target",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "thiserror 2.0.21",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "option-ext"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3565,168 +3727,6 @@ checksum = "5df339f526ea9a60e371768d50efc2f2508c7203290731565d1f7a6f71d21747"
 dependencies = [
  "libc",
  "libredox",
-]
-
-[[package]]
-name = "nf-apo"
-version = "0.1.0"
-dependencies = [
- "nf-eq",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-audio-macos"
-version = "0.1.0"
-dependencies = [
- "cc",
- "nf-devices",
- "nf-eq",
- "nf-room",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-cli"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "hound",
- "nf-apo",
- "nf-eq",
- "nf-headphone",
- "nf-profile",
- "nf-target",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "nf-correction"
-version = "0.1.0"
-dependencies = [
- "nf-eq",
- "nf-profile",
- "nf-room",
- "nf-target",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-devices"
-version = "0.1.0"
-dependencies = [
- "cc",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-eq"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-headphone"
-version = "0.1.0"
-dependencies = [
- "nf-apo",
- "nf-eq",
- "nf-profile",
- "sha2",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-plugin"
-version = "0.1.0"
-dependencies = [
- "nih_plug",
- "nih_plug_egui",
- "nf-correction",
- "nf-eq",
- "nf-profile",
- "nf-target",
- "png",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "nf-profile"
-version = "0.1.0"
-dependencies = [
- "nf-eq",
- "nf-target",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-remote-proto"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-remote-server"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "futures-util",
- "getrandom 0.3.4",
- "if-addrs",
- "mdns-sd",
- "nf-remote-proto",
- "rcgen",
- "rustls",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "nf-room"
-version = "0.1.0"
-dependencies = [
- "hound",
- "nf-eq",
- "nf-target",
- "proptest",
- "realfft",
- "rustfft",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "nf-target"
-version = "0.1.0"
-dependencies = [
- "proptest",
- "serde",
- "thiserror 2.0.21",
 ]
 
 [[package]]

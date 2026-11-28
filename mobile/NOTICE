@@ -3,8 +3,8 @@ Copyright 2026 Neutrafi contributors
 Licensed under MIT OR Apache-2.0. See LICENSE-MIT and LICENSE-APACHE.
 
 This is a separate companion client for the documented Neutrafi Remote
-Protocol (NFRP) v1. It does not link, copy, port or derive from the GPL-3.0
-Neutrafi desktop DSP, profile or plugin code. The desktop remains GPL-3.0;
+Protocol (NFRP) v1. It does not link, copy, port or derive from the AGPL-3.0-only
+Neutrafi desktop DSP, profile or plugin code. The desktop remains AGPL-3.0-only;
 this app is permissively licensed so it can ship on the App Store.
 
 Reused project material

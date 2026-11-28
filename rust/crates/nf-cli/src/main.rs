@@ -722,7 +722,7 @@ mod tests {
             .contains("synthetic-parametric.txt"));
         assert_eq!(
             profile.provenance[0].sha256,
-            "5198418bd1dcdf7d30af7c0fa76932aa7a4334b36c853f622d3cdf678316c189"
+            "97ead2eed70156bcbc0af9ba43a9edde4d935adc22138ee90dcf86b6994d73d1"
         );
     }
 

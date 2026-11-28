@@ -1160,6 +1160,10 @@ fn is_absolute_or_prefixed(path: &str) -> bool {
     bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
 }
 
+/// Public source repository, shared by the desktop app and the plugin.
+// TODO(owner): confirm the public source URL (AGPL §13)
+pub const SOURCE_URL: &str = "https://github.com/neutrafi/neutrafi";
+
 #[cfg(test)]
 mod tests {
     use super::*;
