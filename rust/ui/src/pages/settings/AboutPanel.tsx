@@ -38,7 +38,7 @@ export function AboutPanel() {
           {isHostSimulated() && ' (browser preview)'}
         </Row>
         <Row label="Licence">
-          <span data-testid="about-licence">{info?.license ?? 'AGPL-3.0-or-later'}</span>
+          <span data-testid="about-licence">{info?.license ?? 'AGPL-3.0-only'}</span>
           {' · '}You may use, study, share and change it under the GNU General Public Licence.
         </Row>
         <Row

@@ -2,7 +2,7 @@
 name = "nf-audio-macos"
 version = "0.1.0"
 edition = "2021"
-license = "AGPL-3.0-or-later"
+license = "AGPL-3.0-only"
 description = "Minimal live macOS Core Audio tap backend and room-measurement backend for Neutrafi"
 
 [dependencies]

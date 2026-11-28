@@ -37,7 +37,7 @@
 //!
 //! ## Licence
 //!
-//! AGPL-3.0-or-later. The wire types live in `nf-remote-proto` under
+//! AGPL-3.0-only. The wire types live in `nf-remote-proto` under
 //! `MIT OR Apache-2.0` so the mobile companion can share the contract without
 //! linking this crate.
 

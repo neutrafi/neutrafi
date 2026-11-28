@@ -46,7 +46,7 @@ describe('settings panels', () => {
   it('About shows the version and licence', async () => {
     render(<AboutPanel />)
     expect(await screen.findByTestId('about-version')).toHaveTextContent('0.1.0')
-    expect(screen.getByTestId('about-licence')).toHaveTextContent('AGPL-3.0-or-later')
+    expect(screen.getByTestId('about-licence')).toHaveTextContent('AGPL-3.0-only')
     expect(screen.getByTestId('about-third-party').children.length).toBeGreaterThan(0)
   })
 
