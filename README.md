@@ -18,6 +18,8 @@ On first launch, Neutrafi scans for outputs. Choose one in the menu or Settings 
 
 The separate **Neutrafi processing level** is a signal-amplitude percentage for audio routed through its tap; the default cap is unity (100% amplitude, 0 dB), and can be lowered in Settings to keep processed audio below unity. It does not change hardware volume, perceived loudness, or native playback restored after processing stops. EQ and calibration trims remain in dB; processed peaks are dBFS. Processing starts disabled. Enabling it explains that macOS may ask for System Audio Recording access; this enables live in-memory processing and does not start a file recording. Accessibility is optional for intercepting hardware volume/mute keys and replacing the native HUD. The custom HUD can temporarily take focus and return it to the app you were using; this behavior can be disabled in Settings. Hardware sample-rate changes are explicit and affect every app using the device.
 
+The volume display appears in the top-right by default; choose **Settings → General → Volume display position** to center it instead. **Preview volume display** shows the current level without changing audio or hardware settings.
+
 ## Included
 
 - Automatic output discovery and macOS-output following, plus advanced named routes across arbitrary channel pairs, remembered levels, calibration trims, per-route balance and stereo/swap/single-channel modes.
@@ -48,4 +50,4 @@ The stress probe processes generated samples in memory through the actual C call
 
 ## License
 
-Copyright © 2026 Neutrafi contributors. Licensed under [GNU GPL version 3](LICENSE), or (at your option) any later version. Neutrafi independently implements monitor-control functionality; it does not include VolumeKeys code, branding or assets.
+Copyright © 2026 Neutrafi contributors. Licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). Neutrafi independently implements monitor-control functionality; it does not include VolumeKeys code, branding or assets.
