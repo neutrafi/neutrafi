@@ -7,12 +7,14 @@
 
 use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTION_EVENT};
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
+use crate::volume_control::{self, VolumeChange, VOLUME_EVENT};
 use crate::AppState;
 use neutrafi_desktop::capture_store::RestoreFailure;
 use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
     PlaybackReport, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
 };
+use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, State as RemoteState,
     SurveyEndReason, SurveyRole,
@@ -137,47 +139,27 @@ impl From<SurveyError> for RemoteError {
     }
 }
 
-/// In-memory control state. There is no shared desktop volume object in this
-/// slice; when one exists, replace this struct rather than layering another
-/// source of truth on top.
-#[derive(Debug, Clone)]
-struct AudioState {
-    volume: f64,
-    mute: bool,
-    output: Option<OutputInfo>,
-}
-
-impl Default for AudioState {
-    fn default() -> Self {
-        Self {
-            volume: 68.0,
-            mute: false,
-            output: Some(OutputInfo {
-                device_id: "system-default".to_string(),
-                name: "System output".to_string(),
-                sample_rate_hz: 48_000,
-                channels: 2,
-            }),
-        }
-    }
-}
-
 /// Sink used to forward a live Correction snapshot to the desktop UI.
 type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + Sync>;
+/// Sink for the follow-up to a phone volume or mute change on the desktop.
+type VolumeEventSink = Arc<dyn Fn(&VolumeChange) + Send + Sync>;
 
-/// Backend implementation over the profile store plus the in-memory controls.
+/// Backend implementation over the profile store and the live desktop
+/// controls.
 ///
-/// Volume and mute are desktop-local placeholders in this slice. Correction is
-/// not: it is the same [`CorrectionControl`] the desktop UI drives, so phone
-/// commands update the live stage, publish a new bank and emit the desktop's
-/// correction event.
+/// Volume and mute go through [`volume_control`], the same path as the volume
+/// keys and the tray: the output's own volume and mute when the device allows
+/// it, otherwise Neutrafi's software volume. Correction is the same
+/// [`CorrectionControl`] the desktop UI drives, so phone commands update the
+/// live stage, publish a new bank and emit the desktop's correction event.
 #[derive(Clone)]
 struct DesktopRemoteBackend {
     store: ProfileStore,
-    audio: Arc<Mutex<AudioState>>,
     surveys: Arc<SurveyHub>,
     correction: Arc<Mutex<CorrectionControl>>,
     events: Option<CorrectionEventSink>,
+    devices: &'static dyn DeviceBackend,
+    volume_events: Option<VolumeEventSink>,
 }
 
 impl DesktopRemoteBackend {
@@ -186,20 +168,54 @@ impl DesktopRemoteBackend {
         surveys: Arc<SurveyHub>,
         correction: Arc<Mutex<CorrectionControl>>,
         events: Option<CorrectionEventSink>,
+        devices: &'static dyn DeviceBackend,
+        volume_events: Option<VolumeEventSink>,
     ) -> Self {
         Self {
             store,
-            audio: Arc::new(Mutex::new(AudioState::default())),
             surveys,
             correction,
             events,
+            devices,
+            volume_events,
         }
     }
 
-    fn audio(&self) -> Result<std::sync::MutexGuard<'_, AudioState>, BackendError> {
-        self.audio
-            .lock()
-            .map_err(|_| BackendError::internal("The desktop audio state is unavailable."))
+    fn volume_changed(
+        &self,
+        result: Result<VolumeChange, DeviceError>,
+    ) -> Result<(), BackendError> {
+        let change = result.map_err(|error| {
+            BackendError::not_available(format!("The desktop could not change the volume: {error}"))
+        })?;
+        if let Some(events) = &self.volume_events {
+            events(&change);
+        }
+        Ok(())
+    }
+
+    /// The default output as the phone shows it. Absent when there is none or
+    /// it falls outside the protocol's ranges, since an invalid `state` cannot
+    /// be sent.
+    fn output(&self) -> Option<OutputInfo> {
+        let uid = self.devices.default_output_uid().ok().flatten()?;
+        let device = self
+            .devices
+            .list_devices()
+            .ok()?
+            .into_iter()
+            .find(|device| device.uid == uid)?;
+        let output = OutputInfo {
+            sample_rate_hz: device.nominal_sample_rate.round() as u32,
+            channels: u16::try_from(device.output_channels).ok()?,
+            device_id: device.uid,
+            name: device.name,
+        };
+        let fits = (1..=256).contains(&output.device_id.len())
+            && (1..=128).contains(&output.name.len())
+            && (8_000..=384_000).contains(&output.sample_rate_hz)
+            && (1..=32).contains(&output.channels);
+        fits.then_some(output)
     }
 
     fn correction(&self) -> Result<std::sync::MutexGuard<'_, CorrectionControl>, BackendError> {
@@ -233,11 +249,7 @@ impl RemoteBackend for DesktopRemoteBackend {
             profiles: Vec::new(),
             active_id: None,
         });
-        let audio = self.audio.lock().ok();
-        let (volume, mute, output) = audio
-            .as_deref()
-            .map(|audio| (audio.volume, audio.mute, audio.output.clone()))
-            .unwrap_or((0.0, false, None));
+        let volume = volume_control::current(self.devices, &self.correction);
         // The live Correction stage is the source of truth, so the phone sees
         // the same switch and A/B state as the desktop UI.
         let (correction_enabled, bypassed, headroom_db) = self
@@ -255,8 +267,9 @@ impl RemoteBackend for DesktopRemoteBackend {
             .unwrap_or((false, false, 0.0));
         RemoteState {
             seq: 0,
-            volume,
-            mute,
+            // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
+            volume: (f64::from(volume.level) * 10_000.0).round() / 100.0,
+            mute: volume.muted,
             correction_enabled,
             bypassed,
             active_profile_id: list.active_id.clone(),
@@ -270,7 +283,7 @@ impl RemoteBackend for DesktopRemoteBackend {
                     correction_enabled: profile.kind != "flat",
                 })
                 .collect(),
-            output,
+            output: self.output(),
             headroom_db,
             survey: None,
             updated_at: None,
@@ -278,13 +291,20 @@ impl RemoteBackend for DesktopRemoteBackend {
     }
 
     fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
-        self.audio()?.volume = volume.clamp(0.0, 100.0);
-        Ok(())
+        let level = (volume / 100.0).clamp(0.0, 1.0) as f32;
+        self.volume_changed(volume_control::set_level(
+            self.devices,
+            &self.correction,
+            level,
+        ))
     }
 
     fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
-        self.audio()?.mute = mute;
-        Ok(())
+        self.volume_changed(volume_control::set_muted(
+            self.devices,
+            &self.correction,
+            mute,
+        ))
     }
 
     fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
@@ -471,6 +491,14 @@ pub(crate) fn survey_active() -> bool {
         .is_some_and(|manager| manager.surveys.is_active())
 }
 
+/// Send connected phones a fresh `state` after a change made on the Mac. A
+/// no-op while Remote is off.
+pub(crate) fn publish_state() {
+    if let Some(server) = MANAGER.get().and_then(|manager| manager.current()) {
+        server.publish_state();
+    }
+}
+
 fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
     if let Some(manager) = MANAGER.get() {
         return Ok(manager.clone());
@@ -509,11 +537,26 @@ pub async fn remote_enable(
     let events: CorrectionEventSink = Arc::new(move |snapshot: &CorrectionSnapshot| {
         let _ = event_app.emit(CORRECTION_EVENT, snapshot);
     });
+    let volume_app = app.clone();
+    let volume_events: VolumeEventSink = Arc::new(move |change: &VolumeChange| {
+        // The same follow-up as a volume key: keep a software level for the
+        // next launch and update the desktop's volume controls.
+        if change.path == "software" {
+            if let Err(error) =
+                crate::device_commands::save_software_volume(&volume_app, change.level)
+            {
+                eprintln!("could not save the software volume: {}", error.message);
+            }
+        }
+        let _ = volume_app.emit(VOLUME_EVENT, change);
+    });
     let backend = Arc::new(DesktopRemoteBackend::new(
         store,
         manager.surveys.clone(),
         correction,
         Some(events),
+        crate::device_commands::service().backend(),
+        Some(volume_events),
     ));
     let server = RemoteServer::start(config, backend).await?;
     manager.replace(Some(server.clone()));
@@ -758,6 +801,7 @@ mod tests {
     use super::*;
     use crate::correction_commands::CorrectionControl;
     use nf_correction::{CorrectionSettings, CorrectionSource};
+    use nf_devices::{sample_output, DeviceVolume, FakeBackend};
     use nf_eq::{Channel, FilterKind, ParametricBand};
     use nf_profile::Correction;
     use std::fs;
@@ -777,6 +821,19 @@ mod tests {
     }
 
     type RecordedEvents = Arc<Mutex<Vec<CorrectionSnapshot>>>;
+    type RecordedVolume = Arc<Mutex<Vec<VolumeChange>>>;
+
+    /// A default output with writable volume (50 %) and mute, like a USB DAC.
+    fn usb_output() -> FakeBackend {
+        let mut device = sample_output("dac", "Desk DAC");
+        device.is_default_output = true;
+        device.volume = Some(DeviceVolume {
+            level: 0.5,
+            writable: true,
+            path: "usb".to_string(),
+        });
+        FakeBackend::with_devices(vec![device])
+    }
 
     fn backend_with_correction(
         root: &std::path::Path,
@@ -785,6 +842,20 @@ mod tests {
         DesktopRemoteBackend,
         Arc<Mutex<CorrectionControl>>,
         RecordedEvents,
+    ) {
+        let (backend, control, events, _) = backend_with_devices(root, store, usb_output());
+        (backend, control, events)
+    }
+
+    fn backend_with_devices(
+        root: &std::path::Path,
+        store: ProfileStore,
+        devices: FakeBackend,
+    ) -> (
+        DesktopRemoteBackend,
+        Arc<Mutex<CorrectionControl>>,
+        RecordedEvents,
+        RecordedVolume,
     ) {
         let control = Arc::new(Mutex::new(CorrectionControl::default()));
         control
@@ -811,16 +882,98 @@ mod tests {
                 events.lock().unwrap().push(snapshot.clone());
             }) as CorrectionEventSink
         };
+        let volume: RecordedVolume = Arc::new(Mutex::new(Vec::new()));
+        let volume_sink = {
+            let volume = Arc::clone(&volume);
+            Arc::new(move |change: &VolumeChange| {
+                volume.lock().unwrap().push(change.clone());
+            }) as VolumeEventSink
+        };
         (
             DesktopRemoteBackend::new(
                 store,
                 SurveyHub::new(root.join("app-data")),
                 Arc::clone(&control),
                 Some(sink),
+                // The backend lives for the server's lifetime; tests leak one fake.
+                Box::leak(Box::new(devices)),
+                Some(volume_sink),
             ),
             control,
             events,
+            volume,
         )
+    }
+
+    #[test]
+    fn phone_volume_and_mute_drive_a_writable_output_device() {
+        let (root, store) = temp_store();
+        let devices = usb_output();
+        let (backend, control, _, volume) = backend_with_devices(&root, store, devices.clone());
+
+        let initial = backend.state();
+        assert_eq!(initial.volume, 50.0);
+        assert!(!initial.mute);
+        let output = initial.output.expect("the default output is reported");
+        assert_eq!(output.device_id, "dac");
+        assert_eq!(output.name, "Desk DAC");
+        assert_eq!(output.sample_rate_hz, 48_000);
+        assert_eq!(output.channels, 2);
+
+        backend.set_volume(72.5).unwrap();
+        assert_eq!(devices.get_volume("dac").unwrap().unwrap().level, 0.725);
+        assert_eq!(
+            control.lock().unwrap().software_volume(),
+            1.0,
+            "the software volume stays at unity when the device has its own"
+        );
+        backend.set_mute(true).unwrap();
+        assert!(devices.get_mute("dac").unwrap().unwrap().muted);
+        assert!(!control.lock().unwrap().software_muted());
+
+        let state = backend.state();
+        assert_eq!(state.volume, 72.5);
+        assert!(state.mute, "set_volume and set_mute are independent");
+        let recorded = volume.lock().unwrap().clone();
+        assert_eq!(recorded.len(), 2);
+        assert_eq!(recorded[1].path, "usb");
+        assert!(recorded[1].muted);
+
+        // A volume key on the Mac is reported without a phone command.
+        volume_control::step(&devices, &control, volume_control::STEP).unwrap();
+        let state = backend.state();
+        assert_eq!(state.volume, 75.0);
+        assert!(!state.mute, "a key step unmutes, like macOS");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn phone_volume_and_mute_fall_back_to_the_software_volume() {
+        let (root, store) = temp_store();
+        let mut device = sample_output("hdmi", "TV");
+        device.is_default_output = true;
+        device.volume = None;
+        device.mute = None;
+        let devices = FakeBackend::with_devices(vec![device]);
+        let (backend, control, _, volume) = backend_with_devices(&root, store, devices);
+
+        backend.set_volume(40.0).unwrap();
+        backend.set_mute(true).unwrap();
+        assert_eq!(control.lock().unwrap().software_volume(), 0.4);
+        assert!(control.lock().unwrap().software_muted());
+        let state = backend.state();
+        assert_eq!(state.volume, 40.0);
+        assert!(state.mute);
+        assert!(volume
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|change| change.path == "software"));
+
+        backend.set_mute(false).unwrap();
+        assert!(!control.lock().unwrap().software_muted());
+        assert_eq!(control.lock().unwrap().software_volume(), 0.4);
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

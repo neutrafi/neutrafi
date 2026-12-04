@@ -332,6 +332,11 @@ Fractional values are allowed (one decimal shown). The desktop clamps to its
 implementation range and echoes the applied value in the next `state`. This
 command never changes mute.
 
+The desktop applies it through the same control as its volume keys and menu
+bar: the default output's own volume when the device allows writes (for
+example a USB DAC), otherwise Neutrafi's software volume. A device write that
+fails is answered with `not_available`.
+
 #### `set_mute`
 
 ```json
@@ -340,6 +345,8 @@ command never changes mute.
 
 Sets mute. When `mute` is true, volume remains unchanged but the output is
 muted. Setting `mute: false` restores volume; it never modifies Correction.
+Like `set_volume`, it uses the device's own mute when writable, otherwise
+Neutrafi's software mute.
 
 #### `set_correction`
 
@@ -477,8 +484,10 @@ idempotent only when the payload hash matches; a mismatching duplicate is
 #### `state`
 
 Full authoritative snapshot. Broadcast after auth, after every accepted
-mutation, and at most every **500 ms** while values are settling; intermediate
-values are coalesced. `seq` increases by one per emitted snapshot.
+mutation, after a volume or mute change made on the desktop (volume keys, menu
+bar, desktop volume controls), and at most every **500 ms** while values are
+settling; intermediate values are coalesced. `seq` increases by one per emitted
+snapshot.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|

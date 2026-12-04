@@ -111,6 +111,18 @@ export const profileDelete = (id: string): Promise<ProfileList> =>
 export const profileActivate = (id: string): Promise<Profile> =>
   call<Profile>('profile_activate', { id })
 
+/** Write a stored profile to a file chosen in the Save panel. */
+export const profileExport = (id: string, path: string): Promise<void> =>
+  call<void>('profile_export', { id, path })
+
+/** Read and validate a profile file. Saves nothing. */
+export const profileImport = (path: string): Promise<Profile> =>
+  call<Profile>('profile_import', { path })
+
+/** Save a new profile. Fails rather than replace one with the same id. */
+export const profileCreate = (profile: Profile): Promise<Profile> =>
+  call<Profile>('profile_create', { profile })
+
 export const targetSample = (
   params: TargetParams,
   points: number[],

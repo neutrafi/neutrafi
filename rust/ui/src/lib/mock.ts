@@ -43,6 +43,8 @@ let remoteSurvey: RemoteSurveySnapshot | null = null
 /** Draft whose phone link the mock desktop keeps after a survey stops. */
 let mockSavedDraftId: string | null = null
 let mockLinkExpired = false
+/** Profile files the preview "wrote" with profile_export, by path. */
+let mockProfileFiles = new Map<string, string>()
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
   { xM: 3.0, yM: 2.76, note: 'Seat centre' },
@@ -395,6 +397,36 @@ export function resetMockBackend(): void {
   diagnosticsVolume = 0.4
   mockSavedDraftId = null
   mockLinkExpired = false
+  mockProfileFiles = new Map()
+}
+
+/** Test hook: put a file where the preview's profile import can read it. */
+export function mockWriteProfileFile(path: string, text: string): void {
+  mockProfileFiles.set(path, text)
+}
+
+/** The preview's version of the desktop profile file checks. */
+function readMockProfileFile(path: string): Profile {
+  const text = mockProfileFiles.get(path)
+  if (text === undefined) mockError('profile.import.invalid', 'Could not read the file: no such file.')
+  let doc: Partial<Record<keyof Profile, unknown>>
+  try {
+    doc = JSON.parse(text) as typeof doc
+  } catch {
+    mockError('profile.import.invalid', 'This file is not a valid Neutrafi profile: invalid JSON.')
+  }
+  const version = doc.schemaVersion
+  if (typeof version === 'number' && version > 1) {
+    mockError(
+      'profile.import.invalid',
+      `This profile was saved by a newer version of Neutrafi (profile format ${version}; this version reads format 1). Update Neutrafi, then import it again.`,
+    )
+  }
+  const named = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+  if (version !== 1 || doc.kind !== 'neutrafi.profile' || !named(doc.id) || !named(doc.name)) {
+    mockError('profile.import.invalid', 'This file is not a valid Neutrafi profile.')
+  }
+  return doc as Profile
 }
 
 function currentRemotePairing(): RemotePairing | null {
@@ -835,6 +867,23 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       const id = String(args?.id ?? '')
       const profile = findProfile(id)
       activeProfileId = id
+      return clone(profile) as T
+    }
+    case 'profile_export': {
+      const profile = findProfile(String(args?.id ?? ''))
+      mockProfileFiles.set(String(args?.path ?? ''), JSON.stringify(profile, null, 2))
+      return undefined as T
+    }
+    case 'profile_import':
+      return readMockProfileFile(String(args?.path ?? '')) as T
+    case 'profile_create': {
+      const profile = args?.profile as Profile | undefined
+      if (!profile) mockError('profile.invalid', 'missing profile document')
+      const id = profile.id.toLowerCase()
+      if (profiles.some((candidate) => candidate.id.toLowerCase() === id)) {
+        mockError('profile.exists', `a profile with id \`${profile.id}\` already exists`)
+      }
+      profiles = [...profiles, clone(profile)]
       return clone(profile) as T
     }
     case 'get_correction':

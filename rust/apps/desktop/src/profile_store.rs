@@ -22,13 +22,13 @@ use nf_profile::{
 use nf_target::TargetPreset;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
-#[cfg(test)]
-use std::path::Path;
-use std::path::PathBuf;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
 
 /// File name of the active-profile pointer inside the profiles directory.
 pub const ACTIVE_FILE: &str = "active.json";
+/// Largest file a profile import reads. Real documents are a few KiB.
+const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
 
 /// Error returned by the storage layer.
 #[derive(Debug, thiserror::Error)]
@@ -43,6 +43,11 @@ pub enum StoreError {
     Io(#[from] io::Error),
     #[error("active profile pointer: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("a profile with id `{0}` already exists")]
+    Exists(String),
+    /// A profile file that cannot be imported, with a message for the user.
+    #[error("{0}")]
+    Import(String),
 }
 
 /// Lightweight profile row used by the profile chip and list views.
@@ -159,6 +164,32 @@ impl ProfileStore {
         Ok(profile.clone())
     }
 
+    /// Save a new document. Fails with [`StoreError::Exists`] rather than
+    /// replace a profile stored under the same file name.
+    pub fn create(&self, profile: &Profile) -> Result<Profile, StoreError> {
+        self.ensure_root()?;
+        let path = self.profile_path(&profile.id)?;
+        let text = profile.to_json_pretty()?;
+        let mut file = match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(StoreError::Exists(profile.id.clone()));
+            }
+            opened => opened?,
+        };
+        file.write_all(format!("{text}\n").as_bytes())?;
+        Ok(profile.clone())
+    }
+
+    /// Write a stored profile to a file outside the store.
+    pub fn export(&self, id: &str, path: &Path) -> Result<(), StoreError> {
+        self.get(id)?.save(path)?;
+        Ok(())
+    }
+
     pub fn delete(&self, id: &str) -> Result<(), StoreError> {
         let path = self.profile_path(id)?;
         if !path.exists() {
@@ -217,6 +248,34 @@ impl ProfileStore {
         validate_id(id)?;
         Ok(self.root.join(format!("{id}.json")))
     }
+}
+
+/// Read and validate a profile file from outside the store, such as one
+/// exported on another Mac. Writes nothing. Every failure is a
+/// [`StoreError::Import`] with a message for the user.
+pub fn read_import(path: &Path) -> Result<Profile, StoreError> {
+    let mut text = String::new();
+    fs::File::open(path)
+        .and_then(|file| file.take(MAX_IMPORT_BYTES + 1).read_to_string(&mut text))
+        .map_err(|error| StoreError::Import(format!("Could not read the file: {error}.")))?;
+    if text.len() as u64 > MAX_IMPORT_BYTES {
+        return Err(StoreError::Import(
+            "This file is too large to be a Neutrafi profile.".to_string(),
+        ));
+    }
+    Profile::from_json(&text).map_err(|error| {
+        StoreError::Import(match error {
+            ProfileError::UnsupportedSchemaVersion { found, supported } => format!(
+                "This profile was saved by a newer version of Neutrafi (profile format \
+                 {found}; this version reads format {supported}). Update Neutrafi, then \
+                 import it again."
+            ),
+            ProfileError::NoMigrationPath(found) => format!(
+                "This profile uses format {found}, which this version of Neutrafi cannot read."
+            ),
+            other => format!("This file is not a valid Neutrafi profile: {other}."),
+        })
+    })
 }
 
 fn preferred_active_id(profiles: &[ProfileSummary]) -> Option<&str> {
@@ -279,6 +338,7 @@ fn seed_profile(id: &str, name: &str, preset: TargetPreset) -> Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TempDir {
@@ -431,5 +491,83 @@ mod tests {
             store.active_id().expect("pointer").as_deref(),
             Some("studio-room")
         );
+    }
+
+    #[test]
+    fn export_and_import_round_trip_a_profile() {
+        let (temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let path = temp.path.join("Studio room.json");
+        store.export("studio-room", &path).expect("export");
+        let imported = read_import(&path).expect("import");
+        assert_eq!(imported, store.get("studio-room").expect("studio room"));
+        assert!(matches!(
+            store.export("missing", &path),
+            Err(StoreError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn import_rejects_newer_unknown_and_invalid_documents() {
+        let (temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let path = temp.path.join("export.json");
+        store.export("flat", &path).expect("export");
+        let valid: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).expect("read")).expect("json");
+        let message = |text: &[u8]| {
+            fs::write(&path, text).expect("write");
+            match read_import(&path) {
+                Err(StoreError::Import(message)) => message,
+                other => panic!("expected an import error, got {other:?}"),
+            }
+        };
+        let with = |field: &str, value: serde_json::Value| {
+            let mut document = valid.clone();
+            document[field] = value;
+            document.to_string().into_bytes()
+        };
+
+        assert!(message(&with("schemaVersion", json!(2))).contains("newer version of Neutrafi"));
+        assert!(message(&with("schemaVersion", json!(0))).contains("format 0"));
+        for invalid in [
+            with("kind", json!("something.else")),
+            with("name", json!(" ")),
+            with("schemaVersion", json!("one")),
+            b"not json".to_vec(),
+        ] {
+            assert!(message(&invalid).starts_with("This file is not a valid Neutrafi profile"));
+        }
+        let too_large = vec![b' '; MAX_IMPORT_BYTES as usize + 1];
+        assert!(message(&too_large).contains("too large"));
+        assert!(matches!(
+            read_import(&temp.path.join("missing.json")),
+            Err(StoreError::Import(message)) if message.starts_with("Could not read the file")
+        ));
+        // Nothing was written to the store.
+        assert_eq!(store.list().expect("list").profiles.len(), 2);
+    }
+
+    #[test]
+    fn create_never_replaces_an_existing_profile() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let mut copy = store.get("studio-room").expect("studio room");
+        copy.name = "Imported".to_string();
+        assert!(matches!(
+            store.create(&copy),
+            Err(StoreError::Exists(id)) if id == "studio-room"
+        ));
+        assert_eq!(store.get("studio-room").expect("kept").name, "Studio room");
+
+        copy.id = "studio-room-2".to_string();
+        store.create(&copy).expect("create under a free id");
+        assert_eq!(
+            store.get("studio-room-2").expect("created").name,
+            "Imported"
+        );
+
+        copy.id = "../escape".to_string();
+        assert!(matches!(store.create(&copy), Err(StoreError::InvalidId(_))));
     }
 }

@@ -118,6 +118,8 @@ impl From<StoreError> for CommandError {
             StoreError::Profile(_) => "profile.invalid",
             StoreError::Io(_) => "io",
             StoreError::Json(_) => "profile.active_pointer",
+            StoreError::Exists(_) => "profile.exists",
+            StoreError::Import(_) => "profile.import.invalid",
         };
         Self::new(code, error.to_string())
     }
@@ -530,6 +532,37 @@ async fn profile_activate(
     Ok(profile)
 }
 
+/// Write a stored profile to the file the user chose in the Save panel.
+#[tauri::command]
+async fn profile_export(
+    id: String,
+    path: String,
+    store: State<'_, ProfileStore>,
+) -> Result<(), CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.export(&id, std::path::Path::new(&path))).await
+}
+
+/// Read and validate the profile file the user chose. Writes nothing: the UI
+/// picks a free id and saves it with `profile_create`.
+#[tauri::command]
+async fn profile_import(path: String) -> Result<Profile, CommandError> {
+    offload(move || profile_store::read_import(std::path::Path::new(&path))).await
+}
+
+/// Save a new profile. Never replaces an existing one.
+#[tauri::command]
+async fn profile_create(
+    app: AppHandle,
+    profile: Profile,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    let created = offload(move || store.create(&profile)).await;
+    tray::refresh(&app);
+    created
+}
+
 /// Sample the authored Preference target through `nf-target`. The UI sends the
 /// slider params plus the displayed frequencies; this command owns no target
 /// math of its own.
@@ -683,6 +716,9 @@ fn main() {
             profile_save,
             profile_delete,
             profile_activate,
+            profile_export,
+            profile_import,
+            profile_create,
             target_sample,
             headphone_import,
             headphone_import_text,

@@ -1351,7 +1351,9 @@ impl RemoteServer {
         }
     }
 
-    fn publish_state(&self) {
+    /// Send a fresh `state` to every authenticated phone. The desktop calls
+    /// this after a change that did not come from a phone command.
+    pub fn publish_state(&self) {
         let mut state = self.inner.backend.state();
         state.seq = self.next_seq();
         if state.updated_at.is_none() {

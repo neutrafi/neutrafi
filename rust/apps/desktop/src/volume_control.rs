@@ -157,6 +157,38 @@ pub fn toggle_mute(
     Ok(active.change(software))
 }
 
+/// Set the active output's level, as a slider does. Unlike a key step it never
+/// unmutes: the phone remote keeps volume and mute independent.
+pub fn set_level(
+    backend: &dyn DeviceBackend,
+    software: &Mutex<CorrectionControl>,
+    level: f32,
+) -> Result<VolumeChange, DeviceError> {
+    let mut active = Active::read(backend);
+    match (&active.uid, active.hardware_volume()) {
+        (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
+        _ => lock(software)
+            .set_software_volume(level)
+            .map_err(DeviceError::Invalid)?,
+    }
+    Ok(active.change(software))
+}
+
+/// Set the active output's mute: the device mute when writable, otherwise the
+/// software mute.
+pub fn set_muted(
+    backend: &dyn DeviceBackend,
+    software: &Mutex<CorrectionControl>,
+    muted: bool,
+) -> Result<VolumeChange, DeviceError> {
+    let mut active = Active::read(backend);
+    match (&active.uid, active.hardware_mute()) {
+        (Some(uid), Some(_)) => active.mute = Some(backend.set_mute(uid, muted)?),
+        _ => lock(software).set_software_muted(muted),
+    }
+    Ok(active.change(software))
+}
+
 /// Broadcast the active output's state. `pending` overrides the level of one
 /// device whose write is still queued in the coalescer.
 pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
@@ -176,6 +208,8 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
     if let Err(error) = app.emit(VOLUME_EVENT, change) {
         eprintln!("volume event emit failed: {error}");
     }
+    // Connected phones mirror changes made on the Mac (keys, tray, windows).
+    crate::remote_commands::publish_state();
 }
 
 /// Step, persist a software level, broadcast. Blocking.
@@ -351,5 +385,41 @@ mod tests {
         let backend = output(None, None);
         lock(&sw).set_software_muted(true);
         assert!(!step(&backend, &sw, -STEP).unwrap().muted);
+    }
+
+    #[test]
+    fn set_level_uses_the_device_when_writable_and_never_unmutes() {
+        let backend = output(hardware(0.5), mute(true, true));
+        let sw = software(0.25);
+        let change = set_level(&backend, &sw, 0.725).unwrap();
+        assert_eq!(change.path, "usb");
+        assert_eq!(change.level, 0.725);
+        assert!(change.muted, "a set level leaves mute alone");
+        assert_eq!(backend.get_volume("out").unwrap().unwrap().level, 0.725);
+        assert_eq!(lock(&sw).software_volume(), 0.25);
+
+        let backend = output(None, None);
+        let change = set_level(&backend, &sw, 0.4).unwrap();
+        assert_eq!(change.path, "software");
+        assert_eq!(lock(&sw).software_volume(), 0.4);
+        assert!(set_level(&backend, &sw, 1.5).is_err());
+        assert_eq!(lock(&sw).software_volume(), 0.4);
+    }
+
+    #[test]
+    fn set_muted_uses_the_device_when_writable_else_software() {
+        let backend = output(hardware(0.5), mute(false, true));
+        let sw = software(1.0);
+        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+        assert!(backend.get_mute("out").unwrap().unwrap().muted);
+        assert!(!lock(&sw).software_muted());
+        // Setting the same value is not a toggle.
+        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+
+        let backend = output(hardware(0.5), mute(false, false));
+        assert!(set_muted(&backend, &sw, true).unwrap().muted);
+        assert!(lock(&sw).software_muted());
+        assert!(!backend.get_mute("out").unwrap().unwrap().muted);
+        assert!(!set_muted(&backend, &sw, false).unwrap().muted);
     }
 }

@@ -1,0 +1,158 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { open, save } from '@tauri-apps/plugin-dialog'
+import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
+import * as api from '@/lib/api'
+import { mockWriteProfileFile, resetMockBackend } from '@/lib/mock'
+import { importedProfile, profileFileName } from '@/lib/profileManage'
+import { seedProfiles } from '@/lib/profiles'
+
+// Desktop build: the sheet uses the native panels. Commands still reach the
+// in-memory mock backend, which keeps exported files by path.
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  isTauri: true,
+}))
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }))
+
+const FILE = '/Users/tester/Desktop/Studio room.json'
+
+function renderSheet() {
+  render(<ProfileManagerSheet onClose={() => {}} />)
+  return screen.findByTestId('manage-row-studio-room')
+}
+
+describe('ProfileManagerSheet import and export', () => {
+  beforeEach(() => {
+    resetMockBackend()
+    vi.mocked(open).mockReset()
+    vi.mocked(save).mockReset()
+  })
+
+  it('exports a profile through the Save panel', async () => {
+    const user = userEvent.setup()
+    vi.mocked(save).mockResolvedValue(FILE)
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Export Studio room' }))
+
+    expect(save).toHaveBeenCalledWith({
+      defaultPath: 'Studio room.json',
+      filters: [{ name: 'Neutrafi profile', extensions: ['json'] }],
+    })
+    expect(await screen.findByTestId('manage-profiles-notice')).toHaveTextContent(
+      `Exported Studio room to ${FILE}.`,
+    )
+  })
+
+  it('writes nothing when the Save panel is cancelled', async () => {
+    const user = userEvent.setup()
+    vi.mocked(save).mockResolvedValue(null)
+    const exported = vi.spyOn(api, 'profileExport')
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Export Studio room' }))
+
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(exported).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('manage-profiles-notice')).not.toBeInTheDocument()
+    exported.mockRestore()
+  })
+
+  it('imports its own export as a new profile and leaves the original alone', async () => {
+    const user = userEvent.setup()
+    vi.mocked(save).mockResolvedValue(FILE)
+    vi.mocked(open).mockResolvedValue(FILE)
+    await renderSheet()
+    await user.click(screen.getByRole('button', { name: 'Export Studio room' }))
+    await screen.findByTestId('manage-profiles-notice')
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }))
+
+    expect(open).toHaveBeenCalledWith({
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Neutrafi profile', extensions: ['json'] }],
+    })
+    const copy = await screen.findByTestId('manage-row-studio-room-2')
+    expect(within(copy).getByText('Studio room')).toBeInTheDocument()
+    expect(screen.getByTestId('manage-profiles-notice')).toHaveTextContent(
+      'Imported Studio room as a new profile. Your existing profiles are unchanged.',
+    )
+    expect(screen.getAllByRole('listitem')).toHaveLength(3)
+    const original = await api.profileGet('studio-room')
+    expect(original).toEqual(seedProfiles().find((profile) => profile.id === 'studio-room'))
+  })
+
+  it('imports a profile from another Mac under its own id', async () => {
+    const user = userEvent.setup()
+    const studio = seedProfiles()[0]
+    mockWriteProfileFile(
+      '/tmp/friend.json',
+      JSON.stringify({ ...studio, id: 'friend-room', name: 'Friend room' }),
+    )
+    vi.mocked(open).mockResolvedValue('/tmp/friend.json')
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }))
+
+    expect(await screen.findByTestId('manage-row-friend-room')).toBeInTheDocument()
+    expect(screen.getByTestId('manage-profiles-notice')).toHaveTextContent('Imported Friend room.')
+  })
+
+  it.each([
+    [{ schemaVersion: 2 }, 'saved by a newer version of Neutrafi'],
+    [{ kind: 'something.else' }, 'This file is not a valid Neutrafi profile'],
+    [{ name: '' }, 'This file is not a valid Neutrafi profile'],
+  ])('rejects %o with a clear message and adds nothing', async (patch, message) => {
+    const user = userEvent.setup()
+    mockWriteProfileFile('/tmp/bad.json', JSON.stringify({ ...seedProfiles()[0], ...patch }))
+    vi.mocked(open).mockResolvedValue('/tmp/bad.json')
+    const created = vi.spyOn(api, 'profileCreate')
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(created).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    created.mockRestore()
+  })
+
+  it('does nothing when the Open panel is cancelled', async () => {
+    const user = userEvent.setup()
+    vi.mocked(open).mockResolvedValue(null)
+    const imported = vi.spyOn(api, 'profileImport')
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }))
+
+    await waitFor(() => expect(open).toHaveBeenCalled())
+    expect(imported).not.toHaveBeenCalled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    imported.mockRestore()
+  })
+})
+
+describe('import helpers', () => {
+  const studio = seedProfiles()[0]
+
+  it('keeps a free valid id and renames a taken or invalid one', () => {
+    expect(importedProfile({ ...studio, id: 'new-room' }, ['studio-room']).id).toBe('new-room')
+    expect(importedProfile(studio, ['studio-room', 'flat']).id).toBe('studio-room-2')
+    // macOS file names ignore case, so ids do too.
+    expect(importedProfile({ ...studio, id: 'Studio-Room' }, ['studio-room']).id).toBe(
+      'studio-room-2',
+    )
+    expect(importedProfile({ ...studio, id: '../escape' }, []).id).toBe('escape')
+    expect(importedProfile(studio, ['flat'])).toBe(studio)
+  })
+
+  it('names the exported file after the profile', () => {
+    expect(profileFileName('Studio room')).toBe('Studio room.json')
+    expect(profileFileName('A/B: test')).toBe('A-B- test.json')
+    expect(profileFileName('  ')).toBe('profile.json')
+  })
+})

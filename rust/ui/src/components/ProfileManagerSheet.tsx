@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
+import { open, save } from '@tauri-apps/plugin-dialog'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
-import { deleteBlockedReason, duplicateProfile, renameProfile } from '@/lib/profileManage'
+import {
+  deleteBlockedReason,
+  duplicateProfile,
+  importedProfile,
+  profileFileName,
+  renameProfile,
+} from '@/lib/profileManage'
 import type { ProfileList } from '@/types'
+
+const PROFILE_FILTERS = [{ name: 'Neutrafi profile', extensions: ['json'] }]
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -14,10 +23,15 @@ function announceChange() {
   window.dispatchEvent(new Event('neutrafi:profiles-changed'))
 }
 
+/** The native Open and Save panels exist only in the desktop app. */
+function requireDesktop() {
+  if (!api.isTauri) throw new Error('Import and export need the Neutrafi desktop app.')
+}
+
 /**
- * Manage profiles (F-10): rename, duplicate and delete, using the same profile
- * commands as the rest of the app. The active profile and the last profile
- * cannot be deleted; switching profiles stays in the chip menu.
+ * Manage profiles (F-10): rename, duplicate, export, import and delete, using
+ * the same profile commands as the rest of the app. The active profile and the
+ * last profile cannot be deleted; switching profiles stays in the chip menu.
  */
 export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
   const [list, setList] = useState<ProfileList | null>(null)
@@ -44,9 +58,11 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
-  const run = async (task: () => Promise<string>) => {
+  /** Run one action; a task that returns null was cancelled and changes nothing. */
+  const run = async (task: () => Promise<string | null>) => {
     try {
       const done = await task()
+      if (done === null) return
       setError(null)
       setNotice(done)
       await reload()
@@ -82,6 +98,30 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
       return `Created ${copy.name}.`
     })
 
+  const exportProfile = (id: string, name: string) =>
+    void run(async () => {
+      requireDesktop()
+      const path = await save({ defaultPath: profileFileName(name), filters: PROFILE_FILTERS })
+      if (!path) return null
+      await api.profileExport(id, path)
+      return `Exported ${name} to ${path}.`
+    })
+
+  const importProfile = () =>
+    void run(async () => {
+      requireDesktop()
+      const path = await open({ multiple: false, directory: false, filters: PROFILE_FILTERS })
+      if (typeof path !== 'string') return null
+      const profile = await api.profileImport(path)
+      // Fresh ids, so a profile saved since this sheet opened is never replaced.
+      const taken = (await api.profileList()).profiles.map((row) => row.id)
+      const imported = importedProfile(profile, taken)
+      await api.profileCreate(imported)
+      return imported.id === profile.id
+        ? `Imported ${profile.name}.`
+        : `Imported ${profile.name} as a new profile. Your existing profiles are unchanged.`
+    })
+
   const remove = (id: string, name: string) =>
     void run(async () => {
       await api.profileDelete(id)
@@ -94,15 +134,20 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
   return (
     <AccessibleDialog
       title="Manage profiles"
-      description="Rename, copy or delete your profiles. Use the profile menu to switch."
+      description="Rename, copy, export or delete your profiles, or import one saved on another Mac. Use the profile menu to switch."
       onClose={onClose}
       testId="manage-profiles"
       widthClass="max-w-[560px]"
       closeLabel="Close manage profiles"
       footer={
-        <Button variant="secondary" onClick={onClose}>
-          Done
-        </Button>
+        <>
+          <Button variant="secondary" onClick={importProfile}>
+            Import…
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            Done
+          </Button>
+        </>
       }
     >
       {error && (
@@ -201,6 +246,14 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
                       onClick={() => duplicate(profile.id)}
                     >
                       Duplicate
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Export ${profile.name}`}
+                      onClick={() => exportProfile(profile.id, profile.name)}
+                    >
+                      Export…
                     </Button>
                     <Button
                       size="sm"

@@ -888,3 +888,32 @@ async fn live_count_follows_authenticated_sockets_only() {
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[tokio::test]
+async fn a_desktop_side_change_reaches_an_authenticated_phone() {
+    let (server, backend, dir) = start_server("desktop-publish").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let mut phone = connect(&server, &server.pin()).await.expect("connect");
+    authenticate(&mut phone, &ticket.token).await;
+    let initial = receive_type(&mut phone, "state").await;
+
+    // A volume key on the Mac changes the backend without a phone command.
+    {
+        let mut state = backend.state.lock().unwrap();
+        state.volume = 31.25;
+        state.mute = true;
+    }
+    server.publish_state();
+    let pushed = receive_type(&mut phone, "state").await;
+    match (initial.body, pushed.body) {
+        (MessageBody::State(before), MessageBody::State(after)) => {
+            assert_eq!(after.volume, 31.25);
+            assert!(after.mute);
+            assert!(after.seq > before.seq);
+        }
+        other => panic!("expected two states, got {other:?}"),
+    }
+    assert!(backend.calls().is_empty(), "no phone command was applied");
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
