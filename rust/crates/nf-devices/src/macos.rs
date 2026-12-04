@@ -504,17 +504,18 @@ impl DeviceBackend for MacOsBackend {
     fn process_capability(&self) -> ProcessAudioCapability {
         if unsafe { nf_devices_process_listing_supported() } {
             if unsafe { nf_devices_exclusion_supported() } {
-                ProcessAudioCapability::listing_with_exclusions(
-                    "Process audio objects are listed read-only. Exclusions are applied by the live tap; per-app gain and mute are not applied.",
+                // Per-app taps and exclusions share the macOS 14.4 floor.
+                ProcessAudioCapability::per_app(
+                    "Each app with its own level gets a private process tap. Levels, mute and auto-ducking apply while system audio runs through Neutrafi.",
                 )
             } else {
                 ProcessAudioCapability::listing_only(
-                    "Process audio objects are listed read-only. Excluding an app needs macOS 14.4 or newer.",
+                    "Process audio objects are listed read-only. Per-app levels, mute, auto-ducking and exclusions need macOS 14.4 or newer.",
                 )
             }
         } else {
             ProcessAudioCapability::unsupported(
-                "Listing apps that produce audio requires macOS 14.4 or newer.",
+                "Per-app levels, mute and auto-ducking need macOS 14.4 or newer.",
             )
         }
     }

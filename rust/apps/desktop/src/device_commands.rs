@@ -25,6 +25,13 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MAX_APPLICATIONS: usize = 8;
+/// Call apps whose voice ducks every other app (Zoom, FaceTime, Teams).
+const DEFAULT_TALK_APPS: [&str; 4] = [
+    "us.zoom.xos",
+    "com.apple.FaceTime",
+    "com.microsoft.teams2",
+    "com.microsoft.teams",
+];
 const DEVICE_EVENT: &str = "device://changed";
 
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
@@ -240,6 +247,8 @@ struct AppsSettings {
     exclusions: Vec<StoredExclusion>,
     ducking_enabled: bool,
     duck_level: u32,
+    /// Bundle IDs whose audio triggers ducking.
+    talk_apps: Vec<String>,
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
 }
@@ -251,6 +260,7 @@ impl Default for AppsSettings {
             exclusions: Vec::new(),
             ducking_enabled: true,
             duck_level: 35,
+            talk_apps: DEFAULT_TALK_APPS.map(String::from).to_vec(),
             extra: BTreeMap::new(),
         }
     }
@@ -1764,6 +1774,7 @@ fn build_apps_state(
         &processes,
     );
     let exclusions_supported = capability.exclusions;
+    let taps_degraded = capability.per_app_volume && live_app_taps_degraded();
 
     let apps = settings
         .apps
@@ -1775,13 +1786,7 @@ fn build_apps_state(
             let active = processes.iter().any(|process| {
                 process.running_output && process.bundle_id.to_lowercase() == identifier
             });
-            let (status, activity) = if excluded {
-                ("excluded", 0)
-            } else if active {
-                ("active", 0)
-            } else {
-                ("waiting", 0)
-            };
+            let (status, activity) = (app_level_status(excluded, active, taps_degraded), 0);
             UiAppLevel {
                 id: app.identifier.clone(),
                 name: app.name.clone(),
@@ -1811,7 +1816,7 @@ fn build_apps_state(
         // currently matched; a saved app that is not running is excluded the
         // next time the watcher sees it.
         exclusions_applied: exclusions_supported,
-        ducking: false,
+        ducking: capability.ducking,
         activity_meter: false,
         detail: capability.detail.clone(),
     };
@@ -1842,7 +1847,51 @@ fn build_apps_state(
     })
 }
 
-fn sync_live_exclusions(settings: &AppsSettings) {
+/// Row status for one saved app. A playing app whose tap the HAL rejected is
+/// "no-tap": it still plays, through the main mix, without its level.
+fn app_level_status(excluded: bool, active: bool, taps_degraded: bool) -> &'static str {
+    match (excluded, active) {
+        (true, _) => "excluded",
+        (false, true) if taps_degraded => "no-tap",
+        (false, true) => "active",
+        (false, false) => "waiting",
+    }
+}
+
+fn live_app_taps_degraded() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        nf_audio_macos::app_taps_degraded()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+/// The live engine's view of the saved levels and ducking settings. Levels
+/// are linear and attenuation-only; the engine clamps them again.
+#[cfg(target_os = "macos")]
+fn live_app_controls(settings: &AppsSettings) -> nf_audio_macos::AppControls {
+    nf_audio_macos::AppControls {
+        levels: settings
+            .apps
+            .iter()
+            .map(|app| nf_audio_macos::AppLevel {
+                bundle_id: app.identifier.clone(),
+                gain: app.level.min(100) as f32 / 100.0,
+                muted: app.muted,
+            })
+            .collect(),
+        ducking: settings.ducking_enabled,
+        duck_level: settings.duck_level.min(100) as f32 / 100.0,
+        talk_apps: settings.talk_apps.clone(),
+    }
+}
+
+/// Hand exclusions, per-app levels and ducking to the live engine. Exclusion
+/// wins over a level: the engine never taps an excluded app.
+fn sync_live_apps(settings: &AppsSettings) {
     #[cfg(target_os = "macos")]
     {
         nf_audio_macos::set_excluded_bundles(
@@ -1851,6 +1900,7 @@ fn sync_live_exclusions(settings: &AppsSettings) {
                 .iter()
                 .map(|entry| entry.identifier.clone()),
         );
+        nf_audio_macos::set_app_controls(live_app_controls(settings));
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -1867,7 +1917,7 @@ where
         let _guard = settings_guard();
         let mut settings = AppsSettings::load(&path)?;
         change(service(), &mut settings)?;
-        sync_live_exclusions(&settings);
+        sync_live_apps(&settings);
         let state = build_apps_state(service(), &mut settings)?;
         settings.save(&path)?;
         Ok(state)
@@ -1881,16 +1931,17 @@ pub async fn apps_state(app: AppHandle) -> Result<AppsState, CommandError> {
     app_command(app, |_, _| Ok(())).await
 }
 
-/// Load the saved exclusion list and hand it to the live engine without
-/// building the whole Apps page state. The shell calls this once at launch so
-/// a session started before the Apps page is opened still excludes DAWs.
+/// Load the saved exclusions, levels and ducking and hand them to the live
+/// engine without building the whole Apps page state. The shell calls this
+/// once at launch so a session started before the Apps page is opened still
+/// excludes DAWs and applies per-app levels.
 #[tauri::command]
 pub async fn apps_sync_exclusions(app: AppHandle) -> Result<(), CommandError> {
     let path = apps_settings_path(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
         let settings = AppsSettings::load(&path)?;
-        sync_live_exclusions(&settings);
+        sync_live_apps(&settings);
         Ok(())
     })
     .await
@@ -1934,6 +1985,70 @@ fn name_from_identifier(identifier: &str) -> String {
     .unwrap_or_else(|| identifier.to_string())
 }
 
+fn set_app_level(
+    service: &DeviceService,
+    settings: &mut AppsSettings,
+    identifier: &str,
+    level: f32,
+) -> Result<(), CommandError> {
+    let capability = service.backend().process_capability();
+    if !capability.per_app_volume {
+        return Err(CommandError::new(
+            "apps.per_app_unsupported",
+            capability
+                .detail
+                .clone()
+                .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
+        ));
+    }
+    let app = settings
+        .apps
+        .iter_mut()
+        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+        .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
+    // Attenuation only: 100 is the source's own level.
+    app.level = level.round().clamp(0.0, 100.0) as u32;
+    Ok(())
+}
+
+fn set_app_muted(
+    service: &DeviceService,
+    settings: &mut AppsSettings,
+    identifier: &str,
+    muted: bool,
+) -> Result<(), CommandError> {
+    let capability = service.backend().process_capability();
+    if !capability.per_app_mute {
+        return Err(CommandError::new(
+            "apps.per_app_unsupported",
+            capability
+                .detail
+                .clone()
+                .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
+        ));
+    }
+    let entry = settings
+        .apps
+        .iter_mut()
+        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+        .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
+    entry.muted = muted;
+    Ok(())
+}
+
+fn require_ducking(service: &DeviceService) -> Result<(), CommandError> {
+    let capability = service.backend().process_capability();
+    if capability.ducking {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "apps.ducking_unsupported",
+        capability
+            .detail
+            .unwrap_or_else(|| "Auto-ducking needs a private tap per app.".to_string()),
+    ))
+}
+
 #[tauri::command]
 pub async fn apps_set_level(
     app: AppHandle,
@@ -1941,25 +2056,7 @@ pub async fn apps_set_level(
     level: f32,
 ) -> Result<AppsState, CommandError> {
     app_command(app, move |service, settings| {
-        let capability = service.backend().process_capability();
-        if !capability.per_app_volume {
-            return Err(CommandError::new(
-                "apps.per_app_unsupported",
-                capability
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
-            ));
-        }
-        let app = settings
-            .apps
-            .iter_mut()
-            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
-            .ok_or_else(|| {
-                CommandError::new("apps.not_found", "That app is no longer in the list.")
-            })?;
-        app.level = level.round().clamp(0.0, 100.0) as u32;
-        Ok(())
+        set_app_level(service, settings, &identifier, level)
     })
     .await
 }
@@ -1971,25 +2068,7 @@ pub async fn apps_set_muted(
     muted: bool,
 ) -> Result<AppsState, CommandError> {
     app_command(app, move |service, settings| {
-        let capability = service.backend().process_capability();
-        if !capability.per_app_mute {
-            return Err(CommandError::new(
-                "apps.per_app_unsupported",
-                capability
-                    .detail
-                    .clone()
-                    .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
-            ));
-        }
-        let entry = settings
-            .apps
-            .iter_mut()
-            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
-            .ok_or_else(|| {
-                CommandError::new("apps.not_found", "That app is no longer in the list.")
-            })?;
-        entry.muted = muted;
-        Ok(())
+        set_app_muted(service, settings, &identifier, muted)
     })
     .await
 }
@@ -1997,13 +2076,7 @@ pub async fn apps_set_muted(
 #[tauri::command]
 pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState, CommandError> {
     app_command(app, move |service, settings| {
-        let capability = service.backend().process_capability();
-        if !capability.per_app_volume {
-            return Err(CommandError::new(
-                "apps.ducking_unsupported",
-                "Auto-ducking needs per-app peaks, which the current tap does not provide.",
-            ));
-        }
+        require_ducking(service)?;
         settings.ducking_enabled = enabled;
         Ok(())
     })
@@ -2013,13 +2086,7 @@ pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState
 #[tauri::command]
 pub async fn apps_set_duck_level(app: AppHandle, level: f32) -> Result<AppsState, CommandError> {
     app_command(app, move |service, settings| {
-        let capability = service.backend().process_capability();
-        if !capability.per_app_volume {
-            return Err(CommandError::new(
-                "apps.ducking_unsupported",
-                "Auto-ducking needs per-app peaks, which the current tap does not provide.",
-            ));
-        }
+        require_ducking(service)?;
         settings.duck_level = level.round().clamp(0.0, 100.0) as u32;
         Ok(())
     })
@@ -2428,6 +2495,122 @@ mod tests {
             .exclusions
             .iter()
             .all(|entry| entry.status == "unsupported"));
+    }
+
+    fn per_app_service(processes: Vec<AudioProcess>) -> DeviceService {
+        service_with_capability(
+            vec![sample_output("dev-a", "Main Output")],
+            processes,
+            ProcessAudioCapability::per_app("test taps"),
+        )
+    }
+
+    fn spotify_level(level: u32) -> StoredAppLevel {
+        StoredAppLevel {
+            identifier: "com.spotify.client".to_string(),
+            name: "Spotify".to_string(),
+            level,
+            muted: false,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn apps_state_reports_per_app_control_when_the_backend_has_taps() {
+        let service = per_app_service(vec![sample_process("com.spotify.client", "Spotify", 10)]);
+        let mut settings = AppsSettings::default();
+        settings.apps.push(spotify_level(55));
+        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        assert!(state.capabilities.per_app_volume);
+        assert!(state.capabilities.per_app_mute);
+        assert!(state.capabilities.ducking);
+        assert!(state.capabilities.exclusions);
+        assert_eq!(state.apps[0].status, "active");
+        assert_eq!(state.apps[0].level, 55);
+    }
+
+    #[test]
+    fn rejected_app_taps_show_no_tap_for_playing_apps_only() {
+        assert_eq!(app_level_status(false, true, true), "no-tap");
+        assert_eq!(app_level_status(false, true, false), "active");
+        assert_eq!(app_level_status(false, false, true), "waiting");
+        assert_eq!(app_level_status(true, true, true), "excluded");
+    }
+
+    #[test]
+    fn level_and_mute_commands_follow_the_backend_capability() {
+        let mut settings = AppsSettings::default();
+        settings.apps.push(spotify_level(100));
+
+        let readonly = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+        let error = set_app_level(&readonly, &mut settings, "com.spotify.client", 40.0)
+            .expect_err("listing-only backend");
+        assert_eq!(error.code, "apps.per_app_unsupported");
+        let error = set_app_muted(&readonly, &mut settings, "com.spotify.client", true)
+            .expect_err("listing-only backend");
+        assert_eq!(error.code, "apps.per_app_unsupported");
+        assert_eq!(settings.apps[0].level, 100);
+        assert!(!settings.apps[0].muted);
+
+        let taps = per_app_service(Vec::new());
+        set_app_level(&taps, &mut settings, "COM.SPOTIFY.CLIENT", 40.4).expect("level");
+        assert_eq!(settings.apps[0].level, 40);
+        set_app_level(&taps, &mut settings, "com.spotify.client", 180.0).expect("level");
+        assert_eq!(settings.apps[0].level, 100, "attenuation only");
+        set_app_level(&taps, &mut settings, "com.spotify.client", -5.0).expect("level");
+        assert_eq!(settings.apps[0].level, 0);
+        set_app_muted(&taps, &mut settings, "com.spotify.client", true).expect("mute");
+        assert!(settings.apps[0].muted);
+        let missing =
+            set_app_level(&taps, &mut settings, "com.tidal.app", 10.0).expect_err("unknown app");
+        assert_eq!(missing.code, "apps.not_found");
+    }
+
+    #[test]
+    fn ducking_needs_the_ducking_capability() {
+        let listing = service_with_capability(
+            vec![sample_output("dev-a", "Main Output")],
+            Vec::new(),
+            ProcessAudioCapability::listing_with_exclusions("exclusions only"),
+        );
+        let error = require_ducking(&listing).expect_err("no per-app peaks");
+        assert_eq!(error.code, "apps.ducking_unsupported");
+        assert_eq!(error.message, "exclusions only");
+        require_ducking(&per_app_service(Vec::new())).expect("taps duck");
+    }
+
+    #[test]
+    fn talk_apps_default_to_the_call_apps_and_survive_old_settings() {
+        let settings: AppsSettings =
+            serde_json::from_str(r#"{"apps":[],"duckingEnabled":true,"duckLevel":20}"#)
+                .expect("legacy apps settings");
+        assert_eq!(
+            settings.talk_apps,
+            [
+                "us.zoom.xos",
+                "com.apple.FaceTime",
+                "com.microsoft.teams2",
+                "com.microsoft.teams"
+            ]
+        );
+        assert_eq!(settings.duck_level, 20);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn live_controls_are_linear_attenuation_with_ducking() {
+        let mut settings = AppsSettings::default();
+        let mut muted = spotify_level(55);
+        muted.muted = true;
+        settings.apps.push(muted);
+        settings.duck_level = 35;
+        let controls = live_app_controls(&settings);
+        assert_eq!(controls.levels.len(), 1);
+        assert!((controls.levels[0].gain - 0.55).abs() < 1e-6);
+        assert!(controls.levels[0].muted);
+        assert!(controls.ducking);
+        assert!((controls.duck_level - 0.35).abs() < 1e-6);
+        assert_eq!(controls.talk_apps.len(), 4);
     }
 
     #[test]

@@ -60,10 +60,24 @@ mod tests {
     fn process_capability_is_never_optimistic() {
         let service = DeviceService::default();
         let capability = service.backend().process_capability();
-        // Per-app gain is only advertised when a real per-process pipeline is
-        // wired; today no platform claims it.
-        assert!(!capability.per_app_volume);
-        assert!(!capability.per_app_mute);
+        // Per-app gain, mute and ducking ride on private process taps, which
+        // share the exclusion floor (macOS 14.4); no other platform claims them.
+        assert_eq!(capability.per_app_volume, capability.exclusions);
+        assert_eq!(capability.per_app_mute, capability.exclusions);
+        assert_eq!(capability.ducking, capability.exclusions);
+        if !cfg!(target_os = "macos") {
+            assert!(!capability.per_app_volume);
+        }
+        assert!(capability.detail.is_some(), "the UI always gets a reason");
+    }
+
+    #[test]
+    fn per_app_capability_claims_every_per_app_control() {
+        let capability = ProcessAudioCapability::per_app("taps");
+        assert!(capability.per_app_volume && capability.per_app_mute && capability.ducking);
+        assert!(capability.exclusions && capability.list_processes);
+        let listing = ProcessAudioCapability::listing_with_exclusions("tap");
+        assert!(!listing.per_app_volume && !listing.ducking);
     }
 
     #[cfg(target_os = "macos")]

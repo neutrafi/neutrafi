@@ -1,0 +1,784 @@
+//! Per-application tap mixing: the pure, realtime half.
+//!
+//! Every app with its own level has a private stereo tap in the live
+//! aggregate and is excluded from the main tap, so the callback rebuilds the
+//! mix as `main + sum(app * gain)`. Gains are attenuation-only (bounded to
+//! unity) and smoothed per sample. Auto-ducking lowers the main mix and every
+//! non-talk app while a talk app is above the detection threshold.
+//!
+//! The control side publishes the tap layout once per pipeline, before the
+//! first callback, through [`AppMixShared`]; levels, mute and ducking are
+//! live atomic publications that never rebuild the session.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+/// Upper bound on private app taps in one aggregate.
+pub const MAX_APP_TAPS: usize = 16;
+/// The summed taps stay bounded; the DSP chain is the ceiling for the mix.
+const MAX_MIX_MAGNITUDE: f32 = 4.0;
+/// Peak above which a talk app counts as speaking (about -34 dBFS).
+pub const TALK_THRESHOLD: f32 = 0.02;
+const GAIN_TAU_SECONDS: f32 = 0.010;
+const DUCK_ATTACK_SECONDS: f32 = 0.040;
+const DUCK_RELEASE_SECONDS: f32 = 0.400;
+/// Keeps the duck engaged across the short gaps between words.
+const DUCK_HOLD_SECONDS: f32 = 0.300;
+const SNAP: f32 = 1.0e-6;
+
+const UNPUBLISHED: u32 = 0;
+const PUBLISHING: u32 = 1;
+const PUBLISHED: u32 = 2;
+
+/// Attenuation-only gain: NaN and negatives are silence, unity is the ceiling.
+pub fn clamp_gain(gain: f32) -> f32 {
+    if gain.is_nan() {
+        0.0
+    } else {
+        gain.clamp(0.0, 1.0)
+    }
+}
+
+/// One aggregate input stream as the HAL reports it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct InputStream {
+    pub channels: u32,
+    /// Non-zero for native-endian 32-bit float linear PCM.
+    pub float32: u32,
+    pub sample_rate: f64,
+}
+
+/// Channel offsets of `taps` stereo taps (main first) in the aggregate input.
+///
+/// The taps are the last `taps` input streams, in tap-list order. `None` when
+/// the layout is incomplete or ambiguous: an earlier (device) input stream
+/// that looks like a tap could be attributed to an application, so the whole
+/// layout is rejected instead.
+pub fn tap_input_offsets(
+    streams: &[InputStream],
+    taps: usize,
+    sample_rate: f64,
+) -> Option<Vec<u32>> {
+    if taps == 0 || streams.len() < taps {
+        return None;
+    }
+    let looks_like_tap = |stream: &InputStream| {
+        stream.channels == 2
+            && stream.float32 != 0
+            && stream.sample_rate.is_finite()
+            && (stream.sample_rate - sample_rate).abs() < 0.5
+    };
+    let split = streams.len() - taps;
+    if streams[..split].iter().any(looks_like_tap) || !streams[split..].iter().all(looks_like_tap) {
+        return None;
+    }
+    let mut offset = 0_u32;
+    let mut offsets = Vec::with_capacity(taps);
+    for (index, stream) in streams.iter().enumerate() {
+        if index >= split {
+            offsets.push(offset);
+        }
+        offset = offset.checked_add(stream.channels)?;
+    }
+    Some(offsets)
+}
+
+/// Reject a zero or oversized app count, a pair outside the input frame, and
+/// any pair that overlaps another pair or the main tap.
+pub fn validate_layout(main: u32, apps: &[u32], total_channels: u32) -> Result<(), &'static str> {
+    if apps.is_empty() || apps.len() > MAX_APP_TAPS {
+        return Err("app tap count must be between 1 and 16");
+    }
+    let in_range = |offset: u32| {
+        offset
+            .checked_add(2)
+            .is_some_and(|end| end <= total_channels)
+    };
+    if !in_range(main) || !apps.iter().all(|&offset| in_range(offset)) {
+        return Err("app tap offset is outside the aggregate input");
+    }
+    // In range, so offset + 2 cannot overflow.
+    let overlaps = |a: u32, b: u32| a < b + 2 && b < a + 2;
+    for (index, &offset) in apps.iter().enumerate() {
+        if overlaps(offset, main) || apps[..index].iter().any(|&other| overlaps(offset, other)) {
+            return Err("app tap pairs overlap");
+        }
+    }
+    Ok(())
+}
+
+/// Control-to-callback publication. Layout fields are written only while no
+/// IOProc runs; gains, talk flags and ducking are live.
+pub struct AppMixShared {
+    state: AtomicU32,
+    started: AtomicBool,
+    generation: AtomicU32,
+    sample_rate: AtomicU32,
+    main: AtomicU32,
+    count: AtomicU32,
+    offsets: [AtomicU32; MAX_APP_TAPS],
+    gains: [AtomicU32; MAX_APP_TAPS],
+    talk: [AtomicBool; MAX_APP_TAPS],
+    ducking: AtomicBool,
+    duck_gain: AtomicU32,
+}
+
+impl Default for AppMixShared {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AppMixShared {
+    pub const fn new() -> Self {
+        Self {
+            state: AtomicU32::new(UNPUBLISHED),
+            started: AtomicBool::new(false),
+            generation: AtomicU32::new(0),
+            sample_rate: AtomicU32::new(0),
+            main: AtomicU32::new(0),
+            count: AtomicU32::new(0),
+            offsets: [const { AtomicU32::new(0) }; MAX_APP_TAPS],
+            gains: [const { AtomicU32::new(0x3f80_0000) }; MAX_APP_TAPS],
+            talk: [const { AtomicBool::new(false) }; MAX_APP_TAPS],
+            ducking: AtomicBool::new(false),
+            duck_gain: AtomicU32::new(0x3f80_0000),
+        }
+    }
+
+    /// Publish the tap layout for a new pipeline. Allowed once, before the
+    /// first callback; [`Self::unpublish`] re-arms it after teardown.
+    pub fn publish(
+        &self,
+        main: u32,
+        apps: &[u32],
+        total_channels: u32,
+        sample_rate: f64,
+    ) -> Result<(), &'static str> {
+        if self.started.load(Ordering::Acquire) {
+            return Err("app tap layout is fixed once the callback has started");
+        }
+        if self
+            .state
+            .compare_exchange(UNPUBLISHED, PUBLISHING, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err("app tap layout is already published");
+        }
+        if let Err(error) = validate_layout(main, apps, total_channels) {
+            self.state.store(UNPUBLISHED, Ordering::Release);
+            return Err(error);
+        }
+        for (slot, &offset) in self.offsets.iter().zip(apps) {
+            slot.store(offset, Ordering::Relaxed);
+        }
+        self.main.store(main, Ordering::Relaxed);
+        self.count.store(apps.len() as u32, Ordering::Relaxed);
+        self.sample_rate
+            .store((sample_rate as f32).to_bits(), Ordering::Relaxed);
+        self.generation.fetch_add(1, Ordering::Relaxed);
+        self.state.store(PUBLISHED, Ordering::Release);
+        Ok(())
+    }
+
+    /// The pipeline was torn down: no callback reads the layout any more.
+    pub fn unpublish(&self) {
+        self.state.store(UNPUBLISHED, Ordering::Release);
+        self.started.store(false, Ordering::Release);
+    }
+
+    pub fn is_published(&self) -> bool {
+        self.state.load(Ordering::Acquire) == PUBLISHED
+    }
+
+    /// Live per-app gain. A mute publishes silence; the stored level survives.
+    pub fn set_slot(&self, index: usize, gain: f32, muted: bool, talk: bool) {
+        if index >= MAX_APP_TAPS {
+            return;
+        }
+        let gain = if muted { 0.0 } else { clamp_gain(gain) };
+        self.gains[index].store(gain.to_bits(), Ordering::Relaxed);
+        self.talk[index].store(talk, Ordering::Relaxed);
+    }
+
+    pub fn set_ducking(&self, enabled: bool, duck_gain: f32) {
+        self.duck_gain
+            .store(clamp_gain(duck_gain).to_bits(), Ordering::Relaxed);
+        self.ducking.store(enabled, Ordering::Relaxed);
+    }
+}
+
+/// One input channel inside an interleaved buffer.
+#[derive(Clone, Copy)]
+pub struct Channel<'a> {
+    data: &'a [f32],
+    stride: usize,
+    index: usize,
+}
+
+impl<'a> Channel<'a> {
+    pub const SILENT: Channel<'static> = Channel {
+        data: &[],
+        stride: 1,
+        index: 0,
+    };
+
+    pub fn new(data: &'a [f32], stride: usize, index: usize) -> Self {
+        if stride == 0 || index >= stride {
+            return Channel::SILENT;
+        }
+        Self {
+            data,
+            stride,
+            index,
+        }
+    }
+
+    pub fn frames(&self) -> usize {
+        self.data.len() / self.stride
+    }
+
+    fn sample(&self, frame: usize) -> f32 {
+        let value = self
+            .data
+            .get(frame * self.stride + self.index)
+            .copied()
+            .unwrap_or(0.0);
+        if value.is_finite() {
+            value
+        } else {
+            0.0
+        }
+    }
+}
+
+/// Core Audio `AudioBuffer`.
+#[repr(C)]
+pub struct AudioBuffer {
+    pub channels: u32,
+    pub bytes: u32,
+    pub data: *mut f32,
+}
+
+/// Core Audio `AudioBufferList` header; `buffers` continues past index 0.
+#[repr(C)]
+pub struct AudioBufferList {
+    pub count: u32,
+    pub buffers: [AudioBuffer; 1],
+}
+
+/// Resolve an absolute input channel (counted across every buffer) to the
+/// buffer that carries it.
+///
+/// # Safety
+/// `list` must be null or point to a valid `AudioBufferList` whose buffers
+/// stay alive for `'a`.
+pub unsafe fn channel_at<'a>(list: *const AudioBufferList, channel: u32) -> Channel<'a> {
+    if list.is_null() {
+        return Channel::SILENT;
+    }
+    let count = (*list).count as usize;
+    let buffers = std::ptr::addr_of!((*list).buffers) as *const AudioBuffer;
+    let mut base = 0_u32;
+    for index in 0..count {
+        let buffer = &*buffers.add(index);
+        let next = base.saturating_add(buffer.channels);
+        if channel < next {
+            if buffer.data.is_null() {
+                return Channel::SILENT;
+            }
+            let samples = buffer.bytes as usize / std::mem::size_of::<f32>();
+            let data = std::slice::from_raw_parts(buffer.data as *const f32, samples);
+            return Channel::new(data, buffer.channels as usize, (channel - base) as usize);
+        }
+        base = next;
+    }
+    Channel::SILENT
+}
+
+/// Realtime state owned by the callback: smoothed gains and the duck envelope.
+pub struct AppMixer {
+    generation: u32,
+    gains: [f32; MAX_APP_TAPS],
+    duck: f32,
+    hold: u32,
+    gain_k: f32,
+    attack_k: f32,
+    release_k: f32,
+    hold_frames: u32,
+}
+
+impl Default for AppMixer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AppMixer {
+    pub const fn new() -> Self {
+        Self {
+            generation: 0,
+            gains: [1.0; MAX_APP_TAPS],
+            duck: 1.0,
+            hold: 0,
+            gain_k: 1.0,
+            attack_k: 1.0,
+            release_k: 1.0,
+            hold_frames: 0,
+        }
+    }
+
+    /// Current duck multiplier, 1.0 when nothing is ducked.
+    pub fn duck(&self) -> f32 {
+        self.duck
+    }
+
+    /// A newly published layout starts every slot at its target (the slots may
+    /// now belong to other apps) and recomputes the time constants.
+    fn sync(&mut self, shared: &AppMixShared) {
+        let generation = shared.generation.load(Ordering::Relaxed);
+        if generation == self.generation {
+            return;
+        }
+        self.generation = generation;
+        let rate = f32::from_bits(shared.sample_rate.load(Ordering::Relaxed));
+        let rate = if rate.is_finite() && rate > 0.0 {
+            rate
+        } else {
+            48_000.0
+        };
+        let coefficient = |tau: f32| 1.0 - (-1.0 / (tau * rate)).exp();
+        self.gain_k = coefficient(GAIN_TAU_SECONDS);
+        self.attack_k = coefficient(DUCK_ATTACK_SECONDS);
+        self.release_k = coefficient(DUCK_RELEASE_SECONDS);
+        self.hold_frames = (DUCK_HOLD_SECONDS * rate) as u32;
+        for (gain, target) in self.gains.iter_mut().zip(&shared.gains) {
+            *gain = f32::from_bits(target.load(Ordering::Relaxed));
+        }
+        self.duck = 1.0;
+        self.hold = 0;
+    }
+
+    /// Mix the main pair and `apps` into interleaved stereo `out`.
+    /// No allocation, locks or panics: safe on the IOProc thread.
+    pub fn mix(
+        &mut self,
+        shared: &AppMixShared,
+        main: [Channel; 2],
+        apps: &[[Channel; 2]],
+        out: &mut [f32],
+        frames: usize,
+    ) {
+        shared.started.store(true, Ordering::Release);
+        self.sync(shared);
+        let count = apps.len().min(MAX_APP_TAPS);
+        let mut targets = [0.0_f32; MAX_APP_TAPS];
+        let mut talk = [false; MAX_APP_TAPS];
+        for index in 0..count {
+            targets[index] =
+                clamp_gain(f32::from_bits(shared.gains[index].load(Ordering::Relaxed)));
+            talk[index] = shared.talk[index].load(Ordering::Relaxed);
+        }
+        let ducking = shared.ducking.load(Ordering::Relaxed);
+        let duck_target = if ducking && self.hold > 0 {
+            clamp_gain(f32::from_bits(shared.duck_gain.load(Ordering::Relaxed)))
+        } else {
+            1.0
+        };
+        let duck_k = if duck_target < self.duck {
+            self.attack_k
+        } else {
+            self.release_k
+        };
+
+        let frames = frames.min(out.len() / 2);
+        let mut talk_peak = 0.0_f32;
+        for frame in 0..frames {
+            self.duck += (duck_target - self.duck) * duck_k;
+            let mut left = main[0].sample(frame) * self.duck;
+            let mut right = main[1].sample(frame) * self.duck;
+            for index in 0..count {
+                self.gains[index] += (targets[index] - self.gains[index]) * self.gain_k;
+                let app_left = apps[index][0].sample(frame);
+                let app_right = apps[index][1].sample(frame);
+                let gain = if talk[index] {
+                    // Metered before its own gain, so a muted call still ducks.
+                    talk_peak = talk_peak.max(app_left.abs()).max(app_right.abs());
+                    self.gains[index]
+                } else {
+                    self.gains[index] * self.duck
+                };
+                left += app_left * gain;
+                right += app_right * gain;
+            }
+            out[frame * 2] = left.clamp(-MAX_MIX_MAGNITUDE, MAX_MIX_MAGNITUDE);
+            out[frame * 2 + 1] = right.clamp(-MAX_MIX_MAGNITUDE, MAX_MIX_MAGNITUDE);
+        }
+
+        for (gain, target) in self.gains.iter_mut().zip(targets).take(count) {
+            if (target - *gain).abs() < SNAP {
+                *gain = target;
+            }
+        }
+        if (duck_target - self.duck).abs() < SNAP {
+            self.duck = duck_target;
+        }
+        // Detection drives the next block: one block of latency is far below
+        // the attack time.
+        self.hold = if ducking && talk_peak > TALK_THRESHOLD {
+            self.hold_frames
+        } else if ducking {
+            self.hold.saturating_sub(frames as u32)
+        } else {
+            0
+        };
+    }
+
+    /// Read the published layout straight from the aggregate input and mix it.
+    /// Returns the frame count written, or 0 when no layout is published.
+    ///
+    /// # Safety
+    /// `list` must be the IOProc's valid input `AudioBufferList`.
+    pub unsafe fn mix_list(
+        &mut self,
+        shared: &AppMixShared,
+        list: *const AudioBufferList,
+        out: &mut [f32],
+    ) -> usize {
+        if !shared.is_published() {
+            return 0;
+        }
+        let count = (shared.count.load(Ordering::Relaxed) as usize).min(MAX_APP_TAPS);
+        let main = shared.main.load(Ordering::Relaxed);
+        let main = [
+            channel_at(list, main),
+            channel_at(list, main.saturating_add(1)),
+        ];
+        let mut apps = [[Channel::SILENT; 2]; MAX_APP_TAPS];
+        for (pair, offset) in apps.iter_mut().zip(&shared.offsets).take(count) {
+            let offset = offset.load(Ordering::Relaxed);
+            *pair = [
+                channel_at(list, offset),
+                channel_at(list, offset.saturating_add(1)),
+            ];
+        }
+        let frames = main[0].frames().min(out.len() / 2);
+        self.mix(shared, main, &apps[..count], out, frames);
+        frames
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RATE: f64 = 48_000.0;
+
+    fn stream(channels: u32) -> InputStream {
+        InputStream {
+            channels,
+            float32: 1,
+            sample_rate: RATE,
+        }
+    }
+
+    fn interleave(left: &[f32], right: &[f32]) -> Vec<f32> {
+        left.iter().zip(right).flat_map(|(l, r)| [*l, *r]).collect()
+    }
+
+    fn published(apps: &[u32], total: u32) -> AppMixShared {
+        let shared = AppMixShared::new();
+        shared.publish(0, apps, total, RATE).expect("layout");
+        shared
+    }
+
+    #[test]
+    fn gain_is_attenuation_only() {
+        assert_eq!(clamp_gain(1.7), 1.0);
+        assert_eq!(clamp_gain(-0.2), 0.0);
+        assert_eq!(clamp_gain(f32::NAN), 0.0);
+        assert_eq!(clamp_gain(0.55), 0.55);
+        let shared = AppMixShared::new();
+        shared.set_slot(0, 3.0, false, false);
+        assert_eq!(f32::from_bits(shared.gains[0].load(Ordering::Relaxed)), 1.0);
+        shared.set_slot(0, 0.8, true, false);
+        assert_eq!(f32::from_bits(shared.gains[0].load(Ordering::Relaxed)), 0.0);
+        shared.set_slot(MAX_APP_TAPS, 0.5, false, false); // out of range: ignored
+    }
+
+    #[test]
+    fn taps_are_the_trailing_streams_in_list_order() {
+        // A 6-channel device input, then the main tap and two app taps.
+        let streams = [stream(6), stream(2), stream(2), stream(2)];
+        assert_eq!(tap_input_offsets(&streams, 3, RATE), Some(vec![6, 8, 10]));
+    }
+
+    #[test]
+    fn ambiguous_or_incomplete_input_layouts_are_rejected() {
+        // A stereo float device input could be mistaken for a tap.
+        assert_eq!(
+            tap_input_offsets(&[stream(2), stream(2), stream(2)], 2, RATE),
+            None
+        );
+        // The app tap stream has not appeared yet.
+        assert_eq!(tap_input_offsets(&[stream(2)], 2, RATE), None);
+        // A trailing stream at another rate or not float is not a tap.
+        let mut slow = stream(2);
+        slow.sample_rate = 44_100.0;
+        assert_eq!(tap_input_offsets(&[stream(2), slow], 2, RATE), None);
+        let mut int = stream(2);
+        int.float32 = 0;
+        assert_eq!(tap_input_offsets(&[stream(2), int], 2, RATE), None);
+        assert_eq!(tap_input_offsets(&[stream(2)], 0, RATE), None);
+    }
+
+    #[test]
+    fn layout_validation_rejects_overlap_range_and_count() {
+        assert!(validate_layout(0, &[2, 4], 6).is_ok());
+        assert!(validate_layout(0, &[], 6).is_err());
+        assert!(validate_layout(0, &[2; MAX_APP_TAPS + 1], 64).is_err());
+        assert!(
+            validate_layout(0, &[1], 6).is_err(),
+            "overlaps the main tap"
+        );
+        assert!(
+            validate_layout(0, &[2, 3], 6).is_err(),
+            "overlaps another app"
+        );
+        assert!(validate_layout(0, &[2, 2], 6).is_err(), "duplicate pair");
+        assert!(
+            validate_layout(0, &[5], 6).is_err(),
+            "right channel past the frame"
+        );
+        assert!(validate_layout(5, &[0], 6).is_err(), "main past the frame");
+        assert!(validate_layout(0, &[u32::MAX - 1], u32::MAX).is_err());
+    }
+
+    #[test]
+    fn the_layout_is_published_once_before_the_first_callback() {
+        let shared = AppMixShared::new();
+        assert!(shared.publish(0, &[1], 4, RATE).is_err());
+        assert!(
+            !shared.is_published(),
+            "a rejected layout stays unpublished"
+        );
+        shared.publish(0, &[2], 4, RATE).expect("first publish");
+        assert!(shared.publish(0, &[2], 4, RATE).is_err(), "second publish");
+        shared.unpublish();
+        shared
+            .publish(0, &[2], 4, RATE)
+            .expect("re-armed after teardown");
+        let mut mixer = AppMixer::new();
+        let mut out = [0.0; 2];
+        mixer.mix(&shared, [Channel::SILENT; 2], &[], &mut out, 1);
+        shared.state.store(UNPUBLISHED, Ordering::Release);
+        assert!(
+            shared.publish(0, &[2], 4, RATE).is_err(),
+            "callback already started"
+        );
+    }
+
+    #[test]
+    fn mixing_sums_each_app_at_its_own_gain() {
+        let shared = published(&[2, 4], 6);
+        shared.set_slot(0, 0.5, false, false);
+        shared.set_slot(1, 1.0, true, false);
+        let main = interleave(&[0.1; 4], &[0.2; 4]);
+        let app_a = interleave(&[0.4; 4], &[-0.4; 4]);
+        let app_b = interleave(&[0.9; 4], &[0.9; 4]);
+        let mut mixer = AppMixer::new();
+        let mut out = [0.0; 8];
+        mixer.mix(
+            &shared,
+            [Channel::new(&main, 2, 0), Channel::new(&main, 2, 1)],
+            &[
+                [Channel::new(&app_a, 2, 0), Channel::new(&app_a, 2, 1)],
+                [Channel::new(&app_b, 2, 0), Channel::new(&app_b, 2, 1)],
+            ],
+            &mut out,
+            4,
+        );
+        for frame in out.chunks(2) {
+            assert!((frame[0] - (0.1 + 0.4 * 0.5)).abs() < 1e-6);
+            assert!((frame[1] - (0.2 - 0.4 * 0.5)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn a_level_change_is_smoothed_not_stepped() {
+        let shared = published(&[2], 4);
+        let main: &'static [f32] = vec![0.0; 960].leak();
+        let app: &'static [f32] = vec![1.0; 960].leak();
+        let mut mixer = AppMixer::new();
+        let mut out = vec![0.0; 960];
+        let pairs = |data: &'static [f32]| [Channel::new(data, 2, 0), Channel::new(data, 2, 1)];
+        mixer.mix(&shared, pairs(main), &[pairs(app)], &mut out, 480);
+        assert!((out[0] - 1.0).abs() < 1e-6, "starts at the published gain");
+        shared.set_slot(0, 0.0, true, false);
+        mixer.mix(&shared, pairs(main), &[pairs(app)], &mut out, 480);
+        let steps: Vec<f32> = out.chunks(2).map(|frame| frame[0]).collect();
+        assert!(steps[0] > 0.9, "no jump on the first sample: {}", steps[0]);
+        assert!(
+            steps.windows(2).all(|pair| pair[1] <= pair[0]),
+            "monotonic fade"
+        );
+        assert!(
+            steps.windows(2).all(|pair| pair[0] - pair[1] < 0.01),
+            "no zipper step"
+        );
+        // One 10 ms time constant: about 37 % left.
+        assert!(steps[479] < 0.4, "follows the target: {}", steps[479]);
+    }
+
+    #[test]
+    fn talk_app_ducks_everything_else_with_attack_hold_and_release() {
+        let shared = published(&[2, 4], 6);
+        shared.set_slot(0, 1.0, false, true); // talk app
+        shared.set_slot(1, 1.0, false, false); // music
+        shared.set_ducking(true, 0.25);
+        let block = 480; // 10 ms
+        let main: &'static [f32] = vec![0.5; block * 2].leak();
+        let music: &'static [f32] = vec![0.5; block * 2].leak();
+        let speech: &'static [f32] = vec![0.3; block * 2].leak();
+        let quiet: &'static [f32] = vec![0.0; block * 2].leak();
+        let pair = |data: &'static [f32]| [Channel::new(data, 2, 0), Channel::new(data, 2, 1)];
+        let mut mixer = AppMixer::new();
+        let mut out = vec![0.0; block * 2];
+
+        mixer.mix(
+            &shared,
+            pair(main),
+            &[pair(quiet), pair(music)],
+            &mut out,
+            block,
+        );
+        assert_eq!(mixer.duck(), 1.0, "silence never ducks");
+
+        let mut previous = 1.0;
+        for _ in 0..30 {
+            mixer.mix(
+                &shared,
+                pair(main),
+                &[pair(speech), pair(music)],
+                &mut out,
+                block,
+            );
+            assert!(mixer.duck() <= previous);
+            previous = mixer.duck();
+            let steps: Vec<f32> = out.chunks(2).map(|frame| frame[0]).collect();
+            assert!(
+                steps
+                    .windows(2)
+                    .all(|pair| (pair[0] - pair[1]).abs() < 0.01),
+                "smooth"
+            );
+        }
+        assert!(
+            (mixer.duck() - 0.25).abs() < 0.01,
+            "settles at the duck level"
+        );
+        // The talk app itself is never ducked: main 0.5*d + music 0.5*d + speech 0.3.
+        let expected = 0.5 * mixer.duck() * 2.0 + 0.3;
+        assert!((out[block * 2 - 2] - expected).abs() < 1e-3);
+
+        // Hold: a 100 ms pause between words keeps the duck engaged.
+        for _ in 0..10 {
+            mixer.mix(
+                &shared,
+                pair(main),
+                &[pair(quiet), pair(music)],
+                &mut out,
+                block,
+            );
+        }
+        assert!(
+            mixer.duck() < 0.3,
+            "held through a short pause: {}",
+            mixer.duck()
+        );
+        // Release: back to unity once the call goes quiet.
+        for _ in 0..400 {
+            mixer.mix(
+                &shared,
+                pair(main),
+                &[pair(quiet), pair(music)],
+                &mut out,
+                block,
+            );
+        }
+        assert!(
+            (mixer.duck() - 1.0).abs() < 1e-3,
+            "released: {}",
+            mixer.duck()
+        );
+    }
+
+    #[test]
+    fn ducking_off_or_no_talk_app_leaves_the_mix_alone() {
+        let shared = published(&[2], 4);
+        shared.set_slot(0, 1.0, false, true);
+        shared.set_ducking(false, 0.1);
+        let speech: &'static [f32] = vec![0.9; 96].leak();
+        let pair = [Channel::new(speech, 2, 0), Channel::new(speech, 2, 1)];
+        let mut mixer = AppMixer::new();
+        let mut out = vec![0.0; 96];
+        for _ in 0..10 {
+            mixer.mix(&shared, pair, &[pair], &mut out, 48);
+        }
+        assert_eq!(mixer.duck(), 1.0);
+    }
+
+    #[test]
+    fn mixing_reads_pairs_from_a_multi_buffer_list_and_sanitises() {
+        #[repr(C)]
+        struct List3 {
+            count: u32,
+            buffers: [AudioBuffer; 3],
+        }
+        // Buffer 0: a mono device input; 1: main tap; 2: app tap.
+        let mut device = vec![9.0_f32; 4];
+        let mut main = interleave(&[0.1; 4], &[0.2; 4]);
+        let mut app = interleave(&[0.3, f32::NAN, 0.3, 0.3], &[0.3; 4]);
+        let buffer = |channels: u32, data: &mut Vec<f32>| AudioBuffer {
+            channels,
+            bytes: (data.len() * 4) as u32,
+            data: data.as_mut_ptr(),
+        };
+        let list = List3 {
+            count: 3,
+            buffers: [
+                buffer(1, &mut device),
+                buffer(2, &mut main),
+                buffer(2, &mut app),
+            ],
+        };
+        let shared = AppMixShared::new();
+        shared.publish(1, &[3], 5, RATE).expect("layout");
+        let mut mixer = AppMixer::new();
+        let mut out = vec![0.0; 16];
+        let frames = unsafe {
+            mixer.mix_list(
+                &shared,
+                &list as *const List3 as *const AudioBufferList,
+                &mut out,
+            )
+        };
+        assert_eq!(frames, 4);
+        assert!((out[0] - 0.4).abs() < 1e-6);
+        assert!((out[1] - 0.5).abs() < 1e-6);
+        assert!((out[2] - 0.1).abs() < 1e-6, "NaN sample becomes silence");
+        shared.unpublish();
+        assert_eq!(
+            unsafe {
+                mixer.mix_list(
+                    &shared,
+                    &list as *const List3 as *const AudioBufferList,
+                    &mut out,
+                )
+            },
+            0,
+            "no published layout, no mix"
+        );
+        assert!(unsafe { channel_at(std::ptr::null(), 0) }.frames() == 0);
+    }
+}

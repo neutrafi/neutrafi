@@ -14,13 +14,25 @@
 //! description is rejected the engine falls back to an unfiltered tap so
 //! processing never stays down.
 //!
+//! Per-application level, mute and auto-ducking ([`set_app_controls`]): each
+//! app with its own level gets a private stereo tap in the same aggregate and
+//! is excluded from the main tap; the callback sums every app pair into the
+//! DSP input at that app's live gain ([`app_mix`]). Levels, mute and ducking
+//! are live atomic publications; only a change to the set of tapped apps
+//! rebuilds. A rejected app-tap layout falls back to exclusions only, then to
+//! an unfiltered tap.
+//!
 //! [`measurement`] is the exclusive room-measurement backend: device
 //! enumeration, microphone permission, an aggregate-device duplex capture and
 //! `nf-room` deconvolution. It is deliberately separate from the live tap.
 
+pub mod app_mix;
+mod app_taps;
 pub mod measurement;
 mod tap;
 
+pub use app_mix::MAX_APP_TAPS;
+pub use app_taps::{AppControls, AppLevel};
 pub use measurement::{
     default_output_uid, level_check, level_check_with, list_input_devices, output_channel_count,
     permission_status, play_sweep, request_permission, AnalysisSummary, CancelToken, CapturePlan,
@@ -33,6 +45,9 @@ pub use measurement::{
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 
+use app_mix::{AppMixer, AudioBufferList, InputStream};
+use app_taps::TapPlan;
+
 use std::collections::BTreeSet;
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +57,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// True while the running session wanted app taps but runs without them.
+static APP_TAPS_DEGRADED: AtomicBool = AtomicBool::new(false);
 
 /// Bundle IDs the live tap should leave out of capture. Updated by the app
 /// commands; the running session wakes and rebuilds when this changes.
@@ -103,7 +120,11 @@ pub trait StereoProcessor: Send {
 
 struct CallbackContext {
     processor: Box<dyn StereoProcessor>,
+    mixer: AppMixer,
 }
+
+type LayoutFn = unsafe extern "C" fn(*const InputStream, u32, u32, f64) -> i32;
+type MixFn = unsafe extern "C" fn(*mut c_void, *const AudioBufferList, *mut f32, u32) -> u32;
 
 unsafe extern "C" {
     fn nf_live_probe(info: *mut LiveInfo, err: *mut c_char, err_len: usize) -> i32;
@@ -124,6 +145,13 @@ unsafe extern "C" {
         err_len: usize,
     ) -> i32;
     fn nf_live_stop();
+    fn nf_live_set_app_taps(
+        objects: *const u32,
+        lengths: *const u32,
+        count: u32,
+        layout: Option<LayoutFn>,
+        mix: Option<MixFn>,
+    );
     fn nf_live_is_running() -> bool;
     fn nf_live_exclusions_supported() -> bool;
     fn nf_live_tap_description_probe(
@@ -174,6 +202,25 @@ where
     if changed {
         wake_watcher();
     }
+}
+
+/// Replace the per-app levels and ducking settings. Gains, mute and ducking
+/// reach a running session immediately; a change to the set of apps that
+/// want their own tap wakes the session to rebuild.
+pub fn set_app_controls(controls: AppControls) {
+    if app_taps::store_controls(controls) {
+        wake_watcher();
+    }
+}
+
+/// True while the live session wanted per-app taps but the HAL rejected them,
+/// so those apps play through the main tap without their level or mute.
+pub fn app_taps_degraded() -> bool {
+    APP_TAPS_DEGRADED.load(Ordering::Relaxed)
+}
+
+fn note_applied(wanted: &TapPlan, applied: &TapPlan) {
+    APP_TAPS_DEGRADED.store(applied.apps != wanted.apps, Ordering::Relaxed);
 }
 
 /// True when this macOS build can exclude processes from the tap.
@@ -240,11 +287,37 @@ fn list_processes() -> Result<Vec<FfiLiveProcess>, MacAudioError> {
     }
 }
 
-fn resolve_bundles(bundles: &[String]) -> Result<Vec<u32>, MacAudioError> {
-    let processes = list_processes()?
+/// Resolve the exclusions and the apps that want their own tap.
+fn current_plan(excluded: &[String]) -> Result<TapPlan, MacAudioError> {
+    let processes: Vec<(String, u32)> = list_processes()?
         .into_iter()
-        .map(|process| (c_string(&process.bundle_id), process.object_id));
-    Ok(nf_devices::resolve_exclusion_objects(bundles, processes).objects)
+        .map(|process| (c_string(&process.bundle_id), process.object_id))
+        .collect();
+    Ok(app_taps::plan_taps(
+        excluded,
+        &app_taps::wanted_bundles(),
+        &processes,
+    ))
+}
+
+/// Hand the plan's app taps to the shim for the next pipeline.
+fn stage(plan: &TapPlan) {
+    app_taps::set_tapped(plan.bundles());
+    let objects: Vec<u32> = plan
+        .apps
+        .iter()
+        .flat_map(|(_, ids)| ids.iter().copied())
+        .collect();
+    let lengths: Vec<u32> = plan.apps.iter().map(|(_, ids)| ids.len() as u32).collect();
+    unsafe {
+        nf_live_set_app_taps(
+            objects.as_ptr(),
+            lengths.as_ptr(),
+            lengths.len() as u32,
+            Some(app_taps::publish_layout),
+            Some(mix_callback),
+        )
+    };
 }
 
 fn c_string(value: &[c_char]) -> String {
@@ -286,7 +359,8 @@ impl MacAudioSession {
 
     /// Start and exclude the given bundle IDs from capture. The list is
     /// resolved to live process objects immediately; apps that are not
-    /// running are excluded as soon as they appear.
+    /// running are excluded as soon as they appear. Apps with their own level
+    /// get their own tap the same way.
     pub fn start_with_exclusions(
         mut processor: Box<dyn StereoProcessor>,
         bundles: Vec<String>,
@@ -310,49 +384,40 @@ impl MacAudioSession {
         }
 
         let supported = exclusions_supported();
-        let initial = if supported {
-            match resolve_bundles(&bundles) {
-                Ok(objects) => objects,
+        let plan = if supported {
+            match current_plan(&bundles) {
+                Ok(plan) => plan,
                 Err(error) => {
                     // A process-list failure must not stop playback. The
                     // capability flag keeps the UI honest about exclusions.
                     eprintln!("live tap: could not resolve exclusions: {error}");
-                    Vec::new()
+                    TapPlan::default()
                 }
             }
         } else {
-            Vec::new()
+            TapPlan::default()
         };
 
         processor.prepare(info.sample_rate, 8192);
-        let mut context = Box::new(CallbackContext { processor });
+        let mut context = Box::new(CallbackContext {
+            processor,
+            mixer: AppMixer::new(),
+        });
         let ctx = (&mut *context) as *mut CallbackContext as *mut c_void;
         let mut actual = LiveInfo::default();
         let mut err = [0_i8; 512];
-        let mut applied = initial;
-        let mut started = unsafe {
-            nf_live_start_excluding(
-                applied.as_ptr(),
-                applied.len() as u32,
-                Some(callback),
-                ctx,
-                &mut actual,
-                err.as_mut_ptr(),
-                err.len(),
-            )
-        };
-        if started != 0 && !applied.is_empty() {
-            // An exclusion description the HAL rejects must not cost the user
-            // all system audio. Start unfiltered and let the watcher retry.
-            eprintln!(
-                "live tap: could not apply exclusions ({}); starting unfiltered",
-                last_error(&err)
-            );
+        let mut applied = None;
+        // A description or app-tap layout the HAL rejects must not cost the
+        // user all system audio: drop the app taps, then the exclusions, and
+        // let the watcher retry.
+        for candidate in plan.fallbacks() {
+            stage(&candidate);
+            let objects = candidate.main_exclusions();
             err = [0_i8; 512];
-            started = unsafe {
+            let started = unsafe {
                 nf_live_start_excluding(
-                    std::ptr::null(),
-                    0,
+                    objects.as_ptr(),
+                    objects.len() as u32,
                     Some(callback),
                     ctx,
                     &mut actual,
@@ -361,15 +426,25 @@ impl MacAudioSession {
                 )
             };
             if started == 0 {
-                applied = Vec::new();
+                applied = Some(candidate);
+                break;
             }
+            eprintln!(
+                "live tap: could not start with {} exclusions and {} app taps ({}); retrying with less",
+                candidate.excluded.len(),
+                candidate.apps.len(),
+                last_error(&err)
+            );
         }
-        if started != 0 {
+        let Some(applied) = applied else {
+            stage(&TapPlan::default());
             ACTIVE.store(false, Ordering::SeqCst);
             return Err(MacAudioError::CoreAudio(last_error(&err)));
-        }
+        };
+        note_applied(&plan, &applied);
         if (actual.sample_rate - info.sample_rate).abs() > 0.5 {
             unsafe { nf_live_stop() };
+            stage(&TapPlan::default());
             ACTIVE.store(false, Ordering::SeqCst);
             return Err(MacAudioError::CoreAudio(
                 "aggregate rate changed".to_string(),
@@ -438,6 +513,8 @@ impl MacAudioSession {
             let _guard = lock(&self.rebuild_lock);
             unsafe { nf_live_stop() };
         }
+        stage(&TapPlan::default());
+        note_applied(&TapPlan::default(), &TapPlan::default());
         set_watcher_wake(None);
         ACTIVE.store(false, Ordering::SeqCst);
     }
@@ -473,6 +550,21 @@ unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut 
     context.processor.process(input, output, frames as usize);
 }
 
+/// Realtime: sum the main tap and every app pair into `mixed`.
+unsafe extern "C" fn mix_callback(
+    ctx: *mut c_void,
+    input: *const AudioBufferList,
+    mixed: *mut f32,
+    max_frames: u32,
+) -> u32 {
+    if ctx.is_null() || input.is_null() || mixed.is_null() || max_frames == 0 {
+        return 0;
+    }
+    let context = &mut *(ctx as *mut CallbackContext);
+    let mixed = std::slice::from_raw_parts_mut(mixed, max_frames as usize * 2);
+    context.mixer.mix_list(&app_taps::SHARED, input, mixed) as u32
+}
+
 unsafe extern "C" fn process_list_changed(ctx: *mut c_void) {
     if ctx.is_null() {
         return;
@@ -486,7 +578,7 @@ fn spawn_watcher(
     stop: Arc<AtomicBool>,
     rebuild_lock: Arc<Mutex<()>>,
     info: Arc<Mutex<LiveInfo>>,
-    initial: Vec<u32>,
+    initial: TapPlan,
 ) -> JoinHandle<()> {
     thread::Builder::new()
         .name("nf-tap-exclusions".to_string())
@@ -508,15 +600,14 @@ fn spawn_watcher(
                     break;
                 }
 
-                let bundles = excluded_bundles();
-                let objects = match resolve_bundles(&bundles) {
-                    Ok(objects) => objects,
+                let plan = match current_plan(&excluded_bundles()) {
+                    Ok(plan) => plan,
                     Err(error) => {
                         eprintln!("live tap: could not re-resolve exclusions: {error}");
                         continue;
                     }
                 };
-                if objects == last {
+                if plan == last {
                     continue;
                 }
 
@@ -524,30 +615,39 @@ fn spawn_watcher(
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                let mut actual = LiveInfo::default();
-                let mut err = [0_i8; 512];
-                let code = unsafe {
-                    nf_live_rebuild(
-                        objects.as_ptr(),
-                        objects.len() as u32,
-                        &mut actual,
-                        err.as_mut_ptr(),
-                        err.len(),
-                    )
-                };
-                if code == 0 {
-                    *lock(&info) = actual;
-                    last = objects;
-                } else if code == 1 {
-                    // The tap restarted without the exclusion list so audio
-                    // keeps flowing. Do not record the set as applied; the
-                    // next process/list change retries it.
-                    *lock(&info) = actual;
-                    last = Vec::new();
-                    eprintln!("live tap: rebuild fell back to an unfiltered tap");
-                } else {
-                    eprintln!("live tap: exclusion rebuild failed: {}", last_error(&err));
+                for candidate in plan.fallbacks() {
+                    stage(&candidate);
+                    let objects = candidate.main_exclusions();
+                    let mut actual = LiveInfo::default();
+                    let mut err = [0_i8; 512];
+                    let code = unsafe {
+                        nf_live_rebuild(
+                            objects.as_ptr(),
+                            objects.len() as u32,
+                            &mut actual,
+                            err.as_mut_ptr(),
+                            err.len(),
+                        )
+                    };
+                    if code == 0 {
+                        *lock(&info) = actual;
+                        last = candidate;
+                        break;
+                    } else if code == 1 {
+                        // The tap restarted unfiltered and without app taps,
+                        // so audio keeps flowing. Try a smaller plan; if none
+                        // applies, the next process/list change retries.
+                        *lock(&info) = actual;
+                        stage(&TapPlan::default());
+                        last = TapPlan::default();
+                        eprintln!("live tap: rebuild fell back to an unfiltered tap");
+                    } else {
+                        stage(&TapPlan::default());
+                        eprintln!("live tap: exclusion rebuild failed: {}", last_error(&err));
+                        break;
+                    }
                 }
+                note_applied(&plan, &last);
             }
         })
         .expect("spawn tap exclusion watcher")

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "app_taps.h"
 
 #define NF_LIVE_BUNDLE_MAX 256
 #define NF_LIVE_MAX_FRAMES 8192
@@ -159,14 +160,22 @@ static OSStatus live_io_proc(AudioObjectID device,
     }
 
     if (!g_running || !g_process || !input_data || input_data->mNumberBuffers == 0) return noErr;
-    const AudioBuffer *source = &input_data->mBuffers[0];
-    if (!source->mData || source->mNumberChannels != 2) return noErr;
+    uint32_t frames = 0;
+    NFAppMixFn app_mix = nf_app_taps_mixer();
+    if (app_mix) {
+        // Per-app taps: Rust sums the main tap and every app pair into g_input.
+        frames = app_mix(g_ctx, input_data, g_input, g_max_frames);
+        if (frames == 0 || frames > g_max_frames) return noErr;
+    } else {
+        const AudioBuffer *source = &input_data->mBuffers[0];
+        if (!source->mData || source->mNumberChannels != 2) return noErr;
 
-    const uint32_t frames = (uint32_t)(source->mDataByteSize / (2 * sizeof(float)));
-    if (frames == 0 || frames > g_max_frames) return noErr;
+        frames = (uint32_t)(source->mDataByteSize / (2 * sizeof(float)));
+        if (frames == 0 || frames > g_max_frames) return noErr;
 
-    const float *input = (const float *)source->mData;
-    for (uint32_t i = 0; i < frames * 2; i++) g_input[i] = input[i];
+        const float *input = (const float *)source->mData;
+        for (uint32_t i = 0; i < frames * 2; i++) g_input[i] = input[i];
+    }
     memset(g_output, 0, frames * 2 * sizeof(float));
     g_process(g_ctx, g_input, g_output, frames);
 
@@ -195,6 +204,7 @@ static void cleanup_pipeline(void) {
         AudioHardwareDestroyAggregateDevice(g_aggregate);
         g_aggregate = kAudioObjectUnknown;
     }
+    nf_app_taps_destroy();
     if (g_tap != kAudioObjectUnknown) {
         AudioHardwareDestroyProcessTap(g_tap);
         g_tap = kAudioObjectUnknown;
@@ -289,13 +299,20 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         @kAudioSubTapDriftCompensationKey: @YES,
         @kAudioSubTapDriftCompensationQualityKey: @(kAudioAggregateDriftCompensationHighQuality),
     };
+    NSMutableArray *tap_list = [NSMutableArray arrayWithObject:tap_entry];
+    if (nf_app_taps_create(tap_list, err, err_len) != 0) {
+        CFRelease(tap_uid_ref);
+        CFRelease(output_uid_ref);
+        cleanup_pipeline();
+        return -13;
+    }
     NSDictionary *aggregate_description = @{
         @kAudioAggregateDeviceNameKey: @"Neutrafi Live Aggregate",
         @kAudioAggregateDeviceUIDKey: aggregate_uid,
         @kAudioAggregateDeviceIsPrivateKey: @YES,
         @kAudioAggregateDeviceMainSubDeviceKey: output_uid,
         @kAudioAggregateDeviceSubDeviceListKey: @[subdevice],
-        @kAudioAggregateDeviceTapListKey: @[tap_entry],
+        @kAudioAggregateDeviceTapListKey: tap_list,
         @kAudioAggregateDeviceTapAutoStartKey: @YES,
         @kAudioAggregateDeviceIsStackedKey: @NO,
     };
@@ -323,6 +340,11 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         cleanup_pipeline();
         set_error(err, err_len, "unsupported aggregate buffer size");
         return -8;
+    }
+    // Published once, before the IOProc exists; rejected layouts fail the start.
+    if (nf_app_taps_publish(aggregate, actual_rate, err, err_len) != 0) {
+        cleanup_pipeline();
+        return -14;
     }
 
     // Allocate the maximum buffer once. A rebuild can change the aggregate
@@ -433,6 +455,8 @@ int nf_live_rebuild(const uint32_t *objects,
         int code = start_pipeline(excluded, info, err, err_len);
         if (code != 0) {
             char ignored[256] = {0};
+            // Fail open: the unfiltered tap carries every app, so no app taps.
+            nf_app_taps_clear_plan();
             int fallback = start_pipeline(@[], info, ignored, sizeof(ignored));
             if (fallback == 0) {
                 // Tell the caller the exclusions were not applied so it can

@@ -332,7 +332,12 @@ fn mac_audio_status(state: &State<'_, AppState>) -> Result<AudioStatus, String> 
                 running: session.is_running(),
                 sample_rate: info.sample_rate,
                 buffer_frames: info.buffer_frames,
-                message: "System audio is routed through Neutrafi.".to_string(),
+                message: if nf_audio_macos::app_taps_degraded() {
+                    "System audio is routed through Neutrafi. Per-app levels are off: the app taps could not start."
+                } else {
+                    "System audio is routed through Neutrafi."
+                }
+                .to_string(),
             })
         }
         None => Ok(AudioStatus {

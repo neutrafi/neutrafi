@@ -164,6 +164,9 @@ pub struct ProcessAudioCapability {
     /// True when the live tap can omit a process from its capture, so an
     /// excluded app keeps its direct output path.
     pub exclusions: bool,
+    /// True when per-app peaks can lower other apps while a call app speaks.
+    #[serde(default)]
+    pub ducking: bool,
     pub detail: Option<String>,
 }
 
@@ -174,6 +177,7 @@ impl ProcessAudioCapability {
             per_app_volume: false,
             per_app_mute: false,
             exclusions: false,
+            ducking: false,
             detail: Some(detail.into()),
         }
     }
@@ -185,18 +189,31 @@ impl ProcessAudioCapability {
             per_app_volume: false,
             per_app_mute: false,
             exclusions: false,
+            ducking: false,
             detail: Some(detail.into()),
         }
     }
 
-    /// The live tap can exclude processes even though per-app gain is still
-    /// out of scope for this slice.
+    /// The live tap can exclude processes but has no per-process gain.
     pub fn listing_with_exclusions(detail: impl Into<String>) -> Self {
         Self {
             list_processes: true,
             per_app_volume: false,
             per_app_mute: false,
             exclusions: true,
+            ducking: false,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// Private per-app taps: exclusions, per-app level and mute, and ducking.
+    pub fn per_app(detail: impl Into<String>) -> Self {
+        Self {
+            list_processes: true,
+            per_app_volume: true,
+            per_app_mute: true,
+            exclusions: true,
+            ducking: true,
             detail: Some(detail.into()),
         }
     }
