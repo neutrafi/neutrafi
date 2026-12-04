@@ -304,6 +304,14 @@ fn current_plan(excluded: &[String]) -> Result<TapPlan, MacAudioError> {
     ))
 }
 
+/// Process objects for the excluded bundles, for group playback's tap.
+fn resolve_bundles(bundles: &[String]) -> Result<Vec<u32>, MacAudioError> {
+    let processes = list_processes()?
+        .into_iter()
+        .map(|process| (c_string(&process.bundle_id), process.object_id));
+    Ok(nf_devices::resolve_exclusion_objects(bundles, processes).objects)
+}
+
 /// Hand the plan's app taps to the shim for the next pipeline.
 fn stage(plan: &TapPlan) {
     app_taps::set_tapped(plan.bundles());
