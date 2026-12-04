@@ -15,6 +15,7 @@ pub mod ids {
     pub const AB: &str = "ab";
     pub const SETTINGS: &str = "settings";
     pub const QUIT: &str = "quit";
+    pub const VOLUME_KEYS: &str = "volume_keys";
     pub const PROFILE_PREFIX: &str = "profile:";
     pub const OUTPUT_PREFIX: &str = "output:";
 }
@@ -28,13 +29,12 @@ pub struct Choice {
 /// Mute state of the active output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mute {
-    /// The output has no writable mute. There is no software mute stage, so
-    /// the item stays visible but disabled (HOM-09).
+    /// The active output could not be read; the item stays visible but
+    /// disabled (HOM-09).
     #[default]
     Unavailable,
-    Hardware {
-        muted: bool,
-    },
+    /// Hardware mute when the output has one, else Neutrafi's software mute.
+    Available { muted: bool },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -55,6 +55,9 @@ pub struct TrayState {
     pub processing_supported: bool,
     /// Name of the route the A/B switch would move to, when a pair is set.
     pub ab_target: Option<String>,
+    /// Whether the volume keys go through Neutrafi; `None` where key capture
+    /// is unsupported (Linux).
+    pub volume_keys: Option<bool>,
 }
 
 impl TrayState {
@@ -183,7 +186,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     });
 
     let (muted, mute_enabled) = match state.mute {
-        Mute::Hardware { muted } => (muted, true),
+        Mute::Available { muted } => (muted, true),
         Mute::Unavailable => (false, false),
     };
     entries.push(check(ids::MUTE, "Mute", muted, mute_enabled));
@@ -212,8 +215,14 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     if let Some(target) = &state.ab_target {
         entries.push(item(ids::AB, &format!("A/B: switch to {target}"), true));
     }
-    // Reserved: the "Volume keys control Neutrafi" check item (media-key
-    // capture work) goes here, after the audio toggles.
+    if let Some(enabled) = state.volume_keys {
+        entries.push(check(
+            ids::VOLUME_KEYS,
+            "Volume keys control Neutrafi",
+            enabled,
+            true,
+        ));
+    }
     entries.push(Entry::Separator);
 
     entries.push(item(ids::SETTINGS, "Settings…", true));
@@ -233,6 +242,7 @@ pub enum Action<'a> {
     Processing,
     Bypass,
     SwitchAb,
+    VolumeKeys,
     Settings,
     Quit,
 }
@@ -251,6 +261,7 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
         ids::PROCESSING => Action::Processing,
         ids::BYPASS => Action::Bypass,
         ids::AB => Action::SwitchAb,
+        ids::VOLUME_KEYS => Action::VolumeKeys,
         ids::SETTINGS => Action::Settings,
         ids::QUIT => Action::Quit,
         _ => return None,
@@ -278,12 +289,13 @@ mod tests {
             ],
             active_output: Some("usb".to_string()),
             outputs_known: true,
-            mute: Mute::Hardware { muted: false },
+            mute: Mute::Available { muted: false },
             correction_enabled: true,
             bypassed: false,
             processing: true,
             processing_supported: true,
             ab_target: None,
+            volume_keys: None,
         }
     }
 
@@ -354,9 +366,20 @@ mod tests {
     }
 
     #[test]
-    fn mute_without_a_hardware_control_is_disabled() {
+    fn volume_keys_item_follows_platform_support() {
+        let mut state = TrayState::default();
+        assert!(!menu_entries(&state)
+            .iter()
+            .any(|entry| matches!(entry, Entry::Check { id, .. } if id == ids::VOLUME_KEYS)));
+        state.volume_keys = Some(true);
+        assert!(checked(&menu_entries(&state), ids::VOLUME_KEYS));
+        assert_eq!(parse_action(ids::VOLUME_KEYS), Some(Action::VolumeKeys));
+    }
+
+    #[test]
+    fn mute_is_disabled_only_when_the_output_is_unknown() {
         let mut state = live_state();
-        state.mute = Mute::Hardware { muted: true };
+        state.mute = Mute::Available { muted: true };
         assert!(checked(&menu_entries(&state), ids::MUTE));
         state.mute = Mute::Unavailable;
         let entries = menu_entries(&state);

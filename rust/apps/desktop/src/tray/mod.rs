@@ -180,8 +180,6 @@ struct DeviceView {
     name: String,
     kind: String,
     connected: bool,
-    mute_writable: bool,
-    muted: bool,
 }
 
 #[derive(Deserialize)]
@@ -218,6 +216,24 @@ async fn gather(app: &AppHandle) -> TrayState {
         }
         state.processing = crate::live_tap_running(&app_state);
     }
+    {
+        let app = app.clone();
+        if let Ok(change) = tauri::async_runtime::spawn_blocking(move || {
+            let app_state = app.state::<AppState>();
+            crate::volume_control::current(
+                device_commands::service().backend(),
+                &app_state.correction,
+            )
+        })
+        .await
+        {
+            state.mute = Mute::Available {
+                muted: change.muted,
+            };
+        }
+    }
+    let keys = crate::media_keys::media_keys_status();
+    state.volume_keys = (keys.platform != "linux").then_some(keys.enabled);
 
     if let Some(outputs) = read_outputs(app).await {
         apply_outputs(&mut state, outputs);
@@ -246,14 +262,6 @@ fn apply_outputs(state: &mut TrayState, view: OutputsView) {
         })
         .collect();
     state.active_output = view.active_output_id.clone();
-    state.mute = view
-        .devices
-        .iter()
-        .find(|device| Some(&device.id) == view.active_output_id.as_ref())
-        .filter(|device| device.mute_writable)
-        .map_or(Mute::Unavailable, |device| Mute::Hardware {
-            muted: device.muted,
-        });
     // Same choice as `outputs_switch_ab`: from the first route go to the
     // second, from anything else go to the first.
     if let [first, second] = view.ab_pair.as_slice() {
@@ -409,6 +417,18 @@ fn on_menu(app: &AppHandle, id: &str) {
             });
         }
         Action::Mute => toggle_mute(app),
+        Action::VolumeKeys => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let enabled = !crate::media_keys::media_keys_status().enabled;
+                if let Err(error) =
+                    crate::media_keys::media_keys_set_enabled(app.clone(), enabled).await
+                {
+                    report(&app, "Couldn't change volume keys.", &error.message);
+                }
+                refresh(&app);
+            });
+        }
     }
     refresh(app);
 }
@@ -550,31 +570,20 @@ async fn active_profile_id(app: &AppHandle) -> Option<String> {
         .flatten()
 }
 
-/// HOM-09 hardware mute. There is no software mute stage yet, so the menu
-/// item is disabled when the output has no writable mute.
+/// HOM-09: the same mute the volume keys toggle (hardware when the output has
+/// one, else Neutrafi's software mute).
 fn toggle_mute(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let Some(outputs) = read_outputs(&app).await else {
-            return;
-        };
-        let Some(device) = outputs
-            .devices
-            .into_iter()
-            .find(|device| Some(&device.id) == outputs.active_output_id.as_ref())
-            .filter(|device| device.mute_writable)
-        else {
-            return;
-        };
-        let result = device_commands::outputs_set_device_mute(
-            app.clone(),
-            app.state(),
-            device.id,
-            !device.muted,
-        )
+        let worker = app.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            crate::volume_control::apply_toggle_mute(&worker)
+        })
         .await;
-        if let Err(error) = result {
-            report(&app, "Couldn't change mute.", &error.message);
+        match result {
+            Ok(Ok(_)) => crate::osd::poke(),
+            Ok(Err(error)) => report(&app, "Couldn't change mute.", &error.message),
+            Err(error) => report(&app, "Couldn't change mute.", &error.to_string()),
         }
         refresh(&app);
     });

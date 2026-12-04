@@ -158,12 +158,12 @@ fn held_key() -> Option<Key> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaKeysStatus {
-    enabled: bool,
+    pub(crate) enabled: bool,
     /// Accessibility trust on macOS; always true on Windows; false on Linux.
-    trusted: bool,
+    pub(crate) trusted: bool,
     /// The tap or hook is installed and receiving keys.
-    active: bool,
-    platform: &'static str,
+    pub(crate) active: bool,
+    pub(crate) platform: &'static str,
 }
 
 fn status() -> MediaKeysStatus {
