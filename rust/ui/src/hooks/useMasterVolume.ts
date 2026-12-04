@@ -6,6 +6,7 @@ import {
   setSoftwareVolume,
   type AudioDevice,
 } from '@/lib/outputsApi'
+import { subscribeVolumeChanges } from '@/lib/volumeApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 export type MasterVolumeMode = 'hardware' | 'software'
@@ -30,6 +31,7 @@ export const SOFTWARE_INACTIVE_REASON =
  * The master knob drives the active output's own volume when the device is
  * writable (`outputs_set_device_volume`). Otherwise it drives Neutrafi's
  * software volume (`software_volume_set`), which applies in the tap path.
+ * `volume://changed` keeps it in step with the volume keys and other windows.
  */
 export function useMasterVolume(): MasterVolume {
   const [device, setDevice] = useState<AudioDevice | null>(null)
@@ -40,6 +42,7 @@ export function useMasterVolume(): MasterVolume {
   const deviceIdRef = useRef<string | null>(null)
   const modeRef = useRef<MasterVolumeMode>('software')
   const throttleRef = useRef<VolumeThrottle | null>(null)
+  const lastLocalRef = useRef(0)
 
   const mode: MasterVolumeMode = device?.volumeWritable ? 'hardware' : 'software'
   useEffect(() => {
@@ -64,13 +67,28 @@ export function useMasterVolume(): MasterVolume {
       .catch(() => {
         if (!cancelled) setLoaded(true)
       })
+    let unlisten: (() => void) | undefined
+    void subscribeVolumeChanges((change) => {
+      if (change.path === 'software') setSoftwareLevel(change.level)
+      else
+        setDevice((current) =>
+          current ? { ...current, volumeLevel: change.level, muted: change.muted } : current,
+        )
+      // An echo of this knob's own drag must not snap it back mid-gesture.
+      if (Date.now() - lastLocalRef.current > 250) setDraft(null)
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
     return () => {
       cancelled = true
+      unlisten?.()
       throttleRef.current?.cancel()
     }
   }, [])
 
   const setValue = useCallback((percent: number) => {
+    lastLocalRef.current = Date.now()
     setDraft(percent)
     throttleRef.current ??= new VolumeThrottle({
       intervalMs: 30,

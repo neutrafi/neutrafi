@@ -194,6 +194,9 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
             "systemAudio" => {
                 Some("x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")
             }
+            "accessibility" => Some(
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+            ),
             _ => None,
         }
     } else if cfg!(windows) {

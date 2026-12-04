@@ -33,7 +33,7 @@ export interface HostPermissions {
   canOpenSettings: boolean
 }
 
-export type PermissionPane = 'microphone' | 'systemAudio'
+export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 
 export type PluginFormat = 'AU' | 'VST3' | 'CLAP'
 

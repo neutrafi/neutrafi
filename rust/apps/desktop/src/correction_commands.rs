@@ -67,6 +67,8 @@ pub struct CorrectionControl {
     live_rate: Arc<AtomicU32>,
     /// Software volume level `0.0..=1.0` as f32 bits, read by the live chain.
     software_volume: Arc<AtomicU32>,
+    /// Software mute, read by the live chain. Not persisted: a restart is never silent.
+    software_muted: Arc<AtomicBool>,
 }
 
 impl Default for CorrectionControl {
@@ -74,6 +76,7 @@ impl Default for CorrectionControl {
         let sample_rate = 48_000;
         Self {
             software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
+            software_muted: Arc::new(AtomicBool::new(false)),
             settings: CorrectionSettings::none(),
             delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
@@ -109,6 +112,14 @@ impl CorrectionControl {
         self.software_volume
             .store(level.to_bits(), Ordering::Relaxed);
         Ok(())
+    }
+
+    pub fn software_muted(&self) -> bool {
+        self.software_muted.load(Ordering::Relaxed)
+    }
+
+    pub fn set_software_muted(&self, muted: bool) {
+        self.software_muted.store(muted, Ordering::Relaxed);
     }
 
     /// Current snapshot for the UI and tests.
@@ -415,6 +426,7 @@ impl CorrectionControl {
             tone_consumer,
             live_rate: Arc::clone(&self.live_rate),
             software_volume: Arc::clone(&self.software_volume),
+            software_muted: Arc::clone(&self.software_muted),
         })
     }
 
@@ -448,6 +460,8 @@ pub struct CorrectionRuntime {
     pub live_rate: Arc<AtomicU32>,
     /// Software volume level shared with the control side.
     pub software_volume: Arc<AtomicU32>,
+    /// Software mute shared with the control side.
+    pub software_muted: Arc<AtomicBool>,
 }
 
 /// A tone engine and the whole-chain headroom of both branches computed for it,

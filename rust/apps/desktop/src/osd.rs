@@ -1,0 +1,176 @@
+//! Neutrafi's volume on-screen display: a small transparent window (`osd`)
+//! that shows on a volume-key action and hides 1.5 s after the last one. It
+//! never takes focus or activates Neutrafi. The React view
+//! (`index.html?view=osd`) renders from `volume://changed`.
+
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::OnceLock;
+use std::time::Duration;
+use tauri::{
+    App, AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, WindowEvent,
+};
+
+pub const LABEL: &str = "osd";
+const WIDTH: f64 = 240.0;
+const HEIGHT: f64 = 64.0;
+/// Gap between the OSD and the bottom of the monitor's work area, logical px.
+const BOTTOM_GAP: f64 = 90.0;
+const HIDE_AFTER: Duration = Duration::from_millis(1500);
+
+static POKE: OnceLock<Sender<()>> = OnceLock::new();
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn nf_osd_configure(window: *mut std::ffi::c_void);
+    fn nf_osd_show(window: *mut std::ffi::c_void);
+    fn nf_osd_hide(window: *mut std::ffi::c_void);
+}
+
+/// Create the hidden OSD window and its show/hide thread. Call from setup
+/// (main thread).
+pub fn install(app: &App) -> tauri::Result<()> {
+    let window =
+        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=osd".into()))
+            .title("Neutrafi volume")
+            .inner_size(WIDTH, HEIGHT)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .visible_on_all_workspaces(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .focusable(false)
+            .visible(false)
+            .build()?;
+    window.set_ignore_cursor_events(true)?;
+    #[cfg(target_os = "macos")]
+    unsafe {
+        nf_osd_configure(window.ns_window()?)
+    };
+    // A hidden OSD must not keep the app alive once the main window is gone.
+    if let Some(main) = app.get_webview_window("main") {
+        let osd = window.clone();
+        main.on_window_event(move |event| {
+            if let WindowEvent::Destroyed = event {
+                let _ = osd.destroy();
+            }
+        });
+    }
+
+    let (sender, receiver) = mpsc::channel::<()>();
+    let _ = POKE.set(sender);
+    let handle = app.handle().clone();
+    std::thread::Builder::new()
+        .name("neutrafi-osd".into())
+        .spawn(move || {
+            while receiver.recv().is_ok() {
+                show(&handle);
+                loop {
+                    match receiver.recv_timeout(HIDE_AFTER) {
+                        Ok(()) => continue,
+                        Err(RecvTimeoutError::Timeout) => break,
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                }
+                hide(&handle);
+            }
+        })?;
+    Ok(())
+}
+
+/// Show the OSD (or keep it up) after a volume change.
+pub fn poke() {
+    if let Some(sender) = POKE.get() {
+        let _ = sender.send(());
+    }
+}
+
+/// Top-left corner, physical px: bottom-centre of `work`, `gap` above its bottom.
+fn origin(work: (i32, i32, u32, u32), size: (u32, u32), gap: u32) -> (i32, i32) {
+    let (x, y, width, height) = work;
+    let left = x + (width as i32 - size.0 as i32) / 2;
+    let top = y + height as i32 - size.1 as i32 - gap as i32;
+    (left, top.max(y))
+}
+
+fn place(app: &AppHandle, window: &WebviewWindow) {
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|cursor| app.monitor_from_point(cursor.x, cursor.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let _ = window.set_size(LogicalSize::new(WIDTH, HEIGHT));
+    let area = monitor.work_area();
+    let size = (
+        (WIDTH * scale).round() as u32,
+        (HEIGHT * scale).round() as u32,
+    );
+    let (left, top) = origin(
+        (
+            area.position.x,
+            area.position.y,
+            area.size.width,
+            area.size.height,
+        ),
+        size,
+        (BOTTOM_GAP * scale).round() as u32,
+    );
+    let _ = window.set_position(PhysicalPosition::new(left, top));
+}
+
+fn show(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    place(app, &window);
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Ok(ns_window) = target.ns_window() {
+                unsafe { nf_osd_show(ns_window) };
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.show();
+}
+
+fn hide(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return;
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let target = window.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Ok(ns_window) = target.ns_window() {
+                unsafe { nf_osd_hide(ns_window) };
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = window.hide();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin;
+
+    #[test]
+    fn sits_bottom_centre_above_the_gap() {
+        // 1440x875 work area at 2x, OSD 480x128, gap 180.
+        assert_eq!(origin((0, 50, 2880, 1750), (480, 128), 180), (1200, 1492));
+        // A secondary monitor to the left keeps its own origin.
+        assert_eq!(origin((-1920, 0, 1920, 1080), (240, 64), 90), (-1080, 926));
+        // Never above the work area on a tiny screen.
+        assert_eq!(origin((0, 0, 200, 100), (240, 64), 90), (-20, 0));
+    }
+}

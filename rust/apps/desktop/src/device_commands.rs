@@ -135,12 +135,21 @@ struct DeviceSettings {
     /// Software volume `0.0..=1.0` for outputs without hardware volume.
     #[serde(default = "unity_level")]
     software_volume: f32,
+    /// Neutrafi handles the keyboard volume keys. On by default.
+    #[serde(default = "enabled_by_default")]
+    media_keys_enabled: bool,
+    /// The Accessibility prompt was shown once already.
+    media_keys_prompted: bool,
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
 }
 
 fn unity_level() -> f32 {
     1.0
+}
+
+fn enabled_by_default() -> bool {
+    true
 }
 
 impl Default for DeviceSettings {
@@ -155,6 +164,8 @@ impl Default for DeviceSettings {
             fallback: "system".to_string(),
             return_when_reappears: false,
             software_volume: unity_level(),
+            media_keys_enabled: true,
+            media_keys_prompted: false,
             extra: BTreeMap::new(),
         }
     }
@@ -1544,17 +1555,49 @@ pub async fn software_volume_set(
         .map_err(|_| CommandError::internal("correction state lock poisoned"))?
         .set_software_volume(level)
         .map_err(|message| CommandError::new("software_volume.invalid", message))?;
-    let path = device_settings_path(&app)?;
+    let worker_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = settings_guard();
-        let mut settings = DeviceSettings::load(&path)?;
-        settings.software_volume = level;
-        settings.save(&path)?;
+        save_software_volume(&worker_app, level)?;
+        crate::volume_control::emit_current(&worker_app, None);
         Ok::<(), CommandError>(())
     })
     .await
     .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))??;
     software_volume_state(&state)
+}
+
+/// Save the software volume for the next launch. Blocking.
+pub(crate) fn save_software_volume(app: &AppHandle, level: f32) -> Result<(), CommandError> {
+    let path = device_settings_path(app)?;
+    let _guard = settings_guard();
+    let mut settings = DeviceSettings::load(&path)?;
+    settings.software_volume = level;
+    settings.save(&path)?;
+    Ok(())
+}
+
+/// Saved volume-key preference: `(enabled, prompted)`. Unreadable settings
+/// give the defaults.
+pub(crate) fn media_keys_pref(app: &AppHandle) -> (bool, bool) {
+    let settings = device_settings_path(app)
+        .ok()
+        .and_then(|path| DeviceSettings::load(&path).ok())
+        .unwrap_or_default();
+    (settings.media_keys_enabled, settings.media_keys_prompted)
+}
+
+pub(crate) fn save_media_keys_pref(
+    app: &AppHandle,
+    enabled: bool,
+    prompted: bool,
+) -> Result<(), CommandError> {
+    let path = device_settings_path(app)?;
+    let _guard = settings_guard();
+    let mut settings = DeviceSettings::load(&path)?;
+    settings.media_keys_enabled = enabled;
+    settings.media_keys_prompted = prompted;
+    settings.save(&path)?;
+    Ok(())
 }
 
 /// Set the device's own master volume.
@@ -1571,6 +1614,7 @@ pub async fn outputs_set_device_volume(
     device_id: String,
     percent: f32,
 ) -> Result<OutputsState, CommandError> {
+    let event_app = app.clone();
     output_command(app, profiles, move |service, _, _| {
         if !percent.is_finite() || !(0.0..=100.0).contains(&percent) {
             return Err(CommandError::new(
@@ -1594,6 +1638,8 @@ pub async fn outputs_set_device_volume(
             }
         }
         volume_coalescer().submit(device_id.clone(), percent / 100.0);
+        // The coalescer has not written yet, so report the requested level.
+        crate::volume_control::emit_current(&event_app, Some((&device_id, percent / 100.0)));
         Ok(())
     })
     .await
@@ -1606,8 +1652,10 @@ pub async fn outputs_set_device_mute(
     device_id: String,
     muted: bool,
 ) -> Result<OutputsState, CommandError> {
+    let event_app = app.clone();
     output_command(app, profiles, move |service, _, _| {
         service.backend().set_mute(&device_id, muted)?;
+        crate::volume_control::emit_current(&event_app, None);
         Ok(())
     })
     .await

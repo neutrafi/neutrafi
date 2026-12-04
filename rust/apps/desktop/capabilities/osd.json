@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "osd",
+  "description": "Volume display window: listens to volume events and reads the current volume",
+  "windows": ["osd"],
+  "permissions": ["core:event:default"]
+}

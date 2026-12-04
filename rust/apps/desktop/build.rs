@@ -1,3 +1,14 @@
 fn main() {
+    println!("cargo:rerun-if-changed=src/media_keys/macos.m");
+    println!("cargo:rerun-if-changed=src/osd/macos.m");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        cc::Build::new()
+            .file("src/media_keys/macos.m")
+            .file("src/osd/macos.m")
+            .flag("-fobjc-arc")
+            .compile("neutrafi_desktop_native");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=ApplicationServices");
+    }
     tauri_build::build()
 }

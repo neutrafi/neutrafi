@@ -8,11 +8,14 @@ mod host_commands;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
 mod measure_commands;
+mod media_keys;
+mod osd;
 mod plugin_ipc;
 mod profile_store;
 mod remote_commands;
 mod room_commands;
 mod tray;
+mod volume_control;
 
 use correction_commands::CorrectionControl;
 use nf_apo::{export, parse};
@@ -648,6 +651,10 @@ fn main() {
             if let Err(error) = tray::install(app) {
                 eprintln!("Neutrafi tray icon is unavailable: {error}");
             }
+            if let Err(error) = osd::install(app) {
+                eprintln!("Neutrafi volume display is unavailable: {error}");
+            }
+            media_keys::install(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -737,6 +744,11 @@ fn main() {
             device_commands::software_volume_get,
             device_commands::software_volume_set,
             device_commands::outputs_set_device_mute,
+            volume_control::volume_get,
+            volume_control::volume_step,
+            volume_control::volume_toggle_mute,
+            media_keys::media_keys_status,
+            media_keys::media_keys_set_enabled,
             device_commands::devices_watch_start,
             device_commands::apps_state,
             device_commands::apps_set_level,

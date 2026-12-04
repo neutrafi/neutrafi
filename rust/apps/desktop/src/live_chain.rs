@@ -28,9 +28,11 @@ use std::sync::Arc;
 /// Software volume gain: `gain = level^2`, a power taper (unity at 1.0, exact
 /// silence at 0, -6 dB at 0.5). Its level is `0.0..=1.0`, so it only attenuates.
 /// The gain follows the level through a one-pole smoother with a 10 ms time
-/// constant, so a drag never zippers.
+/// constant, so a drag never zippers. Mute ramps to silence through the same
+/// smoother, so it never clicks.
 pub struct SoftwareVolume {
     level: Arc<AtomicU32>,
+    muted: Arc<AtomicBool>,
     gain: f32,
     coeff: f32,
 }
@@ -40,9 +42,10 @@ impl SoftwareVolume {
     /// Below this distance the gain snaps to its target, so unity is reached exactly.
     const SNAP: f32 = 1.0e-6;
 
-    pub fn new(level: Arc<AtomicU32>) -> Self {
+    pub fn new(level: Arc<AtomicU32>, muted: Arc<AtomicBool>) -> Self {
         Self {
             level,
+            muted,
             gain: 1.0,
             coeff: 1.0,
         }
@@ -57,6 +60,9 @@ impl SoftwareVolume {
 
     /// Current level squared, clamped to `0..=1`. A non-finite level passes at unity.
     fn target(&self) -> f32 {
+        if self.muted.load(Ordering::Relaxed) {
+            return 0.0;
+        }
         let level = f32::from_bits(self.level.load(Ordering::Relaxed));
         let level = if level.is_finite() {
             level.clamp(0.0, 1.0)
@@ -71,10 +77,12 @@ impl SoftwareVolume {
         let target = self.target();
         for sample in samples.iter_mut() {
             let distance = target - self.gain;
-            self.gain = if distance.abs() < Self::SNAP {
+            let next = self.gain + distance * self.coeff;
+            // Near unity the step can round to nothing in f32; snap then too.
+            self.gain = if distance.abs() < Self::SNAP || next == self.gain {
                 target
             } else {
-                self.gain + distance * self.coeff
+                next
             };
             *sample *= self.gain;
         }
@@ -106,7 +114,7 @@ impl LiveChain {
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
-            volume: SoftwareVolume::new(runtime.software_volume),
+            volume: SoftwareVolume::new(runtime.software_volume, runtime.software_muted),
         };
         chain
             .correction
@@ -378,7 +386,7 @@ mod software_volume_tests {
 
     fn volume(level: f32) -> (Arc<AtomicU32>, SoftwareVolume) {
         let shared = Arc::new(AtomicU32::new(level.to_bits()));
-        let mut stage = SoftwareVolume::new(Arc::clone(&shared));
+        let mut stage = SoftwareVolume::new(Arc::clone(&shared), Arc::new(AtomicBool::new(false)));
         stage.prepare(RATE);
         (shared, stage)
     }
@@ -460,5 +468,29 @@ mod software_volume_tests {
         let mut samples = input.clone();
         stage.apply(&mut samples);
         assert_eq!(samples, input);
+    }
+
+    #[test]
+    fn mute_ramps_to_silence_without_a_step_and_restores_the_level() {
+        let level = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+        let muted = Arc::new(AtomicBool::new(false));
+        let mut stage = SoftwareVolume::new(Arc::clone(&level), Arc::clone(&muted));
+        stage.prepare(RATE);
+        muted.store(true, Ordering::Relaxed);
+        let coeff = 1.0 - (-1.0 / (0.010 * RATE as f32)).exp();
+        let mut previous = 1.0_f32;
+        for _ in 0..40 {
+            let mut samples = vec![1.0_f32; 512];
+            stage.apply(&mut samples);
+            for gain in samples {
+                assert!(previous - gain <= coeff + 1e-6, "mute clicked");
+                previous = gain;
+            }
+        }
+        assert_eq!(previous, 0.0);
+        muted.store(false, Ordering::Relaxed);
+        let mut samples = vec![1.0_f32; 16_384];
+        stage.apply(&mut samples);
+        assert_eq!(*samples.last().unwrap(), 1.0);
     }
 }

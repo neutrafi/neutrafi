@@ -8,7 +8,10 @@ import {
   type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
+import { subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import { SOFTWARE_INACTIVE_REASON, useMasterVolume } from './useMasterVolume'
+
+vi.mock('@/lib/volumeApi', () => ({ subscribeVolumeChanges: vi.fn() }))
 
 vi.mock('@/lib/outputsApi', () => ({
   getOutputsState: vi.fn(),
@@ -39,7 +42,15 @@ function outputs(device: AudioDevice): OutputsState {
 }
 
 describe('useMasterVolume', () => {
+  let emit: (change: VolumeChange) => void = () => {}
+
   beforeEach(() => {
+    vi.mocked(subscribeVolumeChanges)
+      .mockReset()
+      .mockImplementation(async (onChange) => {
+        emit = onChange
+        return () => {}
+      })
     vi.mocked(getOutputsState).mockReset()
     vi.mocked(getSoftwareVolume).mockReset()
     vi.mocked(setDeviceVolume)
@@ -103,5 +114,27 @@ describe('useMasterVolume', () => {
     await waitFor(() => expect(result.current.writable).toBe(true))
     expect(result.current.mode).toBe('software')
     expect(result.current.value).toBe(100)
+  })
+
+  it('follows volume key changes from the backend', async () => {
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
+    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 1, active: true })
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.value).toBe(50))
+    await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
+
+    act(() => emit({ level: 0.5625, muted: false, path: 'usb', deviceName: 'Main Output' }))
+    expect(result.current.value).toBe(56)
+  })
+
+  it('follows software volume changes', async () => {
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({ volumeWritable: false })))
+    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.5, active: true })
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.value).toBe(50))
+    await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
+
+    act(() => emit({ level: 0.4375, muted: false, path: 'software', deviceName: null }))
+    expect(result.current.value).toBe(44)
   })
 })

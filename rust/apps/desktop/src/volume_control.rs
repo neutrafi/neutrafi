@@ -1,0 +1,355 @@
+//! One volume control for the active output, shared by the keyboard volume
+//! keys and the UI so every source agrees.
+//!
+//! Volume: the output's own level when the device reports it writable
+//! (`hardware`, `virtualMain` or `usb`), otherwise Neutrafi's software volume.
+//! Mute: the device mute when it is writable, otherwise the software mute.
+//! Every change from any source is broadcast as `volume://changed`.
+
+use crate::correction_commands::CorrectionControl;
+use crate::{AppState, CommandError};
+use nf_devices::{DeviceBackend, DeviceError, DeviceMute, DeviceVolume};
+use serde::Serialize;
+use std::sync::{Mutex, MutexGuard};
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const VOLUME_EVENT: &str = "volume://changed";
+/// One volume-key press, like macOS.
+pub const STEP: f32 = 1.0 / 16.0;
+/// Option+Shift volume-key press, like macOS.
+pub const FINE_STEP: f32 = 1.0 / 64.0;
+
+/// Payload of `volume://changed` and the volume commands.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeChange {
+    /// `0.0..=1.0`.
+    pub level: f32,
+    pub muted: bool,
+    /// `hardware`, `virtualMain`, `usb` or `software`.
+    pub path: String,
+    pub device_name: Option<String>,
+}
+
+/// The active (default) output and its controls, read once per action.
+#[derive(Default)]
+struct Active {
+    uid: Option<String>,
+    name: Option<String>,
+    volume: Option<DeviceVolume>,
+    mute: Option<DeviceMute>,
+}
+
+impl Active {
+    /// A backend error (no device, unsupported platform) falls back to software.
+    fn read(backend: &dyn DeviceBackend) -> Self {
+        let Ok(Some(uid)) = backend.default_output_uid() else {
+            return Self::default();
+        };
+        let name = backend
+            .list_devices()
+            .ok()
+            .and_then(|devices| devices.into_iter().find(|device| device.uid == uid))
+            .map(|device| device.name);
+        Self {
+            volume: backend.get_volume(&uid).ok().flatten(),
+            mute: backend.get_mute(&uid).ok().flatten(),
+            uid: Some(uid),
+            name,
+        }
+    }
+
+    fn hardware_volume(&self) -> Option<&DeviceVolume> {
+        self.volume.as_ref().filter(|volume| volume.writable)
+    }
+
+    fn hardware_mute(&self) -> Option<&DeviceMute> {
+        self.mute.as_ref().filter(|mute| mute.writable)
+    }
+
+    fn change(&self, software: &Mutex<CorrectionControl>) -> VolumeChange {
+        let control = lock(software);
+        let (level, path) = match self.hardware_volume() {
+            Some(volume) => (volume.level, volume.path.clone()),
+            None => (control.software_volume(), "software".to_string()),
+        };
+        VolumeChange {
+            level: level.clamp(0.0, 1.0),
+            muted: self
+                .hardware_mute()
+                .map_or_else(|| control.software_muted(), |mute| mute.muted),
+            path,
+            device_name: self.name.clone(),
+        }
+    }
+}
+
+fn lock(software: &Mutex<CorrectionControl>) -> MutexGuard<'_, CorrectionControl> {
+    software
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Next level one step up or down on a grid of `|delta|`. An off-grid level
+/// first snaps to the neighbouring grid point in the step direction.
+pub fn step_level(level: f32, delta: f32) -> f32 {
+    let grid = delta.abs();
+    if !level.is_finite() || !grid.is_finite() || grid == 0.0 {
+        return level.clamp(0.0, 1.0);
+    }
+    let position = level.clamp(0.0, 1.0) / grid;
+    // Tolerance so 0.5 / (1/16) counts as exactly on the grid.
+    let next = if delta > 0.0 {
+        (position + 1e-3).floor() + 1.0
+    } else {
+        (position - 1e-3).ceil() - 1.0
+    };
+    (next * grid).clamp(0.0, 1.0)
+}
+
+/// Current state of the active output.
+pub fn current(backend: &dyn DeviceBackend, software: &Mutex<CorrectionControl>) -> VolumeChange {
+    Active::read(backend).change(software)
+}
+
+/// Step the active output by `delta` (`±STEP` or `±FINE_STEP`). Like macOS, a
+/// volume step also unmutes.
+pub fn step(
+    backend: &dyn DeviceBackend,
+    software: &Mutex<CorrectionControl>,
+    delta: f32,
+) -> Result<VolumeChange, DeviceError> {
+    let mut active = Active::read(backend);
+    match (&active.uid, active.hardware_mute()) {
+        (Some(uid), Some(mute)) if mute.muted => active.mute = Some(backend.set_mute(uid, false)?),
+        (_, Some(_)) => {}
+        (_, None) => lock(software).set_software_muted(false),
+    }
+    match (&active.uid, active.hardware_volume()) {
+        (Some(uid), Some(volume)) => {
+            let next = step_level(volume.level, delta);
+            active.volume = Some(backend.set_volume(uid, next)?);
+        }
+        _ => {
+            let control = lock(software);
+            let next = step_level(control.software_volume(), delta);
+            control
+                .set_software_volume(next)
+                .map_err(DeviceError::Invalid)?;
+        }
+    }
+    Ok(active.change(software))
+}
+
+/// Toggle the active output's mute.
+pub fn toggle_mute(
+    backend: &dyn DeviceBackend,
+    software: &Mutex<CorrectionControl>,
+) -> Result<VolumeChange, DeviceError> {
+    let mut active = Active::read(backend);
+    match (&active.uid, active.hardware_mute()) {
+        (Some(uid), Some(mute)) => active.mute = Some(backend.set_mute(uid, !mute.muted)?),
+        _ => {
+            let control = lock(software);
+            control.set_software_muted(!control.software_muted());
+        }
+    }
+    Ok(active.change(software))
+}
+
+/// Broadcast the active output's state. `pending` overrides the level of one
+/// device whose write is still queued in the coalescer.
+pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
+    let state = app.state::<AppState>();
+    let backend = crate::device_commands::service().backend();
+    let mut change = current(backend, &state.correction);
+    if let Some((uid, level)) = pending {
+        let active = backend.default_output_uid().ok().flatten();
+        if active.as_deref() == Some(uid) && change.path != "software" {
+            change.level = level;
+        }
+    }
+    emit(app, &change);
+}
+
+fn emit(app: &AppHandle, change: &VolumeChange) {
+    if let Err(error) = app.emit(VOLUME_EVENT, change) {
+        eprintln!("volume event emit failed: {error}");
+    }
+}
+
+/// Step, persist a software level, broadcast. Blocking.
+pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandError> {
+    let state = app.state::<AppState>();
+    let change = step(
+        crate::device_commands::service().backend(),
+        &state.correction,
+        delta,
+    )?;
+    if change.path == "software" {
+        crate::device_commands::save_software_volume(app, change.level)?;
+    }
+    emit(app, &change);
+    Ok(change)
+}
+
+/// Toggle mute, broadcast. Blocking.
+pub fn apply_toggle_mute(app: &AppHandle) -> Result<VolumeChange, CommandError> {
+    let state = app.state::<AppState>();
+    let change = toggle_mute(
+        crate::device_commands::service().backend(),
+        &state.correction,
+    )?;
+    emit(app, &change);
+    Ok(change)
+}
+
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| CommandError::internal(format!("volume worker failed: {error}")))?
+}
+
+#[tauri::command]
+pub async fn volume_get(app: AppHandle) -> Result<VolumeChange, CommandError> {
+    blocking(move || {
+        let state = app.state::<AppState>();
+        Ok(current(
+            crate::device_commands::service().backend(),
+            &state.correction,
+        ))
+    })
+    .await
+}
+
+/// Step the active output, the same as a volume key. `delta` is `-1.0..=1.0`.
+#[tauri::command]
+pub async fn volume_step(app: AppHandle, delta: f32) -> Result<VolumeChange, CommandError> {
+    if !delta.is_finite() || delta.abs() > 1.0 || delta == 0.0 {
+        return Err(CommandError::new(
+            "volume.invalid",
+            "Volume step must be a non-zero value between -1 and 1.",
+        ));
+    }
+    blocking(move || apply_step(&app, delta)).await
+}
+
+#[tauri::command]
+pub async fn volume_toggle_mute(app: AppHandle) -> Result<VolumeChange, CommandError> {
+    blocking(move || apply_toggle_mute(&app)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nf_devices::{sample_output, FakeBackend};
+
+    fn output(volume: Option<DeviceVolume>, mute: Option<DeviceMute>) -> FakeBackend {
+        let mut device = sample_output("out", "Desk Speakers");
+        device.is_default_output = true;
+        device.volume = volume;
+        device.mute = mute;
+        FakeBackend::with_devices(vec![device])
+    }
+
+    fn hardware(level: f32) -> Option<DeviceVolume> {
+        Some(DeviceVolume {
+            level,
+            writable: true,
+            path: "usb".to_string(),
+        })
+    }
+
+    fn mute(muted: bool, writable: bool) -> Option<DeviceMute> {
+        Some(DeviceMute { muted, writable })
+    }
+
+    fn software(level: f32) -> Mutex<CorrectionControl> {
+        let control = CorrectionControl::default();
+        control.set_software_volume(level).unwrap();
+        Mutex::new(control)
+    }
+
+    #[test]
+    fn step_level_moves_on_the_grid_and_clamps() {
+        assert_eq!(step_level(0.5, STEP), 0.5625);
+        assert_eq!(step_level(0.5, -STEP), 0.4375);
+        // Off-grid levels snap to the next grid point in the step direction.
+        assert_eq!(step_level(0.53, STEP), 0.5625);
+        assert_eq!(step_level(0.53, -STEP), 0.5);
+        assert_eq!(step_level(1.0, STEP), 1.0);
+        assert_eq!(step_level(0.98, STEP), 1.0);
+        assert_eq!(step_level(0.0, -STEP), 0.0);
+        assert_eq!(step_level(0.5, FINE_STEP), 0.515625);
+        assert_eq!(step_level(0.5, -FINE_STEP), 0.484375);
+    }
+
+    #[test]
+    fn writable_device_volume_takes_the_hardware_path() {
+        let backend = output(hardware(0.5), None);
+        let sw = software(0.25);
+        let change = step(&backend, &sw, STEP).unwrap();
+        assert_eq!(change.level, 0.5625);
+        assert_eq!(change.path, "usb");
+        assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
+        assert_eq!(backend.get_volume("out").unwrap().unwrap().level, 0.5625);
+        assert_eq!(lock(&sw).software_volume(), 0.25);
+    }
+
+    #[test]
+    fn read_only_or_missing_volume_takes_the_software_path() {
+        let read_only = Some(DeviceVolume {
+            level: 0.9,
+            writable: false,
+            path: "hardware".to_string(),
+        });
+        for volume in [read_only, None] {
+            let backend = output(volume, None);
+            let sw = software(0.5);
+            let change = step(&backend, &sw, -FINE_STEP).unwrap();
+            assert_eq!(change.path, "software");
+            assert_eq!(change.level, 0.484375);
+            assert_eq!(lock(&sw).software_volume(), 0.484375);
+        }
+    }
+
+    #[test]
+    fn no_output_at_all_still_steps_software() {
+        let backend = FakeBackend::default();
+        let sw = software(1.0);
+        let change = step(&backend, &sw, -STEP).unwrap();
+        assert_eq!(change.path, "software");
+        assert_eq!(change.level, 0.9375);
+        assert_eq!(change.device_name, None);
+    }
+
+    #[test]
+    fn mute_uses_the_device_when_writable_else_software() {
+        let backend = output(hardware(0.5), mute(false, true));
+        let sw = software(1.0);
+        assert!(toggle_mute(&backend, &sw).unwrap().muted);
+        assert!(backend.get_mute("out").unwrap().unwrap().muted);
+        assert!(!lock(&sw).software_muted());
+        assert!(!toggle_mute(&backend, &sw).unwrap().muted);
+
+        let backend = output(hardware(0.5), mute(false, false));
+        assert!(toggle_mute(&backend, &sw).unwrap().muted);
+        assert!(lock(&sw).software_muted());
+        assert!(!backend.get_mute("out").unwrap().unwrap().muted);
+    }
+
+    #[test]
+    fn a_volume_step_unmutes() {
+        let backend = output(hardware(0.5), mute(true, true));
+        let sw = software(1.0);
+        let change = step(&backend, &sw, STEP).unwrap();
+        assert!(!change.muted);
+        assert!(!backend.get_mute("out").unwrap().unwrap().muted);
+
+        let backend = output(None, None);
+        lock(&sw).set_software_muted(true);
+        assert!(!step(&backend, &sw, -STEP).unwrap().muted);
+    }
+}

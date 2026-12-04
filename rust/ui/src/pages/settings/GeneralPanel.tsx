@@ -3,6 +3,7 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { navigateTo } from '@/onboarding/navigation'
 import { openWizard } from '@/onboarding/onboardingStore'
 import { Row, SettingsCard, SettingsPanel } from './SettingsParts'
+import { VolumeKeysRow } from './VolumeKeysRow'
 
 /**
  * General. "Launch at login" is deliberately absent: the desktop app has no
@@ -41,6 +42,7 @@ export function GeneralPanel() {
         >
           Choose your output, review permissions and decide how to correct your sound.
         </Row>
+        <VolumeKeysRow />
         <Row
           label="Theme, density, accent and contrast"
           action={
