@@ -1,10 +1,13 @@
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from './eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from './profiles'
 import { targetResponseDb } from './target'
+import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from './check'
 import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
   type AudioStatus,
+  type CheckSettings,
+  type CheckSnapshot,
   type EqImport,
   type EqLibraryDraft,
   type EqLibraryEntry,
@@ -36,6 +39,8 @@ let audioRunning = false
 let profiles: Profile[] = seedProfiles()
 let activeProfileId: string | null = DEFAULT_PROFILE_ID
 let correction = initialCorrection()
+/** Temporary Check override (check_commands.rs); never saved. */
+let checkSettings: CheckSettings = IDLE_CHECK
 
 const MOCK_REMOTE_PIN = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
 const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
@@ -396,6 +401,7 @@ export function resetMockBackend(): void {
   profiles = seedProfiles()
   activeProfileId = DEFAULT_PROFILE_ID
   correction = initialCorrection()
+  checkSettings = IDLE_CHECK
   remoteOn = false
   remotePairing = null
   remoteDevices = seedRemoteDevices()
@@ -542,6 +548,42 @@ function audioStatus(): AudioStatus {
         bufferFrames: 0,
         message: 'Preview only — mock audio session.',
       }
+}
+
+/** The preview plays no audio, so it reports no level match. */
+function checkSnapshot(): CheckSnapshot {
+  const settings = clone(checkSettings)
+  return {
+    settings,
+    active: settings.mix !== 'stereo' || settings.offsetDb !== 0 || settings.device !== null,
+    live: audioRunning,
+    matchDb: 0,
+  }
+}
+
+/** Mirrors the checks in check_commands.rs `compile`. */
+function validateCheck(settings: CheckSettings | undefined): CheckSettings {
+  if (!settings) mockError('check.invalid', 'missing check settings')
+  const offset = settings.offsetDb
+  if (!Number.isFinite(offset) || offset < MIN_CHECK_OFFSET_DB || offset > MAX_CHECK_OFFSET_DB) {
+    mockError(
+      'check.offset',
+      `The level offset must be between ${MIN_CHECK_OFFSET_DB} and +${MAX_CHECK_OFFSET_DB} dB.`,
+    )
+  }
+  const device = settings.device
+  if (device?.kind === 'builtIn') {
+    const known = TRANSLATION_DEVICES.some((d) => d.kind === 'built-in' && d.id === device.id)
+    if (!known) mockError('check.device', `Unknown device \`${device.id}\`.`)
+  }
+  if (device?.kind === 'file') {
+    try {
+      parseMockApo(device.text)
+    } catch (error) {
+      mockError('check.file', error instanceof Error ? error.message : String(error))
+    }
+  }
+  return clone(settings)
 }
 
 function parseMockApo(text: string): GlobalEq {
@@ -842,7 +884,17 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return audioStatus() as T
     case 'stop_audio':
       audioRunning = false
+      // The Check override ends with the session, as on the desktop.
+      checkSettings = IDLE_CHECK
       return audioStatus() as T
+    case 'check_get':
+      return checkSnapshot() as T
+    case 'check_set':
+      checkSettings = validateCheck(args?.settings as CheckSettings | undefined)
+      return checkSnapshot() as T
+    case 'check_clear':
+      checkSettings = IDLE_CHECK
+      return checkSnapshot() as T
     case 'apply_apo':
       settings = parseMockApo(String(args?.text ?? ''))
       return state() as T

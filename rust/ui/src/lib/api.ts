@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AudioStatus,
+  CheckSettings,
+  CheckSnapshot,
   CorrectionSettings,
   CorrectionSnapshot,
   EqExportFormat,
@@ -150,6 +152,13 @@ export const correctionSetBypass = (bypassed: boolean): Promise<CorrectionSnapsh
 
 export const correctionApplyProfile = (id: string): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('correction_apply_profile', { id })
+
+export const checkGet = (): Promise<CheckSnapshot> => call<CheckSnapshot>('check_get')
+
+export const checkSet = (settings: CheckSettings): Promise<CheckSnapshot> =>
+  call<CheckSnapshot>('check_set', { settings })
+
+export const checkClear = (): Promise<CheckSnapshot> => call<CheckSnapshot>('check_clear')
 
 export const remoteStatus = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_status')
 

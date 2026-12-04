@@ -1,4 +1,5 @@
-//! Platform-neutral live audio chain: Correction -> headroom -> tone -> software volume.
+//! Platform-neutral live audio chain:
+//! Correction -> headroom -> tone -> Check -> safety clip -> software volume.
 //!
 //! The macOS `StereoProcessor` is a thin wrapper around [`LiveChain`], which
 //! keeps the real-time logic testable without Core Audio.
@@ -18,7 +19,12 @@
 //! filter memory is carried over (`EqEngine::adopt_state_from`), so tweaking a
 //! band is click free. A layout change (band added/removed/disabled, channel
 //! change) resets filter memory; the 10 ms headroom ramp is unaffected.
+//!
+//! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
+//! tone and before the safety clip, so the clip still bounds any boost it
+//! makes. While no override is active it is skipped entirely.
 
+use crate::check_commands::CheckPacket;
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
 use nf_correction::{process_chain, ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
@@ -89,6 +95,135 @@ impl SoftwareVolume {
     }
 }
 
+/// Temporary Check-tab stage: mix matrix (stereo width, mono, solo), an
+/// optional device-emulation engine and a gain, then the safety clip.
+///
+/// Every change ramps over [`CheckStage::RAMP_MS`]: the matrix and gain glide
+/// to their new values, and a new emulation fades the old filters out, swaps
+/// the engine while it is silent in the mix, then fades the new one in. The
+/// swap moves pointers only; the retired engine goes back through the triple
+/// buffer and is dropped on the control thread. No allocation, lock or syscall.
+pub struct CheckStage {
+    consumer: Consumer<CheckPacket>,
+    engine: Option<Box<EqEngine>>,
+    engine_seq: u64,
+    matrix: [f32; 4],
+    gain: f32,
+    /// Share of the emulated signal in the output, 0..=1.
+    wet: f32,
+    step: f32,
+    rate: u32,
+}
+
+impl CheckStage {
+    pub const RAMP_MS: f32 = 15.0;
+
+    pub fn new(consumer: Consumer<CheckPacket>) -> Self {
+        Self {
+            consumer,
+            engine: None,
+            engine_seq: 0,
+            matrix: CheckPacket::IDENTITY,
+            gain: 1.0,
+            wet: 0.0,
+            step: 1.0,
+            rate: 0,
+        }
+    }
+
+    /// Run before the first callback (allocation is fine here). Adopts the
+    /// current packet without ramping and rebuilds its engine if Core Audio
+    /// settled on another rate than the control side built for.
+    pub fn prepare(&mut self, rate: u32) {
+        self.rate = rate;
+        self.step = 1.0 / (Self::RAMP_MS / 1_000.0 * rate as f32);
+        let packet = self.consumer.read();
+        std::mem::swap(&mut packet.engine, &mut self.engine);
+        self.engine_seq = packet.seq;
+        self.matrix = packet.matrix;
+        self.gain = packet.gain;
+        if let Some(engine) = self.engine.as_mut() {
+            if engine.sample_rate() != rate as f32 {
+                match EqEngine::new(rate, 2, engine.settings().clone()) {
+                    Ok(rebuilt) => **engine = rebuilt,
+                    Err(_) => self.engine = None,
+                }
+            }
+        }
+        self.wet = if self.engine.is_some() { 1.0 } else { 0.0 };
+    }
+
+    /// Process interleaved stereo in place. Real-time safe.
+    pub fn process(&mut self, samples: &mut [f32]) {
+        let packet = self.consumer.read();
+        if packet.seq != self.engine_seq && self.wet == 0.0 {
+            // An engine built for another rate (published in the instant
+            // before the live rate was known) is never adopted; the next
+            // publish carries one at the live rate.
+            let fits = packet
+                .engine
+                .as_ref()
+                .is_none_or(|engine| engine.sample_rate() == self.rate as f32);
+            if fits {
+                std::mem::swap(&mut packet.engine, &mut self.engine);
+                self.engine_seq = packet.seq;
+            }
+        }
+        let wet_target = if packet.seq == self.engine_seq && self.engine.is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        let (matrix, gain) = (packet.matrix, packet.gain);
+        let idle = |m: [f32; 4], g: f32| m == CheckPacket::IDENTITY && g == 1.0;
+        if wet_target == 0.0
+            && self.wet == 0.0
+            && idle(matrix, gain)
+            && idle(self.matrix, self.gain)
+        {
+            return;
+        }
+        for frame in samples.as_chunks_mut::<2>().0 {
+            self.wet = approach(self.wet, wet_target, self.step);
+            for (current, target) in self.matrix.iter_mut().zip(matrix) {
+                *current = approach(*current, target, self.step);
+            }
+            self.gain = approach(self.gain, gain, self.step);
+            let m = self.matrix;
+            let (left, right) = (frame[0], frame[1]);
+            let mut out = [m[0] * left + m[1] * right, m[2] * left + m[3] * right];
+            if let Some(engine) = self.engine.as_deref_mut() {
+                let mut emulated = out;
+                let _ = engine.process_interleaved(&mut emulated);
+                for (dry, wet) in out.iter_mut().zip(emulated) {
+                    *dry += self.wet * (wet - *dry);
+                }
+            }
+            frame[0] = safety_clip(out[0] * self.gain);
+            frame[1] = safety_clip(out[1] * self.gain);
+        }
+    }
+}
+
+/// Step `current` toward `target` by at most `step`, landing on it exactly.
+fn approach(current: f32, target: f32, step: f32) -> f32 {
+    if current < target {
+        (current + step).min(target)
+    } else {
+        (current - step).max(target)
+    }
+}
+
+/// The safety stage after Check: never pass a non-finite sample or anything
+/// beyond full scale.
+fn safety_clip(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    }
+}
+
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
@@ -99,6 +234,7 @@ pub struct LiveChain {
     seen_seq: u64,
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
+    check: CheckStage,
     volume: SoftwareVolume,
 }
 
@@ -114,6 +250,7 @@ impl LiveChain {
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
+            check: CheckStage::new(runtime.check),
             volume: SoftwareVolume::new(runtime.software_volume, runtime.software_muted),
         };
         chain
@@ -137,6 +274,7 @@ impl LiveChain {
         self.adopt_published();
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
+        self.check.prepare(rate);
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
@@ -162,7 +300,9 @@ impl LiveChain {
         }
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> tone -> software volume -> output.
+    /// Apps -> Correction (with per-branch headroom) -> tone -> Check -> safety
+    /// -> software volume -> output. An oversized block fails open: it passes
+    /// through with only the software volume.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
         if count > self.scratch.len() {
@@ -180,6 +320,7 @@ impl LiveChain {
             bypassed,
             &mut self.scratch[..count],
         );
+        self.check.process(&mut self.scratch[..count]);
         self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
     }
@@ -374,6 +515,270 @@ mod tests {
             chain.process(&input, &mut output, 512);
             ARMED.with(|a| a.set(false));
             assert_eq!(COUNT.with(Cell::get), 0, "allocation in update {i}");
+        }
+    }
+
+    /// The Check stage on offline buffers through the whole chain.
+    mod check {
+        use super::*;
+        use crate::check_commands::{CheckDevice, CheckMix, CheckSettings};
+
+        const RATE: u32 = 48_000;
+
+        fn chain_with(tone: GlobalEq) -> (CorrectionControl, LiveChain) {
+            let mut control = CorrectionControl::default();
+            control.set_tone(tone);
+            let runtime = control.prepare_session(RATE).expect("session");
+            let mut chain = LiveChain::new(runtime);
+            chain.prepare(f64::from(RATE), 512);
+            (control, chain)
+        }
+
+        fn check(control: &mut CorrectionControl, settings: CheckSettings) {
+            control.check.set(settings).expect("check");
+        }
+
+        fn mix(mix: CheckMix) -> CheckSettings {
+            CheckSettings {
+                mix,
+                ..CheckSettings::default()
+            }
+        }
+
+        fn device(id: &str) -> CheckSettings {
+            CheckSettings {
+                device: Some(CheckDevice::BuiltIn { id: id.to_string() }),
+                ..CheckSettings::default()
+            }
+        }
+
+        /// Run `blocks` blocks of 512 frames and return the last output block.
+        /// `left`/`right` generate a sample from the absolute frame index.
+        fn run(
+            chain: &mut LiveChain,
+            blocks: usize,
+            left: impl Fn(usize) -> f32,
+            right: impl Fn(usize) -> f32,
+        ) -> Vec<f32> {
+            let mut output = vec![0.0_f32; 1024];
+            for block in 0..blocks {
+                let mut input = vec![0.0_f32; 1024];
+                for frame in 0..512 {
+                    let n = block * 512 + frame;
+                    input[frame * 2] = left(n);
+                    input[frame * 2 + 1] = right(n);
+                }
+                chain.process(&input, &mut output, 512);
+            }
+            output
+        }
+
+        fn sine(hz: f32, amplitude: f32) -> impl Fn(usize) -> f32 {
+            move |n| amplitude * (2.0 * std::f32::consts::PI * hz * n as f32 / RATE as f32).sin()
+        }
+
+        fn channel_rms(block: &[f32], channel: usize) -> f32 {
+            let sum: f32 = block.iter().skip(channel).step_by(2).map(|s| s * s).sum();
+            (sum / (block.len() / 2) as f32).sqrt()
+        }
+
+        #[test]
+        fn idle_check_is_bit_exact_and_returns_to_it_after_clear() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            let left = sine(440.0, 0.3);
+            let right = sine(660.0, 0.2);
+            let input: Vec<f32> = (0..512).flat_map(|n| [left(n), right(n)]).collect();
+            assert_eq!(run(&mut chain, 1, &left, &right), input);
+
+            check(
+                &mut control,
+                CheckSettings {
+                    mix: CheckMix::Mono,
+                    ..device("phone")
+                },
+            );
+            run(&mut chain, 10, &left, &right);
+            control.check.clear();
+            // Ramps are 15 ms; 10 blocks is over 100 ms.
+            run(&mut chain, 10, &left, &right);
+            assert_eq!(run(&mut chain, 1, &left, &right), input);
+        }
+
+        #[test]
+        fn mono_sums_both_channels_to_both_sides() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            check(&mut control, mix(CheckMix::Mono));
+            let out = run(&mut chain, 4, |_| 0.4, |_| 0.0);
+            assert!(
+                out.iter().all(|s| (s - 0.2).abs() < 1e-6),
+                "{:?}",
+                &out[..4]
+            );
+        }
+
+        #[test]
+        fn solo_plays_one_channel_and_silences_the_other() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            check(&mut control, mix(CheckMix::Left));
+            let out = run(&mut chain, 4, |_| 0.4, |_| 0.3);
+            assert!(out
+                .chunks(2)
+                .all(|f| (f[0] - 0.4).abs() < 1e-6 && f[1] == 0.0));
+            check(&mut control, mix(CheckMix::Right));
+            let out = run(&mut chain, 4, |_| 0.4, |_| 0.3);
+            assert!(out
+                .chunks(2)
+                .all(|f| f[0] == 0.0 && (f[1] - 0.3).abs() < 1e-6));
+        }
+
+        #[test]
+        fn level_offset_attenuates_by_the_requested_db() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            check(
+                &mut control,
+                CheckSettings {
+                    offset_db: -12.0,
+                    ..CheckSettings::default()
+                },
+            );
+            let out = run(&mut chain, 4, |_| 0.5, |_| -0.5);
+            let expected = 0.5 * 10.0_f32.powf(-12.0 / 20.0);
+            assert!(out
+                .chunks(2)
+                .all(|f| (f[0] - expected).abs() < 1e-5 && (f[1] + expected).abs() < 1e-5));
+        }
+
+        #[test]
+        fn device_filters_shape_the_spectrum() {
+            // The phone model cuts deep bass and keeps the mids.
+            let level = |hz: f32| {
+                let (mut control, mut chain) = chain_with(GlobalEq::default());
+                check(&mut control, device("phone"));
+                channel_rms(&run(&mut chain, 40, sine(hz, 0.1), sine(hz, 0.1)), 0)
+            };
+            let (bass, mids) = (level(60.0), level(2_000.0));
+            assert!(
+                20.0 * (bass / mids).log10() < -30.0,
+                "bass {bass}, mids {mids}"
+            );
+        }
+
+        #[test]
+        fn check_runs_after_tone() {
+            // A left-only tone boost, then mono: both outputs carry the same
+            // sum. Were Check before tone, only the left would be boosted.
+            let mut tone = GlobalEq::default();
+            tone.parametric.bands.push(ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 1_000.0,
+                gain_db: 12.0,
+                q: 1.0,
+                channel: Channel::Left,
+            });
+            let (mut control, mut chain) = chain_with(tone);
+            check(&mut control, mix(CheckMix::Mono));
+            let out = run(&mut chain, 40, sine(1_000.0, 0.05), sine(1_000.0, 0.05));
+            assert!(out.chunks(2).all(|f| f[0] == f[1]));
+            // The left-only tone (less its headroom) shaped the sum Check made.
+            let unity = 0.05 / 2.0_f32.sqrt();
+            let ratio = channel_rms(&out, 0) / unity;
+            assert!(
+                (ratio - 1.0).abs() > 0.2,
+                "tone did not reach Check: {ratio}"
+            );
+        }
+
+        #[test]
+        fn safety_clip_bounds_a_check_boost() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            check(
+                &mut control,
+                CheckSettings {
+                    offset_db: 6.0,
+                    ..CheckSettings::default()
+                },
+            );
+            let out = run(&mut chain, 4, |_| 0.9, |_| -0.9);
+            assert!(out.chunks(2).all(|f| f[0] == 1.0 && f[1] == -1.0));
+        }
+
+        #[test]
+        fn switching_devices_never_steps_the_output() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            let tone = sine(300.0, 0.2);
+            let mut frame = 0;
+            // Largest sample-to-sample change of the next block, phase continuous.
+            let mut next_step = |chain: &mut LiveChain| {
+                let offset = frame;
+                frame += 512;
+                let block = run(chain, 1, |n| tone(offset + n), |n| tone(offset + n));
+                block
+                    .chunks(2)
+                    .zip(block.chunks(2).skip(1))
+                    .map(|(a, b)| (b[0] - a[0]).abs())
+                    .fold(0.0_f32, f32::max)
+            };
+            check(&mut control, device("club"));
+            for _ in 0..20 {
+                next_step(&mut chain);
+            }
+            let bound = next_step(&mut chain) * 1.5 + 0.02;
+            for next in ["phone", "cube", "car"] {
+                check(&mut control, device(next));
+                for _ in 0..6 {
+                    let step = next_step(&mut chain);
+                    assert!(step <= bound, "{next}: step {step} > {bound}");
+                }
+            }
+            control.check.clear();
+            for _ in 0..6 {
+                let step = next_step(&mut chain);
+                assert!(step <= bound, "clear: step {step} > {bound}");
+            }
+        }
+
+        #[test]
+        fn adopting_check_changes_does_not_allocate_or_free() {
+            let (mut control, mut chain) = chain_with(GlobalEq::default());
+            let input = vec![0.05_f32; 1024];
+            let mut output = vec![0.0_f32; 1024];
+            let changes = [
+                device("laptop"),
+                CheckSettings {
+                    mix: CheckMix::Mono,
+                    ..device("laptop")
+                },
+                device("tv"),
+                CheckSettings {
+                    offset_db: -6.0,
+                    ..CheckSettings::default()
+                },
+                CheckSettings::default(),
+            ];
+            for (i, settings) in changes.into_iter().enumerate() {
+                check(&mut control, settings);
+                COUNT.with(|c| c.set(0));
+                ARMED.with(|a| a.set(true));
+                // Enough blocks to fade out, swap and fade in.
+                for _ in 0..8 {
+                    chain.process(&input, &mut output, 512);
+                }
+                ARMED.with(|a| a.set(false));
+                assert_eq!(COUNT.with(Cell::get), 0, "allocation in change {i}");
+            }
+        }
+
+        #[test]
+        fn engine_built_for_another_rate_is_rebuilt_in_prepare() {
+            let mut control = CorrectionControl::default();
+            control.check.set(device("earbuds")).expect("earbuds");
+            let runtime = control.prepare_session(44_100).expect("session");
+            let mut chain = LiveChain::new(runtime);
+            chain.prepare(96_000.0, 512);
+            let rate = chain.check.engine.as_ref().map(|e| e.sample_rate());
+            assert_eq!(rate, Some(96_000.0));
+            assert_eq!(chain.check.wet, 1.0);
         }
     }
 }

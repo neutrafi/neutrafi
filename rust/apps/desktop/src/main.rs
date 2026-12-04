@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use neutrafi_desktop::capture_store;
+mod check_commands;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
@@ -709,9 +710,13 @@ fn main() {
                 eprintln!("Neutrafi volume display is unavailable: {error}");
             }
             media_keys::install(app);
+            check_commands::watch_output(app.handle());
             Ok(())
         })
-        .on_window_event(tray::on_window_event)
+        .on_window_event(|window, event| {
+            tray::on_window_event(window, event);
+            check_commands::on_window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_settings,
@@ -739,6 +744,9 @@ fn main() {
             correction_commands::set_correction,
             correction_commands::correction_set_bypass,
             correction_commands::correction_apply_profile,
+            check_commands::check_get,
+            check_commands::check_set,
+            check_commands::check_clear,
             measure_commands::measure_list_inputs,
             measure_commands::measure_permission_status,
             measure_commands::measure_request_permission,

@@ -3,11 +3,13 @@ import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
+import { useCheck } from '@/hooks/useCheck'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
 import { useTargetCurve } from '@/hooks/useTargetCurve'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
+import { checkSummary } from '@/lib/check'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -284,6 +286,7 @@ function MainShell({
   notice: DockMessage
 }) {
   const { enabled, bypassed } = useCorrection()
+  const check = useCheck()
   const [calibrateImmersive, setCalibrateImmersive] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<{
     section?: SettingsSection
@@ -331,6 +334,7 @@ function MainShell({
       sampleRate={snapshot.sampleRate}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       notice={notice}
+      checkLabel={check.active ? checkSummary(check.settings) : null}
     >
       {profileError && (
         <div

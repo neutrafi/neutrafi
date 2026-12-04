@@ -22,6 +22,8 @@ interface AppShellProps {
   children: ReactNode
   /** Latest status message, docked into the signal strip. */
   notice?: DockMessage
+  /** Shown while a temporary Check override changes what is heard. */
+  checkLabel?: string | null
 }
 
 const SIGNAL_STAGES = ['Apps', 'Correction', 'Tone', 'Safety', 'Output']
@@ -102,6 +104,7 @@ export function AppShell({
   hideTabs = false,
   children,
   notice,
+  checkLabel,
 }: AppShellProps) {
   const status = normalizeStatus(statusLabel)
   const activeIndex = Math.max(
@@ -139,6 +142,11 @@ export function AppShell({
 
           <div className={cn('flex shrink-0 items-center gap-2', hideTabs && 'ml-auto')}>
             <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
+            {checkLabel && (
+              <span role="status" data-testid="check-badge">
+                <StatusBadge label={checkLabel} tone="measuring" className="h-8" />
+              </span>
+            )}
             <StatusBadge label={status} tone={statusTone} className="h-8" />
             <button
               type="button"

@@ -16,6 +16,7 @@
 //! fixed-size copy. Bypass is a single atomic load per block, so holding the
 //! A/B key never blocks the audio callback.
 
+use crate::check_commands::{CheckControl, CheckPacket};
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_correction::{
@@ -69,6 +70,9 @@ pub struct CorrectionControl {
     software_volume: Arc<AtomicU32>,
     /// Software mute, read by the live chain. Not persisted: a restart is never silent.
     software_muted: Arc<AtomicBool>,
+    /// Temporary Check-tab override, published to the stage after Tone. It
+    /// shares the session's lifetime and is never saved.
+    pub(crate) check: CheckControl,
 }
 
 impl Default for CorrectionControl {
@@ -89,6 +93,7 @@ impl Default for CorrectionControl {
             tone_producer: None,
             tone_seq: 0,
             live_rate: Arc::new(AtomicU32::new(0)),
+            check: CheckControl::default(),
         }
     }
 }
@@ -427,13 +432,16 @@ impl CorrectionControl {
             live_rate: Arc::clone(&self.live_rate),
             software_volume: Arc::clone(&self.software_volume),
             software_muted: Arc::clone(&self.software_muted),
+            check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
         })
     }
 
-    /// Drop the audio-thread handoff when the session stops.
+    /// Drop the audio-thread handoff when the session stops. Any Check
+    /// override ends with the session.
     pub fn clear_session(&mut self) {
         self.producer = None;
         self.tone_producer = None;
+        self.check.detach();
         self.live_rate.store(0, Ordering::Release);
     }
 
@@ -462,6 +470,8 @@ pub struct CorrectionRuntime {
     pub software_volume: Arc<AtomicU32>,
     /// Software mute shared with the control side.
     pub software_muted: Arc<AtomicBool>,
+    /// Check-stage packets (mix, gain, emulation), adopted after the tone.
+    pub check: Consumer<CheckPacket>,
 }
 
 /// A tone engine and the whole-chain headroom of both branches computed for it,

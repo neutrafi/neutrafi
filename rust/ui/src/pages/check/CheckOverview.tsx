@@ -60,8 +60,9 @@ export function CheckOverview({
       </div>
 
       <p className="mt-4 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-        Translation works best with correction on, but still runs when it is off. No audio is
-        processed in this browser preview; the mock reports the designed states.
+        Checks change what you hear while system audio runs through Neutrafi. They play after your
+        tone and before the safety clip, and end when you leave the screen or stop processing.
+        Translation works best with correction on, but still runs when it is off.
       </p>
     </div>
   )

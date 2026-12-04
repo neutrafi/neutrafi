@@ -145,6 +145,31 @@ export interface CorrectionSnapshot {
   channelDelayMs: [number, number]
 }
 
+/** Channel routing of the temporary Check stage (check_commands.rs). */
+export type CheckMix = 'stereo' | 'mono' | 'left' | 'right'
+
+export type CheckDevice =
+  | { kind: 'builtIn'; id: string }
+  /** Equalizer APO filter text, kept only in memory. */
+  | { kind: 'file'; name: string; text: string }
+
+export interface CheckSettings {
+  mix: CheckMix
+  /** Level offset in dB, -40..+6. */
+  offsetDb: number
+  device: CheckDevice | null
+}
+
+export interface CheckSnapshot {
+  settings: CheckSettings
+  /** True when the override changes what is heard. */
+  active: boolean
+  /** True while system audio runs through the Check stage. */
+  live: boolean
+  /** Automatic level match applied to the emulation, in dB. */
+  matchDb: number
+}
+
 export interface OutputBinding {
   platform: string
   deviceUid: string

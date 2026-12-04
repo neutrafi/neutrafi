@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
+  // Check controls drive the live chain, so start system audio first.
+  await page.getByRole('tab', { name: 'Home' }).click()
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
   await page.getByRole('tab', { name: 'Check' }).click()
   await expect(page.getByRole('heading', { name: 'Check', exact: true })).toBeVisible()
 })
@@ -43,7 +47,7 @@ test('Compare exposes temporary mono, solo and report controls', async ({ page }
   await expect(page.getByText('This is not a balance change.')).toBeVisible()
 
   await page.getByRole('textbox', { name: 'Check note' }).fill('Bass is tighter')
-  await page.getByRole('button', { name: 'Save report' }).click()
-  await expect(page.getByText('Report saved locally')).toBeVisible()
-  await expect(page.getByLabel('Saved report preview')).toContainText('Bass is tighter')
+  await page.getByRole('button', { name: 'Build report' }).click()
+  await expect(page.getByText('Report ready below · nothing uploaded')).toBeVisible()
+  await expect(page.getByLabel('Report preview')).toContainText('Bass is tighter')
 })
