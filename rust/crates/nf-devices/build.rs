@@ -2,6 +2,7 @@ fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     println!("cargo:rerun-if-changed=src/macos/shim.m");
     println!("cargo:rerun-if-changed=src/macos/usb.c");
+    println!("cargo:rerun-if-changed=src/macos/midi.c");
     println!("cargo:rerun-if-changed=build.rs");
 
     if target_os != "macos" {
@@ -18,6 +19,11 @@ fn main() {
         .file("src/macos/usb.c")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_usb");
+    // CoreMIDI transport for MIDI-controlled hardware volume (midi_volume.rs).
+    cc::Build::new()
+        .file("src/macos/midi.c")
+        .flag("-Wno-deprecated-declarations")
+        .compile("nf_midi");
 
     link_clang_runtime();
     println!("cargo:rustc-link-lib=framework=CoreAudio");
@@ -25,6 +31,7 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-lib=framework=IOKit");
+    println!("cargo:rustc-link-lib=framework=CoreMIDI");
     println!("cargo:rustc-link-lib=framework=CoreFoundation");
 }
 

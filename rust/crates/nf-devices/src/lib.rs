@@ -7,6 +7,9 @@
 
 mod coalesce;
 mod fake;
+// Only the macOS backend sends MIDI; elsewhere the pure logic is test-only.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod midi_volume;
 mod resolve;
 mod service;
 // Only the macOS backend drives USB controls; elsewhere the pure logic is test-only.

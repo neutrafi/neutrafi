@@ -12,6 +12,7 @@ use crate::types::{
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::mpsc;
 
+mod midi;
 mod usb;
 pub use usb::probe_report as usb_probe_report;
 
@@ -248,6 +249,9 @@ impl MacOsBackend {
         }) {
             if let Ok(Some(volume)) = usb::volume(device) {
                 device.volume = Some(volume);
+            } else if let Ok(Some(volume)) = midi::known_volume(device) {
+                // MIDI step: only for devices in midi_volume::DEVICES; sends nothing.
+                device.volume = Some(volume);
             }
         }
         Ok(devices)
@@ -361,10 +365,14 @@ impl DeviceBackend for MacOsBackend {
         if hal.as_ref().is_some_and(|volume| volume.writable) {
             return Ok(hal);
         }
-        match self.usb_output(uid)? {
-            Some(device) => Ok(usb::volume(&device)?.or(hal)),
-            None => Ok(hal),
+        let Some(device) = self.usb_output(uid)? else {
+            return Ok(hal);
+        };
+        if let Some(volume) = usb::volume(&device)? {
+            return Ok(Some(volume));
         }
+        // MIDI step: only for devices in midi_volume::DEVICES.
+        Ok(midi::volume(&device)?.or(hal))
     }
 
     fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
@@ -377,6 +385,10 @@ impl DeviceBackend for MacOsBackend {
                         writable: true,
                         path: "usb".to_string(),
                     });
+                }
+                // MIDI step: only for devices in midi_volume::DEVICES.
+                if let Some(volume) = midi::set_volume(&device, level)? {
+                    return Ok(volume);
                 }
             }
         }
