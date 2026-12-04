@@ -46,6 +46,7 @@ pub fn install(app: &App) -> tauri::Result<()> {
             .visible(false)
             .build()?;
     window.set_ignore_cursor_events(true)?;
+    crate::glass::apply(&window, crate::glass::Glass::Osd);
     #[cfg(target_os = "macos")]
     unsafe {
         nf_osd_configure(window.ns_window()?)

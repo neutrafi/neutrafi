@@ -44,7 +44,7 @@ export function SignalStrip({
 }) {
   return (
     <div
-      className="flex h-7 items-center gap-2 overflow-x-auto border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-appshell-strip-bg)] px-4"
+      className="flex h-8 items-center gap-2 overflow-x-auto px-6"
       aria-label={`Signal path: ${SIGNAL_STAGES.join(' to ')}`}
     >
       <ol className="flex items-center gap-1.5">
@@ -55,26 +55,25 @@ export function SignalStrip({
             <li key={stage} className="flex items-center gap-1.5">
               <span
                 className={cn(
-                  'h-1 w-1 rounded-full',
-                  lit ? 'bg-[var(--accent)]' : 'bg-[var(--nf-color-border-strong)]',
+                  'h-1.5 w-1.5 rounded-full',
+                  lit
+                    ? 'bg-[var(--nf-color-meter-headroom)] shadow-[0_0_5px_var(--nf-color-meter-headroom)]'
+                    : 'bg-[var(--nf-color-border-strong)]',
                 )}
                 aria-hidden="true"
               />
               <span
                 className={cn(
-                  'font-mono text-[10px] leading-none',
+                  'text-[11px] leading-none',
                   isCorrection
-                    ? 'text-[var(--nf-color-text-primary)]'
+                    ? 'font-semibold text-[var(--nf-color-text-primary)]'
                     : 'text-[var(--nf-color-text-secondary)]',
                 )}
               >
                 {stage}
               </span>
               {index < SIGNAL_STAGES.length - 1 && (
-                <span
-                  className="font-mono text-[10px] text-[var(--nf-color-border-strong)]"
-                  aria-hidden="true"
-                >
+                <span className="text-[11px] text-[var(--nf-color-text-tertiary)]" aria-hidden="true">
                   ›
                 </span>
               )}
@@ -83,7 +82,7 @@ export function SignalStrip({
         })}
       </ol>
       <ToastDock message={notice} className="ml-auto" />
-      <span className="shrink-0 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+      <span className="shrink-0 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
         {(sampleRate / 1000).toFixed(0)} kHz · 24-bit
       </span>
     </div>
@@ -109,40 +108,44 @@ export function AppShell({
     0,
     APP_TABS.findIndex((tab) => tab.id === activeTab),
   )
-  const title = APP_TABS[activeIndex]?.label ?? 'Home'
-
   return (
-    <div
-      className="flex h-screen flex-col bg-[var(--nf-color-surface-base)] text-foreground"
-      data-testid="app-shell"
-    >
+    <div className="flex h-screen flex-col text-foreground" data-testid="app-shell">
       <a className="nf-skip-link" href="#main-content">
         Skip to main content
       </a>
 
-      <header className="shrink-0">
-        <div className="flex h-[52px] items-center gap-3 border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-appshell-titlebar-bg)] px-4">
-          <div className="flex min-w-0 items-center gap-2">
+      <header className="shrink-0 px-4 pt-3">
+        <div className="flex items-center gap-3">
+          <div className="nf-control flex h-10 shrink-0 items-center gap-2 rounded-full pl-2.5 pr-3.5">
             <AppMark className="shrink-0" />
-            <span className="text-[13px] font-semibold tracking-[-0.01em]">Neutrafi</span>
-            <span
-              className="hidden h-4 w-px bg-[var(--nf-color-border-subtle)] sm:block"
-              aria-hidden="true"
-            />
-            <span className="hidden truncate text-[13px] font-medium text-[var(--nf-color-text-secondary)] sm:block">
-              {title}
+            <span className="font-display text-[14px] font-semibold tracking-[-0.01em]">
+              Neutrafi
             </span>
+            {hideTabs && (
+              <span className="hidden truncate text-[13px] font-medium text-[var(--nf-color-text-secondary)] sm:block">
+                · {APP_TABS[activeIndex]?.label ?? 'Home'}
+              </span>
+            )}
           </div>
 
-          <div className="ml-auto flex items-center gap-2">
+          {!hideTabs && (
+            <TabBar
+              active={activeTab}
+              onChange={onTabChange}
+              idPrefix="shell"
+              className="mx-auto min-w-0"
+            />
+          )}
+
+          <div className={cn('flex shrink-0 items-center gap-2', hideTabs && 'ml-auto')}>
             <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
-            <StatusBadge label={status} tone={statusTone} />
+            <StatusBadge label={status} tone={statusTone} className="h-8" />
             <button
               type="button"
               aria-label="Open settings"
               title="Settings"
               onClick={() => onTabChange('settings')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-control text-[var(--nf-color-text-secondary)] transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground"
+              className="nf-control inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] hover:text-foreground"
               data-testid="settings-gear"
             >
               <Settings className="h-4 w-4" aria-hidden="true" />
@@ -151,17 +154,11 @@ export function AppShell({
         </div>
 
         {!hideTabs && (
-          <>
-            <div className="border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-appshell-tabbar-bg)] px-3">
-              <TabBar active={activeTab} onChange={onTabChange} idPrefix="shell" />
-            </div>
-
-            <SignalStrip
-              active={signalActive ?? status !== 'Correction off'}
-              sampleRate={sampleRate}
-              notice={notice}
-            />
-          </>
+          <SignalStrip
+            active={signalActive ?? status !== 'Correction off'}
+            sampleRate={sampleRate}
+            notice={notice}
+          />
         )}
       </header>
 

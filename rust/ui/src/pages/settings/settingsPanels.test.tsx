@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetHostMock } from '@/lib/hostApi'
 import { resetMockBackend } from '@/lib/mock'
 import { duplicateProfile, deleteBlockedReason, uniqueProfileId } from '@/lib/profileManage'
-import { readHudStyle } from '@/lib/uiPrefs'
 import { seedProfiles } from '@/lib/profiles'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AboutPanel } from './AboutPanel'
@@ -50,12 +49,11 @@ describe('settings panels', () => {
     expect(screen.getByTestId('about-third-party').children.length).toBeGreaterThan(0)
   })
 
-  it('HUD defaults to the compact bar and persists the metered opt-in', async () => {
-    const user = userEvent.setup()
+  it('HUD describes the compact bar and no unavailable note', () => {
     render(<HudPanel />)
-    expect(screen.getByRole('radio', { name: /Compact bar/ })).toBeChecked()
-    await user.click(screen.getByRole('radio', { name: /Metered mini-card/ }))
-    expect(readHudStyle()).toBe('metered')
+    expect(screen.getByTestId('hud-style')).toHaveTextContent('Compact bar')
+    expect(screen.queryByText(/not available/)).toBeNull()
+    expect(screen.queryByRole('radio')).toBeNull()
   })
 
   it('Privacy asks for confirmation before clearing measurement data', async () => {

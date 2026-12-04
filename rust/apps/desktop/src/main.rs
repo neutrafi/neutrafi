@@ -5,6 +5,7 @@ mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
 mod eq_library_commands;
+mod glass;
 mod host_commands;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
@@ -633,6 +634,9 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            if let Some(main) = app.get_webview_window("main") {
+                glass::apply(&main, glass::Glass::Main);
+            }
             let data_dir = app.path().app_data_dir()?;
             let captures = capture_store::CaptureStore::with_root(&data_dir);
             if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {

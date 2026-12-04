@@ -3,52 +3,53 @@
 @tailwind utilities;
 
 /* ==========================================================================
-   Neutrafi design tokens — chosen direction: B "Daylight Studio"
+   Neutrafi design tokens — chosen direction: A "Liquid Glass" (refined)
    --------------------------------------------------------------------------
-   Authored for light and dark as peers. Default: light; dark follows the OS
-   (prefers-color-scheme: dark) or an explicit <html data-theme="dark">.
-   The app is a top-tab shell with a user-selectable accent and a continuous
-   contrast slider. Values are generated from design/system/tokens.json.
+   Source: design/figcraft/pages/28-liquid-glass.mjs (BASE, ACCENTS, ELEVATION,
+   edge, spec) and 27-glass-directions.mjs (direction A radii). Light and dark
+   are peers; JS (lib/theme.ts › applyAppearance) sets data-theme, data-mode
+   and writes the contrast roles and accent on :root before first paint.
 
-   ACCENT DERIVATION (runtime, JS — see deriveAccent() in _ui.mjs)
+   GLASS LAYERS
    --------------------------------------------------------------------------
-   1. Start from the chosen accent A (default #1E5AC8) and the theme surface S.
-   2. Foreground F: choose #FFFFFF or the theme ink-inverse, whichever has the
-      higher WCAG contrast against A. If contrast(F, A) < 4.5, move A's HSL
-      lightness away from F in 1% steps until it passes.
-   3. UI separation: if contrast(A, S) < 3.0, move A's lightness away from S
-      until it passes (light theme darkens, dark theme lightens).
-   4. Hover: light theme L(A) − 6%, dark theme L(A) + 5%; pressed: −12% / −4%.
-      Each derived step is re-checked against 4.5:1 with F and 3:1 with S.
-   5. Focus = A, re-checked at >= 4.5:1 against S.
-   6. Subtle = A at 14% over S (18% in dark). Subtle foreground = A adjusted
-      to >= 4.5:1 against the subtle fill.
-   The five public names are --accent, --accent-hover, --accent-pressed,
-   --accent-fg and --accent-subtle; --accent-focus and --accent-subtle-fg are
-   companion tokens. JS writes them on :root when Settings › Appearance changes.
-   Data-viz series colours (--nf-color-chart-series-*) NEVER follow the accent.
+   1. Window: the page background. With a native material behind the page
+      (data-glass="native": macOS vibrancy, Windows 11 Mica) it is the
+      translucent --nf-color-surface-window; otherwise, and under
+      prefers-reduced-transparency, the solid --nf-color-surface-base.
+   2. Cards (.nf-card): a white tint gradient over the window, a light rim
+      (border) plus a 1 px inner specular line, and layered key + ambient
+      shadows. Light mode shadows are navy-tinted with a 1 px outline.
+   3. Controls (.nf-control): a stronger tint, same rim and lift.
+   4. Accent pills (.nf-accent-fill): active tab, primary button, switch on.
+   Recessed tracks (.nf-meter-track, sliders, segmented) use --nf-glass-track
+   with an inset shadow.
 
-   CONTRAST INTERPOLATION (continuous 0–100)
+   Text roles stay readable over the worst pixel behind the glass: the window
+   alpha and text greys are chosen so text keeps 4.5:1 over pure white or
+   black (lib/theme.test.ts checks it).
+
+   ACCENTS
    --------------------------------------------------------------------------
-   Let c = --nf-contrast / 100. For each text, border and surface token:
-       value(c) = mix(dirB(theme), dirI(theme), c)      // in sRGB
-       dirB = Daylight Studio values below
-       dirI = High Contrast Pro values (design/system/directions-extra.json)
-   At c = 0 the result is exactly dirB; at c = 100 exactly dirI (AAA text,
-   >=4.5:1 borders). Intermediate values use CSS color-mix(); JS may also write
-   computed values for older engines. Chart series, feedback hues and accent
-   derivation are not interpolated. prefers-contrast: more pins c = 100.
+   Graphite is the default; Blue, Indigo, Violet, Pink, Amber and Teal are
+   options. JS writes --accent, --accent-2 (second gradient stop),
+   --accent-fg (label on accent), --accent-hover, --accent-pressed,
+   --accent-focus, --accent-subtle and --accent-subtle-fg. Data-viz series
+   colours (--nf-color-chart-series-*) NEVER follow the accent.
+
+   CONTRAST (continuous 0–100)
+   --------------------------------------------------------------------------
+   JS interpolates the text, border and surface roles from Liquid Glass (0)
+   to High Contrast Pro (100) and writes them inline on :root. The values
+   below are the 0 end, for the first paint and for tests.
 
    Contract
    --------------------------------------------------------------------------
-   - Custom properties only; no component styling.
-   - Components consume Tier 2/3 vars. Never hard-code a hex in component CSS.
-   - --nf-color-action-primary-* is aliased to --accent* in the final mapping
-     block so a user accent overrides the theme defaults.
+   - Custom properties first; component classes at the end use tokens only.
    - Plugin: data-platform="plugin" is fixed dark; it must not be given
      data-theme="light".
-   - FigCraft substitution: Inter + Geist Mono are production; the design file
-     draws Inter + JetBrains Mono because Geist Mono is not installed there.
+   - Fonts: the system UI font (SF Pro) on macOS; Inter (text) and Inter
+     Tight (display), bundled, on Windows and Linux. Values use tabular
+     numerals.
    ========================================================================== */
 
 :root {
@@ -74,20 +75,28 @@
   --nf-space-24: 96px;
   --nf-space-32: 128px;
 
+  /* Direction A: window 28, card 22, popover 26, OSD 32, controls pill. */
   --nf-radius-none: 0px;
-  --nf-radius-badge: 4px;
-  --nf-radius-chip: 6px;
-  --nf-radius-control: 8px;
-  --nf-radius-field: 8px;
-  --nf-radius-panel: 12px;
-  --nf-radius-card: 14px;
-  --nf-radius-popover: 14px;
-  --nf-radius-dialog: 18px;
+  --nf-radius-badge: 5px;
+  --nf-radius-chip: 8px;
+  --nf-radius-control: 9999px;
+  --nf-radius-field: 12px;
+  --nf-radius-panel: 16px;
+  --nf-radius-card: 22px;
+  --nf-radius-popover: 26px;
+  --nf-radius-dialog: 28px;
+  --nf-radius-window: 28px;
+  --nf-radius-osd: 32px;
   --nf-radius-full: 9999px;
 
-  /* The app ships IBM Plex (SIL OFL 1.1) as specified by rust/ui/DESIGN.md. */
-  --nf-font-sans: 'IBM Plex Sans Variable', 'Helvetica Neue', system-ui, sans-serif;
-  --nf-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --nf-font-sans:
+    -apple-system, BlinkMacSystemFont, 'Inter Variable', Inter, system-ui, 'Segoe UI', sans-serif;
+  --nf-font-display:
+    -apple-system, BlinkMacSystemFont, 'Inter Tight Variable', 'Inter Variable', Inter, system-ui,
+    sans-serif;
+  /* Values and meta text are set in the UI font with tabular numerals. */
+  --nf-font-mono: var(--nf-font-sans);
+  --nf-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
 
   --nf-font-size-10: 10px;
   --nf-font-size-11: 11px;
@@ -192,66 +201,84 @@
   --nf-titlebar-height: 52px;
   --nf-tabbar-height: 42px;
   --nf-strip-height: 28px;
+  --nf-glass-blur: blur(40px) saturate(170%);
 
   /* --- Tier 2: semantic, light (authored default) ----------------------- */
   --nf-contrast: 0;
 
   color-scheme: light;
 
-  --nf-color-surface-base: #f7f7f5;
-  --nf-color-surface-raised: #ffffff;
-  --nf-color-surface-sunken: #efefec;
-  --nf-color-surface-overlay: #ffffff;
-  --nf-color-surface-inverse: #1b1d1b;
-  --nf-color-surface-scrim: #1b1d1b66;
-  --nf-color-surface-hud: #fffffff2;
-  --nf-color-border-subtle: #ecece8;
-  --nf-color-border-default: #dfdfd9;
-  --nf-color-border-strong: #8e8e86;
-  --nf-color-text-primary: #1b1d1b;
-  --nf-color-text-secondary: #5c605a;
-  --nf-color-text-tertiary: #6f736c;
+  /* Contrast roles (lib/theme.ts GLASS_TOKENS.light). */
+  --nf-color-surface-base: #f2f3f7;
+  --nf-color-surface-window: #f4f5f9d6;
+  --nf-color-surface-raised: #fbfbfd;
+  --nf-color-surface-sunken: #0000000f;
+  --nf-color-surface-overlay: #f8f8fbf5;
+  --nf-color-border-subtle: #00000014;
+  --nf-color-border-default: #0000001f;
+  --nf-color-border-strong: #00000085;
+  --nf-color-text-primary: #1d1d1f;
+  --nf-color-text-secondary: #48484c;
+  --nf-color-text-tertiary: #5a5a5f;
+
+  /* Glass recipe (BASE.light). */
+  --nf-glass-card-top: rgba(255, 255, 255, 0.75);
+  --nf-glass-card-bottom: rgba(255, 255, 255, 0.5);
+  --nf-glass-control-top: rgba(255, 255, 255, 0.96);
+  --nf-glass-control-bottom: rgba(255, 255, 255, 0.72);
+  --nf-glass-rim: rgba(255, 255, 255, 0.7);
+  --nf-glass-spec: rgba(255, 255, 255, 0.76);
+  --nf-glass-track: rgba(0, 0, 0, 0.08);
+  --nf-glass-sheen: rgba(255, 255, 255, 0.35);
+  --nf-glass-selected-top: #ffffff;
+  --nf-glass-selected-bottom: rgba(255, 255, 255, 0.92);
+  --nf-inset-recess: inset 0 1px 2px rgba(0, 0, 0, 0.1);
+  --nf-knob-well-top: rgba(0, 0, 0, 0.07);
+  --nf-knob-well-bottom: rgba(255, 255, 255, 0.7);
+  --nf-knob-disc-top: #ffffff;
+  --nf-knob-disc-bottom: #e6e9f0;
+  --nf-knob-spec: 0.9;
+  --nf-hover-brightness: 0.97;
+  --nf-glow: color-mix(in srgb, var(--accent) 29%, transparent);
+  --nf-accent-hi: color-mix(in srgb, var(--accent), #ffffff 10%);
+
+  --nf-color-surface-inverse: #1d1d1f;
+  --nf-color-surface-scrim: #0b143059;
+  --nf-color-surface-hud: var(--nf-color-surface-window);
   --nf-color-text-on-action: #ffffff;
-  --nf-color-text-inverse: #f7f7f5;
-  --nf-color-action-primary-bg: #1e5ac8;
-  --nf-color-action-primary-bg-hover: #1747a6;
-  --nf-color-action-primary-bg-active: #123a88;
-  --nf-color-action-primary-fg: #ffffff;
-  --nf-color-action-secondary-bg: #edeeeb;
-  --nf-color-action-secondary-bg-hover: #e4e5e0;
-  --nf-color-action-secondary-fg: #2a2d2a;
-  --nf-color-action-ghost-bg-hover: #f0f0ed;
-  --nf-color-action-ghost-fg: #1b1d1b;
-  --nf-color-action-destructive-bg: #b42318;
-  --nf-color-action-destructive-bg-hover: #961c13;
-  --nf-color-action-destructive-fg: #fff7f6;
-  --nf-color-focus-ring: #1e5ac8;
+  --nf-color-text-inverse: #f2f3f7;
+  --nf-color-action-secondary-bg: rgba(255, 255, 255, 0.85);
+  --nf-color-action-secondary-bg-hover: #ffffff;
+  --nf-color-action-secondary-fg: #1d1d1f;
+  --nf-color-action-ghost-bg-hover: rgba(0, 0, 0, 0.05);
+  --nf-color-action-ghost-fg: #1d1d1f;
+  --nf-color-action-destructive-bg: #c41a1a;
+  --nf-color-action-destructive-bg-hover: #a51515;
+  --nf-color-action-destructive-fg: #ffffff;
   --nf-color-focus-ring-offset: #ffffff;
-  --nf-color-selection-bg: #dce7ff;
-  --nf-color-selection-fg: #123a88;
-  --nf-color-feedback-live: #0e7c5a;
-  --nf-color-feedback-live-surface: #e6f4ee;
+  --nf-color-feedback-live: #1d7a35;
+  --nf-color-feedback-live-surface: #e3f3e7;
   --nf-color-feedback-measuring: #0e6e86;
   --nf-color-feedback-measuring-surface: #e4f2f5;
   --nf-color-feedback-warning: #8a5a00;
   --nf-color-feedback-warning-surface: #fbf0da;
-  --nf-color-feedback-danger: #b42318;
-  --nf-color-feedback-danger-surface: #fae7e4;
+  --nf-color-feedback-danger: #c41a1a;
+  --nf-color-feedback-danger-surface: #fbe7e6;
   --nf-color-feedback-info: #1e4faf;
   --nf-color-feedback-info-surface: #e8effd;
-  --nf-color-feedback-neutral: #5c605a;
-  --nf-color-feedback-neutral-surface: #ecedea;
-  --nf-color-meter-track: #e6e7e3;
-  --nf-color-meter-rms: #1e5ac8;
-  --nf-color-meter-peak: #1b1d1b;
-  --nf-color-meter-hold: #5c605a;
-  --nf-color-meter-headroom: #0e7c5a;
-  --nf-color-meter-clip: #b42318;
-  --nf-color-chart-canvas: #ffffff;
-  --nf-color-chart-grid-minor: #edeee9;
-  --nf-color-chart-grid-major: #ddded7;
-  --nf-color-chart-axis-line: #d2d3cc;
-  --nf-color-chart-axis-label: #6f736c;
+  --nf-color-feedback-neutral: #48484c;
+  --nf-color-feedback-neutral-surface: rgba(0, 0, 0, 0.06);
+  --nf-color-meter-track: var(--nf-glass-track);
+  --nf-color-meter-peak: #1d1d1f;
+  --nf-color-meter-hold: #48484c;
+  --nf-color-meter-headroom: #34c759;
+  --nf-color-meter-warn: #ff9f0a;
+  --nf-color-meter-clip: #ff3b30;
+  --nf-color-chart-canvas: #fbfbfd;
+  --nf-color-chart-grid-minor: #edeef2;
+  --nf-color-chart-grid-major: #dcdde3;
+  --nf-color-chart-axis-line: #d0d1d8;
+  --nf-color-chart-axis-label: #5a5a5f;
   --nf-color-chart-series-measured: #5a6270;
   --nf-color-chart-series-target: #161815;
   --nf-color-chart-series-corrected: #1d4ed8;
@@ -262,69 +289,15 @@
   --nf-color-chart-band-uncertainty-fill: #7c3aed14;
   --nf-color-chart-band-uncertainty-edge: #6d28d9;
 
-  --nf-color-surface-base: color-mix(
-    in srgb,
-    #f7f7f5 calc(100% - var(--nf-contrast) * 1%),
-    #ffffff
-  );
-  --nf-color-surface-raised: color-mix(
-    in srgb,
-    #ffffff calc(100% - var(--nf-contrast) * 1%),
-    #f7f7f7
-  );
-  --nf-color-surface-sunken: color-mix(
-    in srgb,
-    #efefec calc(100% - var(--nf-contrast) * 1%),
-    #ededed
-  );
-  --nf-color-surface-overlay: color-mix(
-    in srgb,
-    #ffffff calc(100% - var(--nf-contrast) * 1%),
-    #ffffff
-  );
-  --nf-color-surface-hud: color-mix(
-    in srgb,
-    #fffffff2 calc(100% - var(--nf-contrast) * 1%),
-    #fffffff2
-  );
-  --nf-color-border-subtle: color-mix(
-    in srgb,
-    #ecece8 calc(100% - var(--nf-contrast) * 1%),
-    #d6d6d6
-  );
-  --nf-color-border-default: color-mix(
-    in srgb,
-    #dfdfd9 calc(100% - var(--nf-contrast) * 1%),
-    #8a8a8a
-  );
-  --nf-color-border-strong: color-mix(
-    in srgb,
-    #8e8e86 calc(100% - var(--nf-contrast) * 1%),
-    #4a4a4a
-  );
-  --nf-color-text-primary: color-mix(
-    in srgb,
-    #1b1d1b calc(100% - var(--nf-contrast) * 1%),
-    #000000
-  );
-  --nf-color-text-secondary: color-mix(
-    in srgb,
-    #5c605a calc(100% - var(--nf-contrast) * 1%),
-    #333333
-  );
-  --nf-color-text-tertiary: color-mix(
-    in srgb,
-    #6f736c calc(100% - var(--nf-contrast) * 1%),
-    #4f4f4f
-  );
-
-  --accent: #1e5ac8;
-  --accent-hover: #1747a6;
-  --accent-pressed: #123a88;
+  /* Graphite; JS writes the chosen accent inline. */
+  --accent: #3a3a3c;
+  --accent-2: #8e8e93;
+  --accent-hover: #2b2b2d;
+  --accent-pressed: #1c1c1e;
   --accent-fg: #ffffff;
-  --accent-subtle: #dce7ff;
-  --accent-subtle-fg: #123a88;
-  --accent-focus: #1e5ac8;
+  --accent-subtle: #dcdde1;
+  --accent-subtle-fg: #3a3a3c;
+  --accent-focus: #3a3a3c;
   --nf-accent: var(--accent);
   --nf-accent-hover: var(--accent-hover);
   --nf-accent-pressed: var(--accent-pressed);
@@ -332,11 +305,18 @@
   --nf-accent-subtle: var(--accent-subtle);
   --nf-accent-focus: var(--accent-focus);
 
+  /* ELEVATION × navy shadow (#1A2550 at 0.28) + 1 px outline from level 2. */
   --nf-shadow-flat: 0 0 0 0 rgba(0, 0, 0, 0);
-  --nf-shadow-raised: 0 1px 2px #1b1d1b14;
-  --nf-shadow-overlay: 0 16px 40px -12px #1b1d1b26;
-  --nf-shadow-dialog: 0 24px 64px -16px #1b1d1b33;
-  --nf-shadow-hud: 0 10px 30px -8px #1b1d1b26;
+  --nf-shadow-1: 0 1px 2px rgba(26, 37, 80, 0.14), 0 3px 10px rgba(26, 37, 80, 0.1);
+  --nf-shadow-2:
+    0 0 0 1px rgba(11, 20, 48, 0.07), 0 1px 2px rgba(26, 37, 80, 0.08),
+    0 10px 28px rgba(26, 37, 80, 0.13);
+  --nf-shadow-3:
+    0 0 0 1px rgba(11, 20, 48, 0.07), 0 1px 3px rgba(26, 37, 80, 0.1),
+    0 14px 36px rgba(26, 37, 80, 0.14), 0 36px 80px rgba(26, 37, 80, 0.17);
+  --nf-shadow-4:
+    0 0 0 1px rgba(11, 20, 48, 0.07), 0 1px 3px rgba(26, 37, 80, 0.11),
+    0 18px 44px rgba(26, 37, 80, 0.14), 0 50px 120px rgba(26, 37, 80, 0.22);
 }
 
 [data-theme='dark'],
@@ -344,60 +324,75 @@
 [data-platform='plugin'] {
   color-scheme: dark;
 
-  --nf-color-surface-base: #121413;
-  --nf-color-surface-raised: #191c1a;
-  --nf-color-surface-sunken: #0d0f0e;
-  --nf-color-surface-overlay: #1e2220;
-  --nf-color-surface-inverse: #f1f2ee;
+  /* Contrast roles (lib/theme.ts GLASS_TOKENS.dark). */
+  --nf-color-surface-base: #1c1d23;
+  --nf-color-surface-window: #14151be6;
+  --nf-color-surface-raised: #26272d;
+  --nf-color-surface-sunken: #00000047;
+  --nf-color-surface-overlay: #24252bf5;
+  --nf-color-border-subtle: #ffffff1a;
+  --nf-color-border-default: #ffffff29;
+  --nf-color-border-strong: #ffffff6b;
+  --nf-color-text-primary: #ffffff;
+  --nf-color-text-secondary: #d1d1d6;
+  --nf-color-text-tertiary: #b4b4ba;
+
+  /* Glass recipe (BASE.dark). */
+  --nf-glass-card-top: rgba(255, 255, 255, 0.08);
+  --nf-glass-card-bottom: rgba(255, 255, 255, 0.03);
+  --nf-glass-control-top: rgba(255, 255, 255, 0.14);
+  --nf-glass-control-bottom: rgba(255, 255, 255, 0.06);
+  --nf-glass-rim: rgba(255, 255, 255, 0.14);
+  --nf-glass-spec: rgba(255, 255, 255, 0.24);
+  --nf-glass-track: rgba(255, 255, 255, 0.14);
+  --nf-glass-sheen: rgba(255, 255, 255, 0);
+  --nf-glass-selected-top: rgba(255, 255, 255, 0.3);
+  --nf-glass-selected-bottom: rgba(255, 255, 255, 0.16);
+  --nf-inset-recess: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  --nf-knob-well-top: rgba(0, 0, 0, 0.38);
+  --nf-knob-well-bottom: rgba(255, 255, 255, 0.05);
+  --nf-knob-disc-top: #3b3d47;
+  --nf-knob-disc-bottom: #1c1d23;
+  --nf-knob-spec: 0.2;
+  --nf-hover-brightness: 1.12;
+  --nf-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+  --nf-accent-hi: color-mix(in srgb, var(--accent), #ffffff 16%);
+
+  --nf-color-surface-inverse: #f2f2f7;
   --nf-color-surface-scrim: #000000a6;
-  --nf-color-surface-hud: #141715f0;
-  --nf-color-border-subtle: #242824;
-  --nf-color-border-default: #2c302d;
-  --nf-color-border-strong: #626a61;
-  --nf-color-text-primary: #f1f2ee;
-  --nf-color-text-secondary: #a6aba2;
-  --nf-color-text-tertiary: #8a9087;
-  --nf-color-text-on-action: #0b1220;
-  --nf-color-text-inverse: #121413;
-  --nf-color-action-primary-bg: #8ab4ff;
-  --nf-color-action-primary-bg-hover: #a9c8ff;
-  --nf-color-action-primary-bg-active: #6c9bf5;
-  --nf-color-action-primary-fg: #0b1220;
-  --nf-color-action-secondary-bg: #232724;
-  --nf-color-action-secondary-bg-hover: #2c322d;
-  --nf-color-action-secondary-fg: #e3e5df;
-  --nf-color-action-ghost-bg-hover: #202421;
-  --nf-color-action-ghost-fg: #f1f2ee;
+  --nf-color-text-on-action: #1c1c1e;
+  --nf-color-text-inverse: #1c1d23;
+  --nf-color-action-secondary-bg: rgba(255, 255, 255, 0.12);
+  --nf-color-action-secondary-bg-hover: rgba(255, 255, 255, 0.18);
+  --nf-color-action-secondary-fg: #ffffff;
+  --nf-color-action-ghost-bg-hover: rgba(255, 255, 255, 0.08);
+  --nf-color-action-ghost-fg: #ffffff;
   --nf-color-action-destructive-bg: #ff8a80;
   --nf-color-action-destructive-bg-hover: #ffa59d;
   --nf-color-action-destructive-fg: #240605;
-  --nf-color-focus-ring: #8ab4ff;
-  --nf-color-focus-ring-offset: #121413;
-  --nf-color-selection-bg: #25324a;
-  --nf-color-selection-fg: #dce7ff;
-  --nf-color-feedback-live: #4ade9e;
-  --nf-color-feedback-live-surface: #12281f;
+  --nf-color-focus-ring-offset: #1c1d23;
+  --nf-color-feedback-live: #4ade80;
+  --nf-color-feedback-live-surface: #13291c;
   --nf-color-feedback-measuring: #67d4e8;
   --nf-color-feedback-measuring-surface: #10262a;
-  --nf-color-feedback-warning: #f2c15c;
+  --nf-color-feedback-warning: #ffd60a;
   --nf-color-feedback-warning-surface: #2a2414;
   --nf-color-feedback-danger: #ff8a80;
   --nf-color-feedback-danger-surface: #2b1614;
   --nf-color-feedback-info: #8ab4ff;
   --nf-color-feedback-info-surface: #172134;
-  --nf-color-feedback-neutral: #a6aba2;
-  --nf-color-feedback-neutral-surface: #212522;
-  --nf-color-meter-track: #2a2f2b;
-  --nf-color-meter-rms: #8ab4ff;
-  --nf-color-meter-peak: #f1f2ee;
-  --nf-color-meter-hold: #a6aba2;
-  --nf-color-meter-headroom: #4ade9e;
-  --nf-color-meter-clip: #ff8a80;
-  --nf-color-chart-canvas: #151817;
-  --nf-color-chart-grid-minor: #20241f;
-  --nf-color-chart-grid-major: #313631;
-  --nf-color-chart-axis-line: #343a35;
-  --nf-color-chart-axis-label: #8a9087;
+  --nf-color-feedback-neutral: #d1d1d6;
+  --nf-color-feedback-neutral-surface: rgba(255, 255, 255, 0.1);
+  --nf-color-meter-peak: #ffffff;
+  --nf-color-meter-hold: #d1d1d6;
+  --nf-color-meter-headroom: #30d158;
+  --nf-color-meter-warn: #ffd60a;
+  --nf-color-meter-clip: #ff453a;
+  --nf-color-chart-canvas: #202127;
+  --nf-color-chart-grid-minor: #2a2b31;
+  --nf-color-chart-grid-major: #3a3b42;
+  --nf-color-chart-axis-line: #43444b;
+  --nf-color-chart-axis-label: #b4b4ba;
   --nf-color-chart-series-measured: #a3acbd;
   --nf-color-chart-series-target: #f3f4f6;
   --nf-color-chart-series-corrected: #8ab4ff;
@@ -408,239 +403,42 @@
   --nf-color-chart-band-uncertainty-fill: #a78bfa1f;
   --nf-color-chart-band-uncertainty-edge: #c4b5fd;
 
-  --nf-color-surface-base: color-mix(
-    in srgb,
-    #121413 calc(100% - var(--nf-contrast) * 1%),
-    #000000
-  );
-  --nf-color-surface-raised: color-mix(
-    in srgb,
-    #191c1a calc(100% - var(--nf-contrast) * 1%),
-    #0c0c0c
-  );
-  --nf-color-surface-sunken: color-mix(
-    in srgb,
-    #0d0f0e calc(100% - var(--nf-contrast) * 1%),
-    #000000
-  );
-  --nf-color-surface-overlay: color-mix(
-    in srgb,
-    #1e2220 calc(100% - var(--nf-contrast) * 1%),
-    #121212
-  );
-  --nf-color-surface-hud: color-mix(
-    in srgb,
-    #141715f0 calc(100% - var(--nf-contrast) * 1%),
-    #121212f2
-  );
-  --nf-color-border-subtle: color-mix(
-    in srgb,
-    #242824 calc(100% - var(--nf-contrast) * 1%),
-    #2e2e2e
-  );
-  --nf-color-border-default: color-mix(
-    in srgb,
-    #2c302d calc(100% - var(--nf-contrast) * 1%),
-    #4a4a4a
-  );
-  --nf-color-border-strong: color-mix(
-    in srgb,
-    #626a61 calc(100% - var(--nf-contrast) * 1%),
-    #b8b8b8
-  );
-  --nf-color-text-primary: color-mix(
-    in srgb,
-    #f1f2ee calc(100% - var(--nf-contrast) * 1%),
-    #ffffff
-  );
-  --nf-color-text-secondary: color-mix(
-    in srgb,
-    #a6aba2 calc(100% - var(--nf-contrast) * 1%),
-    #e0e0e0
-  );
-  --nf-color-text-tertiary: color-mix(
-    in srgb,
-    #8a9087 calc(100% - var(--nf-contrast) * 1%),
-    #c8c8c8
-  );
+  --accent: #e5e5ea;
+  --accent-2: #aeaeb2;
+  --accent-hover: #f2f2f5;
+  --accent-pressed: #d8d8de;
+  --accent-fg: #1c1c1e;
+  --accent-subtle: #3f4046;
+  --accent-subtle-fg: #e5e5ea;
+  --accent-focus: #e5e5ea;
 
-  --accent: #8ab4ff;
-  --accent-hover: #a9c8ff;
-  --accent-pressed: #6c9bf5;
-  --accent-fg: #0b1220;
-  --accent-subtle: #25324a;
-  --accent-subtle-fg: #dce7ff;
-  --accent-focus: #8ab4ff;
-  --nf-accent: var(--accent);
-  --nf-accent-hover: var(--accent-hover);
-  --nf-accent-pressed: var(--accent-pressed);
-  --nf-accent-fg: var(--accent-fg);
-  --nf-accent-subtle: var(--accent-subtle);
-  --nf-accent-focus: var(--accent-focus);
-
-  --nf-shadow-flat: 0 0 0 0 rgba(0, 0, 0, 0);
-  --nf-shadow-raised: 0 1px 2px #00000080;
-  --nf-shadow-overlay: 0 18px 44px -14px #000000d9;
-  --nf-shadow-dialog: 0 30px 80px -24px #000000e6;
-  --nf-shadow-hud: 0 12px 32px -10px #000000b3;
+  /* ELEVATION × black at 0.55. */
+  --nf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 3px 10px rgba(0, 0, 0, 0.19);
+  --nf-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.17), 0 10px 28px rgba(0, 0, 0, 0.25);
+  --nf-shadow-3:
+    0 1px 3px rgba(0, 0, 0, 0.19), 0 14px 36px rgba(0, 0, 0, 0.28),
+    0 36px 80px rgba(0, 0, 0, 0.33);
+  --nf-shadow-4:
+    0 1px 3px rgba(0, 0, 0, 0.22), 0 18px 44px rgba(0, 0, 0, 0.28),
+    0 50px 120px rgba(0, 0, 0, 0.44);
 }
 
-/* Dark follows the OS when no explicit theme is set. */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-
-    --nf-color-surface-base: #121413;
-    --nf-color-surface-raised: #191c1a;
-    --nf-color-surface-sunken: #0d0f0e;
-    --nf-color-surface-overlay: #1e2220;
-    --nf-color-surface-inverse: #f1f2ee;
-    --nf-color-surface-scrim: #000000a6;
-    --nf-color-surface-hud: #141715f0;
-    --nf-color-border-subtle: #242824;
-    --nf-color-border-default: #2c302d;
-    --nf-color-border-strong: #626a61;
-    --nf-color-text-primary: #f1f2ee;
-    --nf-color-text-secondary: #a6aba2;
-    --nf-color-text-tertiary: #8a9087;
-    --nf-color-text-on-action: #0b1220;
-    --nf-color-text-inverse: #121413;
-    --nf-color-action-primary-bg: #8ab4ff;
-    --nf-color-action-primary-bg-hover: #a9c8ff;
-    --nf-color-action-primary-bg-active: #6c9bf5;
-    --nf-color-action-primary-fg: #0b1220;
-    --nf-color-action-secondary-bg: #232724;
-    --nf-color-action-secondary-bg-hover: #2c322d;
-    --nf-color-action-secondary-fg: #e3e5df;
-    --nf-color-action-ghost-bg-hover: #202421;
-    --nf-color-action-ghost-fg: #f1f2ee;
-    --nf-color-action-destructive-bg: #ff8a80;
-    --nf-color-action-destructive-bg-hover: #ffa59d;
-    --nf-color-action-destructive-fg: #240605;
-    --nf-color-focus-ring: #8ab4ff;
-    --nf-color-focus-ring-offset: #121413;
-    --nf-color-selection-bg: #25324a;
-    --nf-color-selection-fg: #dce7ff;
-    --nf-color-feedback-live: #4ade9e;
-    --nf-color-feedback-live-surface: #12281f;
-    --nf-color-feedback-measuring: #67d4e8;
-    --nf-color-feedback-measuring-surface: #10262a;
-    --nf-color-feedback-warning: #f2c15c;
-    --nf-color-feedback-warning-surface: #2a2414;
-    --nf-color-feedback-danger: #ff8a80;
-    --nf-color-feedback-danger-surface: #2b1614;
-    --nf-color-feedback-info: #8ab4ff;
-    --nf-color-feedback-info-surface: #172134;
-    --nf-color-feedback-neutral: #a6aba2;
-    --nf-color-feedback-neutral-surface: #212522;
-    --nf-color-meter-track: #2a2f2b;
-    --nf-color-meter-rms: #8ab4ff;
-    --nf-color-meter-peak: #f1f2ee;
-    --nf-color-meter-hold: #a6aba2;
-    --nf-color-meter-headroom: #4ade9e;
-    --nf-color-meter-clip: #ff8a80;
-    --nf-color-chart-canvas: #151817;
-    --nf-color-chart-grid-minor: #20241f;
-    --nf-color-chart-grid-major: #313631;
-    --nf-color-chart-axis-line: #343a35;
-    --nf-color-chart-axis-label: #8a9087;
-    --nf-color-chart-series-measured: #a3acbd;
-    --nf-color-chart-series-target: #f3f4f6;
-    --nf-color-chart-series-corrected: #8ab4ff;
-    --nf-color-chart-series-left: #2dd4bf;
-    --nf-color-chart-series-right: #c084fc;
-    --nf-color-chart-band-tolerance-fill: #9ca3af1f;
-    --nf-color-chart-band-tolerance-edge: #a3acbd;
-    --nf-color-chart-band-uncertainty-fill: #a78bfa1f;
-    --nf-color-chart-band-uncertainty-edge: #c4b5fd;
-
-    --nf-color-surface-base: color-mix(
-      in srgb,
-      #121413 calc(100% - var(--nf-contrast) * 1%),
-      #000000
-    );
-    --nf-color-surface-raised: color-mix(
-      in srgb,
-      #191c1a calc(100% - var(--nf-contrast) * 1%),
-      #0c0c0c
-    );
-    --nf-color-surface-sunken: color-mix(
-      in srgb,
-      #0d0f0e calc(100% - var(--nf-contrast) * 1%),
-      #000000
-    );
-    --nf-color-surface-overlay: color-mix(
-      in srgb,
-      #1e2220 calc(100% - var(--nf-contrast) * 1%),
-      #121212
-    );
-    --nf-color-surface-hud: color-mix(
-      in srgb,
-      #141715f0 calc(100% - var(--nf-contrast) * 1%),
-      #121212f2
-    );
-    --nf-color-border-subtle: color-mix(
-      in srgb,
-      #242824 calc(100% - var(--nf-contrast) * 1%),
-      #2e2e2e
-    );
-    --nf-color-border-default: color-mix(
-      in srgb,
-      #2c302d calc(100% - var(--nf-contrast) * 1%),
-      #4a4a4a
-    );
-    --nf-color-border-strong: color-mix(
-      in srgb,
-      #626a61 calc(100% - var(--nf-contrast) * 1%),
-      #b8b8b8
-    );
-    --nf-color-text-primary: color-mix(
-      in srgb,
-      #f1f2ee calc(100% - var(--nf-contrast) * 1%),
-      #ffffff
-    );
-    --nf-color-text-secondary: color-mix(
-      in srgb,
-      #a6aba2 calc(100% - var(--nf-contrast) * 1%),
-      #e0e0e0
-    );
-    --nf-color-text-tertiary: color-mix(
-      in srgb,
-      #8a9087 calc(100% - var(--nf-contrast) * 1%),
-      #c8c8c8
-    );
-
-    --accent: #8ab4ff;
-    --accent-hover: #a9c8ff;
-    --accent-pressed: #6c9bf5;
-    --accent-fg: #0b1220;
-    --accent-subtle: #25324a;
-    --accent-subtle-fg: #dce7ff;
-    --accent-focus: #8ab4ff;
-    --nf-accent: var(--accent);
-    --nf-accent-hover: var(--accent-hover);
-    --nf-accent-pressed: var(--accent-pressed);
-    --nf-accent-fg: var(--accent-fg);
-    --nf-accent-subtle: var(--accent-subtle);
-    --nf-accent-focus: var(--accent-focus);
-
-    --nf-shadow-flat: 0 0 0 0 rgba(0, 0, 0, 0);
-    --nf-shadow-raised: 0 1px 2px #00000080;
-    --nf-shadow-overlay: 0 18px 44px -14px #000000d9;
-    --nf-shadow-dialog: 0 30px 80px -24px #000000e6;
-    --nf-shadow-hud: 0 12px 32px -10px #000000b3;
-  }
+/* Elevation roles. */
+:root {
+  --nf-shadow-raised: var(--nf-shadow-1);
+  --nf-shadow-card: var(--nf-shadow-2);
+  --nf-shadow-overlay: var(--nf-shadow-3);
+  --nf-shadow-dialog: var(--nf-shadow-4);
+  --nf-shadow-hud: var(--nf-shadow-3);
+  --nf-accent-fill: linear-gradient(180deg, var(--nf-accent-hi), var(--accent));
+  --nf-accent-glow:
+    0 3px 12px var(--nf-glow), 0 1px 2px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
-/* --- Continuous contrast: 0 = Daylight Studio, 100 = AAA (dirI) ------- */
+/* --- Continuous contrast: 0 = Liquid Glass, 100 = AAA (dirI) ----------- */
 [data-contrast='100'] {
   --nf-contrast: 100;
-}
-
-@media (prefers-contrast: more) {
-  :root {
-    --nf-contrast: 100;
-  }
 }
 
 @media (prefers-contrast: more) {
@@ -655,9 +453,6 @@
   --nf-control-height: 28px;
   --nf-control-height-sm: 24px;
   --nf-control-height-lg: 32px;
-  --nf-radius-control: 8px;
-  --nf-radius-field: 8px;
-  --nf-radius-popover: 14px;
   --nf-type-body-size: 13px;
   --nf-type-body-line: 20px;
   --nf-row-height: 36px;
@@ -673,9 +468,6 @@
   --nf-control-height: 32px;
   --nf-control-height-sm: 28px;
   --nf-control-height-lg: 36px;
-  --nf-radius-control: 4px;
-  --nf-radius-field: 4px;
-  --nf-radius-popover: 8px;
   --nf-type-body-size: 14px;
   --nf-type-body-line: 20px;
   --nf-row-height: 36px;
@@ -689,9 +481,6 @@
   --nf-control-height: 32px;
   --nf-control-height-sm: 28px;
   --nf-control-height-lg: 36px;
-  --nf-radius-control: 8px;
-  --nf-radius-field: 8px;
-  --nf-radius-popover: 10px;
   --nf-type-body-size: 13px;
   --nf-type-body-line: 19px;
   --nf-row-height: 34px;
@@ -699,6 +488,11 @@
   --nf-titlebar-height: 46px;
   --nf-tabbar-height: 40px;
   --nf-strip-height: 28px;
+}
+
+/* Windows 11 rounds undecorated windows to 8 px; the flyout matches it. */
+[data-os='win'] {
+  --nf-radius-popover: 8px;
 }
 
 [data-platform='plugin'] {
@@ -723,8 +517,6 @@
   --nf-control-height-sm: 36px;
   --nf-control-height-lg: 52px;
   --nf-touch-min: 44px;
-  --nf-radius-control: 10px;
-  --nf-radius-field: 10px;
   --nf-row-height: 56px;
   --nf-type-body-size: 16px;
   --nf-type-body-line: 22px;
@@ -774,9 +566,6 @@
 
 /* --- Tier 3: component aliases ------------------------------------------ */
 :root {
-  --nf-button-primary-bg: var(--nf-color-action-primary-bg);
-  --nf-button-primary-fg: var(--nf-color-action-primary-fg);
-  --nf-button-primary-bg-hover: var(--nf-color-action-primary-bg-hover);
   --nf-button-secondary-bg: var(--nf-color-action-secondary-bg);
   --nf-button-secondary-bg-hover: var(--nf-color-action-secondary-bg-hover);
   --nf-button-secondary-fg: var(--nf-color-action-secondary-fg);
@@ -788,24 +577,18 @@
   --nf-iconbutton-solid-bg: var(--nf-color-action-secondary-bg);
   --nf-iconbutton-solid-fg: var(--nf-color-action-secondary-fg);
 
-  --nf-switch-track-off: var(--nf-color-border-strong);
-  --nf-switch-track-on: var(--nf-color-action-primary-bg);
-  --nf-switch-thumb-off: var(--nf-color-text-primary);
-  --nf-switch-thumb-on: var(--nf-color-action-primary-fg);
+  --nf-switch-track-off: var(--nf-glass-track);
+  --nf-switch-thumb-off: #ffffff;
   --nf-segmented-track: var(--nf-color-surface-sunken);
-  --nf-segmented-indicator-bg: var(--nf-color-text-primary);
-  --nf-segmented-selected-fg: var(--nf-color-surface-base);
+  --nf-segmented-indicator-bg: var(--nf-glass-selected-top);
+  --nf-segmented-selected-fg: var(--nf-color-text-primary);
 
-  --nf-slider-track: var(--nf-color-surface-sunken);
-  --nf-slider-range: var(--nf-color-action-primary-bg);
-  --nf-slider-thumb: var(--nf-color-action-primary-bg);
-  --nf-fader-track: var(--nf-color-surface-sunken);
-  --nf-fader-fill: var(--nf-color-action-primary-bg);
+  --nf-slider-track: var(--nf-glass-track);
+  --nf-fader-track: var(--nf-glass-track);
   --nf-fader-handle: var(--nf-color-text-primary);
   --nf-fader-unity: var(--nf-color-text-primary);
   --nf-knob-face: var(--nf-color-surface-raised);
-  --nf-knob-arc-track: var(--nf-color-border-strong);
-  --nf-knob-arc-value: var(--nf-color-action-primary-bg);
+  --nf-knob-arc-track: var(--nf-glass-track);
   --nf-knob-pointer: var(--nf-color-text-primary);
   --nf-volume-knob-face: var(--nf-knob-face);
   --nf-volume-knob-ring: var(--nf-color-border-subtle);
@@ -813,7 +596,6 @@
   --nf-volume-knob-readout-border: var(--nf-color-border-strong);
 
   --nf-meter-track: var(--nf-color-meter-track);
-  --nf-meter-rms: var(--nf-color-meter-rms);
   --nf-meter-peak: var(--nf-color-meter-peak);
   --nf-meter-hold: var(--nf-color-meter-hold);
   --nf-meter-headroom: var(--nf-color-meter-headroom);
@@ -821,51 +603,36 @@
   --nf-level-value: var(--nf-color-text-primary);
   --nf-level-unit: var(--nf-color-text-tertiary);
 
-  --nf-field-bg: var(--nf-color-surface-raised);
+  --nf-field-bg: var(--nf-color-surface-sunken);
   --nf-field-border: var(--nf-color-border-strong);
-  --nf-field-border-focus: var(--nf-color-focus-ring);
   --nf-field-placeholder: var(--nf-color-text-tertiary);
   --nf-select-menu-bg: var(--nf-color-surface-overlay);
   --nf-select-option-hover: var(--nf-color-action-ghost-bg-hover);
-  --nf-combobox-option-selected: var(--nf-color-selection-bg);
   --nf-numberfield-unit: var(--nf-color-text-tertiary);
   --nf-checkbox-border: var(--nf-color-border-strong);
-  --nf-checkbox-checked-bg: var(--nf-color-action-primary-bg);
-  --nf-radio-selected: var(--nf-color-action-primary-bg);
-  --nf-tabs-indicator: var(--nf-color-action-primary-bg);
   --nf-tabs-inactive-fg: var(--nf-color-text-secondary);
 
   --nf-sidebar-item-hover: var(--nf-color-action-ghost-bg-hover);
-  --nf-sidebar-item-selected-bg: var(--nf-color-selection-bg);
-  --nf-sidebar-item-selected-fg: var(--nf-color-selection-fg);
-  --nf-sidebar-rail: var(--nf-color-action-primary-bg);
-  --nf-toolbar-bg: var(--nf-color-surface-base);
+  --nf-toolbar-bg: transparent;
   --nf-toolbar-border: var(--nf-color-border-subtle);
-  --nf-card-bg: var(--nf-color-surface-base);
-  --nf-card-border: var(--nf-color-border-default);
+  --nf-card-bg: var(--nf-glass-card-top);
+  --nf-card-border: var(--nf-glass-rim);
   --nf-row-bg-hover: var(--nf-color-action-ghost-bg-hover);
-  --nf-row-bg-selected: var(--nf-color-selection-bg);
   --nf-row-border: var(--nf-color-border-subtle);
-  --nf-approw-slider-track: var(--nf-color-border-default);
-  --nf-profilechip-bg: var(--nf-color-surface-sunken);
-  --nf-profilechip-border: var(--nf-color-border-strong);
+  --nf-approw-slider-track: var(--nf-glass-track);
+  --nf-profilechip-bg: var(--nf-glass-control-top);
+  --nf-profilechip-border: var(--nf-glass-rim);
 
-  --nf-appshell-titlebar-bg: var(--nf-color-surface-raised);
-  --nf-appshell-tabbar-bg: var(--nf-color-surface-base);
-  --nf-appshell-strip-bg: var(--nf-color-surface-sunken);
-  --nf-appshell-content-bg: var(--nf-color-surface-base);
-  --nf-appshell-window-border: var(--nf-color-border-default);
-  --nf-appshell-tab-active: var(--nf-color-action-primary-bg);
-  --nf-appshell-tab-indicator: var(--nf-color-action-primary-bg);
-  --nf-appshell-stage-dot: var(--nf-color-action-primary-bg);
+  --nf-appshell-titlebar-bg: transparent;
+  --nf-appshell-tabbar-bg: transparent;
+  --nf-appshell-strip-bg: transparent;
+  --nf-appshell-content-bg: transparent;
+  --nf-appshell-window-border: var(--nf-glass-rim);
   --nf-densepopover-bg: var(--nf-color-surface-overlay);
   --nf-densepopover-column-bg: var(--nf-color-surface-base);
   --nf-densepopover-divider: var(--nf-color-border-subtle);
-  --nf-accent-picker-swatch-ring: var(--nf-color-focus-ring);
-  --nf-accent-picker-selected-ring: var(--nf-color-focus-ring);
-  --nf-contrast-track: var(--nf-color-surface-sunken);
-  --nf-contrast-fill: var(--nf-color-action-primary-bg);
-  --nf-contrast-thumb: var(--nf-color-surface-raised);
+  --nf-contrast-track: var(--nf-glass-track);
+  --nf-contrast-thumb: #ffffff;
 
   --nf-badge-live-bg: var(--nf-color-feedback-live-surface);
   --nf-badge-live-fg: var(--nf-color-feedback-live);
@@ -879,27 +646,25 @@
   --nf-badge-unsupported-fg: var(--nf-color-text-secondary);
 
   --nf-toast-bg: var(--nf-color-surface-overlay);
-  --nf-toast-border: var(--nf-color-border-default);
+  --nf-toast-border: var(--nf-glass-rim);
   --nf-toast-icon: var(--nf-color-feedback-info);
   --nf-banner-permission-bg: var(--nf-color-feedback-info-surface);
   --nf-banner-limit-bg: var(--nf-color-feedback-warning-surface);
   --nf-banner-border: var(--nf-color-border-default);
   --nf-dialog-scrim: var(--nf-color-surface-scrim);
   --nf-dialog-bg: var(--nf-color-surface-overlay);
-  --nf-dialog-border: var(--nf-color-border-default);
+  --nf-dialog-border: var(--nf-glass-rim);
   --nf-sheet-bg: var(--nf-color-surface-overlay);
   --nf-sheet-scrim: var(--nf-color-surface-scrim);
   --nf-popover-bg: var(--nf-color-surface-overlay);
-  --nf-popover-border: var(--nf-color-border-default);
+  --nf-popover-border: var(--nf-glass-rim);
   --nf-popover-shadow: var(--nf-shadow-overlay);
   --nf-tooltip-bg: var(--nf-color-surface-inverse);
   --nf-tooltip-fg: var(--nf-color-text-inverse);
 
-  --nf-stepper-current-bg: var(--nf-color-action-primary-bg);
   --nf-stepper-complete-fg: var(--nf-color-feedback-live);
   --nf-stepper-connector: var(--nf-color-border-default);
-  --nf-progress-track: var(--nf-color-surface-sunken);
-  --nf-progress-fill: var(--nf-color-action-primary-bg);
+  --nf-progress-track: var(--nf-glass-track);
   --nf-empty-icon-bg: var(--nf-color-surface-sunken);
 
   --nf-chart-canvas: var(--nf-color-chart-canvas);
@@ -907,7 +672,6 @@
   --nf-chart-grid-major: var(--nf-color-chart-grid-major);
   --nf-chart-legend-fg: var(--nf-color-text-secondary);
   --nf-node-fill: var(--nf-color-surface-base);
-  --nf-node-stroke: var(--nf-color-action-primary-bg);
   --nf-node-selected-stroke: var(--nf-color-focus-ring);
   --nf-map-room-fill: var(--nf-color-surface-sunken);
   --nf-map-speaker-fill: var(--nf-color-text-secondary);
@@ -916,15 +680,13 @@
   --nf-spectrum-peak: var(--nf-color-text-primary);
   --nf-hud-bg: var(--nf-color-surface-hud);
   --nf-hud-fg: var(--nf-color-text-primary);
-  --nf-hud-bar: var(--nf-color-action-primary-bg);
   --nf-keycap-bg: var(--nf-color-surface-sunken);
   --nf-keycap-border: var(--nf-color-border-strong);
   --nf-plugin-header-bg: var(--nf-color-surface-sunken);
   --nf-plugin-header-border: var(--nf-color-border-subtle);
 }
 
-/* Accent mapping — declared after the theme blocks so the user accent wins.
-   JS sets --accent* to the derived values from deriveAccent(). */
+/* Accent mapping — declared after the theme blocks so the user accent wins. */
 :root,
 [data-theme='light'],
 [data-theme='dark'],
@@ -942,9 +704,9 @@
   --nf-button-primary-bg-hover: var(--accent-hover);
   --nf-button-primary-fg: var(--accent-fg);
   --nf-switch-track-on: var(--accent);
-  --nf-switch-thumb-on: var(--accent-fg);
+  --nf-switch-thumb-on: #ffffff;
   --nf-slider-range: var(--accent);
-  --nf-slider-thumb: var(--accent);
+  --nf-slider-thumb: #ffffff;
   --nf-fader-fill: var(--accent);
   --nf-knob-arc-value: var(--accent);
   --nf-tabs-indicator: var(--accent);
@@ -958,6 +720,14 @@
   --nf-appshell-tab-indicator: var(--accent);
   --nf-appshell-stage-dot: var(--accent);
   --nf-contrast-fill: var(--accent);
+  --nf-sidebar-item-selected-bg: var(--accent-subtle);
+  --nf-sidebar-item-selected-fg: var(--accent-subtle-fg);
+  --nf-sidebar-rail: var(--accent);
+  --nf-row-bg-selected: var(--accent-subtle);
+  --nf-combobox-option-selected: var(--accent-subtle);
+  --nf-field-border-focus: var(--accent-focus);
+  --nf-accent-picker-swatch-ring: var(--accent-focus);
+  --nf-accent-picker-selected-ring: var(--accent-focus);
 }
 
 /* --- Forced colours: let the OS win, keep structure --------------------- */
@@ -992,8 +762,6 @@
   --secondary-foreground: var(--nf-color-action-secondary-fg);
   --muted: var(--nf-color-surface-sunken);
   --muted-foreground: var(--nf-color-text-secondary);
-  --accent: var(--nf-color-action-ghost-bg-hover);
-  --accent-foreground: var(--nf-color-action-ghost-fg);
   --destructive: var(--nf-color-action-destructive-bg);
   --destructive-foreground: var(--nf-color-action-destructive-fg);
   --border: var(--nf-color-border-default);
@@ -1020,10 +788,6 @@
   border-radius: var(--nf-radius-panel);
 }
 
-[data-density='compact'] .nf-tab {
-  height: 36px;
-}
-
 :root {
   --nf-density-gap: 20px;
 }
@@ -1032,21 +796,60 @@
   border-color: var(--nf-color-border-default);
 }
 
+/* --- Window ------------------------------------------------------------- */
+/* Solid unless a native material is behind the page. */
 html {
   background: var(--nf-color-surface-base);
+}
+
+:root[data-glass='native'] {
+  background:
+    linear-gradient(180deg, var(--nf-glass-sheen), transparent 160px),
+    var(--nf-color-surface-window);
+}
+
+/* The popover and OSD windows are transparent; only their glass panel paints. */
+:root[data-view='osd'],
+:root[data-view='popover'][data-glass] {
+  background: transparent;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: var(--nf-color-surface-base);
+  background: transparent;
   color: var(--nf-color-text-primary);
   font-family: var(--nf-font-sans);
   font-size: var(--nf-type-body-size, 13px);
   line-height: var(--nf-type-body-line, 20px);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--nf-font-display);
+}
+
+pre,
+code,
+kbd,
+samp {
+  font-family: var(--nf-font-code);
+}
+
+/* Values line up: every numeric/meta face uses tabular numerals. */
+.font-mono,
+.nf-meta,
+.nf-data,
+.nf-keycap,
+input,
+output,
+[role='meter'],
+[role='slider'] {
+  font-variant-numeric: tabular-nums;
 }
 
 button,
@@ -1069,7 +872,8 @@ textarea {
 
 ::-webkit-scrollbar-thumb {
   background: var(--nf-color-border-strong);
-  border: 3px solid var(--nf-color-surface-base);
+  background-clip: padding-box;
+  border: 3px solid transparent;
   border-radius: 9999px;
 }
 
@@ -1082,6 +886,83 @@ textarea {
   outline-offset: var(--nf-focus-offset);
 }
 
+/* --- Glass primitives ---------------------------------------------------- */
+
+/* A floating glass panel that is its own window (popover, OSD). */
+.nf-glass {
+  background: var(--nf-color-surface-base);
+  border: 1px solid var(--nf-glass-rim);
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-3);
+}
+
+[data-glass='native'] .nf-glass {
+  background:
+    linear-gradient(180deg, var(--nf-glass-sheen), transparent 120px),
+    var(--nf-color-surface-window);
+  -webkit-backdrop-filter: var(--nf-glass-blur);
+  backdrop-filter: var(--nf-glass-blur);
+}
+
+.nf-card {
+  border: 1px solid var(--nf-glass-rim);
+  border-radius: var(--nf-radius-card);
+  background: linear-gradient(180deg, var(--nf-glass-card-top), var(--nf-glass-card-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-card);
+}
+
+/* Capsule controls: secondary buttons, icon buttons, the brand and tab bar. */
+.nf-control {
+  border: 1px solid var(--nf-glass-rim);
+  background: linear-gradient(
+    180deg,
+    var(--nf-glass-control-top),
+    var(--nf-glass-control-bottom)
+  );
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-1);
+  transition: filter var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-control:where(button, a):hover:not(:disabled) {
+  filter: brightness(var(--nf-hover-brightness));
+}
+
+/* Lit accent pill: active tab, primary button, switch on. */
+.nf-accent-fill {
+  background: var(--nf-accent-fill);
+  color: var(--accent-fg);
+  box-shadow: var(--nf-accent-glow);
+  transition: filter var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-accent-fill:where(button, a):hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.nf-accent-fill:where(button, a):active:not(:disabled) {
+  filter: brightness(0.94);
+}
+
+/* Without transparency the glass becomes a solid, readable surface. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-glass='native'] {
+    background: var(--nf-color-surface-base);
+  }
+
+  [data-glass='native'] .nf-glass {
+    background: var(--nf-color-surface-base);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* --- Layout and type ------------------------------------------------------ */
+
 .nf-page {
   width: 100%;
   max-width: 1280px;
@@ -1089,21 +970,13 @@ textarea {
   padding: var(--nf-space-page);
 }
 
-.nf-card {
-  border: 1px solid var(--nf-color-border-default);
-  border-radius: var(--nf-radius-card);
-  background: var(--nf-color-surface-raised);
-  box-shadow: var(--nf-shadow-raised);
-}
-
 .nf-eyebrow {
-  font-family: var(--nf-font-mono);
-  font-size: var(--nf-font-size-10);
+  font-family: var(--nf-font-sans);
+  font-size: var(--nf-font-size-11);
   font-weight: 600;
   line-height: 14px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--nf-color-text-tertiary);
+  letter-spacing: 0.02em;
+  color: var(--nf-color-text-secondary);
 }
 
 .nf-label {
@@ -1115,15 +988,13 @@ textarea {
 
 .nf-meta {
   font-family: var(--nf-font-mono);
-  font-size: var(--nf-font-size-10);
+  font-size: var(--nf-font-size-11);
   line-height: 14px;
   color: var(--nf-color-text-tertiary);
-  font-variant-numeric: tabular-nums;
 }
 
 .nf-data {
   font-family: var(--nf-font-mono);
-  font-variant-numeric: tabular-nums;
   color: var(--nf-color-text-primary);
 }
 
@@ -1133,13 +1004,15 @@ textarea {
   justify-content: center;
   min-width: 18px;
   height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--nf-color-border-strong);
-  border-radius: var(--nf-radius-chip);
-  background: var(--nf-color-surface-sunken);
+  padding: 0 6px;
+  border: 1px solid var(--nf-color-border-default);
+  border-radius: 6px;
+  background: linear-gradient(180deg, var(--nf-color-border-default), var(--nf-color-border-subtle));
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
   color: var(--nf-color-text-secondary);
   font-family: var(--nf-font-mono);
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
@@ -1162,6 +1035,8 @@ textarea {
   transform: translateY(0);
 }
 
+/* --- Range ----------------------------------------------------------------- */
+
 .nf-range {
   -webkit-appearance: none;
   appearance: none;
@@ -1172,48 +1047,50 @@ textarea {
 }
 
 .nf-range::-webkit-slider-runnable-track {
-  height: 4px;
-  border: 1px solid var(--nf-color-border-strong);
+  height: 6px;
   border-radius: 9999px;
   background: linear-gradient(
     to right,
     var(--accent) 0%,
     var(--accent) var(--range-progress, 0%),
-    var(--nf-color-surface-sunken) var(--range-progress, 0%),
-    var(--nf-color-surface-sunken) 100%
+    var(--nf-glass-track) var(--range-progress, 0%),
+    var(--nf-glass-track) 100%
   );
+  box-shadow: var(--nf-inset-recess);
 }
 
 .nf-range::-moz-range-track {
-  height: 4px;
-  border: 1px solid var(--nf-color-border-strong);
+  height: 6px;
   border-radius: 9999px;
-  background: var(--nf-color-surface-sunken);
+  background: var(--nf-glass-track);
 }
 
 .nf-range::-moz-range-progress {
-  height: 4px;
+  height: 6px;
   border-radius: 9999px;
   background: var(--accent);
 }
 
 .nf-range::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  margin-top: -7px;
-  border: 2px solid var(--accent);
+  width: 18px;
+  height: 18px;
+  margin-top: -6px;
+  border: 0;
   border-radius: 9999px;
-  background: var(--nf-color-surface-raised);
-  box-shadow: var(--nf-shadow-raised);
+  background: linear-gradient(180deg, #ffffff, #eceef3);
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 
 .nf-range::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--accent);
+  width: 18px;
+  height: 18px;
+  border: 0;
   border-radius: 9999px;
-  background: var(--nf-color-surface-raised);
+  background: #ffffff;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
 }
 
 .nf-range:focus-visible {
@@ -1222,12 +1099,16 @@ textarea {
   border-radius: 9999px;
 }
 
+/* --- Tabs: a glass capsule; the selected tab is a lit accent pill -------- */
+
 .nf-tablist {
   display: flex;
-  align-items: stretch;
+  align-items: center;
   gap: 2px;
+  padding: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  border-radius: 9999px;
 }
 
 .nf-tablist::-webkit-scrollbar {
@@ -1237,11 +1118,13 @@ textarea {
 .nf-tab {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 6px;
-  height: var(--nf-tabbar-height);
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 14px;
   border: 0;
+  border-radius: 9999px;
   background: transparent;
   color: var(--nf-color-text-secondary);
   font-size: var(--nf-type-label-size, 13px);
@@ -1259,38 +1142,38 @@ textarea {
 }
 
 .nf-tab[aria-selected='true'] {
-  color: var(--nf-color-text-primary);
+  background: var(--nf-accent-fill);
+  color: var(--accent-fg);
+  font-weight: 600;
+  box-shadow:
+    0 2px 10px var(--nf-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
 }
 
-.nf-tab[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  right: 10px;
-  bottom: 0;
-  left: 10px;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--accent);
+[data-density='compact'] .nf-tab {
+  height: 26px;
 }
+
+/* --- Segmented: recessed track, raised glass segment --------------------- */
 
 .nf-segmented {
   display: inline-flex;
   padding: 2px;
-  border: 1px solid var(--nf-color-border-strong);
-  border-radius: var(--nf-radius-control);
+  border-radius: 9999px;
   background: var(--nf-color-surface-sunken);
+  box-shadow: var(--nf-inset-recess);
   gap: 2px;
 }
 
 .nf-segment {
   border: 0;
-  border-radius: calc(var(--nf-radius-control) - 2px);
+  border-radius: 9999px;
   background: transparent;
   color: var(--nf-color-text-secondary);
   font-size: var(--nf-font-size-11);
   font-weight: 500;
   line-height: 16px;
-  padding: 4px 9px;
+  padding: 4px 10px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -1302,65 +1185,77 @@ textarea {
 
 .nf-segment[aria-pressed='true'],
 .nf-segment[aria-selected='true'] {
-  background: var(--nf-color-text-primary);
-  color: var(--nf-color-surface-base);
+  background: linear-gradient(
+    180deg,
+    var(--nf-glass-selected-top),
+    var(--nf-glass-selected-bottom)
+  );
+  color: var(--nf-color-text-primary);
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-1);
 }
+
+/* --- Meters: recessed track, glowing fill -------------------------------- */
 
 .nf-meter-track {
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--nf-color-border-strong);
-  border-radius: 4px;
-  background: var(--nf-color-surface-sunken);
+  border-radius: 9999px;
+  background: var(--nf-color-meter-track);
+  box-shadow: var(--nf-inset-recess);
 }
 
 .nf-meter-fill {
   position: absolute;
-  right: 1px;
-  bottom: 1px;
-  left: 1px;
-  border-radius: 2px;
-  background: var(--accent);
+  bottom: 0;
+  left: 0;
+  top: 0;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  box-shadow:
+    0 0 10px var(--nf-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 
+/* --- Status pills: tinted glass, ink label, glowing dot ------------------ */
+
 .nf-badge {
+  --nf-badge-tone: var(--nf-color-feedback-neutral);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 20px;
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 10px 0 9px;
+  border: 1px solid color-mix(in srgb, var(--nf-badge-tone) 30%, transparent);
   border-radius: 9999px;
-  font-size: var(--nf-font-size-10);
+  background: color-mix(in srgb, var(--nf-badge-tone) 15%, transparent);
+  color: var(--nf-color-text-primary);
+  font-size: var(--nf-font-size-12);
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
 
 .nf-badge[data-tone='live'] {
-  background: var(--nf-badge-live-bg);
-  color: var(--nf-badge-live-fg);
-}
-
-.nf-badge[data-tone='bypassed'] {
-  background: var(--nf-badge-bypassed-bg);
-  color: var(--nf-badge-bypassed-fg);
+  --nf-badge-tone: var(--nf-color-feedback-live);
 }
 
 .nf-badge[data-tone='danger'] {
-  background: var(--nf-badge-error-bg);
-  color: var(--nf-badge-error-fg);
+  --nf-badge-tone: var(--nf-color-feedback-danger);
 }
 
 .nf-badge[data-tone='measuring'] {
-  background: var(--nf-badge-measuring-bg);
-  color: var(--nf-badge-measuring-fg);
+  --nf-badge-tone: var(--nf-color-feedback-measuring);
 }
 
 .nf-badge-dot {
-  width: 5px;
-  height: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 9999px;
-  background: currentColor;
+  background: var(--nf-badge-tone);
+  box-shadow: 0 0 6px var(--nf-badge-tone);
 }
 
 .nf-spectrum-bar {

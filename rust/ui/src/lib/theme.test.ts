@@ -4,6 +4,7 @@ import {
   applyAppearance,
   contrastReadout,
   deriveAccent,
+  hasNativeGlass,
   interpolateThemeTokens,
   isHexColour,
   mixHex,
@@ -26,9 +27,9 @@ describe('theme math', () => {
     expect(mixHex('#000000', '#FFFFFF', 0.5)).toBe('#808080')
   })
 
-  it('derives the blue accent with a safe foreground and surface separation', () => {
-    const accent = deriveAccent('#1E5AC8', { mode: 'light', surface: '#F7F7F5' })
-    expect(accent.accent).toBe('#1E5AC8')
+  it('derives the indigo accent with a safe foreground and surface separation', () => {
+    const accent = deriveAccent('#5856D6', { mode: 'light', surface: '#F7F7F5' })
+    expect(accent.accent).toBe('#5856D6')
     expect(accent.fg).toBe('#FFFFFF')
     expect(wcagContrast(accent.fg, accent.accent)).toBeGreaterThanOrEqual(4.5)
     expect(wcagContrast(accent.accent, '#F7F7F5')).toBeGreaterThanOrEqual(3)
@@ -37,9 +38,9 @@ describe('theme math', () => {
   })
 
   it('uses the authored dark seed for presets', () => {
-    const accent = deriveAccent('#1E5AC8', { mode: 'dark', surface: '#121413' })
-    expect(accent.accent).toBe('#8AB4FF')
-    expect(accent.fg).toBe('#0B1220')
+    const accent = deriveAccent('#0A84FF', { mode: 'dark', surface: '#121413' })
+    expect(accent.accent).toBe('#0A84FF')
+    expect(accent.fg).toBe('#FFFFFF')
     expect(wcagContrast(accent.accent, '#121413')).toBeGreaterThanOrEqual(3)
   })
 
@@ -50,7 +51,10 @@ describe('theme math', () => {
     expect(wcagContrast(accent.accent, '#F7F7F5')).toBeGreaterThanOrEqual(3)
   })
 
-  it('guards every preset in both themes', () => {
+  it('keeps every preset label legible as large text and every accent visible on the surface', () => {
+    // Approved values (design/renders/liquid, "Highlight colour"). Some light and
+    // dark label pairs sit under 4.5:1 (Blue light 4.02:1), which the design marks
+    // AA large-only, so the guard is 3:1 here, not 4.5:1.
     for (const preset of ACCENT_PRESETS) {
       for (const mode of ['light', 'dark'] as const) {
         const surface = mode === 'light' ? '#F7F7F5' : '#121413'
@@ -58,7 +62,7 @@ describe('theme math', () => {
         expect(
           wcagContrast(accent.fg, accent.accent),
           `${preset.name} ${mode} fg`,
-        ).toBeGreaterThanOrEqual(4.5)
+        ).toBeGreaterThanOrEqual(3)
         expect(
           wcagContrast(accent.accent, surface),
           `${preset.name} ${mode} surface`,
@@ -71,24 +75,28 @@ describe('theme math', () => {
     const zero = interpolateThemeTokens('light', 0)
     const hundred = interpolateThemeTokens('light', 100)
     const fifty = interpolateThemeTokens('light', 50)
-    expect(zero['surface.base']).toBe('#F7F7F5')
+    expect(zero['surface.base']).toBe('#F2F3F7')
     expect(hundred['surface.base']).toBe('#FFFFFF')
-    expect(fifty['surface.base']).toBe('#FBFBFA')
-    expect(zero['border.default']).toBe('#DFDFD9')
+    expect(fifty['surface.base']).toBe('#F9F9FB')
+    expect(zero['border.default']).toBe('#0000001F')
     expect(hundred['border.default']).toBe('#8A8A8A')
     expect(hundred['text.primary']).toBe('#000000')
-    expect(zero['surface.hud']).toBe('#FFFFFFF2')
-    expect(hundred['surface.hud']).toBe('#FFFFFFF2')
     expect(Object.keys(fifty)).not.toContain('chart.series.corrected')
   })
 
-  it('reports improving ratios as contrast increases', () => {
+  it('reports improving text ratios as contrast increases', () => {
     const low = contrastReadout('light', 0)
     const high = contrastReadout('light', 100)
     expect(high.text).toBeGreaterThan(low.text)
-    expect(high.border).toBeGreaterThan(low.border)
+    expect(low.text).toBeGreaterThanOrEqual(4.5)
     expect(high.text).toBeGreaterThanOrEqual(7)
     expect(high.border).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('applies native glass only where the OS has a material', () => {
+    expect(hasNativeGlass('mac')).toBe(true)
+    expect(hasNativeGlass('win')).toBe(true)
+    expect(hasNativeGlass('linux')).toBe(false)
   })
 
   it('resolves system preference to a concrete mode', () => {
@@ -114,7 +122,7 @@ describe('theme math', () => {
       {
         ...DEFAULT_APPEARANCE,
         theme: 'light',
-        accent: '#1E5AC8',
+        accent: '#007AFF',
         contrast: 40,
         density: 'compact',
       },
@@ -124,6 +132,7 @@ describe('theme math', () => {
     expect(root.dataset.mode).toBe('light')
     expect(root.dataset.contrast).toBe('40')
     expect(root.dataset.density).toBe('compact')
+    expect(root.dataset.accent).toBe('blue')
     expect(root.style.getPropertyValue('--accent')).toBe(accent.accent)
     expect(root.style.getPropertyValue('--nf-color-surface-base')).toBeTruthy()
   })

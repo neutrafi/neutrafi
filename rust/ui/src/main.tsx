@@ -1,10 +1,12 @@
-import '@fontsource-variable/ibm-plex-sans'
-import '@fontsource/ibm-plex-mono/latin-400.css'
-import '@fontsource/ibm-plex-mono/latin-500.css'
+// Inter (text) and Inter Tight (display) serve Windows and Linux; macOS uses
+// the system font (SF Pro) first, so these files are never fetched there.
+import '@fontsource-variable/inter'
+import '@fontsource-variable/inter-tight'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
-import { applyStoredAppearance } from './components/AppearanceProvider'
+import App, { isPopoverRoute } from './App'
+import { AppearanceProvider, applyStoredAppearance } from './components/AppearanceProvider'
+import { applyGlass } from './lib/theme'
 import { OsdView } from './osd/OsdView'
 import './styles.css'
 
@@ -15,12 +17,21 @@ if (!root) throw new Error('missing #root element')
 
 // The volume OSD window loads the same bundle with `?view=osd`.
 const isOsd = new URLSearchParams(window.location.search).get('view') === 'osd'
+applyGlass(document.documentElement, isOsd ? 'osd' : isPopoverRoute() ? 'popover' : 'main')
 if (isOsd) {
-  // The OSD window is transparent; only the pill paints.
-  document.documentElement.style.background = 'transparent'
-  document.body.style.background = 'transparent'
+  // The OSD window is transparent; only the capsule paints.
   document.body.style.minHeight = '0'
   document.body.style.overflow = 'hidden'
 }
 
-createRoot(root).render(<StrictMode>{isOsd ? <OsdView /> : <App />}</StrictMode>)
+createRoot(root).render(
+  <StrictMode>
+    {isOsd ? (
+      <AppearanceProvider>
+        <OsdView />
+      </AppearanceProvider>
+    ) : (
+      <App />
+    )}
+  </StrictMode>,
+)

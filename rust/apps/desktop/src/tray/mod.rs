@@ -631,7 +631,7 @@ fn request_quit(app: &AppHandle) {
 
 fn create_popover(app: &AppHandle) -> tauri::Result<()> {
     let (width, height) = POPOVER_SIZE;
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         POPOVER_WINDOW,
         WebviewUrl::App("index.html?view=popover".into()),
@@ -647,7 +647,9 @@ fn create_popover(app: &AppHandle) -> tauri::Result<()> {
     .visible_on_all_workspaces(true)
     .visible(false)
     .focused(false)
+    .transparent(true)
     .build()?;
+    crate::glass::apply(&window, crate::glass::Glass::Popover);
     Ok(())
 }
 

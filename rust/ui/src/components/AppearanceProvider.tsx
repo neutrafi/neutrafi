@@ -15,6 +15,7 @@ import {
   normalizeHex,
   resolveMode,
   saveAppearance,
+  STORAGE_KEY,
   type AppearanceSettings,
   type Density,
   type ResolvedTheme,
@@ -52,6 +53,16 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     }
     query.addListener(update)
     return () => query.removeListener(update)
+  }, [])
+
+  useEffect(() => {
+    // The main window, popover and OSD are separate webviews sharing one
+    // storage: follow a change saved by any of them, live.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) setSettings(loadAppearance())
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
   }, [])
 
   useLayoutEffect(() => {

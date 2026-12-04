@@ -4,6 +4,7 @@ import { useAppearance } from '@/components/AppearanceProvider'
 import { Button } from '@/components/ui/button'
 import {
   ACCENT_PRESETS,
+  DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
   contrastReadout,
   deriveAccent,
@@ -229,6 +230,7 @@ function AppearancePanel() {
                   )}
                 </span>
                 <span className="whitespace-nowrap">{preset.name}</span>
+                {preset.hex === DEFAULT_ACCENT && <span className="nf-meta">Default</span>}
               </button>
             )
           })}

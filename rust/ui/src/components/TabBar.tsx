@@ -61,7 +61,7 @@ export function TabBar({ active, onChange, className, idPrefix = 'app' }: TabBar
   }
 
   return (
-    <div className={cn('nf-tablist', className)} role="tablist" aria-label="Sections">
+    <div className={cn('nf-tablist nf-control', className)} role="tablist" aria-label="Sections">
       {APP_TABS.map((tab, index) => {
         const selected = tab.id === active
         return (
@@ -85,9 +85,6 @@ export function TabBar({ active, onChange, className, idPrefix = 'app' }: TabBar
           </button>
         )
       })}
-      <span className="ml-auto hidden shrink-0 items-center pr-1 lg:flex" aria-hidden="true">
-        <span className="nf-keycap">⌘1–7</span>
-      </span>
     </div>
   )
 }

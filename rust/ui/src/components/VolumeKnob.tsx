@@ -20,8 +20,12 @@ export interface VolumeKnobProps {
 
 const VIEW = 240
 const CENTER = VIEW / 2
-const RING_RADIUS = 100
-const FACE_RADIUS = 84
+// Liquid Glass knob (28-liquid-glass.mjs drawKnob): lit arc, recessed well, raised disc.
+const OUTER = 112
+const RING_RADIUS = OUTER * 0.94
+const RING_WIDTH = OUTER * 0.12
+const WELL_RADIUS = OUTER * 0.8
+const DISC_RADIUS = OUTER * 0.7
 const START_ANGLE = -135
 const SWEEP = 270
 
@@ -32,9 +36,15 @@ const SIZE_CLASS: Record<VolumeKnobSize, string> = {
 }
 
 const READOUT_CLASS: Record<VolumeKnobSize, string> = {
-  sm: 'h-7 w-[100px] text-[15px]',
-  md: 'h-8 w-[116px] text-[18px]',
-  lg: 'h-11 w-[176px] text-[26px]',
+  sm: 'h-8 w-[100px] text-[22px]',
+  md: 'h-10 w-[116px] text-[30px]',
+  lg: 'h-14 w-[176px] text-[48px]',
+}
+
+const UNIT_CLASS: Record<VolumeKnobSize, string> = {
+  sm: 'text-[11px]',
+  md: 'text-[14px]',
+  lg: 'text-[20px]',
 }
 
 function clamp(value: number, low = 0, high = 100): number {
@@ -72,6 +82,7 @@ export function VolumeKnob({
 }: VolumeKnobProps) {
   const generatedId = useId()
   const sliderId = id ?? `volume-knob-${generatedId}`
+  const gradientId = `knob-${generatedId.replace(/[^a-zA-Z0-9_-]/g, '')}`
   const [focused, setFocused] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -236,110 +247,73 @@ export function VolumeKnob({
           aria-hidden="true"
           className="block h-auto w-full overflow-visible"
         >
-          {Array.from({ length: 41 }, (_, index) => {
-            const tickAngle = START_ANGLE + (index / 40) * SWEEP
-            const major = index % 10 === 0
-            const mid = index % 5 === 0
-            const start = point(RING_RADIUS + 8, tickAngle)
-            const end = point(RING_RADIUS + 8 + (major ? 12 : mid ? 8 : 5), tickAngle)
-            return (
-              <line
-                key={tickAngle}
-                x1={start.x}
-                y1={start.y}
-                x2={end.x}
-                y2={end.y}
-                stroke={major ? 'var(--nf-color-text-secondary)' : 'var(--nf-color-border-strong)'}
-                strokeWidth={major ? 1.5 : 1}
-                strokeLinecap="round"
-                opacity={major ? 1 : 0.8}
-              />
-            )
-          })}
+          <defs>
+            <linearGradient id={`${gradientId}-arc`} x1="0" y1="1" x2="1" y2="0">
+              <stop offset="0" stopColor="var(--accent-2)" />
+              <stop offset="1" stopColor="var(--accent)" />
+            </linearGradient>
+            <linearGradient id={`${gradientId}-well`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--nf-knob-well-top)" />
+              <stop offset="1" stopColor="var(--nf-knob-well-bottom)" />
+            </linearGradient>
+            <linearGradient id={`${gradientId}-disc`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="var(--nf-knob-disc-top)" />
+              <stop offset="1" stopColor="var(--nf-knob-disc-bottom)" />
+            </linearGradient>
+            <linearGradient id={`${gradientId}-spec`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#FFFFFF" stopOpacity="var(--nf-knob-spec)" />
+              <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+          </defs>
 
           <path
             d={arcPath(RING_RADIUS, START_ANGLE, START_ANGLE + SWEEP)}
             fill="none"
-            stroke="var(--nf-color-border-strong)"
-            strokeWidth={4}
+            stroke="var(--nf-glass-track)"
+            strokeWidth={RING_WIDTH}
             strokeLinecap="round"
           />
           {safeValue > 0.1 && (
             <path
               d={arcPath(RING_RADIUS, START_ANGLE, angle)}
               fill="none"
-              stroke={disabled ? 'var(--nf-color-text-tertiary)' : 'var(--accent)'}
-              strokeWidth={4.5}
+              stroke={disabled ? 'var(--nf-color-text-tertiary)' : `url(#${gradientId}-arc)`}
+              strokeWidth={RING_WIDTH}
               strokeLinecap="round"
-            />
-          )}
-          {safeValue > 0.1 && (
-            <circle
-              cx={point(RING_RADIUS, angle).x}
-              cy={point(RING_RADIUS, angle).y}
-              r={3.5}
-              fill={disabled ? 'var(--nf-color-text-tertiary)' : 'var(--accent)'}
+              style={disabled ? undefined : { filter: 'drop-shadow(0 0 6px var(--nf-glow))' }}
             />
           )}
 
+          <circle cx={CENTER} cy={CENTER} r={WELL_RADIUS} fill={`url(#${gradientId}-well)`} />
           <circle
             cx={CENTER}
             cy={CENTER}
-            r={FACE_RADIUS + 2}
-            fill="none"
-            stroke="var(--nf-color-border-strong)"
-            strokeWidth={1.5}
-          />
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={FACE_RADIUS}
-            fill="var(--nf-color-surface-raised)"
-            stroke="var(--nf-color-border-default)"
+            r={DISC_RADIUS}
+            fill={`url(#${gradientId}-disc)`}
+            stroke="var(--nf-glass-rim)"
             strokeWidth={1}
+            style={{ filter: 'drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35))' }}
+          />
+          <ellipse
+            cx={CENTER}
+            cy={CENTER - DISC_RADIUS * 0.54}
+            rx={DISC_RADIUS * 0.62}
+            ry={DISC_RADIUS * 0.36}
+            fill={`url(#${gradientId}-spec)`}
           />
           <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={FACE_RADIUS - 7}
-            fill="none"
-            stroke="var(--nf-color-border-subtle)"
-            strokeWidth={1}
+            cx={point(DISC_RADIUS * 0.72, angle).x}
+            cy={point(DISC_RADIUS * 0.72, angle).y}
+            r={dragging ? 6.5 : 5.5}
+            fill={disabled ? 'var(--nf-color-text-tertiary)' : 'var(--accent)'}
+            style={disabled ? undefined : { filter: 'drop-shadow(0 0 5px var(--nf-glow))' }}
           />
-
-          <g transform={`rotate(${angle} ${CENTER} ${CENTER})`}>
-            <line
-              x1={CENTER}
-              y1={CENTER - RING_RADIUS * 0.24}
-              x2={CENTER}
-              y2={CENTER - RING_RADIUS * 0.8}
-              stroke={disabled ? 'var(--nf-color-text-tertiary)' : 'var(--nf-color-text-primary)'}
-              strokeWidth={dragging ? 4 : 3.5}
-              strokeLinecap="round"
-            />
-            <circle
-              cx={CENTER}
-              cy={CENTER - RING_RADIUS * 0.7}
-              r={2.5}
-              fill={disabled ? 'var(--nf-color-text-tertiary)' : 'var(--accent)'}
-            />
-          </g>
-
-          <circle
-            cx={CENTER}
-            cy={CENTER}
-            r={FACE_RADIUS * 0.2}
-            fill="var(--nf-color-surface-raised)"
-            stroke="var(--nf-color-border-strong)"
-            strokeWidth={1}
-          />
-          <circle cx={CENTER} cy={CENTER} r={1.5} fill="var(--nf-color-border-strong)" />
 
           {focused && (
             <circle
               cx={CENTER}
               cy={CENTER}
-              r={RING_RADIUS + 18}
+              r={OUTER + 6}
               fill="none"
               stroke="var(--accent-focus)"
               strokeWidth={3}
@@ -352,11 +326,11 @@ export function VolumeKnob({
 
       <div
         className={cn(
-          'mt-1 flex items-center justify-center gap-1 rounded-field border bg-[var(--nf-color-surface-sunken)] px-2',
+          'mt-1 flex items-baseline justify-center gap-1 rounded-field border px-2 font-light tracking-[-0.03em]',
           READOUT_CLASS[size],
           focused
             ? 'border-2 border-[var(--accent-focus)]'
-            : 'border-[var(--nf-color-border-strong)]',
+            : 'border-transparent hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
         )}
       >
         <input
@@ -388,13 +362,15 @@ export function VolumeKnob({
             }
           }}
           className={cn(
-            'min-w-0 flex-1 border-0 bg-transparent p-0 text-right font-mono tabular-nums text-foreground outline-none',
+            'min-w-0 flex-1 border-0 bg-transparent p-0 text-right tabular-nums text-foreground outline-none',
             'text-[length:inherit] leading-none',
           )}
           style={{ fontSize: 'inherit' }}
         />
         {unit && (
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">{unit}</span>
+          <span className={cn('font-normal text-[var(--nf-color-text-secondary)]', UNIT_CLASS[size])}>
+            {unit}
+          </span>
         )}
       </div>
 

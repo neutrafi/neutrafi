@@ -1,15 +1,18 @@
 /**
- * Daylight Studio theme math.
+ * Liquid Glass theme math (design/figcraft/pages/28-liquid-glass.mjs).
  *
- * Pure colour helpers plus the two derived systems the product owner approved:
- *   - accent derivation (hover/pressed/foreground/focus/subtle) with a WCAG
- *     contrast guard, ported from design/figcraft/pages/_ui.mjs;
+ * Pure colour helpers plus the derived systems the product owner approved:
+ *   - seven accent presets with their exact per-mode values; a custom colour
+ *     is derived (hover/pressed/foreground/focus/subtle) with a WCAG guard,
+ *     ported from design/figcraft/pages/_ui.mjs;
  *   - continuous contrast, interpolating the text/border/surface roles from
- *     Direction B (0) to High Contrast Pro / dirI (100).
+ *     the Liquid Glass values (0) to High Contrast Pro / dirI (100);
+ *   - native window glass detection (vibrancy, Mica) for the root element.
  *
  * Data-viz colours are deliberately absent: they never follow the accent and
  * are never interpolated.
  */
+import { isTauri } from './api'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 export type ResolvedTheme = 'light' | 'dark'
@@ -25,13 +28,21 @@ export interface AppearanceSettings {
 
 export interface AccentPreset {
   name: string
+  /** Stored value; the light-mode accent. */
   hex: string
   light: string
   dark: string
+  /** Second gradient stop (knob arc, level bars). */
+  light2: string
+  dark2: string
+  /** Label colour on the accent fill. */
+  onLight: string
+  onDark: string
 }
 
 export interface DerivedAccent {
   accent: string
+  accent2: string
   hover: string
   pressed: string
   fg: string
@@ -48,18 +59,37 @@ interface Rgb {
   a: number
 }
 
+function accentPreset(
+  name: string,
+  dark: [string, string, string],
+  light: [string, string, string],
+): AccentPreset {
+  return {
+    name,
+    hex: light[0],
+    light: light[0],
+    dark: dark[0],
+    light2: light[1],
+    dark2: dark[1],
+    onLight: light[2],
+    onDark: dark[2],
+  }
+}
+
+/** ACCENTS in 28-liquid-glass.mjs: [accent, accent2, label-on-accent] per mode. */
 export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
-  { name: 'Blue', hex: '#1E5AC8', light: '#1E5AC8', dark: '#8AB4FF' },
-  { name: 'Amber', hex: '#E0B86F', light: '#8A5A0B', dark: '#E0B86F' },
-  { name: 'Coral', hex: '#FF6A55', light: '#C2341F', dark: '#FF6A55' },
-  { name: 'Teal', hex: '#1F6F6B', light: '#1F6F6B', dark: '#2DD4BF' },
-  { name: 'Cyan', hex: '#5BE1FF', light: '#0E7490', dark: '#5BE1FF' },
-  { name: 'Terracotta', hex: '#A8431F', light: '#A8431F', dark: '#E08A5E' },
-  { name: 'Signal green', hex: '#0F6B3A', light: '#0F6B3A', dark: '#4ADE9E' },
-  { name: 'Violet', hex: '#6B4BD8', light: '#6B4BD8', dark: '#A78BFA' },
+  accentPreset('Graphite', ['#E5E5EA', '#AEAEB2', '#1C1C1E'], ['#3A3A3C', '#8E8E93', '#FFFFFF']),
+  accentPreset('Blue', ['#0A84FF', '#64D2FF', '#FFFFFF'], ['#007AFF', '#32ADE6', '#FFFFFF']),
+  accentPreset('Indigo', ['#6E6BFF', '#B38CFF', '#FFFFFF'], ['#5856D6', '#8E6BEF', '#FFFFFF']),
+  accentPreset('Violet', ['#BF5AF2', '#FF7AD9', '#FFFFFF'], ['#9A3FD0', '#D65BB5', '#FFFFFF']),
+  accentPreset('Pink', ['#FF4F9A', '#FF9F6B', '#FFFFFF'], ['#D6246E', '#F06A4A', '#FFFFFF']),
+  accentPreset('Amber', ['#FF9F0A', '#FFD60A', '#1A1200'], ['#C76A00', '#F09A00', '#FFFFFF']),
+  accentPreset('Teal', ['#30D5C8', '#64D2FF', '#00201D'], ['#0A8F8A', '#0FA3B1', '#FFFFFF']),
 ]
 
 export const DEFAULT_ACCENT = ACCENT_PRESETS[0].hex
+/** The Daylight Studio default, saved for every install before Graphite. */
+const LEGACY_DEFAULT_ACCENT = '#1E5AC8'
 export const WHITE = '#FFFFFF'
 export const INK_DARK = '#0B1220'
 export const STORAGE_KEY = 'neutrafi.appearance.v1'
@@ -71,18 +101,19 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   density: 'comfortable',
 }
 
+/** Solid window colour per mode; accent derivation measures against it. */
 export const SURFACE_BY_MODE: Record<ResolvedTheme, string> = {
-  light: '#F7F7F5',
-  dark: '#121413',
+  light: '#F2F3F7',
+  dark: '#1C1D23',
 }
 
 /** Text, border and surface roles interpolated by the contrast slider. */
 export const CONTRAST_ROLES = [
   'surface.base',
+  'surface.window',
   'surface.raised',
   'surface.sunken',
   'surface.overlay',
-  'surface.hud',
   'border.subtle',
   'border.default',
   'border.strong',
@@ -93,33 +124,38 @@ export const CONTRAST_ROLES = [
 
 export type ContrastRole = (typeof CONTRAST_ROLES)[number]
 
-/** Direction B authored values, mirrored from design/system/tokens.css. */
-export const DIRB_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
+/**
+ * Liquid Glass values (BASE in 28-liquid-glass.mjs), mirrored in styles.css.
+ * `surface.window` is the translucent glass over native vibrancy; `surface.base`
+ * is its solid fallback. The window alpha and text greys are stronger than the
+ * render so text keeps 4.5:1 over a pure white or black desktop (theme.test.ts).
+ */
+export const GLASS_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
   light: {
-    'surface.base': '#F7F7F5',
-    'surface.raised': '#FFFFFF',
-    'surface.sunken': '#EFEFEC',
-    'surface.overlay': '#FFFFFF',
-    'surface.hud': '#FFFFFFF2',
-    'border.subtle': '#ECECE8',
-    'border.default': '#DFDFD9',
-    'border.strong': '#8E8E86',
-    'text.primary': '#1B1D1B',
-    'text.secondary': '#5C605A',
-    'text.tertiary': '#6F736C',
+    'surface.base': '#F2F3F7',
+    'surface.window': '#F4F5F9D6',
+    'surface.raised': '#FBFBFD',
+    'surface.sunken': '#0000000F',
+    'surface.overlay': '#F8F8FBF5',
+    'border.subtle': '#00000014',
+    'border.default': '#0000001F',
+    'border.strong': '#00000085',
+    'text.primary': '#1D1D1F',
+    'text.secondary': '#48484C',
+    'text.tertiary': '#5A5A5F',
   },
   dark: {
-    'surface.base': '#121413',
-    'surface.raised': '#191C1A',
-    'surface.sunken': '#0D0F0E',
-    'surface.overlay': '#1E2220',
-    'surface.hud': '#141715F0',
-    'border.subtle': '#242824',
-    'border.default': '#2C302D',
-    'border.strong': '#626A61',
-    'text.primary': '#F1F2EE',
-    'text.secondary': '#A6ABA2',
-    'text.tertiary': '#8A9087',
+    'surface.base': '#1C1D23',
+    'surface.window': '#14151BE6',
+    'surface.raised': '#26272D',
+    'surface.sunken': '#00000047',
+    'surface.overlay': '#24252BF5',
+    'border.subtle': '#FFFFFF1A',
+    'border.default': '#FFFFFF29',
+    'border.strong': '#FFFFFF6B',
+    'text.primary': '#FFFFFF',
+    'text.secondary': '#D1D1D6',
+    'text.tertiary': '#B4B4BA',
   },
 }
 
@@ -127,10 +163,10 @@ export const DIRB_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = 
 export const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
   light: {
     'surface.base': '#FFFFFF',
+    'surface.window': '#FFFFFF',
     'surface.raised': '#F7F7F7',
     'surface.sunken': '#EDEDED',
     'surface.overlay': '#FFFFFF',
-    'surface.hud': '#FFFFFFF2',
     'border.subtle': '#D6D6D6',
     'border.default': '#8A8A8A',
     'border.strong': '#4A4A4A',
@@ -140,10 +176,10 @@ export const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = 
   },
   dark: {
     'surface.base': '#000000',
+    'surface.window': '#000000',
     'surface.raised': '#0C0C0C',
     'surface.sunken': '#000000',
     'surface.overlay': '#121212',
-    'surface.hud': '#121212F2',
     'border.subtle': '#2E2E2E',
     'border.default': '#4A4A4A',
     'border.strong': '#B8B8B8',
@@ -155,10 +191,10 @@ export const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = 
 
 const ROLE_CSS_VARIABLES: Record<ContrastRole, string> = {
   'surface.base': '--nf-color-surface-base',
+  'surface.window': '--nf-color-surface-window',
   'surface.raised': '--nf-color-surface-raised',
   'surface.sunken': '--nf-color-surface-sunken',
   'surface.overlay': '--nf-color-surface-overlay',
-  'surface.hud': '--nf-color-surface-hud',
   'border.subtle': '--nf-color-border-subtle',
   'border.default': '--nf-color-border-default',
   'border.strong': '--nf-color-border-strong',
@@ -333,29 +369,21 @@ function pickOnAccent(accent: string): string {
   return wcagContrast(WHITE, accent) >= wcagContrast(INK_DARK, accent) ? WHITE : INK_DARK
 }
 
-/** Resolve the per-theme seed for a preset; custom hexes pass through. */
-export function accentSeedFor(hex: string, mode: ResolvedTheme): string {
+/** The preset a stored accent belongs to, matched by any of its mode values. */
+export function findAccentPreset(hex: string): AccentPreset | undefined {
   const normalized = normalizeHex(hex) ?? hex
-  const preset = ACCENT_PRESETS.find(
-    (item) =>
-      normalizeHex(item.hex) === normalized ||
-      normalizeHex(item.light) === normalized ||
-      normalizeHex(item.dark) === normalized,
+  return ACCENT_PRESETS.find((item) =>
+    [item.light, item.dark].some((value) => normalizeHex(value) === normalized),
   )
-  return preset ? (mode === 'light' ? preset.light : preset.dark) : hex
 }
 
-/**
- * Derive the accent family for one theme. Guarantees >=4.5:1 on-accent text and
- * >=3:1 accent-vs-surface, matching the design-system rule.
- */
-export function deriveAccent(
-  baseHex: string,
-  options: { mode?: ResolvedTheme; surface?: string } = {},
-): DerivedAccent {
-  const mode = options.mode ?? 'light'
-  const surface = options.surface ?? SURFACE_BY_MODE[mode]
-  const seed = accentSeedFor(baseHex, mode)
+/** Resolve the per-theme seed for a preset; custom hexes pass through. */
+export function accentSeedFor(hex: string, mode: ResolvedTheme): string {
+  return findAccentPreset(hex)?.[mode] ?? hex
+}
+
+/** A custom colour, adjusted to >=4.5:1 on-accent text and >=3:1 vs the surface. */
+function customAccent(seed: string, mode: ResolvedTheme, surface: string) {
   let accent = ensureContrast(seed, surface, 3, mode === 'light' ? 'darken' : 'lighten')
   let fg = pickOnAccent(accent)
   if (wcagContrast(fg, accent) < 4.5) {
@@ -376,15 +404,45 @@ export function deriveAccent(
     return value
   }
 
-  const hover = tune(shiftLightness(accent, mode === 'light' ? -0.06 : 0.05))
-  const pressed = tune(shiftLightness(accent, mode === 'light' ? -0.12 : -0.04))
+  return {
+    accent,
+    accent2: accent,
+    fg,
+    hover: tune(shiftLightness(accent, mode === 'light' ? -0.06 : 0.05)),
+    pressed: tune(shiftLightness(accent, mode === 'light' ? -0.12 : -0.04)),
+  }
+}
+
+/**
+ * Derive the accent family for one theme. Presets keep the owner-approved
+ * values (accent, second stop, label colour); a custom colour is adjusted to
+ * >=4.5:1 on-accent text and >=3:1 accent-vs-surface. Focus is always
+ * >=4.5:1 against the surface.
+ */
+export function deriveAccent(
+  baseHex: string,
+  options: { mode?: ResolvedTheme; surface?: string } = {},
+): DerivedAccent {
+  const mode = options.mode ?? 'light'
+  const surface = options.surface ?? SURFACE_BY_MODE[mode]
+  const preset = findAccentPreset(baseHex)
+  const family = preset
+    ? {
+        accent: preset[mode],
+        accent2: mode === 'light' ? preset.light2 : preset.dark2,
+        fg: mode === 'light' ? preset.onLight : preset.onDark,
+        hover: shiftLightness(preset[mode], mode === 'light' ? -0.06 : 0.05),
+        pressed: shiftLightness(preset[mode], mode === 'light' ? -0.12 : -0.04),
+      }
+    : customAccent(baseHex, mode, surface)
+  const { accent } = family
   const focus = ensureContrast(accent, surface, 4.5, mode === 'light' ? 'darken' : 'lighten')
   const subtle = mixHex(surface, accent, mode === 'light' ? 0.14 : 0.18)
   const subtleFg = ensureContrast(accent, subtle, 4.5, mode === 'light' ? 'darken' : 'lighten')
-  return { accent, hover, pressed, fg, focus, subtle, subtleFg, base: seed }
+  return { ...family, focus, subtle, subtleFg, base: accent }
 }
 
-/** Interpolate the text/border/surface roles between dirB (0) and dirI (100). */
+/** Interpolate the text/border/surface roles between Liquid Glass (0) and dirI (100). */
 export function interpolateThemeTokens(
   mode: ResolvedTheme,
   contrast: number,
@@ -392,7 +450,7 @@ export function interpolateThemeTokens(
   const ratio = clamp(contrast, 0, 100) / 100
   const result = {} as Record<ContrastRole, string>
   for (const role of CONTRAST_ROLES) {
-    result[role] = mixHex(DIRB_TOKENS[mode][role], DIRI_TOKENS[mode][role], ratio)
+    result[role] = mixHex(GLASS_TOKENS[mode][role], DIRI_TOKENS[mode][role], ratio)
   }
   return result
 }
@@ -432,12 +490,14 @@ export function applyAppearance(
   root.dataset.mode = mode
   root.dataset.contrast = String(Math.round(contrast))
   root.dataset.density = settings.density
+  root.dataset.accent = findAccentPreset(settings.accent)?.name.toLowerCase() ?? 'custom'
   root.style.colorScheme = mode
   root.style.setProperty('--nf-contrast', String(contrast))
   for (const role of CONTRAST_ROLES) {
     root.style.setProperty(ROLE_CSS_VARIABLES[role], tokens[role])
   }
   root.style.setProperty('--accent', accent.accent)
+  root.style.setProperty('--accent-2', accent.accent2)
   root.style.setProperty('--accent-hover', accent.hover)
   root.style.setProperty('--accent-pressed', accent.pressed)
   root.style.setProperty('--accent-fg', accent.fg)
@@ -454,10 +514,12 @@ function coerceAppearance(value: unknown): AppearanceSettings {
     record.theme === 'light' || record.theme === 'dark' || record.theme === 'system'
       ? record.theme
       : DEFAULT_APPEARANCE.theme
-  const accent =
+  const stored =
     typeof record.accent === 'string' && isHexColour(record.accent)
-      ? (normalizeHex(record.accent) ?? DEFAULT_ACCENT)
-      : DEFAULT_ACCENT
+      ? normalizeHex(record.accent)
+      : null
+  // Installs that never chose an accent saved the old default; move them to Graphite.
+  const accent = stored && stored !== LEGACY_DEFAULT_ACCENT ? stored : DEFAULT_ACCENT
   const contrastValue = Number(record.contrast)
   const contrast = Number.isFinite(contrastValue)
     ? clamp(Math.round(contrastValue), 0, 100)
@@ -482,4 +544,35 @@ export function saveAppearance(settings: AppearanceSettings): void {
   } catch {
     // Storage can be unavailable (private mode, disabled). The app still works.
   }
+}
+
+export type GlassView = 'main' | 'popover' | 'osd'
+export type GlassOs = 'mac' | 'win' | 'linux'
+
+export function osFromUserAgent(userAgent: string): GlassOs {
+  if (/Macintosh|Mac OS X/.test(userAgent)) return 'mac'
+  if (/Windows/.test(userAgent)) return 'win'
+  return 'linux'
+}
+
+/**
+ * Whether a window sits on a native material. Mirrors `glass::apply` in
+ * apps/desktop/src/glass.rs: macOS vibrancy on every window; Mica (or Acrylic
+ * on Windows 10) on every window; nothing on Linux.
+ */
+export function hasNativeGlass(os: GlassOs): boolean {
+  return os === 'mac' || os === 'win'
+}
+
+/**
+ * Mark the root with its OS, view and, inside the desktop app, whether a
+ * native material is behind the page (`data-glass="native"`). Without it the
+ * CSS paints solid surfaces, so a missing effect never leaves text over the
+ * raw desktop.
+ */
+export function applyGlass(root: HTMLElement, view: GlassView): void {
+  const os = osFromUserAgent(navigator.userAgent)
+  root.dataset.os = os
+  root.dataset.view = view
+  if (isTauri && hasNativeGlass(os)) root.dataset.glass = 'native'
 }

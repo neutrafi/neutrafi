@@ -47,7 +47,7 @@ function initialTab(): AppTabId {
   return 'home'
 }
 
-function isPopoverRoute(): boolean {
+export function isPopoverRoute(): boolean {
   if (typeof window === 'undefined') return false
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   if (path === '/popover') return true
