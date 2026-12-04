@@ -41,6 +41,18 @@ static JOB_COUNTER: AtomicU64 = AtomicU64::new(1);
 #[cfg(target_os = "macos")]
 static ACTIVE_JOB: Mutex<Option<ActiveJob>> = Mutex::new(None);
 
+/// Whether a room measurement is recording (the tray asks before quitting).
+pub(crate) fn measuring() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        ACTIVE_JOB.lock().is_ok_and(|job| job.is_some())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 fn unsupported() -> CommandError {
     CommandError::new(

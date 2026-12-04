@@ -464,6 +464,13 @@ fn play_survey_sweep(
 
 static MANAGER: OnceLock<Arc<RemoteManager>> = OnceLock::new();
 
+/// Whether a phone survey is in progress (the tray asks before quitting).
+pub(crate) fn survey_active() -> bool {
+    MANAGER
+        .get()
+        .is_some_and(|manager| manager.surveys.is_active())
+}
+
 fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
     if let Some(manager) = MANAGER.get() {
         return Ok(manager.clone());

@@ -1,0 +1,434 @@
+//! The tray menu as plain data.
+//!
+//! `TrayState` is a snapshot of what the menu shows; `menu_entries` turns it
+//! into a tree of entries. Both are pure so tests cover the menu without a
+//! running app, and the tray only rebuilds the native menu when the snapshot
+//! changes.
+
+/// Menu item ids. Profile and output items carry their id after the prefix.
+pub mod ids {
+    pub const OPEN: &str = "open";
+    pub const MUTE: &str = "mute";
+    pub const CORRECTION: &str = "correction";
+    pub const PROCESSING: &str = "processing";
+    pub const BYPASS: &str = "bypass";
+    pub const AB: &str = "ab";
+    pub const SETTINGS: &str = "settings";
+    pub const QUIT: &str = "quit";
+    pub const PROFILE_PREFIX: &str = "profile:";
+    pub const OUTPUT_PREFIX: &str = "output:";
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub id: String,
+    pub name: String,
+}
+
+/// Mute state of the active output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mute {
+    /// The output has no writable mute. There is no software mute stage, so
+    /// the item stays visible but disabled (HOM-09).
+    #[default]
+    Unavailable,
+    Hardware {
+        muted: bool,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TrayState {
+    pub profiles: Vec<Choice>,
+    pub active_profile: Option<String>,
+    pub outputs: Vec<Choice>,
+    pub active_output: Option<String>,
+    /// False when the output list could not be read (unsupported platform or
+    /// a backend error). A missing output is only reported when it was read.
+    pub outputs_known: bool,
+    pub mute: Mute,
+    pub correction_enabled: bool,
+    pub bypassed: bool,
+    /// The live system-audio tap runs.
+    pub processing: bool,
+    /// Live processing exists on this platform (macOS in this slice).
+    pub processing_supported: bool,
+    /// Name of the route the A/B switch would move to, when a pair is set.
+    pub ab_target: Option<String>,
+}
+
+impl TrayState {
+    /// Known output list without a connected active output.
+    pub fn output_missing(&self) -> bool {
+        self.outputs_known
+            && !self
+                .active_output
+                .as_ref()
+                .is_some_and(|active| self.outputs.iter().any(|output| &output.id == active))
+    }
+
+    /// interface spec §0.4: the tray icon shows a dot when processing is off or
+    /// the output is missing. Platforms without live processing do not count
+    /// it as off, or the dot would never clear.
+    pub fn needs_badge(&self) -> bool {
+        (self.processing_supported && !self.processing) || self.output_missing()
+    }
+
+    /// Tooltip line, e.g. "Neutrafi · Studio room · Live".
+    pub fn tooltip(&self) -> String {
+        let mut parts = vec!["Neutrafi".to_string()];
+        if let Some(profile) = self.active_name(&self.profiles, &self.active_profile) {
+            parts.push(profile.to_string());
+        }
+        if self.output_missing() {
+            parts.push("Output missing".to_string());
+        } else if self.processing_supported {
+            parts.push(
+                if self.processing {
+                    "Live"
+                } else {
+                    "Processing off"
+                }
+                .to_string(),
+            );
+        }
+        parts.join(" · ")
+    }
+
+    fn active_name<'a>(&self, list: &'a [Choice], active: &Option<String>) -> Option<&'a str> {
+        let active = active.as_deref()?;
+        list.iter()
+            .find(|choice| choice.id == active)
+            .map(|choice| choice.name.as_str())
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Item {
+        id: String,
+        label: String,
+        enabled: bool,
+    },
+    Check {
+        id: String,
+        label: String,
+        checked: bool,
+        enabled: bool,
+    },
+    Submenu {
+        label: String,
+        enabled: bool,
+        items: Vec<Entry>,
+    },
+    Separator,
+}
+
+fn item(id: &str, label: &str, enabled: bool) -> Entry {
+    Entry::Item {
+        id: id.to_string(),
+        label: label.to_string(),
+        enabled,
+    }
+}
+
+fn check(id: &str, label: &str, checked: bool, enabled: bool) -> Entry {
+    Entry::Check {
+        id: id.to_string(),
+        label: label.to_string(),
+        checked,
+        enabled,
+    }
+}
+
+fn choices(prefix: &str, list: &[Choice], active: &Option<String>) -> Vec<Entry> {
+    list.iter()
+        .map(|choice| {
+            check(
+                &format!("{prefix}{}", choice.id),
+                &choice.name,
+                active.as_deref() == Some(choice.id.as_str()),
+                true,
+            )
+        })
+        .collect()
+}
+
+/// The native tray menu (interface spec §0.4 and S-HOME-LIN-MENU).
+pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
+    let mut entries = vec![item(ids::OPEN, "Open Neutrafi", true), Entry::Separator];
+
+    let profile_label = match state.active_name(&state.profiles, &state.active_profile) {
+        Some(name) => format!("Profile: {name}"),
+        None => "Profile".to_string(),
+    };
+    entries.push(Entry::Submenu {
+        label: profile_label,
+        enabled: !state.profiles.is_empty(),
+        items: choices(ids::PROFILE_PREFIX, &state.profiles, &state.active_profile),
+    });
+
+    let output_label = if state.output_missing() {
+        "Output: missing".to_string()
+    } else {
+        match state.active_name(&state.outputs, &state.active_output) {
+            Some(name) => format!("Output: {name}"),
+            None => "Output".to_string(),
+        }
+    };
+    entries.push(Entry::Submenu {
+        label: output_label,
+        enabled: !state.outputs.is_empty(),
+        items: choices(ids::OUTPUT_PREFIX, &state.outputs, &state.active_output),
+    });
+
+    let (muted, mute_enabled) = match state.mute {
+        Mute::Hardware { muted } => (muted, true),
+        Mute::Unavailable => (false, false),
+    };
+    entries.push(check(ids::MUTE, "Mute", muted, mute_enabled));
+    entries.push(Entry::Separator);
+
+    entries.push(check(
+        ids::PROCESSING,
+        "Processing",
+        state.processing,
+        state.processing_supported,
+    ));
+    entries.push(check(
+        ids::CORRECTION,
+        "Correction",
+        state.correction_enabled,
+        true,
+    ));
+    // A/B listening only means something while Correction is on (HOM-11).
+    entries.push(check(
+        ids::BYPASS,
+        "Bypass correction",
+        state.correction_enabled && state.bypassed,
+        state.correction_enabled,
+    ));
+    // OUT-19: only shown once the user paired two routes in Outputs.
+    if let Some(target) = &state.ab_target {
+        entries.push(item(ids::AB, &format!("A/B: switch to {target}"), true));
+    }
+    // Reserved: the "Volume keys control Neutrafi" check item (media-key
+    // capture work) goes here, after the audio toggles.
+    entries.push(Entry::Separator);
+
+    entries.push(item(ids::SETTINGS, "Settings…", true));
+    entries.push(Entry::Separator);
+    entries.push(item(ids::QUIT, "Quit Neutrafi", true));
+    entries
+}
+
+/// A menu event id, decoded.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Action<'a> {
+    Open,
+    Profile(&'a str),
+    Output(&'a str),
+    Mute,
+    Correction,
+    Processing,
+    Bypass,
+    SwitchAb,
+    Settings,
+    Quit,
+}
+
+pub fn parse_action(id: &str) -> Option<Action<'_>> {
+    if let Some(profile) = id.strip_prefix(ids::PROFILE_PREFIX) {
+        return Some(Action::Profile(profile));
+    }
+    if let Some(output) = id.strip_prefix(ids::OUTPUT_PREFIX) {
+        return Some(Action::Output(output));
+    }
+    Some(match id {
+        ids::OPEN => Action::Open,
+        ids::MUTE => Action::Mute,
+        ids::CORRECTION => Action::Correction,
+        ids::PROCESSING => Action::Processing,
+        ids::BYPASS => Action::Bypass,
+        ids::AB => Action::SwitchAb,
+        ids::SETTINGS => Action::Settings,
+        ids::QUIT => Action::Quit,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(id: &str, name: &str) -> Choice {
+        Choice {
+            id: id.to_string(),
+            name: name.to_string(),
+        }
+    }
+
+    fn live_state() -> TrayState {
+        TrayState {
+            profiles: vec![choice("flat", "Flat"), choice("studio", "Studio room")],
+            active_profile: Some("studio".to_string()),
+            outputs: vec![
+                choice("builtin", "Built-in Speakers"),
+                choice("usb", "USB DAC"),
+            ],
+            active_output: Some("usb".to_string()),
+            outputs_known: true,
+            mute: Mute::Hardware { muted: false },
+            correction_enabled: true,
+            bypassed: false,
+            processing: true,
+            processing_supported: true,
+            ab_target: None,
+        }
+    }
+
+    fn find<'a>(entries: &'a [Entry], wanted: &str) -> Option<&'a Entry> {
+        entries.iter().find_map(|entry| match entry {
+            Entry::Item { id, .. } | Entry::Check { id, .. } if id == wanted => Some(entry),
+            Entry::Submenu { items, .. } => find(items, wanted),
+            _ => None,
+        })
+    }
+
+    fn checked(entries: &[Entry], id: &str) -> bool {
+        matches!(find(entries, id), Some(Entry::Check { checked: true, .. }))
+    }
+
+    fn enabled(entries: &[Entry], id: &str) -> bool {
+        matches!(
+            find(entries, id),
+            Some(Entry::Check { enabled: true, .. } | Entry::Item { enabled: true, .. })
+        )
+    }
+
+    #[test]
+    fn menu_lists_profiles_and_outputs_with_the_active_ones_checked() {
+        let entries = menu_entries(&live_state());
+        assert!(checked(&entries, "profile:studio"));
+        assert!(!checked(&entries, "profile:flat"));
+        assert!(checked(&entries, "output:usb"));
+        assert!(!checked(&entries, "output:builtin"));
+        let labels: Vec<&str> = entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Submenu { label, .. } => Some(label.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(labels, ["Profile: Studio room", "Output: USB DAC"]);
+    }
+
+    #[test]
+    fn menu_order_starts_with_open_and_ends_with_quit() {
+        let entries = menu_entries(&live_state());
+        assert!(matches!(&entries[0], Entry::Item { id, .. } if id == ids::OPEN));
+        assert!(matches!(entries.last(), Some(Entry::Item { id, .. }) if id == ids::QUIT));
+        assert!(find(&entries, ids::SETTINGS).is_some());
+    }
+
+    #[test]
+    fn toggles_mirror_state() {
+        let mut state = live_state();
+        let entries = menu_entries(&state);
+        assert!(checked(&entries, ids::PROCESSING));
+        assert!(checked(&entries, ids::CORRECTION));
+        assert!(!checked(&entries, ids::BYPASS));
+        assert!(enabled(&entries, ids::BYPASS));
+
+        state.bypassed = true;
+        state.processing = false;
+        let entries = menu_entries(&state);
+        assert!(checked(&entries, ids::BYPASS));
+        assert!(!checked(&entries, ids::PROCESSING));
+
+        // Correction off: bypass is unticked and disabled.
+        state.correction_enabled = false;
+        let entries = menu_entries(&state);
+        assert!(!checked(&entries, ids::BYPASS));
+        assert!(!enabled(&entries, ids::BYPASS));
+    }
+
+    #[test]
+    fn mute_without_a_hardware_control_is_disabled() {
+        let mut state = live_state();
+        state.mute = Mute::Hardware { muted: true };
+        assert!(checked(&menu_entries(&state), ids::MUTE));
+        state.mute = Mute::Unavailable;
+        let entries = menu_entries(&state);
+        assert!(!checked(&entries, ids::MUTE));
+        assert!(!enabled(&entries, ids::MUTE));
+    }
+
+    #[test]
+    fn processing_is_disabled_where_it_is_not_supported() {
+        let mut state = live_state();
+        state.processing_supported = false;
+        state.processing = false;
+        assert!(!enabled(&menu_entries(&state), ids::PROCESSING));
+    }
+
+    #[test]
+    fn ab_item_appears_only_with_a_pair() {
+        let mut state = live_state();
+        assert!(find(&menu_entries(&state), ids::AB).is_none());
+        state.ab_target = Some("Headphones".to_string());
+        let entries = menu_entries(&state);
+        assert!(matches!(
+            find(&entries, ids::AB),
+            Some(Entry::Item { label, .. }) if label == "A/B: switch to Headphones"
+        ));
+    }
+
+    #[test]
+    fn badge_shows_for_processing_off_or_missing_output() {
+        let mut state = live_state();
+        assert!(!state.needs_badge());
+
+        state.processing = false;
+        assert!(state.needs_badge());
+
+        state.processing = true;
+        state.active_output = Some("gone".to_string());
+        assert!(state.output_missing());
+        assert!(state.needs_badge());
+        assert!(menu_entries(&state).iter().any(
+            |entry| matches!(entry, Entry::Submenu { label, .. } if label == "Output: missing")
+        ));
+
+        // Unknown device list (Windows/Linux in this slice) and no live
+        // processing there: no badge.
+        let quiet = TrayState {
+            processing_supported: false,
+            outputs_known: false,
+            ..TrayState::default()
+        };
+        assert!(!quiet.needs_badge());
+    }
+
+    #[test]
+    fn tooltip_names_profile_and_status() {
+        let mut state = live_state();
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Live");
+        state.processing = false;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Processing off");
+        state.active_output = None;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Output missing");
+    }
+
+    #[test]
+    fn action_ids_round_trip() {
+        assert_eq!(parse_action("profile:a:b"), Some(Action::Profile("a:b")));
+        assert_eq!(
+            parse_action("output:BuiltIn"),
+            Some(Action::Output("BuiltIn"))
+        );
+        assert_eq!(parse_action(ids::QUIT), Some(Action::Quit));
+        assert_eq!(parse_action(ids::AB), Some(Action::SwitchAb));
+        assert_eq!(parse_action("nope"), None);
+    }
+}

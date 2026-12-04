@@ -45,18 +45,32 @@ async function run(action: () => Promise<AudioStatus>): Promise<void> {
   }
 }
 
+function refreshStatus(): Promise<void> {
+  return api
+    .audioStatus()
+    .then((audio) => publish({ audio }))
+    .catch(() => {
+      // Older backends have no audio_status; stay in preview.
+    })
+}
+
 export function useSystemAudio() {
   const current = useSyncExternalStore(subscribe, () => snapshot)
 
   useEffect(() => {
     if (loaded) return
     loaded = true
-    void api
-      .audioStatus()
-      .then((audio) => publish({ audio }))
-      .catch(() => {
-        // Older backends have no audio_status; stay in preview.
-      })
+    void refreshStatus()
+    // The tray menu and other windows start and stop the tap too; the desktop
+    // emits this event after every change so all surfaces converge.
+    void (async () => {
+      try {
+        const { listen } = await import('@tauri-apps/api/event')
+        await listen('audio://changed', () => void refreshStatus())
+      } catch {
+        // Browser preview and the mock backend have no Tauri event bridge.
+      }
+    })()
   }, [])
 
   const start = useCallback(() => run(api.startAudio), [])

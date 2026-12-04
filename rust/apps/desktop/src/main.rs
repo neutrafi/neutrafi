@@ -26,7 +26,7 @@ use nf_target::{TargetParams, TargetShape};
 use profile_store::{ProfileList, ProfileStore, StoreError};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
@@ -343,7 +343,7 @@ fn mac_audio_status(state: &State<'_, AppState>) -> Result<AudioStatus, String> 
 }
 
 #[tauri::command]
-async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
     #[cfg(target_os = "macos")]
     {
         if state
@@ -393,17 +393,43 @@ async fn start_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> 
             .live
             .lock()
             .map_err(|_| "live audio lock poisoned".to_string())? = Some(session);
+        tray::audio_changed(&app);
         mac_audio_status(&state)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = state;
+        let _ = (app, state);
         Err("Live system audio is implemented for macOS in this slice.".to_string())
     }
 }
 
 #[tauri::command]
-fn stop_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+fn stop_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(session) = state
+            .live
+            .lock()
+            .map_err(|_| "live audio lock poisoned".to_string())?
+            .take()
+        {
+            session.stop();
+            tray::audio_changed(&app);
+        }
+        if let Ok(mut control) = state.correction.lock() {
+            control.clear_session();
+        }
+        mac_audio_status(&state)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, state);
+        Err("Live system audio is implemented for macOS in this slice.".to_string())
+    }
+}
+
+#[tauri::command]
+async fn restart_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
     #[cfg(target_os = "macos")]
     {
         if let Some(session) = state
@@ -417,35 +443,11 @@ fn stop_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
-        mac_audio_status(&state)
+        start_audio(app, state).await
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = state;
-        Err("Live system audio is implemented for macOS in this slice.".to_string())
-    }
-}
-
-#[tauri::command]
-async fn restart_audio(state: State<'_, AppState>) -> Result<AudioStatus, String> {
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(session) = state
-            .live
-            .lock()
-            .map_err(|_| "live audio lock poisoned".to_string())?
-            .take()
-        {
-            session.stop();
-        }
-        if let Ok(mut control) = state.correction.lock() {
-            control.clear_session();
-        }
-        start_audio(state).await
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = state;
+        let _ = (app, state);
         Err("Live system audio is implemented for macOS in this slice.".to_string())
     }
 }
@@ -482,24 +484,30 @@ async fn profile_get(id: String, store: State<'_, ProfileStore>) -> Result<Profi
 
 #[tauri::command]
 async fn profile_save(
+    app: AppHandle,
     profile: Profile,
     store: State<'_, ProfileStore>,
 ) -> Result<Profile, CommandError> {
     let store = store.inner().clone();
-    offload(move || store.save(&profile)).await
+    let saved = offload(move || store.save(&profile)).await;
+    tray::refresh(&app);
+    saved
 }
 
 #[tauri::command]
 async fn profile_delete(
+    app: AppHandle,
     id: String,
     store: State<'_, ProfileStore>,
 ) -> Result<ProfileList, CommandError> {
     let store = store.inner().clone();
-    offload(move || {
+    let list = offload(move || {
         store.delete(&id)?;
         store.list()
     })
-    .await
+    .await;
+    tray::refresh(&app);
+    list
 }
 
 #[tauri::command]
@@ -657,6 +665,7 @@ fn main() {
             media_keys::install(app);
             Ok(())
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             get_state,
             set_settings,
@@ -759,10 +768,14 @@ fn main() {
             device_commands::apps_remove,
             device_commands::apps_add_exclusion,
             device_commands::apps_remove_exclusion,
-            device_commands::apps_sync_exclusions
+            device_commands::apps_sync_exclusions,
+            tray::tray_popover_hide,
+            tray::tray_open_main,
+            tray::tray_apply_profile
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Neutrafi");
+        .build(tauri::generate_context!())
+        .expect("error while building Neutrafi")
+        .run(tray::on_run_event);
 }
 
 #[cfg(test)]

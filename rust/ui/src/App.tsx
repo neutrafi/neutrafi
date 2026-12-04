@@ -30,7 +30,8 @@ import { OutputsPage } from '@/pages/outputs/OutputsPage'
 import { PopoverPage } from '@/pages/PopoverPage'
 import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
 import { OnboardingHost } from '@/onboarding/OnboardingHost'
-import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
+import { NAVIGATE_EVENT, navigateTo, type NavigateDetail } from '@/onboarding/navigation'
+import { onTrayEvent, TRAY_EVENTS } from '@/popover/trayApi'
 import { SoundPage } from '@/pages/SoundPage'
 import type { CorrectionSnapshot, HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 
@@ -105,6 +106,18 @@ function MainWindow() {
     const onProfilesChanged = () => setProfilesRevision((value) => value + 1)
     window.addEventListener('neutrafi:profiles-changed', onProfilesChanged)
     return () => window.removeEventListener('neutrafi:profiles-changed', onProfilesChanged)
+  }, [])
+
+  useEffect(() => {
+    // The tray menu and popover switch profiles and open tabs from outside
+    // this window: re-read the active profile, follow Settings/Open links.
+    const offs: Array<Promise<() => void>> = [
+      onTrayEvent(TRAY_EVENTS.profileChanged, () => setProfilesRevision((value) => value + 1)),
+      onTrayEvent<NavigateDetail>(TRAY_EVENTS.navigate, (detail) =>
+        navigateTo(detail.tab, detail.section),
+      ),
+    ]
+    return () => offs.forEach((off) => void off.then((unlisten) => unlisten()))
   }, [])
 
   const applyProfile = useCallback((profile: Profile) => {
