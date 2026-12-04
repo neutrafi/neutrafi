@@ -1,9 +1,10 @@
 //! Platform-neutral audio device and per-app audio plumbing.
 //!
-//! The desktop shell talks to [`service::DeviceService`], never to CoreAudio
-//! directly. macOS has a real backend; Windows and Linux return a single
-//! actionable Unsupported error so the UI can state the platform limitation
-//! instead of silently pretending the control worked.
+//! The desktop shell talks to [`service::DeviceService`], never to a platform
+//! audio API directly. macOS uses Core Audio, Windows the MMDevice and
+//! endpoint-volume APIs, and Linux PipeWire or PulseAudio through `pactl`.
+//! Anything a platform cannot do returns an actionable Unsupported error so
+//! the UI can state the limitation instead of pretending the control worked.
 
 mod coalesce;
 mod fake;
@@ -21,8 +22,11 @@ mod usb_volume;
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::usb_probe_report;
-#[cfg(not(target_os = "macos"))]
-mod stub;
+// Pure `pactl` plumbing: built everywhere so the parsers are tested on any host.
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
+mod linux;
+#[cfg(windows)]
+mod windows;
 
 pub use coalesce::{CoalesceSink, Coalescer};
 pub use fake::{sample_output, sample_process, sample_process_with_object, FakeBackend};
@@ -40,9 +44,13 @@ pub fn platform_backend() -> Box<dyn DeviceBackend> {
     {
         Box::new(macos::MacOsBackend::new())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
     {
-        Box::new(stub::StubBackend)
+        Box::new(windows::WindowsBackend::new())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Box::new(linux::LinuxBackend)
     }
 }
 

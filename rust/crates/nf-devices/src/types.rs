@@ -92,7 +92,8 @@ pub struct DeviceVolume {
     /// True only when the device advertises a settable master volume.
     pub writable: bool,
     /// `hardware` when the property belongs to the device; `virtualMain` when
-    /// it is the HAL virtual-main aggregate.
+    /// it is the HAL virtual-main aggregate; `system` when the OS mixer
+    /// (Windows audio engine, PipeWire or PulseAudio) scales the output.
     pub path: String,
 }
 

@@ -22,6 +22,9 @@ use serde::{Deserialize, Serialize};
 
 #[cfg(windows)]
 #[path = "ipc_windows.rs"]
+// The server half (`listen`, `accept`) is used by the desktop app, which
+// includes this file by path.
+#[cfg_attr(not(test), allow(dead_code))]
 mod windows_transport;
 
 /// Protocol version understood by this client.
@@ -223,7 +226,8 @@ impl Drop for IpcClient {
 ///
 /// Mirrors the Tauri app-data directory for `com.neutrafi.eq` plus `run`.
 /// The desktop app passes its own `app_data_dir()` to the server, so this
-/// function only needs to agree on macOS and Linux layouts.
+/// function only needs to agree on macOS and Linux layouts. Linux prefers
+/// `$XDG_RUNTIME_DIR/com.neutrafi.eq`, the per-user place for sockets.
 pub fn default_socket_path() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(SOCKET_ENV) {
         return Some(PathBuf::from(path));
@@ -244,24 +248,7 @@ pub fn default_socket_path() -> Option<PathBuf> {
 
     #[cfg(target_os = "linux")]
     {
-        if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
-            Some(
-                PathBuf::from(data_home)
-                    .join("com.neutrafi.eq")
-                    .join("run")
-                    .join("plugin-ipc.sock"),
-            )
-        } else {
-            let home = std::env::var_os("HOME")?;
-            Some(
-                PathBuf::from(home)
-                    .join(".local")
-                    .join("share")
-                    .join("com.neutrafi.eq")
-                    .join("run")
-                    .join("plugin-ipc.sock"),
-            )
-        }
+        linux_socket_path(|name| std::env::var_os(name))
     }
 
     #[cfg(windows)]
@@ -273,6 +260,31 @@ pub fn default_socket_path() -> Option<PathBuf> {
     {
         None
     }
+}
+
+/// Linux endpoint: `$XDG_RUNTIME_DIR/com.neutrafi.eq/plugin-ipc.sock`, else
+/// Tauri's app-data layout (`$XDG_DATA_HOME`, else `~/.local/share`). Relative
+/// XDG values are ignored, as the XDG spec and Tauri's path resolver do. Pure
+/// over `var` so the rules are tested on every host.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn linux_socket_path(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let absolute = |name| {
+        var(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if let Some(runtime) = absolute("XDG_RUNTIME_DIR") {
+        return Some(runtime.join("com.neutrafi.eq").join("plugin-ipc.sock"));
+    }
+    let data = match absolute("XDG_DATA_HOME") {
+        Some(data) => data,
+        None => PathBuf::from(var("HOME")?).join(".local").join("share"),
+    };
+    Some(
+        data.join("com.neutrafi.eq")
+            .join("run")
+            .join("plugin-ipc.sock"),
+    )
 }
 
 fn set_snapshot(shared: &Arc<Mutex<IpcSnapshot>>, next: IpcSnapshot) {
@@ -318,6 +330,10 @@ fn client_loop(
         match connect_and_run(&path, &shared, &commands, &stop) {
             Ok(()) => {
                 backoff = MIN_BACKOFF;
+                // The desktop closed the connection (for example it quit):
+                // drop its status now so the editor falls back to the file
+                // heuristic instead of trusting it during the reconnect wait.
+                set_disconnected(&shared, None);
             }
             Err(error) => {
                 set_disconnected(&shared, Some(error.to_string()));
@@ -579,10 +595,13 @@ mod tests {
     #[cfg(unix)]
     use std::io::{BufRead, BufReader, Write};
     use std::path::Path;
+    #[cfg(unix)]
     use std::sync::atomic::AtomicU64;
 
+    #[cfg(unix)]
     static NEXT_SOCKET: AtomicU64 = AtomicU64::new(0);
 
+    #[cfg(unix)]
     fn temp_socket(name: &str) -> PathBuf {
         let unique = NEXT_SOCKET.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
@@ -591,6 +610,7 @@ mod tests {
         ))
     }
 
+    #[cfg(unix)]
     fn wait_for<T>(mut check: impl FnMut() -> Option<T>) -> T {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
@@ -756,11 +776,69 @@ mod tests {
     }
 
     #[test]
+    fn framing_is_one_capped_json_line_per_message() {
+        let mut wire = Vec::new();
+        write_message(&mut wire, &ClientMessage::Hello { version: 1 }).expect("write hello");
+        write_message(&mut wire, &ClientMessage::DisableSystemwideCorrection).expect("write");
+        assert_eq!(
+            String::from_utf8(wire).expect("utf-8"),
+            "{\"type\":\"hello\",\"version\":1}\n{\"type\":\"disable_systemwide_correction\"}\n"
+        );
+
+        let mut reader = io::Cursor::new(b"{\"a\":1}\r\n\n{\"b\":2}".to_vec());
+        assert_eq!(
+            read_line(&mut reader, 16).unwrap().as_deref(),
+            Some("{\"a\":1}")
+        );
+        assert_eq!(read_line(&mut reader, 16).unwrap().as_deref(), Some(""));
+        // A last line without `\n` still counts; then EOF.
+        assert_eq!(
+            read_line(&mut reader, 16).unwrap().as_deref(),
+            Some("{\"b\":2}")
+        );
+        assert_eq!(read_line(&mut reader, 16).unwrap(), None);
+
+        let mut oversized = io::Cursor::new(vec![b'x'; 32]);
+        let error = read_line(&mut oversized, 16).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    }
+
+    #[test]
     fn disabled_client_is_offline_without_a_thread() {
         let client = IpcClient::disabled();
         assert!(!client.is_connected());
         assert!(!client.request_disable_systemwide());
         assert_eq!(client.snapshot().systemwide_correction_active(), None);
+    }
+
+    // Unix-style absolute paths are not absolute on Windows.
+    #[cfg(unix)]
+    #[test]
+    fn linux_path_prefers_the_runtime_dir_then_the_app_data_layout() {
+        let path = |vars: &[(&str, &str)]| {
+            linux_socket_path(|name| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.into())
+            })
+        };
+        let home = ("HOME", "/home/ana");
+        assert_eq!(
+            path(&[("XDG_RUNTIME_DIR", "/run/user/1000"), home]).as_deref(),
+            Some(Path::new("/run/user/1000/com.neutrafi.eq/plugin-ipc.sock"))
+        );
+        assert_eq!(
+            path(&[("XDG_DATA_HOME", "/data"), home]).as_deref(),
+            Some(Path::new("/data/com.neutrafi.eq/run/plugin-ipc.sock"))
+        );
+        // Relative XDG values are invalid per the spec and Tauri skips them.
+        assert_eq!(
+            path(&[("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), home]).as_deref(),
+            Some(Path::new(
+                "/home/ana/.local/share/com.neutrafi.eq/run/plugin-ipc.sock"
+            ))
+        );
+        assert_eq!(path(&[]), None);
     }
 
     #[test]

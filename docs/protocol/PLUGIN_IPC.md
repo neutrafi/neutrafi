@@ -15,15 +15,22 @@ files, measurement data, plugin state, or commands that enable processing.
 
 ## 1. Scope and security
 
-* **No network sockets.** macOS and Linux use a Unix domain socket in the
-  desktop app's data directory. Windows uses a local named pipe and rejects
-  remote clients with `PIPE_REJECT_REMOTE_CLIENTS`.
+* **No network sockets.** macOS and Linux use a Unix domain socket: on Linux
+  under `$XDG_RUNTIME_DIR` when it is set, otherwise in the desktop app's data
+  directory. Windows uses a local named pipe and rejects remote clients with
+  `PIPE_REJECT_REMOTE_CLIENTS`. Framing and messages are identical on every
+  platform; only the transport differs.
 * **Local user only.** The socket is created with mode `0600`; its parent
-  `run` directory is mode `0700`. The server unlinks a stale socket left by a
-  previous process, but refuses to replace a non-socket file. Windows grants
-  access only to the current process user SID and requires the first pipe
-  instance, refusing to attach to an existing endpoint. The client also checks
-  the pipe server process user SID before trusting it.
+  directory (`run`, or `com.neutrafi.eq` under `$XDG_RUNTIME_DIR`) is mode
+  `0700`. Before binding, the server probes an existing socket: one that
+  refuses connections was left by a crashed process and is unlinked; one that
+  accepts belongs to a running instance, and the new server refuses to start
+  rather than take it over. It never replaces a non-socket file. Windows grants
+  access only to the current process user SID (explicit DACL `D:P(A;;GA;;;<SID>)`)
+  and requires the first pipe instance, refusing to attach to an existing
+  endpoint. A pipe disappears with its server process, so Windows has no stale
+  endpoint to clean up. The client also checks the pipe server process user SID
+  before trusting it.
 * **No credentials.** Filesystem permissions or the Windows pipe DACL are the
   authentication boundary. The endpoint is reachable only by the same user.
 * **No silent bypass.** `disable_systemwide_correction` turns the desktop's
@@ -35,7 +42,7 @@ files, measurement data, plugin state, or commands that enable processing.
 | Platform | Path | Notes |
 |---|---|---|
 | macOS | `~/Library/Application Support/com.neutrafi.eq/run/plugin-ipc.sock` | Tauri `app_data_dir()` + `run/plugin-ipc.sock` |
-| Linux | `$XDG_DATA_HOME/com.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/com.neutrafi.eq/run/plugin-ipc.sock` | same app-data layout |
+| Linux | `$XDG_RUNTIME_DIR/com.neutrafi.eq/plugin-ipc.sock`; without `XDG_RUNTIME_DIR`, `$XDG_DATA_HOME/com.neutrafi.eq/run/plugin-ipc.sock`, else `~/.local/share/com.neutrafi.eq/run/plugin-ipc.sock` | runtime dir is the per-user socket location; the fallback is Tauri `app_data_dir()` + `run/plugin-ipc.sock`. Relative XDG values are ignored. Directory `0700`, socket `0600` |
 | Windows | `\\.\pipe\neutrafi-plugin-ipc-<hash>` | FNV-1a 64-bit hash of the current Windows username encoded as UTF-16LE |
 
 Both sides honour `NEUTRAFI_PLUGIN_IPC` as an endpoint override. On Windows
@@ -161,11 +168,17 @@ the stage keeps its previous state.
 * Runs on a dedicated background thread named `nf-plugin-ipc`. The GUI thread
   only reads a snapshot behind a short mutex; the audio thread never touches
   this module.
-* Connects to the socket, sends `hello`, `status` and `subscribe`, then reads
-  with a short timeout so a **Disable systemwide** click and shutdown are
-  handled promptly.
-* Reconnects with exponential backoff from 250 ms to 4 s. The last error is
-  kept for diagnostics.
+* Connects to the socket (Windows: the pipe, opened nonblocking), sends
+  `hello`, `status` and `subscribe`, then reads with a short timeout so a
+  **Disable systemwide** click and shutdown are handled promptly.
+* When the connection closes (for example the desktop quit), the client drops
+  the desktop status at once and reconnects with exponential backoff from
+  250 ms to 4 s, so a restarted desktop is picked up without reopening the
+  editor. A missing socket or pipe, a busy pipe and a refused connection are
+  all handled the same way. The last error is kept for diagnostics.
+* **Fails open.** The audio thread never waits on the endpoint. Without a
+  desktop the plugin keeps processing with its own parameters; only the
+  banner falls back.
 * While connected, `systemwideCorrectionActive` replaces the file-polling
   heuristic for the warning banner. While disconnected, the banner keeps the
   current instruction-only copy and never claims it disabled anything.
@@ -175,7 +188,8 @@ the stage keeps its previous state.
 ## 6. Server behaviour (desktop)
 
 * A single accept loop spawns one thread per connection. No network listener,
-  no port, no mDNS.
+  no port, no mDNS. On Windows the loop keeps one unconnected pipe instance
+  listening and creates the next instance before it serves a connected one.
 * Handler state is plain `Arc<Mutex<CorrectionControl>>` plus `ProfileStore`,
   so handler tests run with a temporary socket and no GUI.
 * Every `disable_systemwide_correction` invokes
@@ -191,9 +205,10 @@ Complete line-by-line examples live in `docs/protocol/examples/`:
 * `plugin_ipc_handshake.jsonl`
 * `plugin_ipc_disable.jsonl`
 
-The handshake and disable flows are also covered end to end by
+The handshake, disable and desktop-restart flows are also covered end to end by
 `rust/apps/desktop/src/plugin_ipc.rs` tests, which run the real server and the
-real `nf-plugin` client in one process against a temporary socket.
+real `nf-plugin` client in one process against a temporary socket (a unique
+named pipe on Windows).
 
 ---
 
