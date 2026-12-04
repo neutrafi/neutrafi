@@ -331,3 +331,57 @@ export interface RemoteSurveyStatus {
   pairing?: RemotePairing
   remote: RemoteStatus
 }
+
+/** EQ file formats the Sound tab imports (detected from the text). */
+export type EqFileFormat = 'apo' | 'rew' | 'autoEq' | 'graphicEq' | 'csv'
+
+/** Formats the Sound tab's Export menu writes. */
+export type EqExportFormat = 'apo' | 'autoEq' | 'graphicEq' | 'csv'
+
+export type EqLibraryKind = 'my' | 'imported'
+
+/** A saved ("My EQ") or imported EQ in the Sound tab's library rail. */
+export interface EqLibraryEntry {
+  id: string
+  name: string
+  kind: EqLibraryKind
+  sourceFormat?: EqFileFormat
+  fileName?: string
+  sha256?: string
+  createdAtMs: number
+  updatedAtMs: number
+  eq: GlobalEq
+}
+
+/** A library entry to save; without `id` a new entry is created. */
+export interface EqLibraryDraft {
+  id?: string
+  name: string
+  kind: EqLibraryKind
+  sourceFormat?: EqFileFormat
+  fileName?: string
+  sha256?: string
+  eq: GlobalEq
+}
+
+export interface EqSkippedLine {
+  line: number
+  command: string
+  reason: string
+}
+
+/** What an EQ file becomes, previewed before anything changes. */
+export interface EqImport {
+  format: EqFileFormat
+  formatLabel: string
+  sha256: string
+  /** Every filter in the file, even past the band budget (see `overBudget`). */
+  eq: GlobalEq
+  filterCount: number
+  pointCount: number
+  maxFilters: number
+  overBudget: boolean
+  skipped: EqSkippedLine[]
+  correction: HeadphoneCorrection | null
+  correctionError: string | null
+}

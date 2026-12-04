@@ -257,6 +257,41 @@ export function useEq() {
     }
   }, [])
 
+  /** Load a whole EQ (a library entry or an import) into the editor and engine. */
+  const replaceSettings = useCallback(
+    async (next: GlobalEq, message = 'EQ loaded.') => {
+      generation.current += 1
+      pending.current = null
+      if (timer.current !== null) {
+        window.clearTimeout(timer.current)
+        timer.current = null
+      }
+      try {
+        const state = await api.setSettings(next)
+        setSnapshot(state)
+        settingsRef.current = state.settings
+        setToast({ text: message, tone: 'good' })
+      } catch (error) {
+        setToast({ text: String(error), tone: 'error' })
+        throw error
+      }
+    },
+    [],
+  )
+
+  /**
+   * Compare A/B: play `other` without changing the editor, or the editor's
+   * EQ again for `null`. Pending edits are sent first so they cannot land
+   * on top of B. Nothing is saved.
+   */
+  const audition = useCallback(
+    async (other: GlobalEq | null) => {
+      await flush()
+      await api.setSettings(other ?? settingsRef.current)
+    },
+    [flush],
+  )
+
   const toggleAudio = useCallback(async () => {
     if (busy) return
     setBusy(true)
@@ -323,5 +358,7 @@ export function useEq() {
     toggleAudio,
     applyLive,
     refresh: load,
+    replaceSettings,
+    audition,
   }
 }

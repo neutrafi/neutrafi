@@ -5,6 +5,9 @@ import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
   type AudioStatus,
+  type EqImport,
+  type EqLibraryDraft,
+  type EqLibraryEntry,
   type CorrectionSettings,
   type CorrectionSnapshot,
   type GlobalEq,
@@ -45,6 +48,9 @@ let mockSavedDraftId: string | null = null
 let mockLinkExpired = false
 /** Profile files the preview "wrote" with profile_export, by path. */
 let mockProfileFiles = new Map<string, string>()
+// Browser-preview EQ library (desktop keeps these as JSON files).
+let mockEqLibrary: EqLibraryEntry[] = []
+let mockEqId = 0
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
   { xM: 3.0, yM: 2.76, note: 'Seat centre' },
@@ -398,6 +404,8 @@ export function resetMockBackend(): void {
   mockSavedDraftId = null
   mockLinkExpired = false
   mockProfileFiles = new Map()
+  mockEqLibrary = []
+  mockEqId = 0
 }
 
 /** Test hook: put a file where the preview's profile import can read it. */
@@ -965,6 +973,64 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return stopRemoteSurvey() as T
     case 'remote_survey_status':
       return remoteSurveyStatus() as T
+    case 'eq_library_list':
+      return clone(mockEqLibrary) as T
+    case 'eq_library_save': {
+      const draft = args?.entry as EqLibraryDraft
+      const now = Date.now()
+      const existing = mockEqLibrary.find((row) => row.id === draft.id)
+      mockEqId += 1
+      const entry: EqLibraryEntry = {
+        id: existing?.id ?? draft.id ?? `eq-mock-${mockEqId}`,
+        name: draft.name.trim(),
+        kind: draft.kind,
+        sourceFormat: draft.sourceFormat,
+        fileName: draft.fileName,
+        sha256: draft.sha256,
+        createdAtMs: existing?.createdAtMs ?? now,
+        updatedAtMs: now,
+        eq: clone(draft.eq),
+      }
+      mockEqLibrary = mockEqLibrary.filter((row) => row.id !== entry.id).concat(entry)
+      return clone(entry) as T
+    }
+    case 'eq_library_rename': {
+      const row = mockEqLibrary.find((candidate) => candidate.id === args?.id)
+      if (!row) mockError('eq_library.not_found', `EQ \`${args?.id}\` not found`)
+      row.name = String(args?.name ?? '').trim()
+      row.updatedAtMs = Date.now()
+      return clone(row) as T
+    }
+    case 'eq_library_delete': {
+      mockEqLibrary = mockEqLibrary.filter((row) => row.id !== args?.id)
+      return undefined as T
+    }
+    case 'eq_import_preview': {
+      const text = String(args?.text ?? '')
+      if (!/^\s*(Preamp:|Filter\s*\d+:)/im.test(text)) {
+        mockError('eq.import.unrecognized', 'This does not look like an EQ file.')
+      }
+      const eq = parseMockApo(text)
+      const preview: EqImport = {
+        format: 'apo',
+        formatLabel: 'Equalizer APO config',
+        sha256: fakeSha256(text),
+        eq,
+        filterCount: eq.parametric.bands.length,
+        pointCount: 0,
+        maxFilters: 16,
+        overBudget: eq.parametric.bands.length > 16,
+        skipped: [],
+        correction: null,
+        correctionError: 'Only headphone files can be a correction.',
+      }
+      return clone(preview) as T
+    }
+    case 'eq_export':
+      // Browser preview: every format gets the APO text.
+      return exportApo(args?.eq as GlobalEq) as T
+    case 'eq_export_file':
+      return undefined as T
     case 'headphone_import_text': {
       const correction = parseHeadphoneCorrection(
         String(args?.text ?? ''),

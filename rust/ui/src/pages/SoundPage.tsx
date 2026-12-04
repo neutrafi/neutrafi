@@ -1,35 +1,16 @@
-import { useReducer, useRef, useState } from 'react'
-import { Check, RotateCcw } from 'lucide-react'
-import { ApoPanel } from '@/components/ApoPanel'
-import { GraphicEq } from '@/components/GraphicEq'
-import { EqGraph, EqGraphHelp } from '@/components/EqGraph'
-import { EqInspector } from '@/components/EqInspector'
-import { PreampPanel } from '@/components/PreampPanel'
+import { useState } from 'react'
+import { Check } from 'lucide-react'
+import { EqWorkspace, type EqWorkspaceProps } from '@/components/eq/EqWorkspace'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
-import { suggestedPreamp, defaultBand } from '@/lib/eq'
-import { canAddBand, EQ_LIMITS, selectionReducer } from '@/lib/eqGraph'
 import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
-import type { GlobalEq, ResponsePoint, UiState } from '@/types'
-import { useSystemAudio } from '@/hooks/useSystemAudio'
+import type { ResponsePoint } from '@/types'
 import { cn } from '@/lib/utils'
 
-interface SoundPageProps {
-  snapshot: UiState
-  busy: boolean
+type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
   view: 'eq' | 'target'
   onViewChange: (view: 'eq' | 'target') => void
-  onReset: () => void
-  onPreamp: (value: number) => void
-  onGraphicBand: (index: number, gainDb: number) => void
-  onBand: (index: number, patch: Partial<GlobalEq['parametric']['bands'][number]>) => void
-  onPreviewBand: (index: number, patch: Partial<GlobalEq['parametric']['bands'][number]>) => void
-  onCommitBands: () => void
-  onAddBand: (band?: GlobalEq['parametric']['bands'][number]) => void
-  onRemoveBand: (index: number) => void
-  onApplyApo: (text: string) => Promise<void>
-  onExportApo: () => Promise<string>
   targetPreset: TargetPresetId
   targetValues: TargetValues
   targetPoints: ResponsePoint[]
@@ -45,16 +26,6 @@ export function SoundPage({
   busy,
   view,
   onViewChange,
-  onReset,
-  onPreamp,
-  onGraphicBand,
-  onBand,
-  onPreviewBand,
-  onCommitBands,
-  onAddBand,
-  onRemoveBand,
-  onApplyApo,
-  onExportApo,
   targetPreset,
   targetValues,
   targetPoints,
@@ -63,38 +34,10 @@ export function SoundPage({
   onTargetPreset,
   onTargetValues,
   onSaveTarget,
+  ...workspace
 }: SoundPageProps) {
-  const { settings } = snapshot
-  const systemAudio = useSystemAudio()
-  const suggestion = suggestedPreamp(settings)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const [saveError, setSaveError] = useState('')
-  const [selection, dispatchSelection] = useReducer(selectionReducer, { selected: null })
-  const graphRef = useRef<HTMLDivElement>(null)
-  const bands = settings.parametric.bands
-  const selected =
-    selection.selected !== null && selection.selected < bands.length
-      ? selection.selected
-      : bands.length > 0
-        ? 0
-        : null
-
-  const addBand = (band = defaultBand()) => {
-    if (!canAddBand(bands.length)) return
-    onAddBand(band)
-    dispatchSelection({ type: 'added', index: bands.length })
-  }
-
-  const removeBand = (index: number) => {
-    onRemoveBand(index)
-    dispatchSelection({ type: 'removed', index, remaining: bands.length - 1 })
-    // Keep keyboard users on the graph: focus the neighbouring node.
-    requestAnimationFrame(() => {
-      const nodes = graphRef.current?.querySelectorAll<HTMLElement>('[data-band-index]')
-      if (!nodes || nodes.length === 0) return
-      nodes[Math.min(index, nodes.length - 1)]?.focus()
-    })
-  }
 
   const saveTarget = async () => {
     setSaveState('saving')
@@ -140,84 +83,16 @@ export function SoundPage({
       </div>
 
       {view === 'eq' ? (
-        <div className="mt-5">
-          <main className="overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_350px]">
-              <section className="p-5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2 className="text-[13px] font-medium tracking-[-0.01em]">Response</h2>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="nf-meta">
-                      {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
-                    </span>
-                    {systemAudio.audio.running && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy || systemAudio.busy}
-                        onClick={() => void systemAudio.restart()}
-                      >
-                        Apply live
-                      </Button>
-                    )}
-                    <Button variant="ghost" size="sm" disabled={busy} onClick={onReset}>
-                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                      Reset
-                    </Button>
-                  </div>
-                </div>
-                <div className="mt-3" ref={graphRef}>
-                  <EqGraph
-                    settings={settings}
-                    response={snapshot.response}
-                    selected={selected}
-                    onSelect={(index) => dispatchSelection({ type: 'select', index })}
-                    onPreview={onPreviewBand}
-                    onCommit={onCommitBands}
-                    onAdd={addBand}
-                    onRemove={removeBand}
-                    height={300}
-                  />
-                </div>
-                <div className="mt-2">
-                  <EqGraphHelp />
-                </div>
-              </section>
-
-              <aside className="flex flex-col divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:border-l lg:border-t-0">
-                <EqInspector
-                  band={selected === null ? null : bands[selected]}
-                  index={selected ?? 0}
-                  count={bands.length}
-                  maxBands={EQ_LIMITS.maxBands}
-                  onChange={onBand}
-                  onRemove={removeBand}
-                  onAdd={() => addBand()}
-                />
-                <PreampPanel
-                  preampDb={settings.preampDb}
-                  suggestedDb={snapshot.suggestedPreampDb || suggestion}
-                  onChange={onPreamp}
-                  onAuto={() => onPreamp(suggestion)}
-                />
-              </aside>
-            </div>
-
-            <details
-              className="group border-t border-[var(--nf-color-border-subtle)]"
-              data-testid="eq-advanced"
-            >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <span>Import / Advanced</span>
-                <span className="nf-meta">Graphic EQ · Equalizer APO text</span>
-              </summary>
-              <div className="grid grid-cols-1 divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:grid-cols-[minmax(0,1fr)_350px] lg:divide-x lg:divide-y-0">
-                <GraphicEq settings={settings.graphic} enabled onChange={onGraphicBand} />
-                <ApoPanel onApply={onApplyApo} onExport={onExportApo} />
-              </div>
-            </details>
-          </main>
-        </div>
+        <EqWorkspace
+          snapshot={snapshot}
+          busy={busy}
+          targetPreset={targetPreset}
+          onTarget={(id) => {
+            onTargetPreset(id)
+            onViewChange('target')
+          }}
+          {...workspace}
+        />
       ) : (
         <div className="mt-5 flex flex-col gap-4">
           <section className="nf-card p-5" aria-labelledby="target-presets-title">

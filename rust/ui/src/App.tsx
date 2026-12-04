@@ -377,6 +377,9 @@ function MainShell({
           onTargetPreset={onTargetPreset}
           onTargetValues={onTargetValues}
           onSaveTarget={onSaveTarget}
+          onLoadSettings={eq.replaceSettings}
+          onAudition={eq.audition}
+          onSaveHeadphoneProfile={onSaveHeadphoneProfile}
         />
       )}
       {activeTab === 'calibrate' && (

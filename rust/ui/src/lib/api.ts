@@ -3,6 +3,10 @@ import type {
   AudioStatus,
   CorrectionSettings,
   CorrectionSnapshot,
+  EqExportFormat,
+  EqImport,
+  EqLibraryDraft,
+  EqLibraryEntry,
   GlobalEq,
   HeadphoneCorrection,
   Profile,
@@ -181,3 +185,25 @@ export const remoteSurveyStatus = (): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_status')
 
 export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }
+
+export const eqLibraryList = (): Promise<EqLibraryEntry[]> =>
+  call<EqLibraryEntry[]>('eq_library_list')
+
+export const eqLibrarySave = (entry: EqLibraryDraft): Promise<EqLibraryEntry> =>
+  call<EqLibraryEntry>('eq_library_save', { entry })
+
+export const eqLibraryRename = (id: string, name: string): Promise<EqLibraryEntry> =>
+  call<EqLibraryEntry>('eq_library_rename', { id, name })
+
+export const eqLibraryDelete = (id: string): Promise<void> =>
+  call<void>('eq_library_delete', { id })
+
+/** Detect and parse an EQ file for the import sheet. Changes nothing. */
+export const eqImportPreview = (text: string, fileName?: string): Promise<EqImport> =>
+  call<EqImport>('eq_import_preview', { text, fileName })
+
+export const eqExport = (eq: GlobalEq, format: EqExportFormat): Promise<string> =>
+  call<string>('eq_export', { eq, format })
+
+export const eqExportFile = (eq: GlobalEq, format: EqExportFormat, path: string): Promise<void> =>
+  call<void>('eq_export_file', { eq, format, path })

@@ -26,6 +26,8 @@
 //! formats. Licence/attribution is the user's responsibility; the Profile's
 //! provenance entry says so explicitly.
 
+pub mod eq_file;
+
 use nf_apo::ApoError;
 use nf_profile::{
     HeadphoneCorrection, HeadphoneCorrectionKind, ResponsePoint, MAX_CORRECTION_BANDS,
@@ -191,36 +193,39 @@ fn parse_parametric(
     sha256: &str,
 ) -> Result<HeadphoneCorrection, ImportError> {
     let mut normalized = String::with_capacity(text.len());
-    let mut band_lines = Vec::new();
-    let mut preamp_lines = Vec::new();
-
-    for (index, raw) in text.lines().enumerate() {
-        let line_number = index + 1;
-        let line = strip_comment(raw).trim();
-        normalized.push_str(&rewrite_filter_aliases(line));
+    for raw in text.lines() {
+        normalized.push_str(&rewrite_filter_aliases(strip_comment(raw).trim()));
         normalized.push('\n');
-        if line.is_empty() {
-            continue;
-        }
-        if let Some((command, _)) = line.split_once(':') {
-            let command = command.trim().to_ascii_lowercase();
-            if command == "filter" || command.starts_with("filter ") {
-                band_lines.push(line_number);
-            } else if command == "preamp" {
-                preamp_lines.push(line_number);
-            }
-        }
     }
+    let report = nf_apo::parse_report(&normalized)?;
+    if let Some(skip) = report.skipped.first() {
+        return Err(ImportError::line(
+            skip.line,
+            format!("unsupported command `{}`", skip.command),
+        ));
+    }
+    parametric_correction(&report, text, model_name, source, sha256)
+}
 
+/// A parametric correction from parsed filters, with the correction caps
+/// checked against each filter's line.
+fn parametric_correction(
+    report: &nf_apo::ApoReport,
+    text: &str,
+    model_name: &str,
+    source: &str,
+    sha256: &str,
+) -> Result<HeadphoneCorrection, ImportError> {
+    let eq = &report.eq;
+    let band_lines = &report.filter_lines;
     if band_lines.is_empty() {
         return Err(ImportError::Message(
             "parametric import found no Filter lines".to_string(),
         ));
     }
-    let eq = nf_apo::parse(&normalized)?;
-    if eq.parametric.bands.len() != band_lines.len() {
+    if report.graphic_points > 0 {
         return Err(ImportError::Message(
-            "internal error: parsed band count changed".to_string(),
+            "file mixes GraphicEQ and parametric Filter commands".to_string(),
         ));
     }
     if eq.parametric.bands.len() > MAX_CORRECTION_BANDS {
@@ -256,7 +261,14 @@ fn parse_parametric(
         }
     }
 
-    let preamp_line = preamp_lines.first().copied().unwrap_or(1);
+    let preamp_line = text
+        .lines()
+        .position(|raw| {
+            strip_comment(raw)
+                .split_once(':')
+                .is_some_and(|(command, _)| command.trim().eq_ignore_ascii_case("preamp"))
+        })
+        .map_or(1, |index| index + 1);
     if !eq.preamp_db.is_finite()
         || eq.preamp_db < MIN_CORRECTION_PREAMP_DB
         || eq.preamp_db > MAX_CORRECTION_PREAMP_DB
@@ -275,7 +287,7 @@ fn parse_parametric(
         source: source.to_string(),
         file_sha256: sha256.to_string(),
         kind: HeadphoneCorrectionKind::Parametric,
-        bands: eq.parametric.bands,
+        bands: eq.parametric.bands.clone(),
         points: Vec::new(),
         preamp_db: eq.preamp_db,
     })
@@ -368,6 +380,23 @@ fn parse_response_table(
     source: &str,
     sha256: &str,
 ) -> Result<HeadphoneCorrection, ImportError> {
+    let (points, point_lines) = table_points(text)?;
+    validate_points(&points, &point_lines)?;
+
+    Ok(HeadphoneCorrection {
+        model_name: model_name.to_string(),
+        source: source.to_string(),
+        file_sha256: sha256.to_string(),
+        kind: HeadphoneCorrectionKind::Response,
+        bands: Vec::new(),
+        points,
+        preamp_db: 0.0,
+    })
+}
+
+/// The rows of a two-column table (a `raw` table normalised to 0 dB at 1 kHz)
+/// and their line numbers, before the correction caps are applied.
+fn table_points(text: &str) -> Result<(Vec<ResponsePoint>, Vec<usize>), ImportError> {
     let mut points: Vec<ResponsePoint> = Vec::new();
     let mut point_lines: Vec<usize> = Vec::new();
     let mut raw_mode = false;
@@ -426,17 +455,7 @@ fn parse_response_table(
             point.db -= reference as f32;
         }
     }
-    validate_points(&points, &point_lines)?;
-
-    Ok(HeadphoneCorrection {
-        model_name: model_name.to_string(),
-        source: source.to_string(),
-        file_sha256: sha256.to_string(),
-        kind: HeadphoneCorrectionKind::Response,
-        bands: Vec::new(),
-        points,
-        preamp_db: 0.0,
-    })
+    Ok((points, point_lines))
 }
 
 fn push_point(

@@ -1,0 +1,496 @@
+import { useEffect, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { RotateCcw } from 'lucide-react'
+import { ApoPanel } from '@/components/ApoPanel'
+import { BandStrip } from '@/components/eq/BandStrip'
+import { ImportSheet, readSource } from '@/components/eq/ImportSheet'
+import { LibraryRail } from '@/components/eq/LibraryRail'
+import { MenuButton } from '@/components/eq/MenuButton'
+import { GraphicEq } from '@/components/GraphicEq'
+import { EqGraph, EqGraphHelp } from '@/components/EqGraph'
+import { EqInspector } from '@/components/EqInspector'
+import { PreampPanel } from '@/components/PreampPanel'
+import { Button } from '@/components/ui/button'
+import { useEqLibrary } from '@/hooks/useEqLibrary'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
+import { defaultBand, defaultSettings, suggestedPreamp } from '@/lib/eq'
+import { canAddBand, EQ_LIMITS, selectionReducer } from '@/lib/eqGraph'
+import {
+  applyImport,
+  EXPORT_FORMATS,
+  eqSummary,
+  exportEq,
+  nextUntitledName,
+  rememberEntry,
+  rememberedEntry,
+  sameEq,
+  unsavedDraft,
+  type ImportChoice,
+  type ImportSource,
+} from '@/lib/eqLibrary'
+import type { TargetPresetId } from '@/lib/target'
+import { cn } from '@/lib/utils'
+import type {
+  EqExportFormat,
+  EqLibraryDraft,
+  EqLibraryEntry,
+  GlobalEq,
+  HeadphoneCorrection,
+  ParametricBand,
+  UiState,
+} from '@/types'
+
+export type EditorMode = 'parametric' | 'graphic' | 'text'
+type Compare = 'A' | 'B'
+
+const MODES: ReadonlyArray<{ id: EditorMode; label: string }> = [
+  { id: 'parametric', label: 'Parametric' },
+  { id: 'graphic', label: 'Graphic' },
+  { id: 'text', label: 'Text' },
+]
+
+export interface EqWorkspaceProps {
+  snapshot: UiState
+  busy: boolean
+  onReset: () => void
+  onPreamp: (value: number) => void
+  onGraphicBand: (index: number, gainDb: number) => void
+  onBand: (index: number, patch: Partial<ParametricBand>) => void
+  onPreviewBand: (index: number, patch: Partial<ParametricBand>) => void
+  onCommitBands: () => void
+  onAddBand: (band?: ParametricBand) => void
+  onRemoveBand: (index: number) => void
+  onApplyApo: (text: string) => Promise<void>
+  onExportApo: () => Promise<string>
+  /** Loads an EQ into the editor and the engine. */
+  onLoadSettings: (eq: GlobalEq, message?: string) => Promise<void>
+  /** Plays `eq` (or the editor's EQ for null) without changing the editor. */
+  onAudition: (eq: GlobalEq | null) => Promise<void>
+  onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<unknown>
+  targetPreset: TargetPresetId
+  /** Picking a target in the rail opens the Target view with that preset. */
+  onTarget: (id: TargetPresetId) => void
+}
+
+function isEditable(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+}
+
+/** Library rail plus the EQ editor for the Sound tab's User EQ view. */
+export function EqWorkspace({
+  snapshot,
+  busy,
+  onReset,
+  onPreamp,
+  onGraphicBand,
+  onBand,
+  onPreviewBand,
+  onCommitBands,
+  onAddBand,
+  onRemoveBand,
+  onApplyApo,
+  onExportApo,
+  onLoadSettings,
+  onAudition,
+  onSaveHeadphoneProfile,
+  targetPreset,
+  onTarget,
+}: EqWorkspaceProps) {
+  const { settings } = snapshot
+  const library = useEqLibrary()
+  const systemAudio = useSystemAudio()
+  const [selectedId, setSelectedId] = useState<string | null>(rememberedEntry)
+  const [mode, setMode] = useState<EditorMode>('parametric')
+  const [compare, setCompare] = useState<Compare>('B')
+  const [notice, setNotice] = useState('')
+  const [importOpen, setImportOpen] = useState<{ source: ImportSource | null } | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const [selection, dispatchSelection] = useReducer(selectionReducer, { selected: null })
+  const graphRef = useRef<HTMLDivElement>(null)
+
+  const selected: EqLibraryEntry | null =
+    library.entries.find((entry) => entry.id === selectedId) ?? null
+  const bands = settings.parametric.bands
+  const activeBand =
+    selection.selected !== null && selection.selected < bands.length
+      ? selection.selected
+      : bands.length > 0
+        ? 0
+        : null
+  const dirty = selected === null || !sameEq(selected.eq, settings)
+
+  useEffect(() => {
+    rememberEntry(selectedId)
+  }, [selectedId])
+
+  // Leaving the page ends compare mode on B: the engine plays the editor again.
+  const auditionRef = useRef(onAudition)
+  const compareRef = useRef(compare)
+  useEffect(() => {
+    auditionRef.current = onAudition
+    compareRef.current = compare
+  })
+  useEffect(
+    () => () => {
+      if (compareRef.current === 'A') void auditionRef.current(null)
+    },
+    [],
+  )
+
+  // Pasting EQ text anywhere on the page (outside a field) opens the import sheet.
+  const importOpenNow = importOpen !== null
+  useEffect(() => {
+    if (importOpenNow) return
+    const onPaste = (event: ClipboardEvent) => {
+      if (isEditable(event.target)) return
+      const text = event.clipboardData?.getData('text/plain') ?? ''
+      if (!text.trim()) return
+      event.preventDefault()
+      setImportOpen({
+        source: { text, name: null, size: new TextEncoder().encode(text).length, origin: 'pasted' },
+      })
+    }
+    window.addEventListener('paste', onPaste)
+    return () => window.removeEventListener('paste', onPaste)
+  }, [importOpenNow])
+
+  /** Any edit while playing A returns the engine to B first. */
+  const endCompare = () => {
+    if (compare !== 'A') return
+    setCompare('B')
+    void onAudition(null).catch(() => undefined)
+  }
+  const edit = <Args extends unknown[]>(fn: (...args: Args) => void) =>
+    (...args: Args) => {
+      endCompare()
+      fn(...args)
+    }
+
+  const chooseCompare = async (next: Compare) => {
+    if (next === 'A' && selected === null) return
+    setCompare(next)
+    try {
+      await onAudition(next === 'A' && selected ? selected.eq : null)
+    } catch {
+      setCompare('B')
+    }
+  }
+
+  /**
+   * Saves unsaved edits as a My EQ entry before the editor is replaced.
+   * Throws if that fails, so the caller can stop and nothing is lost.
+   */
+  const keepUnsaved = async () => {
+    const draft = unsavedDraft(selected, settings, library.entries)
+    if (!draft) return
+    const kept = await library.save(draft)
+    setNotice(`Kept your unsaved EQ as ${kept.name}.`)
+  }
+
+  /** Runs `replace` after keeping unsaved edits; reports and stops if they could not be kept. */
+  const replaceEditor = async (replace: () => Promise<void>) => {
+    setNotice('')
+    try {
+      await keepUnsaved()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      setNotice(`Your unsaved EQ could not be saved, so nothing was replaced: ${message}`)
+      return
+    }
+    await replace()
+  }
+
+  const loadEntry = (entry: EqLibraryEntry) =>
+    replaceEditor(async () => {
+      setCompare('B')
+      setSelectedId(entry.id)
+      await onLoadSettings(entry.eq, `Loaded ${entry.name}.`).catch(() => undefined)
+    })
+
+  const newEq = () =>
+    replaceEditor(async () => {
+      setCompare('B')
+      setSelectedId(null)
+      await onLoadSettings(defaultSettings(), 'New EQ loaded.').catch(() => undefined)
+    })
+
+  const saveCurrent = async () => {
+    const draft: EqLibraryDraft =
+      selected?.kind === 'my'
+        ? { id: selected.id, name: selected.name, kind: 'my', eq: settings }
+        : { name: nextUntitledName(library.entries), kind: 'my', eq: settings }
+    setNotice('')
+    try {
+      const saved = await library.save(draft)
+      setSelectedId(saved.id)
+      if (compare === 'A') {
+        setCompare('B')
+        void onAudition(null).catch(() => undefined)
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const runExport = async (eq: GlobalEq, format: EqExportFormat, name: string) => {
+    setNotice('')
+    try {
+      await exportEq(eq, format, name)
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  const onImport = async (choice: ImportChoice) => {
+    // A Tone EQ import replaces the editor; a failure here keeps the sheet open with the error.
+    if (choice.target === 'tone') await keepUnsaved()
+    const entry = await applyImport(choice, {
+      saveEntry: library.save,
+      loadEq: onLoadSettings,
+      saveCorrection: onSaveHeadphoneProfile,
+    })
+    setImportOpen(null)
+    setCompare('B')
+    if (choice.target === 'tone') setSelectedId(entry.id)
+  }
+
+  const addBand = (band = defaultBand()) => {
+    if (!canAddBand(bands.length)) return
+    onAddBand(band)
+    dispatchSelection({ type: 'added', index: bands.length })
+  }
+
+  const removeBand = (index: number) => {
+    onRemoveBand(index)
+    dispatchSelection({ type: 'removed', index, remaining: bands.length - 1 })
+    // Keep keyboard users on the graph: focus the neighbouring node.
+    requestAnimationFrame(() => {
+      const nodes = graphRef.current?.querySelectorAll<HTMLElement>('[data-band-index]')
+      if (!nodes || nodes.length === 0) return
+      nodes[Math.min(index, nodes.length - 1)]?.focus()
+    })
+  }
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    setDropping(true)
+  }
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDropping(false)
+    const file = event.dataTransfer.files[0]
+    if (!file) return
+    void readSource(file, 'dropped').then((source) => setImportOpen({ source }))
+  }
+  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false)
+  }
+
+  const modeKeys = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next =
+      event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 : null
+    if (next === null) return
+    event.preventDefault()
+    const target = MODES[(next + MODES.length) % MODES.length]
+    setMode(target.id)
+    document.getElementById(`eq-mode-${target.id}`)?.focus()
+  }
+
+  return (
+    <div
+      className={cn(
+        'mt-5 grid gap-4 rounded-card lg:grid-cols-[272px_minmax(0,1fr)]',
+        dropping && 'ring-2 ring-[var(--accent)]',
+      )}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      data-testid="eq-workspace"
+    >
+      <LibraryRail
+        entries={library.entries}
+        error={library.error}
+        selectedId={selectedId}
+        targetPreset={targetPreset}
+        onTarget={onTarget}
+        onSelect={(entry) => void loadEntry(entry)}
+        onImport={() => setImportOpen({ source: null })}
+        onNewEq={() => void newEq()}
+        onRename={async (entry, name) => {
+          await library.rename(entry, name)
+        }}
+        onDelete={async (entry) => {
+          await library.remove(entry)
+          if (entry.id === selectedId) setSelectedId(null)
+        }}
+        onExport={(entry, format) => void runExport(entry.eq, format, entry.name)}
+      />
+
+      <main className="flex min-w-0 flex-col overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] p-4">
+          <div className="min-w-0">
+            <p className="nf-eyebrow">Tone EQ</p>
+            <h2 className="mt-1 truncate text-[20px] font-semibold tracking-[-0.02em]">
+              {selected?.name ?? 'Untitled EQ'}
+            </h2>
+            <p className="mt-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
+              {eqSummary(settings)} ·{' '}
+              {selected === null ? 'not saved' : dirty ? 'unsaved edits' : 'saved'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="nf-segmented" role="group" aria-label="Editor mode">
+              {MODES.map((item, index) => (
+                <button
+                  key={item.id}
+                  id={`eq-mode-${item.id}`}
+                  type="button"
+                  className="nf-segment"
+                  aria-pressed={mode === item.id}
+                  tabIndex={mode === item.id ? 0 : -1}
+                  onKeyDown={(event) => modeKeys(event, index)}
+                  onClick={() => setMode(item.id)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <MenuButton
+              label="Export EQ"
+              items={EXPORT_FORMATS.map((format) => ({
+                label: format.label,
+                onSelect: () => void runExport(settings, format.id, selected?.name ?? 'EQ'),
+              }))}
+            >
+              Export
+            </MenuButton>
+          </div>
+        </div>
+
+        {notice && (
+          <p role="alert" className="px-4 pt-3 text-[12px] text-[var(--nf-color-feedback-danger)]">
+            {notice}
+          </p>
+        )}
+
+        {mode === 'parametric' && (
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px]">
+            <section className="min-w-0 p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-[13px] font-medium tracking-[-0.01em]">Response</h3>
+                <span className="nf-meta">
+                  {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
+                </span>
+              </div>
+              <div className="mt-3" ref={graphRef}>
+                <EqGraph
+                  settings={settings}
+                  response={snapshot.response}
+                  selected={activeBand}
+                  onSelect={(index) => dispatchSelection({ type: 'select', index })}
+                  onPreview={edit(onPreviewBand)}
+                  onCommit={onCommitBands}
+                  onAdd={addBand}
+                  onRemove={removeBand}
+                  height={300}
+                />
+              </div>
+              <div className="mt-2">
+                <EqGraphHelp />
+              </div>
+              <div className="mt-3">
+                <BandStrip
+                  bands={bands}
+                  selected={activeBand}
+                  canAdd={canAddBand(bands.length)}
+                  onSelect={(index) => dispatchSelection({ type: 'select', index })}
+                  onAdd={() => addBand()}
+                />
+              </div>
+            </section>
+            <aside className="flex flex-col divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:border-l lg:border-t-0">
+              <EqInspector
+                band={activeBand === null ? null : bands[activeBand]}
+                index={activeBand ?? 0}
+                count={bands.length}
+                maxBands={EQ_LIMITS.maxBands}
+                onChange={edit(onBand)}
+                onRemove={removeBand}
+                onAdd={() => addBand()}
+              />
+              <PreampPanel
+                preampDb={settings.preampDb}
+                suggestedDb={snapshot.suggestedPreampDb || suggestedPreamp(settings)}
+                onChange={edit(onPreamp)}
+                onAuto={() => edit(onPreamp)(suggestedPreamp(settings))}
+              />
+            </aside>
+          </div>
+        )}
+
+        {mode === 'graphic' && (
+          <div className="p-5">
+            <GraphicEq settings={settings.graphic} enabled onChange={edit(onGraphicBand)} />
+          </div>
+        )}
+
+        {mode === 'text' && (
+          <div className="p-5">
+            <ApoPanel onApply={onApplyApo} onExport={onExportApo} />
+          </div>
+        )}
+
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nf-color-border-subtle)] p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="nf-segmented" role="group" aria-label="Compare version">
+              <button
+                type="button"
+                className="nf-segment"
+                aria-pressed={compare === 'A'}
+                disabled={selected === null}
+                title={selected === null ? 'Save or pick an EQ to compare' : undefined}
+                onClick={() => void chooseCompare('A')}
+              >
+                A · saved
+              </button>
+              <button
+                type="button"
+                className="nf-segment"
+                aria-pressed={compare === 'B'}
+                onClick={() => void chooseCompare('B')}
+              >
+                B · edits
+              </button>
+            </div>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={edit(onReset)}>
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Reset
+            </Button>
+            {systemAudio.audio.running && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || systemAudio.busy}
+                onClick={() => void systemAudio.restart()}
+              >
+                Apply live
+              </Button>
+            )}
+          </div>
+          <Button size="sm" onClick={() => void saveCurrent()} disabled={!dirty}>
+            Save
+          </Button>
+        </div>
+      </main>
+
+      {importOpen && (
+        <ImportSheet
+          initial={importOpen.source}
+          onClose={() => setImportOpen(null)}
+          onImport={onImport}
+        />
+      )}
+    </div>
+  )
+}

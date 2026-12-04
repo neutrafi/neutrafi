@@ -4,6 +4,7 @@ use neutrafi_desktop::capture_store;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
+mod eq_library_commands;
 mod host_commands;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
@@ -663,6 +664,9 @@ fn main() {
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
             app.manage(store.clone());
+            app.manage(eq_library_commands::EqLibraryStore::new(
+                app.path().app_data_dir()?.join("eq-library"),
+            ));
 
             // Local-only plugin control endpoint. A failure (for example a
             // platform without a Unix socket) must not stop the audio app; the
@@ -812,7 +816,14 @@ fn main() {
             device_commands::apps_sync_exclusions,
             tray::tray_popover_hide,
             tray::tray_open_main,
-            tray::tray_apply_profile
+            tray::tray_apply_profile,
+            eq_library_commands::eq_library_list,
+            eq_library_commands::eq_library_save,
+            eq_library_commands::eq_library_rename,
+            eq_library_commands::eq_library_delete,
+            eq_library_commands::eq_import_preview,
+            eq_library_commands::eq_export,
+            eq_library_commands::eq_export_file
         ])
         .build(tauri::generate_context!())
         .expect("error while building Neutrafi")

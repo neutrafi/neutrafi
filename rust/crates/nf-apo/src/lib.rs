@@ -1,9 +1,13 @@
 //! Equalizer APO-compatible configuration parser for Neutrafi.
 //!
 //! This is deliberately the IIR/GraphicEQ subset the global EQ engine can
-//! represent. Unsupported Equalizer APO features (Convolution, VST, Include,
-//! Device, Stage, If/Else, custom IIR, Modal, LSC/HSC, slope shelves) are
-//! rejected with a line number rather than silently misinterpreted.
+//! represent. [`parse`] rejects every unsupported Equalizer APO feature with a
+//! line number rather than silently misinterpreting it. [`parse_report`] is the
+//! import entry point: valid directives the engine cannot run (Include,
+//! Convolution, VST, Device, Stage, Delay, Copy, LoudnessCorrection) are
+//! collected as [`SkippedLine`]s instead of failing the file. Malformed lines,
+//! unknown commands, If/Else blocks (skipping them would merge both branches),
+//! custom IIR, Modal, LSC/HSC and slope shelves stay errors.
 
 use nf_eq::{
     Channel, EqError, FilterKind, GlobalEq, ParametricBand, GRAPHIC_BAND_COUNT,
@@ -29,8 +33,86 @@ impl ApoError {
     }
 }
 
+/// Most GraphicEQ points one line may carry (AutoEQ / Wavelet files use 127).
+pub const MAX_GRAPHIC_POINTS: usize = 1_024;
+
+/// A valid Equalizer APO line the engine cannot run, reported instead of
+/// failing the whole file.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedLine {
+    pub line: usize,
+    pub command: String,
+    pub reason: String,
+}
+
+/// Everything [`parse_report`] found in a configuration.
+#[derive(Debug, Clone)]
+pub struct ApoReport {
+    /// The parsed EQ. `parametric.bands` may exceed [`MAX_PARAMETRIC_BANDS`];
+    /// callers check [`ApoReport::over_budget`] before using it.
+    pub eq: GlobalEq,
+    /// Line number of each parametric filter, in order.
+    pub filter_lines: Vec<usize>,
+    /// Points on the GraphicEQ line (0 when there is none).
+    pub graphic_points: usize,
+    pub skipped: Vec<SkippedLine>,
+}
+
+impl ApoReport {
+    /// True when the file has more parametric filters than the engine holds.
+    pub fn over_budget(&self) -> bool {
+        self.eq.parametric.bands.len() > MAX_PARAMETRIC_BANDS
+    }
+}
+
+/// Why a known Equalizer APO directive is skipped, or `None` if it is not one.
+fn skip_reason(command: &str) -> Option<&'static str> {
+    Some(match command {
+        "include" => "other files are not read",
+        "convolution" => "convolution is not supported",
+        "vst" => "VST plug-ins are not supported",
+        "device" => "device selection is ignored; the filters apply to every output",
+        "stage" => "stage selection is ignored",
+        "delay" => "delay is not supported",
+        "copy" => "channel copy and mixing are not supported",
+        "loudnesscorrection" => "loudness correction is not supported",
+        _ => return None,
+    })
+}
+
 /// Parse an Equalizer APO configuration into the product's global EQ model.
+///
+/// Strict: a line [`parse_report`] would skip, or a filter past the band
+/// budget, is an error with that line's number.
 pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
+    let report = parse_report(input)?;
+    let skipped = report.skipped.first().map(|skip| {
+        (
+            skip.line,
+            format!("unsupported Equalizer APO command `{}`", skip.command),
+        )
+    });
+    let over = report.filter_lines.get(MAX_PARAMETRIC_BANDS).map(|line| {
+        (
+            *line,
+            format!("too many parametric bands; maximum is {MAX_PARAMETRIC_BANDS}"),
+        )
+    });
+    let first = match (skipped, over) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (a, b) => a.or(b),
+    };
+    if let Some((line, message)) = first {
+        return Err(ApoError::line(line, message));
+    }
+    report.eq.validate()?;
+    Ok(report.eq)
+}
+
+/// Parse a configuration for import: skippable directives are reported, every
+/// filter is kept (even past the band budget), malformed lines are errors.
+pub fn parse_report(input: &str) -> Result<ApoReport, ApoError> {
     let mut eq = GlobalEq::default();
     eq.graphic.bands_db = vec![0.0; GRAPHIC_BAND_COUNT];
     eq.parametric.bands.clear();
@@ -38,6 +120,9 @@ pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
     eq.enabled = true;
 
     let mut current_channel = Channel::Both;
+    let mut filter_lines = Vec::new();
+    let mut graphic_points = 0;
+    let mut skipped = Vec::new();
 
     for (line_index, raw_line) in input.lines().enumerate() {
         let line_number = line_index + 1;
@@ -62,19 +147,30 @@ pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
             })?;
             eq.preamp_db = (eq.preamp_db + value).clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
         } else if normalized == "graphiceq" {
-            let bands = parse_graphic_eq(rest, line_number)?;
-            eq.graphic.bands_db = bands;
+            let points = parse_graphic_points(rest, line_number)?;
+            graphic_points = points.len();
+            eq.graphic.bands_db = graphic_bands_from_points(&points);
         } else if normalized == "channel" {
             current_channel = parse_channel(rest, line_number)?;
         } else if normalized == "filter" || normalized.starts_with("filter ") {
-            let band = parse_filter(rest, current_channel, line_number)?;
-            if eq.parametric.bands.len() >= MAX_PARAMETRIC_BANDS {
-                return Err(ApoError::line(
-                    line_number,
-                    format!("too many parametric bands; maximum is {MAX_PARAMETRIC_BANDS}"),
-                ));
+            if let Some(band) = parse_filter(rest, current_channel, line_number)? {
+                eq.parametric.bands.push(band);
+                filter_lines.push(line_number);
             }
-            eq.parametric.bands.push(band);
+        } else if matches!(
+            normalized.as_str(),
+            "if" | "elseif" | "else" | "endif" | "eval"
+        ) {
+            return Err(ApoError::line(
+                line_number,
+                format!("`{command}` blocks are not supported; remove the conditions first"),
+            ));
+        } else if let Some(reason) = skip_reason(&normalized) {
+            skipped.push(SkippedLine {
+                line: line_number,
+                command: command.to_string(),
+                reason: reason.to_string(),
+            });
         } else {
             return Err(ApoError::line(
                 line_number,
@@ -83,8 +179,12 @@ pub fn parse(input: &str) -> Result<GlobalEq, ApoError> {
         }
     }
 
-    eq.validate()?;
-    Ok(eq)
+    Ok(ApoReport {
+        eq,
+        filter_lines,
+        graphic_points,
+        skipped,
+    })
 }
 
 /// Export the supported subset in a stable, readable Equalizer APO format.
@@ -151,12 +251,17 @@ fn strip_comment(line: &str) -> &str {
     }
 }
 
+/// One `Filter` line. `Ok(None)` is an empty slot (`Filter 11: ON None`), the
+/// way REW writes unused filters.
 fn parse_filter(
     rest: &str,
     channel: Channel,
     line_number: usize,
-) -> Result<ParametricBand, ApoError> {
+) -> Result<Option<ParametricBand>, ApoError> {
     let tokens: Vec<&str> = rest.split_whitespace().collect();
+    if tokens.len() == 2 && tokens[1].eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
     if tokens.len() < 2 {
         return Err(ApoError::line(
             line_number,
@@ -284,7 +389,7 @@ fn parse_filter(
     // Validate against the engine model so errors are local to this line.
     band.validate(0)
         .map_err(|error| ApoError::line(line_number, error.to_string()))?;
-    Ok(band)
+    Ok(Some(band))
 }
 
 /// Read a number from `tokens`, consuming an optional unit token (`Hz`, `dB`).
@@ -380,7 +485,7 @@ fn parse_channel(rest: &str, line_number: usize) -> Result<Channel, ApoError> {
     }
 }
 
-fn parse_graphic_eq(rest: &str, line_number: usize) -> Result<Vec<f32>, ApoError> {
+fn parse_graphic_points(rest: &str, line_number: usize) -> Result<Vec<(f32, f32)>, ApoError> {
     let mut points: Vec<(f32, f32)> = Vec::new();
     for point in rest.split(';') {
         let point = point.trim();
@@ -402,10 +507,10 @@ fn parse_graphic_eq(rest: &str, line_number: usize) -> Result<Vec<f32>, ApoError
                 "GraphicEQ frequency must be positive",
             ));
         }
-        if points.len() >= 64 {
+        if points.len() >= MAX_GRAPHIC_POINTS {
             return Err(ApoError::line(
                 line_number,
-                "GraphicEQ supports at most 64 points",
+                format!("GraphicEQ supports at most {MAX_GRAPHIC_POINTS} points"),
             ));
         }
         points.push((
@@ -420,18 +525,28 @@ fn parse_graphic_eq(rest: &str, line_number: usize) -> Result<Vec<f32>, ApoError
         ));
     }
     points.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(points)
+}
 
+/// Map a frequency/gain curve onto the 10 graphic bands: log-frequency
+/// interpolation at each band centre, flat outside the curve's range (as
+/// Equalizer APO does), clamped to the graphic gain limit. `points` must be
+/// sorted by frequency.
+pub fn graphic_bands_from_points(points: &[(f32, f32)]) -> Vec<f32> {
     let mut bands = vec![0.0f32; GRAPHIC_BAND_COUNT];
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return bands;
+    };
     for (index, center) in GRAPHIC_FREQUENCIES_HZ.iter().enumerate() {
         let center = *center;
-        if center < points[0].0 || center > points[points.len() - 1].0 {
+        if center < first.0 || center > last.0 {
             // Equalizer APO: flat outside the supplied point range.
             continue;
         }
-        let gain = interpolate_log(&points, center);
+        let gain = interpolate_log(points, center);
         bands[index] = gain.clamp(-MAX_GRAPHIC_GAIN_DB, MAX_GRAPHIC_GAIN_DB);
     }
-    Ok(bands)
+    bands
 }
 
 fn interpolate_log(points: &[(f32, f32)], frequency: f32) -> f32 {
@@ -455,7 +570,8 @@ fn interpolate_log(points: &[(f32, f32)], frequency: f32) -> f32 {
     0.0
 }
 
-fn format_number(value: f32) -> String {
+/// A number rounded to 3 decimals without trailing zeros, as the exporter writes it.
+pub fn format_number(value: f32) -> String {
     let rounded = (value * 1000.0).round() / 1000.0;
     let mut text = format!("{rounded:.3}");
     while text.contains('.') && text.ends_with('0') {
@@ -611,6 +727,107 @@ mod tests {
             let b = response(&reparsed, frequency);
             assert!((a - b).abs() < 0.05, "f={frequency} a={a} b={b}");
         }
+    }
+
+    #[test]
+    fn rew_column_spacing_numbering_and_empty_slots_parse() {
+        // The filter block of a REW export: padded columns, `Filter  1` and
+        // `Filter 10` numbering, `None` for unused slots.
+        let fixture = include_str!("../../../fixtures/eq/rew-filter-settings.txt");
+        let filters: String = fixture
+            .lines()
+            .filter(|line| line.starts_with("Filter ") && line.contains(':'))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let report = parse_report(&filters).expect("REW filters");
+        assert!(report.skipped.is_empty());
+        assert_eq!(report.eq.parametric.bands.len(), 8);
+        assert_eq!(report.filter_lines, (1..=8).collect::<Vec<_>>());
+        let first = &report.eq.parametric.bands[0];
+        assert_eq!(first.kind, FilterKind::Peaking);
+        assert!((first.frequency_hz - 63.0).abs() < 1e-4);
+        assert!((first.gain_db + 4.5).abs() < 1e-4);
+        assert!((first.q - 3.2).abs() < 1e-4);
+        assert_eq!(report.eq.parametric.bands[6].kind, FilterKind::HighShelf);
+        assert!(!report.eq.parametric.bands[7].enabled);
+        // The strict parser accepts the same block.
+        assert_eq!(parse(&filters).expect("strict").parametric.bands.len(), 8);
+    }
+
+    #[test]
+    fn report_skips_valid_directives_with_line_numbers() {
+        let input = "Device: Speakers\n\
+                     Preamp: -3 dB\n\
+                     Include: other.txt\n\
+                     Filter 1: ON PK Fc 1000 Hz Gain -2 dB Q 1\n\
+                     Convolution: room.wav\n\
+                     VST: plugin.dll\n\
+                     Stage: pre-mix\n";
+        let report = parse_report(input).expect("report");
+        let lines: Vec<(usize, &str)> = report
+            .skipped
+            .iter()
+            .map(|skip| (skip.line, skip.command.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            vec![
+                (1, "Device"),
+                (3, "Include"),
+                (5, "Convolution"),
+                (6, "VST"),
+                (7, "Stage")
+            ]
+        );
+        assert_eq!(report.skipped[1].reason, "other files are not read");
+        assert_eq!(report.eq.parametric.bands.len(), 1);
+        assert!((report.eq.preamp_db + 3.0).abs() < 1e-6);
+        // Strict parse still refuses the first skipped line.
+        let error = parse(input).unwrap_err();
+        assert!(error.to_string().contains("line 1"), "{error}");
+    }
+
+    #[test]
+    fn report_keeps_malformed_lines_and_conditions_as_errors() {
+        let error =
+            parse_report("Include: a.txt\nFilter: ON PK Fc x Hz Gain 1 dB Q 1\n").unwrap_err();
+        assert!(error.to_string().contains("line 2"), "{error}");
+        let error =
+            parse_report("If: sampleRate == 48000\nFilter: ON PK Fc 1000 Hz Q 1\n").unwrap_err();
+        assert!(error.to_string().contains("line 1"), "{error}");
+        assert!(error.to_string().contains("not supported"), "{error}");
+        assert!(parse_report("Bogus: 1").is_err());
+    }
+
+    #[test]
+    fn report_keeps_every_filter_past_the_budget() {
+        let mut text = String::new();
+        for index in 0..MAX_PARAMETRIC_BANDS + 2 {
+            text.push_str(&format!(
+                "Filter: ON PK Fc {} Hz Gain 1 dB Q 1\n",
+                100 + index
+            ));
+        }
+        let report = parse_report(&text).expect("report");
+        assert_eq!(report.eq.parametric.bands.len(), MAX_PARAMETRIC_BANDS + 2);
+        assert!(report.over_budget());
+        let error = parse(&text).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("line {}", MAX_PARAMETRIC_BANDS + 1)),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn graphic_eq_accepts_autoeq_sized_point_lists() {
+        let points: Vec<String> = (0..127)
+            .map(|index| format!("{} -1.0", 20 + index * 150))
+            .collect();
+        let report = parse_report(&format!("GraphicEQ: {}", points.join("; "))).expect("graphic");
+        assert_eq!(report.graphic_points, 127);
+        assert!((report.eq.graphic.bands_db[5] + 1.0).abs() < 1e-4);
     }
 
     #[test]
