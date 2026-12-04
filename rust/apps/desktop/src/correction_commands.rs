@@ -19,8 +19,8 @@
 use crate::profile_store::ProfileStore;
 use crate::AppState;
 use nf_correction::{
-    chain_headroom, triple_buffer, ChainHeadroom, Consumer, CorrectionBank, CorrectionSettings, CorrectionStage,
-    Producer,
+    chain_headroom, triple_buffer, ChainHeadroom, Consumer, CorrectionBank, CorrectionSettings,
+    CorrectionStage, Producer,
 };
 use nf_eq::{EqEngine, GlobalEq};
 use nf_profile::Profile;
@@ -39,6 +39,7 @@ pub const CORRECTION_EVENT: &str = "correction://changed";
 /// Publish a snapshot to any listening desktop window.
 pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
     let _ = app.emit(CORRECTION_EVENT, snapshot);
+    crate::tray::sync(app, snapshot);
 }
 
 /// Control-thread state for the Correction stage.
@@ -64,12 +65,15 @@ pub struct CorrectionControl {
     /// Rate the audio thread actually runs at (0 until `prepare`), reported
     /// by the live chain so later bank and tone builds match it.
     live_rate: Arc<AtomicU32>,
+    /// Software volume level `0.0..=1.0` as f32 bits, read by the live chain.
+    software_volume: Arc<AtomicU32>,
 }
 
 impl Default for CorrectionControl {
     fn default() -> Self {
         let sample_rate = 48_000;
         Self {
+            software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             settings: CorrectionSettings::none(),
             delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
@@ -90,6 +94,21 @@ impl CorrectionControl {
     /// Shared bypass flag read by the audio thread.
     pub fn bypassed_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.bypassed)
+    }
+
+    /// Software volume level `0.0..=1.0`, the last value accepted by [`set_software_volume`](Self::set_software_volume).
+    pub fn software_volume(&self) -> f32 {
+        f32::from_bits(self.software_volume.load(Ordering::Relaxed))
+    }
+
+    /// Set the software volume level. Rejects anything outside `0.0..=1.0`.
+    pub fn set_software_volume(&self, level: f32) -> Result<(), String> {
+        if !level.is_finite() || !(0.0..=1.0).contains(&level) {
+            return Err("Software volume must be between 0 and 1.".to_string());
+        }
+        self.software_volume
+            .store(level.to_bits(), Ordering::Relaxed);
+        Ok(())
     }
 
     /// Current snapshot for the UI and tests.
@@ -395,6 +414,7 @@ impl CorrectionControl {
             headroom: self.applied_headroom,
             tone_consumer,
             live_rate: Arc::clone(&self.live_rate),
+            software_volume: Arc::clone(&self.software_volume),
         })
     }
 
@@ -426,6 +446,8 @@ pub struct CorrectionRuntime {
     pub tone_consumer: Consumer<TonePacket>,
     /// The audio thread stores its actual sample rate here in `prepare`.
     pub live_rate: Arc<AtomicU32>,
+    /// Software volume level shared with the control side.
+    pub software_volume: Arc<AtomicU32>,
 }
 
 /// A tone engine and the whole-chain headroom of both branches computed for it,

@@ -1,6 +1,7 @@
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     println!("cargo:rerun-if-changed=src/macos/shim.m");
+    println!("cargo:rerun-if-changed=src/macos/usb.c");
     println!("cargo:rerun-if-changed=build.rs");
 
     if target_os != "macos" {
@@ -12,12 +13,19 @@ fn main() {
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_devices");
+    // Legacy IOUSBLib (non-seize); deprecated but the only non-exclusive path.
+    cc::Build::new()
+        .file("src/macos/usb.c")
+        .flag("-Wno-deprecated-declarations")
+        .compile("nf_usb");
 
     link_clang_runtime();
     println!("cargo:rustc-link-lib=framework=CoreAudio");
     println!("cargo:rustc-link-lib=framework=AudioToolbox");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AppKit");
+    println!("cargo:rustc-link-lib=framework=IOKit");
+    println!("cargo:rustc-link-lib=framework=CoreFoundation");
 }
 
 /// `@available` checks compile to `__isPlatformVersionAtLeast` when the

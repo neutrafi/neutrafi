@@ -759,6 +759,32 @@ export async function setDeviceVolume(id: string, percent: number): Promise<Outp
   return clone(state)
 }
 
+/**
+ * Software volume for outputs with no hardware level. `level` is 0.0–1.0 (the
+ * taper is applied in the audio path). `active` is true while Neutrafi processes
+ * system audio, the only time the level reaches the output.
+ */
+export interface SoftwareVolumeState {
+  level: number
+  active: boolean
+}
+
+let mockSoftwareLevel = 1
+
+export async function getSoftwareVolume(): Promise<SoftwareVolumeState> {
+  if (isTauri) return invokeReal<SoftwareVolumeState>('software_volume_get')
+  return { level: mockSoftwareLevel, active: false }
+}
+
+export async function setSoftwareVolume(level: number): Promise<SoftwareVolumeState> {
+  if (isTauri) return invokeReal<SoftwareVolumeState>('software_volume_set', { level })
+  if (!Number.isFinite(level) || level < 0 || level > 1) {
+    throw new OutputsApiError('software_volume.invalid', 'Software volume must be between 0 and 1.')
+  }
+  mockSoftwareLevel = level
+  return { level, active: false }
+}
+
 /** Mute or unmute the device itself. */
 export async function setDeviceMute(id: string, muted: boolean): Promise<OutputsState> {
   if (isTauri) {

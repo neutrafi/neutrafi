@@ -10,7 +10,7 @@
 //! Unsupported and the command surfaces that error instead of faking success.
 
 use crate::profile_store::ProfileStore;
-use crate::{CommandError, ProfileList};
+use crate::{AppState, CommandError, ProfileList};
 use nf_devices::{
     AudioDevice, AudioProcess, CoalesceSink, Coalescer, DeviceError, DeviceService,
     ProcessAudioCapability, Transport,
@@ -132,8 +132,15 @@ struct DeviceSettings {
     follow_system_output: bool,
     fallback: String,
     return_when_reappears: bool,
+    /// Software volume `0.0..=1.0` for outputs without hardware volume.
+    #[serde(default = "unity_level")]
+    software_volume: f32,
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
+}
+
+fn unity_level() -> f32 {
+    1.0
 }
 
 impl Default for DeviceSettings {
@@ -147,6 +154,7 @@ impl Default for DeviceSettings {
             follow_system_output: true,
             fallback: "system".to_string(),
             return_when_reappears: false,
+            software_volume: unity_level(),
             extra: BTreeMap::new(),
         }
     }
@@ -1480,6 +1488,75 @@ pub async fn outputs_delete_group(
     .await
 }
 
+/// Software volume state for the master knob. `active` is true while the live
+/// tap runs: the level reaches the output only then.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoftwareVolumeState {
+    level: f32,
+    active: bool,
+}
+
+fn software_volume_state(state: &AppState) -> Result<SoftwareVolumeState, CommandError> {
+    let level = state
+        .correction
+        .lock()
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))?
+        .software_volume();
+    Ok(SoftwareVolumeState {
+        level,
+        active: crate::live_tap_running(state),
+    })
+}
+
+/// Load the saved software volume into the live stage at launch. An unreadable
+/// settings file leaves unity, the same as a fresh install.
+pub(crate) fn restore_software_volume(app: &AppHandle, state: &AppState) {
+    let Ok(path) = device_settings_path(app) else {
+        return;
+    };
+    let Ok(settings) = DeviceSettings::load(&path) else {
+        return;
+    };
+    if let Ok(control) = state.correction.lock() {
+        let _ = control.set_software_volume(settings.software_volume);
+    }
+}
+
+#[tauri::command]
+pub fn software_volume_get(
+    state: State<'_, AppState>,
+) -> Result<SoftwareVolumeState, CommandError> {
+    software_volume_state(&state)
+}
+
+/// Set the software volume used when the output has no hardware volume.
+/// The level applies to the live tap at once and is saved for the next launch.
+#[tauri::command]
+pub async fn software_volume_set(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    level: f32,
+) -> Result<SoftwareVolumeState, CommandError> {
+    state
+        .correction
+        .lock()
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))?
+        .set_software_volume(level)
+        .map_err(|message| CommandError::new("software_volume.invalid", message))?;
+    let path = device_settings_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = settings_guard();
+        let mut settings = DeviceSettings::load(&path)?;
+        settings.software_volume = level;
+        settings.save(&path)?;
+        Ok::<(), CommandError>(())
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))??;
+    software_volume_state(&state)
+}
+
 /// Set the device's own master volume.
 ///
 /// Drags can produce dozens of input events per second. The command validates
@@ -2026,6 +2103,15 @@ mod tests {
     use crate::profile_store::ProfileStore;
     use nf_devices::{sample_output, sample_process, FakeBackend};
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn settings_without_software_volume_load_at_unity() {
+        // A state.json written before the field existed must keep its routes.
+        let settings: DeviceSettings =
+            serde_json::from_str(r#"{"routes":[],"groups":[],"deviceProfiles":{},"activeRouteId":null,"abPair":[],"followSystemOutput":true,"fallback":"system","returnWhenReappears":false}"#)
+                .expect("legacy settings");
+        assert_eq!(settings.software_volume, 1.0);
+    }
 
     struct TempDir {
         path: PathBuf,

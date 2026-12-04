@@ -9,10 +9,15 @@ mod coalesce;
 mod fake;
 mod resolve;
 mod service;
+// Only the macOS backend drives USB controls; elsewhere the pure logic is test-only.
 mod types;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod usb_volume;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::usb_probe_report;
 #[cfg(not(target_os = "macos"))]
 mod stub;
 

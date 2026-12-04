@@ -298,9 +298,7 @@ mod tests {
         assert_eq!(found[0].format, "CLAP");
         assert_eq!(found[0].scope, "system");
         assert_eq!(found[1].format, "VST3");
-        assert!(found[1]
-            .path
-            .ends_with("Neutrafi Monitor Correction.vst3"));
+        assert!(found[1].path.ends_with("Neutrafi Monitor Correction.vst3"));
         let _ = fs::remove_dir_all(base);
     }
 
@@ -334,12 +332,8 @@ mod tests {
     #[test]
     fn only_the_source_page_may_be_opened() {
         assert!(is_allowed_url(SOURCE_URL));
-        assert!(is_allowed_url(
-            &format!("{SOURCE_URL}/issues")
-        ));
-        assert!(!is_allowed_url(
-            &format!("{SOURCE_URL}-evil")
-        ));
+        assert!(is_allowed_url(&format!("{SOURCE_URL}/issues")));
+        assert!(!is_allowed_url(&format!("{SOURCE_URL}-evil")));
         assert!(!is_allowed_url("file:///etc/passwd"));
         assert!(!is_allowed_url("https://example.com"));
     }

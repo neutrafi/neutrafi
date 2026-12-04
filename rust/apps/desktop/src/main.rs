@@ -12,6 +12,7 @@ mod plugin_ipc;
 mod profile_store;
 mod remote_commands;
 mod room_commands;
+mod tray;
 
 use correction_commands::CorrectionControl;
 use nf_apo::{export, parse};
@@ -292,6 +293,24 @@ impl StereoProcessor for LiveEqProcessor {
 
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         self.0.process(input, output, frames);
+    }
+}
+
+/// True while the live system-audio tap runs. Software volume reaches the output only then.
+fn live_tap_running(state: &AppState) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        state
+            .live
+            .lock()
+            .ok()
+            .and_then(|live| live.as_ref().map(|session| session.is_running()))
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        false
     }
 }
 
@@ -590,6 +609,7 @@ fn main() {
                 captures: Arc::new(captures),
                 ..Default::default()
             });
+            device_commands::restore_software_volume(app.handle(), &app.state::<AppState>());
             let root = app.path().app_data_dir()?.join("profiles");
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
@@ -622,6 +642,11 @@ fn main() {
                 Err(error) => {
                     eprintln!("Neutrafi plugin IPC endpoint is unavailable: {error}");
                 }
+            }
+            // A missing tray (for example Linux without an AppIndicator host)
+            // must not stop the app; the main window still works.
+            if let Err(error) = tray::install(app) {
+                eprintln!("Neutrafi tray icon is unavailable: {error}");
             }
             Ok(())
         })
@@ -709,6 +734,8 @@ fn main() {
             device_commands::outputs_create_group,
             device_commands::outputs_delete_group,
             device_commands::outputs_set_device_volume,
+            device_commands::software_volume_get,
+            device_commands::software_volume_set,
             device_commands::outputs_set_device_mute,
             device_commands::devices_watch_start,
             device_commands::apps_state,

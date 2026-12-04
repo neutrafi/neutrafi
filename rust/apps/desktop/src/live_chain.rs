@@ -1,4 +1,4 @@
-//! Platform-neutral live audio chain: Correction -> headroom -> tone.
+//! Platform-neutral live audio chain: Correction -> headroom -> tone -> software volume.
 //!
 //! The macOS `StereoProcessor` is a thin wrapper around [`LiveChain`], which
 //! keeps the real-time logic testable without Core Audio.
@@ -20,12 +20,66 @@
 //! change) resets filter memory; the 10 ms headroom ramp is unaffected.
 
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
-use nf_correction::{
-    process_chain, ChainHeadroom, Consumer, CorrectionBank, CorrectionStage,
-};
+use nf_correction::{process_chain, ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+
+/// Software volume gain: `gain = level^2`, a power taper (unity at 1.0, exact
+/// silence at 0, -6 dB at 0.5). Its level is `0.0..=1.0`, so it only attenuates.
+/// The gain follows the level through a one-pole smoother with a 10 ms time
+/// constant, so a drag never zippers.
+pub struct SoftwareVolume {
+    level: Arc<AtomicU32>,
+    gain: f32,
+    coeff: f32,
+}
+
+impl SoftwareVolume {
+    const TAU_SECONDS: f32 = 0.010;
+    /// Below this distance the gain snaps to its target, so unity is reached exactly.
+    const SNAP: f32 = 1.0e-6;
+
+    pub fn new(level: Arc<AtomicU32>) -> Self {
+        Self {
+            level,
+            gain: 1.0,
+            coeff: 1.0,
+        }
+    }
+
+    /// Run before the first callback (no allocation). Snaps to the current level.
+    pub fn prepare(&mut self, sample_rate: f64) {
+        let rate = sample_rate as f32;
+        self.coeff = 1.0 - (-1.0 / (Self::TAU_SECONDS * rate)).exp();
+        self.gain = self.target();
+    }
+
+    /// Current level squared, clamped to `0..=1`. A non-finite level passes at unity.
+    fn target(&self) -> f32 {
+        let level = f32::from_bits(self.level.load(Ordering::Relaxed));
+        let level = if level.is_finite() {
+            level.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        level * level
+    }
+
+    /// Scale interleaved samples by the smoothed gain. Real-time safe.
+    pub fn apply(&mut self, samples: &mut [f32]) {
+        let target = self.target();
+        for sample in samples.iter_mut() {
+            let distance = target - self.gain;
+            self.gain = if distance.abs() < Self::SNAP {
+                target
+            } else {
+                self.gain + distance * self.coeff
+            };
+            *sample *= self.gain;
+        }
+    }
+}
 
 pub struct LiveChain {
     correction: CorrectionStage,
@@ -37,6 +91,7 @@ pub struct LiveChain {
     seen_seq: u64,
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
+    volume: SoftwareVolume,
 }
 
 impl LiveChain {
@@ -51,6 +106,7 @@ impl LiveChain {
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
+            volume: SoftwareVolume::new(runtime.software_volume),
         };
         chain
             .correction
@@ -73,6 +129,7 @@ impl LiveChain {
         self.adopt_published();
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
+        self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
 
@@ -97,11 +154,12 @@ impl LiveChain {
         }
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> tone -> output.
+    /// Apps -> Correction (with per-branch headroom) -> tone -> software volume -> output.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
         if count > self.scratch.len() {
             output[..count].copy_from_slice(&input[..count]);
+            self.volume.apply(&mut output[..count]);
             return;
         }
         self.scratch[..count].copy_from_slice(&input[..count]);
@@ -114,6 +172,7 @@ impl LiveChain {
             bypassed,
             &mut self.scratch[..count],
         );
+        self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
     }
 }
@@ -262,7 +321,10 @@ mod tests {
         let headroom = control.snapshot().headroom_db;
         let boosted = sine_rms(&mut chain, 60);
         assert_eq!(chain.tone.sample_rate(), 48_000.0);
-        assert_eq!(chain.headroom.active_db + control.snapshot().preamp_db, headroom);
+        assert_eq!(
+            chain.headroom.active_db + control.snapshot().preamp_db,
+            headroom
+        );
         let gain = db(boosted / flat);
         assert!(
             (gain - (6.0 + headroom)).abs() < 0.3,
@@ -305,5 +367,98 @@ mod tests {
             ARMED.with(|a| a.set(false));
             assert_eq!(COUNT.with(Cell::get), 0, "allocation in update {i}");
         }
+    }
+}
+
+#[cfg(test)]
+mod software_volume_tests {
+    use super::*;
+
+    const RATE: f64 = 44_100.0;
+
+    fn volume(level: f32) -> (Arc<AtomicU32>, SoftwareVolume) {
+        let shared = Arc::new(AtomicU32::new(level.to_bits()));
+        let mut stage = SoftwareVolume::new(Arc::clone(&shared));
+        stage.prepare(RATE);
+        (shared, stage)
+    }
+
+    fn block(seed: usize) -> Vec<f32> {
+        (0..1024)
+            .map(|i| ((seed * 1024 + i) as f32 * 0.37).sin() * 0.9)
+            .collect()
+    }
+
+    #[test]
+    fn unity_is_bit_exact_once_settled() {
+        let (_, mut stage) = volume(1.0);
+        for seed in 0..4 {
+            let input = block(seed);
+            let mut samples = input.clone();
+            stage.apply(&mut samples);
+            assert_eq!(samples, input);
+        }
+    }
+
+    #[test]
+    fn zero_level_is_silence_once_settled() {
+        let (_, mut stage) = volume(0.0);
+        for seed in 0..40 {
+            let mut samples = block(seed);
+            stage.apply(&mut samples);
+            if seed >= 20 {
+                assert!(samples.iter().all(|s| *s == 0.0), "block {seed} not silent");
+            }
+        }
+    }
+
+    #[test]
+    fn never_exceeds_input_magnitude() {
+        let (_, mut stage) = volume(0.6);
+        for seed in 0..8 {
+            let input = block(seed);
+            let mut samples = input.clone();
+            stage.apply(&mut samples);
+            for (out, original) in samples.iter().zip(&input) {
+                assert!(out.abs() <= original.abs(), "{out} > {original}");
+            }
+        }
+    }
+
+    #[test]
+    fn taper_is_level_squared_when_settled() {
+        let (_, mut stage) = volume(0.5);
+        let mut samples = vec![1.0_f32; 16_384];
+        stage.apply(&mut samples);
+        assert_eq!(*samples.last().unwrap(), 0.25);
+    }
+
+    #[test]
+    fn drop_to_zero_steps_are_bounded_by_the_smoother() {
+        let (shared, mut stage) = volume(1.0);
+        shared.store(0.0_f32.to_bits(), Ordering::Relaxed);
+        let coeff = 1.0 - (-1.0 / (0.010 * RATE as f32)).exp();
+        let mut previous = 1.0_f32;
+        let mut largest = 0.0_f32;
+        for _ in 0..8 {
+            let mut samples = vec![1.0_f32; 512];
+            stage.apply(&mut samples);
+            for gain in samples {
+                assert!(gain <= previous, "gain rose during a drop");
+                largest = largest.max(previous - gain);
+                previous = gain;
+            }
+        }
+        assert!(largest <= coeff + 1e-6, "step {largest} exceeds {coeff}");
+        assert!(largest > coeff * 0.9, "smoother too slow: step {largest}");
+    }
+
+    #[test]
+    fn non_finite_level_passes_at_unity() {
+        let (_, mut stage) = volume(f32::NAN);
+        let input = block(0);
+        let mut samples = input.clone();
+        stage.apply(&mut samples);
+        assert_eq!(samples, input);
     }
 }

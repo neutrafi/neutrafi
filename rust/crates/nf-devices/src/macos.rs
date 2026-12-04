@@ -12,6 +12,9 @@ use crate::types::{
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::mpsc;
 
+mod usb;
+pub use usb::probe_report as usb_probe_report;
+
 const UID_MAX: usize = 256;
 const NAME_MAX: usize = 256;
 const PATH_MAX: usize = 32;
@@ -234,7 +237,64 @@ impl MacOsBackend {
         Self
     }
 
+    /// Core Audio devices, with USB hardware levels filled in where the HAL
+    /// reports no writable master. A USB read failure keeps the HAL view.
     fn list_devices_inner(&self) -> Result<Vec<AudioDevice>, DeviceError> {
+        let mut devices = self.hal_devices()?;
+        for device in devices.iter_mut().filter(|device| {
+            device.is_output()
+                && device.transport == Transport::Usb
+                && !device.volume.as_ref().is_some_and(|volume| volume.writable)
+        }) {
+            if let Ok(Some(volume)) = usb::volume(device) {
+                device.volume = Some(volume);
+            }
+        }
+        Ok(devices)
+    }
+
+    /// The USB output with this UID, if any. Used only after the HAL has no
+    /// writable master for it.
+    fn usb_output(&self, uid: &str) -> Result<Option<AudioDevice>, DeviceError> {
+        Ok(self.hal_devices()?.into_iter().find(|device| {
+            device.uid == uid && device.is_output() && device.transport == Transport::Usb
+        }))
+    }
+
+    fn hal_volume(&self, uid: &str) -> Result<Option<DeviceVolume>, DeviceError> {
+        let value = std::ffi::CString::new(uid)
+            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
+        let mut level = 0.0_f32;
+        let mut present = 0_u8;
+        let mut settable = 0_u8;
+        let mut path = [0_i8; PATH_MAX];
+        let mut err = [0_i8; 512];
+        let code = unsafe {
+            nf_devices_get_volume(
+                value.as_ptr(),
+                &mut level,
+                &mut present,
+                &mut settable,
+                path.as_mut_ptr(),
+                path.len(),
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        if code != 0 {
+            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        }
+        if present == 0 {
+            return Ok(None);
+        }
+        Ok(Some(DeviceVolume {
+            level: level.clamp(0.0, 1.0),
+            writable: settable != 0,
+            path: c_string(&path),
+        }))
+    }
+
+    fn hal_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
         let mut capacity = 32_u32;
         loop {
             let mut items = vec![FfiDeviceInfo::default(); capacity as usize];
@@ -297,39 +357,29 @@ impl DeviceBackend for MacOsBackend {
     }
 
     fn get_volume(&self, uid: &str) -> Result<Option<DeviceVolume>, DeviceError> {
-        let value = std::ffi::CString::new(uid)
-            .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
-        let mut level = 0.0_f32;
-        let mut present = 0_u8;
-        let mut settable = 0_u8;
-        let mut path = [0_i8; PATH_MAX];
-        let mut err = [0_i8; 512];
-        let code = unsafe {
-            nf_devices_get_volume(
-                value.as_ptr(),
-                &mut level,
-                &mut present,
-                &mut settable,
-                path.as_mut_ptr(),
-                path.len(),
-                err.as_mut_ptr(),
-                err.len(),
-            )
-        };
-        if code != 0 {
-            return Err(mapped_error(code, last_error(&err), Some(uid)));
+        let hal = self.hal_volume(uid)?;
+        if hal.as_ref().is_some_and(|volume| volume.writable) {
+            return Ok(hal);
         }
-        if present == 0 {
-            return Ok(None);
+        match self.usb_output(uid)? {
+            Some(device) => Ok(usb::volume(&device)?.or(hal)),
+            None => Ok(hal),
         }
-        Ok(Some(DeviceVolume {
-            level: level.clamp(0.0, 1.0),
-            writable: settable != 0,
-            path: c_string(&path),
-        }))
     }
 
     fn set_volume(&self, uid: &str, level: f32) -> Result<DeviceVolume, DeviceError> {
+        let hal = self.hal_volume(uid)?;
+        if !hal.as_ref().is_some_and(|volume| volume.writable) {
+            if let Some(device) = self.usb_output(uid)? {
+                if let Some(observed) = usb::set_volume(&device, level)? {
+                    return Ok(DeviceVolume {
+                        level: observed,
+                        writable: true,
+                        path: "usb".to_string(),
+                    });
+                }
+            }
+        }
         let value = std::ffi::CString::new(uid)
             .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
         let mut err = [0_i8; 512];

@@ -1,38 +1,64 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getOutputsState, setDeviceVolume, type AudioDevice } from '@/lib/outputsApi'
+import {
+  getOutputsState,
+  getSoftwareVolume,
+  setDeviceVolume,
+  setSoftwareVolume,
+  type AudioDevice,
+} from '@/lib/outputsApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
+
+export type MasterVolumeMode = 'hardware' | 'software'
 
 export interface MasterVolume {
   /** 0–100, or null while loading or when the output reports no level. */
   value: number | null
-  /** True when the active output accepts volume writes. */
+  /** True once the state has loaded; the knob is always usable after that. */
   writable: boolean
+  /** `hardware` drives the output's own volume; `software` drives Neutrafi's gain stage. */
+  mode: MasterVolumeMode
   device: AudioDevice | null
-  /** Why the knob is disabled, or null when it is live. */
+  /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
   setValue: (percent: number) => void
 }
 
+export const SOFTWARE_INACTIVE_REASON =
+  'Software volume applies while Neutrafi is processing audio.'
+
 /**
- * The master knob drives the active output device's own volume, the same
- * `outputs_set_device_volume` command the Outputs page uses. There is no
- * separate "master" level: when the device exposes none, the knob is disabled.
+ * The master knob drives the active output's own volume when the device is
+ * writable (`outputs_set_device_volume`). Otherwise it drives Neutrafi's
+ * software volume (`software_volume_set`), which applies in the tap path.
  */
 export function useMasterVolume(): MasterVolume {
   const [device, setDevice] = useState<AudioDevice | null>(null)
   const [loaded, setLoaded] = useState(false)
+  const [softwareLevel, setSoftwareLevel] = useState(1)
+  const [softwareActive, setSoftwareActive] = useState(false)
   const [draft, setDraft] = useState<number | null>(null)
   const deviceIdRef = useRef<string | null>(null)
+  const modeRef = useRef<MasterVolumeMode>('software')
   const throttleRef = useRef<VolumeThrottle | null>(null)
+
+  const mode: MasterVolumeMode = device?.volumeWritable ? 'hardware' : 'software'
+  useEffect(() => {
+    modeRef.current = mode
+  }, [mode])
 
   useEffect(() => {
     let cancelled = false
-    void getOutputsState()
-      .then((state) => {
+    void Promise.all([
+      getOutputsState(),
+      getSoftwareVolume().catch(() => ({ level: 1, active: false })),
+    ])
+      .then(([state, software]) => {
         if (cancelled) return
         const active = state.devices.find((entry) => entry.id === state.activeOutputId) ?? null
         deviceIdRef.current = active?.id ?? null
         setDevice(active)
+        setSoftwareLevel(software.level)
+        setSoftwareActive(software.active)
         setLoaded(true)
       })
       .catch(() => {
@@ -49,12 +75,18 @@ export function useMasterVolume(): MasterVolume {
     throttleRef.current ??= new VolumeThrottle({
       intervalMs: 30,
       commit: async (value) => {
-        const id = deviceIdRef.current
-        if (!id) return
         try {
+          if (modeRef.current === 'software') {
+            const next = await setSoftwareVolume(value / 100)
+            setSoftwareLevel(next.level)
+            setSoftwareActive(next.active)
+            return
+          }
+          const id = deviceIdRef.current
+          if (!id) return
           await setDeviceVolume(id, value)
         } catch {
-          // The device refused the write; fall back to the last reported level.
+          // The write was refused; fall back to the last reported level.
           setDraft(null)
         }
       },
@@ -63,15 +95,15 @@ export function useMasterVolume(): MasterVolume {
   }, [])
 
   const reported =
-    device?.volumeLevel != null
-      ? Math.round(Math.max(0, Math.min(1, device.volumeLevel)) * 100)
-      : null
-  const writable = Boolean(device?.volumeWritable)
+    mode === 'software'
+      ? Math.round(Math.max(0, Math.min(1, softwareLevel)) * 100)
+      : device?.volumeLevel != null
+        ? Math.round(Math.max(0, Math.min(1, device.volumeLevel)) * 100)
+        : null
+
   let reason: string | null = null
   if (!loaded) reason = 'Reading the output volume…'
-  else if (!device) reason = 'No active output.'
-  else if (!writable)
-    reason = `${device.name} has no hardware volume control. Use the device or system volume.`
+  else if (mode === 'software' && !softwareActive) reason = SOFTWARE_INACTIVE_REASON
 
-  return { value: draft ?? reported, writable, device, reason, setValue }
+  return { value: draft ?? reported, writable: loaded, mode, device, reason, setValue }
 }

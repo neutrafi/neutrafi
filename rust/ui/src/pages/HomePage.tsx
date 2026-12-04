@@ -58,7 +58,8 @@ export function HomePage({
         <div>
           <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.03em]">Home</h1>
           <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-            {profileName} · {profileMeta} · {(sampleRate / 1000).toFixed(0)} kHz · hardware volume
+            {profileName} · {profileMeta} · {(sampleRate / 1000).toFixed(0)} kHz · {master.mode}{' '}
+            volume
           </p>
         </div>
       </div>
@@ -152,9 +153,17 @@ export function HomePage({
         </div>
 
         <section className="nf-card flex min-w-0 flex-col p-4" aria-labelledby="home-master-title">
-          <p className="nf-eyebrow" id="home-master-title">
-            Master volume
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="nf-eyebrow" id="home-master-title">
+              Master volume
+            </p>
+            <span
+              className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
+              data-testid="master-volume-mode"
+            >
+              {master.mode === 'software' ? 'Software' : 'Hardware'}
+            </span>
+          </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
             <VolumeKnob
               value={master.value ?? 0}

@@ -136,7 +136,7 @@ export function DeviceRow({
   const volumeReason = input
     ? 'This is an input; its level is not a playback control.'
     : device.volume === 'none'
-      ? 'This device reports no hardware volume control.'
+      ? 'This device reports no hardware volume control. Neutrafi software volume is used.'
       : device.capabilities?.volume === false
         ? 'The device exposes a level, but it is read-only.'
         : 'The driver or another app owns this level.'
