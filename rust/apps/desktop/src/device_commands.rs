@@ -124,6 +124,10 @@ struct StoredGroup {
     sample_rate: f64,
     destinations: Vec<StoredDestination>,
     playing: bool,
+    /// Why playback stopped on its own, or which destinations a degraded
+    /// group left out. Cleared by the next Play or Stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    notice: Option<String>,
     #[serde(default, flatten)]
     extra: BTreeMap<String, serde_json::Value>,
 }
@@ -394,6 +398,8 @@ pub struct UiGroup {
     playing: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<RateMismatch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -848,11 +854,13 @@ fn build_outputs_state(
                     .map(|destination| UiDestination {
                         route_id: destination.route_id.clone(),
                         muted: destination.muted,
-                        trim_db: destination.trim_db,
+                        // Trims only attenuate; an older saved boost plays at unity.
+                        trim_db: destination.trim_db.min(0.0),
                     })
                     .collect(),
                 playing: group.playing,
                 error,
+                notice: group.notice.clone(),
             }
         })
         .collect();
@@ -867,9 +875,8 @@ fn build_outputs_state(
             .iter()
             .any(|device| device.mute.as_ref().is_some_and(|mute| mute.writable)),
         groups: cfg!(target_os = "macos"),
-        // Persisting a group is supported; running one mix on several devices
-        // needs the experimental aggregate engine, which is not wired yet.
-        group_playback: false,
+        // Experimental: one private aggregate drives every destination.
+        group_playback: cfg!(target_os = "macos"),
         notifications: cfg!(target_os = "macos"),
     };
 
@@ -910,6 +917,7 @@ where
         let _guard = settings_guard();
         let mut settings = DeviceSettings::load(&path)?;
         change(service(), &mut settings, &profiles)?;
+        reconcile_group_playback(&app, service(), &mut settings);
         let state = build_outputs_state(service(), &mut settings, &profiles)?;
         settings.save(&path)?;
         Ok(state)
@@ -1362,7 +1370,7 @@ pub async fn outputs_set_group_destination_trim(
                     "That destination was removed.",
                 )
             })?;
-        destination.trim_db = (trim_db.clamp(-24.0, 12.0) * 10.0).round() / 10.0;
+        destination.trim_db = group_trim(trim_db);
         Ok(())
     })
     .await
@@ -1375,7 +1383,8 @@ pub async fn outputs_set_group_playing(
     group_id: String,
     playing: bool,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
+    let engine_app = app.clone();
+    output_command(app, profiles, move |service, settings, _| {
         let group = settings
             .groups
             .iter_mut()
@@ -1383,20 +1392,20 @@ pub async fn outputs_set_group_playing(
             .ok_or_else(|| {
                 CommandError::new("outputs.group_not_found", "That group no longer exists.")
             })?;
-        if group.destinations.len() < 2 {
-            return Err(CommandError::new(
-                "outputs.group_destinations",
-                "Pick at least two routes.",
-            ));
+        group.notice = None;
+        let running = running_group_id().as_deref() == Some(group_id.as_str());
+        if !playing {
+            if running {
+                stop_group_engine(&engine_app);
+            }
+            return Ok(());
         }
-        if playing {
-            return Err(CommandError::new(
-                "outputs.groups_playback_unsupported",
-                "Group playback needs the experimental multi-device aggregate engine, which is not wired in this build. The group is saved.",
-            ));
+        if running {
+            return Ok(());
         }
-        group.playing = false;
-        Ok(())
+        let devices = service.backend().list_devices()?;
+        let targets = group_targets(settings, &devices, &group_id)?;
+        start_group_engine(&engine_app, &group_id, targets)
     })
     .await
 }
@@ -1445,15 +1454,8 @@ pub async fn outputs_create_group(
             })?;
             rates.push(device.nominal_sample_rate);
         }
-        if let Some(other) = rates.iter().find(|rate| (*rate - rates[0]).abs() >= 0.5) {
-            return Err(CommandError::new(
-                "outputs.group_clock_mismatch",
-                format!(
-                    "Devices disagree on sample rate: {:.1} kHz and {:.1} kHz.",
-                    rates[0] / 1000.0,
-                    other / 1000.0
-                ),
-            ));
+        if let Some(error) = clock_mismatch(&rates) {
+            return Err(error);
         }
         let id = unique_id(
             "group",
@@ -1474,6 +1476,7 @@ pub async fn outputs_create_group(
                 })
                 .collect(),
             playing: false,
+            notice: None,
             extra: BTreeMap::new(),
         });
         Ok(())
@@ -1509,8 +1512,467 @@ pub async fn outputs_delete_group(
     .await
 }
 
+// ---------------------------------------------------------------------------
+// Group playback (experimental)
+// ---------------------------------------------------------------------------
+
+/// Destination trims only attenuate: -24..=0 dB in 0.1 dB steps.
+fn group_trim(trim_db: f64) -> f64 {
+    (trim_db.clamp(-24.0, 0.0) * 10.0).round() / 10.0
+}
+
+fn clock_mismatch(rates: &[f64]) -> Option<CommandError> {
+    let first = *rates.first()?;
+    rates
+        .iter()
+        .find(|rate| (*rate - first).abs() >= 0.5)
+        .map(|other| {
+            CommandError::new(
+                "outputs.group_clock_mismatch",
+                format!(
+                    "Devices disagree on sample rate: {:.1} kHz and {:.1} kHz.",
+                    first / 1000.0,
+                    other / 1000.0
+                ),
+            )
+        })
+}
+
+/// One group destination resolved to its device and channel pair.
+#[derive(Clone, Debug, PartialEq)]
+struct GroupTarget {
+    route_id: String,
+    device_uid: String,
+    left_channel: u32,
+    right_channel: u32,
+    sample_rate: f64,
+    trim_db: f64,
+    muted: bool,
+}
+
+/// What the engine can play of a saved group right now. Destinations whose
+/// route or device is unavailable are left out, each with the reason; channel
+/// overlaps and clock mismatches among the rest refuse the whole group.
+fn resolve_group(
+    settings: &DeviceSettings,
+    devices: &[AudioDevice],
+    group_id: &str,
+) -> Result<(Vec<GroupTarget>, Vec<CommandError>), CommandError> {
+    let group = settings
+        .groups
+        .iter()
+        .find(|group| group.id == group_id)
+        .ok_or_else(|| {
+            CommandError::new("outputs.group_not_found", "That group no longer exists.")
+        })?;
+    let mut targets: Vec<GroupTarget> = Vec::new();
+    let mut unavailable = Vec::new();
+    for destination in &group.destinations {
+        let Some(route) = route_with_id(&settings.routes, &destination.route_id) else {
+            unavailable.push(CommandError::new(
+                "outputs.route_not_found",
+                "A destination route no longer exists.",
+            ));
+            continue;
+        };
+        let Some(device) =
+            output_device(devices, &route.device_id).filter(|_| !route_unavailable(route, devices))
+        else {
+            unavailable.push(CommandError::new(
+                "outputs.group_device_missing",
+                format!(
+                    "{} is unavailable: its device is disconnected or lacks those channels.",
+                    route.name
+                ),
+            ));
+            continue;
+        };
+        let pair = [route.left_channel, route.right_channel];
+        if targets.iter().any(|target| {
+            target.device_uid == device.uid
+                && (pair.contains(&target.left_channel) || pair.contains(&target.right_channel))
+        }) {
+            return Err(CommandError::new(
+                "outputs.group_channels_overlap",
+                format!(
+                    "Two destinations share output channels on {}. Give each its own pair.",
+                    device.name
+                ),
+            ));
+        }
+        targets.push(GroupTarget {
+            route_id: route.id.clone(),
+            device_uid: device.uid.clone(),
+            left_channel: route.left_channel,
+            right_channel: route.right_channel,
+            sample_rate: device.nominal_sample_rate,
+            trim_db: group_trim(destination.trim_db),
+            muted: destination.muted,
+        });
+    }
+    let rates: Vec<f64> = targets.iter().map(|target| target.sample_rate).collect();
+    if let Some(error) = clock_mismatch(&rates) {
+        return Err(error);
+    }
+    Ok((targets, unavailable))
+}
+
+/// Resolve a group for Play. Refuses, with the message the UI shows, anything
+/// the engine would refuse, and any destination that cannot play.
+fn group_targets(
+    settings: &DeviceSettings,
+    devices: &[AudioDevice],
+    group_id: &str,
+) -> Result<Vec<GroupTarget>, CommandError> {
+    let (targets, unavailable) = resolve_group(settings, devices, group_id)?;
+    if let Some(error) = unavailable.into_iter().next() {
+        return Err(error);
+    }
+    if targets.len() < 2 {
+        return Err(CommandError::new(
+            "outputs.group_destinations",
+            "Pick at least two routes.",
+        ));
+    }
+    Ok(targets)
+}
+
+/// What a running group needs after its devices or settings changed.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum GroupChange {
+    /// Nothing the engine depends on changed.
+    Keep,
+    /// Rebuild the aggregate for `targets`. `notice` names the destinations
+    /// left out because they cannot play; `None` once every one is back.
+    Rebuild {
+        targets: Vec<GroupTarget>,
+        notice: Option<String>,
+    },
+    /// Nothing can play; stop and say why.
+    Stop(String),
+}
+
+/// Follow the saved group: drop destinations that went away and keep the
+/// rest playing, take them back when they return, pick up rewired routes,
+/// and rebuild when the engine saw its buffers change. Trim and mute never
+/// rebuild; they apply live.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn group_change(
+    settings: &DeviceSettings,
+    devices: &[AudioDevice],
+    group_id: &str,
+    running: &[GroupTarget],
+    faulted: bool,
+) -> GroupChange {
+    let (targets, unavailable) = match resolve_group(settings, devices, group_id) {
+        Ok(resolved) => resolved,
+        Err(error) => return GroupChange::Stop(format!("{} The group stopped.", error.message)),
+    };
+    if targets.is_empty() {
+        let reason = unavailable
+            .first()
+            .map_or("No destination can play.", |error| error.message.as_str());
+        return GroupChange::Stop(format!("{reason} The group stopped."));
+    }
+    let wiring = |targets: &[GroupTarget]| {
+        targets
+            .iter()
+            .map(|target| {
+                (
+                    target.route_id.clone(),
+                    target.device_uid.clone(),
+                    target.left_channel,
+                    target.right_channel,
+                    target.sample_rate,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    if !faulted && wiring(&targets) == wiring(running) {
+        return GroupChange::Keep;
+    }
+    let notice = (!unavailable.is_empty()).then(|| {
+        let reasons: Vec<&str> = unavailable
+            .iter()
+            .map(|error| error.message.as_str())
+            .collect();
+        format!("{} Playing on the remaining outputs.", reasons.join(" "))
+    });
+    GroupChange::Rebuild { targets, notice }
+}
+
+#[cfg(target_os = "macos")]
+struct GroupPlayback {
+    group_id: String,
+    session: nf_audio_macos::GroupSession,
+    targets: Vec<GroupTarget>,
+    /// System audio ran on the single output before the group took over.
+    resume_live: bool,
+}
+
+/// The one running group. Replaced only with the settings lock held.
+#[cfg(target_os = "macos")]
+static GROUP_PLAYBACK: Mutex<Option<GroupPlayback>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn group_playback() -> std::sync::MutexGuard<'static, Option<GroupPlayback>> {
+    GROUP_PLAYBACK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn running_group_id() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        group_playback()
+            .as_ref()
+            .map(|playback| playback.group_id.clone())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
+/// Take over the engine and play `targets` as one processed mix. A running
+/// group or single-output session is stopped first and, if the group cannot
+/// start, system audio is restored as it was.
+#[cfg(target_os = "macos")]
+fn start_group_engine(
+    app: &AppHandle,
+    group_id: &str,
+    targets: Vec<GroupTarget>,
+) -> Result<(), CommandError> {
+    use nf_audio_macos::{GroupDestination, GroupSession};
+    // Every target shares this rate; `resolve_group` refused a mismatch.
+    let sample_rate = targets.first().map_or(0.0, |target| target.sample_rate);
+    let state = app.state::<AppState>();
+    let mut resume_live = take_group_engine(app).unwrap_or(false);
+    let live_running = state
+        .live
+        .lock()
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))?
+        .is_some();
+    if live_running {
+        crate::stop_audio(app.clone(), app.state()).map_err(CommandError::internal)?;
+        resume_live = true;
+    }
+    let fail = |error: CommandError| {
+        if resume_live {
+            restore_live(app);
+        }
+        error
+    };
+    let tone =
+        crate::current_settings(&state).map_err(|message| fail(CommandError::internal(message)))?;
+    let runtime = state
+        .correction
+        .lock()
+        .map_err(|_| fail(CommandError::internal("correction state lock poisoned")))
+        .and_then(|mut control| {
+            control.set_tone(tone);
+            control
+                .prepare_session(sample_rate.round() as u32)
+                .map_err(|message| fail(CommandError::internal(message)))
+        })?;
+    let destinations = targets
+        .iter()
+        .map(|target| GroupDestination {
+            device_uid: target.device_uid.clone(),
+            left_channel: target.left_channel,
+            right_channel: target.right_channel,
+            trim_db: target.trim_db,
+            muted: target.muted,
+        })
+        .collect();
+    match GroupSession::start(destinations, Box::new(crate::LiveEqProcessor::new(runtime))) {
+        Ok(session) => {
+            if let Ok(mut control) = state.correction.lock() {
+                control.refresh_after_start();
+            }
+            *group_playback() = Some(GroupPlayback {
+                group_id: group_id.to_string(),
+                session,
+                targets,
+                resume_live,
+            });
+            Ok(())
+        }
+        Err(error) => {
+            if let Ok(mut control) = state.correction.lock() {
+                control.clear_session();
+            }
+            Err(fail(group_start_error(&error)))
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn start_group_engine(
+    _app: &AppHandle,
+    _group_id: &str,
+    _targets: Vec<GroupTarget>,
+) -> Result<(), CommandError> {
+    Err(CommandError::new(
+        "outputs.groups_unsupported",
+        "Multi-device output groups are macOS-only.",
+    ))
+}
+
+#[cfg(target_os = "macos")]
+fn group_start_error(error: &nf_audio_macos::GroupError) -> CommandError {
+    use nf_audio_macos::GroupError;
+    let code = match error {
+        GroupError::RateMismatch { .. } | GroupError::TapRate { .. } => {
+            "outputs.group_clock_mismatch"
+        }
+        GroupError::DeviceMissing(_) | GroupError::DeviceDisconnected(_) => {
+            "outputs.group_device_missing"
+        }
+        GroupError::ChannelsInvalid { .. }
+        | GroupError::ChannelsOverlap { .. }
+        | GroupError::UnsupportedLayout(_) => "outputs.group_layout_unsupported",
+        _ => "outputs.group_start_failed",
+    };
+    CommandError::new(
+        code,
+        format!("The group could not start: {error}. No device settings were changed."),
+    )
+}
+
+/// Stop the running group, if any, and release its correction session.
+/// Returns whether system audio should be restored.
+#[cfg(target_os = "macos")]
+fn take_group_engine(app: &AppHandle) -> Option<bool> {
+    let playback = group_playback().take()?;
+    playback.session.stop();
+    if let Ok(mut control) = app.state::<AppState>().correction.lock() {
+        control.clear_session();
+    }
+    Some(playback.resume_live)
+}
+
+/// Stop the running group and hand back to system audio if it took over.
+fn stop_group_engine(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if take_group_engine(app) == Some(true) {
+        restore_live(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+/// Quit: stop a playing group so system audio returns before the process ends.
+pub(crate) fn stop_group_on_exit(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    let _ = take_group_engine(app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+}
+
+#[cfg(target_os = "macos")]
+fn restore_live(app: &AppHandle) {
+    if let Err(error) = tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
+    {
+        eprintln!("group playback: could not restore system audio: {error}");
+    }
+}
+
+/// Keep saved `playing` flags truthful and apply trims live. A playing group
+/// follows [`group_change`]: a destination that went away is dropped while the
+/// rest keep playing, and the group stops (handing back to system audio) only
+/// when nothing can play. The card shows why.
+fn reconcile_group_playback(
+    app: &AppHandle,
+    service: &DeviceService,
+    settings: &mut DeviceSettings,
+) {
+    #[cfg(target_os = "macos")]
+    {
+        let change = group_playback().as_ref().and_then(|playback| {
+            // Unreadable devices say nothing about loss; keep playing.
+            let devices = service.backend().list_devices().ok()?;
+            let change = group_change(
+                settings,
+                &devices,
+                &playback.group_id,
+                &playback.targets,
+                playback.session.faulted(),
+            );
+            Some((playback.group_id.clone(), change))
+        });
+        let notice = match change {
+            None | Some((_, GroupChange::Keep)) => None,
+            Some((group_id, GroupChange::Rebuild { targets, notice })) => {
+                // A failed rebuild has already restored system audio.
+                let notice = start_group_engine(app, &group_id, targets)
+                    .map(|()| notice)
+                    .unwrap_or_else(|error| Some(format!("{} The group stopped.", error.message)));
+                Some((group_id, notice))
+            }
+            Some((group_id, GroupChange::Stop(reason))) => {
+                stop_group_engine(app);
+                Some((group_id, Some(reason)))
+            }
+        };
+        if let Some((group_id, notice)) = notice {
+            if let Some(group) = settings
+                .groups
+                .iter_mut()
+                .find(|group| group.id == group_id)
+            {
+                group.notice = notice;
+            }
+        }
+        if let Some(playback) = group_playback().as_ref() {
+            let group = settings
+                .groups
+                .iter()
+                .find(|group| group.id == playback.group_id);
+            for (index, target) in playback.targets.iter().enumerate() {
+                if let Some(destination) = group.and_then(|group| {
+                    group
+                        .destinations
+                        .iter()
+                        .find(|destination| destination.route_id == target.route_id)
+                }) {
+                    playback
+                        .session
+                        .set_destination(index, destination.trim_db, destination.muted);
+                }
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, service);
+    let running = running_group_id();
+    for group in &mut settings.groups {
+        group.playing = running.as_deref() == Some(group.id.as_str());
+    }
+}
+
+/// A destination can vanish while the Outputs page is closed; the device
+/// watcher reconciles its group too, not only the next Outputs refresh.
+fn reconcile_after_device_change(app: &AppHandle) {
+    if running_group_id().is_none() {
+        return;
+    }
+    let Ok(path) = device_settings_path(app) else {
+        return;
+    };
+    let _guard = settings_guard();
+    let Ok(mut settings) = DeviceSettings::load(&path) else {
+        return;
+    };
+    reconcile_group_playback(app, service(), &mut settings);
+    if let Err(error) = settings.save(&path) {
+        eprintln!("group playback: could not save group state: {error}");
+    }
+}
+
 /// Software volume state for the master knob. `active` is true while the live
-/// tap runs: the level reaches the output only then.
+/// tap or a group runs: the level reaches the output only then.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SoftwareVolumeState {
@@ -1526,7 +1988,7 @@ fn software_volume_state(state: &AppState) -> Result<SoftwareVolumeState, Comman
         .software_volume();
     Ok(SoftwareVolumeState {
         level,
-        active: crate::live_tap_running(state),
+        active: crate::live_tap_running(state) || running_group_id().is_some(),
     })
 }
 
@@ -1692,6 +2154,7 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
             while let Ok(next) = monitor.receiver.recv_timeout(Duration::from_millis(120)) {
                 latest = next;
             }
+            reconcile_after_device_change(&app);
             if let Err(error) = app.emit(DEVICE_EVENT, latest) {
                 eprintln!("device event emit failed: {error}");
             }
@@ -2339,7 +2802,7 @@ mod tests {
             Some(state.routes[0].id.as_str())
         );
         assert!(state.capabilities.default_output);
-        assert!(!state.capabilities.group_playback);
+        assert_eq!(state.capabilities.group_playback, cfg!(target_os = "macos"));
         assert!(state
             .profiles
             .iter()
@@ -2369,6 +2832,7 @@ mod tests {
                 extra: BTreeMap::new(),
             }],
             playing: false,
+            notice: None,
             extra: BTreeMap::new(),
         });
         build_outputs_state(&service, &mut settings, &profiles).expect("state");
@@ -2625,5 +3089,249 @@ mod tests {
                 "expected `{invalid}` to be rejected"
             );
         }
+    }
+
+    fn route(id: &str, device: &str, left: u32, right: u32) -> StoredRoute {
+        StoredRoute {
+            id: id.to_string(),
+            name: id.to_string(),
+            device_id: device.to_string(),
+            left_channel: left,
+            right_channel: right,
+            mode: "stereo".to_string(),
+            trim_db: 0.0,
+            balance: 0,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    fn group_settings(routes: Vec<StoredRoute>) -> DeviceSettings {
+        let mut settings = DeviceSettings::default();
+        settings.groups.push(StoredGroup {
+            id: "group-a".to_string(),
+            name: "Pair".to_string(),
+            sample_rate: 48_000.0,
+            destinations: routes
+                .iter()
+                .map(|route| StoredDestination {
+                    route_id: route.id.clone(),
+                    muted: route.id == "near",
+                    trim_db: 3.0,
+                    extra: BTreeMap::new(),
+                })
+                .collect(),
+            playing: false,
+            notice: None,
+            extra: BTreeMap::new(),
+        });
+        settings.routes = routes;
+        settings
+    }
+
+    fn interface(uid: &str, channels: u32) -> AudioDevice {
+        let mut device = sample_output(uid, uid);
+        device.output_channels = channels;
+        device
+    }
+
+    #[test]
+    fn group_targets_map_routes_to_device_channel_pairs() {
+        let settings = group_settings(vec![
+            route("main", "dev-a", 1, 2),
+            route("near", "box", 4, 3),
+        ]);
+        let devices = vec![sample_output("dev-a", "Main"), interface("box", 4)];
+        let targets = group_targets(&settings, &devices, "group-a").expect("targets");
+        assert!(targets.iter().all(|target| target.sample_rate == 48_000.0));
+        assert_eq!(
+            targets
+                .iter()
+                .map(|target| (
+                    target.device_uid.as_str(),
+                    target.left_channel,
+                    target.right_channel
+                ))
+                .collect::<Vec<_>>(),
+            vec![("dev-a", 1, 2), ("box", 4, 3)]
+        );
+        // A saved boost is played at unity; mute is carried through.
+        assert_eq!(targets[0].trim_db, 0.0);
+        assert!(targets[1].muted);
+    }
+
+    #[test]
+    fn group_targets_refuse_what_the_engine_would() {
+        let code = |settings: &DeviceSettings, devices: &[AudioDevice], id: &str| {
+            group_targets(settings, devices, id).unwrap_err().code
+        };
+        let pair = group_settings(vec![
+            route("main", "dev-a", 1, 2),
+            route("near", "dev-b", 1, 2),
+        ]);
+        let both = vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")];
+        assert_eq!(code(&pair, &both, "missing"), "outputs.group_not_found");
+        assert_eq!(
+            code(&pair, &both[..1], "group-a"),
+            "outputs.group_device_missing"
+        );
+
+        let mut dead = both.clone();
+        dead[1].alive = false;
+        assert_eq!(
+            code(&pair, &dead, "group-a"),
+            "outputs.group_device_missing"
+        );
+
+        let mut slow = both.clone();
+        slow[1].nominal_sample_rate = 44_100.0;
+        let error = group_targets(&pair, &slow, "group-a").unwrap_err();
+        assert_eq!(error.code, "outputs.group_clock_mismatch");
+        assert!(error.message.contains("48.0 kHz and 44.1 kHz"));
+
+        let overlap = group_settings(vec![route("main", "box", 1, 2), route("near", "box", 2, 3)]);
+        assert_eq!(
+            code(&overlap, &[interface("box", 4)], "group-a"),
+            "outputs.group_channels_overlap"
+        );
+
+        let mut single = pair.clone();
+        single.groups[0].destinations.truncate(1);
+        assert_eq!(
+            code(&single, &both, "group-a"),
+            "outputs.group_destinations"
+        );
+    }
+
+    fn rebuilt(change: GroupChange) -> (Vec<String>, Option<String>) {
+        match change {
+            GroupChange::Rebuild { targets, notice } => (
+                targets.into_iter().map(|target| target.route_id).collect(),
+                notice,
+            ),
+            other => panic!("expected a rebuild, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_playing_group_drops_a_lost_destination_and_keeps_the_rest() {
+        let settings = group_settings(vec![
+            route("main", "dev-a", 1, 2),
+            route("near", "box", 3, 4),
+        ]);
+        let devices = vec![sample_output("dev-a", "A"), interface("box", 4)];
+        let running = group_targets(&settings, &devices, "group-a").expect("targets");
+        assert_eq!(
+            group_change(&settings, &devices, "group-a", &running, false),
+            GroupChange::Keep
+        );
+
+        // Unplug the box: keep playing on the main pair and say why.
+        let (routes, notice) = rebuilt(group_change(
+            &settings,
+            &devices[..1],
+            "group-a",
+            &running,
+            false,
+        ));
+        assert_eq!(routes, vec!["main"]);
+        let notice = notice.expect("notice names the lost destination");
+        assert!(notice.contains("near is unavailable"), "{notice}");
+        assert!(notice.ends_with("Playing on the remaining outputs."));
+
+        // Plug it back: rebuild with both and clear the notice.
+        let degraded = group_targets(&settings, &devices[..1], "group-a").unwrap_err();
+        assert_eq!(degraded.code, "outputs.group_device_missing");
+        let (main_only, _) = resolve_group(&settings, &devices[..1], "group-a").expect("main");
+        assert_eq!(
+            rebuilt(group_change(
+                &settings, &devices, "group-a", &main_only, false
+            )),
+            (vec!["main".to_string(), "near".to_string()], None)
+        );
+
+        // Nothing left: stop with the reason.
+        match group_change(&settings, &[], "group-a", &running, false) {
+            GroupChange::Stop(reason) => {
+                assert!(reason.contains("main is unavailable"), "{reason}");
+                assert!(reason.ends_with("The group stopped."));
+            }
+            other => panic!("expected a stop, got {other:?}"),
+        }
+        assert!(matches!(
+            group_change(&settings, &devices, "deleted", &running, false),
+            GroupChange::Stop(_)
+        ));
+    }
+
+    #[test]
+    fn a_playing_group_rebuilds_for_rewiring_and_faults_but_not_for_trims() {
+        let settings = group_settings(vec![
+            route("main", "dev-a", 1, 2),
+            route("near", "box", 3, 4),
+        ]);
+        let devices = vec![sample_output("dev-a", "A"), interface("box", 4)];
+        let running = group_targets(&settings, &devices, "group-a").expect("targets");
+
+        let mut rewired = settings.clone();
+        rewired.routes[1].left_channel = 1;
+        rewired.routes[1].right_channel = 2;
+        let (_, notice) = rebuilt(group_change(&rewired, &devices, "group-a", &running, false));
+        assert_eq!(notice, None);
+
+        let mut retimed = devices.clone();
+        retimed[0].nominal_sample_rate = 44_100.0;
+        retimed[1].nominal_sample_rate = 44_100.0;
+        let (routes, _) = rebuilt(group_change(
+            &settings, &retimed, "group-a", &running, false,
+        ));
+        assert_eq!(routes.len(), 2, "both devices moved to 44.1 kHz together");
+
+        retimed[1].nominal_sample_rate = 48_000.0;
+        assert!(matches!(
+            group_change(&settings, &retimed, "group-a", &running, false),
+            GroupChange::Stop(reason) if reason.contains("disagree on sample rate")
+        ));
+
+        let (routes, _) = rebuilt(group_change(&settings, &devices, "group-a", &running, true));
+        assert_eq!(routes.len(), 2, "a buffer fault rebuilds the same group");
+
+        let mut trimmed = settings.clone();
+        trimmed.groups[0].destinations[0].trim_db = -12.0;
+        trimmed.groups[0].destinations[1].muted = false;
+        assert_eq!(
+            group_change(&trimmed, &devices, "group-a", &running, false),
+            GroupChange::Keep,
+            "trim and mute apply live without a rebuild"
+        );
+    }
+
+    #[test]
+    fn group_trims_only_attenuate() {
+        assert_eq!(group_trim(6.0), 0.0);
+        assert_eq!(group_trim(-3.04), -3.0);
+        assert_eq!(group_trim(-40.0), -24.0);
+    }
+
+    #[test]
+    fn group_state_shows_trims_at_most_unity_and_the_notice() {
+        let temp = TempDir::new();
+        let profiles = profiles(&temp);
+        let service = service_with(
+            vec![sample_output("dev-a", "A"), sample_output("dev-b", "B")],
+            Vec::new(),
+        );
+        let mut settings = group_settings(vec![
+            route("main", "dev-a", 1, 2),
+            route("near", "dev-b", 1, 2),
+        ]);
+        settings.groups[0].notice = Some("B went away.".to_string());
+        let state = build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        let group = &state.groups[0];
+        assert!(group
+            .destinations
+            .iter()
+            .all(|destination| destination.trim_db == 0.0));
+        assert_eq!(group.notice.as_deref(), Some("B went away."));
+        assert!(!group.playing);
     }
 }

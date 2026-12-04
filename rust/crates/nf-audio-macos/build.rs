@@ -3,6 +3,7 @@ fn main() {
         .file("src/live.m")
         .file("src/app_taps.m")
         .file("src/measurement.m")
+        .file("src/group.m")
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_live");
@@ -14,6 +15,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/app_taps.m");
     println!("cargo:rerun-if-changed=src/app_taps.h");
     println!("cargo:rerun-if-changed=src/measurement.m");
+    println!("cargo:rerun-if-changed=src/group.m");
 }
 
 /// `@available` checks compile to `__isPlatformVersionAtLeast` when the

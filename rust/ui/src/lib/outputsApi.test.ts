@@ -148,7 +148,7 @@ describe('outputs mock', () => {
     const trimmed = await setGroupDestinationTrim('group-studio', 'route-near', 30)
     expect(
       trimmed.groups[0].destinations.find((entry) => entry.routeId === 'route-near')?.trimDb,
-    ).toBe(12)
+    ).toBe(0)
   })
 
   it('blocks group playback on a clock mismatch and deletes groups', async () => {

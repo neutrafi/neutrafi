@@ -88,6 +88,8 @@ export interface OutputGroup {
   destinations: GroupDestination[]
   playing: boolean
   error?: { rates: [number, number] }
+  /** Why playback stopped on its own, or which destinations it left out. */
+  notice?: string
 }
 
 export interface ProfileChoice {
@@ -675,7 +677,8 @@ export async function setGroupDestinationTrim(
   if (!destination) {
     throw new OutputsApiError('outputs.destination_not_found', 'That destination was removed.')
   }
-  destination.trimDb = Math.round(Math.max(-24, Math.min(12, trimDb)) * 10) / 10
+  // Group trims only attenuate, like the host.
+  destination.trimDb = Math.round(Math.max(-24, Math.min(0, trimDb)) * 10) / 10
   return clone(state)
 }
 

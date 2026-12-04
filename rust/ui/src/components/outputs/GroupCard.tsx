@@ -89,6 +89,15 @@ export function GroupCard({
         </div>
       )}
 
+      {group.notice && (
+        <p
+          role="status"
+          className="mx-3 mb-2 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-1.5 text-[10px] text-[var(--nf-color-feedback-warning)]"
+        >
+          {group.notice}
+        </p>
+      )}
+
       <ul className="divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)]">
         {group.destinations.map((destination) => {
           const route = routes.find((entry) => entry.id === destination.routeId)
@@ -125,7 +134,7 @@ export function GroupCard({
                   type="number"
                   className="h-6 w-20 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1 text-right font-mono text-[10px] text-foreground disabled:opacity-50"
                   min={-24}
-                  max={12}
+                  max={0}
                   step={0.1}
                   value={destination.trimDb}
                   disabled={disabled || unavailable}

@@ -10,9 +10,7 @@
 //! [`super::MeasurementSession`]: live processing is suspended before the
 //! device opens and restored on every exit path.
 
-use super::{
-    frames, CancelToken, HookGuard, LiveTapHook, MeasureError, MAX_CAPTURE_SECONDS,
-};
+use super::{frames, CancelToken, HookGuard, LiveTapHook, MeasureError, MAX_CAPTURE_SECONDS};
 use nf_room::sweep::{Sweep, SweepSpec};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

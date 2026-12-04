@@ -790,6 +790,7 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
         // restored before the process ends (GLB-12 fail-open).
         RunEvent::Exit => {
             let _ = crate::stop_audio(app.clone(), app.state());
+            device_commands::stop_group_on_exit(app);
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => open_main(app, None, None),

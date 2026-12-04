@@ -28,11 +28,13 @@
 
 pub mod app_mix;
 mod app_taps;
+mod group;
 pub mod measurement;
 mod tap;
 
 pub use app_mix::MAX_APP_TAPS;
 pub use app_taps::{AppControls, AppLevel};
+pub use group::{group_playing, GroupDestination, GroupError, GroupSession};
 pub use measurement::{
     default_output_uid, level_check, level_check_with, list_input_devices, output_channel_count,
     permission_status, play_sweep, request_permission, AnalysisSummary, CancelToken, CapturePlan,
@@ -107,6 +109,8 @@ pub enum MacAudioError {
     AlreadyRunning,
     #[error("not running")]
     NotRunning,
+    #[error("an output group is playing; stop it in Outputs before starting system audio")]
+    GroupPlaying,
 }
 
 /// Realtime stereo processor. `process` is called on the Core Audio IOProc
@@ -366,7 +370,12 @@ impl MacAudioSession {
         bundles: Vec<String>,
     ) -> Result<Self, MacAudioError> {
         if ACTIVE.swap(true, Ordering::SeqCst) {
-            return Err(MacAudioError::AlreadyRunning);
+            // Group playback shares this flag: one engine owns the tap at a time.
+            return Err(if group_playing() {
+                MacAudioError::GroupPlaying
+            } else {
+                MacAudioError::AlreadyRunning
+            });
         }
 
         let mut info = LiveInfo::default();
