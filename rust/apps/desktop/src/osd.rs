@@ -22,6 +22,7 @@ static POKE: OnceLock<Sender<()>> = OnceLock::new();
 
 #[cfg(target_os = "macos")]
 extern "C" {
+    fn nf_panel_convert(window: *mut std::ffi::c_void, takes_keys: bool);
     fn nf_osd_configure(window: *mut std::ffi::c_void);
     fn nf_osd_show(window: *mut std::ffi::c_void);
     fn nf_osd_hide(window: *mut std::ffi::c_void);
@@ -47,8 +48,10 @@ pub fn install(app: &App) -> tauri::Result<()> {
             .build()?;
     window.set_ignore_cursor_events(true)?;
     crate::glass::apply(&window, crate::glass::Glass::Osd);
+    // A panel, so it also shows over other apps' full-screen Spaces.
     #[cfg(target_os = "macos")]
     unsafe {
+        nf_panel_convert(window.ns_window()?, false);
         nf_osd_configure(window.ns_window()?)
     };
     // A hidden OSD must not keep the app alive once the main window is gone.

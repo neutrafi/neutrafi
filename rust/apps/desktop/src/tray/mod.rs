@@ -650,7 +650,18 @@ fn create_popover(app: &AppHandle) -> tauri::Result<()> {
     .transparent(true)
     .build()?;
     crate::glass::apply(&window, crate::glass::Glass::Popover);
+    // A non-activating panel, so it also shows over other apps' full-screen Spaces.
+    #[cfg(target_os = "macos")]
+    unsafe {
+        nf_panel_convert(window.ns_window()?, true)
+    };
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn nf_panel_convert(window: *mut std::ffi::c_void, takes_keys: bool);
+    fn nf_panel_show_key(window: *mut std::ffi::c_void);
 }
 
 fn on_tray_event(app: &AppHandle, event: TrayIconEvent) {
@@ -700,8 +711,16 @@ fn toggle_popover(app: &AppHandle, icon_rect: tauri::Rect) {
     if let Some(position) = popover_position(app, icon_rect) {
         let _ = window.set_position(position);
     }
-    let _ = window.show();
-    let _ = window.set_focus();
+    // set_focus would activate Neutrafi, which leaves a full-screen Space.
+    #[cfg(target_os = "macos")]
+    if let Ok(ns_window) = window.ns_window() {
+        unsafe { nf_panel_show_key(ns_window) };
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
     let _ = app.emit_to(POPOVER_WINDOW, POPOVER_SHOWN_EVENT, ());
 }
 
