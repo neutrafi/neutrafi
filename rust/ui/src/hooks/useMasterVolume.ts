@@ -6,7 +6,7 @@ import {
   setSoftwareVolume,
   type AudioDevice,
 } from '@/lib/outputsApi'
-import { subscribeVolumeChanges } from '@/lib/volumeApi'
+import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 export type MasterVolumeMode = 'hardware' | 'software'
@@ -18,6 +18,8 @@ export interface MasterVolume {
   writable: boolean
   /** `hardware` drives the output's own volume; `software` drives Neutrafi's gain stage. */
   mode: MasterVolumeMode
+  /** The backend's volume path (`usb`, `hardware`, `virtualMain` or `software`); `mode` until it reports one. */
+  path: string
   device: AudioDevice | null
   /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
@@ -39,6 +41,7 @@ export function useMasterVolume(): MasterVolume {
   const [softwareLevel, setSoftwareLevel] = useState(1)
   const [softwareActive, setSoftwareActive] = useState(false)
   const [draft, setDraft] = useState<number | null>(null)
+  const [reportedPath, setReportedPath] = useState<string | null>(null)
   const deviceIdRef = useRef<string | null>(null)
   const modeRef = useRef<MasterVolumeMode>('software')
   const throttleRef = useRef<VolumeThrottle | null>(null)
@@ -54,9 +57,11 @@ export function useMasterVolume(): MasterVolume {
     void Promise.all([
       getOutputsState(),
       getSoftwareVolume().catch(() => ({ level: 1, active: false })),
+      getVolume().catch(() => null),
     ])
-      .then(([state, software]) => {
+      .then(([state, software, volume]) => {
         if (cancelled) return
+        if (volume) setReportedPath(volume.path)
         const active = state.devices.find((entry) => entry.id === state.activeOutputId) ?? null
         deviceIdRef.current = active?.id ?? null
         setDevice(active)
@@ -69,6 +74,7 @@ export function useMasterVolume(): MasterVolume {
       })
     let unlisten: (() => void) | undefined
     void subscribeVolumeChanges((change) => {
+      setReportedPath(change.path)
       if (change.path === 'software') setSoftwareLevel(change.level)
       else
         setDevice((current) =>
@@ -123,5 +129,13 @@ export function useMasterVolume(): MasterVolume {
   if (!loaded) reason = 'Reading the output volume…'
   else if (mode === 'software' && !softwareActive) reason = SOFTWARE_INACTIVE_REASON
 
-  return { value: draft ?? reported, writable: loaded, mode, device, reason, setValue }
+  return {
+    value: draft ?? reported,
+    writable: loaded,
+    mode,
+    path: reportedPath ?? mode,
+    device,
+    reason,
+    setValue,
+  }
 }

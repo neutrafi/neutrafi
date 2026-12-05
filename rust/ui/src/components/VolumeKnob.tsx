@@ -39,13 +39,14 @@ const SIZE_CLASS: Record<VolumeKnobSize, string> = {
 const READOUT_CLASS: Record<VolumeKnobSize, string> = {
   sm: 'h-8 w-[100px] text-[22px]',
   md: 'h-10 w-[116px] text-[30px]',
-  lg: 'h-14 w-[176px] text-[48px]',
+  // 28-liquid-glass drawMasterCard: 60 px light numerals, 22 px unit.
+  lg: 'h-[68px] w-[184px] text-[60px]',
 }
 
 const UNIT_CLASS: Record<VolumeKnobSize, string> = {
   sm: 'text-[11px]',
   md: 'text-[14px]',
-  lg: 'text-[20px]',
+  lg: 'text-[22px]',
 }
 
 function clamp(value: number, low = 0, high = 100): number {

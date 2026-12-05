@@ -8,10 +8,10 @@ import {
   type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
-import { subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
 import { SOFTWARE_INACTIVE_REASON, useMasterVolume } from './useMasterVolume'
 
-vi.mock('@/lib/volumeApi', () => ({ subscribeVolumeChanges: vi.fn() }))
+vi.mock('@/lib/volumeApi', () => ({ getVolume: vi.fn(), subscribeVolumeChanges: vi.fn() }))
 
 vi.mock('@/lib/outputsApi', () => ({
   getOutputsState: vi.fn(),
@@ -51,6 +51,7 @@ describe('useMasterVolume', () => {
         emit = onChange
         return () => {}
       })
+    vi.mocked(getVolume).mockReset().mockResolvedValue(null)
     vi.mocked(getOutputsState).mockReset()
     vi.mocked(getSoftwareVolume).mockReset()
     vi.mocked(setDeviceVolume)
@@ -123,8 +124,25 @@ describe('useMasterVolume', () => {
     await waitFor(() => expect(result.current.value).toBe(50))
     await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
 
+    expect(result.current.path).toBe('hardware')
     act(() => emit({ level: 0.5625, muted: false, path: 'usb', deviceName: 'Main Output' }))
     expect(result.current.value).toBe(56)
+    expect(result.current.path).toBe('usb')
+  })
+
+  it('reports the backend volume path once it is known', async () => {
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
+    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 1, active: true })
+    vi.mocked(getVolume).mockResolvedValue({
+      level: 0.5,
+      muted: false,
+      path: 'usb',
+      deviceName: 'Main Output',
+    })
+    const { result } = renderHook(() => useMasterVolume())
+    await waitFor(() => expect(result.current.writable).toBe(true))
+    expect(result.current.mode).toBe('hardware')
+    expect(result.current.path).toBe('usb')
   })
 
   it('follows software volume changes', async () => {

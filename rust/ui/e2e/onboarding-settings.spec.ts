@@ -22,7 +22,7 @@ test('first-run wizard walks four steps, then Home shows the checklist', async (
 
   const checklist = page.getByTestId('setup-checklist')
   await expect(checklist).toBeVisible()
-  await expect(page.getByTestId('checklist-output')).toHaveCount(0)
+  await expect(page.getByTestId('checklist-output')).toHaveAttribute('data-state', 'done')
   await expect(page.getByTestId('checklist-correction')).toBeVisible()
 
   // Seen once: a reload does not bring the wizard back.

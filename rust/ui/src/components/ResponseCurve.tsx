@@ -96,7 +96,6 @@ export function ResponseCurve({
 
       const chart = cssVar('--nf-color-chart-canvas', 'transparent')
       const gridMinor = cssVar('--nf-color-chart-grid-minor', 'rgba(128, 128, 128, 0.08)')
-      const gridMajor = cssVar('--nf-color-chart-grid-major', 'rgba(128, 128, 128, 0.14)')
       const axisLine = cssVar('--nf-color-chart-axis-line', 'rgba(128, 128, 128, 0.3)')
       const axisLabel = cssVar('--nf-color-chart-axis-label', '#8E8E93')
       const measuredColour = cssVar('--nf-color-chart-series-measured', '#5A6270')
@@ -118,49 +117,54 @@ export function ResponseCurve({
           plotWidth
       const y = (db: number) => pad.top + ((DB_MAX - db) / (DB_MAX - DB_MIN)) * plotHeight
 
-      ctx.font = compact
-        ? '10px ui-monospace, Menlo, monospace'
-        : '10px ui-monospace, Menlo, monospace'
+      // 27-glass-directions drawChart: labels in the UI face (tabular), true minus.
+      const sans = cssVar('--nf-font-sans', 'system-ui, sans-serif')
+      ctx.font = `${compact ? 10 : 11}px ${sans}`
       ctx.textAlign = 'right'
       ctx.textBaseline = 'middle'
-      const dbTicks = compact ? [12, 0, -12] : [18, 12, 6, 0, -6, -12, -18]
+      const dbTicks = compact ? [12, 0, -12] : [18, 9, 0, -9, -18]
       for (const db of dbTicks) {
         const yy = y(db)
-        ctx.strokeStyle = db === 0 ? axisLine : db % 12 === 0 ? gridMajor : gridMinor
-        ctx.lineWidth = db === 0 ? 1.5 : 1
+        ctx.strokeStyle = db === 0 ? axisLine : gridMinor
+        ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(pad.left, yy)
         ctx.lineTo(width - pad.right, yy)
         ctx.stroke()
         if (!compact || db === 0) {
-          ctx.fillStyle = db === 0 ? axisLabel : axisLabel
-          ctx.fillText(`${db > 0 ? '+' : ''}${db}`, pad.left - 6, yy)
+          ctx.fillStyle = axisLabel
+          ctx.fillText(db > 0 ? `+${db}` : db < 0 ? `−${-db}` : '0', pad.left - 8, yy)
         }
       }
 
-      ctx.textAlign = 'center'
+      // Decade lines only; every labelled frequency gets a caption.
+      ctx.strokeStyle = gridMinor
+      ctx.lineWidth = 1
+      for (const frequency of [100, 1000, 10000]) {
+        const xx = x(frequency)
+        ctx.beginPath()
+        ctx.moveTo(xx, pad.top)
+        ctx.lineTo(xx, canvasHeight - pad.bottom)
+        ctx.stroke()
+      }
       ctx.textBaseline = 'top'
       const frequencyTicks = compact
         ? [20, 100, 1000, 10000, 20000]
         : [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
       for (const frequency of frequencyTicks) {
-        const xx = x(frequency)
-        ctx.strokeStyle = gridMinor
-        ctx.lineWidth = 1
-        ctx.beginPath()
-        ctx.moveTo(xx, pad.top)
-        ctx.lineTo(xx, canvasHeight - pad.bottom)
-        ctx.stroke()
+        ctx.textAlign = frequency === 20 ? 'left' : frequency === 20000 ? 'right' : 'center'
         ctx.fillStyle = axisLabel
-        ctx.fillText(formatHz(frequency), xx, canvasHeight - pad.bottom + 5)
+        ctx.fillText(formatHz(frequency), x(frequency), canvasHeight - pad.bottom + 8)
       }
 
-      ctx.strokeStyle = axisLine
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(pad.left, canvasHeight - pad.bottom)
-      ctx.lineTo(width - pad.right, canvasHeight - pad.bottom)
-      ctx.stroke()
+      // Axis units sit above the plot, unless a legend already uses that corner.
+      if (!compact && !showLegend) {
+        ctx.font = `10px ${sans}`
+        ctx.textBaseline = 'bottom'
+        ctx.textAlign = 'right'
+        ctx.fillText('dB', pad.left - 8, pad.top - 10)
+        ctx.fillText('Hz', width - pad.right, pad.top - 10)
+      }
 
       const samples =
         response.length > 1
@@ -214,7 +218,8 @@ export function ResponseCurve({
         ctx.lineTo(x(samples[samples.length - 1].hz), canvasHeight - pad.bottom)
         ctx.lineTo(x(samples[0].hz), canvasHeight - pad.bottom)
         ctx.closePath()
-        const area = ctx.createLinearGradient(0, pad.top, 0, canvasHeight - pad.bottom)
+        const top = Math.min(...samples.map((point) => y(clamp(point.db))))
+        const area = ctx.createLinearGradient(0, top, 0, canvasHeight - pad.bottom)
         area.addColorStop(0, withAlpha(correctedColour, 0.28))
         area.addColorStop(1, withAlpha(correctedColour, 0))
         ctx.fillStyle = area
@@ -268,7 +273,19 @@ export function ResponseCurve({
       observer?.disconnect()
       window.removeEventListener('resize', draw)
     }
-  }, [response, settings, target, measured, compact, bypassed, mode, accent, contrast, showNodes])
+  }, [
+    response,
+    settings,
+    target,
+    measured,
+    compact,
+    bypassed,
+    mode,
+    accent,
+    contrast,
+    showNodes,
+    showLegend,
+  ])
 
   return (
     <figure className="m-0">

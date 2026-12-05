@@ -72,7 +72,8 @@ test('bypass keeps Correction on and shows the Bypassed badge', async ({ page })
 })
 
 test('Space holds a momentary bypass and latches after 600 ms', async ({ page }) => {
-  await page.getByRole('heading', { name: 'Home', exact: true }).click()
+  // Click plain text (the Home h1 is visually hidden) so no control has focus.
+  await page.getByRole('heading', { name: 'Master volume' }).click()
   // A quick tap must not latch; a 600 ms hold must. Keep both holds short so
   // the assertion time between down/up cannot itself trip the latch.
   await page.keyboard.down('Space')
@@ -199,7 +200,8 @@ test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
 })
 
 test('B holds a momentary bypass, latches after 600 ms and B again restores', async ({ page }) => {
-  await page.getByRole('heading', { name: 'Home', exact: true }).click()
+  // Click plain text (the Home h1 is visually hidden) so no control has focus.
+  await page.getByRole('heading', { name: 'Master volume' }).click()
   await page.keyboard.down('b')
   await expect(page.getByTestId('status-badge')).toContainText('Bypassed')
   await page.keyboard.up('b')
@@ -222,10 +224,10 @@ test('hold to bypass is operable from the keyboard and announces its state', asy
   await bypass.focus()
   await page.keyboard.down('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByTestId('correction-status')).toHaveText('Bypassed')
+  await expect(page.getByTestId('correction-status')).toHaveText('Correction Bypassed')
   await page.keyboard.up('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'false')
-  await expect(page.getByTestId('correction-status')).toContainText('Correction on')
+  await expect(page.getByTestId('correction-status')).toContainText('Correction On · Studio room')
 })
 
 test('the status toast docks into the signal strip and auto-dismisses', async ({ page }) => {

@@ -50,94 +50,147 @@ export function CorrectionControls({
   const status = correctionStatusWord(enabled, bypassed)
   const pathIdle = enabled && !audio.running
 
+  const statusLine = compact ? (
+    <p
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'mt-1 font-mono text-[10px] leading-4',
+        !enabled
+          ? 'text-[var(--nf-color-feedback-warning)]'
+          : bypassed
+            ? 'text-[var(--nf-color-text-primary)]'
+            : 'text-[var(--nf-color-text-secondary)]',
+      )}
+      data-testid="correction-status"
+    >
+      {status}
+    </p>
+  ) : (
+    // Design 28 master card: "On · Studio room" under the Correction label.
+    <p
+      role="status"
+      aria-live="polite"
+      className={cn(
+        'mt-0.5 text-[12.5px] leading-4',
+        !enabled
+          ? 'text-[var(--nf-color-feedback-warning)]'
+          : bypassed
+            ? 'font-medium text-[var(--nf-color-text-primary)]'
+            : 'text-[var(--nf-color-text-secondary)]',
+      )}
+      data-testid="correction-status"
+    >
+      <span className="sr-only">Correction </span>
+      {!enabled ? 'Off' : bypassed ? 'Bypassed' : `On · ${profileLabel}`}
+    </p>
+  )
+
+  const bypassButton = (
+    <button
+      type="button"
+      disabled={!enabled}
+      aria-pressed={bypassed}
+      aria-keyshortcuts="B"
+      aria-describedby="bypass-hint"
+      data-testid="bypass-button"
+      onPointerDown={beginBypass}
+      onPointerUp={endBypass}
+      onPointerLeave={endBypass}
+      onPointerCancel={endBypass}
+      onKeyDown={onKeyDown}
+      onKeyUp={onKeyUp}
+      onClick={(event) => {
+        // Assistive-tech activation (no pointer, no key events) toggles the latch.
+        if (event.detail !== 0) return
+        if (bypassed) releaseBypass()
+        else beginBypass()
+      }}
+      className={cn(
+        'inline-flex min-w-0 items-center justify-center whitespace-nowrap font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
+        compact
+          ? cn(
+              'h-7 flex-1 rounded-control border px-3 text-[12px]',
+              bypassed
+                ? 'border-transparent bg-primary text-primary-foreground hover:bg-brand-hover'
+                : 'border-[var(--nf-color-border-strong)] bg-transparent text-foreground hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+            )
+          : cn(
+              'h-12 w-full gap-2.5 rounded-full px-5 text-[14px] font-semibold',
+              bypassed ? 'nf-accent-fill' : 'nf-control text-foreground',
+            ),
+      )}
+    >
+      {latched ? 'Bypassed · press to restore' : bypassed ? 'Bypassed' : 'Hold to bypass'}
+      {!compact && (
+        <span className="nf-keycap" aria-hidden="true">
+          B
+        </span>
+      )}
+    </button>
+  )
+
   return (
     <div className={cn('flex flex-col', className)}>
       <div className="flex items-center justify-between gap-3">
-        <label
-          htmlFor="correction-enabled"
-          className={cn(
-            'font-medium',
-            compact ? 'text-[12px]' : 'text-[13px]',
-            enabled ? 'text-foreground' : 'text-[var(--nf-color-text-tertiary)]',
-          )}
-        >
-          Correction
-        </label>
+        <div className="min-w-0">
+          <label
+            htmlFor="correction-enabled"
+            className={cn(
+              compact ? 'text-[12px] font-medium' : 'block text-[15px] font-semibold leading-5',
+              enabled ? 'text-foreground' : 'text-[var(--nf-color-text-tertiary)]',
+            )}
+          >
+            Correction
+          </label>
+          {!compact && statusLine}
+        </div>
         <Switch
           id="correction-enabled"
           checked={enabled}
           onCheckedChange={onSwitch}
           aria-label="Correction"
           data-testid="correction-switch"
+          className={
+            compact
+              ? undefined
+              : 'h-7 w-12 [&>span[data-state=checked]]:translate-x-[22px] [&>span]:h-6 [&>span]:w-6'
+          }
         />
       </div>
 
-      <p
-        role="status"
-        aria-live="polite"
-        className={cn(
-          'mt-1 font-mono text-[10px] leading-4',
-          !enabled
-            ? 'text-[var(--nf-color-feedback-warning)]'
-            : bypassed
-              ? 'text-[var(--nf-color-text-primary)]'
-              : 'text-[var(--nf-color-text-secondary)]',
-        )}
-        data-testid="correction-status"
-      >
-        {status}
-        {enabled && !bypassed && !compact ? ` · ${profileLabel}` : ''}
-      </p>
+      {compact && statusLine}
 
       {pathIdle && (
-        <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p
+          className={cn(
+            'font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]',
+            !compact && 'mt-1 text-[11px]',
+          )}
+        >
           {error ? 'Audio failed · ' : compact ? 'Audio idle · ' : 'System audio idle · '}
           <button
             type="button"
             disabled={busy}
             onClick={() => void start()}
             data-testid="audio-start"
-            className="text-[var(--accent)] hover:underline disabled:opacity-60"
+            className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
           >
             {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
           </button>
         </p>
       )}
 
-      <div className="mt-2 flex items-center gap-2">
-        <button
-          type="button"
-          disabled={!enabled}
-          aria-pressed={bypassed}
-          aria-keyshortcuts="B"
-          aria-describedby="bypass-hint"
-          data-testid="bypass-button"
-          onPointerDown={beginBypass}
-          onPointerUp={endBypass}
-          onPointerLeave={endBypass}
-          onPointerCancel={endBypass}
-          onKeyDown={onKeyDown}
-          onKeyUp={onKeyUp}
-          onClick={(event) => {
-            // Assistive-tech activation (no pointer, no key events) toggles the latch.
-            if (event.detail !== 0) return
-            if (bypassed) releaseBypass()
-            else beginBypass()
-          }}
-          className={cn(
-            'inline-flex min-w-0 items-center justify-center whitespace-nowrap rounded-control border px-3 text-[12px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
-            compact ? 'h-7 flex-1' : 'h-8',
-            bypassed
-              ? 'border-transparent bg-primary text-primary-foreground hover:bg-brand-hover'
-              : 'border-[var(--nf-color-border-strong)] bg-transparent text-foreground hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-          )}
-        >
-          {latched ? 'Bypassed · press to restore' : bypassed ? 'Bypassed' : 'Hold to bypass'}
-        </button>
-        <span className="nf-keycap" aria-hidden="true">
-          B
-        </span>
-      </div>
+      {compact ? (
+        <div className="mt-2 flex items-center gap-2">
+          {bypassButton}
+          <span className="nf-keycap" aria-hidden="true">
+            B
+          </span>
+        </div>
+      ) : (
+        <div className="mt-6">{bypassButton}</div>
+      )}
       <span id="bypass-hint" className="sr-only">
         Hold the button or the B key to hear the original sound. Hold longer than half a second to
         keep it bypassed, then press again to restore. Correction stays on.

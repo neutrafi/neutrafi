@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetHostMock } from '@/lib/hostApi'
 import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
-import { HomeSetupChecklist } from './HomeSetupChecklist'
+import { HomeSetupChecklist, stepStates } from './HomeSetupChecklist'
+import { NAVIGATE_EVENT } from './navigation'
 import { OnboardingHost } from './OnboardingHost'
 import { getOnboarding, openWizard, resetOnboarding, shouldAutoOpenWizard } from './onboardingStore'
 
@@ -55,34 +56,69 @@ describe('onboarding', () => {
     expect(getOnboarding().wizardDone).toBe(true)
   })
 
-  it('checklist stays hidden until the wizard was seen, lists open tasks, can be dismissed', async () => {
+  it('checklist stays hidden until the wizard was seen, shows every step, can be dismissed', async () => {
     const user = userEvent.setup()
     render(<HomeSetupChecklist />)
     expect(screen.queryByTestId('setup-checklist')).not.toBeInTheDocument()
 
     resetOnboarding({ wizardDone: true })
     expect(await screen.findByTestId('setup-checklist')).toBeInTheDocument()
-    expect(screen.getByTestId('checklist-output')).toBeInTheDocument()
-    expect(screen.getByTestId('checklist-correction')).toBeInTheDocument()
+    expect(screen.getByTestId('checklist-output')).toHaveAttribute('data-state', 'current')
+    expect(screen.getByTestId('checklist-correction')).toHaveAttribute('data-state', 'todo')
+    expect(screen.getByTestId('checklist-plugin')).toHaveAttribute('data-state', 'todo')
     await user.click(screen.getByRole('button', { name: 'Not now: Set up the plugin' }))
-    await waitFor(() => expect(screen.queryByTestId('checklist-plugin')).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByTestId('checklist-plugin')).toHaveAttribute('data-state', 'done'),
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Not now: Set up the plugin' }),
+    ).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByTestId('setup-checklist')).not.toBeInTheDocument()
   })
 
-  it('checklist disappears when every task is done', async () => {
+  it('each step tile runs its action', async () => {
+    resetOnboarding({ wizardDone: true, outputConfirmed: true })
+    const user = userEvent.setup()
+    const seen: unknown[] = []
+    const onNavigate = (event: Event) => seen.push((event as CustomEvent).detail)
+    window.addEventListener(NAVIGATE_EVENT, onNavigate)
+    render(<HomeSetupChecklist />)
+    await user.click(await screen.findByRole('button', { name: /^Correct your sound/ }))
+    await user.click(screen.getByRole('button', { name: /^Pair a phone/ }))
+    window.removeEventListener(NAVIGATE_EVENT, onNavigate)
+    expect(seen).toEqual([{ tab: 'calibrate' }, { tab: 'settings', section: 'remote' }])
+  })
+
+  it('marks done steps and still hides the card when every task is done', async () => {
     resetOnboarding({
       wizardDone: true,
       outputConfirmed: true,
       pluginSkipped: true,
       phoneSkipped: true,
     })
-    const user = userEvent.setup()
     render(<HomeSetupChecklist />)
     // Microphone and correction remain.
-    expect(await screen.findByTestId('checklist-permissions')).toBeInTheDocument()
-    expect(screen.queryByTestId('checklist-output')).not.toBeInTheDocument()
-    expect(user).toBeTruthy()
+    expect(await screen.findByTestId('checklist-permissions')).toHaveAttribute(
+      'data-state',
+      'current',
+    )
+    expect(screen.getByTestId('checklist-output')).toHaveAttribute('data-state', 'done')
+    expect(screen.getByTestId('checklist-correction')).toHaveAttribute('data-state', 'todo')
+    expect(screen.getByRole('progressbar', { name: 'Setup progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '3',
+    )
+  })
+
+  it('stepStates: done stays done, the first open step is next, the rest are open', () => {
+    expect(stepStates([{ done: true }, { done: false }, { done: true }, { done: false }])).toEqual([
+      'done',
+      'current',
+      'done',
+      'todo',
+    ])
+    expect(stepStates([{ done: true }, { done: true }])).toEqual(['done', 'done'])
   })
 })

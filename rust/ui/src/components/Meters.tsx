@@ -23,6 +23,8 @@ export function HeadroomMeter({
   const hasValue = typeof headroomDb === 'number' && Number.isFinite(headroomDb)
   const reduction = hasValue ? Math.max(0, Math.min(24, -headroomDb)) : 0
   const percent = hasValue ? Math.max(4, Math.min(100, (reduction / 12) * 100)) : 0
+  // BASE.meter: green into yellow, and on into red once the bar is nearly full.
+  const hot = percent > 90
   const valueText = !hasValue
     ? HEADROOM_EMPTY
     : reduction < 0.05
@@ -30,27 +32,30 @@ export function HeadroomMeter({
       : `−${reduction.toFixed(1)} dB`
   return (
     <div
-      className={cn('flex flex-col gap-1', className)}
+      className={cn('flex flex-col', className)}
       title="Automatic level reduction so boosts never clip."
     >
       <div className="flex items-baseline justify-between gap-2">
         <span
           className={cn(
-            'font-medium text-[var(--nf-color-text-secondary)]',
-            compact ? 'text-[10px]' : 'text-[11px]',
+            'font-medium leading-4 text-foreground',
+            compact ? 'text-[12px]' : 'text-[13px]',
           )}
         >
           Headroom
         </span>
         <span
-          className="font-mono text-[10px] tabular-nums text-foreground"
+          className={cn(
+            'font-mono font-semibold leading-4 tabular-nums text-foreground',
+            compact ? 'text-[12px]' : 'text-[13px]',
+          )}
           data-testid="headroom-value"
         >
           {valueText}
         </span>
       </div>
       <div
-        className="nf-meter-track h-1.5"
+        className={cn('nf-meter-track !overflow-visible', compact ? 'mt-1.5 h-1.5' : 'mt-2.5 h-2')}
         role="meter"
         aria-label="Headroom"
         aria-valuemin={0}
@@ -60,13 +65,19 @@ export function HeadroomMeter({
       >
         {hasValue && (
           <span
-            className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--nf-color-meter-headroom)]"
-            style={{ width: `calc(${percent}% - 2px)` }}
+            className="nf-headroom-fill"
+            data-hot={hot || undefined}
+            style={{ width: `${percent}%` }}
           />
         )}
       </div>
       {detail && (
-        <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p
+          className={cn(
+            'font-mono leading-4 text-[var(--nf-color-text-tertiary)]',
+            compact ? 'mt-0.5 text-[10px]' : 'mt-1 text-[11px]',
+          )}
+        >
           {detail}
         </p>
       )}

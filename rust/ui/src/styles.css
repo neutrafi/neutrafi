@@ -419,11 +419,9 @@
   --nf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.28), 0 3px 10px rgba(0, 0, 0, 0.19);
   --nf-shadow-2: 0 1px 2px rgba(0, 0, 0, 0.17), 0 10px 28px rgba(0, 0, 0, 0.25);
   --nf-shadow-3:
-    0 1px 3px rgba(0, 0, 0, 0.19), 0 14px 36px rgba(0, 0, 0, 0.28),
-    0 36px 80px rgba(0, 0, 0, 0.33);
+    0 1px 3px rgba(0, 0, 0, 0.19), 0 14px 36px rgba(0, 0, 0, 0.28), 0 36px 80px rgba(0, 0, 0, 0.33);
   --nf-shadow-4:
-    0 1px 3px rgba(0, 0, 0, 0.22), 0 18px 44px rgba(0, 0, 0, 0.28),
-    0 50px 120px rgba(0, 0, 0, 0.44);
+    0 1px 3px rgba(0, 0, 0, 0.22), 0 18px 44px rgba(0, 0, 0, 0.28), 0 50px 120px rgba(0, 0, 0, 0.44);
 }
 
 /* Elevation roles. */
@@ -937,11 +935,7 @@ textarea {
 /* Capsule controls: secondary buttons, icon buttons, the brand and tab bar. */
 .nf-control {
   border: 1px solid var(--nf-glass-rim);
-  background: linear-gradient(
-    180deg,
-    var(--nf-glass-control-top),
-    var(--nf-glass-control-bottom)
-  );
+  background: linear-gradient(180deg, var(--nf-glass-control-top), var(--nf-glass-control-bottom));
   box-shadow:
     inset 0 1px 0 var(--nf-glass-spec),
     var(--nf-shadow-1);
@@ -1045,7 +1039,11 @@ textarea {
   padding: 0 6px;
   border: 1px solid var(--nf-color-border-default);
   border-radius: 6px;
-  background: linear-gradient(180deg, var(--nf-color-border-default), var(--nf-color-border-subtle));
+  background: linear-gradient(
+    180deg,
+    var(--nf-color-border-default),
+    var(--nf-color-border-subtle)
+  );
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
   color: var(--nf-color-text-secondary);
   font-family: var(--nf-font-mono);
@@ -1466,4 +1464,159 @@ textarea {
 
 .nf-pop-room[data-tone='neutral'] .nf-pop-room-icon {
   color: var(--nf-color-text-secondary);
+}
+
+/* --- Home (Liquid Glass parity) --- */
+/* 28-liquid-glass.mjs: stepTile, badge, drawMeter. Tints and glows that differ
+   by mode (BASE.glowK, the accent alphas) are the variables below. */
+:root {
+  --nf-home-step-done: 8%;
+  --nf-home-chip: 12%;
+  --nf-home-meter-glow: 36%;
+  --nf-home-warn-top: 12%;
+  --nf-home-warn-bottom: 6%;
+}
+
+[data-theme='dark'],
+[data-mode='dark'] {
+  --nf-home-step-done: 12%;
+  --nf-home-chip: 22%;
+  --nf-home-meter-glow: 55%;
+  --nf-home-warn-top: 16%;
+  --nf-home-warn-bottom: 8%;
+}
+
+.nf-step {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 98px;
+  flex-direction: column;
+  gap: 8px;
+  /* 12 px from the tile edge, the border included (design strokes are inside). */
+  padding: 11px;
+  border: 1px solid color-mix(in srgb, var(--nf-glass-rim) 60%, transparent);
+  border-radius: var(--nf-radius-panel);
+  background: color-mix(in srgb, var(--nf-color-text-primary) 4%, transparent);
+  color: var(--nf-color-text-secondary);
+  text-align: left;
+  transition: filter var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-step:hover {
+  filter: brightness(var(--nf-hover-brightness));
+}
+
+.nf-step[data-state='done'] {
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--accent) var(--nf-home-step-done), transparent);
+}
+
+.nf-step[data-state='current'] {
+  padding: 10.5px;
+  border: 1.5px solid transparent;
+  background: linear-gradient(180deg, var(--nf-glass-control-top), var(--nf-glass-control-bottom));
+  color: var(--nf-color-text-primary);
+  box-shadow:
+    0 4px 18px var(--nf-glow),
+    var(--nf-shadow-1),
+    inset 0 1px 0 var(--nf-glass-spec);
+}
+
+/* Gradient rim (accent-hi into accent-2) drawn as a masked ring, so the
+   translucent glass fill does not let it show through. */
+.nf-step[data-state='current']::before {
+  content: '';
+  position: absolute;
+  inset: -1.5px;
+  padding: 1.5px;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--nf-accent-hi), var(--accent-2));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.nf-step-badge {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid color-mix(in srgb, var(--nf-color-text-primary) 30%, transparent);
+  border-radius: 9999px;
+  color: var(--nf-color-text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-state='current'] .nf-step-badge {
+  border: 2px solid var(--accent);
+  color: var(--accent-focus);
+  box-shadow: 0 0 8px var(--nf-glow);
+}
+
+[data-state='done'] .nf-step-badge {
+  border: 0;
+  background: var(--nf-accent-fill);
+  color: var(--accent-fg);
+  box-shadow:
+    0 2px 8px var(--nf-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.nf-step-chip {
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--accent) var(--nf-home-chip), transparent);
+  color: var(--accent-focus);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+/* Room strip that needs attention (popover "No room measured yet"). */
+.nf-home-warn {
+  border-color: color-mix(in srgb, var(--nf-color-feedback-warning) 30%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nf-color-feedback-warning) var(--nf-home-warn-top), transparent),
+    color-mix(in srgb, var(--nf-color-feedback-warning) var(--nf-home-warn-bottom), transparent)
+  );
+}
+
+/* Headroom fill: green into yellow, red when hot; the end colour glows. */
+.nf-headroom-fill {
+  --nf-headroom-end: var(--nf-color-meter-warn);
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  min-width: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    var(--nf-color-meter-headroom),
+    var(--nf-color-meter-headroom),
+    var(--nf-headroom-end)
+  );
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--nf-headroom-end) var(--nf-home-meter-glow), transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.nf-headroom-fill[data-hot] {
+  --nf-headroom-end: var(--nf-color-meter-clip);
+  background: linear-gradient(
+    90deg,
+    var(--nf-color-meter-headroom),
+    var(--nf-color-meter-warn),
+    var(--nf-color-meter-clip)
+  );
 }

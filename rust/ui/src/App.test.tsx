@@ -39,7 +39,7 @@ describe('App', () => {
     expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /)
   })
 
   it('persists appearance across a remount through localStorage', async () => {

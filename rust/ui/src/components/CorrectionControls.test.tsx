@@ -68,7 +68,9 @@ describe('CorrectionControls', () => {
     fireEvent.click(switchControl)
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent(
+      'Correction On · speaker & room',
+    )
   })
 
   it('disables bypass when Correction is switched off', () => {
@@ -76,7 +78,7 @@ describe('CorrectionControls', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Correction' }))
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction off')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Off')
   })
 
   it('holds bypass with the B key and releases on key up', () => {

@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { AudioWaveform } from 'lucide-react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { CorrectionControls, correctionStatusWord } from '@/components/CorrectionControls'
+import { CorrectionControls } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
 import { headroomDetail } from '@/components/headroomDetail'
 import { ResponseCurve } from '@/components/ResponseCurve'
@@ -9,10 +10,13 @@ import { useCorrection } from '@/hooks/useCorrection'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
-import { approximateResponse } from '@/lib/eq'
+import { approximateResponse, responsePoints } from '@/lib/eq'
+import { GRAPH } from '@/lib/eqGraph'
 import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
+import { volumePathLabel } from '@/lib/volumeApi'
+import { cn } from '@/lib/utils'
 import type { AppTabId } from '@/components/TabBar'
-import type { CorrectionSnapshot, GlobalEq, ResponsePoint } from '@/types'
+import type { CorrectionSettings, CorrectionSnapshot, GlobalEq, ResponsePoint } from '@/types'
 
 interface HomePageProps {
   settings: GlobalEq
@@ -26,6 +30,64 @@ interface HomePageProps {
   sampleRate: number
 }
 
+/** 28-liquid-glass card eyebrow: small, bold, accent-tinted (AA-safe focus shade). */
+const EYEBROW = 'text-[11.5px] font-bold leading-[14px] tracking-[0.2px] text-[var(--accent-focus)]'
+const VOLUME_PATHS = ['USB', 'Hardware', 'Software'] as const
+
+function signed(value: number): string {
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}`
+}
+
+function formatFrequency(hz: number): string {
+  return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 10000 ? 1 : 0)} kHz`
+}
+
+/**
+ * What the chain applies, drawn against the target: the correction profile's
+ * filters (while Correction is on) plus the EQ tab's. A filter response, not a
+ * room measurement; Home has none to show.
+ */
+export function appliedResponse(
+  settings: GlobalEq,
+  correction: CorrectionSettings | null,
+): ResponsePoint[] {
+  const profile: GlobalEq = {
+    enabled: true,
+    preampDb: 0,
+    graphic: { ...settings.graphic, enabled: false },
+    parametric: { enabled: true, bands: correction?.enabled ? correction.bands : [] },
+  }
+  return responsePoints(settings).map((point) => ({
+    hz: point.hz,
+    db: point.db + approximateResponse(profile, point.hz),
+  }))
+}
+
+/** The largest cut or boost the applied filters make, or null when it is under 1 dB. */
+export function largestCorrection(points: ResponsePoint[]): ResponsePoint | null {
+  let largest: ResponsePoint | null = null
+  for (const point of points) {
+    if (!largest || Math.abs(point.db) > Math.abs(largest.db)) largest = point
+  }
+  return largest && Math.abs(largest.db) >= 1 ? largest : null
+}
+
+/** Height of a flex-grown box, so the canvas fills whatever the card leaves it. */
+function useBoxHeight<T extends HTMLElement>(fallback: number) {
+  const ref = useRef<T>(null)
+  const [height, setHeight] = useState(0)
+  useLayoutEffect(() => {
+    const element = ref.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) =>
+      setHeight(Math.round(entry.contentRect.height)),
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, height || fallback] as const
+}
+
 export function HomePage({
   settings,
   correction,
@@ -35,136 +97,169 @@ export function HomePage({
   profileName,
   profileMeta,
   onTabChange,
-  sampleRate,
 }: HomePageProps) {
-  const { enabled, bypassed } = useCorrection()
+  const { bypassed } = useCorrection()
 
-  // The curve is the response of the filters actually applied, drawn against the
-  // target. It is not a room measurement; Home has none to show.
-  const correctedPoints = useMemo<ResponsePoint[]>(
-    () =>
-      targetPoints.map((point) => ({
-        hz: point.hz,
-        db: approximateResponse(settings, point.hz),
-      })),
-    [targetPoints, settings],
+  const correctedPoints = useMemo(
+    () => appliedResponse(settings, correction?.settings ?? null),
+    [settings, correction],
   )
+  const marker = bypassed ? null : largestCorrection(correctedPoints)
   const master = useMasterVolume()
   const room = useMemo(() => loadRoomProfile(), [])
+  const roomOk = room !== null && !room.stale
+  const [chartBox, chartHeight] = useBoxHeight<HTMLDivElement>(220)
+  const activePath = volumePathLabel(master.path)
 
   return (
-    <div className="nf-page !py-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[24px] font-semibold leading-8 tracking-[-0.03em]">Home</h1>
-          <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-            {profileName} · {profileMeta} · {(sampleRate / 1000).toFixed(0)} kHz · {master.mode}{' '}
-            volume
-          </p>
-        </div>
-      </div>
+    // Design gutter is 24 px (20 px in compact density, as .nf-page).
+    <div className="nf-page h-full !px-6 !py-4 [[data-density=compact]_&]:!px-5">
+      <h1 className="sr-only">Home</h1>
 
-      {/* Slot: top-of-page cards (e.g. setup checklist) mount here, above the grid. */}
-      <HomeSetupChecklist />
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_384px]">
+      {/* Above the fold: the 28-liquid-glass Home window, filling the view. */}
+      <div className="grid min-h-full gap-4 md:grid-cols-[minmax(0,1fr)_clamp(300px,33vw,372px)] md:gap-x-5">
         <div className="flex min-w-0 flex-col gap-4">
-          <section className="nf-card p-5" aria-labelledby="home-correction-title">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
+          <HomeSetupChecklist />
+
+          <section
+            className="nf-card flex min-h-[300px] flex-1 flex-col p-5"
+            aria-labelledby="home-correction-title"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+              <div className="min-w-0">
+                <p className={EYEBROW}>Correction</p>
                 <h2
                   id="home-correction-title"
-                  className="mt-1 text-[17px] font-semibold leading-6 tracking-[-0.01em]"
+                  className="mt-1 text-[20px] font-semibold leading-6 tracking-[-0.01em]"
                 >
                   {profileName}
                 </h2>
-                <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                  {profileMeta} · active profile
+                <p className="mt-1 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]">
+                  {profileMeta} · applied filters, not a room measurement
                 </p>
+                {/* The dashed curve's values; opens EQ to fine tune them. */}
+                <button
+                  type="button"
+                  onClick={() => onTabChange('sound')}
+                  title="Fine tune the target in EQ"
+                  className="mt-1 max-w-full truncate text-left text-[12px] leading-4 tabular-nums text-[var(--nf-color-text-tertiary)] hover:text-foreground hover:underline"
+                >
+                  {presetById(targetPreset).name} target · bass {signed(targetValues.bassDb)} dB ·
+                  tilt {signed(targetValues.tiltDb)} dB · treble {signed(targetValues.trebleDb)} dB
+                </button>
+              </div>
+              <ul className="mt-1.5 flex items-center gap-[18px] text-[12px] leading-4 text-[var(--nf-color-text-secondary)]">
+                {targetPoints.length > 0 && (
+                  <li className="flex items-center gap-2">
+                    <span
+                      className="h-[1.5px] w-[18px] bg-[var(--nf-color-chart-series-target)]"
+                      aria-hidden="true"
+                    />
+                    Target
+                  </li>
+                )}
+                <li className="flex items-center gap-2">
+                  <span
+                    className="h-[3px] w-[18px] rounded-full bg-[var(--nf-color-chart-series-corrected)] shadow-[0_0_6px_var(--nf-glow)]"
+                    aria-hidden="true"
+                  />
+                  Correction
+                </li>
+              </ul>
+            </div>
+
+            <div ref={chartBox} className="relative -mr-3 ml-1 mt-3 min-h-[160px] flex-1">
+              <div className="absolute inset-0">
+                {/* No `settings`: its "Correction off" overlay follows the EQ tab, not Correction. */}
+                <ResponseCurve
+                  response={correctedPoints}
+                  target={targetPoints}
+                  height={chartHeight}
+                  bypassed={bypassed}
+                  showNodes={false}
+                  ariaLabel="Applied filter response against the target"
+                >
+                  {marker && <CurveMarker point={marker} />}
+                </ResponseCurve>
               </div>
             </div>
 
-            <div className="mt-4">
-              <ResponseCurve
-                settings={settings}
-                response={correctedPoints}
-                target={targetPoints}
-                height={190}
-                bypassed={bypassed}
-                showLegend
-                showNodes={false}
-                ariaLabel="Applied filter response against the target"
+            {/* Room strip (28-liquid-glass popover): verification lives with the curve. */}
+            <div
+              className={cn(
+                'mt-3 flex items-center gap-3 rounded-[16px] border py-2.5 pl-3.5 pr-2.5 shadow-[inset_0_1px_0_var(--nf-glass-spec)]',
+                roomOk
+                  ? 'border-[var(--nf-glass-rim)] bg-[color-mix(in_srgb,var(--nf-color-text-primary)_4%,transparent)]'
+                  : 'nf-home-warn',
+              )}
+              data-testid="home-room-strip"
+            >
+              <AudioWaveform
+                className={cn(
+                  'h-5 w-5 shrink-0',
+                  roomOk
+                    ? 'text-[var(--nf-color-text-secondary)]'
+                    : 'text-[var(--nf-color-feedback-warning)]',
+                )}
+                aria-hidden="true"
               />
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
-                Applied filter response · not a room measurement
-              </span>
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                {correctionStatusWord(enabled, bypassed)}
-              </span>
+              <p className="min-w-0 flex-1 text-[13px] font-medium leading-4">
+                {!room
+                  ? 'No room measured yet'
+                  : room.stale
+                    ? `Room check failed ${formatAge(room.verifiedAt)}`
+                    : `Room verified ${formatAge(room.verifiedAt)}`}
+              </p>
+              <Button className="shrink-0" onClick={() => onTabChange('calibrate')}>
+                Verify now
+              </Button>
             </div>
           </section>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <section className="nf-card p-4" aria-labelledby="home-target-title">
-              <p className="nf-eyebrow">Target</p>
-              <h2 id="home-target-title" className="mt-1 text-[15px] font-semibold leading-5">
-                {presetById(targetPreset).name}
-              </h2>
-              <dl className="mt-3 space-y-1.5">
-                {[
-                  ['Bass', `+${targetValues.bassDb.toFixed(1)} dB`],
-                  ['Tilt', `−${Math.abs(targetValues.tiltDb).toFixed(1)} dB @ 20k`],
-                  ['Treble', `${targetValues.trebleDb.toFixed(1)} dB`],
-                ].map(([label, value]) => (
-                  <div key={label} className="flex items-baseline justify-between gap-2">
-                    <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-                    <dd className="font-mono text-[10px] tabular-nums text-foreground">{value}</dd>
-                  </div>
-                ))}
-              </dl>
-              <button
-                type="button"
-                className="mt-3 text-[11px] font-medium text-[var(--accent)] hover:underline"
-                onClick={() => onTabChange('sound')}
-              >
-                Fine tune
-              </button>
-            </section>
-
-            <section className="nf-card p-4" aria-labelledby="home-next-title">
-              <h2 id="home-next-title" className="mt-1 text-[15px] font-semibold leading-5">
-                {room ? 'Re-verify this room' : 'Measure this room'}
-              </h2>
-              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                {room
-                  ? `Last measured ${formatAge(room.verifiedAt)}. Verify again to confirm Correction still fits the room.`
-                  : 'No room has been measured yet. Measure once to verify Correction against the room.'}
-              </p>
-              <div className="mt-3 flex items-center gap-2">
-                <Button size="sm" onClick={() => onTabChange('calibrate')}>
-                  Verify now
-                </Button>
-              </div>
-            </section>
-          </div>
         </div>
 
-        <section className="nf-card flex min-w-0 flex-col p-4" aria-labelledby="home-master-title">
-          <div className="flex items-center justify-between gap-2">
-            <p className="nf-eyebrow" id="home-master-title">
-              Master volume
-            </p>
-            <span
-              className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
+        <section
+          className="nf-card flex min-w-0 flex-col p-5"
+          aria-labelledby="home-master-title"
+          data-testid="master-volume-card"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="home-master-title"
+                className="whitespace-nowrap text-[13px] font-semibold leading-5"
+              >
+                Master volume
+              </h2>
+              <p className="truncate text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]">
+                {master.device?.name ?? (master.writable ? 'No active output' : ' ')}
+              </p>
+            </div>
+            {/* Which volume the knob drives; an indicator, the backend picks the path. */}
+            <div
+              className="nf-segmented shrink-0 !gap-0"
               data-testid="master-volume-mode"
+              data-path={activePath}
             >
-              {master.mode === 'software' ? 'Software' : 'Hardware'}
-            </span>
+              <span className="sr-only">Volume path: {activePath}</span>
+              {VOLUME_PATHS.map((label) => (
+                <span
+                  key={label}
+                  aria-hidden="true"
+                  className={cn(
+                    // Tighter below 1128 px, where the card is under its 372 px design width.
+                    'rounded-full px-[9px] py-1 text-[11px] leading-[14px] max-[1127px]:px-1.5',
+                    label === activePath
+                      ? 'bg-[linear-gradient(180deg,var(--nf-glass-selected-top),var(--nf-glass-selected-bottom))] font-semibold text-foreground shadow-[inset_0_1px_0_var(--nf-glass-spec),var(--nf-shadow-1)]'
+                      : 'font-medium text-[var(--nf-color-text-secondary)]',
+                  )}
+                >
+                  {label}
+                </span>
+              ))}
+            </div>
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-4">
+
+          <div className="flex flex-1 flex-col items-center justify-center py-4">
             <VolumeKnob
               value={master.value ?? 0}
               onChange={master.setValue}
@@ -173,25 +268,66 @@ export function HomePage({
               label=""
               ariaLabel="Master volume"
               hint=""
-              className="mx-auto"
-              dialClassName="w-[188px]"
+              dialClassName="w-[clamp(168px,calc(100vh-570px),236px)]"
             />
+            {master.reason && (
+              <p className="mt-1 max-w-[260px] text-center text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                {master.reason}
+              </p>
+            )}
           </div>
-          {master.reason && (
-            <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-              {master.reason}
-            </p>
-          )}
 
-          <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
+          <div className="border-t border-[var(--nf-color-border-subtle)] pt-5">
+            <CorrectionControls profileLabel={profileName} />
+          </div>
 
-          <CorrectionControls profileLabel={profileName} />
-
-          <hr className="my-3 border-[var(--nf-color-border-subtle)]" />
-
-          <HeadroomMeter headroomDb={correction?.headroomDb ?? null} detail={headroomDetail(correction)} />
+          <HeadroomMeter
+            className="mt-6"
+            headroomDb={correction?.headroomDb ?? null}
+            detail={headroomDetail(correction)}
+          />
         </section>
       </div>
+    </div>
+  )
+}
+
+/** Inspect marker on the largest correction (design 28 drawGraphCard). */
+function CurveMarker({ point }: { point: ResponsePoint }) {
+  const { pad, fMin, fMax, dbMin, dbMax } = GRAPH
+  const fx = Math.log10(point.hz / fMin) / Math.log10(fMax / fMin)
+  const fy = (dbMax - Math.min(dbMax, Math.max(dbMin, point.db))) / (dbMax - dbMin)
+  const left = `calc(${pad.left}px + ${fx} * (100% - ${pad.left + pad.right}px))`
+  const top = `calc(${pad.top}px + ${fy} * (100% - ${pad.top + pad.bottom}px))`
+  return (
+    <div className="pointer-events-none absolute inset-0" data-testid="curve-marker">
+      <span
+        className="absolute w-px bg-[var(--accent)] opacity-40"
+        style={{ left, top: pad.top, bottom: pad.bottom }}
+      />
+      <span
+        className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-[2.5px] border-white bg-[var(--accent)] shadow-[0_0_12px_var(--nf-glow),0_1px_2px_rgba(0,0,0,0.3)]"
+        style={{ left, top }}
+      />
+      <span
+        className={cn(
+          'absolute flex items-baseline gap-2 whitespace-nowrap rounded-[12px] border border-[var(--nf-glass-rim)] bg-[var(--nf-color-surface-overlay)] px-3 py-[7px] shadow-[inset_0_1px_0_var(--nf-glass-spec),var(--nf-shadow-card)]',
+          // Keep the pill inside the plot: flip left near 20 kHz, up near −18 dB.
+          fx > 0.62 ? '-translate-x-[calc(100%+16px)]' : 'translate-x-4',
+          fy > 0.62 ? '-translate-y-[calc(100%+12px)]' : 'translate-y-3',
+        )}
+        style={{ left, top }}
+      >
+        <span className="text-[12.5px] font-semibold tabular-nums">
+          {formatFrequency(point.hz)}
+        </span>
+        <span className="text-[12.5px] font-semibold tabular-nums text-[var(--accent-focus)]">
+          {signed(point.db)} dB
+        </span>
+        <span className="text-[12px] text-[var(--nf-color-text-secondary)]">
+          {point.db < 0 ? 'largest cut' : 'largest boost'}
+        </span>
+      </span>
     </div>
   )
 }
