@@ -444,14 +444,16 @@ function AppearancePanel() {
         </h2>
         <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
           The correction curve is drawn in your accent, like the active tab. Where a room
-          measurement compares left and right, the right channel uses the accent too. Measured and
-          target keep fixed neutral colours, and the target is always dashed.
+          measurement compares left and right, each channel has its own colour. Measured and target
+          keep fixed neutral colours, and the target is always dashed.
         </p>
         <div className="mt-3 flex flex-wrap gap-3">
           {[
             ['Measured', '--nf-color-chart-series-measured'],
             ['Target', '--nf-color-chart-series-target'],
             ['With correction', '--nf-color-chart-series-corrected'],
+            ['Left', '--nf-color-chart-series-left'],
+            ['Right', '--nf-color-chart-series-right'],
           ].map(([label, variable]) => (
             <span key={label} className="flex items-center gap-1.5">
               <span

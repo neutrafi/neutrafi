@@ -20,6 +20,10 @@ export interface ResponseCurveProps {
   title?: string
   /** Where the correction area fill stops: the plot floor, or 0 dB (EQ editor). */
   fill?: 'floor' | 'zero'
+  /** Colours `measured` with that channel's series colour. */
+  measuredChannel?: 'left' | 'right'
+  /** Colours `response` with that channel's series colour, not the correction accent. */
+  responseChannel?: 'left' | 'right'
   /** Rendered over the canvas (interactive overlays). */
   children?: ReactNode
 }
@@ -73,6 +77,8 @@ export function ResponseCurve({
   showNodes = true,
   title,
   fill = 'floor',
+  measuredChannel,
+  responseChannel,
   children,
 }: ResponseCurveProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -101,9 +107,19 @@ export function ResponseCurve({
       const gridMinor = cssVar('--nf-color-chart-grid-minor', 'rgba(128, 128, 128, 0.08)')
       const axisLine = cssVar('--nf-color-chart-axis-line', 'rgba(128, 128, 128, 0.3)')
       const axisLabel = cssVar('--nf-color-chart-axis-label', '#8E8E93')
-      const measuredColour = cssVar('--nf-color-chart-series-measured', '#5A6270')
+      const measuredColour = cssVar(
+        measuredChannel
+          ? `--nf-color-chart-series-${measuredChannel}`
+          : '--nf-color-chart-series-measured',
+        '#5A6270',
+      )
       const targetColour = cssVar('--nf-color-chart-series-target', '#8E8E93')
-      const correctedColour = cssVar('--nf-color-chart-series-corrected', '#8E8E93')
+      const correctedColour = cssVar(
+        responseChannel
+          ? `--nf-color-chart-series-${responseChannel}`
+          : '--nf-color-chart-series-corrected',
+        '#8E8E93',
+      )
       const surface = cssVar('--nf-color-surface-base', mode === 'dark' ? '#1C1D23' : '#F2F3F7')
 
       ctx.fillStyle = chart
@@ -301,6 +317,8 @@ export function ResponseCurve({
     showNodes,
     showLegend,
     fill,
+    measuredChannel,
+    responseChannel,
   ])
 
   return (

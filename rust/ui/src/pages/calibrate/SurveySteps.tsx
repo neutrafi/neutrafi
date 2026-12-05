@@ -1340,8 +1340,10 @@ function AnalysisStep({ state, engine }: StepProps) {
       <Panel title="Response" right="1/3 oct smoothing · 20 Hz – 20 kHz">
         <ResponseCurve
           measured={analysis.measuredLeft}
+          measuredChannel={state.draft.setup.channelMode === 'both' ? undefined : 'left'}
           target={analysis.target}
           response={state.draft.setup.channelMode === 'both' ? [] : analysis.measuredRight}
+          responseChannel="right"
           height={252}
           showLegend={false}
           ariaLabel={
@@ -1354,12 +1356,15 @@ function AnalysisStep({ state, engine }: StepProps) {
           items={[
             {
               label: state.draft.setup.channelMode === 'both' ? 'summed' : 'measured L',
-              colour: 'var(--nf-color-chart-series-measured)',
+              colour:
+                state.draft.setup.channelMode === 'both'
+                  ? 'var(--nf-color-chart-series-measured)'
+                  : 'var(--nf-color-chart-series-left)',
             },
             { label: 'target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
             ...(state.draft.setup.channelMode === 'both'
               ? []
-              : [{ label: 'measured R', colour: 'var(--nf-color-chart-series-corrected)' }]),
+              : [{ label: 'measured R', colour: 'var(--nf-color-chart-series-right)' }]),
           ]}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2">

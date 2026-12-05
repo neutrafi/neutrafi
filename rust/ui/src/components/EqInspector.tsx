@@ -53,7 +53,7 @@ export function EqInspector({
 
       {band ? (
         <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
-          <div className="grid min-w-0 flex-[2_1_260px] grid-cols-2 gap-3">
+          <div className="grid min-w-0 flex-[2_1_0px] grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
               Type
               <Select
@@ -92,7 +92,7 @@ export function EqInspector({
             </label>
           </div>
 
-          <div className="grid min-w-0 flex-[3_1_300px] grid-cols-3 gap-3">
+          <div className="grid min-w-0 flex-[3_1_0px] grid-cols-3 gap-3">
             <NumberField
               key={`${index}-f`}
               label="Frequency"

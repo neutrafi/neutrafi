@@ -130,10 +130,11 @@ export function AccessibleDialog({
             type="button"
             variant="secondary"
             size="icon-sm"
+            className="nf-control rounded-full"
             aria-label={closeLabel}
             onClick={() => closeRef.current()}
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
 

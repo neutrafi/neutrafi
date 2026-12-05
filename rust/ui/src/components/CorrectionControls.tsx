@@ -110,10 +110,8 @@ export function CorrectionControls({
         'inline-flex min-w-0 items-center justify-center whitespace-nowrap font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45',
         compact
           ? cn(
-              'h-7 flex-1 rounded-control border px-3 text-[12px]',
-              bypassed
-                ? 'border-transparent bg-primary text-primary-foreground hover:bg-brand-hover'
-                : 'border-[var(--nf-color-border-strong)] bg-transparent text-foreground hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+              'h-7 flex-1 rounded-full px-3 text-[12px]',
+              bypassed ? 'nf-accent-fill' : 'nf-control text-foreground',
             )
           : cn(
               'h-12 w-full gap-2.5 rounded-full px-5 text-[14px] font-semibold',
