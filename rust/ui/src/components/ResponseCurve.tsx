@@ -195,15 +195,21 @@ export function ResponseCurve({
           if (index === 0) ctx.moveTo(xx, yy)
           else ctx.lineTo(xx, yy)
         })
-        if (glow > 0) {
-          ctx.shadowColor = withAlpha(colour, 0.6)
-          ctx.shadowBlur = glow
-        }
         ctx.strokeStyle = colour
         ctx.lineWidth = lineWidth
         ctx.setLineDash(dash)
         ctx.lineJoin = 'round'
         ctx.lineCap = 'round'
+        if (glow > 0) {
+          // Canvas shadows ignore the transform, so blur is in device pixels.
+          // A wide halo under a tight glow; light mode glows less (design glowK 0.65).
+          const k = mode === 'dark' ? 1 : 0.65
+          ctx.shadowColor = withAlpha(colour, 0.35 * k)
+          ctx.shadowBlur = glow * 2 * dpr
+          ctx.stroke()
+          ctx.shadowColor = withAlpha(colour, 0.7 * k)
+          ctx.shadowBlur = glow * dpr
+        }
         ctx.stroke()
         ctx.restore()
       }
@@ -227,7 +233,9 @@ export function ResponseCurve({
         const top =
           fill === 'zero' ? pad.top : Math.min(...samples.map((point) => y(clamp(point.db))))
         const area = ctx.createLinearGradient(0, top, 0, canvasHeight - pad.bottom)
+        // Fast falloff so the area reads as light under the curve, not a slab.
         area.addColorStop(0, withAlpha(correctedColour, 0.28))
+        area.addColorStop(0.45, withAlpha(correctedColour, 0.08))
         area.addColorStop(1, withAlpha(correctedColour, 0))
         ctx.fillStyle = area
         ctx.fill()

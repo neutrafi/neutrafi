@@ -811,9 +811,26 @@ html {
     var(--nf-color-surface-window);
 }
 
-/* macOS main window: the traffic lights sit inside the header (Overlay title bar). */
-:root[data-os='mac'][data-glass='native'][data-view='main'] .nf-titlebar {
-  padding-left: 84px;
+/* macOS main window: the traffic lights sit inside the header row (Overlay
+   title bar); the brand starts 24 px after them (design 28: x 96). */
+:root[data-os='mac'][data-glass='native'][data-view='main'] .nf-titlebar-row {
+  padding-left: 76px;
+}
+
+/* Narrow windows (min 960): tighter tabs and an icon-only brand keep every
+   tab visible beside the traffic lights. */
+@media (max-width: 1079px) {
+  .nf-titlebar .nf-tab {
+    padding: 0 10px;
+  }
+
+  .nf-titlebar .nf-brand-name {
+    display: none;
+  }
+
+  .nf-titlebar-row > :first-child {
+    padding-right: 10px;
+  }
 }
 
 /* The popover and OSD windows are transparent; only their glass panel paints. */

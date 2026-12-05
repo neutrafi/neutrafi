@@ -311,7 +311,7 @@ function CurveMarker({ point }: { point: ResponsePoint }) {
       />
       <span
         className={cn(
-          'absolute flex items-baseline gap-2 whitespace-nowrap rounded-[12px] border border-[var(--nf-glass-rim)] bg-[var(--nf-color-surface-overlay)] px-3 py-[7px] shadow-[inset_0_1px_0_var(--nf-glass-spec),var(--nf-shadow-card)]',
+          'absolute flex items-baseline gap-2 whitespace-nowrap rounded-[12px] border border-[var(--nf-glass-rim)] bg-[var(--nf-color-surface-overlay)] px-3 py-[7px] shadow-[inset_0_1px_0_var(--nf-glass-spec),var(--nf-shadow-card)] backdrop-blur-[20px]',
           // Keep the pill inside the plot: flip left near 20 kHz, up near −18 dB.
           fx > 0.62 ? '-translate-x-[calc(100%+16px)]' : 'translate-x-4',
           fy > 0.62 ? '-translate-y-[calc(100%+12px)]' : 'translate-y-3',

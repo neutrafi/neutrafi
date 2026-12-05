@@ -46,15 +46,15 @@ export function SignalStrip({
 }) {
   return (
     <div
-      className="flex h-8 items-center gap-2 overflow-x-auto px-6"
+      className="mt-5 flex h-7 items-center gap-2 overflow-x-auto px-1"
       aria-label={`Signal path: ${SIGNAL_STAGES.join(' to ')}`}
     >
-      <ol className="flex items-center gap-1.5">
+      <ol className="flex items-center gap-2">
         {SIGNAL_STAGES.map((stage, index) => {
           const isCorrection = stage === 'Correction'
           const lit = active || (!isCorrection && stage === 'Apps')
           return (
-            <li key={stage} className="flex items-center gap-1.5">
+            <li key={stage} className="flex items-center gap-2">
               <span
                 className={cn(
                   'h-1.5 w-1.5 rounded-full',
@@ -66,17 +66,17 @@ export function SignalStrip({
               />
               <span
                 className={cn(
-                  'text-[11px] leading-none',
+                  'text-[12px] leading-none',
                   isCorrection
                     ? 'font-semibold text-[var(--nf-color-text-primary)]'
-                    : 'text-[var(--nf-color-text-secondary)]',
+                    : 'font-medium text-[var(--nf-color-text-secondary)]',
                 )}
               >
                 {stage}
               </span>
               {index < SIGNAL_STAGES.length - 1 && (
                 <span
-                  className="text-[11px] text-[var(--nf-color-text-tertiary)]"
+                  className="text-[12px] text-[var(--nf-color-text-tertiary)]"
                   aria-hidden="true"
                 >
                   ›
@@ -87,7 +87,7 @@ export function SignalStrip({
         })}
       </ol>
       <ToastDock message={notice} className="ml-auto" />
-      <span className="shrink-0 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
+      <span className="shrink-0 font-mono text-[12px] text-[var(--nf-color-text-secondary)]">
         {(sampleRate / 1000).toFixed(0)} kHz · 24-bit
       </span>
     </div>
@@ -122,11 +122,16 @@ export function AppShell({
 
       {/* On macOS the title bar is transparent (titleBarStyle Overlay): the
           header is the drag area and makes room for the traffic lights. */}
-      <header className="nf-titlebar shrink-0 px-4 pt-3" data-tauri-drag-region>
-        <div className="flex items-center gap-3" data-tauri-drag-region>
-          <div className="nf-control flex h-10 shrink-0 items-center gap-2 rounded-full pl-2.5 pr-3.5">
+      <header className="nf-titlebar shrink-0 px-5 pt-3" data-tauri-drag-region>
+        {/* Tabs centre on the row between the traffic lights and the right
+            edge (design 28: window centre + 40) and give way to the tools. */}
+        <div
+          className="nf-titlebar-row grid grid-cols-[1fr_auto_1fr] items-center gap-x-2.5"
+          data-tauri-drag-region
+        >
+          <div className="nf-control flex h-9 shrink-0 items-center gap-2 justify-self-start rounded-full pl-2.5 pr-3.5">
             <AppMark className="shrink-0" />
-            <span className="font-display text-[14px] font-semibold tracking-[-0.01em]">
+            <span className="nf-brand-name font-display text-[14px] font-semibold tracking-[-0.01em]">
               Neutrafi
             </span>
             {hideTabs && (
@@ -141,14 +146,13 @@ export function AppShell({
               active={activeTab}
               onChange={onTabChange}
               idPrefix="shell"
-              className="mx-auto min-w-0"
+              className="min-w-0"
             />
           )}
 
           <div
             className={cn(
-              'nf-control nf-toolgroup flex shrink-0 items-center gap-1 rounded-full p-[3px]',
-              hideTabs && 'ml-auto',
+              'nf-control nf-toolgroup col-start-3 flex shrink-0 items-center gap-1 justify-self-end rounded-full p-[3px]',
             )}
           >
             <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
@@ -166,7 +170,7 @@ export function AppShell({
               className="nf-control inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] hover:text-foreground"
               data-testid="settings-gear"
             >
-              <Settings className="h-4 w-4" aria-hidden="true" />
+              <Settings className="h-[18px] w-[18px]" aria-hidden="true" />
             </button>
           </div>
         </div>
