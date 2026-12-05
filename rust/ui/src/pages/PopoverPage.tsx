@@ -212,11 +212,9 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
         className={cn(
           'nf-glass nf-pop flex flex-col overflow-hidden px-[15px] text-foreground',
           // In the app the window is the panel: glass over the native material,
-          // rounded like the material (glass.rs: 12 px on macOS, 8 px on
-          // Windows); the preview uses the design's popover radius.
-          isTauri
-            ? 'h-full w-full rounded-[12px] [[data-os=win]_&]:rounded-popover'
-            : 'h-[520px] w-[360px] rounded-popover',
+          // rounded like the material (glass.rs: 26 px on macOS, 8 px on
+          // Windows, both --nf-radius-popover).
+          isTauri ? 'h-full w-full rounded-popover' : 'h-[520px] w-[360px] rounded-popover',
         )}
         aria-label="Neutrafi menu-bar popover"
       >

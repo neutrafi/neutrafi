@@ -22,7 +22,8 @@ pub fn apply(window: &WebviewWindow, glass: Glass) {
             // UnderWindowBackground is nearly opaque. The page sets how much
             // of it shows (Settings › Appearance › Transparency).
             Glass::Main => (Effect::Sidebar, 12.0),
-            Glass::Popover => (Effect::Popover, 12.0),
+            // 28-liquid-glass drawPopover: 26 px corners.
+            Glass::Popover => (Effect::Popover, 26.0),
             Glass::Osd => (Effect::HudWindow, 32.0),
         };
         report(
