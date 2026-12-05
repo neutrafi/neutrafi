@@ -117,8 +117,10 @@ export function AppShell({
         Skip to main content
       </a>
 
-      <header className="shrink-0 px-4 pt-3">
-        <div className="flex items-center gap-3">
+      {/* On macOS the title bar is transparent (titleBarStyle Overlay): the
+          header is the drag area and makes room for the traffic lights. */}
+      <header className="nf-titlebar shrink-0 px-4 pt-3" data-tauri-drag-region>
+        <div className="flex items-center gap-3" data-tauri-drag-region>
           <div className="nf-control flex h-10 shrink-0 items-center gap-2 rounded-full pl-2.5 pr-3.5">
             <AppMark className="shrink-0" />
             <span className="font-display text-[14px] font-semibold tracking-[-0.01em]">

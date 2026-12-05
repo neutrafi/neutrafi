@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('tab', { name: 'Sound' }).click()
-  await expect(page.getByRole('heading', { name: 'Sound' })).toBeVisible()
+  await page.getByRole('tab', { name: 'EQ' }).click()
+  await expect(page.getByRole('heading', { name: 'EQ' })).toBeVisible()
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
 
@@ -62,7 +62,7 @@ test('the Home Correction switch starts the system-audio path; Sound re-applies 
   await page.getByTestId('audio-start').click()
   await expect(page.getByTestId('audio-start')).toHaveCount(0)
 
-  await page.getByRole('tab', { name: 'Sound' }).click()
+  await page.getByRole('tab', { name: 'EQ' }).click()
   const applyLive = page.getByRole('button', { name: 'Apply live' })
   await expect(applyLive).toBeVisible()
   await applyLive.click()

@@ -35,7 +35,7 @@ describe('TabBar', () => {
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Home',
       'Calibrate',
-      'Sound',
+      'EQ',
       'Check',
       'Apps',
       'Outputs',
@@ -46,7 +46,7 @@ describe('TabBar', () => {
   it('calls onChange when a tab is clicked', () => {
     const onChange = vi.fn()
     render(<TabBar active="home" onChange={onChange} />)
-    fireEvent.click(screen.getByRole('tab', { name: 'Sound' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'EQ' }))
     expect(onChange).toHaveBeenCalledWith('sound')
   })
 })

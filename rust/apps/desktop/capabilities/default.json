@@ -3,5 +3,11 @@
   "identifier": "default",
   "description": "Default Neutrafi window capability",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:allow-save", "dialog:allow-open"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize",
+    "dialog:allow-save",
+    "dialog:allow-open"
+  ]
 }

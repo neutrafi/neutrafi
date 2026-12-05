@@ -76,7 +76,7 @@ function isEditable(target: EventTarget | null): boolean {
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
 }
 
-/** Library rail plus the EQ editor for the Sound tab's User EQ view. */
+/** Library rail plus the EQ editor for the EQ tab's User EQ view. */
 export function EqWorkspace({
   snapshot,
   busy,

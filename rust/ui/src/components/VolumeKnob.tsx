@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
+import { wheelSteps } from '@/lib/wheel'
 
 export type VolumeKnobSize = 'sm' | 'md' | 'lg'
 
@@ -93,19 +94,27 @@ export function VolumeKnob({
   const safeValue = clamp(Number.isFinite(value) ? value : 0)
   const angle = START_ANGLE + (safeValue / 100) * SWEEP
 
+  // The last value sent, so several wheel or key events inside one frame add
+  // up instead of each starting from the not-yet-rendered value.
+  const latest = useRef(safeValue)
+  useLayoutEffect(() => {
+    latest.current = safeValue
+  }, [safeValue])
+
   const commit = useCallback(
     (next: number) => {
       if (disabled) return
-      onChange(clamp(next))
+      latest.current = clamp(next)
+      onChange(latest.current)
     },
     [disabled, onChange],
   )
 
   const nudge = useCallback(
     (delta: number) => {
-      commit(safeValue + delta)
+      commit(latest.current + delta)
     },
-    [commit, safeValue],
+    [commit],
   )
 
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -127,6 +136,28 @@ export function VolumeKnob({
     dragRef.current = null
     setDragging(false)
   }
+
+  // Wheel and trackpad: React's onWheel is passive, so the page would scroll
+  // along; a native listener can stop it.
+  const dialRef = useRef<HTMLDivElement>(null)
+  const wheelRef = useRef({ nudge, disabled, rest: 0 })
+  useLayoutEffect(() => {
+    wheelRef.current.nudge = nudge
+    wheelRef.current.disabled = disabled
+  })
+  useEffect(() => {
+    const dial = dialRef.current
+    if (!dial) return
+    const onWheel = (event: WheelEvent) => {
+      const wheel = wheelRef.current
+      if (wheel.disabled) return
+      event.preventDefault()
+      const steps = wheelSteps(event as WheelEvent & { wheelDeltaY?: number }, wheel)
+      if (steps !== 0) wheel.nudge(steps)
+    }
+    dial.addEventListener('wheel', onWheel, { passive: false })
+    return () => dial.removeEventListener('wheel', onWheel)
+  }, [])
 
   useEffect(
     () => () => {
@@ -235,11 +266,7 @@ export function VolumeKnob({
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
-        onWheel={(event) => {
-          if (disabled) return
-          event.preventDefault()
-          nudge(event.deltaY < 0 ? 1 : -1)
-        }}
+        ref={dialRef}
       >
         <svg
           viewBox={`0 0 ${VIEW} ${VIEW}`}

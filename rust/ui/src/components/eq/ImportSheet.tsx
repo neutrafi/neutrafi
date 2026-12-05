@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { FILTER_TYPES, type EqImport } from '@/types'
 
 interface ImportSheetProps {
-  /** A file dropped on the Sound tab opens the sheet straight on its preview. */
+  /** A file dropped on the EQ tab opens the sheet straight on its preview. */
   initial: ImportSource | null
   onClose: () => void
   /** Performs the import; a thrown error is shown in the sheet. */

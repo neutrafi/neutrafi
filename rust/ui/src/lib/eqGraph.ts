@@ -149,9 +149,10 @@ export function stepQ(q: number, direction: 1 | -1, fine: boolean): number {
 }
 
 /** Q from a wheel delta: scrolling up (negative deltaY) raises Q. */
+/** Clamped, unrounded Q after one wheel event; callers keep it so small trackpad deltas add up. */
 export function qFromWheel(q: number, deltaY: number, pinch: boolean): number {
   const factor = Math.pow(2, -deltaY * (pinch ? 0.01 : 0.0025))
-  return roundQ(clampField('q', q * factor).value)
+  return clampField('q', q * factor).value
 }
 
 export interface SelectionState {

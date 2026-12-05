@@ -55,13 +55,13 @@ export function SoundPage({
     <div className="nf-page">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Sound</h1>
+          <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">EQ</h1>
           <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             One signal path · EQ and target shape the same Correction
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <div className="nf-segmented" role="group" aria-label="Sound view">
+          <div className="nf-segmented" role="group" aria-label="EQ view">
             <button
               type="button"
               className="nf-segment"

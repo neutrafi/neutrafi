@@ -357,15 +357,15 @@ export interface RemoteSurveyStatus {
   remote: RemoteStatus
 }
 
-/** EQ file formats the Sound tab imports (detected from the text). */
+/** EQ file formats the EQ tab imports (detected from the text). */
 export type EqFileFormat = 'apo' | 'rew' | 'autoEq' | 'graphicEq' | 'csv'
 
-/** Formats the Sound tab's Export menu writes. */
+/** Formats the EQ tab's Export menu writes. */
 export type EqExportFormat = 'apo' | 'autoEq' | 'graphicEq' | 'csv'
 
 export type EqLibraryKind = 'my' | 'imported'
 
-/** A saved ("My EQ") or imported EQ in the Sound tab's library rail. */
+/** A saved ("My EQ") or imported EQ in the EQ tab's library rail. */
 export interface EqLibraryEntry {
   id: string
   name: string

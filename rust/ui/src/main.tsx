@@ -12,6 +12,17 @@ import './styles.css'
 
 applyStoredAppearance()
 
+// No WebKit "Reload" menu on the app's chrome; keep the context menu where it
+// helps: in fields and on selected text. Dev builds keep it for Inspect.
+if (import.meta.env.PROD) {
+  window.addEventListener('contextmenu', (event) => {
+    const field = (event.target as Element | null)?.closest?.(
+      'input, textarea, [contenteditable="true"]',
+    )
+    if (!field && !window.getSelection()?.toString()) event.preventDefault()
+  })
+}
+
 const root = document.getElementById('root')
 if (!root) throw new Error('missing #root element')
 

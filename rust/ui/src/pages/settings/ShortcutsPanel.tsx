@@ -9,7 +9,7 @@ const GROUPS: ReadonlyArray<{
     rows: [
       {
         keys: ['⌘/Ctrl', '1–7'],
-        does: 'Go to Home, Calibrate, Sound, Check, Apps, Outputs, Settings',
+        does: 'Go to Home, Calibrate, EQ, Check, Apps, Outputs, Settings',
       },
       { keys: ['←', '→'], does: 'Move between tabs when the tab bar has focus' },
       { keys: ['Home', 'End'], does: 'First or last tab when the tab bar has focus' },

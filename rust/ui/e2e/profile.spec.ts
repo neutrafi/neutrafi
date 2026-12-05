@@ -18,7 +18,7 @@ test('switches the active profile through the chip', async ({ page }) => {
 })
 
 test('saves fine-tune target values to the active profile', async ({ page }) => {
-  await page.getByRole('tab', { name: 'Sound' }).click()
+  await page.getByRole('tab', { name: 'EQ' }).click()
   await page.getByRole('button', { name: 'Target', exact: true }).click()
 
   const bass = page.getByRole('slider', { name: 'Bass' })

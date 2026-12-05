@@ -7,7 +7,7 @@ const calls = (page: Page) =>
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('tab', { name: 'Sound' }).click()
+  await page.getByRole('tab', { name: 'EQ' }).click()
   await expect(page.getByTestId('eq-graph')).toBeVisible()
 })
 

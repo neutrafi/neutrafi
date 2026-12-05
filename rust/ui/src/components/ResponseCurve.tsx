@@ -264,7 +264,7 @@ export function ResponseCurve({
       </div>
       <p className="sr-only">
         Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are corrected, target and measured
-        where present. Values are also available in the Sound tab.
+        where present. Values are also available in the EQ tab.
       </p>
       {headroomLabel && !title && (
         <div className="mt-1.5 flex justify-end">

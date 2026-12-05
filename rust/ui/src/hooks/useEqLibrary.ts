@@ -7,7 +7,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The Sound tab's saved and imported EQs. Mutations rethrow after showing `error`. */
+/** The EQ tab's saved and imported EQs. Mutations rethrow after showing `error`. */
 export function useEqLibrary() {
   const [entries, setEntries] = useState<EqLibraryEntry[]>([])
   const [error, setError] = useState<string | null>(null)

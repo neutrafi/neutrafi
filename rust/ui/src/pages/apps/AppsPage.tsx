@@ -257,7 +257,7 @@ export function AppsPage() {
                     disabled={levelsDisabled}
                     disabledReason={disabledReason}
                     supportsExclusions={supportsExclusions(state.platform)}
-                    onLevelChange={(level) => void run(() => setAppLevel(app.id, level))}
+                    onLevelChange={(level) => run(() => setAppLevel(app.id, level))}
                     onMutedChange={(muted) => void run(() => setAppMuted(app.id, muted))}
                     onRemove={() => setPendingRemove(app)}
                     onOpenExclusions={() => setView('exclusions')}

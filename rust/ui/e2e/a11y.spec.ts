@@ -108,7 +108,7 @@ test('Sound > EQ (graph, inspector, Advanced) has no serious or critical violati
   page,
 }) => {
   await page.goto('/')
-  await page.getByRole('tab', { name: 'Sound' }).click()
+  await page.getByRole('tab', { name: 'EQ' }).click()
   await expect(page.getByTestId('eq-graph')).toBeVisible()
   await expectNoSeriousViolations(page)
 
@@ -121,7 +121,7 @@ test('Sound > EQ (graph, inspector, Advanced) has no serious or critical violati
   await page.getByRole('button', { name: 'Appearance' }).click()
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark')
-  await page.getByRole('tab', { name: 'Sound' }).click()
+  await page.getByRole('tab', { name: 'EQ' }).click()
   await expect(page.getByTestId('eq-node-0')).toBeVisible()
   await expectNoSeriousViolations(page)
 })

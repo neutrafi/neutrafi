@@ -14,10 +14,10 @@ use std::sync::{Mutex, MutexGuard};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const VOLUME_EVENT: &str = "volume://changed";
-/// One volume-key press, like macOS.
-pub const STEP: f32 = 1.0 / 16.0;
-/// Option+Shift volume-key press, like macOS.
-pub const FINE_STEP: f32 = 1.0 / 64.0;
+/// One volume-key press: 2 %, finer than macOS's 1/16 at the user's request.
+pub const STEP: f32 = 0.02;
+/// Option+Shift volume-key press: 1 %.
+pub const FINE_STEP: f32 = 0.01;
 
 /// Payload of `volume://changed` and the volume commands.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -107,6 +107,26 @@ pub fn step_level(level: f32, delta: f32) -> f32 {
     (next * grid).clamp(0.0, 1.0)
 }
 
+/// Step from `level` on the `delta` grid through `set`, which returns the level
+/// the device took. Coarse hardware can round a small step back to where it
+/// was, so keep stepping (at most 4 more grid points) until the level moves.
+fn step_through<E>(
+    level: f32,
+    delta: f32,
+    mut set: impl FnMut(f32) -> Result<f32, E>,
+) -> Result<f32, E> {
+    let mut target = step_level(level, delta);
+    let mut taken = set(target)?;
+    for _ in 0..4 {
+        if (taken - level).abs() > 1e-4 || target <= 0.0 || target >= 1.0 {
+            break;
+        }
+        target = step_level(target, delta);
+        taken = set(target)?;
+    }
+    Ok(taken)
+}
+
 /// Current state of the active output.
 pub fn current(backend: &dyn DeviceBackend, software: &Mutex<CorrectionControl>) -> VolumeChange {
     Active::read(backend).change(software)
@@ -127,8 +147,14 @@ pub fn step(
     }
     match (&active.uid, active.hardware_volume()) {
         (Some(uid), Some(volume)) => {
-            let next = step_level(volume.level, delta);
-            active.volume = Some(backend.set_volume(uid, next)?);
+            let mut applied = None;
+            step_through(volume.level, delta, |target| {
+                let taken = backend.set_volume(uid, target)?;
+                let level = taken.level;
+                applied = Some(taken);
+                Ok(level)
+            })?;
+            active.volume = applied;
         }
         _ => {
             let control = lock(software);
@@ -306,18 +332,49 @@ mod tests {
         Mutex::new(control)
     }
 
+    fn close(actual: f32, expected: f32) -> bool {
+        (actual - expected).abs() < 1e-5
+    }
+
     #[test]
     fn step_level_moves_on_the_grid_and_clamps() {
-        assert_eq!(step_level(0.5, STEP), 0.5625);
-        assert_eq!(step_level(0.5, -STEP), 0.4375);
+        let grid = 1.0 / 16.0;
+        assert_eq!(step_level(0.5, grid), 0.5625);
+        assert_eq!(step_level(0.5, -grid), 0.4375);
         // Off-grid levels snap to the next grid point in the step direction.
-        assert_eq!(step_level(0.53, STEP), 0.5625);
-        assert_eq!(step_level(0.53, -STEP), 0.5);
-        assert_eq!(step_level(1.0, STEP), 1.0);
-        assert_eq!(step_level(0.98, STEP), 1.0);
-        assert_eq!(step_level(0.0, -STEP), 0.0);
-        assert_eq!(step_level(0.5, FINE_STEP), 0.515625);
-        assert_eq!(step_level(0.5, -FINE_STEP), 0.484375);
+        assert_eq!(step_level(0.53, grid), 0.5625);
+        assert_eq!(step_level(0.53, -grid), 0.5);
+        assert_eq!(step_level(1.0, grid), 1.0);
+        assert_eq!(step_level(0.98, grid), 1.0);
+        assert_eq!(step_level(0.0, -grid), 0.0);
+    }
+
+    #[test]
+    fn key_steps_are_two_percent_and_one_percent_fine() {
+        assert!(close(step_level(0.5, STEP), 0.52));
+        assert!(close(step_level(0.5, -STEP), 0.48));
+        assert!(close(step_level(0.53, STEP), 0.54));
+        assert!(close(step_level(0.53, -STEP), 0.52));
+        assert!(close(step_level(0.99, STEP), 1.0));
+        assert!(close(step_level(0.5, FINE_STEP), 0.51));
+        assert!(close(step_level(0.5, -FINE_STEP), 0.49));
+    }
+
+    #[test]
+    fn step_through_skips_grid_points_coarse_hardware_rounds_away() {
+        // A device with 1/16 hardware steps rounds 0.52 back to 0.5.
+        let coarse = |target: f32| Ok::<f32, ()>((target * 16.0).round() / 16.0);
+        assert_eq!(step_through(0.5, STEP, coarse), Ok(0.5625));
+        assert_eq!(step_through(0.5, -STEP, coarse), Ok(0.4375));
+        // A device that ignores writes stops after a few tries.
+        let mut writes = 0;
+        let stuck = step_through(0.5, STEP, |_| {
+            writes += 1;
+            Ok::<f32, ()>(0.5)
+        });
+        assert_eq!((stuck, writes), (Ok(0.5), 5));
+        // A fine device takes the first step.
+        assert!(close(step_through(0.5, STEP, Ok::<f32, ()>).unwrap(), 0.52));
     }
 
     #[test]
@@ -325,10 +382,10 @@ mod tests {
         let backend = output(hardware(0.5), None);
         let sw = software(0.25);
         let change = step(&backend, &sw, STEP).unwrap();
-        assert_eq!(change.level, 0.5625);
+        assert!(close(change.level, 0.52));
         assert_eq!(change.path, "usb");
         assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
-        assert_eq!(backend.get_volume("out").unwrap().unwrap().level, 0.5625);
+        assert!(close(backend.get_volume("out").unwrap().unwrap().level, 0.52));
         assert_eq!(lock(&sw).software_volume(), 0.25);
     }
 
@@ -344,8 +401,8 @@ mod tests {
             let sw = software(0.5);
             let change = step(&backend, &sw, -FINE_STEP).unwrap();
             assert_eq!(change.path, "software");
-            assert_eq!(change.level, 0.484375);
-            assert_eq!(lock(&sw).software_volume(), 0.484375);
+            assert!(close(change.level, 0.49));
+            assert!(close(lock(&sw).software_volume(), 0.49));
         }
     }
 
@@ -355,7 +412,7 @@ mod tests {
         let sw = software(1.0);
         let change = step(&backend, &sw, -STEP).unwrap();
         assert_eq!(change.path, "software");
-        assert_eq!(change.level, 0.9375);
+        assert!(close(change.level, 0.98));
         assert_eq!(change.device_name, None);
     }
 

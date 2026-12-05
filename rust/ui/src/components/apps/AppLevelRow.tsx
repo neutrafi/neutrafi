@@ -1,9 +1,10 @@
 import { MoreHorizontal, ShieldOff, Trash2, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import type { AppLevel } from '@/lib/appsApi'
 import { cn } from '@/lib/utils'
+import { VolumeThrottle } from '@/lib/volumeThrottle'
 
 const STATUS: Record<AppLevel['status'], { label: string; tone: StatusTone }> = {
   active: { label: 'Active', tone: 'live' },
@@ -17,7 +18,8 @@ interface AppLevelRowProps {
   disabled: boolean
   disabledReason?: string | null
   supportsExclusions: boolean
-  onLevelChange: (level: number) => void
+  /** Resolves once the level is applied, so the slider can drop its draft. */
+  onLevelChange: (level: number) => void | Promise<void>
   onMutedChange: (muted: boolean) => void
   onRemove: () => void
   onOpenExclusions: () => void
@@ -40,6 +42,28 @@ export function AppLevelRow({
   const excluded = app.status === 'excluded'
   const status = STATUS[app.status]
   const effectiveDisabled = disabled || excluded
+
+  // While dragging, show the thumb where the pointer is and send at most one
+  // level per 50 ms; replies that arrive mid-drag cannot pull it back.
+  const [draft, setDraft] = useState<number | null>(null)
+  const changeRef = useRef(onLevelChange)
+  useLayoutEffect(() => {
+    changeRef.current = onLevelChange
+  })
+  const throttleRef = useRef<VolumeThrottle | null>(null)
+  const throttle = () =>
+    (throttleRef.current ??= new VolumeThrottle({
+      intervalMs: 50,
+      commit: (level) => changeRef.current(level),
+    }))
+  useEffect(() => () => throttleRef.current?.cancel(), [])
+  const level = draft ?? app.level
+  const settle = () => {
+    if (draft === null) return
+    void throttle()
+      .flush()
+      .finally(() => setDraft(null))
+  }
 
   useEffect(() => {
     if (!menuOpen) return
@@ -130,14 +154,21 @@ export function AppLevelRow({
             min={0}
             max={100}
             step={1}
-            value={app.level}
+            value={level}
             disabled={effectiveDisabled}
             aria-label={`${app.name} level`}
-            aria-valuetext={`${app.level} percent, attenuation only${app.muted ? ', muted' : ''}`}
-            style={{ '--range-progress': `${app.level}%` } as CSSProperties}
-            onChange={(event) => onLevelChange(Number(event.target.value))}
+            aria-valuetext={`${level} percent, attenuation only${app.muted ? ', muted' : ''}`}
+            style={{ '--range-progress': `${level}%` } as CSSProperties}
+            onChange={(event) => {
+              const next = Number(event.target.value)
+              setDraft(next)
+              throttle().push(next)
+            }}
+            onPointerUp={settle}
+            onKeyUp={settle}
+            onBlur={settle}
           />
-          <span className="w-9 text-right font-mono text-[10px] tabular-nums">{app.level}%</span>
+          <span className="w-9 text-right font-mono text-[10px] tabular-nums">{level}%</span>
         </div>
       )}
 

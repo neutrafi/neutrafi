@@ -7,12 +7,10 @@ import {
   type VolumeChange,
 } from '@/lib/volumeApi'
 
-export const OSD_SEGMENTS = 16
-
-/** Lit segments for a 0–1 level; a muted output lights none. */
-export function litSegments(level: number, muted: boolean): number {
-  if (muted) return 0
-  return Math.round(Math.max(0, Math.min(1, level)) * OSD_SEGMENTS)
+/** Bar fill for a 0–1 level; a muted output shows an empty bar. */
+export function barFill(level: number, muted: boolean): number {
+  if (muted || !Number.isFinite(level)) return 0
+  return Math.max(0, Math.min(1, level))
 }
 
 function SpeakerIcon({ level, muted }: { level: number; muted: boolean }) {
@@ -50,54 +48,64 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
   }, [])
 
   if (!volume) return null
-  const lit = litSegments(volume.level, volume.muted)
+  const fill = barFill(volume.level, volume.muted)
   const percent = Math.round(Math.max(0, Math.min(1, volume.level)) * 100)
 
+  // Layout follows 28-liquid-glass.mjs: speaker disc, name over a continuous
+  // bar, path label over the level. The bar scales on the compositor so 1 %
+  // steps animate without layout.
   return (
     <div className="flex h-screen w-screen items-center justify-center p-1">
       <div
         role="status"
         aria-label={volume.muted ? 'Volume muted' : `Volume ${percent} percent`}
         data-testid="osd"
-        className="flex h-full w-full items-center gap-3 rounded-full border border-[var(--nf-color-border-subtle)] bg-[var(--nf-hud-bg)] px-4 text-[var(--nf-hud-fg)]"
+        className="flex h-full w-full items-center gap-3 rounded-full border border-[var(--nf-color-border-subtle)] bg-[var(--nf-hud-bg)] pl-2 pr-4 text-[var(--nf-hud-fg)]"
       >
-        <SpeakerIcon level={volume.level} muted={volume.muted} />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-baseline justify-between gap-2 text-[11px] leading-[14px]">
+        <span
+          className={
+            volume.muted
+              ? 'nf-control flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--nf-color-feedback-danger-surface)] text-[var(--nf-color-feedback-danger)]'
+              : 'nf-control flex h-9 w-9 shrink-0 items-center justify-center rounded-full'
+          }
+        >
+          <SpeakerIcon level={volume.level} muted={volume.muted} />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <span
+            className="truncate text-[11px] font-medium leading-[14px]"
+            data-testid="osd-device"
+          >
+            {volume.deviceName ?? 'Output'}
+          </span>
+          <div
+            className="h-[4px] overflow-hidden rounded-full bg-[var(--nf-color-border-default)]"
+            aria-hidden="true"
+          >
             <span
-              className="truncate text-[var(--nf-color-text-secondary)]"
-              data-testid="osd-device"
-            >
-              {volume.deviceName ?? 'Output'}
-            </span>
-            <span
-              className="shrink-0 font-medium text-[var(--nf-color-text-secondary)]"
-              data-testid="osd-path"
-            >
-              {volumePathLabel(volume.path)}
-            </span>
+              data-testid="osd-fill"
+              className="block h-full w-full origin-left rounded-full bg-[var(--nf-hud-bar)] transition-transform duration-100 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${fill})` }}
+            />
           </div>
-          <div className="flex items-center gap-2">
-            <div className="flex flex-1 gap-[2px]" aria-hidden="true">
-              {Array.from({ length: OSD_SEGMENTS }, (_, index) => (
-                <span
-                  key={index}
-                  data-lit={index < lit}
-                  className={
-                    index < lit
-                      ? 'h-[6px] flex-1 rounded-[1px] bg-[var(--nf-hud-bar)]'
-                      : 'h-[6px] flex-1 rounded-[1px] bg-[var(--nf-color-border-default)]'
-                  }
-                />
-              ))}
-            </div>
-            <span
-              className="w-[40px] shrink-0 text-right font-mono text-[12px] tabular-nums"
-              data-testid="osd-percent"
-            >
-              {volume.muted ? 'Muted' : `${percent}%`}
-            </span>
-          </div>
+        </div>
+        <div className="flex shrink-0 flex-col items-end gap-0.5">
+          <span
+            className="text-[10px] font-medium uppercase leading-3 tracking-wide text-[var(--nf-color-text-secondary)]"
+            data-testid="osd-path"
+          >
+            {volumePathLabel(volume.path)}
+          </span>
+          <span
+            className={
+              volume.muted
+                ? 'text-[11px] font-semibold leading-4 text-[var(--nf-color-feedback-danger)]'
+                : 'font-mono text-[14px] font-semibold leading-4 tabular-nums'
+            }
+            data-testid="osd-percent"
+          >
+            {volume.muted ? 'Muted' : percent}
+          </span>
         </div>
       </div>
     </div>

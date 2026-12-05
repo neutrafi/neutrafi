@@ -800,12 +800,19 @@
 /* Solid unless a native material is behind the page. */
 html {
   background: var(--nf-color-surface-base);
+  /* A desktop window does not rubber-band past its edges. */
+  overscroll-behavior: none;
 }
 
 :root[data-glass='native'] {
   background:
     linear-gradient(180deg, var(--nf-glass-sheen), transparent 160px),
     var(--nf-color-surface-window);
+}
+
+/* macOS main window: the traffic lights sit inside the header (Overlay title bar). */
+:root[data-os='mac'][data-glass='native'][data-view='main'] .nf-titlebar {
+  padding-left: 84px;
 }
 
 /* The popover and OSD windows are transparent; only their glass panel paints. */
@@ -825,6 +832,16 @@ body {
   line-height: var(--nf-type-body-line, 20px);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+  overscroll-behavior: none;
+  /* Like native controls, labels are not drag-selectable; fields, code and
+     error messages stay copyable. */
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:where(input, textarea, [contenteditable='true'], pre, code, [role='alert'], .select-text) {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 h1,

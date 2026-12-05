@@ -1,4 +1,4 @@
-//! The Sound tab's EQ library, EQ file import preview and export.
+//! The EQ tab's EQ library, EQ file import preview and export.
 //!
 //! Saved ("My EQ") and imported EQs live as one JSON document each under
 //! `<app data>/eq-library/<id>.json`, written atomically (temporary file, then

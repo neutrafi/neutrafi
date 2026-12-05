@@ -16,10 +16,10 @@ describe('App', () => {
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
-  it('switches to the Sound tab and adds a band from the inspector empty state', async () => {
+  it('switches to the EQ tab and adds a band from the inspector empty state', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('tab', { name: 'Sound' }))
-    expect(await screen.findByRole('heading', { name: 'Sound' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('tab', { name: 'EQ' }))
+    expect(await screen.findByRole('heading', { name: 'EQ' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Graphic' }))
     expect(screen.getByText('Graphic EQ')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Parametric' }))

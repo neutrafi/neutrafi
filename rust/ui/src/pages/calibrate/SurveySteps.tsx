@@ -2457,7 +2457,7 @@ function QuickReviewStep({ state, engine }: StepProps) {
         </dl>
         <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Applying saves the profile, turns it on and runs one quick check. You can change the
-          target or limits later in Sound.
+          target or limits later in EQ.
         </p>
       </Panel>
       <Details summary="Details" testId="quick-review-details">

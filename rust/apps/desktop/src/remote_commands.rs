@@ -942,7 +942,7 @@ mod tests {
         // A volume key on the Mac is reported without a phone command.
         volume_control::step(&devices, &control, volume_control::STEP).unwrap();
         let state = backend.state();
-        assert_eq!(state.volume, 75.0);
+        assert_eq!(state.volume, 74.0);
         assert!(!state.mute, "a key step unmutes, like macOS");
         let _ = fs::remove_dir_all(root);
     }

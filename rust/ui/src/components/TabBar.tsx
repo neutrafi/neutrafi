@@ -12,7 +12,7 @@ export interface AppTab {
 export const APP_TABS: ReadonlyArray<AppTab> = [
   { id: 'home', label: 'Home', shortcut: '⌘1' },
   { id: 'calibrate', label: 'Calibrate', shortcut: '⌘2' },
-  { id: 'sound', label: 'Sound', shortcut: '⌘3' },
+  { id: 'sound', label: 'EQ', shortcut: '⌘3' },
   { id: 'check', label: 'Check', shortcut: '⌘4' },
   { id: 'apps', label: 'Apps', shortcut: '⌘5' },
   { id: 'outputs', label: 'Outputs', shortcut: '⌘6' },

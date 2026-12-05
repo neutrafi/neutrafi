@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
-import { OsdView, litSegments } from './OsdView'
+import { OsdView, barFill } from './OsdView'
 
 vi.mock('@/lib/volumeApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/volumeApi')>()),
@@ -17,8 +17,8 @@ const change = (overrides: Partial<VolumeChange> = {}): VolumeChange => ({
   ...overrides,
 })
 
-function lit(): number {
-  return document.querySelectorAll('[data-lit="true"]').length
+function fill(): string {
+  return screen.getByTestId('osd-fill').style.transform
 }
 
 describe('OsdView', () => {
@@ -34,22 +34,22 @@ describe('OsdView', () => {
       })
   })
 
-  it('maps level to 16 segments', () => {
-    expect(litSegments(0, false)).toBe(0)
-    expect(litSegments(0.5, false)).toBe(8)
-    expect(litSegments(1, false)).toBe(16)
-    expect(litSegments(1.4, false)).toBe(16)
-    expect(litSegments(0.8, true)).toBe(0)
+  it('fills the bar continuously so 1 % steps show', () => {
+    expect(barFill(0, false)).toBe(0)
+    expect(barFill(0.51, false)).toBe(0.51)
+    expect(barFill(1.4, false)).toBe(1)
+    expect(barFill(0.8, true)).toBe(0)
+    expect(barFill(Number.NaN, false)).toBe(0)
   })
 
   it('renders nothing until a volume is known, then the current volume', async () => {
     vi.mocked(getVolume).mockResolvedValue(change({ level: 0.25, path: 'usb' }))
     const { container } = render(<OsdView />)
     expect(container).toBeEmptyDOMElement()
-    await waitFor(() => expect(screen.getByTestId('osd-percent')).toHaveTextContent('25%'))
+    await waitFor(() => expect(screen.getByTestId('osd-percent')).toHaveTextContent('25'))
     expect(screen.getByTestId('osd-path')).toHaveTextContent('USB')
     expect(screen.getByTestId('osd-device')).toHaveTextContent('Studio Display')
-    expect(lit()).toBe(4)
+    expect(fill()).toBe('scaleX(0.25)')
   })
 
   it('follows volume://changed, including mute and the software path', async () => {
@@ -58,14 +58,14 @@ describe('OsdView', () => {
     await waitFor(() => expect(subscribeVolumeChanges).toHaveBeenCalled())
 
     act(() => emit(change({ level: 0.75, path: 'software', deviceName: null })))
-    expect(screen.getByTestId('osd-percent')).toHaveTextContent('75%')
+    expect(screen.getByTestId('osd-percent')).toHaveTextContent('75')
     expect(screen.getByTestId('osd-path')).toHaveTextContent('Software')
     expect(screen.getByTestId('osd-device')).toHaveTextContent('Output')
-    expect(lit()).toBe(12)
+    expect(fill()).toBe('scaleX(0.75)')
 
     act(() => emit(change({ muted: true })))
     expect(screen.getByTestId('osd-percent')).toHaveTextContent('Muted')
     expect(screen.getByRole('status')).toHaveAccessibleName('Volume muted')
-    expect(lit()).toBe(0)
+    expect(fill()).toBe('scaleX(0)')
   })
 })

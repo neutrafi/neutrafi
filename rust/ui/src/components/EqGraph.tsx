@@ -238,6 +238,7 @@ export function EqGraph({
   }
 
   // Wheel / trackpad pinch over a node adjusts Q. Needs a non-passive listener.
+  const wheelQ = useRef<{ index: number; q: number } | null>(null)
   useEffect(() => {
     const el = overlayRef.current
     if (!el) return
@@ -249,14 +250,54 @@ export function EqGraph({
       if (!band) return
       event.preventDefault()
       onSelect(index)
-      const q = qFromWheel(band.q, event.deltaY, event.ctrlKey)
+      // Carry the unrounded Q between events: rounding each one to 0.01 would
+      // swallow slow trackpad scrolls.
+      const kept = wheelQ.current
+      const start = kept?.index === index && roundQ(kept.q) === band.q ? kept.q : band.q
+      const raw = qFromWheel(start, event.deltaY, event.ctrlKey)
+      wheelQ.current = { index, q: raw }
+      const q = roundQ(raw)
       if (q !== band.q) {
         onPreview(index, { q })
         scheduleCommit()
       }
     }
+    // WebKit (the macOS app) reports a trackpad pinch as gesture events with a
+    // `scale`, not as ctrl+wheel like Chromium.
+    let pinch: { index: number; q: number } | null = null
+    const onGestureStart = (event: Event) => {
+      const node = (event.target as HTMLElement).closest<HTMLElement>('[data-band-index]')
+      const index = Number(node?.dataset.bandIndex)
+      const band = node ? bandsRef.current[index] : undefined
+      if (!band) return
+      event.preventDefault()
+      onSelect(index)
+      pinch = { index, q: band.q }
+    }
+    const onGestureChange = (event: Event) => {
+      if (!pinch) return
+      event.preventDefault()
+      const scale = (event as Event & { scale?: number }).scale ?? 1
+      const q = roundQ(clampField('q', pinch.q * scale).value)
+      const band = bandsRef.current[pinch.index]
+      if (band && q !== band.q) {
+        onPreview(pinch.index, { q })
+        scheduleCommit()
+      }
+    }
+    const onGestureEnd = () => {
+      pinch = null
+    }
     el.addEventListener('wheel', onWheel, { passive: false })
-    return () => el.removeEventListener('wheel', onWheel)
+    el.addEventListener('gesturestart', onGestureStart)
+    el.addEventListener('gesturechange', onGestureChange)
+    el.addEventListener('gestureend', onGestureEnd)
+    return () => {
+      el.removeEventListener('wheel', onWheel)
+      el.removeEventListener('gesturestart', onGestureStart)
+      el.removeEventListener('gesturechange', onGestureChange)
+      el.removeEventListener('gestureend', onGestureEnd)
+    }
   }, [onPreview, onSelect, scheduleCommit])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>, index: number) => {
