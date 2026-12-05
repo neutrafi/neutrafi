@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { TabBar } from './src/components/TabBar';
+import { backdrop } from './src/components/ui';
 import { CalibrateScreen } from './src/screens/CalibrateScreen';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { PairScreen } from './src/screens/PairScreen';
@@ -17,7 +18,7 @@ function Root() {
 
   if (phase === 'boot') {
     return (
-      <View style={{ flex: 1, backgroundColor: theme.color.base, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+      <View style={[backdrop(theme), { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }]}>
         <ActivityIndicator color={theme.color.accent} />
         <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       </View>
@@ -34,7 +35,7 @@ function Root() {
   }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.color.base }} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[backdrop(theme), { flex: 1 }]} edges={['top', 'left', 'right']}>
       <View style={styles.content}>
         {tab === 'home' ? <HomeScreen /> : tab === 'calibrate' ? <CalibrateScreen /> : <SettingsScreen />}
       </View>

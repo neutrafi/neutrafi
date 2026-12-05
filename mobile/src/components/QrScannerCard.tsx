@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useTheme } from '../theme/ThemeProvider';
-import { Body, Button, Card, Meta } from './ui';
+import { Body, Button, Card, Meta, well } from './ui';
 
 function Corners({ color }: { color: string }) {
   const corner = { position: 'absolute' as const, width: 24, height: 24, borderColor: color };
@@ -68,9 +68,24 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
           </View>
           <Pressable
             onPress={() => setScanning(false)}
-            style={{ position: 'absolute', bottom: 12, alignSelf: 'center', backgroundColor: '#00000099', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 }}
+            style={{
+              position: 'absolute',
+              bottom: 14,
+              alignSelf: 'center',
+              minHeight: 44,
+              justifyContent: 'center',
+              backgroundImage: 'linear-gradient(180deg, #3A3B44E6, #1C1D23E6)',
+              borderWidth: 1,
+              borderTopColor: '#FFFFFF66',
+              borderLeftColor: '#FFFFFF33',
+              borderRightColor: '#FFFFFF33',
+              borderBottomColor: '#FFFFFF14',
+              borderRadius: 22,
+              paddingHorizontal: 18,
+              boxShadow: '0px 6px 18px rgba(0, 0, 0, 0.45)',
+            }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 12 }}>Cancel scan</Text>
+            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '600' }}>Cancel scan</Text>
           </Pressable>
         </View>
       </Card>
@@ -79,16 +94,18 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
 
   return (
     <Card>
-      <View style={styles.qrFrame}>
-        <DecorativeQr color="#14171B" />
-        <View style={StyleSheet.absoluteFill}>
-          <Corners color={theme.color.accent} />
+      <View style={[well(theme, theme.radius.tile), styles.qrFrame]}>
+        <View style={styles.qrPaper}>
+          <DecorativeQr color="#14171B" />
+        </View>
+        <View style={styles.qrCorners} pointerEvents="none">
+          <Corners color={theme.color.accentInk} />
         </View>
       </View>
       <View style={{ alignItems: 'center', gap: 8, marginTop: 14 }}>
-        <Body style={{ textAlign: 'center', fontWeight: '500' }}>Scan the code on your Mac</Body>
+        <Body style={{ textAlign: 'center', fontWeight: '600', fontSize: 15 }}>Scan the code on your Mac</Body>
         <Meta style={{ textAlign: 'center' }}>Open Neutrafi → Settings → Pair phone</Meta>
-        <Button label="Scan QR code" variant="secondary" height={44} onPress={start} style={{ alignSelf: 'stretch', marginTop: 4 }} />
+        <Button label="Scan QR code" variant="secondary" height={48} onPress={start} style={{ alignSelf: 'stretch', marginTop: 4 }} />
         {cameraError ? <Meta style={{ color: theme.color.warning, textAlign: 'center' }}>{cameraError}</Meta> : null}
         {permission && !permission.granted && permission.canAskAgain === false && !cameraError ? (
           <Meta style={{ textAlign: 'center' }}>Camera is off. Use the six-digit code below.</Meta>
@@ -100,15 +117,26 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
 
 const styles = StyleSheet.create({
   qrFrame: {
-    height: 190,
-    borderRadius: 12,
+    height: 200,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrPaper: {
+    width: 166,
+    height: 166,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 20,
+  },
+  qrCorners: {
+    position: 'absolute',
+    width: 196,
+    height: 186,
+    alignSelf: 'center',
   },
   cameraFrame: {
-    height: 230,
+    height: 260,
     backgroundColor: '#0B0B0D',
   },
   cameraOverlay: {

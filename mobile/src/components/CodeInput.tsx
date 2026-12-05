@@ -2,6 +2,8 @@ import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { alpha } from '../theme/tokens';
+import { glass, rimColor } from './ui';
 
 /** Six boxes backed by one hidden numeric input. */
 export function CodeInput({
@@ -31,14 +33,17 @@ export function CodeInput({
             key={`digit-${index}`}
             style={[
               styles.box,
-              {
-                borderColor: active ? theme.color.focus : theme.color.borderStrong,
-                backgroundColor: theme.color.raised,
-                borderRadius: theme.radius.control,
-              },
+              glass(theme.glass.control, theme.radius.tile),
+              active
+                ? {
+                    ...rimColor(theme.color.accent),
+                    borderWidth: 1.5,
+                    boxShadow: `${theme.glass.control.shadow}, 0px 0px 14px ${alpha(theme.color.accent, 0.4 * theme.glowK)}`,
+                  }
+                : null,
             ]}
           >
-            <Text style={{ color: theme.color.ink, fontFamily: theme.font.mono, fontSize: 21 }}>
+            <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 24, fontWeight: '500', fontVariant: ['tabular-nums'] }}>
               {digit.trim()}
             </Text>
           </View>
@@ -70,8 +75,7 @@ const styles = StyleSheet.create({
   },
   box: {
     flex: 1,
-    height: 52,
-    borderWidth: 1,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
   },

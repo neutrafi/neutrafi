@@ -1,12 +1,37 @@
 import React, { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 
-import { Button, Card, Divider, Eyebrow, Meta, Screen, SectionTitle, StatusBadge, Title } from '../components/ui';
+import {
+  accentPill,
+  backdrop,
+  Body,
+  Button,
+  Card,
+  Divider,
+  Dot,
+  Eyebrow,
+  Meta,
+  Screen,
+  SectionTitle,
+  StatusBadge,
+  Title,
+} from '../components/ui';
 import { PROTOCOL_VERSION } from '../protocol/types';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
 
 const APP_VERSION = '1.0.0';
+
+function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
+  const { theme } = useTheme();
+  return (
+    <Pressable accessibilityRole="button" onPress={onPress} style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Text style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600' }}>{label} →</Text>
+    </Pressable>
+  );
+}
 
 export function SettingsScreen() {
   const { theme } = useTheme();
@@ -16,36 +41,43 @@ export function SettingsScreen() {
 
   return (
     <Screen>
-      <View style={{ gap: 4 }}>
+      <View style={{ gap: 2 }}>
         <Title>Settings</Title>
         <Meta>Companion app · local only</Meta>
       </View>
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={{ width: 44, height: 44, borderRadius: 13, backgroundColor: theme.color.accentSubtle, alignItems: 'center', justifyContent: 'center' }}>
-            <View style={{ width: 18, height: 18, borderRadius: 9, borderWidth: 3, borderColor: theme.color.accent }} />
+          <View style={[accentPill(theme, 13), { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }]}>
+            {/* app-mark from design/icons/svg */}
+            <Svg width={26} height={26} viewBox="0 0 24 24" fill="none">
+              <Path d="M12 2.5 C6.75 2.5 2.5 6.75 2.5 12 C2.5 17.25 6.75 21.5 12 21.5 C17.25 21.5 21.5 17.25 21.5 12" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinecap="round" />
+              <Path d="M8 9 H10.3 L13.8 6 V18 L10.3 15 H8 Z" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinejoin="round" />
+              <Path d="M16 9.7 C17.4 10.7 17.4 13.3 16 14.3" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinecap="round" />
+            </Svg>
           </View>
           <View style={{ flex: 1 }}>
             <SectionTitle>Neutrafi Remote</SectionTitle>
-            <Meta style={{ marginTop: 3 }}>{APP_VERSION} · separate companion client</Meta>
+            <Meta style={{ marginTop: 2 }}>{APP_VERSION} · separate companion client</Meta>
           </View>
           <Meta>iOS · Android</Meta>
         </View>
         <Divider />
-        <View style={{ gap: 4 }}>
+        <View style={{ gap: 6 }}>
           <Eyebrow>Paired desktop</Eyebrow>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={{ color: theme.color.ink, fontSize: 13, fontWeight: '500' }}>{desktopName}</Text>
+            <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>{desktopName}</Text>
             <StatusBadge label={connection === 'connected' ? 'Connected' : 'Offline'} tone={connection === 'connected' ? 'live' : 'neutral'} />
           </View>
-          <Meta>{snapshot?.output?.name ?? 'No output'} · local protocol v{PROTOCOL_VERSION}</Meta>
+          <Meta>
+            {snapshot?.output?.name ?? 'No output'} · local protocol v{PROTOCOL_VERSION}
+          </Meta>
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button label="Reconnect" variant="secondary" height={44} onPress={openPair} style={{ flex: 1 }} />
           <Button
             label="Forget"
-            variant="secondary"
+            variant="danger"
             height={44}
             onPress={() =>
               Alert.alert('Forget this Mac?', 'The pairing token and certificate pin will be deleted from this phone.', [
@@ -58,98 +90,102 @@ export function SettingsScreen() {
         </View>
       </Card>
 
-      <Card style={{ gap: 8 }}>
+      <Card style={{ gap: 6 }}>
         <Eyebrow>Licence</Eyebrow>
         <SectionTitle>MIT / Apache-2.0</SectionTitle>
-        <Text style={{ color: theme.color.inkSecondary, fontSize: 11.5, lineHeight: 17 }}>
+        <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
           The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop app stays AGPL-3.0-only. Design token values are reused from the
           Neutrafi design system.
-        </Text>
-        <Pressable onPress={() => setLicencesOpen(true)} style={{ minHeight: 36, justifyContent: 'center' }}>
-          <Text style={{ color: theme.color.accent, fontSize: 11, fontWeight: '600' }}>Open source licences →</Text>
-        </Pressable>
+        </Body>
+        <LinkRow label="Open source licences" onPress={() => setLicencesOpen(true)} />
       </Card>
 
-      <Card style={{ gap: 8 }}>
+      <Card style={{ gap: 6 }}>
         <Eyebrow>Protocol</Eyebrow>
         <SectionTitle>Local protocol v{PROTOCOL_VERSION}</SectionTitle>
-        <Text style={{ color: theme.color.inkSecondary, fontSize: 11.5, lineHeight: 17 }}>
+        <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
           Versioned and documented. Local-network only: no cloud relay, no account, no telemetry. Pairing tokens stay on this phone.
-        </Text>
-        <Pressable onPress={() => setProtocolOpen(true)} style={{ minHeight: 36, justifyContent: 'center' }}>
-          <Text style={{ color: theme.color.accent, fontSize: 11, fontWeight: '600' }}>Read the protocol →</Text>
-        </Pressable>
+        </Body>
+        <LinkRow label="Read the protocol" onPress={() => setProtocolOpen(true)} />
       </Card>
 
       <Card tone="live" style={{ gap: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Text style={{ color: theme.color.live, fontSize: 15 }}>◈</Text>
-          <Text style={{ color: theme.color.ink, fontSize: 12, fontWeight: '600' }}>No account · no telemetry · no uploads</Text>
+          <Dot color={theme.signal.live} />
+          <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>No account · no telemetry · no uploads</Text>
         </View>
-        <Text style={{ color: theme.color.inkTertiary, fontSize: 10, lineHeight: 15 }}>The phone never processes or uploads desktop audio. App theme follows your phone.</Text>
+        <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
+          The phone never processes or uploads desktop audio. App theme follows your phone.
+        </Body>
       </Card>
 
-      <Button label="Open source licences" variant="secondary" height={44} onPress={() => setLicencesOpen(true)} />
-      <Meta style={{ textAlign: 'center' }}>Neutrafi Remote {APP_VERSION} · local protocol v{PROTOCOL_VERSION}</Meta>
+      <Button label="Open source licences" variant="secondary" height={48} onPress={() => setLicencesOpen(true)} />
+      <Meta style={{ textAlign: 'center' }}>
+        Neutrafi Remote {APP_VERSION} · local protocol v{PROTOCOL_VERSION}
+      </Meta>
 
       <Modal visible={licencesOpen} animationType="slide" onRequestClose={() => setLicencesOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: theme.color.base }}>
-          <View style={{ padding: 24, paddingBottom: 8 }}>
+        <SafeAreaView style={[backdrop(theme), { flex: 1 }]}>
+          <View style={{ padding: 20, paddingBottom: 8 }}>
             <Title style={{ fontSize: 24 }}>Licences</Title>
             <Meta style={{ marginTop: 4 }}>Neutrafi Remote is MIT OR Apache-2.0.</Meta>
           </View>
-          <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 8, gap: 12 }}>
+          <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, gap: 12 }}>
             <Card style={{ gap: 6 }}>
               <SectionTitle>Neutrafi Remote</SectionTitle>
               <Meta>MIT OR Apache-2.0</Meta>
-              <Text style={{ color: theme.color.inkSecondary, fontSize: 11, lineHeight: 16 }}>
+              <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
                 See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop Neutrafi app is licensed AGPL-3.0-only separately; this companion does not link or copy GPL code.
-              </Text>
+              </Body>
             </Card>
-            {[
-              ['Expo', 'MIT'],
-              ['React Native', 'MIT'],
-              ['react-native-svg', 'MIT'],
-              ['expo-camera', 'MIT'],
-              ['expo-secure-store', 'MIT'],
-              ['react-native-safe-area-context', 'MIT'],
-            ].map(([name, licence]) => (
-              <View key={name} style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 32, alignItems: 'center' }}>
-                <Text style={{ color: theme.color.ink, fontSize: 12 }}>{name}</Text>
-                <Meta>{licence}</Meta>
-              </View>
-            ))}
+            <Card style={{ paddingVertical: 6 }}>
+              {[
+                ['Expo', 'MIT'],
+                ['React Native', 'MIT'],
+                ['react-native-svg', 'MIT'],
+                ['expo-camera', 'MIT'],
+                ['expo-secure-store', 'MIT'],
+                ['react-native-safe-area-context', 'MIT'],
+              ].map(([name, licence], index) => (
+                <View key={name}>
+                  {index ? <Divider /> : null}
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 40, alignItems: 'center' }}>
+                    <Text style={{ color: theme.color.ink, fontSize: 14 }}>{name}</Text>
+                    <Meta>{licence}</Meta>
+                  </View>
+                </View>
+              ))}
+            </Card>
             <Meta>Full third-party notices are in mobile/NOTICE.</Meta>
-            <Button label="Done" height={44} onPress={() => setLicencesOpen(false)} />
+            <Button label="Done" height={48} onPress={() => setLicencesOpen(false)} />
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </Modal>
 
       <Modal visible={protocolOpen} animationType="slide" onRequestClose={() => setProtocolOpen(false)}>
-        <View style={{ flex: 1, backgroundColor: theme.color.base }}>
-          <ScrollView contentContainerStyle={{ padding: 24, gap: 14 }}>
+        <SafeAreaView style={[backdrop(theme), { flex: 1 }]}>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
             <Title style={{ fontSize: 24 }}>Local protocol v{PROTOCOL_VERSION}</Title>
             <Meta>neutrafi.remote · docs/protocol/LOCAL_PROTOCOL.md</Meta>
-            <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 20 }}>
+            <Body style={{ fontSize: 14, lineHeight: 21 }}>
               Discovery uses mDNS/DNS-SD `_neutrafi._tcp`. Pairing is a QR code or six-digit code, and the WebSocket transport is TLS with a pinned
               certificate fingerprint. Messages are JSON with a version, request ids and server events.
-            </Text>
-            <Text style={{ color: theme.color.inkSecondary, fontSize: 12, lineHeight: 19 }}>
+            </Body>
+            <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
               Control covers volume, mute, Correction, hold-to-bypass, profiles and state snapshots. Survey capture is 48 kHz mono f32 in chunks with
               sequence numbers and SHA-256. There is no cloud, account or telemetry path.
-            </Text>
+            </Body>
             <Card style={{ gap: 6 }}>
               <Eyebrow>Privacy</Eyebrow>
-              <Text style={{ color: theme.color.inkSecondary, fontSize: 11, lineHeight: 16 }}>
+              <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
                 LAN only. The phone never receives or processes desktop playback audio and never uploads captures. Captures travel phone → desktop for the
                 survey only.
-              </Text>
+              </Body>
             </Card>
-            <Button label="Done" height={44} onPress={() => setProtocolOpen(false)} />
+            <Button label="Done" height={48} onPress={() => setProtocolOpen(false)} />
           </ScrollView>
-        </View>
+        </SafeAreaView>
       </Modal>
     </Screen>
   );
 }
-

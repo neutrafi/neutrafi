@@ -11,6 +11,70 @@ import {
 } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { alpha, type GlassLayer, type Theme } from '../theme/tokens';
+
+/** Glass surface: gradient fill, rim bright on top and fading down, layered shadow. */
+export function glass(layer: GlassLayer, radius: number): ViewStyle {
+  return {
+    borderRadius: radius,
+    borderWidth: 1,
+    borderTopColor: layer.rim[0],
+    borderLeftColor: layer.rim[1],
+    borderRightColor: layer.rim[1],
+    borderBottomColor: layer.rim[2],
+    backgroundColor: layer.color,
+    backgroundImage: layer.fill,
+    boxShadow: layer.shadow,
+  };
+}
+
+/** One rim colour on every side; per-side colours from glass() would otherwise win. */
+export function rimColor(color: string): ViewStyle {
+  return { borderTopColor: color, borderLeftColor: color, borderRightColor: color, borderBottomColor: color };
+}
+
+/** Status-tinted glass (warning strip, live note, muted button). */
+export function tinted(theme: Theme, color: string, radius: number): ViewStyle {
+  const [top, bottom, rim] = theme.tint;
+  return {
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: alpha(color, rim),
+    backgroundImage: `linear-gradient(180deg, ${alpha(color, top)}, ${alpha(color, bottom)})`,
+    boxShadow: `inset 0px 1px 0px ${alpha('#FFFFFF', theme.mode === 'dark' ? 0.12 : 0.5)}`,
+  };
+}
+
+/** Lit accent pill: primary button, active tab, switch on. */
+export function accentPill(theme: Theme, radius: number): ViewStyle {
+  return { borderRadius: radius, backgroundImage: theme.glass.accentFill, boxShadow: theme.glass.accentShadow };
+}
+
+/** Recessed track or well. */
+export function well(theme: Theme, radius: number): ViewStyle {
+  return { borderRadius: radius, backgroundColor: theme.glass.well.color, boxShadow: theme.glass.well.shadow };
+}
+
+/** App backdrop behind every screen and modal. */
+export function backdrop(theme: Theme): ViewStyle {
+  return { backgroundColor: theme.color.base, backgroundImage: theme.glass.backdrop };
+}
+
+/** Status dot with a soft glow. */
+export function Dot({ color, size = 7 }: { color: string; size?: number }) {
+  const { theme } = useTheme();
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: color,
+        boxShadow: `0px 0px 6px ${alpha(color, 0.9 * theme.glowK)}`,
+      }}
+    />
+  );
+}
 
 export function Screen({
   children,
@@ -21,14 +85,12 @@ export function Screen({
   scroll?: boolean;
   contentStyle?: StyleProp<ViewStyle>;
 }) {
-  const { theme } = useTheme();
   if (!scroll) {
-    return <View style={[uiStyles.screen, { backgroundColor: theme.color.base, padding: 24 }, contentStyle]}>{children}</View>;
+    return <View style={[uiStyles.screen, uiStyles.pad, contentStyle]}>{children}</View>;
   }
   return (
     <ScrollView
-      style={{ backgroundColor: theme.color.base }}
-      contentContainerStyle={[uiStyles.screen, { padding: 24 }, contentStyle]}
+      contentContainerStyle={[uiStyles.screen, uiStyles.pad, contentStyle]}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
@@ -67,7 +129,7 @@ export function Title({
 export function SectionTitle({ children }: { children: React.ReactNode }) {
   const { theme } = useTheme();
   return (
-    <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: theme.type.section, fontWeight: '600' }}>
+    <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: theme.type.section, lineHeight: 22, fontWeight: '600' }}>
       {children}
     </Text>
   );
@@ -90,7 +152,7 @@ export function Body({
           color: muted ? theme.color.inkSecondary : theme.color.ink,
           fontFamily: theme.font.sans,
           fontSize: theme.type.body,
-          lineHeight: 19,
+          lineHeight: 20,
         },
         style,
       ]}
@@ -100,17 +162,26 @@ export function Body({
   );
 }
 
-export function Meta({ children, style }: { children: React.ReactNode; style?: StyleProp<TextStyle> }) {
+export function Meta({
+  children,
+  style,
+  numberOfLines,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+}) {
   const { theme } = useTheme();
   return (
     <Text
+      numberOfLines={numberOfLines}
       style={[
         {
           color: theme.color.inkTertiary,
-          fontFamily: theme.font.mono,
+          fontFamily: theme.font.sans,
           fontSize: theme.type.meta,
-          lineHeight: 15,
-          letterSpacing: 0.2,
+          lineHeight: 17,
+          fontVariant: ['tabular-nums'],
         },
         style,
       ]}
@@ -126,9 +197,9 @@ export function Eyebrow({ children }: { children: React.ReactNode }) {
     <Text
       style={{
         color: theme.color.inkTertiary,
-        fontFamily: theme.font.mono,
-        fontSize: theme.type.overline,
-        fontWeight: '600',
+        fontFamily: theme.font.sans,
+        fontSize: theme.type.eyebrow,
+        fontWeight: '700',
         letterSpacing: 0.8,
         textTransform: 'uppercase',
       }}
@@ -141,39 +212,20 @@ export function Eyebrow({ children }: { children: React.ReactNode }) {
 export function Card({
   children,
   style,
-  tone = 'raised',
+  tone = 'glass',
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-  tone?: 'raised' | 'warning' | 'live' | 'measuring' | 'sunken';
+  tone?: 'glass' | 'warning' | 'live';
 }) {
   const { theme } = useTheme();
-  const background =
+  const surface =
     tone === 'warning'
-      ? theme.color.warningSurface
+      ? tinted(theme, theme.signal.warning, theme.radius.card)
       : tone === 'live'
-        ? theme.color.liveSurface
-        : tone === 'measuring'
-          ? theme.color.measuringSurface
-          : tone === 'sunken'
-            ? theme.color.sunken
-            : theme.color.raised;
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: background,
-          borderColor: theme.color.border,
-          borderWidth: 1,
-          borderRadius: theme.radius.card,
-          padding: 16,
-        },
-        style,
-      ]}
-    >
-      {children}
-    </View>
-  );
+        ? tinted(theme, theme.signal.live, theme.radius.card)
+        : glass(theme.glass.card, theme.radius.card);
+  return <View style={[surface, { padding: 16 }, style]}>{children}</View>;
 }
 
 export function Button({
@@ -194,20 +246,23 @@ export function Button({
   testID?: string;
 }) {
   const { theme } = useTheme();
-  const background =
+  const radius = height / 2;
+  const surface =
     variant === 'primary'
-      ? theme.color.accent
+      ? accentPill(theme, radius)
       : variant === 'danger'
-        ? theme.color.danger
+        ? tinted(theme, theme.signal.danger, radius)
         : variant === 'secondary'
-          ? theme.color.sunken
-          : 'transparent';
+          ? glass(theme.glass.control, radius)
+          : { borderRadius: radius };
   const foreground =
     variant === 'primary'
-      ? theme.color.onAction
+      ? theme.color.onAccent
       : variant === 'danger'
-        ? '#FFF7F6'
-        : theme.color.ink;
+        ? theme.color.danger
+        : variant === 'ghost'
+          ? theme.color.accentInk
+          : theme.color.ink;
   return (
     <Pressable
       testID={testID}
@@ -217,14 +272,13 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
+        surface,
         {
           minHeight: height,
-          borderRadius: theme.radius.control,
           alignItems: 'center',
           justifyContent: 'center',
-          paddingHorizontal: 16,
-          backgroundColor: pressed && variant === 'primary' ? theme.color.accentPressed : background,
-          opacity: disabled ? 0.45 : 1,
+          paddingHorizontal: 18,
+          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
         },
         style,
       ]}
@@ -259,29 +313,22 @@ export function Toggle({
       accessibilityLabel={label}
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
-      style={{
-        width: 52,
-        height: 32,
-        borderRadius: 16,
-        padding: 2,
-        backgroundColor: value ? theme.color.accent : theme.color.track,
-        justifyContent: 'center',
-      }}
+      hitSlop={6}
+      style={[
+        value
+          ? { backgroundImage: theme.glass.accentFill, boxShadow: `0px 2px 12px ${alpha(theme.color.accent, 0.45 * theme.glowK)}, inset 0px 1px 2px ${alpha('#000000', 0.2)}` }
+          : { backgroundColor: alpha(theme.mode === 'dark' ? '#FFFFFF' : '#000000', theme.mode === 'dark' ? 0.25 : 0.14), boxShadow: theme.glass.well.shadow },
+        { width: 52, height: 32, borderRadius: 16, padding: 2, justifyContent: 'center' },
+      ]}
     >
       <View
         style={{
           width: 28,
           height: 28,
           borderRadius: 14,
-          backgroundColor: value ? theme.color.onAction : theme.color.raised,
-          borderWidth: value ? 0 : 1,
-          borderColor: theme.color.border,
+          backgroundImage: theme.glass.thumb,
+          boxShadow: theme.glass.thumbShadow,
           transform: [{ translateX: value ? 20 : 0 }],
-          shadowColor: '#000000',
-          shadowOpacity: 0.16,
-          shadowRadius: 2,
-          shadowOffset: { width: 0, height: 1 },
-          elevation: 2,
         }}
       />
     </Pressable>
@@ -293,39 +340,57 @@ export function StatusBadge({
   tone = 'live',
 }: {
   label: string;
-  tone?: 'live' | 'warning' | 'neutral' | 'measuring';
+  tone?: 'live' | 'warning' | 'neutral';
 }) {
   const { theme } = useTheme();
   const color =
-    tone === 'warning'
-      ? theme.color.warning
-      : tone === 'measuring'
-        ? theme.color.measuring
-        : tone === 'neutral'
-          ? theme.color.inkTertiary
-          : theme.color.live;
-  const surface =
-    tone === 'warning'
-      ? theme.color.warningSurface
-      : tone === 'measuring'
-        ? theme.color.measuringSurface
-        : tone === 'neutral'
-          ? theme.color.sunken
-          : theme.color.liveSurface;
+    tone === 'warning' ? theme.signal.warning : tone === 'neutral' ? theme.color.inkTertiary : theme.signal.live;
+  const dark = theme.mode === 'dark';
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 6,
-        backgroundColor: surface,
+        gap: 7,
+        backgroundColor: alpha(color, dark ? 0.18 : 0.12),
+        borderWidth: 1,
+        borderColor: alpha(color, dark ? 0.3 : 0.22),
         borderRadius: theme.radius.full,
-        paddingHorizontal: 10,
-        minHeight: 26,
+        paddingLeft: 9,
+        paddingRight: 11,
+        minHeight: 28,
       }}
     >
-      <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
-      <Text style={{ color, fontFamily: theme.font.sans, fontSize: 11, fontWeight: '600' }}>{label}</Text>
+      <Dot color={color} />
+      <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 12, fontWeight: '600' }}>{label}</Text>
+    </View>
+  );
+}
+
+/** Level bar: green to yellow (to red when hot), or the accent gradient for progress. */
+export function Meter({ value, accent = false, height = 6 }: { value: number; accent?: boolean; height?: number }) {
+  const { theme } = useTheme();
+  const frac = Math.min(1, Math.max(0, value));
+  const { live, warning, danger } = theme.signal;
+  const hot = !accent && frac > 0.9;
+  const end = accent ? theme.color.accent : hot ? danger : warning;
+  const fill = accent
+    ? `linear-gradient(90deg, ${theme.color.accent2}, ${theme.color.accent})`
+    : hot
+      ? `linear-gradient(90deg, ${live}, ${warning}, ${danger})`
+      : `linear-gradient(90deg, ${live}, ${live}, ${warning})`;
+  return (
+    <View style={[well(theme, height / 2), { height, backgroundColor: theme.color.track }]}>
+      <View
+        style={{
+          width: `${frac * 100}%`,
+          minWidth: frac > 0 ? height : 0,
+          height,
+          borderRadius: height / 2,
+          backgroundImage: fill,
+          boxShadow: `0px 0px 10px ${alpha(end, 0.55 * theme.glowK)}, inset 0px 1px 0px ${alpha('#FFFFFF', 0.35)}`,
+        }}
+      />
     </View>
   );
 }
@@ -335,47 +400,35 @@ export function MetricCard({
   value,
   note,
   tone,
+  level,
   style,
 }: {
   label: string;
   value: string;
   note?: string;
   tone?: string;
+  /** 0..1: draws a level meter under the value. */
+  level?: number;
   style?: StyleProp<ViewStyle>;
 }) {
   const { theme } = useTheme();
   return (
-    <View
-      style={[
-        {
-          flex: 1,
-          borderWidth: 1,
-          borderColor: theme.color.border,
-          borderRadius: theme.radius.card,
-          backgroundColor: theme.color.raised,
-          padding: 12,
-          minHeight: 64,
-        },
-        style,
-      ]}
-    >
+    <View style={[glass(theme.glass.card, theme.radius.tile), { flex: 1, padding: 12, minHeight: 72, gap: 4 }, style]}>
       <Eyebrow>{label}</Eyebrow>
       <Text
         numberOfLines={1}
         style={{
           color: tone ?? theme.color.ink,
-          fontFamily: theme.font.mono,
-          fontSize: 15,
-          marginTop: 6,
+          fontFamily: theme.font.sans,
+          fontSize: theme.type.data,
+          fontWeight: '600',
+          fontVariant: ['tabular-nums'],
         }}
       >
         {value}
       </Text>
-      {note ? (
-        <Text style={{ color: theme.color.inkTertiary, fontFamily: theme.font.mono, fontSize: 8, marginTop: 2 }}>
-          {note}
-        </Text>
-      ) : null}
+      {level !== undefined ? <Meter value={level} height={5} /> : null}
+      {note ? <Meta style={{ fontSize: 11, lineHeight: 14 }}>{note}</Meta> : null}
     </View>
   );
 }
@@ -391,41 +444,36 @@ export function WarningCard({
 }) {
   const { theme } = useTheme();
   return (
-    <View
-      style={[
-        {
-          backgroundColor: theme.color.warningSurface,
-          borderWidth: 1,
-          borderColor: theme.color.border,
-          borderRadius: theme.radius.card,
-          padding: 14,
-          gap: 8,
-        },
-        style,
-      ]}
-    >
-      <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 13, fontWeight: '600' }}>
-        {title}
-      </Text>
-      <Body muted>{children}</Body>
+    <View style={[tinted(theme, theme.signal.warning, theme.radius.card), { padding: 14, gap: 6 }, style]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Dot color={theme.signal.warning} />
+        <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 14, fontWeight: '600', flex: 1 }}>{title}</Text>
+      </View>
+      <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
+        {children}
+      </Body>
     </View>
   );
 }
 
 export function Divider() {
   const { theme } = useTheme();
-  return <View style={{ height: 1, backgroundColor: theme.color.borderSubtle }} />;
+  return <View style={{ height: 1, backgroundColor: theme.color.hairline }} />;
 }
 
 export const uiStyles = StyleSheet.create({
   screen: {
     flexGrow: 1,
     gap: 16,
-    paddingBottom: 32,
+  },
+  // Bottom padding clears the floating tab bar.
+  pad: {
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 120,
   },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
   },
 });
-

@@ -4,21 +4,29 @@ import { Pressable, Text, View } from 'react-native';
 import { ResponseChart } from '../components/ResponseChart';
 import { TopDownMap } from '../components/TopDownMap';
 import {
+  accentPill,
   Body,
   Button,
   Card,
   Divider,
+  Dot,
   Eyebrow,
+  glass,
   Meta,
+  Meter,
   MetricCard,
   Screen,
   SectionTitle,
   StatusBadge,
+  tinted,
   Title,
   WarningCard,
 } from '../components/ui';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
+
+/** True minus for negative numbers. */
+const signed = (value: number) => (value < 0 ? `−${-value}` : String(value));
 
 function ProgressSegments({ index, count }: { index: number; count: number }) {
   const { theme } = useTheme();
@@ -30,13 +38,10 @@ function ProgressSegments({ index, count }: { index: number; count: number }) {
         return (
           <View
             key={`segment-${item}`}
-            style={{
-              flex: 1,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: done || current ? theme.color.accent : theme.color.border,
-              opacity: current ? 1 : done ? 0.55 : 1,
-            }}
+            style={[
+              { flex: 1, height: 6, borderRadius: 3 },
+              current ? accentPill(theme, 3) : { backgroundColor: done ? theme.color.accent : theme.color.track },
+            ]}
           />
         );
       })}
@@ -47,9 +52,29 @@ function ProgressSegments({ index, count }: { index: number; count: number }) {
 function PermissionRow({ label, value, tone }: { label: string; value: string; tone?: string }) {
   const { theme } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 28, alignItems: 'center' }}>
-      <Text style={{ color: theme.color.ink, fontSize: 12 }}>{label}</Text>
-      <Text style={{ color: tone ?? theme.color.inkTertiary, fontFamily: theme.font.mono, fontSize: 10 }}>{value}</Text>
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 32, alignItems: 'center' }}>
+      <Text style={{ color: theme.color.ink, fontSize: 14 }}>{label}</Text>
+      <Text style={{ color: tone ?? theme.color.inkTertiary, fontSize: 13, fontWeight: '500' }}>{value}</Text>
+    </View>
+  );
+}
+
+/** Round status mark: tinted disc with a glyph. */
+function StatusMark({ glyph, color, ink }: { glyph: string; color: string; ink: string }) {
+  const { theme } = useTheme();
+  return (
+    <View style={[tinted(theme, color, 28), { width: 56, height: 56, alignItems: 'center', justifyContent: 'center' }]}>
+      <Text style={{ color: ink, fontSize: 26, fontWeight: '600' }}>{glyph}</Text>
+    </View>
+  );
+}
+
+function Footnote({ children }: { children: string }) {
+  const { theme } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+      <Dot color={theme.signal.live} size={6} />
+      <Meta>{children}</Meta>
     </View>
   );
 }
@@ -85,7 +110,7 @@ export function CalibrateScreen() {
         <Card style={{ gap: 10 }}>
           <SectionTitle>Pair a desktop first</SectionTitle>
           <Body muted>A room survey runs on your Mac. Pair this phone to join it as a microphone.</Body>
-          <Button label="Pair a desktop" height={44} onPress={openPair} />
+          <Button label="Pair a desktop" height={48} onPress={openPair} />
         </Card>
       </Screen>
     );
@@ -99,14 +124,12 @@ export function CalibrateScreen() {
           <StatusBadge label="Survey ended" tone="neutral" />
         </View>
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
-          <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: theme.color.liveSurface, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: theme.color.live, fontSize: 26 }}>✓</Text>
-          </View>
+          <StatusMark glyph="✓" color={theme.signal.live} ink={theme.color.live} />
           <SectionTitle>The survey finished on your Mac.</SectionTitle>
           <Body muted style={{ textAlign: 'center' }}>
             Your captured points are safe. You can close this and return to Home.
           </Body>
-          <Button label="Done" height={44} onPress={dismissSurvey} style={{ alignSelf: 'stretch', marginTop: 6 }} />
+          <Button label="Done" height={48} onPress={dismissSurvey} style={{ alignSelf: 'stretch', marginTop: 6 }} />
         </Card>
       </Screen>
     );
@@ -124,32 +147,25 @@ export function CalibrateScreen() {
         {guidance ? <ProgressSegments index={guidance.pointIndex} count={guidance.pointCount} /> : null}
 
         <View style={{ alignItems: 'center', gap: 6, marginTop: 4 }}>
-          <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: accepted ? theme.color.liveSurface : theme.color.warningSurface, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ color: accepted ? theme.color.live : theme.color.warning, fontSize: 26 }}>{accepted ? '✓' : '!'}</Text>
-          </View>
-          <Title style={{ fontSize: 24, marginTop: 4 }}>{accepted ? `Point ${guidance?.pointIndex ?? ''} captured` : 'Point rejected'}</Title>
+          <StatusMark
+            glyph={accepted ? '✓' : '!'}
+            color={accepted ? theme.signal.live : theme.signal.warning}
+            ink={accepted ? theme.color.live : theme.color.warning}
+          />
+          <Title style={{ fontSize: 24, lineHeight: 30, marginTop: 4 }}>{accepted ? `Point ${guidance?.pointIndex ?? ''} captured` : 'Point rejected'}</Title>
           <Meta>
             {accepted
               ? `SNR ${result.metrics.snrDb.toFixed(0)} dB · drift ${result.metrics.driftMs.toFixed(1)} ms`
               : result.reason ?? 'The capture was not usable.'}
           </Meta>
-          {accepted ? (
-            <View style={{ backgroundColor: theme.color.liveSurface, borderRadius: 13, minHeight: 26, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
-              <Text style={{ color: theme.color.live, fontSize: 9 }}>✓</Text>
-              <Text style={{ color: theme.color.live, fontFamily: theme.font.mono, fontSize: 8, fontWeight: '600' }}>
-                Uncertainty improved {Math.round(result.uncertainty.improvedPct)} %
-              </Text>
-            </View>
-          ) : null}
+          {accepted ? <StatusBadge label={`Uncertainty improved ${Math.round(result.uncertainty.improvedPct)} %`} tone="live" /> : null}
         </View>
 
-        {accepted && result.warning ? (
-          <WarningCard title="Capture warning">{result.warning}</WarningCard>
-        ) : null}
+        {accepted && result.warning ? <WarningCard title="Capture warning">{result.warning}</WarningCard> : null}
 
         <Card style={{ gap: 10 }}>
           <Eyebrow>Captured response</Eyebrow>
-          <ResponseChart points={result.responsePreview} height={150} />
+          <ResponseChart points={result.responsePreview} height={170} />
         </Card>
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -160,17 +176,14 @@ export function CalibrateScreen() {
 
         <Button
           label={guidance && guidance.pointIndex >= guidance.pointCount ? 'Finish survey' : 'Next point'}
-          height={48}
+          height={52}
           onPress={nextPoint}
         />
-        <Button label={accepted ? 'Re-do this point' : 'Re-do'} variant="secondary" height={44} onPress={redoPoint} />
+        <Button label={accepted ? 'Re-do this point' : 'Re-do'} variant="secondary" height={48} onPress={redoPoint} />
         <Pressable onPress={leaveSurvey} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: theme.color.inkTertiary, fontSize: 11 }}>Disconnect</Text>
+          <Text style={{ color: theme.color.inkSecondary, fontSize: 14, fontWeight: '500' }}>Disconnect</Text>
         </Pressable>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
-          <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: theme.color.live }} />
-          <Meta>Captures stay on this phone and your Mac.</Meta>
-        </View>
+        <Footnote>Captures stay on this phone and your Mac.</Footnote>
       </Screen>
     );
   }
@@ -182,6 +195,8 @@ export function CalibrateScreen() {
     const capturing = surveyView === 'capturing';
     const waiting = !captureRequest && !capturing;
     const secondsLeft = Math.max(0, Math.ceil((100 - captureProgress) / 5) * 0.4);
+    const dbfs = guidance?.level?.dbfs ?? -18;
+    const clipping = guidance?.level?.clipping ?? false;
     return (
       <Screen contentStyle={{ gap: 14 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -197,17 +212,21 @@ export function CalibrateScreen() {
             current={current}
             uncertaintyRadiusM={guidance.uncertainty.radiusM}
             directionDeg={capturing ? undefined : guidance.guidance.directionDeg}
-            height={260}
+            height={250}
           />
         ) : (
-          <Card style={{ height: 260, alignItems: 'center', justifyContent: 'center' }}>
+          <Card style={{ height: 250, alignItems: 'center', justifyContent: 'center' }}>
             <Body muted>Waiting for the desktop map…</Body>
           </Card>
         )}
 
         {notice ? (
-          <Pressable onPress={clearNotice} style={{ backgroundColor: theme.color.warningSurface, borderRadius: theme.radius.control, padding: 10 }}>
-            <Text style={{ color: theme.color.ink, fontSize: 11 }}>{notice}</Text>
+          <Pressable
+            onPress={clearNotice}
+            style={[tinted(theme, theme.signal.warning, theme.radius.tile), { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }]}
+          >
+            <Dot color={theme.signal.warning} />
+            <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>{notice}</Text>
           </Pressable>
         ) : null}
 
@@ -215,46 +234,50 @@ export function CalibrateScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <View style={{ flex: 1 }}>
               <SectionTitle>{capturing ? 'Hold the phone still' : guidance?.guidance.text ?? 'Move to the next point'}</SectionTitle>
-              <Body muted style={{ marginTop: 3, fontSize: 11 }}>
+              <Body muted style={{ marginTop: 3, fontSize: 13, lineHeight: 18 }}>
                 {capturing ? 'Keep it at ear height until the sweep ends.' : 'Keep the mic at ear height and point it at the room.'}
               </Body>
             </View>
-            <View style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: theme.color.accentSubtle, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: theme.color.accent, fontSize: 16 }}>{capturing ? '◌' : '↰'}</Text>
+            <View style={[glass(theme.glass.control, 20), { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }]}>
+              <Text style={{ color: theme.color.accentInk, fontSize: 18 }}>{capturing ? '◌' : '↰'}</Text>
             </View>
           </View>
         </Card>
 
+        {capturing ? (
+          <>
+            <Card style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Capturing point {index}</Text>
+                <Meta>{Math.max(0, Math.round(secondsLeft))} s left</Meta>
+              </View>
+              <Meter value={captureProgress / 100} accent height={8} />
+              <Meta>{Math.round(captureProgress)} % · nothing leaves this network</Meta>
+            </Card>
+            <Button label="Cancel capture" variant="secondary" height={48} onPress={cancelCapture} />
+            <Meta style={{ textAlign: 'center' }}>Stopping now discards this point.</Meta>
+          </>
+        ) : (
+          <>
+            <Button label={waiting ? 'Preparing capture…' : 'Capture here'} height={52} onPress={beginCapture} disabled={waiting} />
+            <Meta style={{ textAlign: 'center' }}>Hold still for 8 seconds. Nothing leaves this network.</Meta>
+          </>
+        )}
+
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <MetricCard label="Level" value={`${guidance?.level?.dbfs ?? -18} dBFS`} note={guidance?.level?.clipping ? 'clipping' : 'in range'} tone={guidance?.level?.clipping ? theme.color.danger : theme.color.live} />
+          <MetricCard
+            label="Mic level"
+            value={`${signed(dbfs)} dBFS`}
+            level={Math.min(1, Math.max(0, (dbfs + 60) / 60))}
+            note={clipping ? 'clipping' : 'in range'}
+            tone={clipping ? theme.color.danger : undefined}
+          />
           <MetricCard label="SNR" value={`${guidance?.level?.snrDb ?? 42} dB`} note="quiet enough" />
         </View>
 
         <WarningCard title="Phone mics are not reference-grade">
           Use a calibrated mic for correction you keep. This capture is for position and quick checks.
         </WarningCard>
-
-        {capturing ? (
-          <>
-            <Card style={{ gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-                <Text style={{ color: theme.color.ink, fontSize: 13, fontWeight: '600' }}>Capturing point {index}</Text>
-                <Meta>{Math.max(0, Math.round(secondsLeft))} s left</Meta>
-              </View>
-              <View style={{ height: 6, borderRadius: 3, backgroundColor: theme.color.track, overflow: 'hidden' }}>
-                <View style={{ width: `${captureProgress}%`, height: 6, backgroundColor: theme.color.accent }} />
-              </View>
-              <Meta>{Math.round(captureProgress)} % · nothing leaves this network</Meta>
-            </Card>
-            <Button label="Cancel capture" variant="secondary" height={44} onPress={cancelCapture} />
-            <Meta style={{ textAlign: 'center' }}>Stopping now discards this point.</Meta>
-          </>
-        ) : (
-          <>
-            <Button label={waiting ? 'Preparing capture…' : 'Capture here'} height={48} onPress={beginCapture} disabled={waiting} />
-            <Meta style={{ textAlign: 'center' }}>Hold still for 8 seconds. Nothing leaves this network.</Meta>
-          </>
-        )}
       </Screen>
     );
   }
@@ -275,7 +298,7 @@ export function CalibrateScreen() {
         Use a calibrated mic for correction you keep. Phone capture is best for position and quick checks. You can stop at any point.
       </WarningCard>
 
-      <Card style={{ gap: 8 }}>
+      <Card style={{ gap: 6 }}>
         <Eyebrow>Permissions</Eyebrow>
         <PermissionRow label="Microphone" value="Demo capture" tone={theme.color.live} />
         <Divider />
@@ -287,22 +310,19 @@ export function CalibrateScreen() {
       <Card style={{ gap: 8 }}>
         <Eyebrow>Desktop survey</Eyebrow>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: theme.color.live }} />
-          <Text style={{ color: theme.color.ink, fontSize: 12, fontWeight: '500' }}>Studio room · point 1 of 9</Text>
+          <Dot color={theme.signal.live} />
+          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Studio room · point 1 of 9</Text>
         </View>
         <Meta>Connected to {snapshot.output?.name ?? 'Main Output'} · 2.1 ms</Meta>
-        <View style={{ height: 4, borderRadius: 2, backgroundColor: theme.color.track, overflow: 'hidden', marginTop: 2 }}>
-          <View style={{ width: '11%', height: 4, backgroundColor: theme.color.live }} />
+        <View style={{ marginTop: 4 }}>
+          <Meter value={1 / 9} accent />
         </View>
       </Card>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: theme.color.live }} />
-        <Meta>Captures stay on this phone and your Mac. Nothing is uploaded.</Meta>
-      </View>
+      <Footnote>Captures stay on this phone and your Mac. Nothing is uploaded.</Footnote>
 
-      <Button label="Use anyway" height={48} onPress={joinSurvey} />
-      <Button label="Cancel" variant="secondary" height={44} onPress={() => setTab('home')} />
+      <Button label="Use anyway" height={52} onPress={joinSurvey} />
+      <Button label="Cancel" variant="secondary" height={48} onPress={() => setTab('home')} />
       <Meta style={{ textAlign: 'center' }}>A calibrated USB mic is always the better source.</Meta>
     </Screen>
   );

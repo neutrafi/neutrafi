@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
 import { CodeInput } from '../components/CodeInput';
 import { QrScannerCard } from '../components/QrScannerCard';
-import { Button, Card, Meta, SectionTitle, StatusBadge, Title } from '../components/ui';
+import { accentPill, backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
 import { TRANSPORT_MODE } from '../config';
 import { parsePairUri } from '../protocol/pairing';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
@@ -64,101 +65,118 @@ export function PairScreen() {
     ]);
   };
 
+  const field = [well(theme, theme.radius.field), styles.field, { color: theme.color.ink, fontFamily: theme.font.mono }];
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: theme.color.base }} edges={['top', 'left', 'right']}>
+    <SafeAreaView style={[backdrop(theme), { flex: 1 }]} edges={['top', 'left', 'right']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 24, height: 24, borderRadius: 7, backgroundColor: theme.color.accent, alignItems: 'center', justifyContent: 'center' }}>
-                <View style={{ width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: theme.color.onAction }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={[accentPill(theme, 9), { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }]}>
+                <AppMark color={theme.color.onAccent} />
               </View>
-              <Text style={{ color: theme.color.ink, fontSize: 12, fontWeight: '600' }}>Neutrafi Remote</Text>
+              <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Neutrafi Remote</Text>
             </View>
             {showPair ? (
-              <Text accessibilityRole="button" onPress={closePair} style={{ color: theme.color.accent, fontSize: 12, fontWeight: '600' }}>
+              <Text
+                accessibilityRole="button"
+                onPress={closePair}
+                style={{ color: theme.color.accentInk, fontSize: 15, fontWeight: '600', paddingVertical: 12, paddingLeft: 12 }}
+              >
                 Done
               </Text>
             ) : (
-              <Text style={{ color: theme.color.inkTertiary, fontSize: 11 }}>Local only</Text>
+              <StatusBadge label="Local only" tone="neutral" />
             )}
           </View>
 
           {paired ? (
             <>
-              <Title style={{ marginTop: 22 }}>You&apos;re paired</Title>
-              <Text style={{ color: theme.color.inkSecondary, fontSize: 13, lineHeight: 19 }}>
-                This phone can now control {desktopName || MOCK_DESKTOP_NAME}.
-              </Text>
+              <Title style={{ marginTop: 18 }}>You&apos;re paired</Title>
+              <Body muted>This phone can now control {desktopName || MOCK_DESKTOP_NAME}.</Body>
 
               <Card style={{ gap: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={{ width: 42, height: 42, borderRadius: 12, backgroundColor: theme.color.accentSubtle, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={{ fontSize: 20 }}>▣</Text>
+                  <View style={[glass(theme.glass.control, 22), { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }]}>
+                    <MacIcon color={theme.color.ink} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <SectionTitle>{desktopName || MOCK_DESKTOP_NAME}</SectionTitle>
-                    <Meta style={{ marginTop: 3 }}>Main Output · 48 kHz · local</Meta>
+                    <Meta style={{ marginTop: 2 }}>Main Output · 48 kHz · local</Meta>
                   </View>
-                  <StatusBadge label={connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : 'Offline'} tone={connection === 'connected' ? 'live' : 'neutral'} />
+                  <StatusBadge
+                    label={connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : 'Offline'}
+                    tone={connection === 'connected' ? 'live' : 'neutral'}
+                  />
                 </View>
-                <View style={{ height: 1, backgroundColor: theme.color.borderSubtle }} />
+                <Divider />
                 <Meta>Pairing token stored on this phone. The token never leaves it.</Meta>
               </Card>
 
-              <Button label="Forget this Mac" variant="secondary" height={44} onPress={confirmForget} />
-              <Button label="Pair another desktop" variant="secondary" height={44} onPress={confirmPairAnother} />
+              <Button label="Forget this Mac" variant="secondary" height={48} onPress={confirmForget} />
+              <Button label="Pair another desktop" variant="secondary" height={48} onPress={confirmPairAnother} />
 
               <Card tone="live" style={{ gap: 6 }}>
-                <Text style={{ color: theme.color.ink, fontSize: 13, fontWeight: '600' }}>Local network only</Text>
-                <Text style={{ color: theme.color.inkSecondary, fontSize: 11, lineHeight: 16 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Dot color={theme.signal.live} />
+                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>Local network only</Text>
+                </View>
+                <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
                   No account, no cloud relay, no telemetry. The phone never processes or uploads desktop audio.
-                </Text>
+                </Body>
               </Card>
 
-              <Button label="Done" height={48} onPress={closePair} />
+              <Button label="Done" height={52} onPress={closePair} />
               <Meta style={{ textAlign: 'center' }}>Manage paired desktops in Settings.</Meta>
             </>
           ) : (
             <>
-              <Title style={{ marginTop: 22 }}>Pair with your Mac</Title>
-              <Text style={{ color: theme.color.inkSecondary, fontSize: 13, lineHeight: 19 }}>
-                Open Neutrafi on your Mac and choose Pair phone.
-              </Text>
+              <Title style={{ marginTop: 18 }}>Pair with your Mac</Title>
+              <Body muted>Open Neutrafi on your Mac and choose Pair phone.</Body>
 
               <QrScannerCard onScanned={onScanned} />
               {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}
 
-              <View style={{ gap: 10 }}>
-                <Meta style={{ textAlign: 'center' }}>or enter the 6-digit code</Meta>
+              <View style={{ gap: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
+                  <Meta>or enter the 6-digit code</Meta>
+                  <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
+                </View>
                 <CodeInput value={code} onChange={setCode} />
                 <Button
                   label={phase === 'connecting' ? 'Connecting…' : 'Connect'}
+                  height={52}
                   onPress={connectWithCode}
                   disabled={code.length !== 6 || phase === 'connecting'}
                   testID="pair-connect"
                 />
-                {pairingError ? <Text style={{ color: theme.color.danger, fontSize: 12, textAlign: 'center' }}>{pairingError}</Text> : null}
+                {pairingError ? <Text style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}>{pairingError}</Text> : null}
               </View>
 
-              <Card style={{ gap: 10 }}>
-                <Text style={{ color: theme.color.ink, fontSize: 12, fontWeight: '600' }}>Same Wi-Fi only</Text>
-                <Text style={{ color: theme.color.inkSecondary, fontSize: 11, lineHeight: 16 }}>
+              <Card style={{ gap: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Dot color={theme.signal.live} />
+                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>Same Wi-Fi only</Text>
+                </View>
+                <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
                   No cloud relay, no account. Pairing is explicit and stays on this phone.
-                </Text>
-                <Button label="Try the demo desktop" variant="secondary" height={44} onPress={() => void pair({ demo: true })} />
+                </Body>
+                <Button label="Try the demo desktop" variant="secondary" height={44} onPress={() => void pair({ demo: true })} style={{ marginTop: 4 }} />
               </Card>
 
               <View style={{ gap: 8 }}>
                 <Text
+                  accessibilityRole="button"
                   onPress={() => setManualOpen((open) => !open)}
-                  style={{ color: theme.color.accent, fontFamily: theme.font.mono, fontSize: 10, fontWeight: '600' }}
+                  style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600', paddingVertical: 12, textAlign: 'center' }}
                 >
                   {manualOpen ? 'Hide manual address' : 'Desktop not found? Enter it manually'}
                 </Text>
                 {manualOpen ? (
                   <Card style={{ gap: 10 }}>
-                    <Meta>Desktop address</Meta>
+                    <Eyebrow>Desktop address</Eyebrow>
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <TextInput
                         value={host}
@@ -168,18 +186,7 @@ export function PairScreen() {
                         keyboardType="numbers-and-punctuation"
                         placeholder="192.168.1.24"
                         placeholderTextColor={theme.color.inkTertiary}
-                        style={{
-                          flex: 2,
-                          minHeight: 44,
-                          borderRadius: theme.radius.control,
-                          borderWidth: 1,
-                          borderColor: theme.color.border,
-                          backgroundColor: theme.color.base,
-                          color: theme.color.ink,
-                          paddingHorizontal: 12,
-                          fontFamily: theme.font.mono,
-                          fontSize: 12,
-                        }}
+                        style={[field, { flex: 2 }]}
                       />
                       <TextInput
                         value={port}
@@ -187,21 +194,10 @@ export function PairScreen() {
                         keyboardType="number-pad"
                         placeholder="47931"
                         placeholderTextColor={theme.color.inkTertiary}
-                        style={{
-                          flex: 1,
-                          minHeight: 44,
-                          borderRadius: theme.radius.control,
-                          borderWidth: 1,
-                          borderColor: theme.color.border,
-                          backgroundColor: theme.color.base,
-                          color: theme.color.ink,
-                          paddingHorizontal: 12,
-                          fontFamily: theme.font.mono,
-                          fontSize: 12,
-                        }}
+                        style={[field, { flex: 1 }]}
                       />
                     </View>
-                    <Meta>Certificate pin</Meta>
+                    <Eyebrow>Certificate pin</Eyebrow>
                     <TextInput
                       value={fingerprint}
                       onChangeText={setFingerprint}
@@ -209,17 +205,7 @@ export function PairScreen() {
                       autoCorrect={false}
                       placeholder="sha256:…"
                       placeholderTextColor={theme.color.inkTertiary}
-                      style={{
-                        minHeight: 44,
-                        borderRadius: theme.radius.control,
-                        borderWidth: 1,
-                        borderColor: theme.color.border,
-                        backgroundColor: theme.color.base,
-                        color: theme.color.ink,
-                        paddingHorizontal: 12,
-                        fontFamily: theme.font.mono,
-                        fontSize: 11,
-                      }}
+                      style={[field, { fontSize: 12 }]}
                     />
                     <Meta>
                       {TRANSPORT_MODE === 'pinned'
@@ -230,9 +216,7 @@ export function PairScreen() {
                 ) : null}
               </View>
 
-              <Text style={{ color: theme.color.inkTertiary, fontSize: 10, textAlign: 'center', lineHeight: 15 }}>
-                Desktop offline? Open Neutrafi → Settings → Pair phone.
-              </Text>
+              <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi → Settings → Pair phone.</Meta>
               <Meta style={{ textAlign: 'center' }}>Local protocol v1 · 1.0.0 · MIT / Apache-2.0</Meta>
             </>
           )}
@@ -242,10 +226,39 @@ export function PairScreen() {
   );
 }
 
+// Icon paths from design/icons/svg (app-mark, window-mac).
+function AppMark({ color }: { color: string }) {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
+      <Path d="M12 2.5 C6.75 2.5 2.5 6.75 2.5 12 C2.5 17.25 6.75 21.5 12 21.5 C17.25 21.5 21.5 17.25 21.5 12" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+      <Path d="M8 9 H10.3 L13.8 6 V18 L10.3 15 H8 Z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
+      <Path d="M16 9.7 C17.4 10.7 17.4 13.3 16 14.3" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
+    </Svg>
+  );
+}
+
+function MacIcon({ color }: { color: string }) {
+  return (
+    <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">
+      <Rect x={3} y={4} width={18} height={16} rx={2.5} stroke={color} strokeWidth={1.5} />
+      <Path d="M3 8.5 H21" stroke={color} strokeWidth={1.5} />
+      <Circle cx={6.3} cy={6.3} r={0.8} fill={color} />
+      <Circle cx={9.3} cy={6.3} r={0.8} fill={color} />
+      <Circle cx={12.3} cy={6.3} r={0.8} fill={color} />
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
   content: {
-    padding: 24,
+    paddingHorizontal: 20,
+    paddingTop: 8,
     paddingBottom: 40,
     gap: 16,
+  },
+  field: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    fontSize: 13,
   },
 });

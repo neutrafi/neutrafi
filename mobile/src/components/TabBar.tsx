@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { accentPill, glass } from './ui';
 import type { Tab } from '../state/AppState';
 
 function TabIcon({ tab, color }: { tab: Tab; color: string }) {
@@ -38,13 +39,15 @@ function TabIcon({ tab, color }: { tab: Tab; color: string }) {
 
 const LABELS: Record<Tab, string> = { home: 'Home', calibrate: 'Calibrate', settings: 'Settings' };
 
+/** Floating glass capsule; the selected tab is a lit accent pill (drawTabs in 28-liquid-glass.mjs). */
 export function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <View style={[styles.bar, { backgroundColor: theme.color.raised, borderTopColor: theme.color.border, paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View style={[styles.bar, glass(theme.glass.bar, theme.radius.full), { bottom: Math.max(insets.bottom, 12) }]}>
       {(['home', 'calibrate', 'settings'] as Tab[]).map((item) => {
         const active = item === tab;
+        const color = active ? theme.color.onAccent : theme.color.inkSecondary;
         return (
           <Pressable
             key={item}
@@ -52,13 +55,10 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => vo
             accessibilityLabel={LABELS[item]}
             accessibilityState={{ selected: active }}
             onPress={() => onChange(item)}
-            style={styles.item}
+            style={[styles.item, active ? accentPill(theme, theme.radius.full) : null]}
           >
-            <View style={[styles.indicator, { backgroundColor: active ? theme.color.accent : 'transparent' }]} />
-            <TabIcon tab={item} color={active ? theme.color.accent : theme.color.inkTertiary} />
-            <Text style={{ color: active ? theme.color.accent : theme.color.inkTertiary, fontSize: 10, fontWeight: active ? '600' : '500', marginTop: 3 }}>
-              {LABELS[item]}
-            </Text>
+            <TabIcon tab={item} color={color} />
+            <Text style={{ color, fontSize: 11, fontWeight: active ? '600' : '500', marginTop: 2 }}>{LABELS[item]}</Text>
           </Pressable>
         );
       })}
@@ -68,22 +68,17 @@ export function TabBar({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => vo
 
 const styles = StyleSheet.create({
   bar: {
+    position: 'absolute',
+    left: 20,
+    right: 20,
     flexDirection: 'row',
-    borderTopWidth: 1,
-    paddingTop: 8,
+    padding: 4,
+    gap: 2,
   },
   item: {
     flex: 1,
     minHeight: 52,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 1,
-  },
-  indicator: {
-    position: 'absolute',
-    top: -8,
-    width: 24,
-    height: 2,
-    borderRadius: 1,
   },
 });

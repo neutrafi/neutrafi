@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, G, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { useTheme } from '../theme/ThemeProvider';
+import { alpha } from '../theme/tokens';
 import {
   applyKnobDrag,
   clampVolume,
@@ -12,11 +13,18 @@ import {
   stepVolume,
   volumeToAngle,
 } from '../protocol/knob';
+import { glass } from './ui';
 
-const SIZE = 248;
+// drawKnob in 28-liquid-glass.mjs: lit arc with round caps, recessed well, raised disc.
+const SIZE = 264;
 const CENTER = SIZE / 2;
-const ARC_RADIUS = 104;
-const BODY_RADIUS = 72;
+const RADIUS = 114;
+const RING = 0.88;
+const ARC_RADIUS = (RADIUS * (1 + RING)) / 2;
+const ARC_WIDTH = RADIUS * (1 - RING);
+const WELL_RADIUS = RADIUS * 0.8;
+const DISC_RADIUS = RADIUS * 0.7;
+const DOT = 10;
 
 function polar(radius: number, degrees: number): { x: number; y: number } {
   const radians = (degrees * Math.PI) / 180;
@@ -70,63 +78,71 @@ export function VolumeKnob({
     [disabled],
   );
 
+  const dark = theme.mode === 'dark';
   const angle = volumeToAngle(current);
-  const indicator = polar(BODY_RADIUS - 22, angle);
-  const indicatorStart = polar(26, angle);
-  const ticks = Array.from({ length: 11 }, (_, index) => {
-    const tickAngle = KNOB_START_DEG + (index / 10) * (KNOB_END_DEG - KNOB_START_DEG);
-    const outer = polar(ARC_RADIUS - 10, tickAngle);
-    const inner = polar(ARC_RADIUS - (index % 5 === 0 ? 18 : 14), tickAngle);
-    return { outer, inner, major: index % 5 === 0 };
-  });
+  const valueArc = arcPath(ARC_RADIUS, KNOB_START_DEG, Math.max(KNOB_START_DEG + 0.1, angle));
+  const indicator = polar(DISC_RADIUS * 0.72, angle);
+  const glowK = theme.glowK;
+
+  const stepStyle = ({ pressed }: { pressed: boolean }) => [
+    glass(theme.glass.control, 22),
+    styles.stepButton,
+    { opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
+  ];
 
   return (
     <View style={styles.wrap} {...panResponder.panHandlers}>
       <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
-        <Circle cx={CENTER} cy={CENTER} r={BODY_RADIUS} fill={theme.color.raised} stroke={theme.color.border} strokeWidth={1} />
-        <Path d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)} stroke={theme.color.track} strokeWidth={8} fill="none" strokeLinecap="round" />
-        {ticks.map((tick, index) => (
-          <Line
-            key={`tick-${index}`}
-            x1={tick.inner.x}
-            y1={tick.inner.y}
-            x2={tick.outer.x}
-            y2={tick.outer.y}
-            stroke={tick.major ? theme.color.borderStrong : theme.color.border}
-            strokeWidth={tick.major ? 2 : 1}
-            strokeLinecap="round"
-          />
-        ))}
-        <Path
-          d={arcPath(ARC_RADIUS, KNOB_START_DEG, Math.max(KNOB_START_DEG + 0.1, angle))}
-          stroke={theme.color.accent}
-          strokeWidth={8}
-          fill="none"
-          strokeLinecap="round"
-        />
-        <G>
-          <Line
-            x1={indicatorStart.x}
-            y1={indicatorStart.y}
-            x2={indicator.x}
-            y2={indicator.y}
-            stroke={theme.color.accent}
-            strokeWidth={3}
-            strokeLinecap="round"
-          />
-        </G>
-        <Circle cx={CENTER} cy={CENTER} r={BODY_RADIUS - 4} fill="none" stroke={theme.color.borderSubtle} strokeWidth={1} />
+        <Defs>
+          <LinearGradient id="knobArc" x1={CENTER - RADIUS} y1={CENTER + RADIUS} x2={CENTER + RADIUS} y2={CENTER - RADIUS} gradientUnits="userSpaceOnUse">
+            <Stop offset="0" stopColor={theme.color.accent2} />
+            <Stop offset="1" stopColor={theme.color.accent} />
+          </LinearGradient>
+          <LinearGradient id="knobWell" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#000000" stopOpacity={dark ? 0.38 : 0.07} />
+            <Stop offset="1" stopColor="#FFFFFF" stopOpacity={dark ? 0.05 : 0.7} />
+          </LinearGradient>
+          <LinearGradient id="knobWellShade" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#000000" stopOpacity={dark ? 0.55 : 0.14} />
+            <Stop offset="0.5" stopColor="#000000" stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Path d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)} stroke={theme.color.track} strokeWidth={ARC_WIDTH} fill="none" />
+        <Path d={valueArc} stroke={alpha(theme.color.accent, 0.14 * glowK)} strokeWidth={ARC_WIDTH + 12} fill="none" strokeLinecap="round" />
+        <Path d={valueArc} stroke={alpha(theme.color.accent, 0.22 * glowK)} strokeWidth={ARC_WIDTH + 5} fill="none" strokeLinecap="round" />
+        <Path d={valueArc} stroke="url(#knobArc)" strokeWidth={ARC_WIDTH} fill="none" strokeLinecap="round" />
+        <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS} fill="url(#knobWell)" />
+        <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS - 1.5} fill="none" stroke="url(#knobWellShade)" strokeWidth={3} />
       </Svg>
 
-      <View pointerEvents="none" style={styles.readout}>
-        <Text style={{ color: theme.color.ink, fontFamily: theme.font.mono, fontSize: 43, lineHeight: 48, letterSpacing: -1 }}>
-          {formatVolume(current)}
-        </Text>
-        <Text style={{ color: theme.color.inkTertiary, fontFamily: theme.font.mono, fontSize: 12, marginTop: -2 }}>%</Text>
-        <Text style={{ color: theme.color.inkTertiary, fontFamily: theme.font.mono, fontSize: 8, letterSpacing: 1.2, marginTop: 8 }}>
-          MASTER VOLUME
-        </Text>
-      </View>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.disc,
+          {
+            backgroundImage: dark ? 'linear-gradient(180deg, #3B3D47, #1C1D23)' : 'linear-gradient(180deg, #FFFFFF, #E6E9F0)',
+            borderTopColor: alpha('#FFFFFF', dark ? 0.38 : 1),
+            borderLeftColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
+            borderRightColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
+            borderBottomColor: dark ? alpha('#FFFFFF', 0.04) : alpha('#000000', 0.08),
+            // Raised layer shadow plus a soft inner shade at the bottom.
+            boxShadow: `${theme.glass.bar.shadow}, inset 0px -3px 6px ${alpha('#000000', dark ? 0.35 : 0.06)}`,
+          },
+        ]}
+      />
+
+      <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+        <Defs>
+          <LinearGradient id="knobSpecular" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#FFFFFF" stopOpacity={dark ? 0.2 : 0.9} />
+            <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+          </LinearGradient>
+        </Defs>
+        <Ellipse cx={CENTER} cy={CENTER - DISC_RADIUS * 0.54} rx={DISC_RADIUS * 0.62} ry={DISC_RADIUS * 0.36} fill="url(#knobSpecular)" />
+        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2 + 5} fill={alpha(theme.color.accent, 0.18 * glowK)} />
+        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2 + 2} fill={alpha(theme.color.accent, 0.35 * glowK)} />
+        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2} fill={theme.color.accent} />
+      </Svg>
 
       <View style={styles.controls} pointerEvents="box-none">
         <Pressable
@@ -134,18 +150,24 @@ export function VolumeKnob({
           accessibilityLabel="Volume down"
           disabled={disabled}
           onPress={() => onChange(stepVolume(current, -1))}
-          style={({ pressed }) => [styles.stepButton, { borderColor: theme.color.border, backgroundColor: pressed ? theme.color.sunken : theme.color.raised, opacity: disabled ? 0.4 : 1 }]}
+          style={stepStyle}
         >
-          <Text style={{ color: theme.color.ink, fontSize: 22, lineHeight: 24 }}>−</Text>
+          <Text style={[styles.stepLabel, { color: theme.color.ink }]}>−</Text>
         </Pressable>
+        <View pointerEvents="none" style={styles.readout}>
+          <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 52, lineHeight: 58, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'] }}>
+            {formatVolume(current)}
+          </Text>
+          <Text style={{ color: theme.color.inkSecondary, fontFamily: theme.font.sans, fontSize: 20, marginLeft: 3 }}>%</Text>
+        </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Volume up"
           disabled={disabled}
           onPress={() => onChange(stepVolume(current, 1))}
-          style={({ pressed }) => [styles.stepButton, { borderColor: theme.color.border, backgroundColor: pressed ? theme.color.sunken : theme.color.raised, opacity: disabled ? 0.4 : 1 }]}
+          style={stepStyle}
         >
-          <Text style={{ color: theme.color.ink, fontSize: 22, lineHeight: 24 }}>+</Text>
+          <Text style={[styles.stepLabel, { color: theme.color.ink }]}>+</Text>
         </Pressable>
       </View>
     </View>
@@ -155,31 +177,40 @@ export function VolumeKnob({
 const styles = StyleSheet.create({
   wrap: {
     width: SIZE,
-    height: SIZE + 54,
+    height: SIZE + 36,
     alignSelf: 'center',
   },
-  readout: {
+  disc: {
     position: 'absolute',
-    top: 78,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
+    left: CENTER - DISC_RADIUS,
+    top: CENTER - DISC_RADIUS,
+    width: DISC_RADIUS * 2,
+    height: DISC_RADIUS * 2,
+    borderRadius: DISC_RADIUS,
+    borderWidth: 1,
   },
   controls: {
     position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
+    top: SIZE - 34,
+    left: 8,
+    right: 8,
+    height: 64,
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  readout: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
   },
   stepButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  stepLabel: {
+    fontSize: 22,
+    lineHeight: 26,
   },
 });
