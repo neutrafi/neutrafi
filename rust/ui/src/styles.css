@@ -1312,3 +1312,158 @@ textarea {
     scroll-behavior: auto !important;
   }
 }
+
+/* --- Popover/OSD (Liquid Glass parity) --- */
+/* drawPopover and drawOsd in design/figcraft/pages/28-liquid-glass.mjs. */
+
+/* The OSD red is BASE.danger: #FF453A dark (the meter clip red), #D70015 light. */
+:root {
+  --nf-osd-danger: var(--nf-color-feedback-danger);
+}
+
+[data-mode='dark'] {
+  --nf-osd-danger: var(--nf-color-meter-clip);
+}
+
+.nf-osd-well-muted {
+  border: 1px solid color-mix(in srgb, var(--nf-osd-danger) 30%, transparent);
+  background: color-mix(in srgb, var(--nf-osd-danger) 14%, transparent);
+  color: var(--nf-osd-danger);
+}
+
+[data-mode='dark'] .nf-osd-well-muted {
+  background: color-mix(in srgb, var(--nf-osd-danger) 22%, transparent);
+}
+
+/* The level glow spills past the track, as drawn. */
+.nf-osd-track {
+  overflow: visible;
+}
+
+/* Bypass is the amber state (status pill and menu-bar glyph). */
+.nf-pop .nf-badge[data-tone='bypassed'] {
+  --nf-badge-tone: var(--nf-color-meter-warn);
+}
+
+/* Profile chip as the full-width glass capsule with a glowing dot. */
+.nf-pop-profile > button,
+.nf-pop-profile > button:hover {
+  width: 100%;
+  max-width: none;
+  height: 38px;
+  gap: 8px;
+  padding: 0 16px 0 14px;
+  border: 1px solid var(--nf-glass-rim);
+  background: linear-gradient(180deg, var(--nf-glass-control-top), var(--nf-glass-control-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-1);
+  transition: filter var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-pop-profile > button:hover {
+  filter: brightness(var(--nf-hover-brightness));
+}
+
+.nf-pop-profile > button > span:first-child {
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 6px var(--nf-glow);
+}
+
+.nf-pop-profile > button > span:nth-child(2) {
+  flex: 1;
+  font-size: 14px;
+  line-height: 18px;
+}
+
+.nf-pop-profile > button > svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* Its menu drops full width under the capsule as a glass panel. */
+.nf-pop-profile > [role='menu'] {
+  left: 0;
+  right: 0;
+  width: auto;
+  border-color: var(--nf-glass-rim);
+  border-radius: var(--nf-radius-panel);
+}
+
+/* Knob readout: 38 px light numerals and a 16 px unit. */
+.nf-pop-knob [role='slider'] + div {
+  height: 46px;
+  margin-top: -2px;
+  gap: 3px;
+  font-size: 38px;
+  letter-spacing: -1.2px;
+}
+
+.nf-pop-knob [role='slider'] + div > span {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+/* The field hugs its digits so "88 %" sits centred under the dial; without
+   field-sizing it stays right-aligned against the unit. */
+@supports (field-sizing: content) {
+  .nf-pop-knob [role='slider'] + div {
+    width: auto;
+  }
+
+  .nf-pop-knob [role='slider'] + div input {
+    flex: none;
+    field-sizing: content;
+  }
+}
+
+/* Headroom row: 12 px label and value over the 6 px meter. */
+.nf-pop-headroom > div {
+  gap: 6px;
+}
+
+.nf-pop-headroom > div > div:first-child > span {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--nf-color-text-primary);
+}
+
+.nf-pop-headroom [data-testid='headroom-value'] {
+  font-weight: 600;
+}
+
+/* Room strip: amber glass while no room is measured, plain glass after. The
+   tint is the meter amber (BASE.warn family); the icon keeps the AA warning ink. */
+.nf-pop-room {
+  --nf-pop-room-tone: var(--nf-color-meter-warn);
+  border: 1px solid color-mix(in srgb, var(--nf-pop-room-tone) 30%, transparent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nf-pop-room-tone) 12%, transparent),
+    color-mix(in srgb, var(--nf-pop-room-tone) 6%, transparent)
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nf-glass-spec) 50%, transparent);
+}
+
+[data-mode='dark'] .nf-pop-room {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nf-pop-room-tone) 16%, transparent),
+    color-mix(in srgb, var(--nf-pop-room-tone) 8%, transparent)
+  );
+}
+
+.nf-pop-room-icon {
+  color: var(--nf-color-feedback-warning);
+}
+
+.nf-pop-room[data-tone='neutral'] {
+  border-color: var(--nf-glass-rim);
+  background: linear-gradient(180deg, var(--nf-glass-card-top), var(--nf-glass-card-bottom));
+}
+
+.nf-pop-room[data-tone='neutral'] .nf-pop-room-icon {
+  color: var(--nf-color-text-secondary);
+}

@@ -1,33 +1,63 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AppWindow, ChevronRight, Settings, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { AppMark } from '@/components/AppMark'
-import { CorrectionControls } from '@/components/CorrectionControls'
+import { correctionStatusWord } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
-import { headroomDetail } from '@/components/headroomDetail'
 import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
+import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
+import { getVolume, subscribeVolumeChanges, volumePathLabel } from '@/lib/volumeApi'
+import {
+  AppWindowIcon,
+  CloseIcon,
+  MeasureIcon,
+  OutputDeviceIcon,
+  SettingsIcon,
+} from '@/popover/icons'
 import { applyProfile, hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
-import type { CorrectionSnapshot, ProfileList, ProfileSummary } from '@/types'
+import type { ProfileList, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
-/** Header status word (S-HOME-MAC-POPOVER microcopy). */
+/** Header status word (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words). */
 export function popoverStatus(
   outputMissing: boolean,
   running: boolean,
   starting: boolean,
+  bypassed = false,
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
   if (starting) return { label: 'Starting…', tone: 'measuring' }
+  if (running && bypassed) return { label: 'Bypassed', tone: 'bypassed' }
   if (running) return { label: 'Live', tone: 'live' }
   return { label: 'Processing off', tone: 'danger' }
+}
+
+export const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
+
+/**
+ * Lit stages of the footer signal path. Out lights while audio flows to an
+ * output, Corr while Correction is heard; the popover has no live state for
+ * the others, so they stay dim rather than claim activity.
+ */
+export function litStages(live: boolean, correcting: boolean): ReadonlySet<string> {
+  const lit = new Set<string>()
+  if (live) lit.add('Out')
+  if (live && correcting) lit.add('Corr')
+  return lit
+}
+
+/** Output line under the profile capsule, e.g. "Audient iD14 · USB volume". */
+export function outputLine(name: string, path: string): string {
+  const label = volumePathLabel(path)
+  return `${name} · ${label === 'USB' ? label : label.toLowerCase()} volume`
 }
 
 /**
@@ -56,7 +86,7 @@ export function PopoverPage() {
 
   useEffect(() => {
     // HOM-18: Esc hides the popover unless it first closes an open menu.
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return
       if (document.querySelector('[aria-expanded="true"]')) return
       void hidePopover()
@@ -77,7 +107,7 @@ function PopoverRoot() {
       onEnabledChange={correction.setEnabled}
       onBypassChange={correction.setBypass}
     >
-      <PopoverPanel snapshot={correction.snapshot} />
+      <PopoverPanel headroomDb={correction.snapshot?.headroomDb ?? null} />
     </CorrectionProvider>
   )
 }
@@ -123,15 +153,51 @@ function useProfiles() {
   return { profiles, activeId, select }
 }
 
-function PopoverPanel({ snapshot }: { snapshot: CorrectionSnapshot | null }) {
-  const { enabled } = useCorrection()
+/** The active output's volume path (`usb`, `hardware`, `software`…), or null before the first report. */
+function useVolumePath(): string | null {
+  const [path, setPath] = useState<string | null>(null)
+  useEffect(() => {
+    let off: (() => void) | undefined
+    let cancelled = false
+    void subscribeVolumeChanges((change) => setPath(change.path)).then((unlisten) => {
+      if (cancelled) unlisten()
+      else off = unlisten
+    })
+    void getVolume()
+      .then((current) => {
+        if (!cancelled && current) setPath((previous) => previous ?? current.path)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      off?.()
+    }
+  }, [])
+  return path
+}
+
+const ICON_BUTTON =
+  'inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground'
+
+/**
+ * Layout follows drawPopover in design/figcraft/pages/28-liquid-glass.mjs:
+ * header, full-width profile capsule, output line, knob beside the
+ * correction column, the room strip and the signal-path footer.
+ */
+function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
+  const { enabled, bypassed } = useCorrection()
   const master = useMasterVolume()
   const audio = useSystemAudio()
   const profiles = useProfiles()
+  const volumePath = useVolumePath()
   const room = useMemo(() => loadRoomProfile(), [])
   // Loaded without an active output (none connected, or no device backend).
   const outputMissing = master.writable && master.device === null
-  const status = popoverStatus(outputMissing, audio.audio.running, audio.busy)
+  const running = audio.audio.running
+  const status = popoverStatus(outputMissing, running, audio.busy, bypassed)
+  const lit = litStages(running && !outputMissing, enabled && !bypassed)
+  const list = profiles.profiles.length > 0 ? profiles.profiles : FALLBACK_PROFILE_SUMMARIES
+  const profileName = (list.find((profile) => profile.id === profiles.activeId) ?? list[0]).name
 
   return (
     <div
@@ -144,146 +210,275 @@ function PopoverPanel({ snapshot }: { snapshot: CorrectionSnapshot | null }) {
       <div
         data-testid="dense-popover"
         className={cn(
-          'flex flex-col overflow-hidden text-foreground',
-          // In the app the window is the panel: glass over the native material
-          // (solid where there is none), rounded like the material's 12 px.
+          'nf-glass nf-pop flex flex-col overflow-hidden px-[15px] text-foreground',
+          // In the app the window is the panel: glass over the native material,
+          // rounded like the material (glass.rs: 12 px on macOS, 8 px on
+          // Windows); the preview uses the design's popover radius.
           isTauri
-            ? 'nf-glass h-full w-full rounded-[12px]'
-            : 'h-[520px] w-[360px] rounded-popover border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] shadow-overlay',
+            ? 'h-full w-full rounded-[12px] [[data-os=win]_&]:rounded-popover'
+            : 'h-[520px] w-[360px] rounded-popover',
         )}
         aria-label="Neutrafi menu-bar popover"
       >
-        <div className="flex h-10 shrink-0 items-center gap-2 px-4">
-          <AppMark size={14} />
-          <span className="text-[12px] font-semibold">Neutrafi</span>
+        <div className="mt-[14px] flex h-6 shrink-0 items-center">
+          <AppMark size={20} />
+          <h1 className="ml-2 text-[15px] font-semibold leading-5">Neutrafi</h1>
           <StatusBadge label={status.label} tone={status.tone} className="ml-auto" />
-          <button
-            type="button"
-            aria-label="Open Neutrafi"
-            title="Open Neutrafi"
-            data-testid="popover-open-main"
-            className="ml-1 inline-flex h-5 w-5 items-center justify-center rounded-chip text-[var(--nf-color-text-tertiary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
-            onClick={() => void openMain()}
-          >
-            <AppWindow className="h-3 w-3" aria-hidden="true" />
-          </button>
+          {/* Esc, a click outside or the tray icon hide the popover (HOM-18);
+              this button serves keyboard and screen-reader users and shows when focused. */}
           <button
             type="button"
             aria-label="Close popover"
-            className="inline-flex h-5 w-5 items-center justify-center rounded-chip text-[var(--nf-color-text-tertiary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+            className="nf-control sr-only focus-visible:not-sr-only focus-visible:ml-1.5 focus-visible:inline-flex focus-visible:h-6 focus-visible:w-6 focus-visible:items-center focus-visible:justify-center focus-visible:rounded-full"
             onClick={() => void hidePopover()}
           >
-            <X className="h-3 w-3" aria-hidden="true" />
+            <CloseIcon size={12} />
           </button>
         </div>
-        <div className="h-px bg-[var(--nf-color-border-subtle)]" />
 
-        <div className="shrink-0 px-4 py-1.5">
-          <ProfileChip
-            activeId={profiles.activeId}
-            profiles={profiles.profiles}
-            onSelect={(profile) => void profiles.select(profile)}
-            compact
-            className="w-full [&>button]:w-full [&>button]:max-w-none [&>button]:justify-between"
-          />
-          <p
-            className="mt-1 truncate font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
-            data-testid="popover-output"
-          >
+        <ProfileChip
+          activeId={profiles.activeId}
+          profiles={profiles.profiles}
+          onSelect={(profile) => void profiles.select(profile)}
+          className="nf-pop-profile mt-[17px] shrink-0"
+        />
+        <p
+          className="mt-[10px] flex h-4 shrink-0 items-center gap-2 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]"
+          data-testid="popover-output"
+        >
+          <OutputDeviceIcon className="shrink-0" />
+          <span className="min-w-0 truncate">
             {outputMissing
               ? 'No output · choose one in Outputs'
               : master.device
-                ? `${master.device.name} · ${master.mode === 'hardware' ? 'hardware' : 'software'} volume`
+                ? outputLine(master.device.name, volumePath ?? master.mode)
                 : 'Reading output…'}
-          </p>
-        </div>
-        <div className="h-px bg-[var(--nf-color-border-subtle)]" />
+          </span>
+        </p>
 
-        <div className="flex min-h-0 flex-1 gap-2 px-4 pt-3">
-          <div className="flex w-[160px] flex-col">
-            <p className="nf-eyebrow">Master</p>
+        <div className="mt-4 flex min-h-0 flex-1 gap-5">
+          <div className="nf-pop-knob flex w-[152px] shrink-0 flex-col items-center">
             <VolumeKnob
               value={master.value ?? 0}
               onChange={master.setValue}
               disabled={!master.writable || outputMissing}
               size="md"
+              dialClassName="w-[146px]"
               label=""
               ariaLabel="Master volume"
               hint=""
-              className="mx-auto mt-0.5"
+              className="mt-[3px]"
             />
             {master.reason && (
-              <p className="mt-1 text-center text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
                 {master.reason}
               </p>
             )}
           </div>
 
-          <div className="w-[160px]">
-            <CorrectionControls compact profileLabel="speaker & room" />
-            <hr className="my-2 border-[var(--nf-color-border-subtle)]" />
-            <HeadroomMeter
-              compact
-              headroomDb={snapshot?.headroomDb ?? null}
-              detail={headroomDetail(snapshot)}
-            />
+          <div className="flex w-[156px] min-w-0 flex-col pt-[6px]">
+            <PopoverCorrection profileName={profileName} />
+            <div className="nf-pop-headroom mt-5">
+              <HeadroomMeter compact headroomDb={headroomDb} />
+            </div>
+            <div className="mt-3 flex items-center gap-1.5" aria-hidden="true">
+              <span className="nf-keycap">B</span>
+              <span className="text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                to bypass
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="mx-4 mb-2 mt-1.5 flex h-[38px] shrink-0 items-center gap-2 rounded-field border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] px-2.5">
-          <ChevronRight className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-          <span className="min-w-0 flex-1 truncate text-[10px] font-semibold">
-            {room ? `Re-verify this room (${formatAge(room.verifiedAt)})` : 'No room measured yet'}
+        <div
+          className="nf-pop-room mb-5 flex h-[52px] shrink-0 items-center gap-2.5 rounded-[16px] pl-[13px] pr-[11px]"
+          data-tone={room ? 'neutral' : 'warning'}
+        >
+          <MeasureIcon className="nf-pop-room-icon shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium leading-4">
+              {room ? 'Re-verify this room' : 'No room measured yet'}
+            </span>
+            {room && (
+              <span className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]">
+                Last measured {formatAge(room.verifiedAt)}
+              </span>
+            )}
           </span>
-          <Button size="xs" onClick={() => void openMain('calibrate')}>
+          <Button
+            className="h-8 w-[72px] shrink-0 rounded-full px-0"
+            onClick={() => void openMain('calibrate')}
+          >
             Verify
           </Button>
         </div>
 
-        <div className="flex h-12 shrink-0 items-center gap-2 border-t border-[var(--nf-color-border-subtle)] px-4">
-          <ol className="flex items-center gap-1.5" aria-label="Signal path">
-            {['Apps', 'Corr', 'Tone', 'Safe', 'Out'].map((stage, index) => (
-              <li key={stage} className="flex items-center gap-1.5">
-                <span
-                  className={cn(
-                    'h-1 w-1 rounded-full',
-                    stage === 'Corr' && enabled
-                      ? 'bg-[var(--accent)]'
-                      : 'bg-[var(--nf-color-border-strong)]',
-                  )}
-                  aria-hidden="true"
-                />
-                <span
-                  className={cn(
-                    'font-mono text-[10px]',
-                    stage === 'Corr'
-                      ? 'text-[var(--nf-color-text-secondary)]'
-                      : 'text-[var(--nf-color-text-tertiary)]',
-                  )}
-                >
-                  {stage}
-                </span>
-                {index < 4 && (
+        <div className="-mx-[15px] flex h-[63px] shrink-0 items-center border-t border-[var(--nf-color-border-subtle)] px-[15px] pb-1">
+          <ol className="flex items-center gap-[14px]" aria-label="Signal path">
+            {SIGNAL_STAGES.map((stage) => {
+              const on = lit.has(stage)
+              return (
+                <li key={stage} className="flex items-center gap-[5px]">
                   <span
-                    className="font-mono text-[10px] text-[var(--nf-color-border-strong)]"
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      on
+                        ? 'bg-[var(--nf-color-feedback-live)] shadow-[0_0_5px_var(--nf-color-feedback-live)]'
+                        : 'bg-[color-mix(in_srgb,var(--nf-color-text-primary)_35%,transparent)]',
+                    )}
                     aria-hidden="true"
+                  />
+                  <span
+                    className={cn(
+                      'text-[11.5px] leading-4',
+                      on
+                        ? 'font-semibold text-foreground'
+                        : 'font-medium text-[var(--nf-color-text-tertiary)]',
+                    )}
                   >
-                    ›
+                    {stage}
+                    <span className="sr-only">{on ? ' on' : ' off'}</span>
                   </span>
-                )}
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ol>
-          <button
-            type="button"
-            aria-label="Popover settings"
-            onClick={() => void openMain('settings')}
-            className="ml-auto inline-flex h-6 w-6 items-center justify-center rounded-chip text-[var(--nf-color-text-tertiary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
-          >
-            <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
+          <div className="-mr-1 ml-auto flex items-center gap-1">
+            <button
+              type="button"
+              aria-label="Open Neutrafi"
+              title="Open Neutrafi"
+              data-testid="popover-open-main"
+              className={ICON_BUTTON}
+              onClick={() => void openMain()}
+            >
+              <AppWindowIcon />
+            </button>
+            <button
+              type="button"
+              aria-label="Popover settings"
+              title="Settings"
+              onClick={() => void openMain('settings')}
+              className={ICON_BUTTON}
+            >
+              <SettingsIcon />
+            </button>
+          </div>
         </div>
       </div>
     </div>
+  )
+}
+
+/**
+ * The popover's correction column: switch, status line and the hold-to-bypass
+ * capsule. Same model as CorrectionControls (one switch that also starts an
+ * idle audio path, pointer/Space/Enter/B hold, 600 ms latch), laid out to the
+ * popover design.
+ */
+function PopoverCorrection({ profileName }: { profileName: string }) {
+  const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
+    useCorrection()
+  const { audio, busy, error, start } = useSystemAudio()
+
+  const onSwitch = (next: boolean) => {
+    setEnabled(next)
+    if (next && !audio.running) void start()
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    if (!event.repeat) beginBypass()
+  }
+  const onKeyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== ' ' && event.key !== 'Enter') return
+    event.preventDefault()
+    endBypass()
+  }
+
+  const shown = !enabled ? 'Off' : bypassed ? 'Bypassed' : `On · ${profileName}`
+
+  return (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <label
+            htmlFor="correction-enabled"
+            className="block text-[14px] font-semibold leading-[17px]"
+          >
+            Correction
+          </label>
+          <p
+            role="status"
+            aria-live="polite"
+            data-testid="correction-status"
+            className={cn(
+              'mt-1 truncate text-[12px] leading-[15px]',
+              !enabled
+                ? 'text-[var(--nf-color-feedback-warning)]'
+                : bypassed
+                  ? 'text-foreground'
+                  : 'text-[var(--nf-color-text-secondary)]',
+            )}
+          >
+            <span className="sr-only">{correctionStatusWord(enabled, bypassed)}</span>
+            <span aria-hidden="true">{shown}</span>
+          </p>
+        </div>
+        <Switch
+          id="correction-enabled"
+          checked={enabled}
+          onCheckedChange={onSwitch}
+          aria-label="Correction"
+          data-testid="correction-switch"
+        />
+      </div>
+
+      {enabled && !audio.running && (
+        <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+          {error ? 'Audio failed · ' : 'Audio idle · '}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void start()}
+            data-testid="audio-start"
+            className="font-semibold text-foreground hover:underline disabled:opacity-60"
+          >
+            {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
+          </button>
+        </p>
+      )}
+
+      <button
+        type="button"
+        disabled={!enabled}
+        aria-pressed={bypassed}
+        aria-keyshortcuts="B"
+        aria-describedby="bypass-hint"
+        data-testid="bypass-button"
+        onPointerDown={beginBypass}
+        onPointerUp={endBypass}
+        onPointerLeave={endBypass}
+        onPointerCancel={endBypass}
+        onKeyDown={onKeyDown}
+        onKeyUp={onKeyUp}
+        onClick={(event) => {
+          // Assistive-tech activation (no pointer, no key events) toggles the latch.
+          if (event.detail !== 0) return
+          if (bypassed) releaseBypass()
+          else beginBypass()
+        }}
+        className={cn(
+          'mt-4 flex h-10 w-full shrink-0 items-center justify-center rounded-full px-3 text-center text-[13px] font-semibold leading-4 disabled:cursor-not-allowed disabled:opacity-45',
+          bypassed ? 'nf-accent-fill' : 'nf-control text-foreground',
+        )}
+      >
+        {latched ? 'Bypassed · press to restore' : bypassed ? 'Bypassed' : 'Hold to bypass'}
+      </button>
+      <span id="bypass-hint" className="sr-only">
+        Hold the button or the B key to hear the original sound. Hold longer than half a second to
+        keep it bypassed, then press again to restore. Correction stays on.
+      </span>
+    </>
   )
 }

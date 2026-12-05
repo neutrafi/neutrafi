@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
 import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
-import { PopoverPage, popoverStatus } from './PopoverPage'
+import { PopoverPage, litStages, outputLine, popoverStatus } from './PopoverPage'
 
 describe('PopoverPage', () => {
   beforeEach(() => {
@@ -41,6 +41,33 @@ describe('PopoverPage', () => {
     expect(popoverStatus(true, true, false)).toEqual({ label: 'Output missing', tone: 'danger' })
     expect(popoverStatus(false, false, true).label).toBe('Starting…')
     expect(popoverStatus(false, true, false)).toEqual({ label: 'Live', tone: 'live' })
-    expect(popoverStatus(false, false, false)).toEqual({ label: 'Processing off', tone: 'danger' })
+    expect(popoverStatus(false, true, false, true)).toEqual({ label: 'Bypassed', tone: 'bypassed' })
+    // Bypass only matters while audio runs through the chain.
+    expect(popoverStatus(false, false, false, true)).toEqual({
+      label: 'Processing off',
+      tone: 'danger',
+    })
+  })
+
+  it('lights Out while audio flows and Corr only while correction is heard', () => {
+    expect([...litStages(true, true)].sort()).toEqual(['Corr', 'Out'])
+    expect([...litStages(true, false)]).toEqual(['Out'])
+    expect(litStages(false, true).size).toBe(0)
+  })
+
+  it('names the volume path on the output line', () => {
+    expect(outputLine('Audient iD14', 'usb')).toBe('Audient iD14 · USB volume')
+    expect(outputLine('Studio Display', 'hardware')).toBe('Studio Display · hardware volume')
+    expect(outputLine('Main Output', 'software')).toBe('Main Output · software volume')
+  })
+
+  it('keeps Open Neutrafi and Close reachable and shows the correction state', async () => {
+    render(<PopoverPage />)
+    expect(screen.getByRole('button', { name: 'Close popover' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Popover settings' })).toBeInTheDocument()
+    const status = await screen.findByTestId('correction-status')
+    await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
+    await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
+    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr off/)
   })
 })

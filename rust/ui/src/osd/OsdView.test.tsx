@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
-import { OsdView, barFill } from './OsdView'
+import { OsdView, barFill, speakerWaves } from './OsdView'
 
 vi.mock('@/lib/volumeApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/volumeApi')>()),
@@ -18,7 +18,7 @@ const change = (overrides: Partial<VolumeChange> = {}): VolumeChange => ({
 })
 
 function fill(): string {
-  return screen.getByTestId('osd-fill').style.transform
+  return screen.queryByTestId('osd-fill')?.style.width ?? 'none'
 }
 
 describe('OsdView', () => {
@@ -42,6 +42,14 @@ describe('OsdView', () => {
     expect(barFill(Number.NaN, false)).toBe(0)
   })
 
+  it('draws one to three speaker waves by level, and the mute glyph when muted', () => {
+    expect([0, 0.2, 0.5, 0.88, Number.NaN].map(speakerWaves)).toEqual([0, 1, 2, 3, 0])
+    render(<OsdView initial={change({ level: 0.88 })} />)
+    expect(screen.getByTestId('osd-icon')).toHaveAttribute('data-waves', '3')
+    act(() => emit(change({ muted: true })))
+    expect(screen.getByTestId('osd-icon')).toHaveAttribute('data-waves', 'muted')
+  })
+
   it('renders nothing until a volume is known, then the current volume', async () => {
     vi.mocked(getVolume).mockResolvedValue(change({ level: 0.25, path: 'usb' }))
     const { container } = render(<OsdView />)
@@ -49,7 +57,7 @@ describe('OsdView', () => {
     await waitFor(() => expect(screen.getByTestId('osd-percent')).toHaveTextContent('25'))
     expect(screen.getByTestId('osd-path')).toHaveTextContent('USB')
     expect(screen.getByTestId('osd-device')).toHaveTextContent('Studio Display')
-    expect(fill()).toBe('scaleX(0.25)')
+    expect(fill()).toBe('25%')
   })
 
   it('follows volume://changed, including mute and the software path', async () => {
@@ -61,11 +69,11 @@ describe('OsdView', () => {
     expect(screen.getByTestId('osd-percent')).toHaveTextContent('75')
     expect(screen.getByTestId('osd-path')).toHaveTextContent('Software')
     expect(screen.getByTestId('osd-device')).toHaveTextContent('Output')
-    expect(fill()).toBe('scaleX(0.75)')
+    expect(fill()).toBe('75%')
 
     act(() => emit(change({ muted: true })))
     expect(screen.getByTestId('osd-percent')).toHaveTextContent('Muted')
     expect(screen.getByRole('status')).toHaveAccessibleName('Volume muted')
-    expect(fill()).toBe('scaleX(0)')
+    expect(fill()).toBe('none')
   })
 })
