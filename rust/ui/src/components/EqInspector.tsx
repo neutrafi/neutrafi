@@ -26,7 +26,6 @@ interface EqInspectorProps {
   maxBands: number
   onChange: (index: number, patch: Partial<ParametricBand>) => void
   onRemove: (index: number) => void
-  onAdd: () => void
 }
 
 export function EqInspector({
@@ -36,22 +35,25 @@ export function EqInspector({
   maxBands,
   onChange,
   onRemove,
-  onAdd,
 }: EqInspectorProps) {
   return (
-    <section className="p-5" aria-labelledby="eq-inspector-title" data-testid="eq-inspector">
+    <section
+      className="nf-well px-4 pb-2 pt-3"
+      aria-labelledby="eq-inspector-title"
+      data-testid="eq-inspector"
+    >
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="eq-inspector-title" className="text-[13px] font-medium tracking-[-0.01em]">
+        <h3 id="eq-inspector-title" className="text-[13px] font-semibold">
           {band ? `Band ${index + 1}` : 'Band'}
-        </h2>
+        </h3>
         <span className="nf-meta">
           {count} / {maxBands} bands
         </span>
       </div>
 
       {band ? (
-        <div className="mt-3 flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
+        <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-1">
+          <div className="grid min-w-0 flex-[2_1_260px] grid-cols-2 gap-3">
             <label className="flex flex-col gap-1 text-[11px] text-muted-foreground">
               Type
               <Select
@@ -90,7 +92,7 @@ export function EqInspector({
             </label>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid min-w-0 flex-[3_1_300px] grid-cols-3 gap-3">
             <NumberField
               key={`${index}-f`}
               label="Frequency"
@@ -123,12 +125,8 @@ export function EqInspector({
               onCommit={(q) => onChange(index, { q })}
             />
           </div>
-          {!kindUsesGain(band.kind) && (
-            <p className="nf-meta">This filter type has no gain; it only shapes frequency and Q.</p>
-          )}
-
-          <div className="flex items-center justify-between gap-3">
-            <label className="flex items-center gap-2 text-[12px]">
+          <div className="mb-[18px] flex h-8 shrink-0 items-center gap-3 self-end">
+            <label className="flex items-center gap-2 whitespace-nowrap text-[12px]">
               <Checkbox
                 checked={band.enabled}
                 aria-label="Band enabled"
@@ -139,31 +137,26 @@ export function EqInspector({
             <Button
               variant="ghost"
               size="sm"
-              className="text-muted-foreground hover:text-destructive"
+              className="text-muted-foreground hover:text-[var(--nf-color-feedback-danger)]"
               onClick={() => onRemove(index)}
             >
-              <Trash2 className="h-3 w-3" aria-hidden="true" />
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               Remove band
             </Button>
           </div>
+          {!kindUsesGain(band.kind) && (
+            <p className="nf-meta w-full pb-1">
+              This filter type has no gain; it only shapes frequency and Q.
+            </p>
+          )}
         </div>
       ) : (
-        <p className="mt-3 text-[12px] text-muted-foreground">
+        <p className="mb-1.5 mt-1 text-[12px] text-muted-foreground">
           {count === 0
-            ? 'No bands yet. Double-click the graph or add one to start shaping the sound.'
+            ? 'No bands yet. Double-click the graph or press + to start shaping the sound.'
             : 'Select a node on the graph to edit it.'}
         </p>
       )}
-
-      <Button
-        variant="outline"
-        size="sm"
-        className="mt-3 w-full"
-        onClick={onAdd}
-        disabled={count >= maxBands}
-      >
-        Add band
-      </Button>
     </section>
   )
 }
@@ -232,9 +225,9 @@ function NumberField({
             setDraft(null)
           }
         }}
-        className="h-8 px-2 font-mono text-[12px]"
+        className="h-8 px-2.5 text-[12.5px] tabular-nums"
       />
-      <p role="status" className="min-h-[14px] font-mono text-[10px] text-[var(--accent-subtle-fg,var(--nf-color-text-secondary))]">
+      <p role="status" className="min-h-[14px] text-[10.5px] text-[var(--nf-color-feedback-warning)]">
         {clampNote ?? ''}
       </p>
     </div>

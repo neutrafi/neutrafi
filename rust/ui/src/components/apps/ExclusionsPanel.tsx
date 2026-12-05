@@ -1,4 +1,4 @@
-import { Loader2, ShieldOff, Trash2 } from 'lucide-react'
+import { CircleAlert, Loader2, ShieldOff, Trash2 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
@@ -13,7 +13,6 @@ import {
   type ExclusionStatus,
 } from '@/lib/appsApi'
 import { exclusionsNote, supportsExclusions } from '@/lib/platform'
-import { cn } from '@/lib/utils'
 
 const QUICK_ADD: ReadonlyArray<{ name: string; identifier: string }> = [
   { name: 'Logic Pro', identifier: 'com.apple.logic10' },
@@ -21,21 +20,20 @@ const QUICK_ADD: ReadonlyArray<{ name: string; identifier: string }> = [
   { name: 'REAPER', identifier: 'com.cockos.reaper' },
 ]
 
-const STATUS_COPY: Record<ExclusionStatus, { label: string; detail: string; className: string }> = {
+const STATUS_COPY: Record<ExclusionStatus, { label: string; detail: string; tone?: string }> = {
   applied: {
     label: 'Applied',
     detail: 'Direct output · bypasses Neutrafi',
-    className: 'text-[var(--nf-color-feedback-live)]',
+    tone: 'live',
   },
   'not-running': {
     label: 'App not running',
     detail: 'Excluded when it next starts',
-    className: 'text-[var(--nf-color-text-secondary)]',
   },
   unsupported: {
     label: 'Unsupported',
     detail: 'This build cannot bypass apps',
-    className: 'text-[var(--nf-color-feedback-warning)]',
+    tone: 'measuring',
   },
 }
 
@@ -96,8 +94,8 @@ export function ExclusionsPanel({
   }
 
   return (
-    <div className="mt-4 grid gap-3">
-      <p className="text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
+    <div className="mt-5 grid gap-3">
+      <p className="px-1 text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
         Excluded apps keep their original output path and bypass gain and DSP. Everything else is
         processed normally.
       </p>
@@ -116,18 +114,18 @@ export function ExclusionsPanel({
       )}
 
       {applied && (
-        <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="nf-meta px-1 leading-4">
           The live tap leaves these process objects out of capture. An app that is not running is
           excluded as soon as it starts.
         </p>
       )}
 
       <section className="nf-card overflow-hidden" aria-labelledby="exclusions-list-title">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--nf-color-border-subtle)] px-3 py-2">
-          <h2 id="exclusions-list-title" className="text-[12px] font-semibold">
+        <div className="flex items-baseline justify-between gap-2 border-b border-[var(--nf-ink-line)] px-5 pb-3 pt-4">
+          <h2 id="exclusions-list-title" className="text-[15px] font-semibold">
             Excluded apps
           </h2>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="nf-meta">
             {state.exclusions.length} excluded
           </span>
         </div>
@@ -137,34 +135,33 @@ export function ExclusionsPanel({
               title="No exclusions"
               body="Exclude a DAW so its playback stays direct. Everything else is processed normally."
               icon={<ShieldOff className="h-5 w-5" aria-hidden="true" />}
-              className="min-h-[140px]"
+              className="min-h-[140px] !rounded-none !border-0 !bg-none !shadow-none"
             />
           </div>
         ) : (
           <ul
             aria-label="Excluded applications"
-            className="divide-y divide-[var(--nf-color-border-subtle)]"
+            className="divide-y divide-[var(--nf-ink-line)]"
           >
             {state.exclusions.map((app) => (
               <li
                 key={app.id}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 sm:grid-cols-[180px_220px_minmax(0,1fr)_auto]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3 sm:grid-cols-[180px_220px_minmax(0,1fr)_auto]"
               >
-                <span className="truncate text-[12px] font-medium">{app.name}</span>
-                <span className="truncate font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                <span className="truncate text-[14px] font-semibold">{app.name}</span>
+                <span className="truncate text-[12px] text-[var(--nf-color-text-secondary)]">
                   {app.identifier}
                 </span>
-                <span className="col-span-2 flex flex-col gap-0.5 sm:col-span-1">
+                <span className="col-span-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 sm:col-span-1">
                   <span
-                    className={cn(
-                      'font-mono text-[10px] font-medium',
-                      STATUS_COPY[statusOf(app)].className,
-                    )}
+                    className="nf-badge"
+                    data-tone={STATUS_COPY[statusOf(app)].tone}
                     data-testid={`exclusion-status-${app.id}`}
                   >
+                    <span className="nf-badge-dot" aria-hidden="true" />
                     {STATUS_COPY[statusOf(app)].label}
                   </span>
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">
                     {STATUS_COPY[statusOf(app)].detail}
                   </span>
                 </span>
@@ -184,12 +181,12 @@ export function ExclusionsPanel({
         )}
       </section>
 
-      <section className="nf-card p-3" aria-labelledby="exclusions-add-title">
-        <h2 id="exclusions-add-title" className="nf-eyebrow">
+      <section className="nf-card p-5" aria-labelledby="exclusions-add-title">
+        <h2 id="exclusions-add-title" className="text-[15px] font-semibold">
           Add by identifier
         </h2>
         <form
-          className="mt-2 flex flex-wrap gap-2"
+          className="mt-3 flex flex-wrap gap-2"
           onSubmit={(event) => {
             event.preventDefault()
             void exclude(identifier)
@@ -221,38 +218,33 @@ export function ExclusionsPanel({
         </form>
         <p
           id={`${inputId}-help`}
-          className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
+          className="nf-meta mt-2 leading-4"
         >
           Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
         </p>
         {supported && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="nf-eyebrow">Quick add</span>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <span className="nf-group-label mr-1">Quick add</span>
             {QUICK_ADD.map((app) => (
               <Button
                 key={app.identifier}
                 type="button"
                 variant="secondary"
-                size="xs"
+                size="sm"
                 disabled={busy}
                 onClick={() => void exclude(app.identifier, app.name)}
               >
                 {app.name}
               </Button>
             ))}
-            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <span className="nf-meta">
               Edition variants share the same identifier.
             </span>
           </div>
         )}
         {error && (
-          <p
-            role="alert"
-            className={cn(
-              'mt-2 rounded-field px-2.5 py-1.5 text-[10px]',
-              'bg-[var(--nf-color-feedback-danger-surface)] text-[var(--nf-color-feedback-danger)]',
-            )}
-          >
+          <p role="alert" className="nf-note mt-3" data-tone="danger">
+            <CircleAlert aria-hidden="true" />
             {error}
           </p>
         )}
@@ -273,7 +265,7 @@ export function ExclusionsPanel({
           closeLabel="Close remove exclusion"
           footer={
             <>
-              <Button type="button" variant="ghost" onClick={() => setPendingRemove(null)}>
+              <Button type="button" variant="secondary" onClick={() => setPendingRemove(null)}>
                 Cancel
               </Button>
               <Button
@@ -287,7 +279,7 @@ export function ExclusionsPanel({
             </>
           }
         >
-          <p className="text-[11px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             {pendingRemove.identifier} rejoins Neutrafi after the tap rebuilds.
           </p>
         </AccessibleDialog>

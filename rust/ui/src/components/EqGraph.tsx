@@ -56,6 +56,12 @@ function formatHzFull(hz: number): string {
   return hz >= 1000 ? `${Number((hz / 1000).toFixed(2))} kHz` : `${Number(hz.toFixed(1))} Hz`
 }
 
+/** "+3.5", "−2.0" or "0.0": a true minus sign, as in the design. */
+export function signedDb(db: number): string {
+  const text = formatDb(db)
+  return Number(text) > 0 ? `+${text}` : text.replace('-', '−')
+}
+
 interface Drag {
   index: number
   pointerId: number
@@ -368,6 +374,14 @@ export function EqGraph({
   }
 
   const ready = size.width > 0
+  const tipBand = selected !== null ? bands[selected] : undefined
+  const tip =
+    ready && tipBand
+      ? {
+          x: freqToX(tipBand.frequencyHz, size),
+          y: gainToY(kindUsesGain(tipBand.kind) ? tipBand.gainDb : 0, size),
+        }
+      : null
 
   return (
     <ResponseCurve
@@ -375,8 +389,8 @@ export function EqGraph({
       response={response}
       height={height}
       ariaLabel="EQ frequency response"
-      showLegend
       showNodes={false}
+      fill="zero"
     >
       <div
         ref={overlayRef}
@@ -431,13 +445,8 @@ export function EqGraph({
                 }}
               >
                 <span
-                  className={cn(
-                    'pointer-events-none flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 font-mono text-[10px] font-semibold leading-none transition-transform',
-                    'border-[var(--nf-color-chart-series-corrected)]',
-                    isSelected
-                      ? 'scale-125 bg-[var(--nf-color-chart-series-corrected)] text-[var(--accent-fg)] shadow-[var(--nf-accent-glow)]'
-                      : 'bg-[var(--nf-color-surface-base)] text-[var(--nf-color-text-primary)]',
-                  )}
+                  className="nf-eq-node pointer-events-none"
+                  data-selected={isSelected}
                   aria-hidden="true"
                 >
                   {index + 1}
@@ -445,6 +454,25 @@ export function EqGraph({
               </div>
             )
           })}
+        {tip && tipBand && (
+          // Readout for the selected node; flips sides near the plot edges.
+          <div
+            className="nf-glass-tip pointer-events-none absolute"
+            style={{
+              left: tip.x,
+              top: tip.y,
+              transform: `translate(${tip.x > size.width * 0.66 ? 'calc(-100% - 18px)' : '18px'}, ${tip.y < 56 ? '14px' : 'calc(-100% - 14px)'})`,
+            }}
+            aria-hidden="true"
+            data-testid="eq-node-tip"
+          >
+            <span>{formatHzFull(tipBand.frequencyHz)}</span>
+            {kindUsesGain(tipBand.kind) && <span>{signedDb(tipBand.gainDb)} dB</span>}
+            <span className="font-medium text-[var(--nf-color-text-secondary)]">
+              Q {tipBand.q.toFixed(1)}
+            </span>
+          </div>
+        )}
       </div>
     </ResponseCurve>
   )
@@ -452,7 +480,7 @@ export function EqGraph({
 
 export function EqGraphHelp() {
   return (
-    <p id="eq-graph-help" className="nf-meta">
+    <p id="eq-graph-help" className="nf-meta leading-4">
       Drag a node to set frequency and gain. Scroll or pinch over a node, or hold Alt while
       dragging, to change Q. Double-click empty space to add a band; double-click a node to reset
       its gain. Arrow keys nudge (Shift for fine steps, Alt for Q); Delete removes.

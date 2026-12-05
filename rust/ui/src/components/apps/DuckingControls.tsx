@@ -14,8 +14,16 @@ export function DuckingControls({
   onDuckLevelChange: (level: number) => void
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <div className="flex items-center gap-2">
+    <div>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <label htmlFor="duck-other-apps" className="text-[15px] font-semibold">
+            Duck other apps
+          </label>
+          <p className="mt-0.5 text-[12px] text-[var(--nf-color-text-secondary)]">
+            When a call app such as Zoom or FaceTime talks, everything else is lowered.
+          </p>
+        </div>
         <Switch
           id="duck-other-apps"
           checked={state.duckingEnabled}
@@ -23,34 +31,34 @@ export function DuckingControls({
           onCheckedChange={onDuckingChange}
           aria-label="Duck other apps"
         />
-        <label htmlFor="duck-other-apps" className="text-[11px] font-medium">
-          Duck other apps
-        </label>
       </div>
-      <div className="flex min-w-[240px] flex-1 items-center gap-2 sm:max-w-[380px]">
-        <label
-          htmlFor="duck-level"
-          className="whitespace-nowrap font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
-        >
-          others hold at
-        </label>
-        <input
-          id="duck-level"
-          type="range"
-          className="nf-range min-w-0 flex-1"
-          min={0}
-          max={100}
-          step={1}
-          value={state.duckLevel}
-          disabled={disabled || !state.duckingEnabled}
-          aria-label="Duck level"
-          aria-valuetext={`${state.duckLevel} percent of their own saved level`}
-          style={{ '--range-progress': `${state.duckLevel}%` } as CSSProperties}
-          onChange={(event) => onDuckLevelChange(Number(event.target.value))}
-        />
-        <span className="w-9 text-right font-mono text-[10px] tabular-nums">
-          {state.duckLevel}%
-        </span>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex min-w-[260px] flex-1 items-center gap-3 sm:max-w-[480px]">
+          <label
+            htmlFor="duck-level"
+            className="whitespace-nowrap text-[12px] text-[var(--nf-color-text-secondary)]"
+          >
+            Others hold at
+          </label>
+          <input
+            id="duck-level"
+            type="range"
+            className="nf-range min-w-0 flex-1"
+            min={0}
+            max={100}
+            step={1}
+            value={state.duckLevel}
+            disabled={disabled || !state.duckingEnabled}
+            aria-label="Duck level"
+            aria-valuetext={`${state.duckLevel} percent of their own saved level`}
+            style={{ '--range-progress': `${state.duckLevel}%` } as CSSProperties}
+            onChange={(event) => onDuckLevelChange(Number(event.target.value))}
+          />
+          <span className="w-10 text-right text-[13px] font-semibold tabular-nums">
+            {state.duckLevel}%
+          </span>
+        </div>
+        <p className="nf-meta">Levels only ever lower an app; none can go above 100 %.</p>
       </div>
     </div>
   )

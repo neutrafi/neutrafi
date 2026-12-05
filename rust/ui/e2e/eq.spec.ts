@@ -3,12 +3,12 @@ import { expect, test } from '@playwright/test'
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await page.getByRole('tab', { name: 'EQ' }).click()
-  await expect(page.getByRole('heading', { name: 'EQ' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'EQ', exact: true })).toBeVisible()
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
 
 test('loads the EQ console with ten graphic bands and flat response', async ({ page }) => {
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   await expect(page.getByRole('slider', { name: /Hz gain/ })).toHaveCount(10)
   await expect(page.getByTestId('graphic-value-5')).toHaveText('0.0')
   await expect(page.getByTestId('toast')).toContainText('Preview mode')
@@ -22,13 +22,13 @@ test('Sound has no second on/off, Start or Preview controls (one Correction mode
   await expect(page.getByRole('button', { name: /system audio/i })).toHaveCount(0)
   await expect(page.getByTestId('audio-toggle')).toHaveCount(0)
   await expect(page.getByTestId('audio-status')).toHaveCount(0)
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeEnabled()
   await expect(page.getByTestId('status-badge')).toContainText('Correction on')
 })
 
 test('graphic band, preamp auto and reset round-trip through the backend', async ({ page }) => {
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   const fader = page.getByRole('slider', { name: '1k Hz gain' })
   await fader.focus()
   await page.keyboard.press('End')
@@ -45,11 +45,12 @@ test('applies and exports an Equalizer APO configuration', async ({ page }) => {
   const config = `Preamp: -4 dB
 GraphicEQ: 31 0; 62 0; 125 0; 250 0; 500 0; 1000 4; 2000 0; 4000 0; 8000 0; 16000 0
 Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0`
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
   await page.getByLabel('Equalizer APO configuration').fill(config)
   await page.getByRole('button', { name: 'Apply APO' }).click()
   await expect(page.getByTestId('toast')).toContainText('Equalizer APO config applied')
-  await page.getByRole('button', { name: 'Export' }).click()
+  // The APO panel's own Export, not the editor's Export menu.
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
   await expect(page.getByLabel('Equalizer APO configuration')).toHaveValue(/Preamp: -4.0 dB/)
   await expect(page.getByLabel('Equalizer APO configuration')).toHaveValue(/Filter: ON PK/)
 })
@@ -70,14 +71,14 @@ test('the Home Correction switch starts the system-audio path; Sound re-applies 
 })
 
 test('rejects an unsupported APO configuration with a visible error', async ({ page }) => {
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
   await page.getByLabel('Equalizer APO configuration').fill('Convolution: ir.wav')
   await page.getByRole('button', { name: 'Apply APO' }).click()
   await expect(page.getByTestId('toast')).toContainText('No supported Equalizer APO commands found')
 })
 
 test('the target sub-view computes presets and fine-tune values client-side', async ({ page }) => {
-  await page.getByRole('button', { name: 'Target' }).click()
+  await page.getByRole('button', { name: 'Target', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Preference' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Preference/ })).toHaveAttribute(
     'aria-pressed',
@@ -98,7 +99,7 @@ test('the target sub-view computes presets and fine-tune values client-side', as
 })
 
 test('Target shows Auditioning vs Saved and keeps a sticky save bar in view', async ({ page }) => {
-  await page.getByRole('button', { name: 'Target' }).click()
+  await page.getByRole('button', { name: 'Target', exact: true }).click()
   await expect(page.getByTestId('target-state-chip')).toHaveText('Saved')
   await page.getByRole('button', { name: /Bass-forward/ }).click()
   await expect(page.getByTestId('target-state-chip')).toHaveText('Auditioning')

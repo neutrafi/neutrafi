@@ -73,11 +73,11 @@ export function DevicesView({
   }
 
   return (
-    <div className="mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div>
-          <h2 className="text-[12px] font-semibold">Stereo outputs</h2>
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <h2 className="text-[15px] font-semibold">Stereo outputs</h2>
+          <p className="nf-meta mt-0.5">
             {outputs.length} found · {active ? `${active.name} active` : 'none active'} · only
             stereo outputs appear
           </p>
@@ -90,7 +90,7 @@ export function DevicesView({
               onCheckedChange={(enabled) => void run(() => setFollowSystemOutput(enabled))}
               aria-label="Follow system output"
             />
-            <label htmlFor="follow-system-output" className="text-[11px]">
+            <label htmlFor="follow-system-output" className="text-[12.5px]">
               Follow system output
             </label>
           </div>
@@ -105,13 +105,10 @@ export function DevicesView({
       </div>
 
       {disconnected && (
-        <div
-          role="status"
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-field border border-[var(--nf-color-border-default)] bg-[var(--nf-color-feedback-warning-surface)] px-3 py-2 text-[10px] text-[var(--nf-color-feedback-warning)]"
-        >
-          <Unplug className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <div role="status" className="nf-note mt-3 flex-wrap items-center" data-tone="warning">
+          <Unplug aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <p className="font-semibold">{disconnected.name} is disconnected</p>
+            <p className="nf-note-title">{disconnected.name} is disconnected</p>
             <p>
               Playing through {active?.name ?? 'the system default'}. The profile and Compare pair are
               kept; routes wait for a rebind.
@@ -139,7 +136,7 @@ export function DevicesView({
       ) : (
         <ul
           aria-label="Audio devices"
-          className="nf-card mt-3 divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden"
+          className="nf-card mt-3 divide-y divide-[var(--nf-ink-line)] overflow-hidden !p-0"
         >
           {state.devices.map((device) => (
             <DeviceRow
@@ -171,15 +168,15 @@ export function DevicesView({
         </ul>
       )}
 
-      <section className="nf-card mt-3 p-3" aria-labelledby="fallback-title">
-        <h2 id="fallback-title" className="text-[12px] font-semibold">
+      <section className="nf-card mt-4 p-5" aria-labelledby="fallback-title">
+        <h2 id="fallback-title" className="text-[15px] font-semibold">
           When an output disconnects
         </h2>
-        <div className="mt-2 flex flex-wrap items-end gap-4">
-          <label className="flex flex-col gap-1 text-[10px] text-[var(--nf-color-text-secondary)]">
+        <div className="mt-3 flex flex-wrap items-end gap-x-6 gap-y-3">
+          <label className="flex flex-col gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)]">
             Fallback
             <select
-              className="h-8 min-w-[190px] rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 text-[11px] text-foreground"
+              className="nf-select min-w-[210px]"
               aria-label="When an output disconnects"
               value={state.fallback}
               onChange={(event) =>
@@ -192,23 +189,23 @@ export function DevicesView({
               <option value="silence">Silence (stop playback)</option>
             </select>
           </label>
-          <div className="flex items-center gap-2 pb-2">
+          <div className="flex h-8 items-center gap-2">
             <Switch
               id="return-when-reappears"
               checked={state.returnWhenReappears}
               onCheckedChange={(enabled) => void run(() => setReturnWhenReappears(enabled))}
               aria-label="Return when it reappears"
             />
-            <label htmlFor="return-when-reappears" className="text-[11px]">
+            <label htmlFor="return-when-reappears" className="text-[12.5px]">
               Return when it reappears
             </label>
           </div>
         </div>
-        <p className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="nf-meta mt-3 leading-4">
           Off by default to avoid surprise speaker activation. Silence stops playback instead of
           rerouting. The profile is kept unless Silence is chosen.
         </p>
-        <p className="mt-1 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="nf-meta mt-1 leading-4">
           Rate changes are disabled while a measurement is running. {sampleRateNote(state.platform)}
         </p>
       </section>

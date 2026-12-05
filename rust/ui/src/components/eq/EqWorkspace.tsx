@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { CircleAlert, RotateCcw } from 'lucide-react'
 import { ApoPanel } from '@/components/ApoPanel'
 import { BandStrip } from '@/components/eq/BandStrip'
 import { ImportSheet, readSource } from '@/components/eq/ImportSheet'
@@ -300,7 +300,7 @@ export function EqWorkspace({
   return (
     <div
       className={cn(
-        'mt-5 grid gap-4 rounded-card lg:grid-cols-[272px_minmax(0,1fr)]',
+        'mt-5 grid gap-4 rounded-card md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[272px_minmax(0,1fr)]',
         dropping && 'ring-2 ring-[var(--accent)]',
       )}
       onDragOver={onDragOver}
@@ -327,20 +327,24 @@ export function EqWorkspace({
         onExport={(entry, format) => void runExport(entry.eq, format, entry.name)}
       />
 
-      <main className="flex min-w-0 flex-col overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-card">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] p-4">
+      <section
+        aria-label="EQ editor"
+        className="nf-card flex min-w-0 flex-col p-5"
+        data-testid="eq-editor"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="nf-eyebrow">Tone EQ</p>
-            <h2 className="mt-1 truncate text-[20px] font-semibold tracking-[-0.02em]">
+            <h2 className="mt-0.5 truncate text-[20px] font-semibold leading-7 tracking-[-0.02em]">
               {selected?.name ?? 'Untitled EQ'}
             </h2>
-            <p className="mt-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
+            <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
               {eqSummary(settings)} ·{' '}
               {selected === null ? 'not saved' : dirty ? 'unsaved edits' : 'saved'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            <div className="nf-segmented" role="group" aria-label="Editor mode">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="nf-segmented nf-segmented-md" role="group" aria-label="Editor mode">
               {MODES.map((item, index) => (
                 <button
                   key={item.id}
@@ -369,47 +373,45 @@ export function EqWorkspace({
         </div>
 
         {notice && (
-          <p role="alert" className="px-4 pt-3 text-[12px] text-[var(--nf-color-feedback-danger)]">
+          <p role="alert" className="nf-note mt-3" data-tone="danger">
+            <CircleAlert aria-hidden="true" />
             {notice}
           </p>
         )}
 
         {mode === 'parametric' && (
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px]">
-            <section className="min-w-0 p-5">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h3 className="text-[13px] font-medium tracking-[-0.01em]">Response</h3>
-                <span className="nf-meta">
-                  {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
-                </span>
-              </div>
-              <div className="mt-3" ref={graphRef}>
-                <EqGraph
-                  settings={settings}
-                  response={snapshot.response}
-                  selected={activeBand}
-                  onSelect={(index) => dispatchSelection({ type: 'select', index })}
-                  onPreview={edit(onPreviewBand)}
-                  onCommit={onCommitBands}
-                  onAdd={addBand}
-                  onRemove={removeBand}
-                  height={300}
-                />
-              </div>
-              <div className="mt-2">
+          <div className="mt-4 flex min-w-0 flex-col">
+            <div ref={graphRef}>
+              <EqGraph
+                settings={settings}
+                response={snapshot.response}
+                selected={activeBand}
+                onSelect={(index) => dispatchSelection({ type: 'select', index })}
+                onPreview={edit(onPreviewBand)}
+                onCommit={onCommitBands}
+                onAdd={addBand}
+                onRemove={removeBand}
+                height={300}
+              />
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-start justify-between gap-x-6 gap-y-1">
+              <div className="min-w-0 max-w-[78ch] flex-1">
                 <EqGraphHelp />
               </div>
-              <div className="mt-3">
-                <BandStrip
-                  bands={bands}
-                  selected={activeBand}
-                  canAdd={canAddBand(bands.length)}
-                  onSelect={(index) => dispatchSelection({ type: 'select', index })}
-                  onAdd={() => addBand()}
-                />
-              </div>
-            </section>
-            <aside className="flex flex-col divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)] lg:border-l lg:border-t-0">
+              <span className="nf-meta whitespace-nowrap">
+                {snapshot.stageCount} stages · {(snapshot.sampleRate / 1000).toFixed(0)} kHz
+              </span>
+            </div>
+            <div className="mt-4">
+              <BandStrip
+                bands={bands}
+                selected={activeBand}
+                canAdd={canAddBand(bands.length)}
+                onSelect={(index) => dispatchSelection({ type: 'select', index })}
+                onAdd={() => addBand()}
+              />
+            </div>
+            <div className="mt-3">
               <EqInspector
                 band={activeBand === null ? null : bands[activeBand]}
                 index={activeBand ?? 0}
@@ -417,33 +419,35 @@ export function EqWorkspace({
                 maxBands={EQ_LIMITS.maxBands}
                 onChange={edit(onBand)}
                 onRemove={removeBand}
-                onAdd={() => addBand()}
               />
-              <PreampPanel
-                preampDb={settings.preampDb}
-                suggestedDb={snapshot.suggestedPreampDb || suggestedPreamp(settings)}
-                onChange={edit(onPreamp)}
-                onAuto={() => edit(onPreamp)(suggestedPreamp(settings))}
-              />
-            </aside>
+            </div>
           </div>
         )}
 
         {mode === 'graphic' && (
-          <div className="p-5">
+          <div className="mt-4">
             <GraphicEq settings={settings.graphic} enabled onChange={edit(onGraphicBand)} />
           </div>
         )}
 
         {mode === 'text' && (
-          <div className="p-5">
+          <div className="mt-4">
             <ApoPanel onApply={onApplyApo} onExport={onExportApo} />
           </div>
         )}
 
-        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-[var(--nf-color-border-subtle)] p-4">
+        <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
+          <PreampPanel
+            preampDb={settings.preampDb}
+            suggestedDb={snapshot.suggestedPreampDb || suggestedPreamp(settings)}
+            onChange={edit(onPreamp)}
+            onAuto={() => edit(onPreamp)(suggestedPreamp(settings))}
+          />
+        </div>
+
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="nf-segmented" role="group" aria-label="Compare version">
+            <div className="nf-segmented nf-segmented-md" role="group" aria-label="Compare version">
               <button
                 type="button"
                 className="nf-segment"
@@ -463,14 +467,13 @@ export function EqWorkspace({
                 B · edits
               </button>
             </div>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={edit(onReset)}>
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+            <Button variant="secondary" disabled={busy} onClick={edit(onReset)}>
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reset
             </Button>
             {systemAudio.audio.running && (
               <Button
-                variant="outline"
-                size="sm"
+                variant="secondary"
                 disabled={busy || systemAudio.busy}
                 onClick={() => void systemAudio.restart()}
               >
@@ -478,11 +481,11 @@ export function EqWorkspace({
               </Button>
             )}
           </div>
-          <Button size="sm" onClick={() => void saveCurrent()} disabled={!dirty}>
+          <Button className="min-w-[96px]" onClick={() => void saveCurrent()} disabled={!dirty}>
             Save
           </Button>
         </div>
-      </main>
+      </section>
 
       {importOpen && (
         <ImportSheet

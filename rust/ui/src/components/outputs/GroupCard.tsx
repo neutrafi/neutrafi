@@ -1,6 +1,7 @@
-import { Pause, Play, Trash2, Volume2, VolumeX } from 'lucide-react'
+import { Pause, Play, Trash2, TriangleAlert, Volume2, VolumeX } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Input } from '@/components/ui/input'
 import { StatusBadge } from '@/components/StatusBadge'
 import type { OutputGroup, OutputRoute } from '@/lib/outputsApi'
 
@@ -32,10 +33,10 @@ export function GroupCard({
       aria-labelledby={`group-${group.id}-title`}
       data-testid={`group-${group.id}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2 px-5 pb-3 pt-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 id={`group-${group.id}-title`} className="text-[14px] font-semibold">
+            <h3 id={`group-${group.id}-title`} className="text-[15px] font-semibold">
               {group.name}
             </h3>
             <StatusBadge
@@ -43,7 +44,7 @@ export function GroupCard({
               tone={blocked ? 'danger' : group.playing ? 'live' : 'bypassed'}
             />
           </div>
-          <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-0.5">
             {group.destinations.length} destinations · {(group.sampleRate / 1000).toFixed(1)} kHz ·{' '}
             {blocked ? 'clock mismatch' : 'level matched'}
           </p>
@@ -79,10 +80,8 @@ export function GroupCard({
       </div>
 
       {group.error && (
-        <div
-          role="alert"
-          className="mx-3 mb-2 rounded-field bg-[var(--nf-color-feedback-danger-surface)] px-2.5 py-1.5 text-[10px] text-[var(--nf-color-feedback-danger)]"
-        >
+        <div role="alert" className="nf-note mx-5 mb-3" data-tone="danger">
+          <TriangleAlert aria-hidden="true" />
           Devices disagree on sample rate: {(group.error.rates[0] / 1000).toFixed(1)} kHz and{' '}
           {(group.error.rates[1] / 1000).toFixed(1)} kHz. Change it in Audio MIDI Setup, then
           rescan.
@@ -90,15 +89,13 @@ export function GroupCard({
       )}
 
       {group.notice && (
-        <p
-          role="status"
-          className="mx-3 mb-2 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-1.5 text-[10px] text-[var(--nf-color-feedback-warning)]"
-        >
+        <p role="status" className="nf-note mx-5 mb-3" data-tone="warning">
+          <TriangleAlert aria-hidden="true" />
           {group.notice}
         </p>
       )}
 
-      <ul className="divide-y divide-[var(--nf-color-border-subtle)] border-t border-[var(--nf-color-border-subtle)]">
+      <ul className="divide-y divide-[var(--nf-ink-line)] border-t border-[var(--nf-ink-line)]">
         {group.destinations.map((destination) => {
           const route = routes.find((entry) => entry.id === destination.routeId)
           const checkboxId = `group-${group.id}-${destination.routeId}`
@@ -106,9 +103,9 @@ export function GroupCard({
           return (
             <li
               key={destination.routeId}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_120px_120px_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-2.5 sm:grid-cols-[minmax(0,1fr)_130px_130px_auto]"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <Checkbox
                   id={checkboxId}
                   checked={!destination.muted}
@@ -117,22 +114,22 @@ export function GroupCard({
                     onDestinationMuted(destination.routeId, value !== true)
                   }
                 />
-                <label htmlFor={checkboxId} className="min-w-0 text-[11px] font-medium">
+                <label htmlFor={checkboxId} className="min-w-0 text-[13px] font-medium">
                   <span className="block truncate">{route?.name ?? 'Missing route'}</span>
                 </label>
               </div>
-              <p className="col-span-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] sm:col-span-1">
+              <p className="col-span-2 text-[12px] text-[var(--nf-color-text-tertiary)] sm:col-span-1">
                 {unavailable
                   ? 'Unavailable'
                   : `Outputs ${route?.leftChannel}–${route?.rightChannel}`}
               </p>
-              <label className="flex items-center gap-1.5 justify-self-end font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <label className="flex items-center gap-2 justify-self-end text-[12px] text-[var(--nf-color-text-secondary)]">
                 <span className="sr-only">
                   Trim for {route?.name ?? 'destination'} in {group.name}
                 </span>
-                <input
+                <Input
                   type="number"
-                  className="h-6 w-20 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1 text-right font-mono text-[10px] text-foreground disabled:opacity-50"
+                  className="w-20 px-2 text-right text-[12.5px] tabular-nums"
                   min={-24}
                   max={0}
                   step={0.1}
@@ -165,11 +162,11 @@ export function GroupCard({
         })}
       </ul>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] px-3 py-2">
-        <Button type="button" variant="ghost" size="xs" disabled={disabled} onClick={onDelete}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-ink-line)] px-5 py-2.5">
+        <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onDelete}>
           Delete group
         </Button>
-        <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <span className="nf-meta">
           Trims apply live · each destination keeps its own level
         </span>
       </div>

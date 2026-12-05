@@ -14,12 +14,12 @@ export function EmptyState({ title, body, designRef, icon, action, className }: 
   return (
     <div
       className={cn(
-        'nf-tile flex min-h-[200px] flex-col items-start justify-center gap-3 p-6',
+        'nf-card flex min-h-[200px] flex-col items-center justify-center gap-3 p-8 text-center',
         className,
       )}
     >
       <span
-        className="nf-well flex h-10 w-10 items-center justify-center !rounded-full bg-[var(--nf-empty-icon-bg)] text-[var(--nf-color-text-secondary)]"
+        className="nf-control flex h-11 w-11 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)]"
         aria-hidden="true"
       >
         {icon ?? (
@@ -33,16 +33,12 @@ export function EmptyState({ title, body, designRef, icon, action, className }: 
           </svg>
         )}
       </span>
-      <div>
+      <div className="flex flex-col items-center">
         <h2 className="text-[16px] font-semibold leading-6">{title}</h2>
-        <p className="mt-1 max-w-[52ch] text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+        <p className="mt-1 max-w-[52ch] text-[12.5px] leading-[18px] text-[var(--nf-color-text-secondary)]">
           {body}
         </p>
-        {designRef && (
-          <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-            {designRef}
-          </p>
-        )}
+        {designRef && <p className="nf-meta mt-2">{designRef}</p>}
       </div>
       {action}
     </div>

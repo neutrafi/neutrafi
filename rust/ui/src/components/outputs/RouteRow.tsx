@@ -32,69 +32,58 @@ export function RouteRow({
   return (
     <li
       className={cn(
-        'grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-3 py-3 lg:grid-cols-[minmax(180px,1.2fr)_100px_80px_80px_70px_auto] lg:items-center',
-        active && 'border-l-2 border-[var(--accent)]',
+        'grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-5 py-3.5 lg:grid-cols-[minmax(200px,1.2fr)_110px_80px_80px_70px_auto] lg:items-center',
+        active && 'bg-[var(--nf-ink-tint)]',
       )}
       data-testid={`route-row-${route.id}`}
     >
-      <div className="flex min-w-0 items-start gap-2">
+      <div className="flex min-w-0 items-start gap-3">
         <span
           className={cn(
             'mt-1 h-3 w-3 shrink-0 rounded-full border',
             active
-              ? 'border-[var(--accent)] bg-[var(--accent)]'
-              : 'border-[var(--nf-color-border-strong)]',
+              ? 'nf-accent-fill border-transparent'
+              : 'border-[color-mix(in_srgb,var(--nf-color-text-primary)_30%,transparent)]',
           )}
           aria-hidden="true"
         />
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="truncate text-[12px] font-medium">{route.name}</span>
-            {tag && (
-              <span className="rounded-badge border border-[var(--accent)] px-1 font-mono text-[10px] leading-4 text-[var(--accent)]">
-                {tag}
-              </span>
-            )}
-            {active && <StatusBadge label="Used" tone="live" />}
+            <span className="truncate text-[14px] font-semibold leading-5">{route.name}</span>
+            {tag && <span className="nf-tag">{tag}</span>}
+            {active && <StatusBadge label="In use" tone="live" />}
             {unavailable && <StatusBadge label="Unavailable" tone="danger" />}
           </div>
-          <p className="font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-0.5 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Outputs {route.leftChannel}–{route.rightChannel} · {deviceName}
           </p>
         </div>
       </div>
 
       <div className="flex items-center gap-2 lg:block">
-        <span className="nf-eyebrow lg:hidden">Mode</span>
-        <span className="text-[10px] text-[var(--nf-color-text-secondary)]">
+        <span className="nf-group-label lg:hidden">Mode</span>
+        <span className="text-[12px] text-[var(--nf-color-text-secondary)]">
           {routeModeLabel(route.mode)}
         </span>
       </div>
       <div className="flex items-center gap-2 lg:block">
-        <span className="nf-eyebrow lg:hidden">Trim</span>
-        <span className="font-mono text-[10px]">{formatTrimDb(route.trimDb)}</span>
+        <span className="nf-group-label lg:hidden">Trim</span>
+        <span className="text-[12px] font-medium tabular-nums">{formatTrimDb(route.trimDb)}</span>
       </div>
       <div className="flex items-center gap-2 lg:block">
-        <span className="nf-eyebrow lg:hidden">Balance</span>
-        <span className="font-mono text-[10px]">{formatBalance(route.balance)}</span>
+        <span className="nf-group-label lg:hidden">Balance</span>
+        <span className="text-[12px] font-medium tabular-nums">{formatBalance(route.balance)}</span>
       </div>
       <div className="flex items-center gap-2 lg:block">
-        <span className="nf-eyebrow lg:hidden">Compare</span>
-        <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-          {tag ?? '—'}
-        </span>
+        <span className="nf-group-label lg:hidden">Compare</span>
+        {tag ? (
+          <span className="nf-tag">{tag}</span>
+        ) : (
+          <span className="text-[12px] text-[var(--nf-color-text-tertiary)]">—</span>
+        )}
       </div>
 
-      <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 lg:col-start-auto lg:row-start-auto">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Edit ${route.name}`}
-          onClick={onEdit}
-        >
-          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-        </Button>
+      <div className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 lg:col-start-auto lg:row-start-auto">
         {unavailable ? (
           <Button
             type="button"
@@ -106,15 +95,20 @@ export function RouteRow({
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
             Rebind
           </Button>
-        ) : active ? (
-          <Button type="button" variant="secondary" size="sm" disabled>
-            Used
-          </Button>
-        ) : (
+        ) : active ? null : (
           <Button type="button" variant="secondary" size="sm" onClick={onUse}>
             Use
           </Button>
         )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Edit ${route.name}`}
+          onClick={onEdit}
+        >
+          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
       </div>
     </li>
   )

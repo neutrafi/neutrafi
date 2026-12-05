@@ -2,6 +2,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useState, type CSSProperties } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   ROUTE_MODES,
   formatBalance,
@@ -134,7 +135,7 @@ export function RouteEditorSheet({
           >
             Delete route
           </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="button" disabled={!valid || busy} onClick={() => void submit()}>
@@ -143,15 +144,15 @@ export function RouteEditorSheet({
         </>
       }
     >
-      <div className="grid gap-3">
+      <div className="grid gap-4">
         <div>
-          <label htmlFor="route-name" className="nf-eyebrow">
+          <label htmlFor="route-name" className="nf-group-label">
             Name
           </label>
-          <input
+          <Input
             id="route-name"
             data-autofocus
-            className="mt-1 flex h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2.5 text-[12px] text-foreground"
+            className="mt-1.5"
             value={draft.name}
             placeholder="Main Monitors"
             aria-invalid={Boolean(nameError)}
@@ -160,12 +161,12 @@ export function RouteEditorSheet({
         </div>
 
         <div>
-          <label htmlFor="route-device" className="nf-eyebrow">
+          <label htmlFor="route-device" className="nf-group-label">
             Device
           </label>
           <select
             id="route-device"
-            className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 text-[11px] text-foreground"
+            className="nf-select mt-1.5 w-full"
             value={draft.deviceId}
             onChange={(event) => {
               setDeviceChanged(true)
@@ -179,24 +180,21 @@ export function RouteEditorSheet({
             ))}
           </select>
           {deviceChanged && (
-            <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
-              <AlertTriangle
-                className="h-3 w-3 text-[var(--nf-color-feedback-warning)]"
-                aria-hidden="true"
-              />
+            <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-[var(--nf-color-feedback-warning)]">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               Channels reset to 1–2 because the device changed.
             </p>
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-3 gap-3">
           <div>
-            <label htmlFor="route-left" className="nf-eyebrow">
+            <label htmlFor="route-left" className="nf-group-label">
               Channels L
             </label>
             <select
               id="route-left"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[11px] text-foreground"
+              className="nf-select mt-1.5 w-full"
               value={draft.leftChannel}
               onChange={(event) => patch({ leftChannel: Number(event.target.value) })}
             >
@@ -208,12 +206,12 @@ export function RouteEditorSheet({
             </select>
           </div>
           <div>
-            <label htmlFor="route-right" className="nf-eyebrow">
+            <label htmlFor="route-right" className="nf-group-label">
               R
             </label>
             <select
               id="route-right"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[11px] text-foreground"
+              className="nf-select mt-1.5 w-full"
               value={draft.rightChannel}
               onChange={(event) => patch({ rightChannel: Number(event.target.value) })}
             >
@@ -225,12 +223,12 @@ export function RouteEditorSheet({
             </select>
           </div>
           <div>
-            <label htmlFor="route-mode" className="nf-eyebrow">
+            <label htmlFor="route-mode" className="nf-group-label">
               Mode
             </label>
             <select
               id="route-mode"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[11px] text-foreground"
+              className="nf-select mt-1.5 w-full"
               value={draft.mode}
               onChange={(event) => patch({ mode: event.target.value as RouteMode })}
             >
@@ -244,23 +242,23 @@ export function RouteEditorSheet({
         </div>
 
         {draft.mode !== 'stereo' && (
-          <p className="flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
-            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+          <p className="nf-note" data-tone="warning">
+            <AlertTriangle aria-hidden="true" />
             Left-only and right-only silence the other channel; they do not duplicate it.
           </p>
         )}
 
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="route-trim" className="nf-eyebrow">
+            <label htmlFor="route-trim" className="nf-group-label">
               Trim
             </label>
-            <span className="font-mono text-[10px] tabular-nums">{formatTrimDb(draft.trimDb)}</span>
+            <span className="text-[13px] font-semibold tabular-nums">{formatTrimDb(draft.trimDb)}</span>
           </div>
           <input
             id="route-trim"
             type="range"
-            className="nf-range"
+            className="nf-range mt-2 w-full"
             min={-24}
             max={12}
             step={0.1}
@@ -275,7 +273,7 @@ export function RouteEditorSheet({
             onChange={(event) => patch({ trimDb: Number(event.target.value) })}
           />
           {draft.trimDb > 0 && (
-            <p className="font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+            <p className="mt-1.5 text-[12px] text-[var(--nf-color-feedback-warning)]">
               Positive trim raises the output level; watch the safety headroom.
             </p>
           )}
@@ -283,17 +281,17 @@ export function RouteEditorSheet({
 
         <div>
           <div className="flex items-baseline justify-between gap-2">
-            <label htmlFor="route-balance" className="nf-eyebrow">
+            <label htmlFor="route-balance" className="nf-group-label">
               Balance
             </label>
-            <span className="font-mono text-[10px] tabular-nums">
+            <span className="text-[13px] font-semibold tabular-nums">
               {formatBalance(draft.balance)}
             </span>
           </div>
           <input
             id="route-balance"
             type="range"
-            className="nf-range"
+            className="nf-range mt-2 w-full"
             min={-50}
             max={50}
             step={1}
@@ -307,31 +305,31 @@ export function RouteEditorSheet({
             }
             onChange={(event) => patch({ balance: Number(event.target.value) })}
           />
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-1.5">
             A balance control is not a substitute for speaker placement.
           </p>
         </div>
 
         {duplicate && (
-          <p className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
-            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+          <p className="nf-note" data-tone="warning">
+            <AlertTriangle aria-hidden="true" />
             Another route already uses outputs {draft.leftChannel}–{draft.rightChannel} on this
             device.
           </p>
         )}
         {nameError && (
-          <p className="text-[10px] text-[var(--nf-color-feedback-danger)]">{nameError}</p>
+          <p className="text-[12px] text-[var(--nf-color-feedback-danger)]">{nameError}</p>
         )}
         {channelError && (
-          <p className="text-[10px] text-[var(--nf-color-feedback-danger)]">{channelError}</p>
+          <p className="text-[12px] text-[var(--nf-color-feedback-danger)]">{channelError}</p>
         )}
         {error && (
-          <p role="alert" className="text-[10px] text-[var(--nf-color-feedback-danger)]">
+          <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
             {error}
           </p>
         )}
         {!route && !duplicate && (
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta">
             Changes rebuild the session with a 30 ms fade.
           </p>
         )}

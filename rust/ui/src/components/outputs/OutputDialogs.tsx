@@ -28,7 +28,7 @@ export function DeviceWriteDialog({
       widthClass="max-w-[440px]"
       footer={
         <>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="button" onClick={onConfirm}>
@@ -37,13 +37,13 @@ export function DeviceWriteDialog({
         </>
       }
     >
-      <div className="flex items-center gap-2.5 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-sunken)] px-3 py-2.5">
-        <span className="flex h-8 w-8 items-center justify-center rounded-field bg-[var(--nf-color-surface-raised)] font-mono text-[10px]">
+      <div className="nf-well flex items-center gap-3 px-3.5 py-3">
+        <span className="nf-control flex h-9 w-9 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums">
           68
         </span>
         <div className="min-w-0">
-          <p className="text-[11px] font-medium">{device.name}</p>
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="text-[14px] font-semibold">{device.name}</p>
+          <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">
             Hardware volume · shared with every app · persists after quit
           </p>
         </div>
@@ -54,7 +54,7 @@ export function DeviceWriteDialog({
           checked={dontAsk}
           onCheckedChange={(value) => setDontAsk(value === true)}
         />
-        <Label htmlFor={checkboxId} className="text-[11px] font-normal">
+        <Label htmlFor={checkboxId} className="text-[12.5px] font-normal">
           Don’t ask again for this device
         </Label>
       </div>
@@ -98,14 +98,14 @@ export function DeviceLostDialog({
         </>
       }
     >
-      <div className="flex items-start gap-2.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-3 py-2.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
-        <Unplug className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+      <div className="nf-note" data-tone="warning">
+        <Unplug aria-hidden="true" />
         <p>
           Routes that referenced {device.name} are marked unavailable. Neutrafi never guesses
           channel numbers; rebind a route when the device returns.
         </p>
       </div>
-      <p className="mt-3 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+      <p className="nf-meta mt-3">
         Last used 2 min ago · profile and Compare pair kept
       </p>
     </AccessibleDialog>
@@ -138,7 +138,7 @@ export function RebindDialog({
       widthClass="max-w-[520px]"
       footer={
         <>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="button" variant="secondary" onClick={onApplyWithoutOutput}>
@@ -148,10 +148,10 @@ export function RebindDialog({
       }
     >
       {suggestion ? (
-        <div className="rounded-field border border-[var(--nf-color-border-default)] p-3">
-          <p className="nf-eyebrow">Suggested</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            <span className="text-[12px] font-medium">
+        <div className="nf-well p-3.5">
+          <p className="nf-group-label">Suggested</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <span className="text-[13px] font-semibold">
               {suggestion.name} · outputs {route.leftChannel}–{route.rightChannel}
             </span>
             <Button type="button" size="sm" className="ml-auto" onClick={onUseSuggestion}>
@@ -159,12 +159,12 @@ export function RebindDialog({
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Button>
           </div>
-          <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-1.5">
             Never guesses channel numbers when the channel count differs.
           </p>
         </div>
       ) : (
-        <p className="rounded-field border border-dashed border-[var(--nf-color-border-default)] px-3 py-4 text-center text-[11px] text-[var(--nf-color-text-secondary)]">
+        <p className="nf-well px-4 py-5 text-center text-[12.5px] text-[var(--nf-color-text-secondary)]">
           No suggestion. Connect the original device, then rescan.
         </p>
       )}

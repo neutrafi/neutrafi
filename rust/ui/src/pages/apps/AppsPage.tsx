@@ -1,4 +1,4 @@
-import { Plus, ShieldOff, Volume2 } from 'lucide-react'
+import { CircleAlert, Info, Plus, Volume2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { AddAppDialog } from '@/components/apps/AddAppDialog'
 import { AppLevelRow } from '@/components/apps/AppLevelRow'
@@ -109,13 +109,90 @@ export function AppsPage() {
             app, and apps you exclude skip Correction.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {view === 'exclusions' ? (
-            <Button type="button" variant="secondary" size="sm" onClick={() => setView('levels')}>
-              Back to levels
-            </Button>
-          ) : (
-            <>
+        <div className="nf-segmented nf-segmented-md mt-1" role="group" aria-label="Apps view">
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={view === 'levels'}
+            onClick={() => setView('levels')}
+          >
+            Levels
+          </button>
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={view === 'exclusions'}
+            onClick={() => setView('exclusions')}
+          >
+            Exclusions
+          </button>
+        </div>
+      </div>
+
+      {notice && (
+        <div role="status" aria-live="polite" className="nf-note mt-3 items-center">
+          <Info aria-hidden="true" />
+          <span className="flex-1">{notice}</span>
+          <button
+            type="button"
+            className="flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground"
+            onClick={() => setNotice(null)}
+          >
+            <X className="h-3 w-3" aria-hidden="true" />
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {permissionDenied && (
+        <PlatformNote tone="warning" title="System Audio Recording is off" className="mt-3">
+          Per-app levels need the system-audio permission. Everything still plays through the
+          master, and saved levels apply when access returns. Permission settings live in Settings ›
+          Permissions.
+        </PlatformNote>
+      )}
+
+      {error && (
+        <div role="alert" className="nf-note mt-3 flex-wrap items-center" data-tone="danger">
+          <CircleAlert aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-[var(--nf-color-text-primary)]">{error}</span>
+          <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {view === 'exclusions' && state ? (
+        <ExclusionsPanel state={state} onState={update} onToast={setNotice} />
+      ) : (
+        <>
+          <section className="nf-card mt-5 p-5" aria-label="Ducking">
+            {state ? (
+              <DuckingControls
+                state={state}
+                disabled={levelsDisabled || duckingUnsupported}
+                onDuckingChange={(enabled) => void run(() => setDuckingEnabled(enabled))}
+                onDuckLevelChange={(level) => void run(() => setDuckLevel(level))}
+              />
+            ) : (
+              <div className="flex h-[72px] items-center gap-3">
+                <span className="h-4 w-9 animate-pulse rounded-full bg-[var(--nf-color-surface-sunken)]" />
+                <span className="h-3 w-36 animate-pulse rounded bg-[var(--nf-color-surface-sunken)]" />
+                <span className="h-1.5 w-40 animate-pulse rounded-full bg-[var(--nf-color-surface-sunken)]" />
+              </div>
+            )}
+          </section>
+
+          <section className="mt-4" aria-labelledby="apps-levels-title">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex items-baseline gap-2.5">
+                <h2 id="apps-levels-title" className="text-[15px] font-semibold">
+                  App levels
+                </h2>
+                <span className="nf-meta">
+                  {state ? `${state.apps.length} of ${state.maxApps} app levels` : 'Loading…'}
+                </span>
+              </div>
               <Button
                 type="button"
                 size="sm"
@@ -132,97 +209,16 @@ export function AppsPage() {
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add app
               </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setView('exclusions')}
-              >
-                <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
-                Exclusions
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-
-      {notice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mt-3 flex items-center gap-2 rounded-field border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] px-3 py-2 text-[10px] text-[var(--nf-color-text-secondary)]"
-        >
-          <Volume2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-          <span className="flex-1">{notice}</span>
-          <button
-            type="button"
-            className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)] hover:text-foreground"
-            onClick={() => setNotice(null)}
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {permissionDenied && (
-        <PlatformNote tone="warning" title="System Audio Recording is off" className="mt-3">
-          Per-app levels need the system-audio permission. Everything still plays through the
-          master, and saved levels apply when access returns. Permission settings live in Settings ›
-          Permissions.
-        </PlatformNote>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-field border border-[var(--nf-color-border-default)] bg-[var(--nf-color-feedback-danger-surface)] px-3 py-2 text-[10px] text-[var(--nf-color-feedback-danger)]"
-        >
-          <span className="min-w-0 flex-1">{error}</span>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void load()}>
-            Retry
-          </Button>
-        </div>
-      )}
-
-      {view === 'exclusions' && state ? (
-        <ExclusionsPanel state={state} onState={update} onToast={setNotice} />
-      ) : (
-        <>
-          <section className="nf-card mt-4 p-3" aria-label="Ducking">
-            {state ? (
-              <DuckingControls
-                state={state}
-                disabled={levelsDisabled || duckingUnsupported}
-                onDuckingChange={(enabled) => void run(() => setDuckingEnabled(enabled))}
-                onDuckLevelChange={(level) => void run(() => setDuckLevel(level))}
-              />
-            ) : (
-              <div className="flex h-10 items-center gap-3">
-                <span className="h-4 w-9 animate-pulse rounded-full bg-[var(--nf-color-surface-sunken)]" />
-                <span className="h-3 w-36 animate-pulse rounded bg-[var(--nf-color-surface-sunken)]" />
-                <span className="h-1.5 w-40 animate-pulse rounded-full bg-[var(--nf-color-surface-sunken)]" />
-              </div>
-            )}
-          </section>
-
-          <section className="mt-3" aria-labelledby="apps-levels-title">
-            <div className="mb-1.5 flex items-baseline justify-between gap-2 px-1">
-              <h2 id="apps-levels-title" className="text-[12px] font-semibold">
-                App levels
-              </h2>
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                {state ? `${state.apps.length} of ${state.maxApps} app levels` : 'Loading…'}
-              </span>
             </div>
 
             {loading && !state ? (
               <div
-                className="nf-card divide-y divide-[var(--nf-color-border-subtle)]"
+                className="nf-card divide-y divide-[var(--nf-ink-line)] !p-0"
                 aria-busy="true"
               >
                 {[0, 1, 2].map((row) => (
-                  <div key={row} className="flex items-center gap-3 px-3 py-4">
-                    <span className="h-7 w-7 animate-pulse rounded-field bg-[var(--nf-color-surface-sunken)]" />
+                  <div key={row} className="flex items-center gap-3 px-5 py-4">
+                    <span className="h-10 w-10 animate-pulse rounded-chip bg-[var(--nf-color-surface-sunken)]" />
                     <div className="flex-1 space-y-1.5">
                       <span className="block h-3 w-32 animate-pulse rounded bg-[var(--nf-color-surface-sunken)]" />
                       <span className="block h-2 w-48 animate-pulse rounded bg-[var(--nf-color-surface-sunken)]" />
@@ -248,7 +244,7 @@ export function AppsPage() {
             ) : state ? (
               <ul
                 aria-label="Applications with their own level"
-                className="nf-card divide-y divide-[var(--nf-color-border-subtle)]"
+                className="nf-card divide-y divide-[var(--nf-ink-line)] !p-0"
               >
                 {state.apps.map((app) => (
                   <AppLevelRow
@@ -282,7 +278,7 @@ export function AppsPage() {
                 disabled instead of pretending to lower other apps.
               </PlatformNote>
             )}
-            <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="nf-meta px-1">
               Capture mode: {perAppCaptureMode(platform)}
             </p>
           </div>
@@ -312,7 +308,7 @@ export function AppsPage() {
           closeLabel="Close remove app"
           footer={
             <>
-              <Button type="button" variant="ghost" onClick={() => setPendingRemove(null)}>
+              <Button type="button" variant="secondary" onClick={() => setPendingRemove(null)}>
                 Cancel
               </Button>
               <Button type="button" variant="destructive" onClick={() => void confirmRemove()}>
@@ -321,17 +317,17 @@ export function AppsPage() {
             </>
           }
         >
-          <div className="flex items-center gap-2 rounded-field bg-[var(--nf-color-surface-sunken)] px-3 py-2">
+          <div className="nf-well flex items-center gap-3 px-3.5 py-3">
             <span
-              className="flex h-7 w-7 items-center justify-center rounded-field text-[11px] font-semibold text-white"
-              style={{ background: pendingRemove.color }}
+              className="nf-app-icon h-9 w-9 text-[14px]"
+              style={{ backgroundColor: pendingRemove.color }}
               aria-hidden="true"
             >
               {pendingRemove.initial}
             </span>
             <div className="min-w-0">
-              <p className="text-[11px] font-medium">{pendingRemove.name}</p>
-              <p className="truncate font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <p className="text-[14px] font-semibold">{pendingRemove.name}</p>
+              <p className="truncate text-[11.5px] text-[var(--nf-color-text-tertiary)]">
                 {pendingRemove.identifier}
               </p>
             </div>

@@ -10,15 +10,15 @@ interface GraphicEqProps {
 
 export function GraphicEq({ settings, enabled, onChange }: GraphicEqProps) {
   return (
-    <section className="p-6">
+    <section>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] font-medium tracking-[-0.01em]">Graphic EQ</h2>
-        <span className="font-mono text-[10px] text-muted-foreground">10 bands · ±12 dB</span>
+        <h3 className="text-[13px] font-semibold">Graphic EQ</h3>
+        <span className="nf-meta">10 bands · ±12 dB</span>
       </div>
 
       <div className="mt-4 grid grid-cols-[26px_minmax(0,1fr)] gap-3 max-[720px]:grid-cols-1">
         <div
-          className="mt-5 flex h-[168px] flex-col items-end justify-between font-mono text-[10px] text-muted-foreground max-[720px]:hidden"
+          className="mt-7 flex h-[168px] flex-col items-end justify-between text-[11px] tabular-nums text-[var(--nf-color-text-tertiary)] max-[720px]:hidden"
           aria-hidden="true"
         >
           <span>+12</span>
@@ -33,7 +33,7 @@ export function GraphicEq({ settings, enabled, onChange }: GraphicEqProps) {
               return (
                 <div className="flex min-w-0 flex-col items-center gap-2" key={frequency}>
                   <div
-                    className="font-mono text-[10.5px] tabular-nums text-primary"
+                    className="text-[12px] font-semibold tabular-nums text-foreground"
                     data-testid={`graphic-value-${index}`}
                   >
                     {formatDb(value)}
@@ -49,10 +49,9 @@ export function GraphicEq({ settings, enabled, onChange }: GraphicEqProps) {
                       onValueChange={([next]) => onChange(index, next)}
                       thumbLabel={`${formatHz(frequency)} Hz gain`}
                       className="h-[168px] w-6"
-                      thumbClassName="h-[18px] w-2.5 rounded-[3px] border-0 bg-primary"
                     />
                   </div>
-                  <div className="font-mono text-[10px] text-muted-foreground">
+                  <div className="text-[11px] tabular-nums text-[var(--nf-color-text-tertiary)]">
                     {formatHz(frequency)}
                   </div>
                 </div>

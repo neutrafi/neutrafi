@@ -1,4 +1,4 @@
-import { Plus, Search } from 'lucide-react'
+import { CircleAlert, Plus, Search } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,6 @@ import {
   type AppsState,
   type RunningApp,
 } from '@/lib/appsApi'
-import { cn } from '@/lib/utils'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -90,10 +89,10 @@ export function AddAppDialog({
       closeLabel="Close add application"
       footer={
         <>
-          <span className="mr-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="nf-meta mr-auto">
             {state.apps.length} of {state.maxApps} app levels used
           </span>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="add-app-form" disabled={busy || full || !identifier.trim()}>
@@ -103,7 +102,7 @@ export function AddAppDialog({
       }
     >
       <div>
-        <label htmlFor={`${titleId}-search`} className="nf-eyebrow">
+        <label htmlFor={`${titleId}-search`} className="nf-group-label">
           Running now
         </label>
         <div className="relative mt-1.5">
@@ -123,9 +122,9 @@ export function AddAppDialog({
           />
         </div>
 
-        <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto" aria-label="Running applications">
+        <ul className="mt-2.5 max-h-60 space-y-1.5 overflow-y-auto" aria-label="Running applications">
           {running.length === 0 ? (
-            <li className="rounded-field border border-dashed border-[var(--nf-color-border-default)] px-3 py-4 text-center text-[11px] text-[var(--nf-color-text-secondary)]">
+            <li className="nf-well px-4 py-5 text-center text-[12.5px] text-[var(--nf-color-text-secondary)]">
               {full
                 ? atLimitReason
                 : 'No apps are playing audio right now. Start playback, or enter an identifier below.'}
@@ -137,25 +136,22 @@ export function AddAppDialog({
                   type="button"
                   disabled={busy || full}
                   onClick={() => addRunning(app)}
-                  className={cn(
-                    'flex w-full items-center gap-2.5 rounded-field border border-[var(--nf-color-border-subtle)] px-2.5 py-2 text-left transition-colors',
-                    'hover:bg-[var(--nf-color-action-ghost-bg-hover)] disabled:opacity-45',
-                  )}
+                  className="nf-well flex w-full items-center gap-3 px-3 py-2.5 text-left disabled:opacity-45"
                 >
                   <span
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-badge text-[10px] font-semibold text-white"
-                    style={{ background: app.color }}
+                    className="nf-app-icon h-8 w-8 text-[13px]"
+                    style={{ backgroundColor: app.color }}
                     aria-hidden="true"
                   >
                     {app.initial}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-medium">{app.name}</span>
-                    <span className="block truncate font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                    <span className="block truncate text-[13px] font-semibold">{app.name}</span>
+                    <span className="block truncate text-[11.5px] text-[var(--nf-color-text-tertiary)]">
                       {app.identifier}
                     </span>
                   </span>
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <Plus className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
                 </button>
               </li>
             ))
@@ -165,13 +161,13 @@ export function AddAppDialog({
 
       <form
         id="add-app-form"
-        className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-4"
+        className="mt-5 border-t border-[var(--nf-ink-line)] pt-4"
         onSubmit={(event) => {
           event.preventDefault()
           addIdentifier()
         }}
       >
-        <label htmlFor={`${titleId}-identifier`} className="nf-eyebrow">
+        <label htmlFor={`${titleId}-identifier`} className="nf-group-label">
           Or enter an identifier
         </label>
         <div className="mt-1.5 flex gap-2">
@@ -196,14 +192,12 @@ export function AddAppDialog({
             Add ID
           </Button>
         </div>
-        <p className="mt-1.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="nf-meta mt-2 leading-4">
           Unknown IDs save as “Waiting for this app”. Already-added apps are hidden.
         </p>
         {error && (
-          <p
-            role="alert"
-            className="mt-2 rounded-field bg-[var(--nf-color-feedback-danger-surface)] px-2.5 py-1.5 text-[10px] text-[var(--nf-color-feedback-danger)]"
-          >
+          <p role="alert" className="nf-note mt-3" data-tone="danger">
+            <CircleAlert aria-hidden="true" />
             {error}
           </p>
         )}

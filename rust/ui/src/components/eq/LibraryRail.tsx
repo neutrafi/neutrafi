@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { Check, MoreHorizontal, Plus, Search, Upload } from 'lucide-react'
+import { CircleCheck, MoreHorizontal, Plus, Search, Upload } from 'lucide-react'
 import { MenuButton } from '@/components/eq/MenuButton'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -28,9 +28,6 @@ interface LibraryRailProps {
   onExport: (entry: EqLibraryEntry, format: EqExportFormat) => void
 }
 
-const rowClass =
-  'flex min-h-[30px] min-w-0 flex-1 items-center gap-2 rounded-control px-2 text-left text-[12px] transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)]'
-
 /** Targets, saved and imported EQs. Selecting an entry loads it into the editor. */
 export function LibraryRail({
   entries,
@@ -54,14 +51,14 @@ export function LibraryRail({
   return (
     <nav
       aria-label="EQ library"
-      className="flex flex-col gap-3 rounded-card border border-[var(--nf-color-border-default)] bg-card p-3"
+      className="nf-card flex min-w-0 flex-col gap-3 p-3"
       data-testid="eq-library"
     >
-      <h2 className="px-1 text-[15px] font-semibold">Library</h2>
+      <h2 className="px-1 pt-1 text-[15px] font-semibold leading-5">Library</h2>
       <label className="relative block">
         <span className="sr-only">Search EQs</span>
         <Search
-          className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nf-color-text-tertiary)]"
+          className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--nf-color-text-tertiary)]"
           aria-hidden="true"
         />
         <Input
@@ -69,11 +66,11 @@ export function LibraryRail({
           value={query}
           placeholder="Search EQs"
           onChange={(event) => setQuery(event.target.value)}
-          className="h-8 pl-7 text-[12px]"
+          className="h-8 rounded-control border-[var(--nf-ink-line)] pl-8 text-[12.5px] shadow-[var(--nf-inset-recess)]"
         />
       </label>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
+      <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
         <Section title="Targets" empty={targets.length === 0 ? 'No match' : null}>
           {targets.map((preset) => {
             const active = preset.id === targetPreset
@@ -83,12 +80,12 @@ export function LibraryRail({
                   type="button"
                   aria-current={active ? 'true' : undefined}
                   onClick={() => onTarget(preset.id)}
-                  className={cn(rowClass, active && 'bg-[var(--accent-subtle)]')}
+                  className={cn('nf-list-row', active && 'text-[var(--nf-color-text-primary)]')}
                 >
                   <span className="min-w-0 flex-1 truncate">{preset.name}</span>
                   {active && (
-                    <Check
-                      className="h-3.5 w-3.5 text-[var(--accent)]"
+                    <CircleCheck
+                      className="h-4 w-4 shrink-0 text-[var(--nf-color-text-primary)] opacity-90"
                       aria-label="Active target"
                     />
                   )}
@@ -141,11 +138,11 @@ export function LibraryRail({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="outline" size="sm" onClick={onImport}>
+        <Button variant="secondary" onClick={onImport}>
           <Upload className="h-3.5 w-3.5" aria-hidden="true" />
           Import…
         </Button>
-        <Button size="sm" onClick={onNewEq}>
+        <Button onClick={onNewEq}>
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           New EQ
         </Button>
@@ -165,11 +162,11 @@ function Section({
 }) {
   return (
     <section aria-label={title}>
-      <h3 className="nf-eyebrow px-1">{title}</h3>
+      <h3 className="nf-group-label px-1">{title}</h3>
       {empty ? (
-        <p className="px-2 py-1 text-[11px] text-[var(--nf-color-text-tertiary)]">{empty}</p>
+        <p className="px-2.5 py-1.5 text-[12px] text-[var(--nf-color-text-tertiary)]">{empty}</p>
       ) : (
-        <ul className="mt-1 flex flex-col gap-0.5">{children}</ul>
+        <ul className="mt-1.5 flex flex-col gap-0.5">{children}</ul>
       )}
     </section>
   )
@@ -222,9 +219,9 @@ function EntryRow({
             onKeyDown={(event) => {
               if (event.key === 'Escape') setMode('view')
             }}
-            className="h-7 text-[12px]"
+            className="h-8 rounded-control text-[12.5px]"
           />
-          <Button type="submit" size="xs" disabled={!name.trim()}>
+          <Button type="submit" size="sm" disabled={!name.trim()}>
             Rename
           </Button>
         </form>
@@ -235,13 +232,15 @@ function EntryRow({
 
   if (mode === 'delete') {
     return (
-      <li className="flex flex-col gap-1 rounded-control bg-[var(--nf-color-feedback-danger-surface)] p-2">
-        <p className="text-[11px]">Delete “{entry.name}” from the library?</p>
-        <div className="flex gap-1">
+      <li className="nf-note flex-col gap-2" data-tone="danger">
+        <p className="text-[12px] text-[var(--nf-color-text-primary)]">
+          Delete “{entry.name}” from the library?
+        </p>
+        <div className="flex gap-1.5">
           <Button size="xs" variant="destructive" onClick={() => void run(() => onDelete(entry))}>
             Delete
           </Button>
-          <Button size="xs" variant="ghost" onClick={() => setMode('view')}>
+          <Button size="xs" variant="secondary" onClick={() => setMode('view')}>
             Cancel
           </Button>
         </div>
@@ -257,13 +256,12 @@ function EntryRow({
         aria-current={selected ? 'true' : undefined}
         title={entryMeta(entry)}
         onClick={() => onSelect(entry)}
-        className={cn(rowClass, selected && 'bg-[var(--accent-subtle)] font-medium')}
+        data-selected={selected}
+        className="nf-list-row"
       >
         <span className="min-w-0 flex-1 truncate">{entry.name}</span>
         {entry.kind === 'imported' && entry.sourceFormat && (
-          <span className="rounded-chip border border-[var(--nf-color-border-default)] px-1.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
-            {FORMAT_BADGE[entry.sourceFormat]}
-          </span>
+          <span className="nf-tag">{FORMAT_BADGE[entry.sourceFormat]}</span>
         )}
       </button>
       <MenuButton

@@ -96,14 +96,19 @@ test('double-clicking a node resets its gain; adds up to 16 bands', async ({ pag
   await expect(add).toBeDisabled()
 })
 
-test('Import / Advanced holds Graphic EQ and the APO text, closed by default', async ({ page }) => {
-  const advanced = page.getByTestId('eq-advanced')
-  await expect(advanced).not.toHaveAttribute('open', '')
+test('Graphic and Text modes hold the 10-band EQ and the APO text; Parametric is the default', async ({
+  page,
+}) => {
+  await expect(page.getByRole('button', { name: 'Parametric', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
   await expect(page.getByLabel('Equalizer APO configuration')).toBeHidden()
-  await advanced.locator('summary').click()
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
   await expect(page.getByLabel('Equalizer APO configuration')).toBeVisible()
+  await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   await expect(page.getByRole('slider', { name: /Hz gain/ })).toHaveCount(10)
-  // Preamp stays outside Advanced.
+  // Preamp stays visible in every mode.
   await expect(page.getByLabel('Preamp dB')).toBeVisible()
 })
 

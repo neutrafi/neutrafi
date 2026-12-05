@@ -18,6 +18,8 @@ export interface ResponseCurveProps {
   showLegend?: boolean
   showNodes?: boolean
   title?: string
+  /** Where the correction area fill stops: the plot floor, or 0 dB (EQ editor). */
+  fill?: 'floor' | 'zero'
   /** Rendered over the canvas (interactive overlays). */
   children?: ReactNode
 }
@@ -70,6 +72,7 @@ export function ResponseCurve({
   showLegend = false,
   showNodes = true,
   title,
+  fill = 'floor',
   children,
 }: ResponseCurveProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -205,8 +208,10 @@ export function ResponseCurve({
         ctx.restore()
       }
 
-      // Correction area: the accent fading from the curve down (direction A).
+      // Correction area: the accent fading from the curve down (direction A),
+      // or, in the EQ editor, between the curve and 0 dB (29-eq-options).
       if (samples.length > 1 && !compact) {
+        const base = fill === 'zero' ? y(0) : canvasHeight - pad.bottom
         ctx.save()
         ctx.beginPath()
         samples.forEach((point, index) => {
@@ -215,10 +220,12 @@ export function ResponseCurve({
           if (index === 0) ctx.moveTo(xx, yy)
           else ctx.lineTo(xx, yy)
         })
-        ctx.lineTo(x(samples[samples.length - 1].hz), canvasHeight - pad.bottom)
-        ctx.lineTo(x(samples[0].hz), canvasHeight - pad.bottom)
+        ctx.lineTo(x(samples[samples.length - 1].hz), base)
+        ctx.lineTo(x(samples[0].hz), base)
         ctx.closePath()
-        const top = Math.min(...samples.map((point) => y(clamp(point.db))))
+        // Floor fill fades from the curve's peak; a 0 dB fill spans the plot so cuts stay visible.
+        const top =
+          fill === 'zero' ? pad.top : Math.min(...samples.map((point) => y(clamp(point.db))))
         const area = ctx.createLinearGradient(0, top, 0, canvasHeight - pad.bottom)
         area.addColorStop(0, withAlpha(correctedColour, 0.28))
         area.addColorStop(1, withAlpha(correctedColour, 0))
@@ -285,6 +292,7 @@ export function ResponseCurve({
     contrast,
     showNodes,
     showLegend,
+    fill,
   ])
 
   return (

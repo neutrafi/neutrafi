@@ -19,47 +19,47 @@ export function CheckOverview({
 
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         <section className="nf-card flex flex-col p-5" aria-labelledby="check-translation-title">
-          <span className="flex h-8 w-8 items-center justify-center rounded-field bg-[var(--nf-color-surface-sunken)] text-[var(--accent)]">
+          <span className="nf-control flex h-9 w-9 items-center justify-center rounded-full text-[var(--nf-color-text-primary)]">
             <Headphones className="h-4 w-4" aria-hidden="true" />
           </span>
           <h2 id="check-translation-title" className="mt-3 text-[17px] font-semibold">
             Translation Check
           </h2>
-          <p className="mt-1 flex-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-1 flex-1 text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             Hear your mix on laptop, phone, earbuds, car, club and TV. Levels are matched without
             boosting past +6 dB; built-ins are original parametric approximations, not vendor curves.
           </p>
-          <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-2">
             Up to 4 devices at once · Built-in model / Your file
           </p>
-          <Button className="mt-3 self-start" size="sm" onClick={onTranslation}>
+          <Button className="mt-4 self-start" onClick={onTranslation}>
             Open Translation Check
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </section>
 
         <section className="nf-card flex flex-col p-5" aria-labelledby="check-compare-title">
-          <span className="flex h-8 w-8 items-center justify-center rounded-field bg-[var(--nf-color-surface-sunken)] text-[var(--accent)]">
+          <span className="nf-control flex h-9 w-9 items-center justify-center rounded-full text-[var(--nf-color-text-primary)]">
             <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
           </span>
           <h2 id="check-compare-title" className="mt-3 text-[17px] font-semibold">
             Compare
           </h2>
-          <p className="mt-1 flex-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-1 flex-1 text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             Reference level, mono, L/R solo and gain-matched Correction before and after. Everything here is
             temporary and reverts when you leave the screen.
           </p>
-          <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-2">
             Solo is not a balance change · notes are saved locally
           </p>
-          <Button className="mt-3 self-start" size="sm" variant="secondary" onClick={onCompare}>
+          <Button className="mt-4 self-start" variant="secondary" onClick={onCompare}>
             Open Compare
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </section>
       </div>
 
-      <p className="mt-4 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+      <p className="mt-4 max-w-[110ch] text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
         Checks change what you hear while system audio runs through Neutrafi. They play after your
         tone and before the safety clip, and end when you leave the screen or stop processing.
         Translation works best with correction on, but still runs when it is off.

@@ -81,11 +81,11 @@ export function RoutesView({
   const active = state.routes.find((route) => route.id === state.activeRouteId) ?? null
 
   return (
-    <div className="mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div>
-          <h2 className="text-[12px] font-semibold">Routes</h2>
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <h2 className="text-[15px] font-semibold">Routes</h2>
+          <p className="nf-meta mt-0.5">
             {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} · Compare{' '}
             {abDraft.length === 2 ? 'ready' : 'incomplete'}
           </p>
@@ -102,11 +102,8 @@ export function RoutesView({
       </div>
 
       {nonStereo.length > 0 && (
-        <p
-          role="status"
-          className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
-        >
-          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+        <p role="status" className="nf-note mt-3" data-tone="warning">
+          <AlertTriangle aria-hidden="true" />
           {nonStereo.length === 1 ? nonStereo[0].name : `${nonStereo.length} routes`} use a
           non-stereo channel mode. Left-only and right-only silence the other channel.
         </p>
@@ -114,7 +111,7 @@ export function RoutesView({
 
       <ul
         aria-label="Output routes"
-        className="nf-card mt-3 divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden"
+        className="nf-card mt-3 divide-y divide-[var(--nf-ink-line)] overflow-hidden !p-0"
       >
         {state.routes.map((route) => (
           <RouteRow
@@ -137,13 +134,13 @@ export function RoutesView({
         ))}
       </ul>
 
-      <section className="nf-card mt-3 p-3" aria-labelledby="ab-pair-title">
+      <section className="nf-card mt-4 p-5" aria-labelledby="ab-pair-title">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
-            <h2 id="ab-pair-title" className="text-[12px] font-semibold">
+            <h2 id="ab-pair-title" className="text-[15px] font-semibold">
               Compare pair
             </h2>
-            <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="nf-meta mt-0.5">
               Select exactly two routes. Each keeps its own level; Correction does not change.
             </p>
           </div>
@@ -156,21 +153,25 @@ export function RoutesView({
             Switch
           </Button>
         </div>
-        <ul className="mt-2 grid gap-1 sm:grid-cols-2" aria-label="Compare pair candidates">
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2" aria-label="Compare pair candidates">
           {state.routes.map((route) => {
             const id = `ab-${route.id}`
             return (
-              <li key={route.id} className="flex items-center gap-2">
+              <li
+                key={route.id}
+                className="nf-well flex min-h-10 items-center gap-2.5 px-3 py-2"
+                data-selected={abDraft.includes(route.id)}
+              >
                 <Checkbox
                   id={id}
                   checked={abDraft.includes(route.id)}
                   onCheckedChange={(checked) => togglePair(route.id, checked === true)}
                 />
-                <label htmlFor={id} className="text-[11px]">
+                <label htmlFor={id} className="flex-1 text-[13px] font-medium">
                   {route.name}
                 </label>
                 {route.unavailable && (
-                  <span className="font-mono text-[10px] text-[var(--nf-color-feedback-danger)]">
+                  <span className="text-[11.5px] font-medium text-[var(--nf-color-feedback-danger)]">
                     Unavailable
                   </span>
                 )}
@@ -179,10 +180,8 @@ export function RoutesView({
           })}
         </ul>
         {abNote && (
-          <p
-            role="status"
-            className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]"
-          >
+          <p role="status" className="nf-note mt-3" data-tone="warning">
+            <AlertTriangle aria-hidden="true" />
             {abNote}
           </p>
         )}
@@ -227,7 +226,7 @@ export function RoutesView({
           widthClass="max-w-[440px]"
           footer={
             <>
-              <Button type="button" variant="ghost" onClick={() => setDeleting(null)}>
+              <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
                 Cancel
               </Button>
               <Button
@@ -247,7 +246,7 @@ export function RoutesView({
             </>
           }
         >
-          <p className="text-[11px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             If this is the active route, playback moves to the next available route before deletion.
           </p>
         </AccessibleDialog>

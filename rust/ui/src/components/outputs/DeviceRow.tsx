@@ -1,4 +1,4 @@
-import { Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
+import { ChevronRight, Laptop, Mic, Monitor, Speaker, Usb, Volume2, VolumeX } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -143,45 +143,47 @@ export function DeviceRow({
   return (
     <li
       className={cn(
-        'grid gap-2 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center',
-        selected && 'border-l-2 border-[var(--accent)]',
+        'grid gap-3 px-5 py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start',
+        selected && 'bg-[var(--nf-ink-tint)]',
         !device.connected && 'opacity-65',
       )}
       data-testid={`device-row-${device.id}`}
     >
-      <div className="flex min-w-0 items-start gap-2.5">
+      <div className="flex min-w-0 items-start gap-3">
         <span
           className={cn(
-            'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-field border border-[var(--nf-color-border-default)]',
-            selected
-              ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-              : 'bg-[var(--nf-color-surface-sunken)] text-[var(--nf-color-text-secondary)]',
+            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
+            selected ? 'nf-accent-fill' : 'nf-control text-[var(--nf-color-text-secondary)]',
           )}
         >
           <DeviceIcon device={device} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[12px] font-medium">{device.name}</span>
+          <div className="flex min-h-5 flex-wrap items-center gap-2">
+            <span className="truncate text-[14px] font-semibold leading-5">{device.name}</span>
             {!device.connected && <StatusBadge label="Disconnected" tone="danger" />}
             {input && <StatusBadge label="Input" tone="bypassed" />}
           </div>
-          <p className="mt-0.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-0.5 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {TRANSPORTS[device.transport]} · {input ? 'input' : 'output'} ·{' '}
             {device.connected ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : 'not connected'}
             {' · '}
             {hardwareVolumeLabel(device.volume)}
           </p>
           {!input && (
-            <details className="group mt-1" data-testid={`device-details-${device.id}`}>
-              <summary className="inline-flex cursor-pointer select-none items-center text-[11px] font-medium text-[var(--accent)] hover:underline">
+            <details className="group mt-1.5" data-testid={`device-details-${device.id}`}>
+              <summary className="inline-flex cursor-pointer select-none items-center gap-1 rounded-full text-[12px] font-medium text-[var(--nf-color-text-secondary)] hover:text-foreground [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  className="h-3.5 w-3.5 transition-transform group-open:rotate-90"
+                  aria-hidden="true"
+                />
                 Details
               </summary>
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-                <label className="flex items-center gap-1.5 text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <div className="nf-well mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-3 p-3.5">
+                <label className="flex items-center gap-2 text-[12px] text-[var(--nf-color-text-secondary)]">
                   <span>Default profile</span>
                   <select
-                    className="h-6 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-1.5 text-[10px] text-foreground disabled:opacity-50"
+                    className="nf-select"
                     aria-label={`Default profile for ${device.name}`}
                     value={device.defaultProfileId ?? ''}
                     disabled={!device.connected}
@@ -195,11 +197,11 @@ export function DeviceRow({
                     ))}
                   </select>
                 </label>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-2">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="xs"
+                    variant="secondary"
+                    size="sm"
                     aria-label={`Change sample rate for ${device.name} (currently ${(device.sampleRate / 1000).toFixed(1)} kHz)`}
                     disabled={rateDisabled || !device.connected}
                     title={rateLabel}
@@ -207,15 +209,11 @@ export function DeviceRow({
                   >
                     Sample rate {(device.sampleRate / 1000).toFixed(1)} kHz
                   </Button>
-                  {rateUnsupported && (
-                    <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                      {rateLabel}
-                    </span>
-                  )}
+                  {rateUnsupported && <span className="nf-meta">{rateLabel}</span>}
                 </div>
-                <div className="flex min-w-[240px] flex-1 items-center gap-2">
+                <div className="flex min-w-[260px] flex-1 items-center gap-3">
                   <label
-                    className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]"
+                    className="text-[12px] text-[var(--nf-color-text-secondary)]"
                     htmlFor={`volume-${device.id}`}
                   >
                     Volume
@@ -246,13 +244,12 @@ export function DeviceRow({
                       throttle().push(next)
                     }}
                   />
-                  <span className="w-8 text-right font-mono text-[10px] tabular-nums">
+                  <span className="w-10 text-right text-[13px] font-semibold tabular-nums">
                     {shownPercent}%
                   </span>
-                  <Button
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon-sm"
+                    className="nf-control flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--nf-color-text-primary)] disabled:opacity-45"
                     aria-label={device.muted ? `Unmute ${device.name}` : `Mute ${device.name}`}
                     aria-pressed={device.muted === true}
                     disabled={!muteWritable}
@@ -264,44 +261,29 @@ export function DeviceRow({
                     ) : (
                       <Volume2 className="h-4 w-4" aria-hidden="true" />
                     )}
-                  </Button>
+                  </button>
                   {!muteWritable && (
-                    <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                      Mute is read-only on this device.
-                    </span>
+                    <span className="nf-meta">Mute is read-only on this device.</span>
                   )}
                 </div>
-                {!volumeWritable && (
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-                    {volumeReason}
-                  </span>
-                )}
+                {!volumeWritable && <span className="nf-meta w-full">{volumeReason}</span>}
               </div>
             </details>
           )}
           {input && (
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-              Input only. Choose an output to hear the corrected mix.
-            </p>
+            <p className="nf-meta mt-1">Input only. Choose an output to hear the corrected mix.</p>
           )}
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-2 sm:pl-2">
+      <div className="flex items-center justify-end gap-2 sm:min-h-9 sm:pl-2">
         {input ? (
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-            Not a playback target
-          </span>
+          <span className="nf-meta">Not a playback target</span>
         ) : selected ? (
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled
-            aria-label={`${device.name} is the current output`}
-          >
-            Used
-          </Button>
+          <span className="nf-badge" data-tone="live" title={`${device.name} is the current output`}>
+            <span className="nf-badge-dot" aria-hidden="true" />
+            In use
+          </span>
         ) : (
           <Button
             type="button"
@@ -317,3 +299,4 @@ export function DeviceRow({
     </li>
   )
 }
+

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, Check, ChevronLeft, ChevronRight, FileUp } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronLeft, ChevronRight, CircleCheck, FileUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { useCheck } from '@/hooks/useCheck'
@@ -14,7 +14,6 @@ import {
   translationCheckSettings,
 } from '@/lib/check'
 import { CheckLiveNote } from '@/pages/check/CheckLiveNote'
-import { cn } from '@/lib/utils'
 
 interface UserFile {
   name: string
@@ -132,7 +131,8 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
         </Button>
         <div className="ml-auto flex items-center gap-2">
           {checkActive && (
-            <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-1 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
+            <span className="nf-badge tabular-nums" data-tone="live">
+              <span className="nf-badge-dot" aria-hidden="true" />
               {matchLabel}
             </span>
           )}
@@ -152,11 +152,8 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
       <CheckLiveNote live={live} active={checkActive} />
 
       {message && (
-        <p
-          role="status"
-          className="mt-3 flex items-center gap-1.5 rounded-field border border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] text-[var(--nf-color-feedback-warning)]"
-        >
-          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+        <p role="status" className="nf-note mt-3" data-tone="warning">
+          <AlertTriangle aria-hidden="true" />
           {message}
         </p>
       )}
@@ -185,12 +182,8 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
               return (
                 <div
                   key={device.id}
-                  className={cn(
-                    'flex min-h-[108px] flex-col rounded-panel border bg-[var(--nf-color-surface-raised)] p-3',
-                    selected
-                      ? 'border-2 border-[var(--accent)]'
-                      : 'border border-[var(--nf-color-border-default)]',
-                  )}
+                  data-selected={selected}
+                  className="nf-well flex min-h-[112px] flex-col p-3.5"
                 >
                   <button
                     type="button"
@@ -199,26 +192,29 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                     className="flex flex-1 flex-col text-left"
                   >
                     <span className="flex items-center justify-between gap-1">
-                      <span className="text-[12px] font-semibold">{device.name}</span>
+                      <span className="text-[13px] font-semibold">{device.name}</span>
                       {selected && (
-                        <Check className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                        <CircleCheck
+                          className="h-4 w-4 shrink-0 text-[var(--nf-color-text-primary)]"
+                          aria-hidden="true"
+                        />
                       )}
                     </span>
-                    <span className="mt-1 font-mono text-[10px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
+                    <span className="nf-tag mt-1.5 self-start">
                       {device.provenance === 'built-in' ? 'Built-in model' : 'Your file'}
                     </span>
-                    <span className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+                    <span className="mt-2 text-[11.5px] leading-4 text-[var(--nf-color-text-secondary)]">
                       {isFile ? (file ? file.name : 'No file chosen') : device.summary}
                     </span>
                   </button>
                   {isFile && (
                     <Button
-                      className="mt-2 self-start"
+                      className="mt-2.5 self-start"
                       variant="secondary"
-                      size="xs"
+                      size="sm"
                       onClick={() => fileInput.current?.click()}
                     >
-                      <FileUp className="h-3 w-3" aria-hidden="true" />
+                      <FileUp className="h-3.5 w-3.5" aria-hidden="true" />
                       {file ? 'Choose another' : 'Choose file'}
                     </Button>
                   )}
@@ -228,7 +224,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
           </div>
 
           <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
-            <section className="nf-card p-4" aria-labelledby="translation-now-title">
+            <section className="nf-card p-5" aria-labelledby="translation-now-title">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <p className="nf-eyebrow">Now hearing</p>
@@ -236,19 +232,18 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                     {activeName ?? 'Nothing selected'}
                   </h2>
                 </div>
-                <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                <span className="nf-meta">
                   {selection.length} of {MAX_TRANSLATION_DEVICES} active
                 </span>
               </div>
-              <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <p className="mt-1.5 text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
                 {active
                   ? 'Each device is level-matched on its average response from 100 Hz to 10 kHz, without boosting any frequency past +6 dB. Changes fade in and out, so switching does not click.'
                   : 'Pick at least one device to enable cycling.'}
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="mt-4 flex flex-wrap items-center gap-2">
                 <Button
                   variant="secondary"
-                  size="sm"
                   onClick={() => cycle(-1)}
                   disabled={selection.length === 0}
                 >
@@ -256,7 +251,6 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   Prev
                 </Button>
                 <Button
-                  size="sm"
                   onClick={() => cycle(1)}
                   disabled={selection.length === 0}
                   aria-describedby={selection.length === 0 ? 'translation-empty-reason' : undefined}
@@ -266,7 +260,6 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                 </Button>
                 <Button
                   variant="ghost"
-                  size="sm"
                   onClick={() => {
                     setOffsetDb(0)
                     setMessage(null)
@@ -278,18 +271,20 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                 {selection.length === 0 && (
                   <span
                     id="translation-empty-reason"
-                    className="font-mono text-[10px] text-[var(--nf-color-feedback-warning)]"
+                    className="text-[12px] font-medium text-[var(--nf-color-feedback-warning)]"
                   >
                     Pick at least one device
                   </span>
                 )}
               </div>
-              <div className="mt-4">
+              <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
                 <div className="flex items-baseline justify-between">
-                  <label className="text-[11px] font-medium" htmlFor="translation-offset">
+                  <label className="text-[13px] font-semibold" htmlFor="translation-offset">
                     Emulation level
                   </label>
-                  <span className="font-mono text-[10px] tabular-nums">{formatDb(offsetDb)}</span>
+                  <span className="text-[13px] font-semibold tabular-nums">
+                    {formatDb(offsetDb).replace('-', '−')}
+                  </span>
                 </div>
                 <Slider
                   id="translation-offset"
@@ -301,42 +296,42 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   onValueChange={([value]) => setOffsetDb(value)}
                   thumbLabel="Emulation level offset"
                 />
-                <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                <p className="nf-meta mt-2 leading-4">
                   0 dB is the automatic match. Match level returns here; the safety clip still
                   limits any boost.
                 </p>
               </div>
             </section>
 
-            <section className="nf-card p-4" aria-labelledby="translation-provenance-title">
+            <section className="nf-card p-5" aria-labelledby="translation-provenance-title">
               <p className="nf-eyebrow">Provenance</p>
-              <h2 id="translation-provenance-title" className="mt-1 text-[15px] font-semibold">
+              <h2 id="translation-provenance-title" className="mt-1 text-[17px] font-semibold">
                 {active?.provenance === 'your-file' ? 'Your file' : 'Built-in model'}
               </h2>
-              <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <p className="mt-1.5 text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
                 {active?.detail ??
                   'Built-ins are original parametric approximations, not vendor curves. No third-party data is bundled.'}
               </p>
-              <dl className="mt-3 space-y-1.5">
+              <dl className="nf-well mt-4 px-3 py-1">
                 {selection.map((id) => {
                   const device = TRANSLATION_DEVICES.find((candidate) => candidate.id === id)
                   if (!device) return null
                   return (
                     <div
                       key={id}
-                      className="flex items-baseline justify-between gap-2 border-b border-[var(--nf-color-border-subtle)] pb-1 last:border-b-0"
+                      className="flex items-center justify-between gap-2 border-b border-[var(--nf-ink-line)] py-2 last:border-b-0"
                     >
-                      <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">
+                      <dt className="truncate text-[12.5px] font-medium">
                         {device.kind === 'user-file' && file ? file.name : device.name}
                       </dt>
-                      <dd className="font-mono text-[10px] uppercase text-[var(--nf-color-text-tertiary)]">
+                      <dd className="nf-tag">
                         {device.provenance === 'built-in' ? 'built-in' : 'your file'}
                       </dd>
                     </div>
                   )
                 })}
               </dl>
-              <p className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="nf-meta mt-3 leading-4">
                 Leaving this screen fades back to the plain path. Nothing here is saved to the
                 profile.
               </p>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check } from 'lucide-react'
+import { CircleCheck } from 'lucide-react'
 import { EqWorkspace, type EqWorkspaceProps } from '@/components/eq/EqWorkspace'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
@@ -53,15 +53,15 @@ export function SoundPage({
 
   return (
     <div className="nf-page">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">EQ</h1>
-          <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
             One signal path · EQ and target shape the same Correction
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="nf-segmented" role="group" aria-label="EQ view">
+        <div className="flex items-center gap-3 pt-1">
+          <div className="nf-segmented nf-segmented-md" role="group" aria-label="EQ view">
             <button
               type="button"
               className="nf-segment"
@@ -107,18 +107,15 @@ export function SoundPage({
                   <span
                     data-testid="target-state-chip"
                     data-state={targetDirty ? 'auditioning' : 'saved'}
-                    className={cn(
-                      'rounded-chip border px-1.5 py-0.5 font-mono text-[10px] font-medium',
-                      targetDirty
-                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)] text-[var(--accent-subtle-fg)]'
-                        : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)]',
-                    )}
+                    className={targetDirty ? 'nf-badge' : 'nf-tag'}
+                    data-tone={targetDirty ? 'measuring' : undefined}
                   >
+                    {targetDirty && <span className="nf-badge-dot" aria-hidden="true" />}
                     {targetDirty ? 'Auditioning' : 'Saved'}
                   </span>
                 </h2>
               </div>
-              <span className="nf-meta">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
+              <span className="nf-meta text-[12px]">105 Hz shelf · 1 kHz tilt · 10 kHz shelf</span>
             </div>
 
             <div
@@ -134,29 +131,20 @@ export function SoundPage({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => onTargetPreset(preset.id)}
-                    className={cn(
-                      'flex min-h-[72px] flex-col items-start gap-1 rounded-panel border p-3 text-left transition-colors',
-                      selected
-                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                        : 'border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-base)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                    )}
+                    className="nf-well flex min-h-[76px] flex-col items-start gap-1 p-3 text-left"
                   >
                     <span className="flex w-full items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          'text-[12px] font-semibold',
-                          selected
-                            ? 'text-[var(--accent-subtle-fg)]'
-                            : 'text-[var(--nf-color-text-primary)]',
-                        )}
-                      >
+                      <span className="text-[13px] font-semibold text-[var(--nf-color-text-primary)]">
                         {preset.name}
                       </span>
                       {selected && (
-                        <Check className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+                        <CircleCheck
+                          className="h-4 w-4 shrink-0 text-[var(--nf-color-text-primary)]"
+                          aria-hidden="true"
+                        />
                       )}
                     </span>
-                    <span className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+                    <span className="text-[11.5px] leading-4 text-[var(--nf-color-text-secondary)]">
                       {preset.description}
                     </span>
                   </button>
@@ -173,10 +161,10 @@ export function SoundPage({
               />
             </div>
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+              <span className="nf-meta">
                 0 dB at 1 kHz · client-computed from Neutrafi coefficients
               </span>
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <span className="nf-meta">
                 {targetValues.earGainDb > 0
                   ? `Ear gain +${targetValues.earGainDb.toFixed(1)} dB @ 3 kHz`
                   : 'No ear-gain bell'}
@@ -188,7 +176,7 @@ export function SoundPage({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Fine tune</p>
-                <h2 id="target-fine-title" className="mt-1 text-[15px] font-semibold">
+                <h2 id="target-fine-title" className="mt-1 text-[17px] font-semibold">
                   Bass · Tilt · Treble
                 </h2>
               </div>
@@ -227,7 +215,7 @@ export function SoundPage({
               />
             </div>
 
-            <p className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+            <p className="mt-4 border-t border-[var(--nf-ink-line)] pt-3 text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
               Our own parametric Preference curve, generated from Neutrafi coefficients. No
               published target points are bundled. The curve is not a lab-accurate measurement.
             </p>
@@ -235,13 +223,13 @@ export function SoundPage({
 
           <div
             data-testid="target-save-bar"
-            className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-card border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] px-4 py-3 shadow-overlay"
+            className="nf-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 !bg-[var(--nf-color-surface-overlay)] px-5 py-3 backdrop-blur-xl"
           >
             <div className="min-w-0">
-              <p className="text-[12px] font-semibold">
+              <p className="text-[13px] font-semibold">
                 {targetDirty ? 'Auditioning · not saved' : `Saved · ${profileName}`}
               </p>
-              <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
+              <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
                 {targetDirty
                   ? `Save to keep this target in ${profileName}, or switch preset to keep auditioning.`
                   : 'This target is stored in the active profile.'}
@@ -250,7 +238,7 @@ export function SoundPage({
                 <p
                   role={saveState === 'error' ? 'alert' : 'status'}
                   className={cn(
-                    'mt-0.5 font-mono text-[10px]',
+                    'mt-0.5 text-[11px]',
                     saveState === 'error'
                       ? 'text-[var(--nf-color-feedback-danger)]'
                       : 'text-[var(--nf-color-feedback-live)]',
@@ -263,7 +251,6 @@ export function SoundPage({
               )}
             </div>
             <Button
-              size="sm"
               onClick={() => void saveTarget()}
               disabled={!targetDirty || saveState === 'saving'}
             >
@@ -296,12 +283,14 @@ function FineTune({
   hint: string
 }) {
   return (
-    <div className="rounded-panel border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-3">
+    <div className="nf-well p-4">
       <div className="flex items-baseline justify-between gap-2">
-        <label className="text-[11px] font-medium" htmlFor={`target-${label.toLowerCase()}`}>
+        <label className="text-[13px] font-semibold" htmlFor={`target-${label.toLowerCase()}`}>
           {label}
         </label>
-        <span className="font-mono text-[10px] tabular-nums text-foreground">{format(value)}</span>
+        <span className="text-[13px] font-semibold tabular-nums text-foreground">
+          {format(value)}
+        </span>
       </div>
       <Slider
         id={`target-${label.toLowerCase()}`}
@@ -313,7 +302,7 @@ function FineTune({
         thumbLabel={label}
         className="mt-3"
       />
-      <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">{hint}</p>
+      <p className="nf-meta mt-2.5">{hint}</p>
     </div>
   )
 }

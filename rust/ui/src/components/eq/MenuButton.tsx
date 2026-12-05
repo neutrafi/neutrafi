@@ -25,7 +25,7 @@ export function MenuButton({
   label,
   children,
   items,
-  variant = 'outline',
+  variant = 'secondary',
   size = 'sm',
   align = 'right',
   disabled,
@@ -77,7 +77,7 @@ export function MenuButton({
           role="menu"
           aria-label={label}
           className={cn(
-            'absolute top-full z-20 mt-1 flex min-w-[200px] flex-col rounded-control border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-1 shadow-overlay',
+            'nf-menu absolute top-full z-20 mt-1.5',
             align === 'right' ? 'right-0' : 'left-0',
           )}
         >
@@ -91,10 +91,8 @@ export function MenuButton({
                 setOpen(false)
                 item.onSelect()
               }}
-              className={cn(
-                'rounded-[6px] px-2.5 py-1.5 text-left text-[12px] outline-none hover:bg-[var(--nf-color-action-ghost-bg-hover)] focus-visible:bg-[var(--nf-color-action-ghost-bg-hover)] disabled:opacity-50',
-                item.danger && 'text-[var(--nf-color-feedback-danger)]',
-              )}
+              data-danger={item.danger || undefined}
+              className="nf-menu-item"
             >
               {item.label}
             </button>

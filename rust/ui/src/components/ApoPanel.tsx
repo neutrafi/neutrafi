@@ -35,9 +35,9 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
   }
 
   return (
-    <section className="flex flex-1 flex-col p-6">
+    <section className="flex flex-1 flex-col">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-[13px] font-medium tracking-[-0.01em]">APO config</h2>
+        <h3 className="text-[13px] font-semibold">APO config</h3>
       </div>
 
       <Textarea
@@ -48,19 +48,19 @@ export function ApoPanel({ onApply, onExport }: ApoPanelProps) {
           'Preamp: -3 dB\nGraphicEQ: 31 0; 62 0; 125 0; ...\nFilter: ON PK Fc 1000 Hz Gain -2 dB Q 1.0'
         }
         onChange={(event) => setText(event.target.value)}
-        className="mt-4 min-h-[132px] flex-1 resize-y bg-[var(--nf-color-surface-sunken)] font-mono text-[10px] leading-relaxed text-foreground"
+        className="mt-3 min-h-[180px] flex-1 resize-y rounded-panel bg-[var(--nf-color-surface-sunken)] font-[family-name:var(--nf-font-code)] text-[12px] leading-5 text-foreground shadow-[var(--nf-inset-recess)]"
       />
 
-      <div className="mt-2 flex gap-2">
-        <Button variant="outline" size="sm" onClick={apply} disabled={working || !text.trim()}>
+      <div className="mt-3 flex gap-2">
+        <Button size="sm" onClick={apply} disabled={working || !text.trim()}>
           Apply APO
         </Button>
-        <Button variant="ghost" size="sm" onClick={exportConfig} disabled={working}>
+        <Button variant="secondary" size="sm" onClick={exportConfig} disabled={working}>
           Export
         </Button>
       </div>
 
-      <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+      <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
         Preamp, GraphicEQ and Filter PK/LS/HS/LP/HP/NO/BP/AP. Convolution, VST and Include are
         rejected.
       </p>

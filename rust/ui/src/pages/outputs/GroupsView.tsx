@@ -1,4 +1,4 @@
-import { FlaskConical, Plus, RefreshCw } from 'lucide-react'
+import { CircleAlert, FlaskConical, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
@@ -67,7 +67,7 @@ function CreateGroupDialog({
       closeLabel="Close new group"
       footer={
         <>
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -80,13 +80,13 @@ function CreateGroupDialog({
         </>
       }
     >
-      <label htmlFor="group-name" className="nf-eyebrow">
+      <label htmlFor="group-name" className="nf-group-label">
         Name
       </label>
       <Input
         id="group-name"
         data-autofocus
-        className="mt-1"
+        className="mt-1.5"
         placeholder="Studio pair"
         value={name}
         onChange={(event) => {
@@ -94,15 +94,16 @@ function CreateGroupDialog({
           setError(null)
         }}
       />
-      <p className="mt-3 nf-eyebrow">Destinations · pick two or more</p>
-      <ul className="mt-1 space-y-1" aria-label="Group destination routes">
+      <p className="nf-group-label mt-4">Destinations · pick two or more</p>
+      <ul className="mt-2 space-y-1.5" aria-label="Group destination routes">
         {state.routes.map((route) => {
           const device = state.devices.find((entry) => entry.id === route.deviceId)
           const id = `group-route-${route.id}`
           return (
             <li
               key={route.id}
-              className="flex items-center gap-2 rounded-field border border-[var(--nf-color-border-subtle)] px-2.5 py-1.5"
+              className="nf-well flex items-center gap-2.5 px-3 py-2"
+              data-selected={selected.includes(route.id)}
             >
               <Checkbox
                 id={id}
@@ -110,15 +111,15 @@ function CreateGroupDialog({
                 disabled={route.unavailable}
                 onCheckedChange={(checked) => toggle(route.id, checked === true)}
               />
-              <label htmlFor={id} className="min-w-0 flex-1 text-[11px]">
-                <span className="block truncate">{route.name}</span>
-                <span className="block font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <label htmlFor={id} className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] font-medium">{route.name}</span>
+                <span className="block text-[11.5px] text-[var(--nf-color-text-tertiary)]">
                   {device?.name ?? 'Missing device'} ·{' '}
                   {device ? `${(device.sampleRate / 1000).toFixed(1)} kHz` : '—'}
                 </span>
               </label>
               {route.unavailable && (
-                <span className="font-mono text-[10px] text-[var(--nf-color-feedback-danger)]">
+                <span className="text-[11.5px] font-medium text-[var(--nf-color-feedback-danger)]">
                   Unavailable
                 </span>
               )}
@@ -127,15 +128,13 @@ function CreateGroupDialog({
         })}
       </ul>
       {selected.length === 1 && (
-        <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+        <p className="mt-2 text-[12px] font-medium text-[var(--nf-color-feedback-warning)]">
           Pick one more route.
         </p>
       )}
       {error && (
-        <p
-          role="alert"
-          className="mt-2 rounded-field bg-[var(--nf-color-feedback-danger-surface)] px-2.5 py-1.5 text-[10px] text-[var(--nf-color-feedback-danger)]"
-        >
+        <p role="alert" className="nf-note mt-3" data-tone="danger">
+          <CircleAlert aria-hidden="true" />
           {error}
         </p>
       )}
@@ -171,14 +170,15 @@ export function GroupsView({
   }
 
   return (
-    <div className="mt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1 rounded-badge bg-[var(--nf-color-feedback-measuring-surface)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide text-[var(--nf-color-feedback-measuring)]">
-            <FlaskConical className="h-3 w-3" aria-hidden="true" />
+    <div className="mt-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-[15px] font-semibold">Groups</h2>
+          <span className="nf-badge" data-tone="measuring">
+            <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
             Experimental
           </span>
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta">
             macOS only · devices must share a sample rate
           </p>
         </div>
@@ -209,11 +209,9 @@ export function GroupsView({
       )}
 
       {state.groups.some((group) => group.error) && (
-        <div
-          role="alert"
-          className="mt-3 flex flex-wrap items-center gap-2 rounded-field border border-[var(--nf-color-border-default)] bg-[var(--nf-color-feedback-danger-surface)] px-3 py-2 text-[10px] text-[var(--nf-color-feedback-danger)]"
-        >
-          <span className="min-w-0 flex-1">
+        <div role="alert" className="nf-note mt-3 flex-wrap items-center" data-tone="danger">
+          <TriangleAlert aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-[var(--nf-color-text-primary)]">
             Devices disagree on sample rate: 48.0 kHz and 44.1 kHz. Studio pair can’t start until
             both devices share a rate.
           </span>
@@ -297,7 +295,7 @@ export function GroupsView({
           widthClass="max-w-[440px]"
           footer={
             <>
-              <Button type="button" variant="ghost" onClick={() => setDeleting(null)}>
+              <Button type="button" variant="secondary" onClick={() => setDeleting(null)}>
                 Cancel
               </Button>
               <Button
@@ -317,7 +315,7 @@ export function GroupsView({
             </>
           }
         >
-          <p className="text-[11px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             Each destination returns to its own route. No device settings are changed.
           </p>
         </AccessibleDialog>

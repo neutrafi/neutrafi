@@ -114,8 +114,11 @@ test('Sound > EQ (graph, inspector, Advanced) has no serious or critical violati
 
   await page.getByRole('button', { name: 'Add band' }).click()
   await expect(page.getByTestId('eq-node-0')).toBeVisible()
-  await page.getByTestId('eq-advanced').locator('summary').click()
+  await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   await expectNoSeriousViolations(page)
+  await page.getByRole('button', { name: 'Text', exact: true }).click()
+  await expectNoSeriousViolations(page)
+  await page.getByRole('button', { name: 'Parametric', exact: true }).click()
 
   await page.getByRole('tab', { name: 'Settings' }).click()
   await page.getByRole('button', { name: 'Appearance' }).click()

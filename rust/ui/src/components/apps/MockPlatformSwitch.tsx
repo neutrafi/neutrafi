@@ -15,7 +15,7 @@ export function MockPlatformSwitch({ platform }: { platform: Platform }) {
     window.location.assign(url.toString())
   }
   return (
-    <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[var(--nf-color-border-subtle)] pt-3">
+    <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-[var(--nf-ink-line)] pt-3">
       <span className="nf-eyebrow">Browser mock</span>
       <div className="nf-segmented" role="group" aria-label="Preview platform">
         {PLATFORMS.map((entry) => (
@@ -30,7 +30,7 @@ export function MockPlatformSwitch({ platform }: { platform: Platform }) {
           </button>
         ))}
       </div>
-      <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+      <span className="nf-meta">
         ?platform={platform}
       </span>
     </div>

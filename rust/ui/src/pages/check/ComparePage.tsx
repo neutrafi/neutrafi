@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AlertTriangle, ArrowLeft, Check } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CircleAlert } from 'lucide-react'
 import { CorrectionControls } from '@/components/CorrectionControls'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -65,10 +65,8 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
       </p>
       <CheckLiveNote live={check.live} active={check.active} />
       {error && (
-        <p
-          role="alert"
-          className="mt-3 rounded-field bg-[var(--nf-color-feedback-danger-surface)] px-2.5 py-2 text-[10px] text-[var(--nf-color-feedback-danger)]"
-        >
+        <p role="alert" className="nf-note mt-3" data-tone="danger">
+          <CircleAlert aria-hidden="true" />
           {error}
         </p>
       )}
@@ -76,16 +74,16 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,0.8fr)]">
         {/* Stage controls only while the live chain plays them; CheckLiveNote says why. */}
         {check.live && (
-          <section className="nf-card p-4" aria-labelledby="compare-controls-title">
+          <section className="nf-card p-5" aria-labelledby="compare-controls-title">
             <p className="nf-eyebrow">Checks</p>
-            <h2 id="compare-controls-title" className="mt-1 text-[15px] font-semibold">
+            <h2 id="compare-controls-title" className="mt-1 text-[17px] font-semibold">
               Mono · solo · reference
             </h2>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-field border border-[var(--nf-color-border-subtle)] p-3">
+              <div className="nf-well p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="compare-reference" className="text-[11px] font-medium">
+                  <label htmlFor="compare-reference" className="text-[13px] font-semibold">
                     Reference level
                   </label>
                   <Switch
@@ -94,15 +92,15 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                     onCheckedChange={(value) => update({ referenceLevel: value })}
                   />
                 </div>
-                <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="nf-meta mt-1.5 leading-4">
                   {settings.referenceLevel
                     ? `Playing ${Math.abs(referenceDb)} dB below your level · relative, not calibrated SPL`
                     : 'Off · relative only, a fixed cut you can return to'}
                 </p>
               </div>
-              <div className="rounded-field border border-[var(--nf-color-border-subtle)] p-3">
+              <div className="nf-well p-3.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="compare-mono" className="text-[11px] font-medium">
+                  <label htmlFor="compare-mono" className="text-[13px] font-semibold">
                     Mono
                   </label>
                   <Switch
@@ -111,15 +109,15 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                     onCheckedChange={(value) => update({ mono: value, solo: 'both' })}
                   />
                 </div>
-                <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="nf-meta mt-1.5 leading-4">
                   Temporary; not saved. A profile-level mono stays separate.
                 </p>
               </div>
             </div>
 
-            <div className="mt-3">
-              <p className="nf-label text-[11px]">Solo</p>
-              <div className="nf-segmented mt-1" role="group" aria-label="Solo channel">
+            <div className="mt-4">
+              <p className="nf-group-label">Solo</p>
+              <div className="nf-segmented nf-segmented-md mt-2" role="group" aria-label="Solo channel">
                 {(
                   [
                     ['left', 'L'],
@@ -139,26 +137,26 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
               {settings.solo !== 'both' && (
-                <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                <p className="nf-note mt-2.5" data-tone="warning">
+                  <AlertTriangle aria-hidden="true" />
                   Solo is temporary and plays only the {soloLabel.toLowerCase()} channel, on its own
                   side. This is not a balance change.
                 </p>
               )}
               {settings.mono && (
-                <p className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                <p className="nf-note mt-2.5" data-tone="warning">
+                  <AlertTriangle aria-hidden="true" />
                   Mono is temporary. It reverts on navigation.
                 </p>
               )}
             </div>
 
-            <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-[var(--nf-color-border-subtle)] pt-3">
+            <div className="mt-5 flex flex-wrap items-end gap-x-4 gap-y-2 border-t border-[var(--nf-ink-line)] pt-4">
               <div>
-                <label className="nf-label text-[11px]" htmlFor="compare-reference-db">
+                <label className="nf-group-label" htmlFor="compare-reference-db">
                   Reference cut
                 </label>
-                <div className="mt-1 flex items-center gap-2">
+                <div className="mt-2 flex items-center gap-2">
                   <Input
                     id="compare-reference-db"
                     type="number"
@@ -173,29 +171,29 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                       setReferenceDb(next)
                       if (settings.referenceLevel) update({ referenceDb: next })
                     }}
-                    className="h-8 w-20 font-mono text-[11px]"
+                    className="h-8 w-20 text-center text-[13px] font-semibold tabular-nums"
                   />
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="text-[12px] text-[var(--nf-color-text-secondary)]">
                     dB
                   </span>
                 </div>
               </div>
-              <p className="max-w-[38ch] text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="nf-meta max-w-[42ch] leading-4">
                 Relative only: Neutrafi has no SPL calibration for this output, so the reference is
                 a fixed cut below your current level.
               </p>
             </div>
 
-            <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
-              <p className="nf-label text-[11px]">Correction A/B</p>
+            <div className="mt-5 border-t border-[var(--nf-ink-line)] pt-4">
+              <p className="nf-group-label">Correction A/B</p>
               <CorrectionControls className="mt-2 max-w-[260px]" compact />
             </div>
           </section>
         )}
 
-        <section className="nf-card p-4" aria-labelledby="compare-note-title">
+        <section className="nf-card p-5" aria-labelledby="compare-note-title">
           <p className="nf-eyebrow">Report</p>
-          <h2 id="compare-note-title" className="mt-1 text-[15px] font-semibold">
+          <h2 id="compare-note-title" className="mt-1 text-[17px] font-semibold">
             Note
           </h2>
           <label className="sr-only" htmlFor="compare-note">
@@ -203,7 +201,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
           </label>
           <Textarea
             id="compare-note"
-            className="mt-2"
+            className="mt-3 min-h-[120px] rounded-panel"
             value={note}
             placeholder="What did you hear? (optional)"
             onChange={(event) => {
@@ -211,13 +209,12 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
               setReport(null)
             }}
           />
-          <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="nf-meta mt-1.5 leading-4">
             The report lists these settings and your note only; no audio or track metadata. It stays
             on this screen and is not uploaded.
           </p>
           <Button
-            className="mt-3"
-            size="sm"
+            className="mt-4"
             onClick={() => {
               const built = buildCompareReport(settings)
               setReport(`${built.title}\n\n${built.lines.join('\n')}`)
@@ -230,13 +227,13 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             <>
               <p
                 role="status"
-                className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
+                className="mt-2.5 text-[12px] font-medium text-[var(--nf-color-feedback-live)]"
               >
                 Report ready below · nothing uploaded
               </p>
               <pre
                 className={cn(
-                  'mt-2 max-h-48 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]',
+                  'mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-panel bg-[var(--nf-color-surface-sunken)] p-3 font-[family-name:var(--nf-font-code)] text-[11.5px] leading-[17px] text-[var(--nf-color-text-secondary)] shadow-[var(--nf-inset-recess)]',
                 )}
                 aria-label="Report preview"
               >
@@ -255,12 +252,10 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
           ].map(([label, value]) => (
             <div
               key={label}
-              className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-3 py-2"
+              className="nf-card px-5 py-3.5"
             >
-              <p className="font-mono text-[10px] uppercase tracking-wide text-[var(--nf-color-text-tertiary)]">
-                {label}
-              </p>
-              <p className="mt-0.5 font-mono text-[13px] tabular-nums">{value}</p>
+              <p className="nf-group-label">{label}</p>
+              <p className="mt-1 text-[17px] font-semibold tabular-nums">{value}</p>
             </div>
           ))}
         </div>

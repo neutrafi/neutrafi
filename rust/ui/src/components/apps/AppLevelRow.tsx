@@ -1,16 +1,15 @@
 import { MoreHorizontal, ShieldOff, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import type { AppLevel } from '@/lib/appsApi'
 import { cn } from '@/lib/utils'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
-const STATUS: Record<AppLevel['status'], { label: string; tone: StatusTone }> = {
-  active: { label: 'Active', tone: 'live' },
-  waiting: { label: 'Waiting', tone: 'bypassed' },
-  excluded: { label: 'Excluded', tone: 'bypassed' },
-  'no-tap': { label: 'No tap', tone: 'danger' },
+const STATUS: Record<AppLevel['status'], { label: string; dot: string }> = {
+  active: { label: 'Active', dot: 'var(--nf-color-feedback-live)' },
+  waiting: { label: 'Waiting', dot: 'var(--nf-color-text-tertiary)' },
+  excluded: { label: 'Excluded', dot: 'var(--nf-color-text-tertiary)' },
+  'no-tap': { label: 'No tap', dot: 'var(--nf-color-feedback-danger)' },
 }
 
 interface AppLevelRowProps {
@@ -90,65 +89,76 @@ export function AppLevelRow({
   return (
     <li
       className={cn(
-        'relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 px-3 py-3 lg:grid-cols-[minmax(220px,1.1fr)_140px_minmax(240px,1fr)_auto] lg:items-center',
+        'relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 px-5 py-3.5 md:grid-cols-[minmax(180px,1fr)_minmax(60px,120px)_minmax(240px,1.4fr)_auto]',
         excluded && 'opacity-75',
       )}
       data-testid={`app-row-${app.identifier}`}
     >
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 items-center gap-3">
         <span
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-field border border-[var(--nf-color-border-default)] text-[11px] font-semibold text-white"
-          style={{ background: app.color }}
+          className="nf-app-icon h-10 w-10 text-[15px]"
+          style={{ backgroundColor: app.color }}
           aria-hidden="true"
         >
           {app.initial}
         </span>
         <div className="min-w-0">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-[12px] font-medium">{app.name}</span>
-            {app.muted && !excluded && (
-              <span className="shrink-0 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
-                Muted
-              </span>
-            )}
-          </div>
-          <p className="truncate font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            {app.identifier}
+          <p className="truncate text-[14px] font-semibold leading-5">{app.name}</p>
+          <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            <span
+              className="h-1.5 w-1.5 shrink-0 rounded-full"
+              style={{ background: status.dot }}
+              aria-hidden="true"
+            />
+            <span className="shrink-0 text-[var(--nf-color-text-secondary)]">{status.label}</span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">{app.identifier}</span>
           </p>
         </div>
       </div>
 
-      <div className="col-span-2 flex items-center gap-2 lg:col-span-1">
-        <StatusBadge label={status.label} tone={status.tone} />
+      <div className="col-span-2 flex items-center md:col-span-1">
         {showActivity && (
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <div
-              className="nf-meter-track h-1.5 min-w-10 flex-1"
-              role="meter"
-              aria-label={`${app.name} activity`}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={app.status === 'waiting' ? 0 : app.activity}
-              aria-valuetext={
-                app.status === 'waiting' ? 'Waiting for audio' : `${app.activity} percent activity`
-              }
-            >
-              <span
-                className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--accent)]"
-                style={{ width: `calc(${app.status === 'waiting' ? 0 : app.activity}% - 2px)` }}
-              />
-            </div>
+          <div
+            className="nf-meter-track h-1.5 min-w-10 flex-1"
+            role="meter"
+            aria-label={`${app.name} activity`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={app.status === 'waiting' ? 0 : app.activity}
+            aria-valuetext={
+              app.status === 'waiting' ? 'Waiting for audio' : `${app.activity} percent activity`
+            }
+          >
+            <span
+              className="nf-meter-fill"
+              style={{ width: `${app.status === 'waiting' ? 0 : app.activity}%` }}
+            />
           </div>
         )}
       </div>
 
       {excluded ? (
-        <p className="col-span-2 flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] lg:col-span-1">
-          <ShieldOff className="h-3 w-3" aria-hidden="true" />
+        <p className="col-span-2 flex items-center gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)] md:col-span-1">
+          <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
           Bypassed · direct path, no gain or DSP
         </p>
       ) : (
-        <div className="col-span-2 flex min-w-0 items-center gap-2 lg:col-span-1">
+        <div className="col-span-2 flex min-w-0 items-center gap-3 md:col-span-1">
+          <button
+            type="button"
+            className="nf-control flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--nf-color-text-primary)] disabled:opacity-45"
+            aria-label={app.muted ? `Unmute ${app.name}` : `Mute ${app.name}`}
+            aria-pressed={app.muted}
+            disabled={effectiveDisabled}
+            onClick={() => onMutedChange(!app.muted)}
+          >
+            {app.muted ? (
+              <VolumeX className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Volume2 className="h-4 w-4" aria-hidden="true" />
+            )}
+          </button>
           <label className="sr-only" htmlFor={`level-${app.id}`}>
             {app.name} level
           </label>
@@ -173,26 +183,17 @@ export function AppLevelRow({
             onKeyUp={settle}
             onBlur={settle}
           />
-          <span className="w-9 text-right font-mono text-[10px] tabular-nums">{level}%</span>
+          {app.muted ? (
+            <span className="w-12 text-right text-[13px] font-semibold text-[var(--nf-color-feedback-danger)]">
+              Muted
+            </span>
+          ) : (
+            <span className="w-12 text-right text-[13px] font-semibold tabular-nums">{level}%</span>
+          )}
         </div>
       )}
 
-      <div className="col-start-2 row-start-1 flex items-center justify-end gap-1 lg:col-start-auto lg:row-start-auto">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={app.muted ? `Unmute ${app.name}` : `Mute ${app.name}`}
-          aria-pressed={app.muted}
-          disabled={effectiveDisabled}
-          onClick={() => onMutedChange(!app.muted)}
-        >
-          {app.muted ? (
-            <VolumeX className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <Volume2 className="h-4 w-4" aria-hidden="true" />
-          )}
-        </Button>
+      <div className="col-start-2 row-start-1 flex items-center justify-end md:col-start-auto md:row-start-auto">
         <Button
           ref={triggerRef}
           type="button"
@@ -212,41 +213,38 @@ export function AppLevelRow({
             id={menuId}
             role="menu"
             aria-label={`Actions for ${app.name}`}
-            className="absolute right-2 top-11 z-20 w-56 rounded-panel border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-1 shadow-overlay"
+            className="nf-menu absolute right-3 top-14 z-20 w-60"
           >
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left text-[11px] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+              className="nf-menu-item"
               onClick={() => {
                 setMenuOpen(false)
                 onOpenExclusions()
               }}
             >
-              <ShieldOff className="h-3.5 w-3.5" aria-hidden="true" />
+              <ShieldOff className="h-4 w-4" aria-hidden="true" />
               {supportsExclusions ? 'Open exclusions' : 'Why exclusions differ'}
             </button>
             <button
               type="button"
               role="menuitem"
-              className="flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left text-[11px] text-[var(--nf-color-feedback-danger)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+              className="nf-menu-item"
+              data-danger="true"
               onClick={() => {
                 setMenuOpen(false)
                 onRemove()
               }}
             >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <Trash2 className="h-4 w-4" aria-hidden="true" />
               Remove app level
             </button>
           </div>
         )}
       </div>
 
-      {disabledReason && (
-        <p className="col-span-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)] lg:col-span-4">
-          {disabledReason}
-        </p>
-      )}
+      {disabledReason && <p className="nf-meta col-span-2 md:col-span-4">{disabledReason}</p>}
     </li>
   )
 }
