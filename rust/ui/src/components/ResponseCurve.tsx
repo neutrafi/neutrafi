@@ -3,6 +3,7 @@ import { useAppearance } from '@/components/AppearanceProvider'
 import { approximateResponse, formatHz } from '../lib/eq'
 import { GRAPH } from '../lib/eqGraph'
 import { GRAPHIC_FREQUENCIES, type GlobalEq, type ResponsePoint } from '../types'
+import { parseHex } from '../lib/theme'
 
 export interface ResponseCurveProps {
   settings?: GlobalEq
@@ -28,6 +29,12 @@ function cssVar(name: string, fallback: string): string {
   if (typeof window === 'undefined') return fallback
   const value = window.getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   return value || fallback
+}
+
+/** `colour` (a hex) at `alpha`, for gradients; unknown formats pass through. */
+function withAlpha(colour: string, alpha: number): string {
+  const rgb = parseHex(colour)
+  return rgb ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${alpha})` : colour
 }
 
 function clamp(db: number): number {
@@ -87,14 +94,15 @@ export function ResponseCurve({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, width, canvasHeight)
 
-      const chart = cssVar('--nf-color-chart-canvas', mode === 'dark' ? '#151817' : '#FFFFFF')
-      const gridMinor = cssVar('--nf-color-chart-grid-minor', '#EDEEE9')
-      const gridMajor = cssVar('--nf-color-chart-grid-major', '#DDDED7')
-      const axisLine = cssVar('--nf-color-chart-axis-line', '#D2D3CC')
-      const axisLabel = cssVar('--nf-color-chart-axis-label', '#6F736C')
+      const chart = cssVar('--nf-color-chart-canvas', 'transparent')
+      const gridMinor = cssVar('--nf-color-chart-grid-minor', 'rgba(128, 128, 128, 0.08)')
+      const gridMajor = cssVar('--nf-color-chart-grid-major', 'rgba(128, 128, 128, 0.14)')
+      const axisLine = cssVar('--nf-color-chart-axis-line', 'rgba(128, 128, 128, 0.3)')
+      const axisLabel = cssVar('--nf-color-chart-axis-label', '#8E8E93')
       const measuredColour = cssVar('--nf-color-chart-series-measured', '#5A6270')
-      const targetColour = cssVar('--nf-color-chart-series-target', '#161815')
-      const correctedColour = cssVar('--nf-color-chart-series-corrected', '#1D4ED8')
+      const targetColour = cssVar('--nf-color-chart-series-target', '#8E8E93')
+      const correctedColour = cssVar('--nf-color-chart-series-corrected', '#8E8E93')
+      const surface = cssVar('--nf-color-surface-base', mode === 'dark' ? '#1C1D23' : '#F2F3F7')
 
       ctx.fillStyle = chart
       ctx.fillRect(0, 0, width, canvasHeight)
@@ -169,6 +177,7 @@ export function ResponseCurve({
         colour: string,
         lineWidth: number,
         dash: number[] = [],
+        glow = 0,
       ) => {
         if (points.length === 0) return
         ctx.save()
@@ -179,6 +188,10 @@ export function ResponseCurve({
           if (index === 0) ctx.moveTo(xx, yy)
           else ctx.lineTo(xx, yy)
         })
+        if (glow > 0) {
+          ctx.shadowColor = withAlpha(colour, 0.6)
+          ctx.shadowBlur = glow
+        }
         ctx.strokeStyle = colour
         ctx.lineWidth = lineWidth
         ctx.setLineDash(dash)
@@ -188,16 +201,37 @@ export function ResponseCurve({
         ctx.restore()
       }
 
+      // Correction area: the accent fading from the curve down (direction A).
+      if (samples.length > 1 && !compact) {
+        ctx.save()
+        ctx.beginPath()
+        samples.forEach((point, index) => {
+          const xx = x(point.hz)
+          const yy = y(clamp(point.db))
+          if (index === 0) ctx.moveTo(xx, yy)
+          else ctx.lineTo(xx, yy)
+        })
+        ctx.lineTo(x(samples[samples.length - 1].hz), canvasHeight - pad.bottom)
+        ctx.lineTo(x(samples[0].hz), canvasHeight - pad.bottom)
+        ctx.closePath()
+        const area = ctx.createLinearGradient(0, pad.top, 0, canvasHeight - pad.bottom)
+        area.addColorStop(0, withAlpha(correctedColour, 0.28))
+        area.addColorStop(1, withAlpha(correctedColour, 0))
+        ctx.fillStyle = area
+        ctx.fill()
+        ctx.restore()
+      }
+
       drawSeries(measured, measuredColour, 1.5)
-      drawSeries(target, targetColour, 1.5, [6, 4])
-      drawSeries(samples, correctedColour, 2.5)
+      drawSeries(target, targetColour, 1.5, [6, 5])
+      drawSeries(samples, correctedColour, 2.5, [], compact ? 6 : 12)
 
       if (showNodes && settings?.graphic.enabled && response.length > 1 && !compact) {
         for (const frequency of GRAPHIC_FREQUENCIES) {
           const db = interpolate(response, frequency)
           ctx.beginPath()
           ctx.arc(x(frequency), y(clamp(db)), 2.2, 0, Math.PI * 2)
-          ctx.fillStyle = chart
+          ctx.fillStyle = surface
           ctx.fill()
           ctx.strokeStyle = correctedColour
           ctx.lineWidth = 1.2
@@ -206,9 +240,9 @@ export function ResponseCurve({
       }
 
       if (bypassed) {
-        ctx.fillStyle = mode === 'dark' ? 'rgba(18,20,19,0.72)' : 'rgba(247,247,245,0.74)'
+        ctx.fillStyle = withAlpha(surface, 0.72)
         ctx.fillRect(0, 0, width, canvasHeight)
-        ctx.fillStyle = cssVar('--nf-color-text-primary', '#1B1D1B')
+        ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
         ctx.font = `600 ${compact ? 10 : 12}px ui-sans-serif, system-ui`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -216,9 +250,9 @@ export function ResponseCurve({
       }
 
       if (settings && !settings.enabled) {
-        ctx.fillStyle = mode === 'dark' ? 'rgba(18,20,19,0.62)' : 'rgba(247,247,245,0.7)'
+        ctx.fillStyle = withAlpha(surface, 0.72)
         ctx.fillRect(0, 0, width, canvasHeight)
-        ctx.fillStyle = cssVar('--nf-color-text-primary', '#1B1D1B')
+        ctx.fillStyle = cssVar('--nf-color-text-primary', '#FFFFFF')
         ctx.font = `600 ${compact ? 10 : 12}px ui-sans-serif, system-ui`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
@@ -244,10 +278,7 @@ export function ResponseCurve({
           {headroomLabel && <span className="nf-meta">{headroomLabel}</span>}
         </figcaption>
       )}
-      <div
-        className="relative overflow-hidden rounded-field border border-[var(--nf-color-border-default)]"
-        style={{ height }}
-      >
+      <div className="relative overflow-hidden" style={{ height }}>
         <canvas ref={canvasRef} aria-label={ariaLabel} className="block h-full w-full" role="img" />
         {showLegend && (
           <div className="pointer-events-none absolute right-2 top-2 flex flex-wrap justify-end gap-x-3 gap-y-1">

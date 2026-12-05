@@ -34,7 +34,8 @@
    options. JS writes --accent, --accent-2 (second gradient stop),
    --accent-fg (label on accent), --accent-hover, --accent-pressed,
    --accent-focus, --accent-subtle and --accent-subtle-fg. Data-viz series
-   colours (--nf-color-chart-series-*) NEVER follow the accent.
+   colours (--nf-color-chart-series-*) never follow the accent, except the
+   correction curve, which the design draws in the accent with a glow.
 
    CONTRAST (continuous 0–100)
    --------------------------------------------------------------------------
@@ -211,9 +212,9 @@
   /* Contrast roles (lib/theme.ts GLASS_TOKENS.light). */
   --nf-color-surface-base: #f2f3f7;
   --nf-color-surface-window: #f4f5f9d6;
-  --nf-color-surface-raised: #fbfbfd;
+  --nf-color-surface-raised: #ffffffb8;
   --nf-color-surface-sunken: #0000000f;
-  --nf-color-surface-overlay: #f8f8fbf5;
+  --nf-color-surface-overlay: #f8f8fbd1;
   --nf-color-border-subtle: #00000014;
   --nf-color-border-default: #0000001f;
   --nf-color-border-strong: #00000085;
@@ -274,14 +275,16 @@
   --nf-color-meter-headroom: #34c759;
   --nf-color-meter-warn: #ff9f0a;
   --nf-color-meter-clip: #ff3b30;
-  --nf-color-chart-canvas: #fbfbfd;
-  --nf-color-chart-grid-minor: #edeef2;
-  --nf-color-chart-grid-major: #dcdde3;
-  --nf-color-chart-axis-line: #d0d1d8;
-  --nf-color-chart-axis-label: #5a5a5f;
+  /* Charts sit straight on the card glass (no canvas box): ink grid, a dashed
+     ink target and the correction curve in the accent (28-liquid-glass.mjs). */
+  --nf-color-chart-canvas: transparent;
+  --nf-color-chart-grid-minor: #0000000d;
+  --nf-color-chart-grid-major: #00000017;
+  --nf-color-chart-axis-line: #00000033;
+  --nf-color-chart-axis-label: var(--nf-color-text-tertiary);
   --nf-color-chart-series-measured: #5a6270;
-  --nf-color-chart-series-target: #161815;
-  --nf-color-chart-series-corrected: #1d4ed8;
+  --nf-color-chart-series-target: #1d1d1fb3;
+  --nf-color-chart-series-corrected: var(--accent);
   --nf-color-chart-series-left: #0f766e;
   --nf-color-chart-series-right: #7e22ce;
   --nf-color-chart-band-tolerance-fill: #6b72801a;
@@ -327,9 +330,9 @@
   /* Contrast roles (lib/theme.ts GLASS_TOKENS.dark). */
   --nf-color-surface-base: #1c1d23;
   --nf-color-surface-window: #14151be6;
-  --nf-color-surface-raised: #26272d;
+  --nf-color-surface-raised: #ffffff14;
   --nf-color-surface-sunken: #00000047;
-  --nf-color-surface-overlay: #24252bf5;
+  --nf-color-surface-overlay: #1c1d23d1;
   --nf-color-border-subtle: #ffffff1a;
   --nf-color-border-default: #ffffff29;
   --nf-color-border-strong: #ffffff6b;
@@ -388,14 +391,14 @@
   --nf-color-meter-headroom: #30d158;
   --nf-color-meter-warn: #ffd60a;
   --nf-color-meter-clip: #ff453a;
-  --nf-color-chart-canvas: #202127;
-  --nf-color-chart-grid-minor: #2a2b31;
-  --nf-color-chart-grid-major: #3a3b42;
-  --nf-color-chart-axis-line: #43444b;
-  --nf-color-chart-axis-label: #b4b4ba;
+  --nf-color-chart-canvas: transparent;
+  --nf-color-chart-grid-minor: #ffffff12;
+  --nf-color-chart-grid-major: #ffffff1f;
+  --nf-color-chart-axis-line: #ffffff38;
+  --nf-color-chart-axis-label: var(--nf-color-text-tertiary);
   --nf-color-chart-series-measured: #a3acbd;
-  --nf-color-chart-series-target: #f3f4f6;
-  --nf-color-chart-series-corrected: #8ab4ff;
+  --nf-color-chart-series-target: #ffffffb3;
+  --nf-color-chart-series-corrected: var(--accent);
   --nf-color-chart-series-left: #2dd4bf;
   --nf-color-chart-series-right: #c084fc;
   --nf-color-chart-band-tolerance-fill: #9ca3af1f;
@@ -965,6 +968,19 @@ textarea {
   filter: brightness(0.94);
 }
 
+/* Overlays (dialogs, sheets, menus, toasts, select lists) paint the
+   translucent overlay surface, so they blur what is behind them. Matched on
+   the token in the class so every overlay gets it without a wrapper. */
+[class*='nf-dialog-bg'],
+[class*='nf-sheet-bg'],
+[class*='nf-popover-bg'],
+[class*='nf-toast-bg'],
+[class*='surface-overlay'],
+[class*='bg-popover'] {
+  -webkit-backdrop-filter: var(--nf-glass-blur);
+  backdrop-filter: var(--nf-glass-blur);
+}
+
 /* Without transparency the glass becomes a solid, readable surface. */
 @media (prefers-reduced-transparency: reduce) {
   :root[data-glass='native'] {
@@ -975,6 +991,11 @@ textarea {
     background: var(--nf-color-surface-base);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+  }
+
+  :root {
+    --nf-color-surface-overlay: var(--nf-color-surface-base) !important;
+    --nf-color-surface-raised: var(--nf-color-surface-base) !important;
   }
 }
 

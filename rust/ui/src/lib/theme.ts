@@ -145,14 +145,16 @@ export type ContrastRole = (typeof CONTRAST_ROLES)[number]
  * `surface.window` is the translucent glass over native vibrancy; `surface.base`
  * is its solid fallback. The window alpha and text greys are stronger than the
  * render so text keeps 4.5:1 over a pure white or black desktop (theme.test.ts).
+ * Raised and overlay surfaces are tinted glass too; overlays get a backdrop
+ * blur in styles.css so their text never sits on unblurred content.
  */
 export const GLASS_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
   light: {
     'surface.base': '#F2F3F7',
     'surface.window': '#F4F5F9D6',
-    'surface.raised': '#FBFBFD',
+    'surface.raised': '#FFFFFFB8',
     'surface.sunken': '#0000000F',
-    'surface.overlay': '#F8F8FBF5',
+    'surface.overlay': '#F8F8FBD1',
     'border.subtle': '#00000014',
     'border.default': '#0000001F',
     'border.strong': '#00000085',
@@ -163,9 +165,9 @@ export const GLASS_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> =
   dark: {
     'surface.base': '#1C1D23',
     'surface.window': '#14151BE6',
-    'surface.raised': '#26272D',
+    'surface.raised': '#FFFFFF14',
     'surface.sunken': '#00000047',
-    'surface.overlay': '#24252BF5',
+    'surface.overlay': '#1C1D23D1',
     'border.subtle': '#FFFFFF1A',
     'border.default': '#FFFFFF29',
     'border.strong': '#FFFFFF6B',

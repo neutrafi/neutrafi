@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { formatDb } from '@/lib/eq'
 import {
@@ -415,8 +422,8 @@ export function EqGraph({
                     'pointer-events-none flex h-[18px] w-[18px] items-center justify-center rounded-full border-2 font-mono text-[10px] font-semibold leading-none transition-transform',
                     'border-[var(--nf-color-chart-series-corrected)]',
                     isSelected
-                      ? 'scale-125 bg-[var(--nf-color-chart-series-corrected)] text-[var(--nf-color-surface-base)]'
-                      : 'bg-[var(--nf-color-chart-canvas,var(--nf-color-surface-base))] text-[var(--nf-color-text-primary)]',
+                      ? 'scale-125 bg-[var(--nf-color-chart-series-corrected)] text-[var(--accent-fg)] shadow-[var(--nf-accent-glow)]'
+                      : 'bg-[var(--nf-color-surface-base)] text-[var(--nf-color-text-primary)]',
                   )}
                   aria-hidden="true"
                 >
