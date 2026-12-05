@@ -7,11 +7,14 @@
 //!   every click shows the native menu and no popover exists (interface spec §0.4).
 //!
 //! The menu is rebuilt from a [`model::TrayState`] snapshot whenever
-//! correction, profile, output, processing or the device list changes. Menu
+//! correction, profile, output, processing, clipping or the device list
+//! changes. The icon shows the snapshot's [`model::Glyph`] (Live, Bypass, Off,
+//! Clip) and, on macOS, follows the menu bar's light or dark appearance. Menu
 //! actions call the same functions as the matching UI commands, so every
 //! window sees the same events (`correction://changed`, `profile://changed`,
 //! `audio://changed`, `device://changed`).
 
+mod clip;
 mod geometry;
 mod icon;
 mod model;
@@ -20,9 +23,9 @@ use crate::correction_commands::{emit_correction, CorrectionSnapshot};
 use crate::profile_store::ProfileStore;
 use crate::{device_commands, AppState};
 use geometry::{popover_origin, PxRect};
-use model::{menu_entries, parse_action, Action, Choice, Entry, Mute, TrayState};
+use model::{menu_entries, parse_action, Action, Choice, Entry, Glyph, Mute, TrayState};
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::image::Image;
@@ -60,6 +63,9 @@ const POPOVER_SIZE: (f64, f64) = (360.0, 520.0);
 /// the tray icon itself; that click must not reopen it (HOM-18 second click).
 const REOPEN_GUARD: Duration = Duration::from_millis(350);
 
+/// The menu bar behind the tray icon is dark (macOS; always false elsewhere).
+static MENU_BAR_DARK: AtomicBool = AtomicBool::new(false);
+
 struct Tray {
     icon: TrayIcon<Wry>,
     /// Last applied snapshot; the native menu is only rebuilt on change.
@@ -69,6 +75,8 @@ struct Tray {
     popover_hidden_at: Mutex<Option<Instant>>,
     /// Colour app icon (Windows/Linux base image).
     app_icon: Option<Image<'static>>,
+    /// Glyph and menu-bar darkness of the icon on screen.
+    shown: Mutex<Option<(Glyph, bool)>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -92,21 +100,28 @@ pub fn install(app: &App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| on_tray_event(tray.app_handle(), event));
-    if let Some(image) = tray_image(app_icon.as_ref(), false) {
+    let glyph = initial.status().glyph();
+    if let Some(image) = tray_image(app_icon.as_ref(), glyph, false) {
         builder = builder.icon(image);
     }
-    #[cfg(target_os = "macos")]
-    {
-        builder = builder.icon_as_template(true);
-    }
     let icon = builder.build(app)?;
+    #[cfg(target_os = "macos")]
+    watch_appearance(handle, &icon);
     app.manage(Tray {
         icon,
         last: Mutex::new(None),
         generation: AtomicU64::new(0),
         popover_hidden_at: Mutex::new(None),
         app_icon,
+        shown: Mutex::new(Some((glyph, false))),
     });
+
+    // Only the macOS live chain meters clipping.
+    if cfg!(target_os = "macos") {
+        if let Ok(control) = handle.state::<AppState>().correction.lock() {
+            clip::watch(handle.clone(), control.clip_counter());
+        }
+    }
 
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         if let Err(error) = create_popover(handle) {
@@ -216,6 +231,7 @@ async fn gather(app: &AppHandle) -> TrayState {
         }
         state.processing = crate::live_tap_running(&app_state);
     }
+    state.clipping = clip::clipped();
     {
         let app = app.clone();
         if let Ok(change) = tauri::async_runtime::spawn_blocking(move || {
@@ -279,43 +295,79 @@ fn apply_outputs(state: &mut TrayState, view: OutputsView) {
 }
 
 fn apply(app: &AppHandle, tray: &Tray, state: TrayState) -> tauri::Result<()> {
+    // The icon also changes with the menu bar alone, so it is checked first.
+    let key = (
+        state.status().glyph(),
+        MENU_BAR_DARK.load(Ordering::Relaxed),
+    );
+    let mut shown = tray.shown.lock().unwrap_or_else(|p| p.into_inner());
+    if *shown != Some(key) {
+        if let Some(image) = tray_image(tray.app_icon.as_ref(), key.0, key.1) {
+            tray.icon.set_icon(Some(image))?;
+        }
+        *shown = Some(key);
+    }
+    drop(shown);
+
     let mut last = tray.last.lock().unwrap_or_else(|p| p.into_inner());
     if last.as_ref() == Some(&state) {
         return Ok(());
     }
-    let badge_changed = last.as_ref().map(TrayState::needs_badge) != Some(state.needs_badge());
     let menu = build_menu(app, &menu_entries(&state))?;
     tray.icon.set_menu(Some(menu))?;
     tray.icon.set_tooltip(Some(state.tooltip()))?;
-    if badge_changed {
-        if let Some(image) = tray_image(tray.app_icon.as_ref(), state.needs_badge()) {
-            tray.icon.set_icon(Some(image))?;
-            #[cfg(target_os = "macos")]
-            tray.icon.set_icon_as_template(true)?;
-        }
-    }
     *last = Some(state);
     Ok(())
 }
 
-/// macOS: a template waveform. Elsewhere: the colour app icon. Either with
-/// the attention dot when `badge` is set.
-fn tray_image(app_icon: Option<&Image<'static>>, badge: bool) -> Option<Image<'static>> {
+/// macOS: the colour waveform glyph for a light or dark menu bar. Elsewhere:
+/// the colour app icon. Both carry the state's dot, or dim for Off.
+fn tray_image(
+    app_icon: Option<&Image<'static>>,
+    glyph: Glyph,
+    dark_bar: bool,
+) -> Option<Image<'static>> {
     if cfg!(target_os = "macos") {
-        let size = icon::TEMPLATE_SIZE;
-        let mut rgba = icon::template_rgba(size);
-        if badge {
-            icon::add_badge(&mut rgba, size, size, true);
-        }
-        return Some(Image::new_owned(rgba, size, size));
+        let (width, height) = icon::MENU_BAR_SIZE;
+        let rgba = icon::menu_bar_rgba(glyph, dark_bar);
+        return Some(Image::new_owned(rgba, width, height));
     }
     let base = app_icon?;
     let (width, height) = (base.width(), base.height());
-    let mut rgba = base.rgba().to_vec();
-    if badge {
-        icon::add_badge(&mut rgba, width, height, false);
-    }
+    let rgba = icon::app_icon_rgba(base.rgba(), width, height, glyph);
     Some(Image::new_owned(rgba, width, height))
+}
+
+/// Track the menu bar's appearance behind the status item and re-render the
+/// icon when it flips (light/dark mode, or a wallpaper that darkens the bar).
+#[cfg(target_os = "macos")]
+fn watch_appearance(app: &AppHandle, icon: &TrayIcon<Wry>) {
+    extern "C" fn on_appearance(dark: bool) {
+        MENU_BAR_DARK.store(dark, Ordering::Relaxed);
+        if let Some(app) = APPEARANCE_APP.get() {
+            refresh(app);
+        }
+    }
+    let _ = APPEARANCE_APP.set(app.clone());
+    // Setup runs on the main thread, so this runs inline.
+    let dark = icon.with_inner_tray_icon(|inner| {
+        inner.ns_status_item().is_some_and(|item| {
+            let item: *const _ = &*item;
+            unsafe { nf_tray_watch_appearance(item.cast_mut().cast(), on_appearance) }
+        })
+    });
+    MENU_BAR_DARK.store(dark.unwrap_or(false), Ordering::Relaxed);
+}
+
+#[cfg(target_os = "macos")]
+static APPEARANCE_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn nf_tray_watch_appearance(
+        status_item: *mut std::ffi::c_void,
+        callback: extern "C" fn(bool),
+    ) -> bool;
 }
 
 fn build_menu(app: &AppHandle, entries: &[Entry]) -> tauri::Result<Menu<Wry>> {

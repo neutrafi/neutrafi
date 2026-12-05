@@ -58,6 +58,45 @@ pub struct TrayState {
     /// Whether the volume keys go through Neutrafi; `None` where key capture
     /// is unsupported (Linux).
     pub volume_keys: Option<bool>,
+    /// The output clipped within the last couple of seconds.
+    pub clipping: bool,
+}
+
+/// Tray status, most urgent first (see [`TrayState::status`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    OutputMissing,
+    ProcessingOff,
+    Clip,
+    CorrectionOff,
+    Bypassed,
+    Live,
+}
+
+/// The four menu-bar glyph states of design 28 (drawStatusCard).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Glyph {
+    /// Green dot.
+    Live,
+    /// Amber dot.
+    Bypass,
+    /// Dimmed glyph, no dot.
+    Off,
+    /// Red dot.
+    Clip,
+}
+
+impl Status {
+    /// Nothing audible from Neutrafi (no output, processing or Correction off)
+    /// dims the glyph; the old "output missing" dot maps here too.
+    pub fn glyph(self) -> Glyph {
+        match self {
+            Status::OutputMissing | Status::ProcessingOff | Status::CorrectionOff => Glyph::Off,
+            Status::Clip => Glyph::Clip,
+            Status::Bypassed => Glyph::Bypass,
+            Status::Live => Glyph::Live,
+        }
+    }
 }
 
 impl TrayState {
@@ -70,31 +109,43 @@ impl TrayState {
                 .is_some_and(|active| self.outputs.iter().any(|output| &output.id == active))
     }
 
-    /// interface spec §0.4: the tray icon shows a dot when processing is off or
-    /// the output is missing. Platforms without live processing do not count
-    /// it as off, or the dot would never clear.
-    pub fn needs_badge(&self) -> bool {
-        (self.processing_supported && !self.processing) || self.output_missing()
+    /// What the tray reports, in priority order: nothing reaches an output,
+    /// then processing off, then clipping (it can happen with Correction on,
+    /// off or bypassed), then Correction off, bypass and live. Platforms
+    /// without live processing do not count it as off, or the icon would
+    /// never leave Off.
+    pub fn status(&self) -> Status {
+        if self.output_missing() {
+            Status::OutputMissing
+        } else if self.processing_supported && !self.processing {
+            Status::ProcessingOff
+        } else if self.clipping {
+            Status::Clip
+        } else if !self.correction_enabled {
+            Status::CorrectionOff
+        } else if self.bypassed {
+            Status::Bypassed
+        } else {
+            Status::Live
+        }
     }
 
     /// Tooltip line, e.g. "Neutrafi · Studio room · Live".
     pub fn tooltip(&self) -> String {
-        let mut parts = vec!["Neutrafi".to_string()];
+        let mut parts = vec!["Neutrafi"];
         if let Some(profile) = self.active_name(&self.profiles, &self.active_profile) {
-            parts.push(profile.to_string());
+            parts.push(profile);
         }
-        if self.output_missing() {
-            parts.push("Output missing".to_string());
-        } else if self.processing_supported {
-            parts.push(
-                if self.processing {
-                    "Live"
-                } else {
-                    "Processing off"
-                }
-                .to_string(),
-            );
-        }
+        parts.push(match self.status() {
+            Status::OutputMissing => "Output missing",
+            Status::ProcessingOff => "Processing off",
+            Status::Clip => "Clipping",
+            Status::CorrectionOff => "Correction off",
+            Status::Bypassed => "Bypassed",
+            // Without live processing nothing is "live"; say what is set.
+            Status::Live if !self.processing_supported => "Correction on",
+            Status::Live => "Live",
+        });
         parts.join(" · ")
     }
 
@@ -296,6 +347,7 @@ mod tests {
             processing_supported: true,
             ab_target: None,
             volume_keys: None,
+            clipping: false,
         }
     }
 
@@ -408,39 +460,81 @@ mod tests {
     }
 
     #[test]
-    fn badge_shows_for_processing_off_or_missing_output() {
+    fn status_follows_priority_and_maps_to_four_glyphs() {
         let mut state = live_state();
-        assert!(!state.needs_badge());
+        assert_eq!(state.status(), Status::Live);
+        assert_eq!(state.status().glyph(), Glyph::Live);
 
+        state.bypassed = true;
+        assert_eq!(state.status(), Status::Bypassed);
+        assert_eq!(state.status().glyph(), Glyph::Bypass);
+
+        // Clip outranks bypass and Correction off: the output clips either way.
+        state.clipping = true;
+        assert_eq!(state.status(), Status::Clip);
+        state.correction_enabled = false;
+        assert_eq!(state.status(), Status::Clip);
+        assert_eq!(state.status().glyph(), Glyph::Clip);
+
+        state.clipping = false;
+        assert_eq!(state.status(), Status::CorrectionOff);
+        assert_eq!(state.status().glyph(), Glyph::Off);
+
+        // Processing off outranks a stale clip latch.
+        state.correction_enabled = true;
+        state.clipping = true;
         state.processing = false;
-        assert!(state.needs_badge());
+        assert_eq!(state.status(), Status::ProcessingOff);
+        assert_eq!(state.status().glyph(), Glyph::Off);
 
+        // A missing output outranks everything, as the old attention dot did.
         state.processing = true;
         state.active_output = Some("gone".to_string());
         assert!(state.output_missing());
-        assert!(state.needs_badge());
+        assert_eq!(state.status(), Status::OutputMissing);
+        assert_eq!(state.status().glyph(), Glyph::Off);
         assert!(menu_entries(&state).iter().any(
             |entry| matches!(entry, Entry::Submenu { label, .. } if label == "Output: missing")
         ));
+    }
 
-        // Unknown device list (Windows/Linux in this slice) and no live
-        // processing there: no badge.
-        let quiet = TrayState {
+    #[test]
+    fn platforms_without_live_processing_follow_correction() {
+        // Unknown device list (Windows/Linux in this slice) and no live tap.
+        let mut state = TrayState {
             processing_supported: false,
             outputs_known: false,
+            correction_enabled: true,
             ..TrayState::default()
         };
-        assert!(!quiet.needs_badge());
+        assert_eq!(state.status(), Status::Live);
+        state.bypassed = true;
+        assert_eq!(state.status().glyph(), Glyph::Bypass);
+        state.correction_enabled = false;
+        assert_eq!(state.status().glyph(), Glyph::Off);
     }
 
     #[test]
     fn tooltip_names_profile_and_status() {
         let mut state = live_state();
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Live");
+        state.bypassed = true;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Bypassed");
+        state.clipping = true;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Clipping");
+        state.clipping = false;
+        state.correction_enabled = false;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Correction off");
         state.processing = false;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Processing off");
         state.active_output = None;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Output missing");
+
+        let other = TrayState {
+            correction_enabled: true,
+            ..TrayState::default()
+        };
+        assert_eq!(other.tooltip(), "Neutrafi · Correction on");
     }
 
     #[test]

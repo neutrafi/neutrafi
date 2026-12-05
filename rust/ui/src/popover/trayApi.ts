@@ -16,6 +16,8 @@ export const TRAY_EVENTS = {
   popoverShown: 'tray://popover-shown',
   correctionChanged: 'correction://changed',
   deviceChanged: 'device://changed',
+  /** Payload `true` while the output clip latch holds, `false` when it falls back. */
+  clip: 'audio://clip',
 } as const
 
 /** Hide the popover (Esc, close button). */

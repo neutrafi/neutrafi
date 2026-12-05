@@ -5,6 +5,7 @@ import { APP_TABS, TabBar, type AppTabId } from '@/components/TabBar'
 import { AppMark } from '@/components/AppMark'
 import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
+import { useClipped } from '@/hooks/useClip'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -110,6 +111,8 @@ export function AppShell({
   checkLabel,
 }: AppShellProps) {
   const status = normalizeStatus(statusLabel)
+  // A latched output clip outranks the correction state (design 28 status pills).
+  const clipped = useClipped()
   const activeIndex = Math.max(
     0,
     APP_TABS.findIndex((tab) => tab.id === activeTab),
@@ -161,7 +164,11 @@ export function AppShell({
                 <StatusBadge label={checkLabel} tone="measuring" className="h-8" />
               </span>
             )}
-            <StatusBadge label={status} tone={statusTone} className="h-8" />
+            <StatusBadge
+              label={clipped ? 'Clip' : status}
+              tone={clipped ? 'danger' : statusTone}
+              className="h-8"
+            />
             <button
               type="button"
               aria-label="Open settings"

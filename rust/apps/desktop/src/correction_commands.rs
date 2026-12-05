@@ -70,6 +70,9 @@ pub struct CorrectionControl {
     software_volume: Arc<AtomicU32>,
     /// Software mute, read by the live chain. Not persisted: a restart is never silent.
     software_muted: Arc<AtomicBool>,
+    /// Count of output blocks that reached 0 dBFS, bumped by the live chain.
+    /// Shared across sessions so one watcher serves every session.
+    clip_blocks: Arc<AtomicU32>,
     /// Temporary Check-tab override, published to the stage after Tone. It
     /// shares the session's lifetime and is never saved.
     pub(crate) check: CheckControl,
@@ -81,6 +84,7 @@ impl Default for CorrectionControl {
         Self {
             software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             software_muted: Arc::new(AtomicBool::new(false)),
+            clip_blocks: Arc::new(AtomicU32::new(0)),
             settings: CorrectionSettings::none(),
             delay_ms: [0.0; 2],
             bank: CorrectionBank::flat(sample_rate),
@@ -102,6 +106,11 @@ impl CorrectionControl {
     /// Shared bypass flag read by the audio thread.
     pub fn bypassed_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.bypassed)
+    }
+
+    /// Clipped-block counter the live chain bumps; the tray watches it.
+    pub fn clip_counter(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.clip_blocks)
     }
 
     /// Software volume level `0.0..=1.0`, the last value accepted by [`set_software_volume`](Self::set_software_volume).
@@ -432,6 +441,7 @@ impl CorrectionControl {
             live_rate: Arc::clone(&self.live_rate),
             software_volume: Arc::clone(&self.software_volume),
             software_muted: Arc::clone(&self.software_muted),
+            clip_blocks: self.clip_counter(),
             check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
         })
     }
@@ -470,6 +480,8 @@ pub struct CorrectionRuntime {
     pub software_volume: Arc<AtomicU32>,
     /// Software mute shared with the control side.
     pub software_muted: Arc<AtomicBool>,
+    /// Bumped once per output block with a sample at or past 0 dBFS.
+    pub clip_blocks: Arc<AtomicU32>,
     /// Check-stage packets (mix, gain, emulation), adopted after the tone.
     pub check: Consumer<CheckPacket>,
 }

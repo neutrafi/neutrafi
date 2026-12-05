@@ -1,63 +1,104 @@
 //! Tray icon pixels, drawn at runtime so no extra assets ship.
 //!
-//! macOS gets a monochrome template waveform (the menu bar tints it for light,
-//! dark and highlighted states). Windows and Linux get the colour app icon.
-//! Either can carry the attention dot (interface spec §0.4: processing off or
-//! output missing).
+//! macOS: the design-28 waveform glyph (`design/icons/svg/waveform.svg`) with
+//! the status dot top-right (drawStatusCard: Live green, Bypass amber, Clip
+//! red, Off dimmed without a dot). A template image cannot carry the dot
+//! colour, so this is a colour image whose ink follows the menu bar: dark ink
+//! on a light bar, light ink on a dark bar. The tray re-renders it when the
+//! bar's appearance changes.
+//!
+//! Windows and Linux: the colour app icon with the same dot; Off dims it.
 
-/// Menu-bar template size: 22 pt at 2x.
-pub const TEMPLATE_SIZE: u32 = 44;
+use super::model::Glyph;
 
-/// Amber attention dot on the colour icon.
-const DOT_COLOR: [u8; 4] = [0xF5, 0xA5, 0x24, 0xFF];
-/// Dark ring that separates the dot from the colour icon.
-const RING_COLOR: [u8; 4] = [0x10, 0x12, 0x18, 0xFF];
+/// Menu-bar image: 20 × 18 pt at 2x. tray-icon shows it 18 pt tall, so a 1x
+/// display gets an exact 2:1 downsample.
+pub const MENU_BAR_SIZE: (u32, u32) = (40, 36);
 
-/// The app's waveform as a black-on-transparent template image.
-pub fn template_rgba(size: u32) -> Vec<u8> {
-    let s = size as f32;
-    let (x0, x1) = (0.10 * s, 0.90 * s);
-    let amplitude = 0.20 * s;
-    let half_width = 0.055 * s;
-    // Three crests, matching the app icon.
-    let periods = 2.5_f32;
-    let samples = 240;
-    let points: Vec<(f32, f32)> = (0..=samples)
-        .map(|index| {
-            let t = index as f32 / samples as f32;
-            let x = x0 + t * (x1 - x0);
-            let phase = t * periods * std::f32::consts::TAU;
-            (x, s / 2.0 - amplitude * phase.sin())
-        })
-        .collect();
-    let mut rgba = vec![0_u8; (size * size * 4) as usize];
-    for py in 0..size {
-        for px in 0..size {
-            let (cx, cy) = (px as f32 + 0.5, py as f32 + 0.5);
+type Rgba = [u8; 4];
+
+/// Menu-bar ink, like the bar's own label colour.
+const INK_ON_LIGHT: Rgba = [0x00, 0x00, 0x00, 0xD9];
+const INK_ON_DARK: Rgba = [0xFF, 0xFF, 0xFF, 0xFF];
+/// Opacity of the Off glyph (design 28: 0.4).
+const OFF_OPACITY: f32 = 0.4;
+
+/// BASE status colours of design 28 (dark, light).
+const GOOD: (Rgba, Rgba) = ([0x30, 0xD1, 0x58, 0xFF], [0x24, 0x8A, 0x3D, 0xFF]);
+const WARN: (Rgba, Rgba) = ([0xFF, 0xD6, 0x0A, 0xFF], [0xC2, 0x6A, 0x00, 0xFF]);
+const DANGER: (Rgba, Rgba) = ([0xFF, 0x45, 0x3A, 0xFF], [0xD7, 0x00, 0x15, 0xFF]);
+
+/// Dark ring that separates the dot from the colour app icon.
+const RING_COLOR: Rgba = [0x10, 0x12, 0x18, 0xFF];
+
+/// Glyph placement in menu-bar pixels: 24-unit SVG box scaled by `K`, wave
+/// centre 0.5 pt below the image centre so the dot fits above it.
+const K: f32 = 1.44;
+const ORIGIN: (f32, f32) = (-2.0, 19.0 - 12.0 * K);
+/// Stroke width in pixels (1.2 pt; design 1.5 of 24 units, a touch heavier
+/// so it holds up at 1x).
+const STROKE: f32 = 2.4;
+/// Dot centre and radius in pixels: design position (top-right of the box),
+/// nudged down 1 pt to stay inside the 18 pt bar.
+const DOT: (f32, f32, f32) = (33.4, 6.0, 5.5);
+
+/// The dot colour for a glyph, `None` for Off.
+fn dot_color(glyph: Glyph, dark_bar: bool) -> Option<Rgba> {
+    let pick = |(dark, light): (Rgba, Rgba)| if dark_bar { dark } else { light };
+    match glyph {
+        Glyph::Live => Some(pick(GOOD)),
+        Glyph::Bypass => Some(pick(WARN)),
+        Glyph::Clip => Some(pick(DANGER)),
+        Glyph::Off => None,
+    }
+}
+
+/// The menu-bar image for `glyph` on a dark or light menu bar.
+pub fn menu_bar_rgba(glyph: Glyph, dark_bar: bool) -> Vec<u8> {
+    let (width, height) = MENU_BAR_SIZE;
+    let mut rgba = vec![0_u8; (width * height * 4) as usize];
+    let mut ink = if dark_bar { INK_ON_DARK } else { INK_ON_LIGHT };
+    if glyph == Glyph::Off {
+        ink[3] = (f32::from(ink[3]) * OFF_OPACITY).round() as u8;
+    }
+    let points = waveform_points();
+    let dot = dot_color(glyph, dark_bar);
+    for py in 0..height {
+        for px in 0..width {
+            let p = (px as f32 + 0.5, py as f32 + 0.5);
             let distance = points
                 .windows(2)
-                .map(|pair| segment_distance((cx, cy), pair[0], pair[1]))
+                .map(|pair| segment_distance(p, pair[0], pair[1]))
                 .fold(f32::INFINITY, f32::min);
-            let alpha = coverage(half_width - distance);
-            let offset = ((py * size + px) * 4) as usize;
-            rgba[offset + 3] = (alpha * 255.0).round() as u8;
+            let offset = ((py * width + px) * 4) as usize;
+            let pixel = &mut rgba[offset..offset + 4];
+            over(pixel, ink, coverage(STROKE / 2.0 - distance));
+            if let Some(color) = dot {
+                let (cx, cy, radius) = DOT;
+                let from_dot = ((p.0 - cx).powi(2) + (p.1 - cy).powi(2)).sqrt();
+                over(pixel, color, coverage(radius - from_dot));
+            }
         }
     }
     rgba
 }
 
-/// Draw the attention dot in the bottom-right corner.
-///
-/// A template image is monochrome, so the dot is cut out of the waveform with
-/// a transparent ring and filled black; the colour icon gets an amber dot on a
-/// dark ring.
-pub fn add_badge(rgba: &mut [u8], width: u32, height: u32, template: bool) {
+/// The colour app icon for `glyph`: a dot on a dark ring top-right, or the
+/// whole icon dimmed for Off.
+pub fn app_icon_rgba(base: &[u8], width: u32, height: u32, glyph: Glyph) -> Vec<u8> {
+    let mut rgba = base.to_vec();
+    let Some(color) = dot_color(glyph, true) else {
+        for pixel in rgba.chunks_mut(4) {
+            pixel[3] = (f32::from(pixel[3]) * OFF_OPACITY).round() as u8;
+        }
+        return rgba;
+    };
     let size = width.min(height) as f32;
     let radius = 0.19 * size;
     let ring = 0.07 * size;
     let pad = 0.03 * size;
     let cx = width as f32 - pad - ring - radius;
-    let cy = height as f32 - pad - ring - radius;
+    let cy = pad + ring + radius;
     for py in 0..height {
         for px in 0..width {
             let distance = ((px as f32 + 0.5 - cx).powi(2) + (py as f32 + 0.5 - cy).powi(2)).sqrt();
@@ -65,20 +106,38 @@ pub fn add_badge(rgba: &mut [u8], width: u32, height: u32, template: bool) {
             if ring_cover <= 0.0 {
                 continue;
             }
-            let dot_cover = coverage(radius - distance);
             let offset = ((py * width + px) * 4) as usize;
             let pixel = &mut rgba[offset..offset + 4];
-            if template {
-                // Clear the ring, then lay the dot on the cleared area.
-                let kept = f32::from(pixel[3]) * (1.0 - ring_cover);
-                pixel[..3].fill(0);
-                pixel[3] = (kept + 255.0 * dot_cover).min(255.0).round() as u8;
-            } else {
-                blend(pixel, RING_COLOR, ring_cover);
-                blend(pixel, DOT_COLOR, dot_cover);
-            }
+            over(pixel, RING_COLOR, ring_cover);
+            over(pixel, color, coverage(radius - distance));
         }
     }
+    rgba
+}
+
+/// `waveform.svg` (`M3 12 C5 4.5 7 4.5 9 12 C11 19.5 …`) as a polyline in
+/// menu-bar pixels.
+fn waveform_points() -> Vec<(f32, f32)> {
+    const SEGMENTS: [[(f32, f32); 4]; 3] = [
+        [(3.0, 12.0), (5.0, 4.5), (7.0, 4.5), (9.0, 12.0)],
+        [(9.0, 12.0), (11.0, 19.5), (13.0, 19.5), (15.0, 12.0)],
+        [(15.0, 12.0), (17.0, 4.5), (19.0, 4.5), (21.0, 12.0)],
+    ];
+    const STEPS: usize = 32;
+    let map = |(x, y): (f32, f32)| (ORIGIN.0 + x * K, ORIGIN.1 + y * K);
+    let mut points = vec![map(SEGMENTS[0][0])];
+    for [p0, p1, p2, p3] in SEGMENTS {
+        for step in 1..=STEPS {
+            let t = step as f32 / STEPS as f32;
+            let u = 1.0 - t;
+            let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+            points.push(map((
+                a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0,
+                a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1,
+            )));
+        }
+    }
+    points
 }
 
 /// Antialiasing coverage for a signed distance inside an edge, in pixels.
@@ -86,15 +145,21 @@ fn coverage(inside: f32) -> f32 {
     (inside + 0.5).clamp(0.0, 1.0)
 }
 
-fn blend(pixel: &mut [u8], color: [u8; 4], amount: f32) {
-    if amount <= 0.0 {
+/// Source-over of `color` at `amount` onto a straight-alpha pixel.
+fn over(pixel: &mut [u8], color: Rgba, amount: f32) {
+    let top = f32::from(color[3]) / 255.0 * amount;
+    if top <= 0.0 {
         return;
     }
-    for channel in 0..4 {
-        let base = f32::from(pixel[channel]);
-        let top = f32::from(color[channel]);
-        pixel[channel] = (base + (top - base) * amount).round() as u8;
+    let below = f32::from(pixel[3]) / 255.0;
+    let alpha = top + below * (1.0 - top);
+    for channel in 0..3 {
+        let mixed = (f32::from(color[channel]) * top
+            + f32::from(pixel[channel]) * below * (1.0 - top))
+            / alpha;
+        pixel[channel] = mixed.round() as u8;
     }
+    pixel[3] = (alpha * 255.0).round() as u8;
 }
 
 fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
@@ -113,46 +178,84 @@ fn segment_distance(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
 mod tests {
     use super::*;
 
-    fn alpha(rgba: &[u8], size: u32, x: u32, y: u32) -> u8 {
-        rgba[((y * size + x) * 4 + 3) as usize]
+    const ALL: [Glyph; 4] = [Glyph::Live, Glyph::Bypass, Glyph::Off, Glyph::Clip];
+
+    fn pixel(rgba: &[u8], width: u32, x: u32, y: u32) -> Rgba {
+        let offset = ((y * width + x) * 4) as usize;
+        rgba[offset..offset + 4].try_into().unwrap()
+    }
+
+    /// The wave's first crossing of its centre line, at SVG (3, 12).
+    fn on_stroke() -> (u32, u32) {
+        let (x, y) = (ORIGIN.0 + 3.0 * K, ORIGIN.1 + 12.0 * K);
+        (x.round() as u32, y as u32)
     }
 
     #[test]
-    fn template_is_a_transparent_black_waveform() {
-        let rgba = template_rgba(TEMPLATE_SIZE);
-        assert_eq!(rgba.len(), (TEMPLATE_SIZE * TEMPLATE_SIZE * 4) as usize);
-        // Corners are empty; the wave crosses the vertical centre at x = 10%.
-        assert_eq!(alpha(&rgba, TEMPLATE_SIZE, 0, 0), 0);
-        assert_eq!(alpha(&rgba, TEMPLATE_SIZE, 43, 43), 0);
-        assert!(alpha(&rgba, TEMPLATE_SIZE, 4, 22) > 200);
-        // Template colour is black; only alpha carries the shape.
-        assert!(rgba.chunks(4).all(|pixel| pixel[..3] == [0, 0, 0]));
-    }
-
-    #[test]
-    fn colour_badge_paints_the_bottom_right_and_leaves_the_rest() {
-        let size = 64;
-        let mut rgba = vec![200_u8; (size * size * 4) as usize];
-        add_badge(&mut rgba, size, size, false);
-        let centre = (size as f32 - 0.03 * 64.0 - 0.07 * 64.0 - 0.19 * 64.0) as u32;
-        let offset = ((centre * size + centre) * 4) as usize;
-        assert_eq!(&rgba[offset..offset + 4], &DOT_COLOR);
-        assert_eq!(&rgba[0..4], &[200, 200, 200, 200]);
-    }
-
-    #[test]
-    fn template_badge_cuts_a_ring_around_a_solid_dot() {
-        let size = TEMPLATE_SIZE;
-        let mut rgba = vec![0_u8; (size * size * 4) as usize];
-        for pixel in rgba.chunks_mut(4) {
-            pixel[3] = 255;
+    fn every_state_and_bar_appearance_renders_a_distinct_image() {
+        let mut images: Vec<Vec<u8>> = Vec::new();
+        for dark in [false, true] {
+            for glyph in ALL {
+                let image = menu_bar_rgba(glyph, dark);
+                assert_eq!(image.len(), (40 * 36 * 4) as usize);
+                assert!(!images.contains(&image), "{glyph:?} dark={dark} repeats");
+                images.push(image);
+            }
         }
-        add_badge(&mut rgba, size, size, true);
+    }
+
+    #[test]
+    fn ink_follows_the_menu_bar_and_off_is_dimmed() {
+        let (width, _) = MENU_BAR_SIZE;
+        let (x, y) = on_stroke();
+        let light = pixel(&menu_bar_rgba(Glyph::Live, false), width, x, y);
+        let dark = pixel(&menu_bar_rgba(Glyph::Live, true), width, x, y);
+        assert_eq!(&light[..3], &[0, 0, 0]);
+        assert_eq!(&dark[..3], &[255, 255, 255]);
+        assert!(light[3] > 150 && dark[3] > 150);
+        let off = pixel(&menu_bar_rgba(Glyph::Off, true), width, x, y);
+        assert!(off[3] < dark[3] / 2 + 10 && off[3] > 0);
+        // Corners stay clear.
+        assert_eq!(pixel(&menu_bar_rgba(Glyph::Clip, true), width, 0, 35)[3], 0);
+    }
+
+    #[test]
+    fn dot_sits_top_right_in_the_state_colour() {
+        let (width, _) = MENU_BAR_SIZE;
+        let (cx, cy) = (DOT.0 as u32, DOT.1 as u32);
+        for (glyph, colours) in [
+            (Glyph::Live, GOOD),
+            (Glyph::Bypass, WARN),
+            (Glyph::Clip, DANGER),
+        ] {
+            assert_eq!(pixel(&menu_bar_rgba(glyph, true), width, cx, cy), colours.0);
+            assert_eq!(
+                pixel(&menu_bar_rgba(glyph, false), width, cx, cy),
+                colours.1
+            );
+        }
+        assert_eq!(pixel(&menu_bar_rgba(Glyph::Off, true), width, cx, cy)[3], 0);
+        // The dot never touches the image edge.
+        assert!(DOT.1 - DOT.2 >= 0.5 && DOT.0 + DOT.2 <= 40.0 - 0.5);
+    }
+
+    #[test]
+    fn app_icon_gets_the_dot_top_right_or_dims_for_off() {
+        let size = 64;
+        let base = vec![200_u8; (size * size * 4) as usize];
         let s = size as f32;
-        let centre = s - 0.03 * s - 0.07 * s - 0.19 * s;
-        let ring_x = (centre + 0.19 * s + 0.035 * s) as u32;
-        assert_eq!(alpha(&rgba, size, centre as u32, centre as u32), 255);
-        assert!(alpha(&rgba, size, ring_x, centre as u32) < 64);
-        assert_eq!(alpha(&rgba, size, 0, 0), 255);
+        let centre_x = (s - 0.03 * s - 0.07 * s - 0.19 * s) as u32;
+        let centre_y = (0.03 * s + 0.07 * s + 0.19 * s) as u32;
+        let images: Vec<Vec<u8>> = ALL
+            .iter()
+            .map(|glyph| app_icon_rgba(&base, size, size, *glyph))
+            .collect();
+        assert_eq!(pixel(&images[0], size, centre_x, centre_y), GOOD.0);
+        assert_eq!(pixel(&images[1], size, centre_x, centre_y), WARN.0);
+        assert_eq!(pixel(&images[3], size, centre_x, centre_y), DANGER.0);
+        // Away from the dot the icon is untouched; Off dims everything.
+        assert_eq!(pixel(&images[0], size, 2, 60), [200, 200, 200, 200]);
+        assert_eq!(pixel(&images[2], size, 2, 60), [200, 200, 200, 80]);
+        assert_eq!(pixel(&images[2], size, centre_x, centre_y)[3], 80);
     }
 }

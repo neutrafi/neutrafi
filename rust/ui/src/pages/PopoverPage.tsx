@@ -7,11 +7,14 @@ import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { useClipped } from '@/hooks/useClip'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
+import { getAppsState, type AppsState } from '@/lib/appsApi'
+import { usesGain } from '@/lib/eq'
 import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { getVolume, subscribeVolumeChanges, volumePathLabel } from '@/lib/volumeApi'
@@ -23,18 +26,23 @@ import {
   SettingsIcon,
 } from '@/popover/icons'
 import { applyProfile, hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
-import type { ProfileList, ProfileSummary } from '@/types'
+import type { GlobalEq, ProfileList, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
-/** Header status word (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words). */
+/**
+ * Header status word (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words).
+ * Clip (the output reached 0 dBFS in the last ~2 s) outranks bypass and live.
+ */
 export function popoverStatus(
   outputMissing: boolean,
   running: boolean,
   starting: boolean,
   bypassed = false,
+  clipped = false,
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
   if (starting) return { label: 'Starting…', tone: 'measuring' }
+  if (running && clipped) return { label: 'Clip', tone: 'danger' }
   if (running && bypassed) return { label: 'Bypassed', tone: 'bypassed' }
   if (running) return { label: 'Live', tone: 'live' }
   return { label: 'Processing off', tone: 'danger' }
@@ -42,22 +50,91 @@ export function popoverStatus(
 
 export const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
 
+/** Which stages change the sound right now, apart from the output itself. */
+export interface StageActivity {
+  apps: boolean
+  corr: boolean
+  tone: boolean
+  safe: boolean
+}
+
 /**
- * Lit stages of the footer signal path. Out lights while audio flows to an
- * output, Corr while Correction is heard; the popover has no live state for
- * the others, so they stay dim rather than claim activity.
+ * Lit stages of the footer signal path. Nothing lights unless audio flows to
+ * an output; then Out lights and each other stage lights while it acts.
  */
-export function litStages(live: boolean, correcting: boolean): ReadonlySet<string> {
+export function litStages(live: boolean, active: StageActivity): ReadonlySet<string> {
   const lit = new Set<string>()
-  if (live) lit.add('Out')
-  if (live && correcting) lit.add('Corr')
+  if (!live) return lit
+  lit.add('Out')
+  if (active.apps) lit.add('Apps')
+  if (active.corr) lit.add('Corr')
+  if (active.tone) lit.add('Tone')
+  if (active.safe) lit.add('Safe')
   return lit
+}
+
+/** Apps: a per-app level, mute or ducking the engine can apply is set. */
+export function appsActive(state: AppsState | null): boolean {
+  if (!state) return false
+  const caps = state.capabilities
+  const apps = state.apps.filter((app) => app.status !== 'excluded')
+  const level = caps?.perAppVolume !== false && apps.some((app) => app.level < 100)
+  const mute = caps?.perAppMute !== false && apps.some((app) => app.muted)
+  const ducking = caps?.ducking !== false && state.duckingEnabled && state.duckLevel < 100
+  return level || mute || ducking
+}
+
+/**
+ * Tone: the user EQ is on with at least one band that changes the sound. The
+ * desktop live chain plays the profile target only inside a room correction
+ * (Corr), so the target alone does not light Tone.
+ */
+export function toneActive(eq: GlobalEq | null): boolean {
+  if (!eq?.enabled) return false
+  const graphic = eq.graphic.enabled && eq.graphic.bandsDb.some((gain) => Math.abs(gain) >= 0.05)
+  const parametric =
+    eq.parametric.enabled &&
+    eq.parametric.bands.some(
+      (band) => band.enabled && (!usesGain(band.kind) || Math.abs(band.gainDb) >= 0.05),
+    )
+  return graphic || parametric
+}
+
+/** Safe: the automatic headroom pulls the level down (the meter's non-zero reading). */
+export function safeActive(headroomDb: number | null): boolean {
+  return typeof headroomDb === 'number' && headroomDb <= -0.05
 }
 
 /** Output line under the profile capsule, e.g. "Audient iD14 · USB volume". */
 export function outputLine(name: string, path: string): string {
   const label = volumePathLabel(path)
   return `${name} · ${label === 'USB' ? label : label.toLowerCase()} volume`
+}
+
+/** Apps and Tone sources for the footer, read once per popover show. */
+function useStageSources(): { apps: boolean; tone: boolean } {
+  const [apps, setApps] = useState<AppsState | null>(null)
+  const [eq, setEq] = useState<GlobalEq | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    // A failed read leaves the stage dim rather than claim activity.
+    getAppsState().then(
+      (state) => {
+        if (!cancelled) setApps(state)
+      },
+      () => {},
+    )
+    api.getState().then(
+      (state) => {
+        if (!cancelled) setEq(state.settings)
+      },
+      () => {},
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return { apps: appsActive(apps), tone: toneActive(eq) }
 }
 
 /**
@@ -191,11 +268,18 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   const profiles = useProfiles()
   const volumePath = useVolumePath()
   const room = useMemo(() => loadRoomProfile(), [])
+  const clipped = useClipped()
+  const sources = useStageSources()
   // Loaded without an active output (none connected, or no device backend).
   const outputMissing = master.writable && master.device === null
   const running = audio.audio.running
-  const status = popoverStatus(outputMissing, running, audio.busy, bypassed)
-  const lit = litStages(running && !outputMissing, enabled && !bypassed)
+  const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped)
+  const lit = litStages(running && !outputMissing, {
+    apps: sources.apps,
+    corr: enabled && !bypassed,
+    tone: sources.tone,
+    safe: safeActive(headroomDb),
+  })
   const list = profiles.profiles.length > 0 ? profiles.profiles : FALLBACK_PROFILE_SUMMARIES
   const profileName = (list.find((profile) => profile.id === profiles.activeId) ?? list[0]).name
 

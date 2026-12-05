@@ -23,6 +23,10 @@
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
 //! tone and before the safety clip, so the clip still bounds any boost it
 //! makes. While no override is active it is skipped entirely.
+//!
+//! Clip metering: after the software volume, a block with any sample at or
+//! past full scale bumps a shared counter (one relaxed atomic add, nothing
+//! else). The tray polls it and latches the Clip state on the control side.
 
 use crate::check_commands::CheckPacket;
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
@@ -236,6 +240,12 @@ pub struct LiveChain {
     scratch: Vec<f32>,
     check: CheckStage,
     volume: SoftwareVolume,
+    clip_blocks: Arc<AtomicU32>,
+}
+
+/// True when any sample is at or past 0 dBFS, the level the output clips at.
+fn reaches_full_scale(samples: &[f32]) -> bool {
+    samples.iter().any(|sample| sample.abs() >= 1.0)
 }
 
 impl LiveChain {
@@ -252,6 +262,7 @@ impl LiveChain {
             scratch: Vec::new(),
             check: CheckStage::new(runtime.check),
             volume: SoftwareVolume::new(runtime.software_volume, runtime.software_muted),
+            clip_blocks: runtime.clip_blocks,
         };
         chain
             .correction
@@ -302,12 +313,14 @@ impl LiveChain {
 
     /// Apps -> Correction (with per-branch headroom) -> tone -> Check -> safety
     /// -> software volume -> output. An oversized block fails open: it passes
-    /// through with only the software volume.
+    /// through with only the software volume. Either way the output is metered
+    /// for clipping.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
         if count > self.scratch.len() {
             output[..count].copy_from_slice(&input[..count]);
             self.volume.apply(&mut output[..count]);
+            self.meter_clip(&output[..count]);
             return;
         }
         self.scratch[..count].copy_from_slice(&input[..count]);
@@ -323,6 +336,14 @@ impl LiveChain {
         self.check.process(&mut self.scratch[..count]);
         self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
+        self.meter_clip(&output[..count]);
+    }
+
+    /// Count a block that reaches full scale. Real-time safe: one atomic add.
+    fn meter_clip(&self, output: &[f32]) {
+        if reaches_full_scale(output) {
+            self.clip_blocks.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -516,6 +537,33 @@ mod tests {
             ARMED.with(|a| a.set(false));
             assert_eq!(COUNT.with(Cell::get), 0, "allocation in update {i}");
         }
+    }
+
+    #[test]
+    fn output_at_full_scale_counts_a_clipped_block_without_allocating() {
+        let (control, mut chain) = setup(GlobalEq::default());
+        let clips = control.clip_counter();
+        let mut output = vec![0.0_f32; 1024];
+        chain.process(&vec![0.5_f32; 1024], &mut output, 512);
+        assert_eq!(clips.load(Ordering::Relaxed), 0);
+
+        // Unity chain: an input past full scale reaches the output past 0 dBFS.
+        let loud = vec![1.2_f32; 1024];
+        COUNT.with(|c| c.set(0));
+        ARMED.with(|a| a.set(true));
+        chain.process(&loud, &mut output, 512);
+        ARMED.with(|a| a.set(false));
+        assert_eq!(COUNT.with(Cell::get), 0);
+        assert!(reaches_full_scale(&output));
+        assert_eq!(clips.load(Ordering::Relaxed), 1);
+
+        // The oversized fail-open path is metered too.
+        let big = vec![-1.5_f32; 20_000];
+        let mut out = vec![0.0_f32; 20_000];
+        chain.process(&big, &mut out, 10_000);
+        assert_eq!(clips.load(Ordering::Relaxed), 2);
+        assert!(!reaches_full_scale(&[0.999, -0.999, 0.0]));
+        assert!(reaches_full_scale(&[0.0, -1.0]));
     }
 
     /// The Check stage on offline buffers through the whole chain.

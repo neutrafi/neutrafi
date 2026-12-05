@@ -1,9 +1,48 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
+import type { AppsState } from '@/lib/appsApi'
+import { defaultBand, defaultSettings } from '@/lib/eq'
 import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
-import { PopoverPage, litStages, outputLine, popoverStatus } from './PopoverPage'
+import type { GlobalEq } from '@/types'
+import {
+  PopoverPage,
+  appsActive,
+  litStages,
+  outputLine,
+  popoverStatus,
+  safeActive,
+  toneActive,
+} from './PopoverPage'
+
+const IDLE = { apps: false, corr: false, tone: false, safe: false }
+
+function appsState(patch: Partial<AppsState> = {}): AppsState {
+  return {
+    platform: 'mac',
+    permission: 'granted',
+    processingEnabled: true,
+    duckingEnabled: false,
+    duckLevel: 35,
+    maxApps: 8,
+    apps: [
+      {
+        id: 'com.spotify.client',
+        name: 'Spotify',
+        identifier: 'com.spotify.client',
+        initial: 'S',
+        color: '#24453A',
+        level: 100,
+        muted: false,
+        status: 'active',
+        activity: 0,
+      },
+    ],
+    exclusions: [],
+    ...patch,
+  }
+}
 
 describe('PopoverPage', () => {
   beforeEach(() => {
@@ -49,10 +88,86 @@ describe('PopoverPage', () => {
     })
   })
 
-  it('lights Out while audio flows and Corr only while correction is heard', () => {
-    expect([...litStages(true, true)].sort()).toEqual(['Corr', 'Out'])
-    expect([...litStages(true, false)]).toEqual(['Out'])
-    expect(litStages(false, true).size).toBe(0)
+  it('shows a red Clip while the clip latch holds, below output missing and starting', () => {
+    expect(popoverStatus(false, true, false, false, true)).toEqual({
+      label: 'Clip',
+      tone: 'danger',
+    })
+    expect(popoverStatus(false, true, false, true, true).label).toBe('Clip')
+    expect(popoverStatus(true, true, false, false, true).label).toBe('Output missing')
+    expect(popoverStatus(false, true, true, false, true).label).toBe('Starting…')
+    // A latch that outlives the tap does not claim clipping.
+    expect(popoverStatus(false, false, false, false, true).label).toBe('Processing off')
+  })
+
+  it('lights Out while audio flows and each stage only while it acts', () => {
+    expect([...litStages(true, { ...IDLE, corr: true })].sort()).toEqual(['Corr', 'Out'])
+    expect([...litStages(true, IDLE)]).toEqual(['Out'])
+    expect([...litStages(true, { apps: true, corr: true, tone: true, safe: true })].sort()).toEqual(
+      ['Apps', 'Corr', 'Out', 'Safe', 'Tone'],
+    )
+    expect(litStages(false, { apps: true, corr: true, tone: true, safe: true }).size).toBe(0)
+  })
+
+  it('lights Apps for a per-app level, mute or ducking the engine applies', () => {
+    expect(appsActive(null)).toBe(false)
+    expect(appsActive(appsState())).toBe(false)
+    const [app] = appsState().apps
+    expect(appsActive(appsState({ apps: [{ ...app, level: 60 }] }))).toBe(true)
+    expect(appsActive(appsState({ apps: [{ ...app, muted: true }] }))).toBe(true)
+    expect(appsActive(appsState({ duckingEnabled: true }))).toBe(true)
+    expect(appsActive(appsState({ duckingEnabled: true, duckLevel: 100 }))).toBe(false)
+    // Excluded apps bypass the engine; levels the engine cannot apply do not count.
+    expect(appsActive(appsState({ apps: [{ ...app, level: 60, status: 'excluded' }] }))).toBe(false)
+    const noGain = {
+      perAppVolume: false,
+      perAppMute: false,
+      listProcesses: true,
+      exclusions: true,
+      exclusionsApplied: true,
+      ducking: false,
+      activityMeter: false,
+    }
+    expect(
+      appsActive(
+        appsState({
+          apps: [{ ...app, level: 60, muted: true }],
+          duckingEnabled: true,
+          capabilities: noGain,
+        }),
+      ),
+    ).toBe(false)
+  })
+
+  it('lights Tone only for an enabled user EQ that changes the sound', () => {
+    const flat: GlobalEq = defaultSettings()
+    expect(toneActive(null)).toBe(false)
+    expect(toneActive(flat)).toBe(false)
+    const graphic = {
+      ...flat,
+      graphic: { enabled: true, bandsDb: flat.graphic.bandsDb.map((_, i) => (i === 3 ? 2 : 0)) },
+    }
+    expect(toneActive(graphic)).toBe(true)
+    expect(toneActive({ ...graphic, enabled: false })).toBe(false)
+    const band = { ...defaultBand(), gainDb: -3, enabled: true }
+    expect(toneActive({ ...flat, parametric: { enabled: true, bands: [band] } })).toBe(true)
+    expect(
+      toneActive({ ...flat, parametric: { enabled: true, bands: [{ ...band, gainDb: 0 }] } }),
+    ).toBe(false)
+    expect(toneActive({ ...flat, parametric: { enabled: false, bands: [band] } })).toBe(false)
+    expect(
+      toneActive({
+        ...flat,
+        parametric: { enabled: true, bands: [{ ...band, kind: 'highPass', gainDb: 0 }] },
+      }),
+    ).toBe(true)
+  })
+
+  it('lights Safe while the automatic headroom reduces the level', () => {
+    expect(safeActive(null)).toBe(false)
+    expect(safeActive(0)).toBe(false)
+    expect(safeActive(-0.01)).toBe(false)
+    expect(safeActive(-2.4)).toBe(true)
   })
 
   it('names the volume path on the output line', () => {
