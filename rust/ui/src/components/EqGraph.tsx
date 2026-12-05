@@ -271,7 +271,20 @@ export function EqGraph({
     }
     // WebKit (the macOS app) reports a trackpad pinch as gesture events with a
     // `scale`, not as ctrl+wheel like Chromium.
-    let pinch: { index: number; q: number } | null = null
+    // At most one preview per frame: WebKit drops magnify events that arrive
+    // while the main thread is busy, and the scale they carried is lost.
+    let pinch: { index: number; q: number; scale: number } | null = null
+    let pinchFrame: number | null = null
+    const applyPinch = () => {
+      pinchFrame = null
+      if (!pinch) return
+      const q = roundQ(clampField('q', pinch.q * pinch.scale).value)
+      const band = bandsRef.current[pinch.index]
+      if (band && q !== band.q) {
+        onPreview(pinch.index, { q })
+        scheduleCommit()
+      }
+    }
     const onGestureStart = (event: Event) => {
       const node = (event.target as HTMLElement).closest<HTMLElement>('[data-band-index]')
       const index = Number(node?.dataset.bandIndex)
@@ -279,20 +292,19 @@ export function EqGraph({
       if (!band) return
       event.preventDefault()
       onSelect(index)
-      pinch = { index, q: band.q }
+      pinch = { index, q: band.q, scale: 1 }
     }
     const onGestureChange = (event: Event) => {
       if (!pinch) return
       event.preventDefault()
-      const scale = (event as Event & { scale?: number }).scale ?? 1
-      const q = roundQ(clampField('q', pinch.q * scale).value)
-      const band = bandsRef.current[pinch.index]
-      if (band && q !== band.q) {
-        onPreview(pinch.index, { q })
-        scheduleCommit()
-      }
+      pinch.scale = (event as Event & { scale?: number }).scale ?? pinch.scale
+      if (pinchFrame === null) pinchFrame = requestAnimationFrame(applyPinch)
     }
-    const onGestureEnd = () => {
+    const onGestureEnd = (event: Event) => {
+      if (!pinch) return
+      pinch.scale = (event as Event & { scale?: number }).scale ?? pinch.scale
+      if (pinchFrame !== null) cancelAnimationFrame(pinchFrame)
+      applyPinch()
       pinch = null
     }
     el.addEventListener('wheel', onWheel, { passive: false })
@@ -300,6 +312,7 @@ export function EqGraph({
     el.addEventListener('gesturechange', onGestureChange)
     el.addEventListener('gestureend', onGestureEnd)
     return () => {
+      if (pinchFrame !== null) cancelAnimationFrame(pinchFrame)
       el.removeEventListener('wheel', onWheel)
       el.removeEventListener('gesturestart', onGestureStart)
       el.removeEventListener('gesturechange', onGestureChange)
