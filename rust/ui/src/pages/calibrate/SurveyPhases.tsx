@@ -28,16 +28,16 @@ export function SurveyPhases({ flow, stepIndex }: { flow: SurveyFlow; stepIndex:
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'mr-1 h-px w-4 sm:w-8',
+                    'mr-1 h-px w-4 sm:w-10',
                     index <= current ? 'bg-[var(--accent)]' : 'bg-[var(--nf-color-border-default)]',
                   )}
                 />
               )}
               <span
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-chip px-2 py-1 text-[11px] font-medium',
+                  'inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-[12px] font-medium',
                   active
-                    ? 'bg-[var(--accent-subtle)] text-[var(--accent-subtle-fg)]'
+                    ? 'nf-control font-semibold text-[var(--nf-color-text-primary)]'
                     : done
                       ? 'text-[var(--nf-color-text-secondary)]'
                       : 'text-[var(--nf-color-text-tertiary)]',
@@ -45,16 +45,10 @@ export function SurveyPhases({ flow, stepIndex }: { flow: SurveyFlow; stepIndex:
               >
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    'flex h-4 w-4 items-center justify-center rounded-full border text-[10px] font-mono',
-                    done
-                      ? 'border-[var(--nf-color-feedback-live)] bg-[var(--nf-color-feedback-live-surface)] text-[var(--nf-color-feedback-live)]'
-                      : active
-                        ? 'border-[var(--accent)]'
-                        : 'border-[var(--nf-color-border-default)]',
-                  )}
+                  className="nf-step-badge"
+                  data-state={active ? 'current' : done ? 'done' : 'todo'}
                 >
-                  {done ? <Check className="h-2.5 w-2.5" /> : index + 1}
+                  {done ? <Check className="h-3 w-3" strokeWidth={3} /> : index + 1}
                 </span>
                 {phase.label}
                 <span className="sr-only">

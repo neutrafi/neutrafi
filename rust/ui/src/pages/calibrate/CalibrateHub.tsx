@@ -13,11 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { loadSavedDraft } from '@/lib/survey'
-import {
-  HUB_IR_IMPORT,
-  hubRoomModel,
-  mockDraft,
-} from '@/pages/calibrate/calibrateMock'
+import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 
@@ -37,42 +33,19 @@ interface CalibrateHubProps {
   revision?: number
 }
 
-const STATE_STYLES: Record<HubStateTone, { background: string; color: string; border: string }> = {
-  done: {
-    background: 'var(--nf-color-feedback-live-surface)',
-    color: 'var(--nf-color-feedback-live)',
-    border: 'var(--nf-color-feedback-live-surface)',
-  },
-  partly: {
-    background: 'var(--nf-color-feedback-measuring-surface)',
-    color: 'var(--nf-color-feedback-measuring)',
-    border: 'var(--nf-color-feedback-measuring-surface)',
-  },
-  empty: {
-    background: 'var(--nf-color-feedback-neutral-surface)',
-    color: 'var(--nf-color-feedback-neutral)',
-    border: 'var(--nf-color-feedback-neutral-surface)',
-  },
-  stale: {
-    background: 'var(--nf-color-feedback-warning-surface)',
-    color: 'var(--nf-color-feedback-warning)',
-    border: 'var(--nf-color-feedback-warning-surface)',
-  },
-  draft: {
-    background: 'var(--nf-color-feedback-info-surface)',
-    color: 'var(--nf-color-feedback-info)',
-    border: 'var(--nf-color-feedback-info-surface)',
-  },
+/** Status pill tone (styles.css .nf-badge): status colours stay fixed, a draft uses the accent. */
+const STATE_TONES: Record<HubStateTone, string> = {
+  done: 'live',
+  partly: 'accent',
+  empty: 'neutral',
+  stale: 'warning',
+  draft: 'accent',
 }
 
 function StatePill({ tone, label }: { tone: HubStateTone; label: string }) {
-  const style = STATE_STYLES[tone]
   return (
-    <span
-      className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold leading-4"
-      style={{ background: style.background, color: style.color, borderColor: style.border }}
-    >
-      <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
+    <span className="nf-badge !h-5 !gap-1.5 !px-2 !text-[10.5px]" data-tone={STATE_TONES[tone]}>
+      <span className="nf-badge-dot !h-1.5 !w-1.5" aria-hidden="true" />
       {label}
     </span>
   )
@@ -103,19 +76,20 @@ function ChecklistRow({
     <li>
       <section
         aria-labelledby={id}
-        className="flex flex-wrap items-center gap-3 px-4 py-3"
+        className="flex flex-wrap items-center gap-3 px-5 py-3.5"
         data-testid={`hub-row-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`}
       >
         <span
           className={cn(
-            'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
             tone === 'done'
-              ? 'bg-[var(--nf-color-feedback-live-surface)] text-[var(--nf-color-feedback-live)]'
-              : 'bg-[var(--nf-color-surface-sunken)] text-[var(--nf-color-text-secondary)]',
+              ? 'nf-step-badge !h-8 !w-8'
+              : 'nf-well !rounded-full text-[var(--nf-color-text-secondary)]',
           )}
+          data-state={tone === 'done' ? 'done' : undefined}
           aria-hidden="true"
         >
-          {tone === 'done' ? <Check className="h-3.5 w-3.5" /> : icon}
+          {tone === 'done' ? <Check className="h-4 w-4" strokeWidth={2.5} /> : icon}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -123,11 +97,11 @@ function ChecklistRow({
               {title}
             </h2>
             <StatePill tone={tone} label={stateLabel} />
-            {optional && (
-              <span className="text-[10px] text-[var(--nf-color-text-tertiary)]">Optional</span>
+            {optional && stateLabel !== 'Optional' && (
+              <span className="text-[11px] text-[var(--nf-color-text-tertiary)]">Optional</span>
             )}
           </div>
-          <p className="mt-0.5 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
             {meta}
           </p>
           {detail && (
@@ -169,7 +143,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <section
           aria-labelledby="hub-next-title"
           data-testid="hub-next"
-          className="mt-5 flex flex-wrap items-center gap-4 rounded-card border border-[var(--accent)] bg-[var(--nf-color-surface-raised)] p-5 shadow-raised"
+          className="nf-card mt-5 flex flex-wrap items-center gap-4 !border-[var(--accent)] p-5"
         >
           <div className="min-w-0 flex-1">
             <h2 id="hub-next-title" className="mt-0.5 text-[17px] font-semibold">
@@ -189,7 +163,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <section
           aria-labelledby="hub-next-title"
           data-testid="hub-next"
-          className="mt-5 flex flex-wrap items-center gap-4 rounded-card border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] p-5"
+          className="nf-card mt-5 flex flex-wrap items-center gap-4 p-5"
         >
           <div className="min-w-0 flex-1">
             <p className="nf-eyebrow">Status</p>
@@ -204,7 +178,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
       )}
 
       <ol
-        className="mt-4 divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden rounded-card border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)]"
+        className="nf-card mt-4 divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden !p-0"
         aria-label="Calibration checklist"
       >
         <ChecklistRow
@@ -216,7 +190,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           meta="Add a calibration file for your measurement microphone."
           detail="Without one, measurements assume a flat microphone."
         >
-          <Button variant="ghost" size="sm" onClick={() => onNavigate('microphones')}>
+          <Button variant="secondary" size="sm" onClick={() => onNavigate('microphones')}>
             Manage microphones
           </Button>
         </ChecklistRow>
@@ -335,22 +309,25 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <section
           aria-labelledby="hub-draft-title"
           data-testid="hub-draft"
-          className="mt-3 flex flex-wrap items-center gap-3 rounded-field border border-dashed border-[var(--nf-color-border-default)] px-4 py-2.5"
+          className="nf-tile mt-3 flex flex-wrap items-center gap-3 px-5 py-3"
         >
-          <Pause className="h-3.5 w-3.5 text-[var(--nf-color-text-tertiary)]" aria-hidden="true" />
+          <span
+            className="nf-well flex h-8 w-8 shrink-0 items-center justify-center !rounded-full text-[var(--nf-color-text-secondary)]"
+            aria-hidden="true"
+          >
+            <Pause className="h-3.5 w-3.5" />
+          </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[12px] font-medium" id="hub-draft-title">
+            <p className="flex items-center gap-2 text-[13px] font-semibold" id="hub-draft-title">
               Draft measurement
-              <span className="ml-2 font-mono text-[10px] font-normal text-[var(--nf-color-text-tertiary)]">
-                In progress
-              </span>
+              <StatePill tone="draft" label="In progress" />
             </p>
-            <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
               {draft.captured} of {draft.budget} points · saved {draft.ageLabel} ·{' '}
               {draft.draft.name}
             </p>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => onNavigate('survey-resume')}>
+          <Button size="sm" onClick={() => onNavigate('survey-resume')}>
             Resume
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)}>
@@ -368,7 +345,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <button
           type="button"
           onClick={() => onNavigate('survey-demo')}
-          className="rounded-control text-[var(--nf-color-text-secondary)] underline underline-offset-2 hover:text-[var(--nf-color-text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+          className="rounded-full font-medium text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
         >
           Try with a demo room
         </button>
@@ -386,24 +363,28 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
             aria-modal="true"
             aria-labelledby="discard-draft-title"
             aria-describedby="discard-draft-copy"
-            className="relative z-10 w-full max-w-[420px] rounded-dialog border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-5 shadow-overlay"
+            className="nf-dialog relative z-10 w-full max-w-[420px] p-6 animate-nf-rise-in"
           >
-            <h2 id="discard-draft-title" className="text-[16px] font-semibold">
+            <h2 id="discard-draft-title" className="text-[17px] font-semibold leading-6">
               Discard this draft?
             </h2>
             <p
               id="discard-draft-copy"
-              className="mt-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]"
+              className="mt-1.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               {draft.captured} sample points will be lost. No profile has been saved from this
               survey.
             </p>
             {discardError && (
-              <p role="alert" className="mt-2 text-[12px]">
+              <p
+                role="alert"
+                data-tone="danger"
+                className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
+              >
                 {discardError}
               </p>
             )}
-            <div className="mt-4 flex justify-end gap-2">
+            <div className="mt-5 flex justify-end gap-2">
               <Button
                 variant="ghost"
                 size="sm"

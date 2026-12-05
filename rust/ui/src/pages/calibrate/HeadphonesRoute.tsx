@@ -108,7 +108,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
 
   return (
     <div className="nf-page">
-      <Button variant="ghost" size="sm" onClick={onBack}>
+      <Button variant="secondary" size="sm" onClick={onBack}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         Calibrate
       </Button>
@@ -122,7 +122,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="nf-card p-5" aria-labelledby="headphone-import-title">
-          <p className="nf-eyebrow text-[var(--accent)]">Headphones</p>
+          <p className="nf-eyebrow text-[var(--nf-accent-ink)]">Headphones</p>
           <h2 id="headphone-import-title" className="mt-1 text-[17px] font-semibold">
             Import a correction file
           </h2>
@@ -174,7 +174,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
           </div>
 
           {fileName && (
-            <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Selected {fileName}
             </p>
           )}
@@ -184,16 +184,17 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
               role="alert"
               aria-label="Import errors"
               data-testid="import-errors"
-              className="mt-4 rounded-panel border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] p-3"
+              data-tone="danger"
+              className="nf-notice mt-4 p-3.5"
             >
-              <p className="text-[11px] font-medium text-[var(--nf-color-feedback-danger)]">
+              <p className="text-[12px] font-semibold text-[var(--nf-color-feedback-danger)]">
                 Could not import this file
               </p>
               <ul className="mt-1.5 space-y-1">
                 {errors.map((error, index) => (
                   <li
                     key={`${error.code}-${error.line ?? index}-${index}`}
-                    className="font-mono text-[10px] leading-4 text-[var(--nf-color-feedback-danger)]"
+                    className="font-mono text-[11px] leading-4"
                   >
                     {error.line !== undefined ? `Line ${error.line}: ` : ''}
                     {error.message}
@@ -215,7 +216,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                 ].map(([label, value]) => (
                   <div key={label} className="flex items-baseline justify-between gap-2">
                     <dt className="text-[var(--nf-color-text-secondary)]">{label}</dt>
-                    <dd className="truncate font-mono text-[10px] tabular-nums text-foreground">
+                    <dd className="truncate font-mono text-[11px] tabular-nums text-foreground">
                       {value}
                     </dd>
                   </div>
@@ -239,7 +240,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                   <span
                     role="status"
                     data-testid="import-saved"
-                    className="font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
+                    className="font-mono text-[11px] text-[var(--nf-color-feedback-live)]"
                   >
                     Saved {savedName}.
                   </span>
@@ -269,8 +270,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
               <ul className="mt-2 divide-y divide-[var(--nf-color-border-subtle)]">
                 {savedCorrections.map((profile) => (
                   <li key={profile.id} className="py-2" data-testid="headphone-saved-item">
-                    <p className="text-[12px] font-medium">{profile.name}</p>
-                    <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                    <p className="text-[13px] font-medium">{profile.name}</p>
+                    <p className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                       {profile.meta}
                     </p>
                   </li>
@@ -289,7 +290,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
               <li>A bad line is reported with its line number.</li>
             </ul>
             <details className="mt-3">
-              <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--accent)] hover:underline">
+              <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--nf-accent-ink)] hover:underline">
                 Details
               </summary>
               <ul className="mt-2 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
@@ -298,7 +299,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                 <li>Plain tables are normalised to 0 dB at 1 kHz.</li>
                 <li>Duplicate or out-of-order frequencies are rejected.</li>
               </ul>
-              <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Your file stays on this machine. Licence and attribution for the data are your
                 responsibility; Neutrafi keeps a SHA-256 fingerprint of the file and does not ship
                 headphone curves.

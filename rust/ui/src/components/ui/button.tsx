@@ -9,10 +9,9 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: 'nf-accent-fill',
-        destructive:
-          'bg-destructive text-destructive-foreground shadow-raised hover:opacity-90 active:opacity-80',
+        destructive: 'nf-danger-fill',
         outline:
-          'border border-input bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground',
+          'border border-[var(--nf-color-border-default)] bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground',
         secondary: 'nf-control text-foreground',
         ghost: 'text-foreground hover:bg-accent hover:text-accent-foreground',
         link: 'text-foreground underline underline-offset-4 hover:no-underline',

@@ -64,20 +64,11 @@ function Panel({
   className?: string
 }) {
   return (
-    <section
-      className={cn(
-        'rounded-card border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] p-4',
-        className,
-      )}
-    >
+    <section className={cn('nf-card p-5', className)}>
       {(title || right) && (
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          {title && <h2 className="text-[13px] font-semibold leading-5">{title}</h2>}
-          {right && (
-            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
-              {right}
-            </span>
-          )}
+          {title && <h2 className="text-[14px] font-semibold leading-5">{title}</h2>}
+          {right && <span className="nf-meta">{right}</span>}
         </div>
       )}
       {children}
@@ -88,9 +79,9 @@ function Panel({
 function KV({ label, value, warn = false }: { label: string; value: string; warn?: boolean }) {
   return (
     <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1.5 last:border-b-0">
-      <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+      <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
       <dd
-        className="font-mono text-[10px] tabular-nums"
+        className="font-mono text-[11px] tabular-nums"
         style={{
           color: warn ? 'var(--nf-color-feedback-warning)' : 'var(--nf-color-text-primary)',
         }}
@@ -104,7 +95,7 @@ function KV({ label, value, warn = false }: { label: string; value: string; warn
 function Hint({ children, warn = false }: { children: ReactNode; warn?: boolean }) {
   return (
     <p
-      className="mt-2 flex items-start gap-1.5 text-[10px] leading-4"
+      className="mt-2 flex items-start gap-1.5 text-[11px] leading-4"
       style={{
         color: warn ? 'var(--nf-color-feedback-warning)' : 'var(--nf-color-text-tertiary)',
       }}
@@ -130,7 +121,7 @@ function ProgressBar({
 }) {
   return (
     <div
-      className="nf-meter-track h-2.5"
+      className="nf-meter-track h-2"
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
@@ -139,14 +130,9 @@ function ProgressBar({
       aria-valuetext={`${Math.round(value)} percent`}
     >
       <span
-        className="absolute bottom-px left-px top-px rounded-[2px]"
-        style={{
-          width: `calc(${value}% - 2px)`,
-          background:
-            tone === 'live'
-              ? 'var(--nf-color-feedback-live)'
-              : 'var(--nf-color-feedback-measuring)',
-        }}
+        className="nf-meter-fill"
+        data-tone={tone === 'live' ? 'live' : undefined}
+        style={{ width: `${value}%` }}
       />
     </div>
   )
@@ -203,20 +189,17 @@ function Details({
   testId?: string
 }) {
   return (
-    <details
-      className="group mt-3 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)]"
-      data-testid={testId}
-    >
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-field px-3 py-2 text-[11px] font-medium text-[var(--nf-color-text-secondary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)] [&::-webkit-details-marker]:hidden">
+    <details className="nf-tile group mt-3 !rounded-[14px]" data-testid={testId}>
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[14px] px-3.5 py-2.5 text-[12px] font-medium text-[var(--nf-color-text-secondary)] hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent-focus)] [&::-webkit-details-marker]:hidden">
         <span
           aria-hidden="true"
-          className="inline-block text-[10px] transition-transform group-open:rotate-90"
+          className="inline-block text-[11px] transition-transform group-open:rotate-90"
         >
           ▸
         </span>
         {summary}
       </summary>
-      <div className="px-3 pb-3">{children}</div>
+      <div className="px-3.5 pb-3.5">{children}</div>
     </details>
   )
 }
@@ -256,7 +239,7 @@ function SetupStep({ state, engine }: StepProps) {
           onChange={(micSource) => engine.setSetup({ micSource })}
         />
         <p
-          className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]"
+          className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
           data-testid="mic-source-note"
         >
           {phoneMic
@@ -291,7 +274,7 @@ function SetupStep({ state, engine }: StepProps) {
                     ? 'Microphone access is denied.'
                     : 'Neutrafi needs microphone access to measure.'}
               </p>
-              <p className="mt-0.5 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                 {authorized
                   ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
                   : denied
@@ -320,7 +303,7 @@ function SetupStep({ state, engine }: StepProps) {
               </div>
               {state.devicesError && (
                 <p
-                  className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
+                  className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
                   data-testid="devices-error"
                   role="alert"
                 >
@@ -350,7 +333,7 @@ function SetupStep({ state, engine }: StepProps) {
           <FieldLabel htmlFor="survey-output-channels">Output channels</FieldLabel>
           <select
             id="survey-output-channels"
-            className="ml-2 h-8 min-w-[100px] rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+            className="nf-select ml-2 h-8 min-w-[100px]"
             value={draft.setup.outputPair ?? 0}
             onChange={(event) => engine.setSetup({ outputPair: Number(event.target.value) })}
           >
@@ -379,7 +362,7 @@ function SetupStep({ state, engine }: StepProps) {
               }
             />
           </div>
-          <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {draft.setup.channelMode === 'stereo'
               ? 'Each position is swept on the left speaker, then the right. Both responses are stored and designed separately.'
               : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'}
@@ -391,7 +374,7 @@ function SetupStep({ state, engine }: StepProps) {
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <select
                 id="survey-timing"
-                className="h-8 min-w-[180px] rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+                className="nf-select h-8 min-w-[180px]"
                 value={draft.setup.timing}
                 onChange={(event) =>
                   engine.setSetup({
@@ -423,7 +406,7 @@ function SetupStep({ state, engine }: StepProps) {
               </Button>
             </div>
             <p
-              className="mt-1.5 flex items-center gap-1.5 font-mono text-[10px]"
+              className="mt-1.5 flex items-center gap-1.5 font-mono text-[11px]"
               style={{
                 color: draft.setup.timingTested
                   ? 'var(--nf-color-feedback-live)'
@@ -466,14 +449,14 @@ function SetupStep({ state, engine }: StepProps) {
               />
               <div>
                 <p className="text-[11px] font-medium leading-4">{title}</p>
-                <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   {detail}
                 </p>
               </div>
             </li>
           ))}
         </ul>
-        <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           Playback pauses when the first sweep starts.
         </p>
       </Panel>
@@ -496,7 +479,7 @@ function SetupStep({ state, engine }: StepProps) {
             <FieldLabel htmlFor="survey-seat">Seat</FieldLabel>
             <select
               id="survey-seat"
-              className="mt-1 h-8 w-full rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+              className="nf-select mt-1 h-8 w-full"
               value={draft.seat}
               onChange={(event) => engine.setSetup({ seat: event.target.value })}
             >
@@ -508,7 +491,7 @@ function SetupStep({ state, engine }: StepProps) {
         </div>
         {quick ? (
           <p
-            className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]"
+            className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
             data-testid="quick-setup-summary"
           >
             Quick mode measures {QUICK_POINTS} positions: your seat, then a little to the left and
@@ -531,7 +514,7 @@ function SetupStep({ state, engine }: StepProps) {
                 onChange={(budget) => engine.setBudget(budget)}
               />
             </div>
-            <p className="mt-1.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1.5 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               {BUDGET_BY_ID[draft.budget].note} You can stop after 3 points.
             </p>
           </div>
@@ -547,7 +530,7 @@ function SeriesLegend({
   items: ReadonlyArray<{ label: string; colour: string; dashed?: boolean }>
 }) {
   return (
-    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+    <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-1">
           <span
@@ -606,7 +589,7 @@ function MicStep({ state, engine }: StepProps) {
         >
           {state.inputs.length === 0 ? (
             <div>
-              <p className="flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+              <p className="flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
                 <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                 {state.devicesError ??
                   'No microphone inputs were found. Connect a measurement mic and refresh.'}
@@ -632,38 +615,27 @@ function MicStep({ state, engine }: StepProps) {
                     aria-checked={active}
                     onClick={() => engine.setInput(device.uid)}
                     className={cn(
-                      'flex w-full items-start gap-3 rounded-field border p-3 text-left transition-colors',
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                        : 'border-[var(--nf-color-border-subtle)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                      'nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left',
                     )}
                   >
-                    <span
-                      className={cn(
-                        'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
-                        active
-                          ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'border-[var(--nf-color-border-strong)]',
-                      )}
-                      aria-hidden="true"
-                    >
+                    <span className="nf-radio mt-0.5" data-checked={active} aria-hidden="true">
                       {active && <Check className="h-2.5 w-2.5" />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="text-[12px] font-semibold">{device.name}</span>
                         {device.isDefault && (
-                          <span className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                          <span className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                             System default
                           </span>
                         )}
                         {(device.inputChannels ?? 1) < 2 && (
-                          <span className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+                          <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="warning">
                             No loopback
                           </span>
                         )}
                       </span>
-                      <span className="mt-0.5 block font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                      <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                         {device.transport} · {device.inputChannels} ch ·{' '}
                         {Math.round(device.nominalSampleRate)} Hz
                       </span>
@@ -694,42 +666,31 @@ function MicStep({ state, engine }: StepProps) {
                   aria-checked={active}
                   onClick={() => engine.setMic(mic.id, mic.orientation)}
                   className={cn(
-                    'flex w-full items-start gap-3 rounded-field border p-3 text-left transition-colors',
-                    active
-                      ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                      : 'border-[var(--nf-color-border-subtle)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                    'nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left',
                   )}
                 >
-                  <span
-                    className={cn(
-                      'mt-1 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2',
-                      active
-                        ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                        : 'border-[var(--nf-color-border-strong)]',
-                    )}
-                    aria-hidden="true"
-                  >
+                  <span className="nf-radio mt-0.5" data-checked={active} aria-hidden="true">
                     {active && <Check className="h-2.5 w-2.5" />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-2">
                       <span className="text-[12px] font-semibold">{mic.model}</span>
                       {!mic.serialSpecific && mic.id !== 'native' && (
-                        <span className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+                        <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="warning">
                           Not serial-specific
                         </span>
                       )}
                       {mic.id === 'umik-1' && (
-                        <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
+                        <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="live">
                           Serial match
                         </span>
                       )}
                     </span>
-                    <span className="mt-0.5 block font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                    <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                       {mic.serial ? `serial ${mic.serial} · ` : ''}
                       {mic.orientation}° · {mic.range}
                     </span>
-                    <span className="mt-0.5 block text-[10px] text-[var(--nf-color-text-secondary)]">
+                    <span className="mt-0.5 block text-[11px] text-[var(--nf-color-text-secondary)]">
                       {mic.note}
                     </span>
                   </span>
@@ -759,13 +720,13 @@ function MicStep({ state, engine }: StepProps) {
                 event.target.value = ''
               }}
             />
-            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Parsed by nf-room · copied and hashed
             </span>
           </div>
           {importError && (
             <p
-              className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
+              className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
               role="alert"
             >
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
@@ -774,7 +735,8 @@ function MicStep({ state, engine }: StepProps) {
           )}
           {imported && (
             <p
-              className="mt-2 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-live)]"
+              className="mt-2 flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
+              data-tone="live"
               data-testid="survey-mic-imported"
             >
               <FileText className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
@@ -804,7 +766,7 @@ function MicStep({ state, engine }: StepProps) {
           }
         />
         <p
-          className="mt-3 font-mono text-[10px] leading-4"
+          className="mt-3 font-mono text-[11px] leading-4"
           style={{
             color: mismatch ? 'var(--nf-color-feedback-warning)' : 'var(--nf-color-text-secondary)',
           }}
@@ -813,11 +775,14 @@ function MicStep({ state, engine }: StepProps) {
             ? `This file says ${fileOrientation}°, you chose ${state.draft.orientation}°.`
             : `File says ${fileOrientation}° · capsule at the speaker pair.`}
         </p>
-        <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Point the capsule at the centre of the speaker pair.
         </p>
         {selected.id === 'umik-1' && (
-          <p className="mt-3 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-live)]">
+          <p
+            className="mt-3 flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
+            data-tone="live"
+          >
             <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             The connected mic’s serial matches this file.
           </p>
@@ -860,19 +825,10 @@ function LevelStep({ state, engine }: StepProps) {
       <Panel title="Input level" right={busy ? 'burst running' : live ? 'live' : 'ready'}>
         <LevelMeter reading={reading} busy={busy} />
         <p
-          className="mt-3 rounded-field px-2.5 py-2 text-[10px] leading-4"
+          className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
           data-testid="level-guidance"
+          data-tone={reading.state === 'good' ? 'live' : 'warning'}
           role="status"
-          style={{
-            background:
-              reading.state === 'good'
-                ? 'var(--nf-color-feedback-live-surface)'
-                : 'var(--nf-color-feedback-warning-surface)',
-            color:
-              reading.state === 'good'
-                ? 'var(--nf-color-feedback-live)'
-                : 'var(--nf-color-feedback-warning)',
-          }}
         >
           {guidance}
         </p>
@@ -887,7 +843,11 @@ function LevelStep({ state, engine }: StepProps) {
         <dl className="space-y-1">
           <KV label="Target" value="−20 dBFS" />
           <KV label="Noise floor" value={`${reading.noiseFloorDb.toFixed(0)} dBFS`} />
-          <KV label="Signal vs noise" value={`${reading.snrDb.toFixed(0)} dB`} warn={reading.snrDb < 20} />
+          <KV
+            label="Signal vs noise"
+            value={`${reading.snrDb.toFixed(0)} dB`}
+            warn={reading.snrDb < 20}
+          />
           <KV label="Clipping" value={reading.clipping} warn={reading.clipping !== 'none'} />
           <KV label="Input" value={state.draft.setup.input || '—'} />
         </dl>
@@ -915,11 +875,11 @@ function LevelStep({ state, engine }: StepProps) {
         {!isTauri && (
           <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
             <p className="nf-eyebrow">Browser preview</p>
-            <p className="mt-0.5 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
               Pick the level state the mock burst should report. The desktop app reads the real
               input instead.
             </p>
-            <div className="mt-2 flex flex-wrap gap-1.5">
+            <div className="nf-segmented mt-2 flex-wrap" role="group" aria-label="Mock level">
               {states.map((item) => (
                 <button
                   key={item.value}
@@ -929,12 +889,7 @@ function LevelStep({ state, engine }: StepProps) {
                     setMockLevelScenario(item.value)
                     engine.setLevelState(item.value)
                   }}
-                  className={cn(
-                    'rounded-chip border px-2 py-1 text-[10px] font-medium transition-colors',
-                    state.level.state === item.value
-                      ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
-                      : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                  )}
+                  className="nf-segment"
                 >
                   {item.label}
                 </button>
@@ -966,12 +921,8 @@ function AnchorsStep({ state, engine }: StepProps) {
               <label
                 key={speaker.id}
                 htmlFor={id}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-field border px-3 py-2 text-[11px]',
-                  enabled
-                    ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                    : 'border-[var(--nf-color-border-default)]',
-                )}
+                data-selected={enabled}
+                className="nf-tile flex cursor-pointer items-center gap-2.5 !rounded-[14px] px-3.5 py-2.5 text-[12px]"
               >
                 <Checkbox
                   id={id}
@@ -983,7 +934,7 @@ function AnchorsStep({ state, engine }: StepProps) {
             )
           })}
         </div>
-        <p className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+        <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
           {anchors.length < 2
             ? 'At least two reference points are needed.'
             : twoOnly
@@ -995,12 +946,12 @@ function AnchorsStep({ state, engine }: StepProps) {
             <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
             Test chirps
           </Button>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             Each speaker plays in turn, quietly.
           </span>
         </div>
         {state.error && (
-          <p className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+          <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
             <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             {state.error}
           </p>
@@ -1026,18 +977,18 @@ function AnchorsStep({ state, engine }: StepProps) {
                   }
                   className="h-8 font-mono text-[11px]"
                 />
-                <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                   m
                 </span>
               </div>
             </div>
           ))}
         </div>
-        <p className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Entering distances switches to manual locating. Distances are validated 0.3–10 m;
           inconsistent geometry warns but does not block.
         </p>
-        <p className="mt-2 rounded-field bg-[var(--nf-color-surface-sunken)] px-2.5 py-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+        <p className="mt-2 nf-well px-2.5 py-2 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
           Tracking · {anchors.length >= 3 ? '3-D' : '2-D'}
         </p>
       </Panel>
@@ -1065,7 +1016,7 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
         right={`${progress.captured} of ${progress.budget} captured`}
       >
         <RoomMap points={state.draft.points} suggested={nextPoint} heat={heat} />
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           <span>
             {progress.captured} of {progress.budget} points captured
           </span>
@@ -1079,7 +1030,7 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
           right={complete ? 'Ready' : 'Suggested'}
         >
           <p className="text-[14px] font-semibold leading-5">{suggestion.title}</p>
-          <p className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             {suggestion.reason}
           </p>
           <div className="mt-3 flex flex-col gap-1.5">
@@ -1097,10 +1048,7 @@ function PointsStep({ state, engine, onOpenPhone }: StepProps & { onOpenPhone: (
           <ProgressBar value={progress.percent} label="Sample point coverage" tone="live" />
           <dl className="mt-2">
             <KV label="Captured" value={`${progress.captured} of ${progress.budget}`} />
-            <KV
-              label="Position"
-              value={state.draft.anchors.length >= 3 ? '3-D' : '2-D'}
-            />
+            <KV label="Position" value={state.draft.anchors.length >= 3 ? '3-D' : '2-D'} />
             <KV
               label="Skipped"
               value={`${state.draft.points.filter((point) => point.skipped).length} points`}
@@ -1140,7 +1088,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
           <p className="font-mono text-[30px] font-medium tabular-nums">
             {Math.round(state.progress)}%
           </p>
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
             {busy
               ? 'Sweep in progress · 5 s'
               : nextPoint
@@ -1168,7 +1116,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
                 <span
                   key={channel}
                   data-testid={`channel-${channel}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-[var(--nf-color-border-subtle)] px-2 py-0.5 font-mono text-[10px]"
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--nf-color-border-subtle)] px-2 py-0.5 font-mono text-[11px]"
                 >
                   {channelLabel(channel)}
                   <span
@@ -1184,7 +1132,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
               )
             })}
           </div>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             20 Hz – 20 kHz · fade 10 ms ·{' '}
             {state.draft.setup.timing === 'loopback' ? 'loopback reference' : 'no reference'}
           </span>
@@ -1199,33 +1147,34 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             ['Warnings', `${warnings.length}`],
             ['Signal vs noise', summary?.snrDb != null ? `${summary.snrDb.toFixed(0)} dB` : '—'],
           ].map(([label, value]) => (
-            <div
-              key={label}
-              className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2 py-1.5"
-            >
-              <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">{label}</p>
-              <p className="font-mono text-[10px] tabular-nums">{value}</p>
+            <div key={label} className="nf-tile !rounded-[14px] px-3 py-2">
+              <p className="text-[11px] text-[var(--nf-color-text-tertiary)]">{label}</p>
+              <p className="mt-0.5 text-[13px] font-semibold tabular-nums">{value}</p>
             </div>
           ))}
         </div>
         {summary?.accepted && (
-          <p className="mt-3 flex items-start gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-live)]">
+          <p
+            className="mt-3 flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
+            data-tone="live"
+          >
             <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
             {summary.message}
           </p>
         )}
         {warnings.length > 0 && (
           <ul
-            className="mt-2 space-y-1 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2.5 py-2"
+            className="nf-notice mt-2 space-y-1 px-3 py-2"
+            data-tone="warning"
             data-testid="capture-warnings"
             role="status"
           >
             {warnings.map((warning) => (
-              <li
-                key={warning.code}
-                className="flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]"
-              >
-                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+              <li key={warning.code} className="flex items-start gap-1.5 text-[11px] leading-4">
+                <AlertTriangle
+                  className="mt-0.5 h-3 w-3 shrink-0 text-[var(--nf-color-feedback-warning)]"
+                  aria-hidden="true"
+                />
                 {warning.message}
               </li>
             ))}
@@ -1260,7 +1209,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
           <Button variant="ghost" size="sm" onClick={onCancel}>
             Cancel measurement
           </Button>
-          <span className="self-center font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="self-center font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {paused
               ? 'Stopping · device released · playback restored'
               : 'Keep still. The sweep is 5 seconds.'}
@@ -1286,7 +1235,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
             />
             <KV label="Saved" value="after a clean sweep" />
           </dl>
-          <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             A point is stored only when the sweep passes. A cancelled or clipped sweep stores
             nothing, and retry is always available per position.
           </p>
@@ -1299,14 +1248,14 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
               const complete = pointChannelsComplete(state, point)
               return (
                 <li key={point.id} className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                  <span className="min-w-0 flex-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                     p{point.label} · {point.note ?? 'sample'}
                   </span>
                   {channels.map(({ channel, done }) => (
                     <span
                       key={channel}
                       data-testid={`point-${point.id}-${channel}`}
-                      className="inline-flex items-center gap-1 rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[10px]"
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[11px]"
                     >
                       {channelLabel(channel)}
                       <span
@@ -1321,7 +1270,7 @@ function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => 
                     </span>
                   ))}
                   <span
-                    className="font-mono text-[10px]"
+                    className="font-mono text-[11px]"
                     style={{
                       color: complete
                         ? 'var(--nf-color-feedback-live)'
@@ -1380,7 +1329,7 @@ function AnalysisStep({ state, engine }: StepProps) {
         <div className="mt-3">
           <ProgressBar value={state.progress} label="Analysis progress" />
         </div>
-        <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           Excluded points are left out of the average.
         </p>
       </Panel>
@@ -1414,7 +1363,7 @@ function AnalysisStep({ state, engine }: StepProps) {
           ]}
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2">
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
             Uncertainty {analysis.uncertaintyHighDb.toFixed(1)} dB above 200 Hz · coverage{' '}
             {Math.round(analysis.coverage * 100)}%
           </span>
@@ -1427,25 +1376,25 @@ function AnalysisStep({ state, engine }: StepProps) {
       <div className="flex flex-col gap-4">
         <Panel title="Impulse response" right={room ? room.source : 'not measured'}>
           {room && (
-          <div className="flex h-16 items-end gap-0.5" aria-hidden="true">
-            {Array.from({ length: 40 }, (_, index) => {
-              const tail = Math.exp(-index / 9)
-              const amplitude = (index === 0 ? 1 : 0.55 * tail) * (index % 3 === 0 ? 1 : 0.55)
-              return (
-                <span
-                  key={index}
-                  className="w-full rounded-sm"
-                  style={{
-                    height: `${Math.max(2, amplitude * 100)}%`,
-                    background:
-                      index === 0
-                        ? 'var(--nf-color-chart-series-corrected)'
-                        : 'var(--nf-color-chart-series-measured)',
-                  }}
-                />
-              )
-            })}
-          </div>
+            <div className="flex h-16 items-end gap-0.5" aria-hidden="true">
+              {Array.from({ length: 40 }, (_, index) => {
+                const tail = Math.exp(-index / 9)
+                const amplitude = (index === 0 ? 1 : 0.55 * tail) * (index % 3 === 0 ? 1 : 0.55)
+                return (
+                  <span
+                    key={index}
+                    className="w-full rounded-full"
+                    style={{
+                      height: `${Math.max(2, amplitude * 100)}%`,
+                      background:
+                        index === 0
+                          ? 'var(--nf-color-chart-series-corrected)'
+                          : 'var(--nf-color-chart-series-measured)',
+                    }}
+                  />
+                )
+              })}
+            </div>
           )}
           <dl className="mt-2">
             <KV
@@ -1456,14 +1405,18 @@ function AnalysisStep({ state, engine }: StepProps) {
                   : '—'
               }
             />
-            <KV label="Signal vs noise" value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '—'} />
+            <KV
+              label="Signal vs noise"
+              value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '—'}
+            />
             <KV label="RT60" value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`} />
           </dl>
           <div className="mt-2 flex flex-wrap gap-1.5">
             {(room?.modes ?? analysis.modes).map((mode) => (
               <span
                 key={mode.hz}
-                className="rounded-full bg-[var(--nf-color-feedback-warning-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]"
+                className="nf-badge !h-5 !px-2 !text-[10.5px]"
+                data-tone="warning"
               >
                 {mode.hz} Hz · {mode.gainDb.toFixed(1)} dB
               </span>
@@ -1479,7 +1432,7 @@ function AnalysisStep({ state, engine }: StepProps) {
                 {room.rt60Bands.map((band) => (
                   <span
                     key={band.centerHz}
-                    className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
+                    className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                   >
                     {band.centerHz} Hz · {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
                   </span>
@@ -1488,7 +1441,7 @@ function AnalysisStep({ state, engine }: StepProps) {
               {room.notes.map((note) => (
                 <p
                   key={note}
-                  className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                  className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
                 >
                   {note}
                 </p>
@@ -1516,12 +1469,12 @@ function AnalysisStep({ state, engine }: StepProps) {
                   />
                   <label
                     htmlFor={`point-${point.id}`}
-                    className="flex-1 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
+                    className="flex-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                   >
                     p{point.label} · {point.note ?? 'sample'}
                   </label>
                   <span
-                    className="font-mono text-[10px]"
+                    className="font-mono text-[11px]"
                     style={{
                       color: point.active
                         ? 'var(--nf-color-feedback-live)'
@@ -1533,7 +1486,7 @@ function AnalysisStep({ state, engine }: StepProps) {
                 </li>
               ))}
           </ul>
-          <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Needs {Math.max(3, active)} active points. Excluding recomputes the average and the
             coverage map; undo lasts 10 s.
           </p>
@@ -1570,18 +1523,15 @@ function TargetStep({ state, engine }: StepProps) {
               type="button"
               aria-pressed={selected}
               onClick={() => engine.setTargetPreset(preset.id as TargetPresetId)}
-              className={cn(
-                'flex min-h-[62px] flex-col items-start gap-0.5 rounded-panel border p-2.5 text-left transition-colors',
-                selected
-                  ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-                  : 'border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-              )}
+              className="nf-tile flex min-h-[62px] flex-col items-start gap-0.5 p-3 text-left"
             >
               <span className="flex w-full items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold">{preset.name}</span>
-                {selected && <Check className="h-3 w-3 text-[var(--accent)]" aria-hidden="true" />}
+                {selected && (
+                  <Check className="h-3 w-3 text-[var(--nf-accent-ink)]" aria-hidden="true" />
+                )}
               </span>
-              <span className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <span className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                 {preset.id === 'preference'
                   ? 'Default · our own parametric curve'
                   : preset.description}
@@ -1593,10 +1543,10 @@ function TargetStep({ state, engine }: StepProps) {
           type="button"
           disabled
           title="Run the listening test first"
-          className="flex min-h-[62px] flex-col items-start gap-0.5 rounded-panel border border-dashed border-[var(--nf-color-border-default)] p-2.5 text-left opacity-60"
+          className="nf-tile flex min-h-[62px] flex-col items-start gap-0.5 !border-dashed p-3 text-left opacity-60"
         >
           <span className="text-[11px] font-semibold">Learned</span>
-          <span className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <span className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
             Run the listening test first.
           </span>
         </button>
@@ -1616,7 +1566,7 @@ function TargetStep({ state, engine }: StepProps) {
           ariaLabel="Selected target curve against the measured average"
         />
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             Bass {state.draft.targetValues.bassDb.toFixed(1)} dB · Tilt{' '}
             {state.draft.targetValues.tiltDb.toFixed(1)} dB @ 20k · Treble{' '}
             {state.draft.targetValues.trebleDb.toFixed(1)} dB
@@ -1654,7 +1604,7 @@ function TargetStep({ state, engine }: StepProps) {
                   <label className="text-[11px] font-medium" htmlFor={`survey-target-${field.key}`}>
                     {field.label}
                   </label>
-                  <span className="font-mono text-[10px] tabular-nums">
+                  <span className="font-mono text-[11px] tabular-nums">
                     {state.draft.targetValues[field.key].toFixed(1)} {field.suffix}
                   </span>
                 </div>
@@ -1680,7 +1630,7 @@ function TargetStep({ state, engine }: StepProps) {
         </Panel>
       )}
       {!editing && (
-        <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Preference is our own parametric curve (105 Hz low shelf, 1 kHz tilt, 10 kHz treble). It
           does not copy published Harman/AutoEq points.
         </p>
@@ -1731,7 +1681,7 @@ function DesignStep({ state, engine }: StepProps) {
                 ] as const)
             ).map(([label, channel]) => (
               <div key={label}>
-                <p className="mb-1 flex items-center justify-between font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                <p className="mb-1 flex items-center justify-between font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                   <span>{label}</span>
                   <span>
                     {channel.bands.length} bands
@@ -1772,7 +1722,7 @@ function DesignStep({ state, engine }: StepProps) {
           ]}
         />
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--nf-color-feedback-warning)]">
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--nf-color-feedback-warning)]">
             <span
               className="inline-block h-2.5 w-4 rounded-sm"
               style={{
@@ -1783,14 +1733,14 @@ function DesignStep({ state, engine }: StepProps) {
             />
             60–90 Hz: uncertain, left uncorrected
           </span>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             Abstention zones are hatched, not silently omitted.
           </span>
         </div>
         {busy && (
           <div className="mt-3">
             <ProgressBar value={state.progress} label="Design progress" />
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Solving band {Math.max(1, Math.round((state.progress / 100) * 14))} of 14 · previous
               filter stays active.
             </p>
@@ -1821,7 +1771,7 @@ function DesignStep({ state, engine }: StepProps) {
                     }
                     className="h-8 font-mono text-[11px]"
                   />
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     dB
                   </span>
                 </div>
@@ -1833,7 +1783,7 @@ function DesignStep({ state, engine }: StepProps) {
               <label className="text-[11px] font-medium" htmlFor="design-amount">
                 Amount
               </label>
-              <span className="font-mono text-[10px]">{correction.amount}%</span>
+              <span className="font-mono text-[11px]">{correction.amount}%</span>
             </div>
             <Slider
               id="design-amount"
@@ -1845,7 +1795,7 @@ function DesignStep({ state, engine }: StepProps) {
               onValueChange={([amount]) => setCorrection({ amount })}
               thumbLabel="Correction amount"
             />
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               0% equals bypass but keeps the filter. 100 / 75 / 50 snap.
             </p>
           </div>
@@ -1859,7 +1809,7 @@ function DesignStep({ state, engine }: StepProps) {
               <label htmlFor="design-match-level" className="text-[11px] font-medium">
                 Match L/R level (gain only)
               </label>
-              <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Cuts the louder channel with one broad gain band.
               </p>
             </div>
@@ -1875,13 +1825,13 @@ function DesignStep({ state, engine }: StepProps) {
               <label htmlFor="design-align-arrival" className="text-[11px] font-medium">
                 Align arrival times
               </label>
-              <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 {canAlign
                   ? `Measured L−R ${arrivalDifference.toFixed(2)} ms`
                   : 'Requires a measured L/R difference of at most 20 ms.'}
               </p>
               {canAlign && (
-                <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
               )}
             </div>
           </div>
@@ -1892,7 +1842,10 @@ function DesignStep({ state, engine }: StepProps) {
                 label="Latency mode"
                 value={correction.latency}
                 options={[
-                  { value: 'minimum', label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum' },
+                  {
+                    value: 'minimum',
+                    label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum',
+                  },
                   {
                     value: 'mixed',
                     label: 'Mixed — planned',
@@ -1917,10 +1870,10 @@ function DesignStep({ state, engine }: StepProps) {
             <span className="font-mono text-[24px] font-medium tabular-nums">
               {design ? design.latencyMs.toFixed(1) : '—'}
             </span>
-            <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               ms latency
             </span>
-            <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px]">
+            <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px]">
               Minimum phase
             </span>
           </div>
@@ -1978,7 +1931,7 @@ function DesignStep({ state, engine }: StepProps) {
               Hold to bypass
             </Button>
             {preview && (
-              <span className="rounded-full bg-[var(--nf-color-feedback-measuring-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-measuring)]">
+              <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="measuring">
                 Preview only, not saved
               </span>
             )}
@@ -2053,7 +2006,7 @@ function DesignStep({ state, engine }: StepProps) {
                     {design.room.bands.map((band, index) => (
                       <span
                         key={`${band.hz}-${index}`}
-                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
+                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                       >
                         {band.channel === 'left' ? 'L ' : band.channel === 'right' ? 'R ' : ''}
                         {band.hz.toFixed(0)} Hz · {band.gainDb.toFixed(1)} dB · Q{' '}
@@ -2062,7 +2015,7 @@ function DesignStep({ state, engine }: StepProps) {
                     ))}
                   </div>
                 </Details>
-                <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   Caps are enforced on the summed correction. Narrow nulls are never boosted.
                 </p>
               </div>
@@ -2114,7 +2067,7 @@ function ApplyStep({ state }: StepProps) {
             <KV key={label} label={label} value={value} />
           ))}
         </dl>
-        <p className="mt-3 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Measurement IRs stay on disk and are not deleted by activation.
         </p>
       </Panel>
@@ -2129,7 +2082,7 @@ function ApplyStep({ state }: StepProps) {
             />
             <span>
               <span className="block text-[11px] font-medium">Activate after saving</span>
-              <span className="block text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <span className="block text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Turns Correction on for {state.draft.setup.output}.
               </span>
             </span>
@@ -2142,16 +2095,16 @@ function ApplyStep({ state }: StepProps) {
             />
             <span>
               <span className="block text-[11px] font-medium">Verify after activating</span>
-              <span className="block text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <span className="block text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 One held-out point at the seat · about 40 s.
               </span>
             </span>
           </label>
-          <p className="mt-2 border-t border-[var(--nf-color-border-subtle)] pt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 border-t border-[var(--nf-color-border-subtle)] pt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Activation turns Correction on. Volume is unaffected. A 30 ms fade-in avoids a click.
           </p>
           {state.savedProfile && (
-            <p className="mt-2 flex items-center gap-1.5 text-[10px] text-[var(--nf-color-feedback-live)]">
+            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--nf-color-feedback-live)]">
               <Check className="h-3 w-3" aria-hidden="true" />
               Profile saved. Verify to mark it confident.
             </p>
@@ -2159,7 +2112,7 @@ function ApplyStep({ state }: StepProps) {
         </Panel>
 
         <Panel title="Compare preview" right="not saved">
-          <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
             Level-matched corrected / bypassed.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
@@ -2167,7 +2120,7 @@ function ApplyStep({ state }: StepProps) {
               <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
               Hold to bypass
             </Button>
-            <span className="self-center rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+            <span className="self-center rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
               Preview 60 s
             </span>
           </div>
@@ -2192,23 +2145,19 @@ function VerifyStep({ state, engine }: StepProps) {
     ? result.outcome === 'pass'
       ? {
           color: 'var(--nf-color-feedback-live)',
-          surface: 'var(--nf-color-feedback-live-surface)',
           label: 'Verified',
         }
       : result.outcome === 'marginal'
         ? {
             color: 'var(--nf-color-feedback-warning)',
-            surface: 'var(--nf-color-feedback-warning-surface)',
             label: 'Marginal',
           }
         : {
             color: 'var(--nf-color-feedback-danger)',
-            surface: 'var(--nf-color-feedback-danger-surface)',
             label: 'Failed',
           }
     : {
-        color: 'var(--nf-color-feedback-measuring)',
-        surface: 'var(--nf-color-feedback-measuring-surface)',
+        color: 'var(--nf-accent-ink)',
         label: 'Measuring',
       }
   return (
@@ -2216,14 +2165,14 @@ function VerifyStep({ state, engine }: StepProps) {
       <Panel title="Result" right={busy ? 'in progress' : 'held-out point'}>
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold"
-            style={{ background: tone.surface, color: tone.color }}
+            className="nf-badge !text-[11px]"
+            style={{ ['--nf-badge-tone' as string]: tone.color }}
             data-testid="verification-outcome"
           >
-            <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
+            <span className="nf-badge-dot" aria-hidden="true" />
             {tone.label}
           </span>
-          <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="ml-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {busy ? `${Math.round(state.progress)}%` : result ? '1 point · measured' : 'not run'}
           </span>
         </div>
@@ -2234,8 +2183,8 @@ function VerifyStep({ state, engine }: StepProps) {
           >
             {busy ? '—' : result ? result.rmsAfterDb.toFixed(1) : '—'}
           </span>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
-          <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
+          <span className="ml-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {result ? `was ${result.rmsBeforeDb.toFixed(2)} dB` : 'held-out point'} · 100–300 Hz
           </span>
         </div>
@@ -2255,15 +2204,15 @@ function VerifyStep({ state, engine }: StepProps) {
         {busy && (
           <div className="mt-3">
             <ProgressBar value={state.progress} label="Verification progress" />
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Seat point · one sweep with the correction active
             </p>
           </div>
         )}
         {result && (
           <p
-            className="mt-3 flex items-start gap-1.5 rounded-field px-2.5 py-2 text-[10px] leading-4"
-            style={{ background: tone.surface, color: tone.color }}
+            className="nf-notice mt-3 flex items-start gap-1.5 px-3 py-2 text-[11px] leading-4"
+            style={{ ['--nf-tone' as string]: tone.color }}
           >
             {result.outcome === 'pass' ? (
               <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
@@ -2277,7 +2226,7 @@ function VerifyStep({ state, engine }: StepProps) {
         )}
         {curves && (
           <p
-            className="mt-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
+            className="mt-2 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
             data-testid="verification-measured"
           >
             Correction stayed on during this sweep. After is the measured response, not the
@@ -2312,7 +2261,7 @@ function VerifyStep({ state, engine }: StepProps) {
             ).map(([label, channel]) =>
               channel ? (
                 <div key={label}>
-                  <p className="mb-1 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                  <p className="mb-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                     {label}
                   </p>
                   <ResponseCurve
@@ -2349,7 +2298,7 @@ function VerifyStep({ state, engine }: StepProps) {
             { label: 'after', colour: 'var(--nf-color-chart-series-corrected)' },
           ]}
         />
-        <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           {curves
             ? 'Measured at the seat with the correction active. Chart units dB · 1/6 oct · 20 Hz – 20 kHz.'
             : 'Same output, same microphone, 41 minutes after design. Chart units dB · 1/3 oct · 20 Hz – 20 kHz.'}
@@ -2455,7 +2404,7 @@ function QuickReviewStep({ state, engine }: StepProps) {
           )}
           <KV label="Latency" value={design ? `${design.latencyMs.toFixed(1)} ms` : '—'} />
         </dl>
-        <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Applying saves the profile, turns it on and runs one quick check. You can change the
           target or limits later in EQ.
         </p>
@@ -2472,7 +2421,7 @@ function QuickReviewStep({ state, engine }: StepProps) {
               {room.bands.map((band, index) => (
                 <span
                   key={`${band.hz}-${index}`}
-                  className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
+                  className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                 >
                   {band.channel === 'left' ? 'L ' : band.channel === 'right' ? 'R ' : ''}
                   {band.hz.toFixed(0)} Hz · {band.gainDb.toFixed(1)} dB · Q {band.q.toFixed(1)}

@@ -107,7 +107,7 @@ export function AccessibleDialog({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative z-10 max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-dialog border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-5 shadow-dialog',
+          'nf-dialog relative z-10 max-h-[calc(100dvh-2rem)] w-full overflow-y-auto p-6 animate-nf-rise-in',
           widthClass,
         )}
       >
@@ -120,7 +120,7 @@ export function AccessibleDialog({
             {description && (
               <p
                 id={descriptionId}
-                className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+                className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
               >
                 {description}
               </p>
@@ -128,7 +128,7 @@ export function AccessibleDialog({
           </div>
           <Button
             type="button"
-            variant="ghost"
+            variant="secondary"
             size="icon-sm"
             aria-label={closeLabel}
             onClick={() => closeRef.current()}

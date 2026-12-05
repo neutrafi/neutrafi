@@ -10,11 +10,12 @@ export function HudPanel() {
     >
       <SettingsCard>
         <div
-          className="rounded-control border border-[var(--accent-focus)] bg-[var(--nf-color-selection-bg)] px-3 py-2 text-[var(--nf-color-selection-fg)]"
+          data-selected="true"
+          className="nf-tile !rounded-[14px] px-4 py-3"
           data-testid="hud-style"
         >
           <span className="block text-[13px] font-medium">Compact bar</span>
-          <span className="block text-[11px] leading-4">
+          <span className="mt-0.5 block text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
             A slim bar at the bottom of the screen. It shows for 1.5 s after the last change.
           </span>
         </div>

@@ -12,7 +12,6 @@ import {
   type VerificationOutcome,
   type VerificationResult,
 } from '@/lib/survey'
-import { cn } from '@/lib/utils'
 
 function RoomVerifyScorecard({
   result,
@@ -27,22 +26,19 @@ function RoomVerifyScorecard({
     result.outcome === 'pass'
       ? {
           color: 'var(--nf-color-feedback-live)',
-          surface: 'var(--nf-color-feedback-live-surface)',
           label: 'Verified',
         }
       : result.outcome === 'marginal'
         ? {
             color: 'var(--nf-color-feedback-warning)',
-            surface: 'var(--nf-color-feedback-warning-surface)',
             label: 'Marginal',
           }
         : {
             color: 'var(--nf-color-feedback-danger)',
-            surface: 'var(--nf-color-feedback-danger-surface)',
             label: 'Failed',
           }
   return (
-    <section className="nf-card p-4" aria-labelledby="verify-scorecard-title">
+    <section className="nf-card p-5" aria-labelledby="verify-scorecard-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
           <p className="nf-eyebrow">Scorecard</p>
@@ -51,11 +47,11 @@ function RoomVerifyScorecard({
           </h2>
         </div>
         <span
-          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold"
-          style={{ background: tone.surface, color: tone.color }}
+          className="nf-badge !text-[11px]"
+          style={{ ['--nf-badge-tone' as string]: tone.color }}
           data-testid="verify-role-outcome"
         >
-          <span className="h-1 w-1 rounded-full bg-current" aria-hidden="true" />
+          <span className="nf-badge-dot" aria-hidden="true" />
           {tone.label}
         </span>
       </div>
@@ -66,8 +62,8 @@ function RoomVerifyScorecard({
         >
           {result.rmsAfterDb.toFixed(1)}
         </span>
-        <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
-        <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+        <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">dB RMS</span>
+        <span className="ml-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           was {result.rmsBeforeDb.toFixed(1)} dB · 0.5–10 kHz
         </span>
       </div>
@@ -77,16 +73,16 @@ function RoomVerifyScorecard({
             key={row.label}
             className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1.5 last:border-b-0"
           >
-            <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{row.label}</dt>
-            <dd className="font-mono text-[10px] tabular-nums">
+            <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{row.label}</dt>
+            <dd className="font-mono text-[11px] tabular-nums">
               {row.before} → {row.after}
             </dd>
           </div>
         ))}
       </dl>
       <p
-        className="mt-3 rounded-field px-2.5 py-2 text-[10px] leading-4"
-        style={{ background: tone.surface, color: tone.color }}
+        className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
+        style={{ ['--nf-tone' as string]: tone.color }}
       >
         {result.note}
       </p>
@@ -175,7 +171,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="nf-page">
-      <Button variant="ghost" size="sm" onClick={onBack}>
+      <Button variant="secondary" size="sm" onClick={onBack}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         Calibrate
       </Button>
@@ -189,7 +185,8 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
 
       {room?.stale && (
         <div
-          className="mt-4 flex items-start gap-2 rounded-panel border border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] px-3 py-2"
+          data-tone="warning"
+          className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5"
           role="status"
         >
           <AlertTriangle
@@ -197,19 +194,17 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
             aria-hidden="true"
           />
           <div>
-            <p className="text-[11px] font-semibold text-[var(--nf-color-feedback-warning)]">
-              Room changed
-            </p>
-            <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
-              The drift fingerprint moved since the last measurement. Quick re-verify one point, or run a
-              new measurement if the furniture moved.
+            <p className="text-[12px] font-semibold">Room changed</p>
+            <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+              The drift fingerprint moved since the last measurement. Quick re-verify one point, or
+              run a new measurement if the furniture moved.
             </p>
           </div>
         </div>
       )}
 
       {!profile ? (
-        <div className="mt-5 rounded-panel border border-dashed border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] p-6">
+        <div className="nf-card mt-5 p-6">
           <h2 className="text-[16px] font-semibold">No room profile to verify.</h2>
           <p className="mt-1 text-[12px] text-[var(--nf-color-text-secondary)]">
             Measure your room first; verification compares against a saved baseline.
@@ -221,7 +216,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
       ) : (
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
           <div className="flex flex-col gap-4">
-            <section className="nf-card p-4" aria-labelledby="verify-profile-title">
+            <section className="nf-card p-5" aria-labelledby="verify-profile-title">
               <div className="flex items-baseline justify-between gap-2">
                 <div>
                   <p className="nf-eyebrow">Saved profile</p>
@@ -247,8 +242,8 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                     key={label}
                     className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1.5 last:border-b-0"
                   >
-                    <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-                    <dd className="font-mono text-[10px] tabular-nums">{value}</dd>
+                    <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+                    <dd className="font-mono text-[11px] tabular-nums">{value}</dd>
                   </div>
                 ))}
               </dl>
@@ -270,36 +265,31 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                   Full verification · 3 points, ~3 min
                 </Button>
               </div>
-              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Quick re-verify uses one held-out point at the seat. The microphone and output must
                 match the profile.
               </p>
             </section>
 
-            <section className="nf-card p-4" aria-labelledby="verify-mock-title">
+            <section className="nf-card p-5" aria-labelledby="verify-mock-title">
               <p className="nf-eyebrow">Mock outcome</p>
               <h2 id="verify-mock-title" className="mt-1 text-[13px] font-semibold">
                 Result state to review
               </h2>
-              <div className="mt-2 flex gap-1.5">
+              <div className="nf-segmented mt-2" role="group" aria-label="Mock outcome">
                 {outcomes.map((item) => (
                   <button
                     key={item.value}
                     type="button"
                     aria-pressed={outcome === item.value}
                     onClick={() => setOutcome(item.value)}
-                    className={cn(
-                      'rounded-chip border px-2 py-1 text-[10px] font-medium transition-colors',
-                      outcome === item.value
-                        ? 'border-[var(--nf-color-text-primary)] bg-[var(--nf-color-text-primary)] text-[var(--nf-color-surface-base)]'
-                        : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-                    )}
+                    className="nf-segment"
                   >
                     {item.label}
                   </button>
                 ))}
               </div>
-              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                 Changing this only picks which designed scorecard to show. No audio is measured in
                 the browser preview.
               </p>
@@ -308,29 +298,26 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
 
           <div className="flex flex-col gap-4">
             {phase === 'running' && (
-              <section className="nf-card p-4" aria-labelledby="verify-running-title">
+              <section className="nf-card p-5" aria-labelledby="verify-running-title">
                 <div className="flex items-baseline justify-between">
                   <h2 id="verify-running-title" className="text-[15px] font-semibold">
                     Running {mode === 'quick' ? 'quick re-verify' : 'full verification'}
                   </h2>
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                  <span className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                     {progress}%
                   </span>
                 </div>
                 <div
-                  className="nf-meter-track mt-3 h-2.5"
+                  className="nf-meter-track mt-3 h-2"
                   role="progressbar"
                   aria-label="Verification progress"
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={progress}
                 >
-                  <span
-                    className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--nf-color-feedback-measuring)]"
-                    style={{ width: `calc(${progress}% - 2px)` }}
-                  />
+                  <span className="nf-meter-fill" style={{ width: `${progress}%` }} />
                 </div>
-                <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                   {mode === 'quick' ? 'Point 1 of 1' : 'Point 1 of 3'} · listening for the sweep ·
                   do not move the mic
                 </p>
@@ -350,7 +337,7 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
             )}
 
             {phase === 'idle' && (
-              <section className="nf-card p-4" aria-labelledby="verify-idle-title">
+              <section className="nf-card p-5" aria-labelledby="verify-idle-title">
                 <h2 id="verify-idle-title" className="text-[15px] font-semibold">
                   Result appears here
                 </h2>
@@ -359,18 +346,18 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
                   latency and clipping against the saved baseline. Accepting updates the profile
                   confidence and date.
                 </p>
-                <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   A below-threshold result is shown, never hidden. Fail offers “Keep previous”.
                 </p>
               </section>
             )}
 
-            <section className="nf-card p-4" aria-labelledby="verify-curve-title">
+            <section className="nf-card p-5" aria-labelledby="verify-curve-title">
               <div className="flex items-baseline justify-between gap-2">
                 <h2 id="verify-curve-title" className="text-[15px] font-semibold">
                   Response overlay
                 </h2>
-                <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                   before · target · after
                 </span>
               </div>
@@ -387,7 +374,8 @@ export function VerifyPage({ onBack }: { onBack: () => void }) {
               {accepted && (
                 <p
                   role="status"
-                  className="mt-2 flex items-center gap-1.5 rounded-field bg-[var(--nf-color-feedback-live-surface)] px-2.5 py-2 text-[10px] text-[var(--nf-color-feedback-live)]"
+                  data-tone="live"
+                  className="nf-notice mt-2 flex items-center gap-1.5 px-3 py-2 text-[11px]"
                 >
                   <Check className="h-3 w-3" aria-hidden="true" />
                   Verified · profile confidence and date updated.

@@ -58,24 +58,26 @@ export function ProfileChip({
         aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          'inline-flex items-center gap-2 rounded-full border border-[var(--nf-profilechip-border)] bg-[var(--nf-profilechip-bg)] text-left transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-          compact ? 'h-7 max-w-[220px] px-2.5' : 'h-8 max-w-[280px] px-3',
+          'nf-control inline-flex items-center gap-2 rounded-full text-left',
+          compact ? 'h-7 max-w-[220px] px-2.5' : 'h-8 max-w-[280px] pl-3 pr-2.5',
         )}
         data-testid="profile-chip"
       >
         <span
           className={cn(
-            'h-1.5 w-1.5 shrink-0 rounded-full',
-            active.kind === 'flat' ? 'bg-[var(--nf-color-text-tertiary)]' : 'bg-[var(--accent)]',
+            'h-2 w-2 shrink-0 rounded-full',
+            active.kind === 'flat'
+              ? 'bg-[var(--nf-color-text-tertiary)]'
+              : 'bg-[var(--accent)] shadow-[0_0_6px_var(--nf-glow)]',
           )}
           aria-hidden="true"
         />
-        <span className="min-w-0 truncate text-[12px] font-medium text-foreground">
+        <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
           {active.name}
         </span>
         <ChevronDown
           className={cn(
-            'h-3 w-3 shrink-0 text-[var(--nf-color-text-tertiary)]',
+            'h-3.5 w-3.5 shrink-0 text-[var(--nf-color-text-tertiary)] transition-transform',
             open && 'rotate-180',
           )}
           aria-hidden="true"
@@ -87,9 +89,9 @@ export function ProfileChip({
           id={menuId}
           role="menu"
           aria-label="Profiles"
-          className="absolute right-0 z-50 mt-1.5 w-[286px] rounded-control border border-[var(--nf-color-border-strong)] bg-popover p-1 shadow-overlay animate-nf-rise-in"
+          className="nf-menu absolute right-0 z-50 mt-2 w-[286px] animate-nf-rise-in"
         >
-          <p className="nf-eyebrow px-2.5 pb-1 pt-1.5">Profiles</p>
+          <p className="nf-eyebrow px-2.5 pb-1.5 pt-1">Profiles</p>
           {list.map((profile) => {
             const selected = profile.id === active.id
             return (
@@ -104,30 +106,27 @@ export function ProfileChip({
                   buttonRef.current?.focus()
                 }}
                 className={cn(
-                  'flex w-full items-start gap-2 rounded-chip px-2 py-1.5 text-left transition-colors',
+                  'nf-menu-item flex w-full items-start gap-2 px-2.5 py-2 text-left transition-colors',
                   selected
-                    ? 'bg-[var(--nf-color-selection-bg)] text-[var(--nf-color-selection-fg)]'
+                    ? 'bg-[var(--nf-color-action-ghost-bg-hover)]'
                     : 'hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
                 )}
               >
                 <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
                   {selected && (
-                    <Check
-                      className="h-3 w-3 text-[var(--nf-color-feedback-live)]"
-                      aria-hidden="true"
-                    />
+                    <Check className="h-3 w-3 text-[var(--nf-accent-ink)]" aria-hidden="true" />
                   )}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[12px] font-medium">{profile.name}</span>
-                  <span className="block font-mono text-[10px] leading-4 opacity-70">
+                  <span className="block truncate text-[13px] font-medium">{profile.name}</span>
+                  <span className="block text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                     {profile.meta}
                   </span>
                 </span>
               </button>
             )
           })}
-          <div className="my-1 h-px bg-[var(--nf-color-border-subtle)]" />
+          <div className="-mx-1.5 my-1.5 h-px bg-[var(--nf-color-border-subtle)]" />
           <button
             type="button"
             role="menuitem"
@@ -135,7 +134,7 @@ export function ProfileChip({
               setOpen(false)
               setManaging(true)
             }}
-            className="w-full rounded-chip px-2.5 py-1.5 text-left text-[12px] font-medium transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+            className="nf-menu-item w-full px-2.5 py-2 text-left text-[13px] font-medium transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
           >
             Manage profiles…
           </button>

@@ -40,8 +40,8 @@ export function PrivacyPanel() {
           Saved in Neutrafi&apos;s data folder on this computer.
         </Row>
         <Row label="Measurement recordings">
-          Raw sweeps from your microphone are kept in the same folder so a measurement can be resumed.
-          Nothing is recorded outside a measurement.
+          Raw sweeps from your microphone are kept in the same folder so a measurement can be
+          resumed. Nothing is recorded outside a measurement.
         </Row>
         <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
         <Row label="Phone link">Only when Remote is on, and only on your local network.</Row>

@@ -1311,6 +1311,303 @@ textarea {
   }
 }
 
+/* --- Calibrate/Settings/primitives (Liquid Glass parity) --- */
+
+/* Header tools: one glass capsule holds the profile, status and gear; the
+   controls inside it lose their own glass and only highlight on hover. */
+.nf-toolgroup .nf-control {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.nf-toolgroup :where(button).nf-control:hover:not(:disabled) {
+  filter: none;
+  background: var(--nf-color-action-ghost-bg-hover);
+}
+
+/* Accent as text: accentHi on dark glass, the accent itself on light. */
+:root {
+  --nf-accent-ink: var(--accent);
+  --nf-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%235a5a5f' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+[data-theme='dark'],
+[data-mode='dark'],
+[data-platform='plugin'] {
+  --nf-accent-ink: var(--nf-accent-hi);
+  --nf-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%23b4b4ba' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* Inner tile inside a card: a faint ink tint and a soft rim (stepTile "todo"). */
+.nf-tile {
+  border: 1px solid var(--nf-color-border-subtle);
+  border-radius: var(--nf-radius-panel);
+  background: color-mix(in srgb, var(--nf-color-text-primary) 4%, transparent);
+}
+
+:where(button, a, label).nf-tile {
+  transition:
+    background-color var(--nf-duration-fast) var(--nf-ease-standard),
+    border-color var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+:where(button, a, label).nf-tile:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--nf-color-text-primary) 7%, transparent);
+}
+
+/* The chosen tile: raised control glass with an accent rim and glow (stepTile "current"). */
+.nf-tile[data-selected='true'],
+.nf-tile[aria-checked='true'],
+.nf-tile[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: linear-gradient(180deg, var(--nf-glass-control-top), var(--nf-glass-control-bottom));
+  box-shadow:
+    0 4px 18px color-mix(in srgb, var(--accent) 22%, transparent),
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-1);
+}
+
+/* Recessed well for code, logs and readouts (the segmented-track recipe). */
+.nf-well {
+  border-radius: var(--nf-radius-field);
+  background: var(--nf-color-surface-sunken);
+  box-shadow: var(--nf-inset-recess);
+}
+
+/* Notice strip (the popover's room strip): tone-tinted glass, ink text, tone icon. */
+.nf-notice {
+  --nf-tone: var(--nf-color-text-tertiary);
+  border: 1px solid color-mix(in srgb, var(--nf-tone) 30%, transparent);
+  border-radius: var(--nf-radius-panel);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nf-tone) 15%, transparent),
+    color-mix(in srgb, var(--nf-tone) 8%, transparent)
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--nf-glass-spec) 50%, transparent);
+  color: var(--nf-color-text-primary);
+}
+
+.nf-notice[data-tone='live'],
+.nf-tone-text[data-tone='live'] {
+  --nf-tone: var(--nf-color-feedback-live);
+}
+
+.nf-notice[data-tone='warning'],
+.nf-tone-text[data-tone='warning'] {
+  --nf-tone: var(--nf-color-feedback-warning);
+}
+
+.nf-notice[data-tone='danger'],
+.nf-tone-text[data-tone='danger'] {
+  --nf-tone: var(--nf-color-feedback-danger);
+}
+
+.nf-notice[data-tone='measuring'],
+.nf-tone-text[data-tone='measuring'] {
+  --nf-tone: var(--nf-color-feedback-measuring);
+}
+
+.nf-notice[data-tone='accent'],
+.nf-tone-text[data-tone='accent'] {
+  --nf-tone: var(--accent);
+}
+
+.nf-tone-text,
+.nf-notice > svg:first-child {
+  color: var(--nf-tone, var(--nf-color-text-tertiary));
+}
+
+/* Radio mark: a recessed ring that lights up in the accent when chosen. */
+.nf-radio {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--nf-color-border-strong);
+  border-radius: 9999px;
+  background: var(--nf-color-surface-sunken);
+  box-shadow: var(--nf-inset-recess);
+  color: var(--accent-fg);
+}
+
+.nf-radio[data-checked='true'] {
+  border-color: transparent;
+  background: var(--nf-accent-fill);
+  box-shadow:
+    0 1px 6px var(--nf-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.nf-badge[data-tone='warning'] {
+  --nf-badge-tone: var(--nf-color-feedback-warning);
+}
+
+.nf-badge[data-tone='accent'] {
+  --nf-badge-tone: var(--accent);
+}
+
+/* Text field: a recessed capsule (Input and plain text inputs). */
+.nf-field {
+  border: 1px solid var(--nf-color-border-default);
+  border-radius: var(--nf-radius-control);
+  background: var(--nf-color-surface-sunken);
+  box-shadow: var(--nf-inset-recess);
+  color: var(--nf-color-text-primary);
+  transition: border-color var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-field:focus,
+.nf-field:focus-visible {
+  border-color: var(--accent-focus);
+}
+
+/* Native <select>: a glass capsule button with a chevron, like the profile chip. */
+.nf-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 0 30px 0 12px;
+  border: 1px solid var(--nf-glass-rim);
+  border-radius: var(--nf-radius-control);
+  background:
+    var(--nf-chevron) no-repeat right 11px center / 11px 11px,
+    linear-gradient(180deg, var(--nf-glass-control-top), var(--nf-glass-control-bottom));
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-1);
+  color: var(--nf-color-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.nf-select:hover:not(:disabled) {
+  filter: brightness(var(--nf-hover-brightness));
+}
+
+.nf-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+/* Overlay glass: dialogs, sheets, menus and the floating action bar. */
+.nf-dialog,
+.nf-menu,
+.nf-floating-bar {
+  border: 1px solid var(--nf-glass-rim);
+  background:
+    linear-gradient(180deg, var(--nf-glass-sheen), transparent 120px),
+    var(--nf-color-surface-overlay);
+  -webkit-backdrop-filter: var(--nf-glass-blur);
+  backdrop-filter: var(--nf-glass-blur);
+}
+
+.nf-dialog {
+  border-radius: var(--nf-radius-dialog);
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-dialog);
+}
+
+/* Menus are rounded glass panels, never capsules. */
+.nf-menu {
+  border-radius: var(--nf-radius-panel);
+  padding: 6px;
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-overlay);
+}
+
+.nf-menu-item {
+  border-radius: 10px;
+}
+
+.nf-floating-bar {
+  border-radius: var(--nf-radius-card);
+  box-shadow:
+    inset 0 1px 0 var(--nf-glass-spec),
+    var(--nf-shadow-overlay);
+}
+
+/* Step badges: done = lit accent disc, current = accent ring, todo = ink ring. */
+.nf-step-badge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid color-mix(in srgb, var(--nf-color-text-primary) 30%, transparent);
+  border-radius: 9999px;
+  color: var(--nf-color-text-tertiary);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.nf-step-badge[data-state='current'] {
+  border: 2px solid var(--accent);
+  color: var(--nf-accent-ink);
+  box-shadow: 0 0 8px var(--nf-glow);
+}
+
+.nf-step-badge[data-state='done'] {
+  border: 0;
+  background: var(--nf-accent-fill);
+  color: var(--accent-fg);
+  box-shadow:
+    0 2px 8px var(--nf-glow),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* Status-coloured meter fills keep the glow recipe. */
+.nf-meter-fill[data-tone='live'] {
+  background: var(--nf-color-meter-headroom);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--nf-color-meter-headroom) 45%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.nf-meter-fill[data-tone='warning'] {
+  background: var(--nf-color-meter-warn);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--nf-color-meter-warn) 45%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.nf-meter-fill[data-tone='danger'] {
+  background: var(--nf-color-meter-clip);
+  box-shadow:
+    0 0 10px color-mix(in srgb, var(--nf-color-meter-clip) 45%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+/* Destructive button: a lit red pill, same recipe as the accent pill. */
+.nf-danger-fill {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nf-color-action-destructive-bg), #ffffff 12%),
+    var(--nf-color-action-destructive-bg)
+  );
+  color: var(--nf-color-action-destructive-fg);
+  box-shadow:
+    0 3px 12px color-mix(in srgb, var(--nf-color-action-destructive-bg) 35%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition: filter var(--nf-duration-fast) var(--nf-ease-standard);
+}
+
+.nf-danger-fill:where(button, a):hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.nf-danger-fill:where(button, a):active:not(:disabled) {
+  filter: brightness(0.94);
+}
+
 /* --- Popover/OSD (Liquid Glass parity) --- */
 /* drawPopover and drawOsd in design/figcraft/pages/28-liquid-glass.mjs. */
 

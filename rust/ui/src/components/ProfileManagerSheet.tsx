@@ -148,34 +148,42 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
           <Button variant="secondary" onClick={importProfile}>
             Import…
           </Button>
-          <Button variant="secondary" onClick={onClose}>
-            Done
-          </Button>
+          <Button onClick={onClose}>Done</Button>
         </>
       }
     >
       {error && (
-        <p role="alert" className="mb-2 text-[12px] text-[var(--nf-color-feedback-danger)]">
+        <p
+          role="alert"
+          data-tone="danger"
+          className="nf-notice mb-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
+        >
           {error}
         </p>
       )}
       {notice && !error && (
-        <p role="status" className="mb-2 text-[12px]" data-testid="manage-profiles-notice">
+        <p
+          role="status"
+          data-tone="live"
+          className="nf-notice mb-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
+          data-testid="manage-profiles-notice"
+        >
           {notice}
         </p>
       )}
-      {list === null && !error && <p className="text-[12px]">Loading profiles…</p>}
-      <ul className="flex flex-col gap-1.5" aria-label="Profiles">
+      {list === null && !error && (
+        <p className="text-[12px] text-[var(--nf-color-text-secondary)]">Loading profiles…</p>
+      )}
+      <ul
+        className="nf-tile divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden !rounded-[14px] empty:hidden"
+        aria-label="Profiles"
+      >
         {profiles.map((profile) => {
           const isActive = profile.id === list?.activeId
           const blocked = deleteBlockedReason(profile.id, list?.activeId ?? null, profiles.length)
           const isEditing = editing?.id === profile.id
           return (
-            <li
-              key={profile.id}
-              data-testid={`manage-row-${profile.id}`}
-              className="rounded-control border border-[var(--nf-color-border-default)] px-3 py-2"
-            >
+            <li key={profile.id} data-testid={`manage-row-${profile.id}`} className="px-4 py-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-0 flex-1">
                   {isEditing ? (
@@ -203,7 +211,7 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
                             setEditing(null)
                           }
                         }}
-                        className="h-8 min-w-0 flex-1 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 text-[13px]"
+                        className="nf-field h-8 min-w-0 flex-1 px-3.5 text-[13px]"
                       />
                       <Button type="submit" size="sm">
                         Save
@@ -219,15 +227,26 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
                     </form>
                   ) : (
                     <>
-                      <p className="truncate text-[13px] font-medium">
-                        {profile.name}
+                      <p className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
+                        <span
+                          className={
+                            isActive
+                              ? 'h-2 w-2 shrink-0 rounded-full bg-[var(--accent)] shadow-[0_0_6px_var(--nf-glow)]'
+                              : 'h-2 w-2 shrink-0 rounded-full bg-[var(--nf-color-border-strong)]'
+                          }
+                          aria-hidden="true"
+                        />
+                        <span className="truncate">{profile.name}</span>
                         {isActive && (
-                          <span className="ml-2 text-[10px] font-normal text-[var(--nf-color-text-secondary)]">
+                          <span
+                            className="nf-badge !h-5 shrink-0 !px-2 !text-[10.5px]"
+                            data-tone="accent"
+                          >
                             Active
                           </span>
                         )}
                       </p>
-                      <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
+                      <p className="mt-0.5 pl-4 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                         {profile.meta}
                       </p>
                     </>
@@ -273,15 +292,20 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
                 )}
               </div>
               {blocked && !isEditing && (
-                <p className="mt-1 text-[10px] text-[var(--nf-color-text-tertiary)]">{blocked}</p>
+                <p className="mt-1.5 pl-4 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  {blocked}
+                </p>
               )}
               {confirmDelete === profile.id && (
                 <div
-                  className="mt-2 flex flex-wrap items-center gap-2"
+                  data-tone="danger"
+                  className="nf-notice mt-2.5 flex flex-wrap items-center gap-2 px-3 py-2"
                   role="group"
                   aria-label="Confirm delete"
                 >
-                  <span className="text-[12px]">Delete {profile.name}? This cannot be undone.</span>
+                  <span className="mr-auto text-[12px]">
+                    Delete {profile.name}? This cannot be undone.
+                  </span>
                   <Button
                     size="sm"
                     variant="destructive"

@@ -1,7 +1,6 @@
 import { ChevronLeft, Gauge, SlidersHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SURVEY_FLOWS, type SurveyFlow } from '@/lib/survey'
-import { cn } from '@/lib/utils'
 
 interface SurveyModeChoiceProps {
   onChoose: (flow: SurveyFlow) => void
@@ -41,23 +40,20 @@ const CARDS: ReadonlyArray<{
 /** First screen after "New measurement": choose Quick or Detailed (decision 18). */
 export function SurveyModeChoice({ onChoose, onBack }: SurveyModeChoiceProps) {
   return (
-    <div
-      className="flex min-h-[calc(100vh-52px)] flex-col bg-[var(--nf-color-surface-base)]"
-      data-testid="survey-mode-choice"
-    >
-      <div className="flex items-center gap-2 border-b border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-raised)] px-4 py-2">
-        <Button variant="ghost" size="xs" onClick={onBack}>
-          <ChevronLeft className="h-3 w-3" aria-hidden="true" />
+    <div className="flex min-h-[calc(100vh-52px)] flex-col" data-testid="survey-mode-choice">
+      <div className="flex items-center gap-3 px-5 pt-3">
+        <Button variant="secondary" size="sm" onClick={onBack}>
+          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Calibrate
         </Button>
-        <p className="text-[12px] font-semibold leading-4">New measurement</p>
+        <p className="text-[13px] font-semibold leading-[18px]">New measurement</p>
       </div>
-      <div className="flex-1 px-4 py-8">
+      <div className="flex-1 px-5 py-8">
         <div className="mx-auto w-full max-w-[860px]">
-          <h1 className="text-[20px] font-semibold leading-7 tracking-[-0.02em]">
+          <h1 className="font-display text-[22px] font-semibold leading-7 tracking-[-0.02em]">
             How much do you want to do?
           </h1>
-          <p className="mt-1 max-w-[62ch] text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-1.5 max-w-[62ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
             Both modes measure your room with the same engine. Quick keeps the choices to a minimum;
             Detailed lets you decide each step.
           </p>
@@ -76,13 +72,8 @@ export function SurveyModeChoice({ onChoose, onBack }: SurveyModeChoiceProps) {
                   type="button"
                   onClick={() => onChoose(card.flow)}
                   data-testid={`survey-mode-${card.flow}`}
-                  className={cn(
-                    'flex flex-col rounded-card border bg-[var(--nf-color-surface-raised)] p-5 text-left shadow-raised transition-colors',
-                    'hover:bg-[var(--nf-color-surface-sunken)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]',
-                    recommended
-                      ? 'border-[var(--accent)]'
-                      : 'border-[var(--nf-color-border-default)]',
-                  )}
+                  data-selected={recommended}
+                  className="nf-tile flex flex-col !rounded-card p-5 text-left"
                 >
                   <span className="flex items-center gap-2">
                     <Icon
@@ -91,20 +82,20 @@ export function SurveyModeChoice({ onChoose, onBack }: SurveyModeChoiceProps) {
                     />
                     <span className="text-[16px] font-semibold">{card.title}</span>
                     {card.badge && (
-                      <span className="rounded-full bg-[var(--accent-subtle)] px-2 py-0.5 text-[10px] font-semibold text-[var(--accent-subtle-fg)]">
+                      <span className="rounded-full bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--nf-accent-ink)]">
                         {card.badge}
                       </span>
                     )}
                   </span>
-                  <span className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-primary)]">
+                  <span className="mt-2 text-[12px] font-medium tabular-nums text-[var(--nf-color-text-primary)]">
                     {info.positions} positions · about {info.minutes} minutes
                   </span>
-                  <ul className="mt-3 space-y-1.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                  <ul className="mt-3 space-y-1.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
                     {card.points.map((point) => (
                       <li key={point}>{point}</li>
                     ))}
                   </ul>
-                  <span className="mt-4 text-[11px] font-medium text-[var(--accent)]">
+                  <span className="mt-4 text-[12px] font-semibold text-[var(--nf-accent-ink)]">
                     Start {card.title.toLowerCase()} measurement
                   </span>
                 </button>

@@ -34,7 +34,7 @@ export function ToastDock({ message, className }: { message?: DockMessage; class
       aria-live="polite"
       data-testid="toast"
       className={cn(
-        'min-w-0 truncate font-mono text-[10px] leading-none',
+        'min-w-0 truncate font-mono text-[11px] leading-none',
         tone === 'good'
           ? 'text-[var(--nf-color-feedback-live)]'
           : tone === 'error'

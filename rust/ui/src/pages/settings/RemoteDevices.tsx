@@ -115,7 +115,7 @@ export function RemoteDevices() {
               phone.
             </p>
           </div>
-          <label className="flex items-center gap-2 rounded-control border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-3 py-2">
+          <label className="nf-tile flex items-center gap-3 !rounded-full py-1.5 pl-4 pr-1.5">
             <span className="text-[12px] font-medium">
               {enabled ? 'Remote is on' : 'Remote is off'}
             </span>
@@ -129,12 +129,12 @@ export function RemoteDevices() {
         </div>
 
         <details className="mt-4">
-          <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--accent)] hover:underline">
+          <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--nf-accent-ink)] hover:underline">
             Details
           </summary>
-          <dl className="mt-3 grid gap-2 font-mono text-[10px] text-[var(--nf-color-text-secondary)] sm:grid-cols-2">
-            <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-              <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+          <dl className="mt-3 grid gap-2 font-mono text-[11px] text-[var(--nf-color-text-secondary)] sm:grid-cols-2">
+            <div className="nf-tile !rounded-[14px] px-2.5 py-2">
+              <dt className="text-[11px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
                 Network
               </dt>
               <dd className="mt-0.5 break-all">
@@ -143,8 +143,8 @@ export function RemoteDevices() {
                   : 'LAN only · not listening'}
               </dd>
             </div>
-            <div className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-              <dt className="text-[10px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
+            <div className="nf-tile !rounded-[14px] px-2.5 py-2">
+              <dt className="text-[11px] uppercase tracking-[0.08em] text-[var(--nf-color-text-tertiary)]">
                 Security fingerprint
               </dt>
               <dd className="mt-0.5 break-all">
@@ -186,7 +186,8 @@ export function RemoteDevices() {
         {error ? (
           <p
             role="alert"
-            className="mt-3 rounded-field border border-[var(--nf-color-feedback-warning)] px-2.5 py-2 text-[11px] text-[var(--nf-color-feedback-warning)]"
+            data-tone="warning"
+            className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
           >
             {error}
           </p>
@@ -213,18 +214,20 @@ export function RemoteDevices() {
             {devices.map((device) => (
               <li key={device.id} className="flex flex-wrap items-center gap-3 py-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 text-[12px] font-medium">
+                  <p className="flex items-center gap-2 text-[13px] font-medium">
                     {device.label}
                     {device.connected && (
                       <span
                         data-testid={`device-connected-${device.id}`}
-                        className="rounded-control bg-[var(--nf-color-feedback-live-surface)] px-1.5 py-0.5 font-mono text-[10px] font-normal uppercase tracking-wide text-[var(--nf-color-feedback-live)]"
+                        data-tone="live"
+                        className="nf-badge !h-5 !gap-1.5 !px-2 !text-[10.5px]"
                       >
+                        <span className="nf-badge-dot !h-1.5 !w-1.5" aria-hidden="true" />
                         Connected now
                       </span>
                     )}
                   </p>
-                  <p className="mt-0.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <p className="mt-0.5 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     Paired {formatWhen(device.pairedAt)} · Last seen {formatWhen(device.lastSeenAt)}
                   </p>
                 </div>

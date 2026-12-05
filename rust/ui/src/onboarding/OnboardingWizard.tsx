@@ -10,7 +10,6 @@ import {
   type HostPermissions,
 } from '@/lib/hostApi'
 import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
-import { cn } from '@/lib/utils'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
 
@@ -89,11 +88,9 @@ export function OnboardingWizard() {
           <li
             key={label}
             aria-current={index === step ? 'step' : undefined}
-            className={cn(
-              'h-1 flex-1 rounded-full',
-              index <= step ? 'bg-[var(--accent)]' : 'bg-[var(--nf-color-border-default)]',
-            )}
+            className="nf-meter-track h-1.5 flex-1"
           >
+            {index <= step && <span className="nf-meter-fill w-full" aria-hidden="true" />}
             <span className="sr-only">{`${label}${index < step ? ' (done)' : ''}`}</span>
           </li>
         ))}
@@ -142,7 +139,7 @@ function OutputStep() {
         Pick the speakers or headphones you listen on. Neutrafi corrects what plays through it.
       </p>
       {error && (
-        <p role="alert" className="mt-2 text-[12px] text-[var(--nf-color-feedback-danger)]">
+        <p role="alert" className="nf-notice mt-2 px-3 py-2 text-[12px]" data-tone="danger">
           {error}
         </p>
       )}
@@ -150,7 +147,7 @@ function OutputStep() {
       {devices?.length === 0 && (
         <p className="mt-3 text-[12px]">No connected output found. Plug one in, then reopen.</p>
       )}
-      <div role="radiogroup" aria-label="Output device" className="mt-3 flex flex-col gap-1.5">
+      <div role="radiogroup" aria-label="Output device" className="mt-3 flex flex-col gap-2">
         {devices?.map((device) => {
           const selected = device.id === activeId
           return (
@@ -160,15 +157,11 @@ function OutputStep() {
               role="radio"
               aria-checked={selected}
               onClick={() => void choose(device.id)}
-              className={cn(
-                'flex items-center justify-between gap-3 rounded-control border px-3 py-2 text-left text-[13px] transition-colors',
-                selected
-                  ? 'border-[var(--accent-focus)] bg-[var(--nf-color-selection-bg)] text-[var(--nf-color-selection-fg)]'
-                  : 'border-[var(--nf-color-border-default)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-              )}
+              className="nf-tile flex items-center gap-3 !rounded-[14px] px-3.5 py-2.5 text-left text-[13px]"
             >
-              <span className="min-w-0 truncate font-medium">{device.name}</span>
-              <span className="shrink-0 text-[11px]">
+              <span className="nf-radio" data-checked={selected} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate font-medium">{device.name}</span>
+              <span className="shrink-0 text-[11px] tabular-nums text-[var(--nf-color-text-secondary)]">
                 {device.transport} · {(device.sampleRate / 1000).toFixed(1)} kHz
               </span>
             </button>
@@ -222,11 +215,11 @@ function PermissionsStep() {
         <p className="nf-meta">Browser preview: these statuses are simulated.</p>
       )}
       {error && (
-        <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
+        <p role="alert" className="nf-notice px-3 py-2 text-[12px]" data-tone="danger">
           {error}
         </p>
       )}
-      <div className="rounded-control border border-[var(--nf-color-border-default)] p-3">
+      <div className="nf-tile !rounded-[14px] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[13px] font-medium">Microphone</p>
@@ -251,7 +244,7 @@ function PermissionsStep() {
           </div>
         </div>
       </div>
-      <div className="rounded-control border border-[var(--nf-color-border-default)] p-3">
+      <div className="nf-tile !rounded-[14px] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-[13px] font-medium">System audio</p>
@@ -298,11 +291,7 @@ function CorrectionStep({
 }) {
   return (
     <div data-testid="wizard-step-correction">
-      <div
-        role="radiogroup"
-        aria-label="How to correct your sound"
-        className="flex flex-col gap-1.5"
-      >
+      <div role="radiogroup" aria-label="How to correct your sound" className="flex flex-col gap-2">
         {CHOICES.map((item) => (
           <button
             key={item.id}
@@ -310,15 +299,19 @@ function CorrectionStep({
             role="radio"
             aria-checked={choice === item.id}
             onClick={() => onChoice(item.id)}
-            className={cn(
-              'rounded-control border px-3 py-2 text-left transition-colors',
-              choice === item.id
-                ? 'border-[var(--accent-focus)] bg-[var(--nf-color-selection-bg)] text-[var(--nf-color-selection-fg)]'
-                : 'border-[var(--nf-color-border-default)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
-            )}
+            className="nf-tile flex items-start gap-3 !rounded-[14px] px-3.5 py-3 text-left"
           >
-            <span className="block text-[13px] font-medium">{item.label}</span>
-            <span className="block text-[11px] leading-4">{item.hint}</span>
+            <span
+              className="nf-radio mt-0.5"
+              data-checked={choice === item.id}
+              aria-hidden="true"
+            />
+            <span className="min-w-0">
+              <span className="block text-[13px] font-medium">{item.label}</span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                {item.hint}
+              </span>
+            </span>
           </button>
         ))}
       </div>
@@ -341,7 +334,7 @@ function FinishStep({
         {choice === 'skip' &&
           'Nothing else is needed. Correction can be added any time from Calibrate.'}
       </p>
-      <div className="rounded-control border border-[var(--nf-color-border-default)] p-3">
+      <div className="nf-tile !rounded-[14px] p-4">
         <p className="text-[13px] font-medium">Optional</p>
         <div className="mt-2 flex flex-wrap gap-2">
           <Button

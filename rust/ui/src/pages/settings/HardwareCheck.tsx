@@ -29,13 +29,41 @@ interface Result {
 type Results = Partial<Record<CheckId, Result>>
 
 const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> = [
-  { id: 'devices', title: 'Devices', hint: 'Lists inputs and outputs and does a one-step volume write that is restored.' },
-  { id: 'sweep', title: 'Sweep playback', hint: 'Plays a quiet sweep to the left, right and both channels. Tell us what you heard.' },
-  { id: 'loopback', title: 'Loopback measurement', hint: 'Plays a quiet sweep and records it through the chosen input to check timing and level.' },
-  { id: 'correction', title: 'Correction stage', hint: 'Enables a test correction, toggles bypass and checks the crossfade and alignment delay. No audio plays.' },
-  { id: 'exclusion', title: 'App exclusions', hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.' },
-  { id: 'survey', title: 'Measurement persistence', hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.' },
-  { id: 'phone', title: 'Phone link', hint: 'Remote listener, pinned certificate and whether a paired phone is connected right now. Never shows secrets.' },
+  {
+    id: 'devices',
+    title: 'Devices',
+    hint: 'Lists inputs and outputs and does a one-step volume write that is restored.',
+  },
+  {
+    id: 'sweep',
+    title: 'Sweep playback',
+    hint: 'Plays a quiet sweep to the left, right and both channels. Tell us what you heard.',
+  },
+  {
+    id: 'loopback',
+    title: 'Loopback measurement',
+    hint: 'Plays a quiet sweep and records it through the chosen input to check timing and level.',
+  },
+  {
+    id: 'correction',
+    title: 'Correction stage',
+    hint: 'Enables a test correction, toggles bypass and checks the crossfade and alignment delay. No audio plays.',
+  },
+  {
+    id: 'exclusion',
+    title: 'App exclusions',
+    hint: 'Shows whether the live tap is excluding a chosen app. Needs system audio running.',
+  },
+  {
+    id: 'survey',
+    title: 'Measurement persistence',
+    hint: 'Saves a throwaway synthetic recording, reloads it, verifies its SHA-256 and deletes it.',
+  },
+  {
+    id: 'phone',
+    title: 'Phone link',
+    hint: 'Remote listener, pinned certificate and whether a paired phone is connected right now. Never shows secrets.',
+  },
 ]
 
 const STATUS_LABEL: Record<CheckStatus, string> = {
@@ -45,11 +73,12 @@ const STATUS_LABEL: Record<CheckStatus, string> = {
   notRun: 'Not run',
 }
 
+/** Status pill tone (styles.css .nf-badge). */
 const STATUS_TONE: Record<CheckStatus, string> = {
-  pass: 'text-[var(--nf-color-feedback-live)]',
-  fail: 'text-[var(--nf-color-feedback-warning)]',
-  skipped: 'text-[var(--nf-color-text-secondary)]',
-  notRun: 'text-[var(--nf-color-text-tertiary)]',
+  pass: 'live',
+  fail: 'warning',
+  skipped: 'neutral',
+  notRun: 'neutral',
 }
 
 const CHANNEL_CHOICES: ReadonlyArray<{ route: SweepRoute; label: string; channels: number[] }> = [
@@ -70,8 +99,10 @@ function StatusBadge({ status }: { status: CheckStatus }) {
     <span
       data-testid="check-status"
       data-status={status}
-      className={`font-mono text-[11px] font-medium uppercase tracking-wide ${STATUS_TONE[status]}`}
+      data-tone={STATUS_TONE[status]}
+      className="nf-badge !text-[11px]"
     >
+      <span className="nf-badge-dot" aria-hidden="true" />
       {STATUS_LABEL[status]}
     </span>
   )
@@ -94,13 +125,19 @@ function CheckCard({
 }) {
   const status = result?.status ?? 'notRun'
   return (
-    <section className="nf-card p-4" aria-labelledby={`check-${id}-title`} data-testid={`check-${id}`}>
+    <section
+      className="nf-card p-5"
+      aria-labelledby={`check-${id}-title`}
+      data-testid={`check-${id}`}
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <h3 id={`check-${id}-title`} className="text-[14px] font-semibold">
             {title}
           </h3>
-          <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">{hint}</p>
+          <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+            {hint}
+          </p>
         </div>
         <div className="flex items-center gap-3">
           <StatusBadge status={status} />
@@ -122,7 +159,7 @@ function CheckCard({
             <summary className="cursor-pointer text-[11px] text-[var(--nf-color-text-secondary)]">
               Raw details
             </summary>
-            <pre className="mt-2 max-h-64 overflow-auto rounded-field bg-[var(--nf-color-surface-base)] p-2 font-mono text-[10px] leading-4">
+            <pre className="nf-well mt-2 max-h-64 overflow-auto p-3 font-mono text-[11px] leading-4">
               {JSON.stringify(result.details, null, 2)}
             </pre>
           </details>
@@ -153,9 +190,14 @@ function LevelSlider({
         value={value}
         disabled={disabled}
         onChange={(event) => onChange(Number(event.target.value))}
-        className="w-40"
+        className="nf-range w-40"
+        style={{
+          ['--range-progress' as string]: `${((value - diag.CHECK_LEVEL_MIN_DBFS) / (diag.CHECK_LEVEL_MAX_DBFS - diag.CHECK_LEVEL_MIN_DBFS)) * 100}%`,
+        }}
       />
-      <span className="font-mono text-[10px]">max {diag.CHECK_LEVEL_MAX_DBFS} dBFS</span>
+      <span className="whitespace-nowrap font-mono text-[11px]">
+        max {diag.CHECK_LEVEL_MAX_DBFS} dBFS
+      </span>
     </label>
   )
 }
@@ -178,7 +220,7 @@ function SelectField({
         aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 text-[12px] text-foreground"
+        className="nf-select h-8"
       >
         {options.length === 0 && <option value="">None found</option>}
         {options.map((option) => (
@@ -272,7 +314,10 @@ export function HardwareCheck() {
       : answered.every((value) => value === true)
         ? 'pass'
         : 'skipped'
-    const said = CHANNEL_CHOICES.map((item) => `${item.label}: ${next[item.route] === undefined ? 'not asked' : next[item.route] ? 'heard' : 'did not hear'}`).join(', ')
+    const said = CHANNEL_CHOICES.map(
+      (item) =>
+        `${item.label}: ${next[item.route] === undefined ? 'not asked' : next[item.route] ? 'heard' : 'did not hear'}`,
+    ).join(', ')
     setResult('sweep', {
       status,
       summary:
@@ -302,7 +347,9 @@ export function HardwareCheck() {
       })
       setResult('loopback', {
         status: check.status,
-        summary: check.stopped ? 'Stopped before the check finished.' : [check.summary, ...check.warnings].join(' '),
+        summary: check.stopped
+          ? 'Stopped before the check finished.'
+          : [check.summary, ...check.warnings].join(' '),
         details: check,
       })
     } catch (caught) {
@@ -411,6 +458,7 @@ export function HardwareCheck() {
             aria-label="Include volume write test"
             checked={writeTest}
             onChange={(event) => setWriteTest(event.target.checked)}
+            className="h-3.5 w-3.5 accent-[var(--accent)]"
           />
           Include a one-point volume write (restored)
         </label>
@@ -439,7 +487,8 @@ export function HardwareCheck() {
               <li key={device.uid} className="flex flex-wrap gap-x-3">
                 <span className="font-medium">{device.name}</span>
                 <span className="text-[var(--nf-color-text-secondary)]">
-                  {device.kind} · {device.transport} · {device.kind === 'output' ? device.outputChannels : device.inputChannels} ch ·{' '}
+                  {device.kind} · {device.transport} ·{' '}
+                  {device.kind === 'output' ? device.outputChannels : device.inputChannels} ch ·{' '}
                   {(device.nominalSampleRate / 1000).toFixed(1)} kHz
                   {device.volume ? ` · volume ${device.volume.levelPercent}%` : ''}
                 </span>
@@ -449,12 +498,7 @@ export function HardwareCheck() {
         )}
       </CheckCard>
 
-      <CheckCard
-        id="sweep"
-        title={ORDER[1].title}
-        hint={ORDER[1].hint}
-        result={results.sweep}
-      >
+      <CheckCard id="sweep" title={ORDER[1].title} hint={ORDER[1].hint} result={results.sweep}>
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <SelectField
             label="Output device"
@@ -465,7 +509,7 @@ export function HardwareCheck() {
           {CHANNEL_CHOICES.map((choice) => (
             <div key={choice.route} className="flex flex-col gap-1">
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 disabled={!sweepOutputUid || audioBusy}
                 onClick={() => void playSweep(choice.route)}
@@ -473,7 +517,7 @@ export function HardwareCheck() {
                 Play {choice.label.toLowerCase()}
               </Button>
               {sweepHeard[choice.route] === undefined ? null : (
-                <span className="text-[10px] text-[var(--nf-color-text-secondary)]">
+                <span className="text-[11px] text-[var(--nf-color-text-secondary)]">
                   {sweepHeard[choice.route] ? 'Heard' : 'Not heard'}
                 </span>
               )}
@@ -572,7 +616,12 @@ export function HardwareCheck() {
       >
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
-            <Button variant="outline" size="sm" onClick={() => void runExclusion(null)} disabled={busy !== null}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void runExclusion(null)}
+              disabled={busy !== null}
+            >
               List apps playing audio
             </Button>
           </div>
@@ -629,7 +678,7 @@ export function HardwareCheck() {
         }
       />
 
-      <section className="nf-card flex flex-col gap-3 p-4" aria-labelledby="hardware-export-title">
+      <section className="nf-card flex flex-col gap-3 p-5" aria-labelledby="hardware-export-title">
         <div>
           <p className="nf-eyebrow">Report</p>
           <h3 id="hardware-export-title" className="mt-1 text-[14px] font-semibold">
@@ -651,7 +700,7 @@ export function HardwareCheck() {
                 value={reportPath}
                 spellCheck={false}
                 onChange={(event) => setReportPath(event.target.value)}
-                className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 font-mono text-[11px]"
+                className="nf-field h-8 px-3.5 font-mono text-[12px]"
               />
             </label>
           )}

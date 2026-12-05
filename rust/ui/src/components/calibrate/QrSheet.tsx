@@ -102,7 +102,6 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
       ? {
           icon: Check,
           color: 'var(--nf-color-feedback-live)',
-          surface: 'var(--nf-color-feedback-live-surface)',
           title: 'Pixel 8 connected',
           copy: 'The phone is guiding positions. The desktop map follows the same field model.',
           label: 'Paired',
@@ -111,15 +110,13 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
         ? {
             icon: CircleAlert,
             color: 'var(--nf-color-feedback-warning)',
-            surface: 'var(--nf-color-feedback-warning-surface)',
             title: 'Couldn’t reach your phone',
             copy: 'The devices may be on different networks, or local network access is blocked.',
             label: 'Not connected',
           }
         : {
             icon: Loader2,
-            color: 'var(--nf-color-feedback-measuring)',
-            surface: 'var(--nf-color-feedback-measuring-surface)',
+            color: 'var(--nf-accent-ink)',
             title: 'Waiting for your phone…',
             copy: 'Keep this sheet open. The code expires when the phone connects.',
             label: 'Waiting',
@@ -140,17 +137,17 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
         aria-labelledby="phone-handoff-title"
         aria-describedby="phone-handoff-copy"
         data-testid="phone-handoff-sheet"
-        className="relative z-10 w-full max-w-[620px] rounded-dialog border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-5 shadow-overlay"
+        className="nf-dialog relative z-10 w-full max-w-[620px] p-6 animate-nf-rise-in"
       >
         <div className="flex items-start gap-2">
-          <QrCode className="mt-0.5 h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+          <QrCode className="mt-0.5 h-5 w-5 text-[var(--nf-accent-ink)]" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h2 id="phone-handoff-title" className="text-[17px] font-semibold leading-6">
               Continue on phone
             </h2>
             <p
               id="phone-handoff-copy"
-              className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+              className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               Use the phone as the measurement microphone. Both devices stay on the local network.
             </p>
@@ -159,14 +156,14 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
             type="button"
             onClick={onClose}
             aria-label="Close phone hand-off"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-control text-[var(--nf-color-text-tertiary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+            className="nf-control inline-flex h-7 w-7 items-center justify-center rounded-full text-[15px] leading-none text-[var(--nf-color-text-secondary)] hover:text-foreground"
           >
             <span aria-hidden="true">×</span>
           </button>
         </div>
 
         <div className="mt-4 flex flex-col gap-4 sm:flex-row">
-          <div className="relative shrink-0 self-start rounded-field border border-[var(--nf-color-border-strong)] bg-white p-2">
+          <div className="relative shrink-0 self-start rounded-panel border border-[var(--nf-glass-rim)] bg-white p-2.5 shadow-[var(--nf-shadow-1)]">
             <svg
               viewBox={`0 0 ${GRID} ${GRID}`}
               width="156"
@@ -186,7 +183,7 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
                       y={rowIndex}
                       width="1"
                       height="1"
-                      fill="#161815"
+                      fill="#000000"
                     />
                   ) : null,
                 ),
@@ -214,8 +211,8 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
                 'Type the pairing code, or scan the QR',
                 'Point the phone at the seat and keep it still',
               ].map((step, index) => (
-                <li key={step} className="flex items-start gap-2 text-[10px] leading-4">
-                  <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--nf-color-surface-sunken)] font-mono text-[10px]">
+                <li key={step} className="flex items-center gap-2.5 text-[12px] leading-4">
+                  <span className="nf-step-badge" data-state="todo">
                     {index + 1}
                   </span>
                   <span className="text-[var(--nf-color-text-secondary)]">{step}</span>
@@ -225,18 +222,18 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
           </div>
         </div>
 
-        <div className="mt-4 flex items-start gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-sunken)] px-3 py-2">
+        <div className="nf-tile mt-4 flex items-start gap-2.5 !rounded-[14px] px-3.5 py-2.5">
           <Wifi
             className="mt-0.5 h-4 w-4 text-[var(--nf-color-text-secondary)]"
             aria-hidden="true"
           />
           <div className="min-w-0">
-            <p className="text-[10px] font-semibold">Local network only · Studio Wi-Fi</p>
-            <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+            <p className="text-[12px] font-semibold">Local network only · Studio Wi-Fi</p>
+            <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
               Nothing is uploaded. If the devices are on different networks, pairing will fail.
             </p>
           </div>
-          <span className="ml-auto shrink-0 rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
+          <span className="nf-badge ml-auto !h-5 shrink-0 !px-2 !text-[10.5px]" data-tone="live">
             No cloud
           </span>
         </div>
@@ -249,9 +246,9 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
               aria-hidden="true"
             />
             <div>
-              <p className="text-[11px] font-semibold">{status.title}</p>
+              <p className="text-[12px] font-semibold">{status.title}</p>
               <p
-                className="max-w-[360px] text-[10px] leading-4"
+                className="max-w-[360px] text-[11px] leading-4"
                 style={{
                   color: state === 'failed' ? status.color : 'var(--nf-color-text-tertiary)',
                 }}
@@ -261,9 +258,10 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
             </div>
           </div>
           <span
-            className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
-            style={{ background: status.surface, color: status.color }}
+            className="nf-badge !text-[11px]"
+            style={{ ['--nf-badge-tone' as string]: status.color }}
           >
+            <span className="nf-badge-dot" aria-hidden="true" />
             {status.label}
           </span>
         </div>

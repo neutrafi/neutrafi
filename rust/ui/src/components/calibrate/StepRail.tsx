@@ -62,7 +62,7 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
               {index > 0 && (
                 <span
                   className={cn(
-                    'mx-0.5 h-px w-2 shrink-0 sm:w-4',
+                    'mx-0.5 h-px w-2 shrink-0 sm:w-3',
                     index <= currentIndex
                       ? 'bg-[var(--accent)]'
                       : 'bg-[var(--nf-color-border-default)]',
@@ -84,9 +84,9 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
                 onClick={() => onSelect(index)}
                 onKeyDown={(event) => onKeyDown(event, index)}
                 className={cn(
-                  'group flex shrink-0 items-center gap-1.5 rounded-chip px-1.5 py-1 text-left transition-colors',
+                  'group flex shrink-0 items-center gap-1.5 rounded-full py-1 pl-1 pr-2.5 text-left transition-colors',
                   current
-                    ? 'bg-[var(--accent-subtle)] text-[var(--accent-subtle-fg)]'
+                    ? 'nf-control text-[var(--nf-color-text-primary)]'
                     : complete
                       ? 'text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]'
                       : 'text-[var(--nf-color-text-tertiary)]',
@@ -94,21 +94,15 @@ export function StepRail({ currentIndex, maxVisitedIndex, onSelect, busy = false
                 )}
               >
                 <span
-                  className={cn(
-                    'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] leading-none tabular-nums',
-                    current
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)]'
-                      : complete
-                        ? 'border-[var(--nf-color-feedback-live)] text-[var(--nf-color-feedback-live)]'
-                        : 'border-[var(--nf-color-border-strong)]',
-                  )}
+                  className="nf-step-badge !h-[18px] !w-[18px] !text-[10px]"
+                  data-state={current ? 'current' : complete ? 'done' : 'todo'}
                   aria-hidden="true"
                 >
-                  {complete ? <Check className="h-2.5 w-2.5" /> : index + 1}
+                  {complete ? <Check className="h-2.5 w-2.5" strokeWidth={3} /> : index + 1}
                 </span>
                 <span
                   className={cn(
-                    'whitespace-nowrap text-[10px] font-medium',
+                    'whitespace-nowrap text-[11px] font-medium',
                     current && 'font-semibold',
                   )}
                 >

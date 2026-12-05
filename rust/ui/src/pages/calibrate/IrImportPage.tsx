@@ -6,7 +6,6 @@ import { mockRoomCurve } from '@/lib/survey'
 import { parseIrFile, type IrSummary } from '@/pages/calibrate/irImport'
 import { roomImportIrFile, type RoomAnalysis } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 const CHANNELS = ['L+R', 'L', 'R'] as const
 const RATES = ['48 kHz', '44.1 kHz', '96 kHz'] as const
@@ -68,7 +67,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="nf-page">
-      <Button variant="ghost" size="sm" onClick={onBack}>
+      <Button variant="secondary" size="sm" onClick={onBack}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         Calibrate
       </Button>
@@ -104,37 +103,33 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={cn(
-          'mt-5 flex flex-col items-start gap-2 rounded-panel border border-dashed p-4 transition-colors',
-          dragging
-            ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-            : 'border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)]',
-        )}
+        data-selected={dragging}
+        className="nf-tile mt-5 flex flex-col items-start gap-2 !border-dashed p-5"
       >
         <div className="flex items-center gap-2">
           <FileAudio className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
-          <p className="text-[12px] font-medium">
+          <p className="text-[13px] font-medium">
             Drop a WAV or REW text export, or{' '}
             <button
               type="button"
-              className="text-[var(--accent)] underline-offset-2 hover:underline"
+              className="text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
               onClick={() => inputRef.current?.click()}
             >
               choose file
             </button>
           </p>
         </div>
-        <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Accepts mono or stereo WAV and REW two-column text. Multi-channel, zero-length and NaN
           files are rejected.
         </p>
         {busy && (
-          <p className="font-mono text-[10px] text-[var(--nf-color-feedback-measuring)]">
+          <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
             Analysing with nf-room…
           </p>
         )}
         {summary && (
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
             {summary.fileName} · {summary.format === 'wav' ? 'WAV' : 'REW text'}
             {summary.channels === 1 ? ' · mono' : ' · stereo'}
             {summary.format === 'wav'
@@ -145,15 +140,12 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
       </div>
 
       {errors.length > 0 && (
-        <div
-          role="alert"
-          className="mt-3 rounded-panel border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] p-3"
-        >
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nf-color-feedback-danger)]">
+        <div role="alert" data-tone="danger" className="nf-notice mt-3 p-3.5">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--nf-color-feedback-danger)]">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
             That file could not be imported
           </p>
-          <ul className="mt-1.5 space-y-1 font-mono text-[10px] leading-4">
+          <ul className="mt-1.5 space-y-1 font-mono text-[11px] leading-4">
             {errors.map((error) => (
               <li key={error}>{error}</li>
             ))}
@@ -163,7 +155,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
 
       {summary && (
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
-          <section className="nf-card p-4" aria-labelledby="ir-summary-title">
+          <section className="nf-card p-5" aria-labelledby="ir-summary-title">
             <p className="nf-eyebrow">Detected</p>
             <h2 id="ir-summary-title" className="mt-1 text-[15px] font-semibold">
               {summary.format === 'wav' ? 'Impulse response' : 'REW text export'}
@@ -187,8 +179,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                   key={label}
                   className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] pb-1 last:border-b-0"
                 >
-                  <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-                  <dd className="font-mono text-[10px] tabular-nums">{value}</dd>
+                  <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+                  <dd className="font-mono text-[11px] tabular-nums">{value}</dd>
                 </div>
               ))}
             </dl>
@@ -208,7 +200,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
               {summary.channels === 1 && channels === 'L+R' && (
-                <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   Mono duplicates to L/R with a note.
                 </p>
               )}
@@ -220,7 +212,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
               <div className="mt-1 flex items-center gap-2">
                 <select
                   id="ir-rate"
-                  className="h-8 rounded-control border border-[var(--nf-color-border-strong)] bg-[var(--nf-color-surface-raised)] px-2 text-[12px]"
+                  className="nf-select h-8"
                   value={rate}
                   onChange={(event) => setRate(event.target.value as (typeof RATES)[number])}
                 >
@@ -233,14 +225,14 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 </Button>
               </div>
               {rate !== '48 kHz' && (
-                <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+                <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
                   Rate mismatch: resample, or keep and re-design. Unknown rates block activation.
                 </p>
               )}
             </div>
           </section>
 
-          <section className="nf-card p-4" aria-labelledby="ir-preview-title">
+          <section className="nf-card p-5" aria-labelledby="ir-preview-title">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Preview</p>
@@ -248,15 +240,12 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                   Correction curve
                 </h2>
               </div>
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                 {channels} · {rate}
               </span>
             </div>
             {analysis && (
-              <div
-                className="mt-3 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-2.5"
-                data-testid="ir-analysis"
-              >
+              <div className="nf-tile mt-3 !rounded-[14px] p-3.5" data-testid="ir-analysis">
                 <p className="nf-eyebrow">Room analysis</p>
                 <dl className="mt-1.5">
                   {[
@@ -266,7 +255,10 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                         ? 'unavailable (magnitude only)'
                         : `${analysis.directDelayMs.toFixed(2)} ms`,
                     ],
-                    ['Signal vs noise', analysis.snrDb === null ? '—' : `${analysis.snrDb.toFixed(0)} dB`],
+                    [
+                      'Signal vs noise',
+                      analysis.snrDb === null ? '—' : `${analysis.snrDb.toFixed(0)} dB`,
+                    ],
                     [
                       'RT60',
                       analysis.rt60?.rt60S === null || analysis.rt60?.rt60S === undefined
@@ -280,8 +272,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                       key={label}
                       className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] py-1 last:border-b-0"
                     >
-                      <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-                      <dd className="font-mono text-[10px] tabular-nums">{value}</dd>
+                      <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+                      <dd className="font-mono text-[11px] tabular-nums">{value}</dd>
                     </div>
                   ))}
                 </dl>
@@ -290,7 +282,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                     {analysis.rt60Bands.map((band) => (
                       <span
                         key={band.centerHz}
-                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--nf-color-text-secondary)]"
+                        className="rounded-full bg-[var(--nf-color-surface-sunken)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                       >
                         {band.centerHz} Hz ·{' '}
                         {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
@@ -301,7 +293,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 {analysis.notes.map((note) => (
                   <p
                     key={note}
-                    className="mt-1 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                    className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
                   >
                     {note}
                   </p>
@@ -313,13 +305,11 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 response={analysis?.magnitude ?? preview}
                 height={228}
                 showLegend={false}
-                ariaLabel={
-                  analysis ? 'Measured room response' : 'Imported correction preview'
-                }
+                ariaLabel={analysis ? 'Measured room response' : 'Imported correction preview'}
               />
             </div>
-            <p className="mt-2 rounded-field bg-[var(--nf-color-feedback-info-surface)] px-2.5 py-2 text-[10px] leading-4 text-[var(--nf-color-feedback-info)]">
-              <Info className="mr-1 inline h-3 w-3" aria-hidden="true" />
+            <p className="nf-notice mt-3 flex items-start gap-2 px-3.5 py-2.5 text-[11px] leading-4">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {isTauri
                 ? 'The desktop app analyses and saves room profiles on this Mac. Applying an imported impulse response live is not available yet.'
                 : 'Browser preview shows mock analysis. In the desktop app the same screen calls room_import_ir.'}
@@ -343,7 +333,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             {saved && (
               <p
                 role="status"
-                className="mt-2 font-mono text-[10px] text-[var(--nf-color-feedback-live)]"
+                className="mt-2 font-mono text-[11px] text-[var(--nf-color-feedback-live)]"
               >
                 {saved}
               </p>

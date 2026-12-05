@@ -52,7 +52,8 @@ export function PluginPanel() {
         <div
           role="alert"
           data-testid="plugin-conflict"
-          className="flex flex-wrap items-start gap-3 rounded-control border border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] p-3"
+          data-tone="warning"
+          className="nf-notice flex flex-wrap items-start gap-3 p-4"
         >
           <TriangleAlert
             className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
@@ -97,7 +98,7 @@ export function PluginPanel() {
                     : 'Not installed'}
                 </span>
                 {found.map((item) => (
-                  <span key={item.path} className="block break-all font-mono text-[10px]">
+                  <span key={item.path} className="block break-all font-mono text-[11px]">
                     {item.path} · {item.scope}
                   </span>
                 ))}
@@ -106,8 +107,8 @@ export function PluginPanel() {
           })}
         {status && status.installed.length === 0 && (
           <p className="mt-2 text-[12px] text-[var(--nf-color-text-secondary)]">
-            No Neutrafi plugin was found. Neutrafi cannot install it for you yet: install the
-            plugin from the Neutrafi release or build it from source, then scan again.
+            No Neutrafi plugin was found. Neutrafi cannot install it for you yet: install the plugin
+            from the Neutrafi release or build it from source, then scan again.
           </p>
         )}
         <div className="mt-3">
@@ -126,7 +127,7 @@ export function PluginPanel() {
         <SettingsCard title="Where Neutrafi looks">
           <ul className="flex flex-col gap-0.5" data-testid="plugin-scan-paths">
             {status.scannedPaths.map((path) => (
-              <li key={path} className="break-all font-mono text-[10px]">
+              <li key={path} className="break-all font-mono text-[11px]">
                 {path}
               </li>
             ))}

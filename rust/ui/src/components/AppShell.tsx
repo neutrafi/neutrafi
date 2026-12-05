@@ -75,7 +75,10 @@ export function SignalStrip({
                 {stage}
               </span>
               {index < SIGNAL_STAGES.length - 1 && (
-                <span className="text-[11px] text-[var(--nf-color-text-tertiary)]" aria-hidden="true">
+                <span
+                  className="text-[11px] text-[var(--nf-color-text-tertiary)]"
+                  aria-hidden="true"
+                >
                   ›
                 </span>
               )}
@@ -142,7 +145,12 @@ export function AppShell({
             />
           )}
 
-          <div className={cn('flex shrink-0 items-center gap-2', hideTabs && 'ml-auto')}>
+          <div
+            className={cn(
+              'nf-control nf-toolgroup flex shrink-0 items-center gap-1 rounded-full p-[3px]',
+              hideTabs && 'ml-auto',
+            )}
+          >
             <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
             {checkLabel && (
               <span role="status" data-testid="check-badge">
@@ -183,7 +191,7 @@ export function AppShell({
       </main>
 
       {hideTabs && notice && (
-        <div className="shrink-0 border-t border-[var(--nf-color-border-subtle)] px-4 py-1.5">
+        <div className="shrink-0 px-5 pb-2 pt-1">
           <ToastDock message={notice} />
         </div>
       )}

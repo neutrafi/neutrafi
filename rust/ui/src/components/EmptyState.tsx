@@ -14,12 +14,12 @@ export function EmptyState({ title, body, designRef, icon, action, className }: 
   return (
     <div
       className={cn(
-        'flex min-h-[200px] flex-col items-start justify-center gap-3 rounded-panel border border-dashed border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)] p-6',
+        'nf-tile flex min-h-[200px] flex-col items-start justify-center gap-3 p-6',
         className,
       )}
     >
       <span
-        className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--nf-empty-icon-bg)] text-[var(--nf-color-text-secondary)]"
+        className="nf-well flex h-10 w-10 items-center justify-center !rounded-full bg-[var(--nf-empty-icon-bg)] text-[var(--nf-color-text-secondary)]"
         aria-hidden="true"
       >
         {icon ?? (
@@ -39,7 +39,7 @@ export function EmptyState({ title, body, designRef, icon, action, className }: 
           {body}
         </p>
         {designRef && (
-          <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {designRef}
           </p>
         )}

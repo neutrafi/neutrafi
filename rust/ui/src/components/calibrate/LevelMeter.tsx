@@ -44,17 +44,17 @@ export function LevelMeter({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="nf-eyebrow">Input level</span>
         <span
-          className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
-          style={{ color: tone.color, background: 'var(--nf-color-surface-sunken)' }}
+          className="nf-badge !text-[11px]"
+          style={{ ['--nf-badge-tone' as string]: tone.color }}
           data-testid="level-state"
         >
-          <Icon className="h-3 w-3" aria-hidden="true" />
+          <Icon className="h-3 w-3" style={{ color: tone.color }} aria-hidden="true" />
           {tone.label}
         </span>
       </div>
 
       <div
-        className="nf-meter-track h-5"
+        className="nf-meter-track h-2.5"
         role="meter"
         aria-label="Measurement input level"
         aria-valuemin={-60}
@@ -63,12 +63,11 @@ export function LevelMeter({
         aria-valuetext={`${reading.levelDb.toFixed(1)} dBFS, ${tone.label}`}
       >
         <span
-          className="absolute bottom-px left-px top-px rounded-[2px]"
-          style={{
-            width: `calc(${level}% - 2px)`,
-            background: tone.color,
-            opacity: busy ? 0.6 : 0.85,
-          }}
+          className="nf-meter-fill"
+          data-tone={
+            reading.state === 'good' ? 'live' : reading.state === 'clipping' ? 'danger' : 'warning'
+          }
+          style={{ width: `${level}%`, opacity: busy ? 0.6 : 1 }}
         />
         <span
           className="absolute inset-y-0 w-px bg-[var(--nf-color-text-primary)]"
@@ -81,7 +80,7 @@ export function LevelMeter({
           aria-hidden="true"
         />
       </div>
-      <div className="-mt-2 flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+      <div className="-mt-2 flex justify-between font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
         <span>−60</span>
         <span>noise floor</span>
         <span>target −20</span>
@@ -109,21 +108,15 @@ export function LevelMeter({
       </dl>
 
       <div
-        className="flex items-start gap-2 rounded-field border px-3 py-2"
-        style={{
-          borderColor: reading.state === 'good' ? 'var(--nf-color-border-subtle)' : tone.color,
-          background:
-            reading.state === 'good'
-              ? 'var(--nf-color-surface-sunken)'
-              : 'var(--nf-color-feedback-warning-surface)',
-        }}
+        className="nf-notice flex items-start gap-2 px-3.5 py-2.5"
+        style={reading.state === 'good' ? undefined : { ['--nf-tone' as string]: tone.color }}
       >
         <Icon
           className="mt-0.5 h-3.5 w-3.5 shrink-0"
           style={{ color: tone.color }}
           aria-hidden="true"
         />
-        <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+        <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
           <span className="font-medium text-[var(--nf-color-text-primary)]">{reading.title}</span>{' '}
           {reading.fix}
         </p>
@@ -149,8 +142,8 @@ function Row({
         : 'var(--nf-color-feedback-danger)'
   return (
     <div className="flex items-baseline justify-between gap-2 border-b border-[var(--nf-color-border-subtle)] pb-1">
-      <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</dt>
-      <dd className="font-mono text-[10px] tabular-nums" style={{ color }}>
+      <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</dt>
+      <dd className="font-mono text-[11px] tabular-nums" style={{ color }}>
         {value}
       </dd>
     </div>

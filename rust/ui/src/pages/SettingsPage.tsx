@@ -6,6 +6,7 @@ import {
   ACCENT_PRESETS,
   DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
+  SURFACE_BY_MODE,
   contrastReadout,
   deriveAccent,
   isHexColour,
@@ -63,11 +64,13 @@ export function SettingsPage({
 
   return (
     <div className="nf-page">
-      <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Settings</h1>
+      <h1 className="font-display text-[28px] font-semibold leading-9 tracking-[-0.03em]">
+        Settings
+      </h1>
 
       <div className="mt-5 grid gap-6 lg:grid-cols-[180px_minmax(0,760px)]">
         <nav aria-label="Settings sections" className="lg:sticky lg:top-4 lg:self-start">
-          <ul className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+          <ul className="nf-card flex gap-0.5 overflow-x-auto !rounded-[20px] !p-1.5 lg:flex-col lg:overflow-visible">
             {SECTIONS.map((item) => (
               <li key={item.id}>
                 <button
@@ -75,9 +78,9 @@ export function SettingsPage({
                   aria-current={section === item.id ? 'page' : undefined}
                   onClick={() => setSection(item.id)}
                   className={cn(
-                    'w-full whitespace-nowrap rounded-control px-3 py-2 text-left text-[12px] font-medium transition-colors',
+                    'w-full whitespace-nowrap rounded-full px-3.5 py-2 text-left text-[13px] font-medium transition-colors',
                     section === item.id
-                      ? 'bg-[var(--nf-color-selection-bg)] text-[var(--nf-color-selection-fg)]'
+                      ? 'nf-accent-fill font-semibold'
                       : 'text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground',
                   )}
                 >
@@ -125,7 +128,7 @@ function AppearancePanel() {
   const readout = contrastReadout(mode, contrast)
   const derived = deriveAccent(accent, { mode })
   const onAccent = wcagContrast(derived.fg, derived.accent)
-  const onSurface = wcagContrast(derived.accent, mode === 'dark' ? '#121413' : '#F7F7F5')
+  const onSurface = wcagContrast(derived.accent, SURFACE_BY_MODE[mode])
 
   const themes: Array<{ id: ThemePreference; label: string }> = [
     { id: 'system', label: 'System' },
@@ -164,7 +167,7 @@ function AppearancePanel() {
                 </button>
               ))}
             </div>
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               System follows prefers-color-scheme ({mode})
             </p>
           </div>
@@ -191,7 +194,7 @@ function AppearancePanel() {
                 Compact
               </button>
             </div>
-            <p className="mt-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Rows and controls shrink; layout and type roles stay fixed
             </p>
           </div>
@@ -206,7 +209,7 @@ function AppearancePanel() {
               One confident colour
             </h2>
           </div>
-          <span className="nf-meta">Hover, pressed and focus are derived</span>
+          <span className="nf-meta">Highlight, glow and focus are derived</span>
         </div>
 
         <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="Accent presets">
@@ -221,23 +224,24 @@ function AppearancePanel() {
                 title={preset.name}
                 onClick={() => setAccent(preset.hex)}
                 className={cn(
-                  'flex h-9 items-center gap-2 rounded-full border px-2.5 text-[11px] transition-colors',
+                  'nf-control flex h-9 items-center gap-2 rounded-full pl-1.5 pr-3.5 text-[12px]',
                   selected
-                    ? 'border-[var(--accent-focus)] bg-[var(--nf-color-selection-bg)] text-[var(--nf-color-selection-fg)]'
-                    : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-secondary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]',
+                    ? '!border-[var(--accent)] font-semibold text-foreground !shadow-[0_0_0_1px_var(--accent),0_2px_12px_var(--nf-glow)]'
+                    : 'text-[var(--nf-color-text-secondary)] hover:text-foreground',
                 )}
               >
                 <span
-                  className="flex h-4 w-4 items-center justify-center rounded-full border border-black/10"
-                  style={{ background: preset[mode] }}
+                  className="flex h-6 w-6 items-center justify-center rounded-full shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_1px_3px_rgba(0,0,0,0.25)]"
+                  style={{
+                    background: `linear-gradient(180deg, ${preset[mode]}, ${mode === 'dark' ? preset.dark2 : preset.light2})`,
+                  }}
                   aria-hidden="true"
                 >
                   {selected && (
                     <Check
-                      className="h-2.5 w-2.5"
-                      style={{
-                        color: wcagContrast('#FFFFFF', preset[mode]) >= 4.5 ? '#FFFFFF' : '#0B1220',
-                      }}
+                      className="h-3 w-3"
+                      strokeWidth={3}
+                      style={{ color: mode === 'dark' ? preset.onDark : preset.onLight }}
                       aria-hidden="true"
                     />
                   )}
@@ -250,8 +254,8 @@ function AppearancePanel() {
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
-          <div className="rounded-panel border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-3">
-            <p className="text-[11px] font-medium">Custom colour</p>
+          <div className="nf-tile p-4">
+            <p className="text-[12px] font-semibold">Custom colour</p>
             <div className="mt-2 flex items-center gap-2">
               <label className="sr-only" htmlFor="custom-accent">
                 Custom accent colour
@@ -262,7 +266,7 @@ function AppearancePanel() {
                 value={accent}
                 onChange={(event) => setAccent(event.target.value)}
                 aria-label="Custom accent colour"
-                className="h-8 w-10 cursor-pointer rounded-control border border-[var(--nf-color-border-strong)] bg-card p-0.5"
+                className="nf-control h-8 w-11 cursor-pointer rounded-full p-1 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-full [&::-webkit-color-swatch]:border-0"
               />
               <input
                 type="text"
@@ -279,7 +283,7 @@ function AppearancePanel() {
                 onKeyDown={(event) => {
                   if (event.key === 'Enter') event.currentTarget.blur()
                 }}
-                className="h-8 w-[104px] rounded-control border border-[var(--nf-color-border-strong)] bg-card px-2 font-mono text-[11px] uppercase"
+                className="nf-field h-8 w-[112px] px-3.5 font-mono text-[12px] uppercase"
               />
               <Button
                 variant="ghost"
@@ -290,42 +294,43 @@ function AppearancePanel() {
                 Reset
               </Button>
             </div>
-            <p className="mt-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
               Auto-adjusted to keep text-on-accent ≥ 4.5:1 and accent-vs-surface ≥ 3:1.
             </p>
           </div>
 
-          <div className="rounded-panel border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] p-3">
+          <div className="nf-tile p-4">
             <div className="flex items-center gap-2">
               <span
-                className="flex h-6 w-6 items-center justify-center rounded-full border border-black/10"
-                style={{ background: derived.accent }}
+                className="nf-accent-fill flex h-6 w-6 items-center justify-center rounded-full"
                 aria-hidden="true"
               />
-              <span className="font-mono text-[11px] uppercase">{derived.accent}</span>
-              <span className="ml-auto font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[12px] font-semibold uppercase">
+                {derived.accent}
+              </span>
+              <span className="ml-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                 seed {accent}
               </span>
             </div>
             <div className="mt-3 grid grid-cols-3 gap-1.5">
               {[
-                ['Hover', 'var(--accent-hover)'],
-                ['Pressed', 'var(--accent-pressed)'],
-                ['Subtle', 'var(--accent-subtle)'],
+                ['Fill', 'var(--nf-accent-fill)'],
+                ['Highlight', 'var(--nf-accent-hi)'],
+                ['Meter', 'linear-gradient(90deg, var(--accent-2), var(--accent))'],
               ].map(([label, colour]) => (
                 <div key={label} className="flex flex-col gap-1">
                   <span
-                    className="h-5 rounded-chip border border-black/10"
+                    className="h-5 rounded-full shadow-[inset_0_0_0_1px_var(--nf-color-border-subtle)]"
                     style={{ background: colour }}
                     aria-hidden="true"
                   />
-                  <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     {label}
                   </span>
                 </div>
               ))}
             </div>
-            <dl className="mt-3 space-y-1 font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+            <dl className="mt-3 space-y-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
               <div className="flex justify-between gap-2">
                 <dt>on-accent</dt>
                 <dd>{onAccent.toFixed(2)}:1</dd>
@@ -370,7 +375,7 @@ function AppearancePanel() {
             style={{ ['--range-progress' as string]: `${contrast}%` }}
             data-testid="contrast-slider"
           />
-          <div className="flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <div className="flex justify-between font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             <span>0 Standard</span>
             <span>{contrast === 100 ? 'AAA · 7:1 text / 4.5:1 UI' : '100 AAA'}</span>
           </div>
@@ -382,9 +387,9 @@ function AppearancePanel() {
           <RatioRow label="Strong border" value={readout.border} threshold={3} />
         </div>
 
-        <p className="mt-3 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Interpolates text, border and surface roles from Daylight Studio to High Contrast Pro.
-          Chart series, feedback hues and the accent derivation stay fixed.
+        <p className="mt-3 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          Interpolates text, border and surface roles from Liquid Glass to High Contrast Pro. Chart
+          series, feedback hues and the accent derivation stay fixed.
         </p>
       </section>
 
@@ -419,13 +424,13 @@ function AppearancePanel() {
             style={{ ['--range-progress' as string]: `${transparency}%` }}
             data-testid="transparency-slider"
           />
-          <div className="flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <div className="flex justify-between font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             <span>0 Solid</span>
             <span>100 Clear glass</span>
           </div>
         </div>
 
-        <p className="mt-3 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-3 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           {nativeGlass
             ? 'Lets the desktop show through the main window, tray popover and volume overlay. Higher contrast and Reduce transparency in system settings make windows solid.'
             : 'Window glass needs the desktop app on macOS or Windows; this window stays solid.'}
@@ -434,27 +439,32 @@ function AppearancePanel() {
 
       <section className="nf-card p-5" aria-labelledby="appearance-data-title">
         <p className="nf-eyebrow">Data-viz</p>
-        <h2 id="appearance-data-title" className="mt-1 text-[15px] font-semibold">
-          Fixed series colours
+        <h2 id="appearance-data-title" className="mt-1 text-[17px] font-semibold">
+          Chart colours
         </h2>
-        <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          Charts keep their own palette so a cyan or amber accent never changes a curve.
+        <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+          The correction curve is drawn in your accent, like the active tab. Where a room
+          measurement compares left and right, the right channel uses the accent too. Measured and
+          target keep fixed neutral colours, and the target is always dashed.
         </p>
         <div className="mt-3 flex flex-wrap gap-3">
           {[
             ['Measured', '--nf-color-chart-series-measured'],
             ['Target', '--nf-color-chart-series-target'],
             ['With correction', '--nf-color-chart-series-corrected'],
-            ['L', '--nf-color-chart-series-left'],
-            ['R', '--nf-color-chart-series-right'],
           ].map(([label, variable]) => (
             <span key={label} className="flex items-center gap-1.5">
               <span
                 className="h-2 w-5 rounded-full"
-                style={{ background: `var(${variable})` }}
+                style={{
+                  background:
+                    label === 'Target'
+                      ? `repeating-linear-gradient(90deg, var(${variable}) 0 4px, transparent 4px 7px)`
+                      : `var(${variable})`,
+                }}
                 aria-hidden="true"
               />
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                 {label}
               </span>
             </span>
@@ -476,9 +486,9 @@ function RatioRow({
 }) {
   const passesAA = value >= threshold
   return (
-    <div className="flex items-center justify-between gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
-      <span className="text-[10px] text-[var(--nf-color-text-secondary)]">{label}</span>
-      <span className="flex items-center gap-1.5 font-mono text-[10px] tabular-nums">
+    <div className="flex items-center justify-between gap-2 nf-tile !rounded-[14px] px-2.5 py-2">
+      <span className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</span>
+      <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
         {value.toFixed(2)}:1
         <span
           className={

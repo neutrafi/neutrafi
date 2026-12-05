@@ -163,7 +163,7 @@ export function PairingSheet({
       type: 'svg',
       margin: 1,
       width: 156,
-      color: { dark: '#121413', light: '#ffffff' },
+      color: { dark: '#000000', light: '#ffffff' },
     })
       .then((svg) => {
         if (!cancelled) setQr({ uri: pairing.uri, svg })
@@ -218,7 +218,6 @@ export function PairingSheet({
       return {
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
-        surface: 'var(--nf-color-feedback-live-surface)',
         title: 'Measurement complete',
         copy: 'Every point reached the desktop and was converted to a room impulse response.',
         label: 'Complete',
@@ -229,7 +228,6 @@ export function PairingSheet({
       return {
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
-        surface: 'var(--nf-color-feedback-live-surface)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
         copy: currentPoint
           ? `The phone is guiding point ${currentPoint.label} · ${currentPoint.note}.`
@@ -242,7 +240,6 @@ export function PairingSheet({
       return {
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
-        surface: 'var(--nf-color-feedback-live-surface)',
         title: 'Phone connected',
         copy: 'Your phone is paired with this Mac. You can close this sheet.',
         label: 'Paired',
@@ -252,8 +249,7 @@ export function PairingSheet({
     if (busy) {
       return {
         icon: Loader2,
-        color: 'var(--nf-color-feedback-measuring)',
-        surface: 'var(--nf-color-feedback-measuring-surface)',
+        color: 'var(--nf-accent-ink)',
         title: surveyMode ? 'Starting the measurement…' : 'Turning Remote on…',
         copy: surveyMode
           ? 'Turning Remote on and telling the desktop which positions to expect.'
@@ -265,8 +261,7 @@ export function PairingSheet({
     if (phoneConnected) {
       return {
         icon: Loader2,
-        color: 'var(--nf-color-feedback-measuring)',
-        surface: 'var(--nf-color-feedback-measuring-surface)',
+        color: 'var(--nf-accent-ink)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
         copy: 'The phone is connected to this Mac and waiting to join the measurement.',
         label: 'Connected',
@@ -275,8 +270,7 @@ export function PairingSheet({
     }
     return {
       icon: Loader2,
-      color: 'var(--nf-color-feedback-measuring)',
-      surface: 'var(--nf-color-feedback-measuring-surface)',
+      color: 'var(--nf-accent-ink)',
       title: 'Waiting for your phone…',
       copy: 'Keep this sheet open. The code expires when the phone connects.',
       label: 'Waiting',
@@ -330,17 +324,17 @@ export function PairingSheet({
         aria-labelledby="phone-handoff-title"
         aria-describedby="phone-handoff-copy"
         data-testid="phone-handoff-sheet"
-        className="relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-[680px] overflow-y-auto rounded-dialog border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] p-5 shadow-overlay"
+        className="nf-dialog relative z-10 max-h-[calc(100vh-2rem)] w-full max-w-[680px] overflow-y-auto p-6 animate-nf-rise-in"
       >
         <div className="flex items-start gap-2">
-          <QrCode className="mt-0.5 h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+          <QrCode className="mt-0.5 h-5 w-5 text-[var(--nf-accent-ink)]" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h2 id="phone-handoff-title" className="text-[17px] font-semibold leading-6">
               {surveyMode ? 'Continue on phone' : 'Pair a phone'}
             </h2>
             <p
               id="phone-handoff-copy"
-              className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+              className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               {surveyMode
                 ? 'Use your phone as the measurement microphone. Positions and captures stay on your local network. The phone measurement measures the summed response of the selected output pair.'
@@ -351,7 +345,7 @@ export function PairingSheet({
             type="button"
             onClick={() => void close()}
             aria-label={surveyMode ? 'Close phone hand-off' : 'Close pairing'}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-control text-[var(--nf-color-text-tertiary)] hover:bg-[var(--nf-color-action-ghost-bg-hover)]"
+            className="nf-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none text-[var(--nf-color-text-secondary)] hover:text-foreground"
           >
             <span aria-hidden="true">×</span>
           </button>
@@ -360,7 +354,8 @@ export function PairingSheet({
         {error ? (
           <div
             role="alert"
-            className="mt-3 flex items-start gap-2 rounded-field border border-[var(--nf-color-feedback-warning)] bg-[var(--nf-color-feedback-warning-surface)] px-3 py-2"
+            data-tone="warning"
+            className="nf-notice mt-3 flex items-start gap-2.5 px-3.5 py-2.5"
             data-testid="phone-handoff-error"
           >
             <CircleAlert
@@ -368,12 +363,10 @@ export function PairingSheet({
               aria-hidden="true"
             />
             <div className="min-w-0 flex-1">
-              <p className="text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
-                {error}
-              </p>
+              <p className="text-[12px] leading-[18px]">{error}</p>
               <button
                 type="button"
-                className="mt-1 font-mono text-[10px] font-semibold text-[var(--nf-color-feedback-warning)] underline"
+                className="mt-1 text-[12px] font-semibold text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
                 onClick={() => void start()}
               >
                 Retry
@@ -383,7 +376,7 @@ export function PairingSheet({
         ) : null}
 
         <div className="mt-4 flex flex-col gap-4 sm:flex-row">
-          <div className="relative shrink-0 self-start rounded-field border border-[var(--nf-color-border-strong)] bg-white p-2">
+          <div className="relative shrink-0 self-start rounded-panel border border-[var(--nf-glass-rim)] bg-white p-2.5 shadow-[var(--nf-shadow-1)]">
             <div
               className="flex h-[156px] w-[156px] items-center justify-center"
               data-testid="phone-handoff-qr"
@@ -396,11 +389,11 @@ export function PairingSheet({
                   dangerouslySetInnerHTML={{ __html: qr.svg }}
                 />
               ) : qr?.uri === activePairing?.uri && qr?.failed ? (
-                <span className="px-3 text-center font-mono text-[10px] text-black/70">
+                <span className="px-3 text-center font-mono text-[11px] text-black/70">
                   QR unavailable. Enter the code.
                 </span>
               ) : (
-                <span className="font-mono text-[10px] text-black/60">Rendering QR…</span>
+                <span className="font-mono text-[11px] text-black/60">Rendering QR…</span>
               )}
             </div>
           </div>
@@ -439,8 +432,8 @@ export function PairingSheet({
                   ? 'Hold the phone at ear height and capture each point'
                   : 'The phone appears under Paired phones',
               ].map((step, index) => (
-                <li key={step} className="flex items-start gap-2 text-[10px] leading-4">
-                  <span className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--nf-color-surface-sunken)] font-mono text-[10px]">
+                <li key={step} className="flex items-center gap-2.5 text-[12px] leading-4">
+                  <span className="nf-step-badge" data-state="todo">
                     {index + 1}
                   </span>
                   <span className="text-[var(--nf-color-text-secondary)]">{step}</span>
@@ -453,7 +446,7 @@ export function PairingSheet({
         <div className={cn('mt-4 grid gap-3', surveyMode && 'sm:grid-cols-2')}>
           {surveyMode ? (
             <section
-              className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-sunken)] px-3 py-2"
+              className="nf-tile !rounded-[14px] px-3.5 py-3"
               aria-labelledby="phone-capture-status"
             >
               <div className="flex items-center justify-between gap-2">
@@ -461,9 +454,9 @@ export function PairingSheet({
                   Capture status
                 </p>
                 <span
-                  className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
+                  className="nf-badge !h-5 !px-2 !text-[10.5px]"
                   data-testid="phone-handoff-count"
-                  style={{ background: connection.surface, color: connection.color }}
+                  style={{ ['--nf-badge-tone' as string]: connection.color }}
                 >
                   {captured} / {total} captured
                 </span>
@@ -473,17 +466,13 @@ export function PairingSheet({
                   <li
                     key={point.id}
                     data-testid={`phone-position-${point.label}`}
-                    className="flex items-center gap-2 text-[10px] leading-4"
+                    className="flex items-center gap-2 text-[11px] leading-4"
                   >
                     <span
-                      className={cn(
-                        'flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border font-mono text-[10px]',
-                        point.captured
-                          ? 'border-[var(--nf-color-feedback-live)] bg-[var(--nf-color-feedback-live-surface)] text-[var(--nf-color-feedback-live)]'
-                          : point.status === 'current'
-                            ? 'border-[var(--nf-color-feedback-measuring)] text-[var(--nf-color-feedback-measuring)]'
-                            : 'border-[var(--nf-color-border-default)] text-[var(--nf-color-text-tertiary)]',
-                      )}
+                      className="nf-step-badge !h-[18px] !w-[18px] !text-[10px]"
+                      data-state={
+                        point.captured ? 'done' : point.status === 'current' ? 'current' : 'todo'
+                      }
                     >
                       {point.captured ? '✓' : point.label}
                     </span>
@@ -492,11 +481,11 @@ export function PairingSheet({
                     </span>
                     <span
                       className={cn(
-                        'shrink-0 font-mono text-[10px]',
+                        'shrink-0 font-mono text-[11px]',
                         point.captured
                           ? 'text-[var(--nf-color-feedback-live)]'
                           : point.status === 'current'
-                            ? 'text-[var(--nf-color-feedback-measuring)]'
+                            ? 'text-[var(--nf-accent-ink)]'
                             : 'text-[var(--nf-color-text-tertiary)]',
                       )}
                     >
@@ -505,7 +494,7 @@ export function PairingSheet({
                   </li>
                 ))}
                 {!survey ? (
-                  <li className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <li className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     Starting the measurement…
                   </li>
                 ) : null}
@@ -513,7 +502,7 @@ export function PairingSheet({
             </section>
           ) : null}
 
-          <section className="rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-sunken)] px-3 py-2">
+          <section className="nf-tile !rounded-[14px] px-3.5 py-3">
             <p className="nf-eyebrow">Phone</p>
             <div className="mt-2 flex items-start gap-2">
               <StatusIcon
@@ -522,28 +511,28 @@ export function PairingSheet({
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="text-[11px] font-semibold" data-testid="phone-handoff-connection">
+                <p className="text-[12px] font-semibold" data-testid="phone-handoff-connection">
                   {connection.title}
                 </p>
-                <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
                   {connection.copy}
                 </p>
               </div>
             </div>
-            <div className="mt-3 flex items-start gap-2 rounded-field border border-[var(--nf-color-border-subtle)] bg-[var(--nf-color-surface-base)] px-2.5 py-2">
+            <div className="mt-3 flex items-start gap-2 border-t border-[var(--nf-color-border-subtle)] pt-3">
               <Wifi
                 className="mt-0.5 h-3.5 w-3.5 text-[var(--nf-color-text-secondary)]"
                 aria-hidden="true"
               />
               <div className="min-w-0">
-                <p className="text-[10px] font-semibold">Local network only</p>
-                <p className="text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+                <p className="text-[11px] font-semibold">Local network only</p>
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                   No cloud, account or telemetry. Raw phone audio is not kept after the point is
                   deconvolved.
                 </p>
               </div>
             </div>
-            <p className="mt-2 rounded-field bg-[var(--nf-color-feedback-warning-surface)] px-2 py-1 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+            <p data-tone="warning" className="nf-notice mt-3 px-3 py-2 text-[11px] leading-4">
               Phone mics are not reference-grade. Use a calibrated mic for correction you keep.
             </p>
           </section>
@@ -551,9 +540,10 @@ export function PairingSheet({
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-3">
           <span
-            className="rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold"
-            style={{ background: connection.surface, color: connection.color }}
+            className="nf-badge !text-[11px]"
+            style={{ ['--nf-badge-tone' as string]: connection.color }}
           >
+            <span className="nf-badge-dot" aria-hidden="true" />
             {connection.label}
           </span>
           <div className="flex flex-wrap items-center gap-2">

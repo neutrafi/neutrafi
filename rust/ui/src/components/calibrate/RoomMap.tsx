@@ -97,16 +97,16 @@ export function RoomMap({
           y={PAD.top}
           width={PLOT_W}
           height={PLOT_H}
-          rx="10"
-          fill="var(--nf-color-chart-canvas)"
-          stroke="var(--nf-color-border-default)"
+          rx="16"
+          fill="var(--nf-color-surface-sunken)"
+          stroke="var(--nf-color-border-subtle)"
         />
         <rect
           x={PAD.left}
           y={PAD.top}
           width={PLOT_W}
           height={PLOT_H}
-          rx="10"
+          rx="16"
           fill="url(#room-grid)"
           opacity="0.7"
         />
@@ -144,16 +144,16 @@ export function RoomMap({
             y={sy(0.12)}
             width={sx(1.75) - sx(0.75)}
             height="16"
-            rx="3"
-            fill="var(--nf-color-text-primary)"
+            rx="8"
+            fill="var(--nf-color-text-secondary)"
           />
           <rect
             x={sx(3.45)}
             y={sy(0.12)}
             width={sx(4.45) - sx(3.45)}
             height="16"
-            rx="3"
-            fill="var(--nf-color-text-primary)"
+            rx="8"
+            fill="var(--nf-color-text-secondary)"
           />
           <text
             x={sx(0.75) - 8}
@@ -221,9 +221,10 @@ export function RoomMap({
                 cx={x}
                 cy={y}
                 r="9"
-                fill={point.active ? 'var(--accent)' : 'var(--nf-color-surface-raised)'}
+                fill={point.active ? 'var(--accent)' : 'var(--nf-color-surface-base)'}
                 stroke={point.active ? 'var(--accent)' : 'var(--nf-color-border-strong)'}
                 strokeWidth="1.6"
+                style={point.active ? { filter: 'drop-shadow(0 0 5px var(--nf-glow))' } : undefined}
               />
               <text
                 x={x}
@@ -270,7 +271,7 @@ export function RoomMap({
               cy={sy(suggested.y)}
               r="13"
               fill="none"
-              stroke="var(--nf-color-feedback-measuring)"
+              stroke="var(--accent)"
               strokeWidth="1.4"
               strokeDasharray="4 3"
             />
@@ -278,7 +279,7 @@ export function RoomMap({
               cx={sx(suggested.x)}
               cy={sy(suggested.y)}
               r="6"
-              fill="var(--nf-color-feedback-measuring)"
+              fill="var(--accent)"
               opacity="0.28"
             />
             <line
@@ -286,7 +287,7 @@ export function RoomMap({
               y1={sy(suggested.y)}
               x2={sx(suggested.x)}
               y2={sy(suggested.y) - 27}
-              stroke="var(--nf-color-feedback-measuring)"
+              stroke="var(--accent)"
               strokeWidth="1.2"
               markerEnd="url(#seat-arrow)"
             />
@@ -296,7 +297,8 @@ export function RoomMap({
               textAnchor="middle"
               fontSize="10"
               fontFamily="var(--nf-font-mono)"
-              fill="var(--nf-color-feedback-measuring)"
+              fontWeight="600"
+              fill="var(--nf-accent-ink)"
             >
               next
             </text>
@@ -331,14 +333,17 @@ export function RoomMap({
         )}
       </ul>
 
-      <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+      <figcaption className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
         <span className="inline-flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+          <span
+            className="h-2 w-2 rounded-full bg-[var(--accent)] shadow-[0_0_5px_var(--nf-glow)]"
+            aria-hidden="true"
+          />
           captured
         </span>
         <span className="inline-flex items-center gap-1">
           <span
-            className="h-2 w-2 rounded-full border border-dashed border-[var(--nf-color-feedback-measuring)]"
+            className="h-2 w-2 rounded-full border border-dashed border-[var(--accent)]"
             aria-hidden="true"
           />
           suggested

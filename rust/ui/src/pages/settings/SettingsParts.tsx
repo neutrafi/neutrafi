@@ -40,7 +40,7 @@ export function SettingsCard({
   'data-testid'?: string
 }) {
   return (
-    <section className={cn('nf-card p-4', className)} aria-label={title} {...rest}>
+    <section className={cn('nf-card p-5', className)} aria-label={title} {...rest}>
       {title && <h3 className="mb-2 text-[13px] font-semibold">{title}</h3>}
       {children}
     </section>

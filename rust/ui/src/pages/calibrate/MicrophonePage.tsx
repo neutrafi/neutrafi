@@ -11,7 +11,6 @@ import {
 } from '@/lib/micFile'
 import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
-import { cn } from '@/lib/utils'
 
 interface StoredMic {
   id: string
@@ -115,7 +114,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
 
   return (
     <div className="nf-page">
-      <Button variant="ghost" size="sm" onClick={onBack}>
+      <Button variant="secondary" size="sm" onClick={onBack}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
         Calibrate
       </Button>
@@ -149,32 +148,28 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={cn(
-          'mt-5 flex flex-col items-start gap-2 rounded-panel border border-dashed p-4 transition-colors',
-          dragging
-            ? 'border-[var(--accent)] bg-[var(--accent-subtle)]'
-            : 'border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-raised)]',
-        )}
+        data-selected={dragging}
+        className="nf-tile mt-5 flex flex-col items-start gap-2 !border-dashed p-5"
       >
         <div className="flex items-center gap-2">
           <FileText className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
-          <p className="text-[12px] font-medium">
+          <p className="text-[13px] font-medium">
             Drop a TXT/CSV calibration file here, or{' '}
             <button
               type="button"
-              className="text-[var(--accent)] underline-offset-2 hover:underline"
+              className="text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
               onClick={() => inputRef.current?.click()}
             >
               choose file
             </button>
           </p>
         </div>
-        <p className="text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Two columns: frequency in Hz and correction in dB. Vendor headers are read for model,
           serial, orientation and sensitivity.
         </p>
         {fileName && (
-          <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+          <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
             {fileName}
             {calibration ? ` · ${calibration.pointCount} points · ${calibration.rangeLabel}` : ''}
           </p>
@@ -182,22 +177,19 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
       </div>
 
       {errors.length > 0 && (
-        <div
-          role="alert"
-          className="mt-3 rounded-panel border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] p-3"
-        >
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--nf-color-feedback-danger)]">
+        <div role="alert" data-tone="danger" className="nf-notice mt-3 p-3.5">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--nf-color-feedback-danger)]">
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
             That file could not be imported
           </p>
           <ul className="mt-1.5 space-y-1">
             {errors.map((error, index) => (
-              <li key={`${error.line}-${index}`} className="font-mono text-[10px] leading-4">
+              <li key={`${error.line}-${index}`} className="font-mono text-[11px] leading-4">
                 Line {error.line}: {error.message}
               </li>
             ))}
           </ul>
-          <p className="mt-1.5 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+          <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
             Accepted formats: two-column Hz/dB text or CSV. Fix the line and choose the file again.
           </p>
         </div>
@@ -205,7 +197,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
 
       {calibration && (
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <section className="nf-card p-4" aria-labelledby="mic-preview-title">
+          <section className="nf-card p-5" aria-labelledby="mic-preview-title">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
                 <p className="nf-eyebrow">Preview</p>
@@ -213,7 +205,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   {calibration.model}
                 </h2>
               </div>
-              <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+              <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                 {calibration.pointCount} points · {calibration.rangeLabel}
               </span>
             </div>
@@ -225,45 +217,45 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                 ariaLabel="Imported microphone calibration response"
               />
             </div>
-            <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Raw file response · relative dB
             </p>
             {calibration.headerLines.length > 0 && (
-              <pre className="mt-2 max-h-20 overflow-auto rounded-field bg-[var(--nf-color-surface-sunken)] p-2 font-mono text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <pre className="mt-2 max-h-20 overflow-auto nf-well p-2 font-mono text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                 {calibration.headerLines.slice(0, 6).join('\n')}
               </pre>
             )}
           </section>
 
-          <section className="nf-card p-4" aria-labelledby="mic-confirm-title">
+          <section className="nf-card p-5" aria-labelledby="mic-confirm-title">
             <p className="nf-eyebrow">Confirm</p>
             <h2 id="mic-confirm-title" className="mt-1 text-[15px] font-semibold">
               Check this file
             </h2>
             <dl className="mt-3 space-y-1.5">
               <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] pb-1">
-                <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">Model</dt>
-                <dd className="font-mono text-[10px]">{calibration.model}</dd>
+                <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">Model</dt>
+                <dd className="font-mono text-[11px]">{calibration.model}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] pb-1">
-                <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">Serial</dt>
-                <dd className="font-mono text-[10px]">{calibration.serial ?? '—'}</dd>
+                <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">Serial</dt>
+                <dd className="font-mono text-[11px]">{calibration.serial ?? '—'}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] pb-1">
-                <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">Range</dt>
-                <dd className="font-mono text-[10px]">{calibration.rangeLabel}</dd>
+                <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">Range</dt>
+                <dd className="font-mono text-[11px]">{calibration.rangeLabel}</dd>
               </div>
               <div className="flex items-baseline justify-between gap-3 border-b border-[var(--nf-color-border-subtle)] pb-1">
-                <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">Sensitivity</dt>
-                <dd className="font-mono text-[10px]">
+                <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">Sensitivity</dt>
+                <dd className="font-mono text-[11px]">
                   {calibration.sensitivityDb === null
                     ? 'Not specified — relative only'
                     : `${calibration.sensitivityDb.toFixed(1)} dB`}
                 </dd>
               </div>
               <div className="flex items-baseline justify-between gap-3 pb-1">
-                <dt className="text-[10px] text-[var(--nf-color-text-secondary)]">Polarity</dt>
-                <dd className="font-mono text-[10px] capitalize">{calibration.polarity}</dd>
+                <dt className="text-[11px] text-[var(--nf-color-text-secondary)]">Polarity</dt>
+                <dd className="font-mono text-[11px] capitalize">{calibration.polarity}</dd>
               </div>
             </dl>
 
@@ -283,7 +275,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
               {calibration.orientation !== null && calibration.orientation !== orientation && (
-                <p className="mt-1.5 flex items-start gap-1.5 text-[10px] leading-4 text-[var(--nf-color-feedback-warning)]">
+                <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                   This file says {calibration.orientation}°, you chose {orientation}°.
                 </p>
@@ -291,7 +283,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             </div>
 
             {calibration.polarity === 'ambiguous' && (
-              <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-secondary)]">
+              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                 The header does not say whether the response is measured or already inverted. Saving
                 keeps the file as measured.
               </p>
@@ -318,7 +310,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         </div>
       )}
 
-      <section className="nf-card mt-5 p-4" aria-labelledby="mic-list-title">
+      <section className="nf-card mt-5 p-5" aria-labelledby="mic-list-title">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
             <p className="nf-eyebrow">My files</p>
@@ -326,37 +318,37 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
               Imported calibration files
             </h2>
           </div>
-          <span className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {mics.length} files
           </span>
         </div>
         {mics.length === 0 && (
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            No calibration file added yet. Add one above; files added here are kept for this
-            window only.
+            No calibration file added yet. Add one above; files added here are kept for this window
+            only.
           </p>
         )}
         <ul className="mt-3 divide-y divide-[var(--nf-color-border-subtle)]">
           {mics.map((mic) => {
             const isDefault = mic.id === defaultId
             return (
-              <li key={mic.id} className="flex flex-wrap items-center gap-2 py-2.5">
+              <li key={mic.id} className="flex flex-wrap items-center gap-3 py-3">
                 <Mic className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-[11px] font-medium">
+                  <p className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
                     {mic.model}
                     {isDefault && (
-                      <span className="rounded-full bg-[var(--nf-color-feedback-live-surface)] px-2 py-0.5 font-mono text-[10px] text-[var(--nf-color-feedback-live)]">
+                      <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="live">
                         Default
                       </span>
                     )}
                   </p>
-                  <p className="font-mono text-[10px] text-[var(--nf-color-text-secondary)]">
+                  <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                     {mic.serial ? `serial ${mic.serial} · ` : 'model average · '}
                     {mic.orientation ?? '—'}° · {mic.range} · {mic.points} points · used by{' '}
                     {mic.usedBy}
                   </p>
-                  <p className="font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+                  <p className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     {mic.fileName}
                   </p>
                 </div>
@@ -384,7 +376,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             )
           })}
         </ul>
-        <p className="mt-2 text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Only one default at a time. Saved profiles keep their own microphone hash, so switching
           the default does not rewrite them.
         </p>

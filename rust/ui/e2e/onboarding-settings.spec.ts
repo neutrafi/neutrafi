@@ -64,14 +64,11 @@ test('Settings sections are real: About, Privacy, Permissions, Shortcuts, HUD', 
   await expect(page.getByTestId('about-licence')).toHaveText('AGPL-3.0-only')
 
   await page.getByRole('button', { name: 'Shortcuts' }).click()
-  await expect(page.getByText('Go to Home, Calibrate, Sound')).toBeVisible()
+  await expect(page.getByText('Go to Home, Calibrate, EQ')).toBeVisible()
 
+  // One HUD style since Metered was removed (no meter data reaches the OSD).
   await page.getByRole('button', { name: 'HUD' }).click()
-  await expect(page.getByRole('radio', { name: /Compact bar/ })).toBeChecked()
-  await page.getByRole('radio', { name: /Metered mini-card/ }).click()
-  await page.reload()
-  await page.getByRole('button', { name: 'HUD' }).click()
-  await expect(page.getByRole('radio', { name: /Metered mini-card/ })).toBeChecked()
+  await expect(page.getByTestId('hud-style')).toContainText('Compact bar')
 
   await page.getByRole('button', { name: 'Permissions' }).click()
   await expect(page.getByTestId('permission-microphone')).toHaveText('Not asked yet')
