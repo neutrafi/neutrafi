@@ -32,12 +32,20 @@ export function duplicateProfile(
  * An imported profile under an id the store does not use yet. Ids compare
  * without case because macOS file names ignore it.
  */
-export function importedProfile(profile: Profile, takenIds: ReadonlyArray<string>): Profile {
+export function importedProfile(
+  profile: Profile,
+  takenIds: ReadonlyArray<string>,
+  takenNames: ReadonlyArray<string> = [],
+): Profile {
   const taken = takenIds.map((id) => id.toLowerCase())
+  const names = new Set(takenNames.map((name) => name.trim().toLowerCase()))
+  // Two rows with the same name cannot be told apart in the profile menu.
+  let name = profile.name
+  for (let n = 2; names.has(name.trim().toLowerCase()); n += 1) name = `${profile.name} (${n})`
   if (/^[A-Za-z0-9_-]{1,64}$/.test(profile.id) && !taken.includes(profile.id.toLowerCase())) {
-    return profile
+    return { ...profile, name }
   }
-  return { ...profile, id: uniqueProfileId(profile.id, taken) }
+  return { ...profile, id: uniqueProfileId(profile.id, taken), name }
 }
 
 /** Save-panel file name for an exported profile. */

@@ -114,12 +114,16 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
       if (typeof path !== 'string') return null
       const profile = await api.profileImport(path)
       // Fresh ids, so a profile saved since this sheet opened is never replaced.
-      const taken = (await api.profileList()).profiles.map((row) => row.id)
-      const imported = importedProfile(profile, taken)
+      const rows = (await api.profileList()).profiles
+      const imported = importedProfile(
+        profile,
+        rows.map((row) => row.id),
+        rows.map((row) => row.name),
+      )
       await api.profileCreate(imported)
-      return imported.id === profile.id
+      return imported.id === profile.id && imported.name === profile.name
         ? `Imported ${profile.name}.`
-        : `Imported ${profile.name} as a new profile. Your existing profiles are unchanged.`
+        : `Imported ${profile.name} as “${imported.name}”. Your existing profiles are unchanged.`
     })
 
   const remove = (id: string, name: string) =>

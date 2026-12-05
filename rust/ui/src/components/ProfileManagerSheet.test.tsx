@@ -77,9 +77,9 @@ describe('ProfileManagerSheet import and export', () => {
       filters: [{ name: 'Neutrafi profile', extensions: ['json'] }],
     })
     const copy = await screen.findByTestId('manage-row-studio-room-2')
-    expect(within(copy).getByText('Studio room')).toBeInTheDocument()
+    expect(within(copy).getByText('Studio room (2)')).toBeInTheDocument()
     expect(screen.getByTestId('manage-profiles-notice')).toHaveTextContent(
-      'Imported Studio room as a new profile. Your existing profiles are unchanged.',
+      'Imported Studio room as “Studio room (2)”. Your existing profiles are unchanged.',
     )
     expect(screen.getAllByRole('listitem')).toHaveLength(3)
     const original = await api.profileGet('studio-room')
@@ -147,7 +147,17 @@ describe('import helpers', () => {
       'studio-room-2',
     )
     expect(importedProfile({ ...studio, id: '../escape' }, []).id).toBe('escape')
-    expect(importedProfile(studio, ['flat'])).toBe(studio)
+    expect(importedProfile(studio, ['flat'])).toEqual(studio)
+  })
+
+  it('names an import apart from a profile that already has its name', () => {
+    expect(importedProfile(studio, ['studio-room'], ['Studio room', 'Flat']).name).toBe(
+      'Studio room (2)',
+    )
+    expect(importedProfile(studio, ['studio-room'], ['studio room', 'Studio room (2)']).name).toBe(
+      'Studio room (3)',
+    )
+    expect(importedProfile(studio, ['flat'], ['Flat']).name).toBe('Studio room')
   })
 
   it('names the exported file after the profile', () => {
