@@ -1,107 +1,123 @@
-//! Daylight Studio theme for the plugin editor.
+//! Liquid Glass theme for the plugin editor.
 //!
-//! Values are taken from `design/system/tokens.json` / `tokens.css`:
-//! light and dark peers, a user-selectable accent from the eight preset
-//! colours, and a continuous 0–100 contrast slider that interpolates text,
-//! border and surface tokens toward the High Contrast Pro endpoint. Chart
-//! series and feedback hues stay fixed so the response graph remains readable.
+//! Values follow `design/figcraft/pages/28-liquid-glass.mjs` (BASE and
+//! ACCENTS) and the desktop app's `rust/ui/src/lib/theme.ts`: dark and light
+//! peers, a user-selectable accent from the seven Liquid Glass presets
+//! (Graphite default), and a continuous 0–100 contrast slider that
+//! interpolates text, border and surface tokens toward the High Contrast Pro
+//! endpoint. egui has no backdrop blur, so the glass is drawn opaque: a
+//! vertical gradient, a 1 px rim and a top highlight. The board for this
+//! editor is `design/figcraft/pages/35-lg-plugin.mjs`; the plugin is dark by
+//! default (platform rule: plugins live in dark DAWs).
 //!
-//! The accent derivation follows the contract documented in `tokens.css`:
-//! choose white or ink-inverse for text on the accent, adjust the accent until
-//! text-on-accent is at least 4.5:1, then ensure the accent is at least 3:1
-//! against the surface. Hover, pressed, focus and subtle tokens are derived
-//! and re-checked from the adjusted accent.
+//! The accent derivation contract is unchanged from the Daylight Studio
+//! theme: choose white or ink-inverse for text on the accent, adjust the
+//! accent until text-on-accent is at least 4.5:1, then ensure the accent is at
+//! least 3:1 against the surface. Hover, pressed, focus and subtle tokens are
+//! derived and re-checked from the adjusted accent. The accent drives the
+//! result curve, switches and the knob arc; status colours never follow it.
 
 use nih_plug::prelude::Enum;
 use serde::{Deserialize, Serialize};
 
 use nih_plug_egui::egui::Color32;
 
-/// Accent presets from `design/system/tokens.json`.
+/// Accent presets from `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`.
+///
+/// Stored by its serde name in the `editor-appearance` plugin state. Sessions
+/// saved with a Daylight Studio preset that no longer exists load as the
+/// nearest Liquid Glass preset through the serde aliases: `coral` → Pink,
+/// `rust` → Amber, `cyan` and `green` → Teal. `blue`, `amber`, `teal` and
+/// `violet` keep their ids.
 #[derive(Enum, Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AccentPreset {
+    #[id = "graphite"]
+    #[name = "Graphite"]
+    #[default]
+    Graphite,
     #[id = "blue"]
     #[name = "Blue"]
-    #[default]
     Blue,
-    #[id = "amber"]
-    #[name = "Amber"]
-    Amber,
-    #[id = "coral"]
-    #[name = "Coral"]
-    Coral,
-    #[id = "teal"]
-    #[name = "Teal"]
-    Teal,
-    #[id = "cyan"]
-    #[name = "Cyan"]
-    Cyan,
-    #[id = "rust"]
-    #[name = "Rust"]
-    Rust,
-    #[id = "green"]
-    #[name = "Green"]
-    Green,
+    #[id = "indigo"]
+    #[name = "Indigo"]
+    Indigo,
     #[id = "violet"]
     #[name = "Violet"]
     Violet,
+    #[id = "pink"]
+    #[name = "Pink"]
+    #[serde(alias = "coral")]
+    Pink,
+    #[id = "amber"]
+    #[name = "Amber"]
+    #[serde(alias = "rust")]
+    Amber,
+    #[id = "teal"]
+    #[name = "Teal"]
+    #[serde(alias = "cyan", alias = "green")]
+    Teal,
 }
 
 impl AccentPreset {
-    /// The authored preset colour before contrast adjustment.
-    pub const fn hex(self) -> u32 {
-        match self {
-            Self::Blue => 0x1E_5A_C8,
-            Self::Amber => 0xE0_B8_6F,
-            Self::Coral => 0xFF_6A_55,
-            Self::Teal => 0x1F_6F_6B,
-            Self::Cyan => 0x5B_E1_FF,
-            Self::Rust => 0xA8_43_1F,
-            Self::Green => 0x0F_6B_3A,
-            Self::Violet => 0x6B_4B_D8,
+    /// The authored `[accent, accent2]` pair for one mode, before contrast
+    /// adjustment. `accent2` is the second gradient stop (knob arc).
+    pub const fn hex(self, mode: ThemeMode) -> (u32, u32) {
+        match (self, mode) {
+            (Self::Graphite, ThemeMode::Dark) => (0xE5_E5_EA, 0xAE_AE_B2),
+            (Self::Graphite, ThemeMode::Light) => (0x3A_3A_3C, 0x8E_8E_93),
+            (Self::Blue, ThemeMode::Dark) => (0x0A_84_FF, 0x64_D2_FF),
+            (Self::Blue, ThemeMode::Light) => (0x00_7A_FF, 0x32_AD_E6),
+            (Self::Indigo, ThemeMode::Dark) => (0x6E_6B_FF, 0xB3_8C_FF),
+            (Self::Indigo, ThemeMode::Light) => (0x58_56_D6, 0x8E_6B_EF),
+            (Self::Violet, ThemeMode::Dark) => (0xBF_5A_F2, 0xFF_7A_D9),
+            (Self::Violet, ThemeMode::Light) => (0x9A_3F_D0, 0xD6_5B_B5),
+            (Self::Pink, ThemeMode::Dark) => (0xFF_4F_9A, 0xFF_9F_6B),
+            (Self::Pink, ThemeMode::Light) => (0xD6_24_6E, 0xF0_6A_4A),
+            (Self::Amber, ThemeMode::Dark) => (0xFF_9F_0A, 0xFF_D6_0A),
+            (Self::Amber, ThemeMode::Light) => (0xC7_6A_00, 0xF0_9A_00),
+            (Self::Teal, ThemeMode::Dark) => (0x30_D5_C8, 0x64_D2_FF),
+            (Self::Teal, ThemeMode::Light) => (0x0A_8F_8A, 0x0F_A3_B1),
         }
     }
 
     /// All presets in display order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
+        Self::Graphite,
         Self::Blue,
-        Self::Amber,
-        Self::Coral,
-        Self::Teal,
-        Self::Cyan,
-        Self::Rust,
-        Self::Green,
+        Self::Indigo,
         Self::Violet,
+        Self::Pink,
+        Self::Amber,
+        Self::Teal,
     ];
 
     /// Display label.
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Graphite => "Graphite",
             Self::Blue => "Blue",
-            Self::Amber => "Amber",
-            Self::Coral => "Coral",
-            Self::Teal => "Teal",
-            Self::Cyan => "Cyan",
-            Self::Rust => "Rust",
-            Self::Green => "Green",
+            Self::Indigo => "Indigo",
             Self::Violet => "Violet",
+            Self::Pink => "Pink",
+            Self::Amber => "Amber",
+            Self::Teal => "Teal",
         }
     }
 }
 
-/// Light or dark peer theme.
+/// Light or dark peer theme. Dark is the default: plugins live in dark hosts.
 #[derive(Enum, Debug, Default, PartialEq, Eq, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ThemeMode {
-    /// Daylight Studio light.
+    /// Liquid Glass light.
     #[id = "light"]
     #[name = "Light"]
-    #[default]
     Light,
-    /// Daylight Studio dark.
+    /// Liquid Glass dark.
     #[id = "dark"]
     #[name = "Dark"]
+    #[default]
     Dark,
 }
 
@@ -123,9 +139,9 @@ pub struct AppearanceSettings {
 impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
-            accent: AccentPreset::Blue,
+            accent: AccentPreset::Graphite,
             contrast: 0.0,
-            theme: ThemeMode::Light,
+            theme: ThemeMode::Dark,
         }
     }
 }
@@ -145,17 +161,38 @@ impl AppearanceSettings {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
     pub mode: ThemeMode,
+    /// Window background.
     pub base: Color32,
+    /// Glass card, middle of its gradient. Contrast checks use this.
     pub raised: Color32,
+    /// Glass card gradient, top and bottom stops.
+    pub glass_top: Color32,
+    pub glass_bottom: Color32,
+    /// Recessed tracks, wells and the slider rail.
     pub sunken: Color32,
+    /// Popovers and windows.
     pub overlay: Color32,
+    /// Capsule control fill and its hover.
+    pub control: Color32,
+    pub control_hover: Color32,
+    /// Top specular line on glass (translucent white).
+    pub highlight: Color32,
+    /// Drop shadow under floating glass.
+    pub shadow: Color32,
+    /// Glow strength (design `glowK`): 1 in dark, 0.65 in light.
+    pub glow: f32,
     pub border_subtle: Color32,
+    /// The 1 px glass rim.
     pub border: Color32,
     pub border_strong: Color32,
     pub text: Color32,
     pub text_secondary: Color32,
     pub text_tertiary: Color32,
     pub accent: Color32,
+    /// Lit top of accent gradients (switch, mark).
+    pub accent_hi: Color32,
+    /// Second gradient stop (knob arc start).
+    pub accent2: Color32,
     pub accent_hover: Color32,
     pub accent_pressed: Color32,
     pub accent_fg: Color32,
@@ -181,54 +218,150 @@ pub struct Theme {
     pub series_band: Color32,
 }
 
+/// Contrast-interpolated surface, border and text roles.
+struct Roles {
+    base: Color32,
+    raised: Color32,
+    glass_top: Color32,
+    glass_bottom: Color32,
+    sunken: Color32,
+    overlay: Color32,
+    control: Color32,
+    control_hover: Color32,
+    border_subtle: Color32,
+    border: Color32,
+    border_strong: Color32,
+    text: Color32,
+    text_secondary: Color32,
+    text_tertiary: Color32,
+}
+
+impl Roles {
+    /// Liquid Glass values: BASE in 28-liquid-glass.mjs composited over the
+    /// solid window colour, with the desktop app's AA text greys.
+    fn liquid_glass(mode: ThemeMode) -> Self {
+        let white = rgb(0xFFFFFF);
+        let black = rgb(0x000000);
+        match mode {
+            ThemeMode::Dark => {
+                let base = rgb(0x1C1D23);
+                let raised = mix(base, white, 0.07);
+                Self {
+                    base,
+                    raised,
+                    glass_top: mix(base, white, 0.10),
+                    glass_bottom: mix(base, white, 0.04),
+                    sunken: mix(base, black, 0.35),
+                    overlay: mix(base, white, 0.05),
+                    control: mix(raised, white, 0.08),
+                    control_hover: mix(raised, white, 0.12),
+                    border_subtle: mix(raised, white, 0.08),
+                    border: mix(raised, white, 0.16),
+                    border_strong: mix(raised, white, 0.42),
+                    text: rgb(0xFFFFFF),
+                    text_secondary: rgb(0xD1D1D6),
+                    text_tertiary: rgb(0xB4B4BA),
+                }
+            }
+            ThemeMode::Light => {
+                let base = rgb(0xF2F3F7);
+                let raised = mix(base, white, 0.66);
+                Self {
+                    base,
+                    raised,
+                    glass_top: mix(base, white, 0.82),
+                    glass_bottom: mix(base, white, 0.5),
+                    sunken: mix(base, black, 0.06),
+                    overlay: mix(base, white, 0.7),
+                    control: white,
+                    control_hover: mix(white, black, 0.04),
+                    border_subtle: mix(raised, black, 0.08),
+                    border: mix(raised, black, 0.14),
+                    border_strong: mix(raised, black, 0.52),
+                    text: rgb(0x1D1D1F),
+                    text_secondary: rgb(0x48484C),
+                    text_tertiary: rgb(0x5A5A5F),
+                }
+            }
+        }
+    }
+
+    /// High Contrast Pro (dirI), the contrast = 100 endpoint.
+    fn high_contrast(mode: ThemeMode) -> Self {
+        match mode {
+            ThemeMode::Dark => Self {
+                base: rgb(0x000000),
+                raised: rgb(0x0C0C0C),
+                glass_top: rgb(0x0C0C0C),
+                glass_bottom: rgb(0x0C0C0C),
+                sunken: rgb(0x000000),
+                overlay: rgb(0x121212),
+                control: rgb(0x1A1A1A),
+                control_hover: rgb(0x262626),
+                border_subtle: rgb(0x2E2E2E),
+                border: rgb(0x4A4A4A),
+                border_strong: rgb(0xB8B8B8),
+                text: rgb(0xFFFFFF),
+                text_secondary: rgb(0xE0E0E0),
+                text_tertiary: rgb(0xC8C8C8),
+            },
+            ThemeMode::Light => Self {
+                base: rgb(0xFFFFFF),
+                raised: rgb(0xF7F7F7),
+                glass_top: rgb(0xF7F7F7),
+                glass_bottom: rgb(0xF7F7F7),
+                sunken: rgb(0xEDEDED),
+                overlay: rgb(0xFFFFFF),
+                control: rgb(0xFFFFFF),
+                control_hover: rgb(0xEDEDED),
+                border_subtle: rgb(0xD6D6D6),
+                border: rgb(0x8A8A8A),
+                border_strong: rgb(0x4A4A4A),
+                text: rgb(0x000000),
+                text_secondary: rgb(0x333333),
+                text_tertiary: rgb(0x4F4F4F),
+            },
+        }
+    }
+
+    fn interpolate(mode: ThemeMode, t: f32) -> Self {
+        let from = Self::liquid_glass(mode);
+        let to = Self::high_contrast(mode);
+        Self {
+            base: mix(from.base, to.base, t),
+            raised: mix(from.raised, to.raised, t),
+            glass_top: mix(from.glass_top, to.glass_top, t),
+            glass_bottom: mix(from.glass_bottom, to.glass_bottom, t),
+            sunken: mix(from.sunken, to.sunken, t),
+            overlay: mix(from.overlay, to.overlay, t),
+            control: mix(from.control, to.control, t),
+            control_hover: mix(from.control_hover, to.control_hover, t),
+            border_subtle: mix(from.border_subtle, to.border_subtle, t),
+            border: mix(from.border, to.border, t),
+            border_strong: mix(from.border_strong, to.border_strong, t),
+            text: mix(from.text, to.text, t),
+            text_secondary: mix(from.text_secondary, to.text_secondary, t),
+            text_tertiary: mix(from.text_tertiary, to.text_tertiary, t),
+        }
+    }
+}
+
 impl Theme {
     /// Resolve the tokens for one appearance.
     pub fn resolve(appearance: AppearanceSettings) -> Self {
         let appearance = appearance.clamped();
+        let mode = appearance.theme;
         let t = appearance.contrast / 100.0;
-        let (
-            base,
-            raised,
-            sunken,
-            overlay,
-            border_subtle,
-            border,
-            border_strong,
-            text,
-            text_secondary,
-            text_tertiary,
-        ) = match appearance.theme {
-            ThemeMode::Light => (
-                mix(rgb(0xF7F7F5), rgb(0xFFFFFF), t),
-                mix(rgb(0xFFFFFF), rgb(0xF7F7F7), t),
-                mix(rgb(0xEFEFEC), rgb(0xEDEDED), t),
-                mix(rgb(0xFFFFFF), rgb(0xFFFFFF), t),
-                mix(rgb(0xECECE8), rgb(0xD6D6D6), t),
-                mix(rgb(0xDFDFD9), rgb(0x8A8A8A), t),
-                mix(rgb(0x8E8E86), rgb(0x4A4A4A), t),
-                mix(rgb(0x1B1D1B), rgb(0x000000), t),
-                mix(rgb(0x5C605A), rgb(0x333333), t),
-                mix(rgb(0x666A63), rgb(0x4F4F4F), t),
-            ),
-            ThemeMode::Dark => (
-                mix(rgb(0x121413), rgb(0x000000), t),
-                mix(rgb(0x191C1A), rgb(0x0C0C0C), t),
-                mix(rgb(0x0D0F0E), rgb(0x000000), t),
-                mix(rgb(0x1E2220), rgb(0x121212), t),
-                mix(rgb(0x242824), rgb(0x2E2E2E), t),
-                mix(rgb(0x2C302D), rgb(0x4A4A4A), t),
-                mix(rgb(0x626A61), rgb(0xB8B8B8), t),
-                mix(rgb(0xF1F2EE), rgb(0xFFFFFF), t),
-                mix(rgb(0xC0C5BC), rgb(0xE0E0E0), t),
-                mix(rgb(0xA0A69B), rgb(0xC8C8C8), t),
-            ),
-        };
+        let roles = Roles::interpolate(mode, t);
+        let white = rgb(0xFFFFFF);
+        let black = rgb(0x000000);
 
-        let surface = raised;
-        let accent = derive_accent(appearance.accent.hex(), appearance.theme, surface);
+        let surface = roles.raised;
+        let (accent_hex, accent2_hex) = appearance.accent.hex(mode);
+        let accent = derive_accent(accent_hex, mode, surface);
 
-        // Feedback, charts and neutral surfaces are fixed per theme so the
-        // response graph and warnings stay readable at every contrast value.
+        // Feedback colours are fixed per theme (the desktop app's
+        // `--nf-color-feedback-*`), so warnings read the same with any accent.
         let (
             live,
             live_surface,
@@ -238,77 +371,83 @@ impl Theme {
             danger_surface,
             neutral,
             neutral_surface,
-        ) = match appearance.theme {
+        ) = match mode {
             ThemeMode::Light => (
-                rgb(0x0E7C5A),
-                rgb(0xE6F4EE),
+                rgb(0x1D7A35),
+                rgb(0xE3F3E7),
                 rgb(0x8A5A00),
-                rgb(0xFBEFDA),
-                rgb(0xB42318),
-                rgb(0xFAE7E4),
-                rgb(0x4A4A56),
-                rgb(0xF2F1EC),
+                rgb(0xFBF0DA),
+                rgb(0xC41A1A),
+                rgb(0xFBE7E6),
+                rgb(0x48484C),
+                mix(roles.raised, black, 0.06),
             ),
             ThemeMode::Dark => (
-                rgb(0x4ADE9E),
-                rgb(0x12281F),
-                rgb(0xF2C15C),
+                rgb(0x4ADE80),
+                rgb(0x13291C),
+                rgb(0xFFD60A),
                 rgb(0x2A2414),
                 rgb(0xFF8A80),
                 rgb(0x2B1614),
-                rgb(0xA6ABA2),
-                rgb(0x222624),
+                rgb(0xD1D1D6),
+                mix(roles.raised, white, 0.10),
             ),
         };
 
-        let (
-            chart_canvas,
-            grid_minor,
-            grid_major,
-            axis_line,
-            axis_label,
-            series_correction,
-            series_target,
-            series_result,
-            series_band,
-        ) = match appearance.theme {
+        // The chart sits straight on the card glass: ink grid, a dashed ink
+        // target, and the result curve in the accent (27-glass-directions
+        // drawChart). The correction-only series and the band stay fixed.
+        let canvas = roles.raised;
+        let (ink, glow, shadow, highlight_alpha) = match mode {
+            ThemeMode::Dark => (white, 1.0, black.gamma_multiply(0.55), 0.24),
             ThemeMode::Light => (
-                rgb(0xFFFFFF),
-                rgb(0xEDEEE9),
-                rgb(0xDDDED7),
-                rgb(0xD2D3CC),
-                rgb(0x666A63),
-                rgb(0x5A6270),
-                rgb(0x161815),
-                rgb(0x1D4ED8),
-                Color32::from_rgba_unmultiplied(0x6B, 0x72, 0x80, 0x1A),
+                rgb(0x1D1D1F),
+                0.65,
+                Color32::from_rgb(0x1A, 0x25, 0x50).gamma_multiply(0.28),
+                0.9,
             ),
+        };
+        let (series_correction, series_band) = match mode {
             ThemeMode::Dark => (
-                rgb(0x151817),
-                rgb(0x20241F),
-                rgb(0x313631),
-                rgb(0x343A35),
-                rgb(0xA0A69B),
                 rgb(0xA3ACBD),
-                rgb(0xF3F4F6),
-                rgb(0x8AB4FF),
                 Color32::from_rgba_unmultiplied(0x9C, 0xA3, 0xAF, 0x1F),
+            ),
+            ThemeMode::Light => (
+                rgb(0x5A6270),
+                Color32::from_rgba_unmultiplied(0x6B, 0x72, 0x80, 0x1A),
             ),
         };
 
         Self {
-            mode: appearance.theme,
-            base,
-            raised,
-            sunken,
-            overlay,
-            border_subtle,
-            border,
-            border_strong,
-            text,
-            text_secondary,
-            text_tertiary,
+            mode,
+            base: roles.base,
+            raised: roles.raised,
+            glass_top: roles.glass_top,
+            glass_bottom: roles.glass_bottom,
+            sunken: roles.sunken,
+            overlay: roles.overlay,
+            control: roles.control,
+            control_hover: roles.control_hover,
+            // The specular line fades out toward High Contrast Pro.
+            highlight: white.gamma_multiply(highlight_alpha * (1.0 - t)),
+            shadow,
+            glow,
+            border_subtle: roles.border_subtle,
+            border: roles.border,
+            border_strong: roles.border_strong,
+            text: roles.text,
+            text_secondary: roles.text_secondary,
+            text_tertiary: roles.text_tertiary,
             accent: accent.base,
+            accent_hi: mix(
+                accent.base,
+                white,
+                match mode {
+                    ThemeMode::Dark => 0.16,
+                    ThemeMode::Light => 0.10,
+                },
+            ),
+            accent2: rgb(accent2_hex),
             accent_hover: accent.hover,
             accent_pressed: accent.pressed,
             accent_fg: accent.fg,
@@ -323,17 +462,32 @@ impl Theme {
             danger_surface,
             neutral,
             neutral_surface,
-            chart_canvas,
-            grid_minor,
-            grid_major,
-            axis_line,
-            axis_label,
+            chart_canvas: canvas,
+            grid_minor: mix(canvas, ink, 0.07),
+            grid_major: mix(canvas, ink, 0.12),
+            axis_line: mix(canvas, ink, 0.22),
+            axis_label: roles.text_tertiary,
             series_correction,
-            series_target,
-            series_result,
+            series_target: mix(canvas, ink, 0.7),
+            series_result: accent.base,
             series_band,
         }
     }
+}
+
+/// Linear blend of two opaque colours (alpha is dropped).
+pub(crate) fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let channel = |a: u8, b: u8| {
+        (a as f32 + (b as f32 - a as f32) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    Color32::from_rgb(
+        channel(from.r(), to.r()),
+        channel(from.g(), to.g()),
+        channel(from.b(), to.b()),
+    )
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -417,20 +571,6 @@ fn rgb(value: u32) -> Color32 {
         ((value >> 16) & 0xFF) as u8,
         ((value >> 8) & 0xFF) as u8,
         (value & 0xFF) as u8,
-    )
-}
-
-fn mix(from: Color32, to: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    let channel = |a: u8, b: u8| {
-        (a as f32 + (b as f32 - a as f32) * t)
-            .round()
-            .clamp(0.0, 255.0) as u8
-    };
-    Color32::from_rgb(
-        channel(from.r(), to.r()),
-        channel(from.g(), to.g()),
-        channel(from.b(), to.b()),
     )
 }
 
@@ -536,69 +676,151 @@ mod tests {
     }
 
     #[test]
-    fn light_zero_contrast_is_exactly_daylight_studio() {
+    fn new_instances_default_to_dark_graphite() {
+        let settings = AppearanceSettings::default();
+        assert_eq!(settings.accent, AccentPreset::Graphite);
+        assert_eq!(settings.theme, ThemeMode::Dark);
+        assert_eq!(settings.contrast, 0.0);
+        // A state document without any appearance keys gets the same defaults.
+        let empty: AppearanceSettings = serde_json::from_str("{}").expect("empty appearance");
+        assert_eq!(empty, settings);
+    }
+
+    #[test]
+    fn dark_zero_contrast_is_exactly_liquid_glass() {
         let theme = Theme::resolve(AppearanceSettings::default());
-        assert_eq!(theme.mode, ThemeMode::Light);
-        assert_eq!(theme.base, rgb(0xF7F7F5));
-        assert_eq!(theme.raised, rgb(0xFFFFFF));
-        assert_eq!(theme.text, rgb(0x1B1D1B));
-        assert_eq!(theme.border, rgb(0xDFDFD9));
+        assert_eq!(theme.mode, ThemeMode::Dark);
+        assert_eq!(theme.base, rgb(0x1C1D23));
+        assert_eq!(theme.text, rgb(0xFFFFFF));
+        assert_eq!(theme.text_secondary, rgb(0xD1D1D6));
+        assert_eq!(theme.text_tertiary, rgb(0xB4B4BA));
+        // Glass: the gradient runs light to dark and the card sits between.
+        assert!(luminance(theme.glass_top) > luminance(theme.raised));
+        assert!(luminance(theme.raised) > luminance(theme.glass_bottom));
+        assert!(luminance(theme.glass_bottom) > luminance(theme.base));
+        assert!(theme.highlight.a() > 0);
+    }
+
+    #[test]
+    fn light_peer_uses_the_liquid_glass_light_tokens() {
+        let theme = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Graphite, 0.0));
+        assert_eq!(theme.base, rgb(0xF2F3F7));
+        assert_eq!(theme.text, rgb(0x1D1D1F));
+        assert!(contrast(theme.text, theme.base) >= 12.0);
     }
 
     #[test]
     fn contrast_one_hundred_reaches_the_high_contrast_endpoint() {
-        let theme = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Blue, 100.0));
-        assert_eq!(theme.base, rgb(0xFFFFFF));
-        assert_eq!(theme.text, rgb(0x000000));
-        assert_eq!(theme.border, rgb(0x8A8A8A));
-        assert!(contrast(theme.text, theme.base) >= 7.0);
-    }
+        let theme = Theme::resolve(appearance(ThemeMode::Dark, AccentPreset::Graphite, 100.0));
+        assert_eq!(theme.base, rgb(0x000000));
+        assert_eq!(theme.text, rgb(0xFFFFFF));
+        assert_eq!(theme.border, rgb(0x4A4A4A));
+        assert_eq!(theme.highlight.a(), 0);
+        assert!(contrast(theme.text_tertiary, theme.raised) >= 7.0);
 
-    #[test]
-    fn dark_peer_uses_the_dark_tokens() {
-        let theme = Theme::resolve(appearance(ThemeMode::Dark, AccentPreset::Blue, 0.0));
-        assert_eq!(theme.base, rgb(0x121413));
-        assert_eq!(theme.text, rgb(0xF1F2EE));
-        assert!(contrast(theme.text, theme.base) >= 12.0);
+        let light = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Blue, 100.0));
+        assert_eq!(light.base, rgb(0xFFFFFF));
+        assert_eq!(light.text, rgb(0x000000));
+        assert_eq!(light.border, rgb(0x8A8A8A));
     }
 
     #[test]
     fn every_accent_keeps_text_and_ui_contrast_in_both_themes() {
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
-            for accent in AccentPreset::ALL {
-                let theme = Theme::resolve(appearance(mode, accent, 0.0));
-                let name = accent.label();
-                assert!(
-                    contrast(theme.accent_fg, theme.accent) >= 4.5,
-                    "{name} text on accent in {mode:?}: {}",
-                    contrast(theme.accent_fg, theme.accent)
-                );
-                assert!(
-                    contrast(theme.accent, theme.raised) >= 3.0,
-                    "{name} accent against raised in {mode:?}: {}",
-                    contrast(theme.accent, theme.raised)
-                );
-                assert!(
-                    contrast(theme.accent_focus, theme.raised) >= 4.5,
-                    "{name} focus against raised in {mode:?}"
-                );
-                assert!(
-                    contrast(theme.accent_subtle_fg, theme.accent_subtle) >= 4.5,
-                    "{name} subtle foreground in {mode:?}"
-                );
+            for contrast_value in [0.0_f32, 50.0, 100.0] {
+                for accent in AccentPreset::ALL {
+                    let theme = Theme::resolve(appearance(mode, accent, contrast_value));
+                    let name = accent.label();
+                    assert!(
+                        contrast(theme.accent_fg, theme.accent) >= 4.5,
+                        "{name} text on accent in {mode:?} at {contrast_value}: {}",
+                        contrast(theme.accent_fg, theme.accent)
+                    );
+                    assert!(
+                        contrast(theme.accent, theme.raised) >= 3.0,
+                        "{name} accent against raised in {mode:?} at {contrast_value}: {}",
+                        contrast(theme.accent, theme.raised)
+                    );
+                    assert!(
+                        contrast(theme.accent_focus, theme.raised) >= 4.5,
+                        "{name} focus against raised in {mode:?} at {contrast_value}"
+                    );
+                    assert!(
+                        contrast(theme.accent_subtle_fg, theme.accent_subtle) >= 4.5,
+                        "{name} subtle foreground in {mode:?} at {contrast_value}"
+                    );
+                    // Selected rows draw primary text on the subtle accent.
+                    assert!(
+                        contrast(theme.text, theme.accent_subtle) >= 4.5,
+                        "{name} text on subtle accent in {mode:?} at {contrast_value}"
+                    );
+                }
             }
         }
     }
 
     #[test]
-    fn accent_does_not_change_the_fixed_chart_series() {
-        let blue = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Blue, 0.0));
-        let coral = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Coral, 100.0));
-        assert_eq!(blue.series_result, coral.series_result);
-        assert_eq!(blue.series_target, coral.series_target);
-        assert_eq!(blue.series_correction, coral.series_correction);
-        assert_eq!(blue.warning, coral.warning);
+    fn the_result_curve_follows_the_accent_and_status_colours_do_not() {
+        let graphite = Theme::resolve(appearance(ThemeMode::Dark, AccentPreset::Graphite, 0.0));
+        let pink = Theme::resolve(appearance(ThemeMode::Dark, AccentPreset::Pink, 0.0));
+        assert_eq!(graphite.series_result, graphite.accent);
+        assert_eq!(pink.series_result, pink.accent);
+        assert_ne!(graphite.series_result, pink.series_result);
+        assert_eq!(graphite.series_target, pink.series_target);
+        assert_eq!(graphite.series_correction, pink.series_correction);
+        assert_eq!(graphite.series_band, pink.series_band);
+        assert_eq!(graphite.live, pink.live);
+        assert_eq!(graphite.warning, pink.warning);
+        assert_eq!(graphite.danger, pink.danger);
     }
+
+    #[test]
+    fn kept_accent_ids_load_unchanged() {
+        for (id, preset) in [
+            ("blue", AccentPreset::Blue),
+            ("amber", AccentPreset::Amber),
+            ("teal", AccentPreset::Teal),
+            ("violet", AccentPreset::Violet),
+        ] {
+            let json = format!(r#"{{"accent":"{id}","contrast":35.0,"theme":"light"}}"#);
+            let settings: AppearanceSettings = serde_json::from_str(&json).expect("kept id loads");
+            assert_eq!(settings.accent, preset, "{id}");
+            assert_eq!(settings.contrast, 35.0);
+            assert_eq!(settings.theme, ThemeMode::Light);
+            // Saving writes the same id back.
+            let saved = serde_json::to_string(&settings).expect("serialises");
+            assert!(saved.contains(&format!(r#""accent":"{id}""#)), "{saved}");
+        }
+    }
+
+    #[test]
+    fn removed_accent_ids_load_as_the_nearest_liquid_glass_preset() {
+        for (id, preset) in [
+            ("coral", AccentPreset::Pink),
+            ("rust", AccentPreset::Amber),
+            ("cyan", AccentPreset::Teal),
+            ("green", AccentPreset::Teal),
+        ] {
+            let json = format!(r#"{{"accent":"{id}","contrast":62.0,"theme":"dark"}}"#);
+            let settings: AppearanceSettings =
+                serde_json::from_str(&json).expect("removed id still loads");
+            assert_eq!(settings.accent, preset, "{id}");
+            // The rest of the appearance is kept, not reset.
+            assert_eq!(settings.contrast, 62.0);
+            assert_eq!(settings.theme, ThemeMode::Dark);
+        }
+    }
+
+    #[test]
+    fn new_accent_ids_round_trip() {
+        for preset in AccentPreset::ALL {
+            let settings = appearance(ThemeMode::Dark, preset, 10.0);
+            let json = serde_json::to_string(&settings).expect("serialises");
+            let back: AppearanceSettings = serde_json::from_str(&json).expect("parses");
+            assert_eq!(back, settings, "{json}");
+        }
+    }
+
     #[test]
     fn text_on_surface_pairs_meet_wcag_aa_at_every_contrast() {
         // WCAG 2.2 AA body text is 4.5:1. The editor uses these token pairs for
@@ -606,12 +828,17 @@ mod tests {
         // footer at the default contrast and at both ends of the slider.
         for mode in [ThemeMode::Light, ThemeMode::Dark] {
             for contrast_value in [0.0_f32, 50.0, 100.0] {
-                let theme = Theme::resolve(appearance(mode, AccentPreset::Blue, contrast_value));
+                let theme =
+                    Theme::resolve(appearance(mode, AccentPreset::Graphite, contrast_value));
                 let surfaces = [
                     ("base", theme.base),
                     ("raised", theme.raised),
+                    ("glass top", theme.glass_top),
+                    ("glass bottom", theme.glass_bottom),
                     ("sunken", theme.sunken),
                     ("overlay", theme.overlay),
+                    ("control", theme.control),
+                    ("control hover", theme.control_hover),
                     ("warning surface", theme.warning_surface),
                     ("danger surface", theme.danger_surface),
                     ("neutral surface", theme.neutral_surface),
@@ -642,6 +869,18 @@ mod tests {
                         ratio >= 4.5,
                         "axis label on {surface_name} in {mode:?} at contrast \
                          {contrast_value}: {ratio:.2}:1"
+                    );
+                }
+                // Status text (CLIP, warnings) on the card glass.
+                for (name, color) in [
+                    ("warning", theme.warning),
+                    ("danger", theme.danger),
+                    ("live", theme.live),
+                ] {
+                    let ratio = contrast(color, theme.raised);
+                    assert!(
+                        ratio >= 4.5,
+                        "{name} on raised in {mode:?} at contrast {contrast_value}: {ratio:.2}:1"
                     );
                 }
             }

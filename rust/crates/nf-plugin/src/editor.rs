@@ -33,8 +33,8 @@ pub const MIN_WIDTH: f32 = 600.0;
 /// Minimum height.
 pub const MIN_HEIGHT: f32 = 360.0;
 
-const HEADER_HEIGHT: f32 = 56.0;
-const COMPACT_HEADER_HEIGHT: f32 = 44.0;
+const HEADER_HEIGHT: f32 = 46.0;
+const COMPACT_HEADER_HEIGHT: f32 = 36.0;
 const FOOTER_HEIGHT: f32 = 22.0;
 const NOTICE_HEIGHT: f32 = 38.0;
 
@@ -171,25 +171,58 @@ impl EditorState {
             ThemeMode::Light => egui::Visuals::light(),
             ThemeMode::Dark => egui::Visuals::dark(),
         };
+        // Liquid Glass: capsule controls on opaque glass (egui has no blur).
+        let capsule = CornerRadius::same(255);
         visuals.panel_fill = theme.base;
-        visuals.window_fill = theme.raised;
+        visuals.window_fill = theme.overlay;
         visuals.extreme_bg_color = theme.sunken;
         visuals.faint_bg_color = theme.raised;
         visuals.override_text_color = Some(theme.text);
         visuals.hyperlink_color = theme.accent;
         visuals.window_stroke = Stroke::new(1.0_f32, theme.border);
+        visuals.window_corner_radius = CornerRadius::same(16);
+        visuals.menu_corner_radius = CornerRadius::same(12);
+        visuals.window_shadow = egui::Shadow {
+            offset: [0, 10],
+            blur: 28,
+            spread: 0,
+            color: theme.shadow,
+        };
+        visuals.popup_shadow = egui::Shadow {
+            offset: [0, 6],
+            blur: 16,
+            spread: 0,
+            color: theme.shadow,
+        };
+        visuals.slider_trailing_fill = true;
         visuals.widgets.noninteractive.bg_fill = theme.raised;
-        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme.border);
+        visuals.widgets.noninteractive.weak_bg_fill = theme.raised;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, theme.border_subtle);
         visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, theme.text_secondary);
+        visuals.widgets.noninteractive.corner_radius = CornerRadius::same(10);
+        // `bg_fill` is the slider rail and handle; `weak_bg_fill` is the
+        // button, combo and drag-value capsule.
         visuals.widgets.inactive.bg_fill = theme.sunken;
+        visuals.widgets.inactive.weak_bg_fill = theme.control;
         visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme.border);
-        visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, theme.text);
-        visuals.widgets.hovered.bg_fill = theme.accent_subtle;
-        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme.accent);
-        visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, theme.accent_subtle_fg);
-        visuals.widgets.active.bg_fill = theme.accent_subtle;
-        visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, theme.accent);
-        visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, theme.accent_subtle_fg);
+        visuals.widgets.inactive.fg_stroke = Stroke::new(1.5_f32, theme.text);
+        visuals.widgets.inactive.corner_radius = capsule;
+        visuals.widgets.hovered.bg_fill = theme.control_hover;
+        visuals.widgets.hovered.weak_bg_fill = theme.control_hover;
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme.border_strong);
+        visuals.widgets.hovered.fg_stroke = Stroke::new(1.5_f32, theme.text);
+        visuals.widgets.hovered.corner_radius = capsule;
+        // Pressed and keyboard-focused widgets: accent-lit rim (focus ring).
+        visuals.widgets.active.bg_fill = theme.accent;
+        visuals.widgets.active.weak_bg_fill = theme.accent_subtle;
+        visuals.widgets.active.bg_stroke = Stroke::new(1.5_f32, theme.accent_focus);
+        visuals.widgets.active.fg_stroke = Stroke::new(1.5_f32, theme.text);
+        visuals.widgets.active.corner_radius = capsule;
+        visuals.widgets.open.bg_fill = theme.control_hover;
+        visuals.widgets.open.weak_bg_fill = theme.control_hover;
+        visuals.widgets.open.bg_stroke = Stroke::new(1.0_f32, theme.accent_focus);
+        visuals.widgets.open.fg_stroke = Stroke::new(1.5_f32, theme.text);
+        visuals.widgets.open.corner_radius = capsule;
         visuals.selection.bg_fill = theme.accent_subtle;
         visuals.selection.stroke = Stroke::new(1.0_f32, theme.accent_focus);
         style.visuals = visuals;
@@ -250,19 +283,44 @@ fn draw_panel(
     snapshot: &EditorSnapshot,
 ) {
     let theme = Theme::resolve(state.appearance);
+    let window = ui.max_rect();
+    let compact = window.width() < 700.0 || window.height() < 430.0;
+
+    // Window glass: the base with a faint sheen toward the top edge.
+    ui.painter().add(egui::Shape::mesh(gradient_mesh(
+        window,
+        0.0,
+        crate::theme::mix(theme.base, Color32::WHITE, 0.035),
+        theme.base,
+    )));
+    // Cards float on the window with an even gutter.
+    let pad = if compact { 6.0 } else { 8.0 };
+    let mut content = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("nf-panel")
+            .max_rect(window.shrink(pad))
+            .layout(Layout::top_down(Align::Min)),
+    );
+    draw_panel_contents(&mut content, state, setter, snapshot, &theme, compact);
+}
+
+fn draw_panel_contents(
+    ui: &mut egui::Ui,
+    state: &mut EditorState,
+    setter: &ParamSetter,
+    snapshot: &EditorSnapshot,
+    theme: &Theme,
+    compact: bool,
+) {
     let width = ui.available_width();
     let height = ui.available_height();
-    let compact = width < 700.0 || height < 430.0;
-
-    ui.painter()
-        .rect_filled(ui.max_rect(), CornerRadius::ZERO, theme.base);
 
     let header_height = if compact {
         COMPACT_HEADER_HEIGHT
     } else {
         HEADER_HEIGHT
     };
-    draw_header(ui, state, setter, snapshot, &theme, compact, header_height);
+    draw_header(ui, state, setter, snapshot, theme, compact, header_height);
 
     // The desktop IPC status is authoritative while connected; the
     // active.json heuristic is only a fallback. This keeps the warning from
@@ -290,7 +348,7 @@ fn draw_panel(
     if has_double_warning
         && draw_notice(
             ui,
-            &theme,
+            theme,
             NoticeKind::Warning,
             "Systemwide correction is also active",
             "You are hearing two corrections. Turn one off; the plugin is never silently bypassed.",
@@ -316,7 +374,7 @@ fn draw_panel(
         );
         draw_notice(
             ui,
-            &theme,
+            theme,
             NoticeKind::Warning,
             "Sample-rate mismatch",
             &body,
@@ -326,7 +384,7 @@ fn draw_panel(
     if has_error {
         draw_notice(
             ui,
-            &theme,
+            theme,
             NoticeKind::Danger,
             "Profile load failed",
             &snapshot.status.detail,
@@ -344,14 +402,14 @@ fn draw_panel(
             .invisible(),
     );
     measuring.disable();
-    let panel_height = draw_controls(&mut measuring, state, setter, snapshot, &theme, compact);
+    let panel_height = draw_controls(&mut measuring, state, setter, snapshot, theme, compact);
     let chart_height =
         (ui.available_height() - panel_height - FOOTER_HEIGHT - 2.0 * ui.spacing().item_spacing.y)
             .max(0.0);
-    draw_graph(ui, snapshot, &theme, chart_height, compact);
-    let actual_height = draw_controls(ui, state, setter, snapshot, &theme, compact);
+    draw_graph(ui, snapshot, theme, chart_height, compact);
+    let actual_height = draw_controls(ui, state, setter, snapshot, theme, compact);
     let _ = actual_height;
-    draw_footer(ui, snapshot, systemwide_active, &theme);
+    draw_footer(ui, snapshot, systemwide_active, theme);
 }
 
 fn draw_header(
@@ -363,30 +421,38 @@ fn draw_header(
     compact: bool,
     height: f32,
 ) {
-    Frame::new()
-        .fill(theme.raised)
-        .stroke(Stroke::new(1.0_f32, theme.border))
-        .inner_margin(Margin::symmetric(12, 0))
-        .show(ui, |ui| {
-            ui.set_height(height);
-            ui.horizontal_centered(|ui| {
-                let (mark_rect, _) = ui.allocate_exact_size(
-                    Vec2::splat(if compact { 20.0 } else { 24.0 }),
-                    Sense::hover(),
-                );
-                let painter = ui.painter();
-                painter.circle_filled(mark_rect.center(), mark_rect.width() / 2.0, theme.accent);
-                painter.text(
-                    mark_rect.center(),
-                    Align2::CENTER_CENTER,
-                    "O",
-                    FontId::new(if compact { 11.0 } else { 13.0 }, FontFamily::Proportional),
-                    theme.accent_fg,
-                );
+    // Liquid Glass toolbar: floating capsules on the window glass, no bar.
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+    let mut header = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("nf-header")
+            .max_rect(row)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let ui = &mut header;
+    ui.spacing_mut().item_spacing.x = if compact { 6.0 } else { 8.0 };
+
+    glass_frame(
+        ui,
+        theme,
+        255.0,
+        Margin {
+            left: 5,
+            right: if compact { 5 } else { 14 },
+            top: 4,
+            bottom: 4,
+        },
+        true,
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let size = if compact { 22.0 } else { 26.0 };
+                let (mark_rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+                paint_brand_mark(ui.painter(), mark_rect, theme, compact);
                 if !compact {
                     ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
                         overline(ui, "NEUTRAFI", theme);
-                        ui.add_space(2.0);
                         ui.label(
                             RichText::new("Monitor Correction")
                                 .size(12.0)
@@ -395,54 +461,70 @@ fn draw_header(
                         );
                     });
                 }
+            });
+        },
+    );
 
-                ui.add_space(if compact { 8.0 } else { 14.0 });
-                let mut choice = None;
-                let current = current_profile_label(snapshot);
-                egui::ComboBox::from_id_salt("nf-profile-picker")
-                    .width(if compact { 142.0 } else { 190.0 })
-                    .selected_text(RichText::new(current).size(11.0).color(theme.text))
-                    .show_ui(ui, |ui| {
-                        if ui
-                            .selectable_label(
-                                snapshot.status.selection.mode == ProfileMode::StoredCorrection,
-                                "Stored correction",
-                            )
-                            .clicked()
-                        {
-                            choice = Some(ProfileChoice::Stored);
-                        }
-                        if ui
-                            .selectable_label(
-                                snapshot.status.selection.mode == ProfileMode::FollowActiveDesktop,
-                                "Follow desktop active",
-                            )
-                            .clicked()
-                        {
-                            choice = Some(ProfileChoice::FollowDesktop);
-                        }
-                        ui.separator();
-                        if snapshot.profiles.is_empty() {
-                            ui.add_enabled(false, egui::Button::new("No desktop profiles"));
-                        }
-                        for profile in &snapshot.profiles {
-                            if ui
-                                .selectable_label(
-                                    snapshot.status.profile_id.as_deref()
-                                        == Some(profile.id.as_str()),
-                                    &profile.name,
-                                )
-                                .clicked()
-                            {
-                                choice = Some(ProfileChoice::Fixed(profile.id.clone()));
-                            }
-                        }
-                    });
-                if let Some(choice) = choice {
-                    state.apply_profile_choice(choice);
+    let mut choice = None;
+    let current = current_profile_label(snapshot);
+    egui::ComboBox::from_id_salt("nf-profile-picker")
+        .width(if compact { 138.0 } else { 176.0 })
+        .selected_text(RichText::new(current).size(11.0).color(theme.text))
+        .show_ui(ui, |ui| {
+            if ui
+                .selectable_label(
+                    snapshot.status.selection.mode == ProfileMode::StoredCorrection,
+                    "Stored correction",
+                )
+                .clicked()
+            {
+                choice = Some(ProfileChoice::Stored);
+            }
+            if ui
+                .selectable_label(
+                    snapshot.status.selection.mode == ProfileMode::FollowActiveDesktop,
+                    "Follow desktop active",
+                )
+                .clicked()
+            {
+                choice = Some(ProfileChoice::FollowDesktop);
+            }
+            ui.separator();
+            if snapshot.profiles.is_empty() {
+                ui.add_enabled(false, egui::Button::new("No desktop profiles"));
+            }
+            for profile in &snapshot.profiles {
+                if ui
+                    .selectable_label(
+                        snapshot.status.profile_id.as_deref() == Some(profile.id.as_str()),
+                        &profile.name,
+                    )
+                    .clicked()
+                {
+                    choice = Some(ProfileChoice::Fixed(profile.id.clone()));
                 }
+            }
+        });
+    if let Some(choice) = choice {
+        state.apply_profile_choice(choice);
+    }
 
-                ui.add_space(6.0);
+    // Correction capsule: switch, state and hold-to-bypass, like the
+    // desktop toolbar's "Correction on" pill.
+    glass_frame(
+        ui,
+        theme,
+        255.0,
+        Margin {
+            left: 5,
+            right: 5,
+            top: 4,
+            bottom: 4,
+        },
+        true,
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 7.0;
                 let correction_on = state.params.correction_enabled.value();
                 let switch = draw_switch(ui, correction_on, theme);
                 if switch.clicked() {
@@ -464,27 +546,36 @@ fn draw_header(
                         } else {
                             "Correction off"
                         })
-                        .size(10.0)
+                        .size(11.0)
                         .color(theme.text),
                     );
                 }
 
+                let held = state.held_bypass;
+                let glow = ui.painter().add(egui::Shape::Noop);
                 let hold = ui.add(
-                    egui::Button::new(RichText::new("HOLD").size(9.0).strong())
-                        .fill(if state.held_bypass {
-                            theme.warning_surface
-                        } else {
-                            theme.sunken
-                        })
-                        .stroke(Stroke::new(
-                            1.0_f32,
-                            if state.held_bypass {
-                                theme.warning
-                            } else {
-                                theme.border
-                            },
-                        )),
+                    egui::Button::new(RichText::new("HOLD").size(9.0).strong().color(if held {
+                        theme.warning
+                    } else {
+                        theme.text
+                    }))
+                    .corner_radius(CornerRadius::same(255))
+                    .fill(if held {
+                        theme.warning_surface
+                    } else {
+                        theme.control
+                    })
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if held { theme.warning } else { theme.border },
+                    )),
                 );
+                if held {
+                    ui.painter().set(
+                        glow,
+                        glow_shape(hold.rect, 255.0, theme.warning, theme.glow),
+                    );
+                }
                 let hold = hold.on_hover_text("Hold to bypass correction (A/B)");
                 if hold.is_pointer_button_down_on() && !state.held_bypass {
                     state.held_bypass = true;
@@ -498,39 +589,70 @@ fn draw_header(
                     setter.end_set_parameter(&state.params.bypass);
                     state.held_bypass = false;
                 }
-
-                if !compact {
-                    ui.add_space(4.0);
-                    draw_meter(ui, state, theme, 28.0);
-                    let latency_ms = state.params.latency_mode.value().latency_samples() as f32
-                        / snapshot.sample_rate.max(1) as f32
-                        * 1000.0;
-                    badge(
-                        ui,
-                        theme,
-                        &format!(
-                            "{:.1} ms · {:.1} k",
-                            latency_ms,
-                            snapshot.sample_rate as f32 / 1000.0
-                        ),
-                    );
-                }
-
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Aa").size(11.0).strong())
-                                .fill(theme.sunken)
-                                .stroke(Stroke::new(1.0_f32, theme.border)),
-                        )
-                        .on_hover_text("Appearance: accent, contrast, light/dark")
-                        .clicked()
-                    {
-                        state.show_appearance = !state.show_appearance;
-                    }
-                });
             });
-        });
+        },
+    );
+
+    if !compact {
+        draw_meter(ui, state, theme, 26.0);
+        let latency_ms = state.params.latency_mode.value().latency_samples() as f32
+            / snapshot.sample_rate.max(1) as f32
+            * 1000.0;
+        badge(
+            ui,
+            theme,
+            &format!(
+                "{:.1} ms · {:.1} k",
+                latency_ms,
+                snapshot.sample_rate as f32 / 1000.0
+            ),
+        );
+    }
+
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let size = if compact { 26.0 } else { 30.0 };
+        if ui
+            .add(
+                egui::Button::new(RichText::new("Aa").size(11.0).strong().color(theme.text))
+                    .corner_radius(CornerRadius::same(255))
+                    .min_size(Vec2::splat(size))
+                    .fill(theme.control)
+                    .stroke(Stroke::new(1.0_f32, theme.border)),
+            )
+            .on_hover_text("Appearance: accent, contrast, light/dark")
+            .clicked()
+        {
+            state.show_appearance = !state.show_appearance;
+        }
+    });
+}
+
+/// The Neutrafi mark: a lit accent disc with a soft glow.
+fn paint_brand_mark(painter: &egui::Painter, rect: Rect, theme: &Theme, compact: bool) {
+    painter.add(glow_shape(
+        rect.shrink(2.0),
+        255.0,
+        theme.accent,
+        theme.glow,
+    ));
+    painter.add(egui::Shape::mesh(gradient_mesh(
+        rect,
+        rect.width() / 2.0,
+        theme.accent_hi,
+        theme.accent,
+    )));
+    painter.circle_stroke(
+        rect.center(),
+        rect.width() / 2.0 - 0.5,
+        Stroke::new(1.0_f32, theme.highlight),
+    );
+    painter.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        "O",
+        FontId::new(if compact { 11.0 } else { 13.0 }, FontFamily::Proportional),
+        theme.accent_fg,
+    );
 }
 
 /// Double-correction detection. While the desktop IPC endpoint is connected
@@ -574,39 +696,81 @@ fn draw_notice(
         NoticeKind::Danger => (theme.danger_surface, theme.danger),
     };
     let mut clicked = false;
-    Frame::new()
-        .fill(surface)
-        .stroke(Stroke::new(1.0_f32, theme.border))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(10, 6))
+    // Status-tinted glass strip (the desktop popover's room strip).
+    let background = ui.painter().add(egui::Shape::Noop);
+    let inner = Frame::new()
+        .inner_margin(Margin::symmetric(12, 6))
         .show(ui, |ui| {
+            ui.set_width(ui.available_width());
             ui.set_height(NOTICE_HEIGHT - 12.0);
             ui.horizontal_centered(|ui| {
-                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                ui.painter().circle_filled(dot_rect.center(), 4.0, ink);
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
+                ui.painter().add(glow_shape(
+                    Rect::from_center_size(dot_rect.center(), Vec2::splat(7.0)),
+                    255.0,
+                    ink,
+                    theme.glow,
+                ));
+                ui.painter().circle_filled(dot_rect.center(), 3.5, ink);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new(title).size(10.0).strong().color(theme.text));
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    ui.label(RichText::new(title).size(10.5).strong().color(theme.text));
                     ui.label(RichText::new(body).size(9.0).color(theme.text_secondary));
                 });
                 if let Some(action) = action {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new(action).size(9.0).strong())
-                                    .fill(theme.accent)
-                                    .stroke(Stroke::new(1.0_f32, theme.accent)),
-                            )
-                            .clicked()
-                        {
+                        if primary_button(ui, theme, action, 9.5).clicked() {
                             clicked = true;
                         }
                     });
                 }
             });
         });
+    let rect = inner.response.rect;
+    let mut shapes = glass_shapes(
+        rect,
+        14.0,
+        crate::theme::mix(surface, ink, 0.07),
+        surface,
+        theme,
+        false,
+    );
+    // Tinted rim instead of the neutral one.
+    shapes.push(egui::Shape::rect_stroke(
+        rect,
+        CornerRadius::same(14),
+        Stroke::new(1.0_f32, crate::theme::mix(surface, ink, 0.32)),
+        StrokeKind::Inside,
+    ));
+    ui.painter().set(background, egui::Shape::Vec(shapes));
     ui.add_space(6.0);
     clicked
 }
+
+/// Accent-filled capsule for the one primary action in a view. The label
+/// uses `accent_fg`, which the theme keeps at 4.5:1 on the accent.
+fn primary_button(ui: &mut egui::Ui, theme: &Theme, label: &str, size: f32) -> Response {
+    let glow = ui.painter().add(egui::Shape::Noop);
+    let response = ui.add(
+        egui::Button::new(
+            RichText::new(label)
+                .size(size)
+                .strong()
+                .color(theme.accent_fg),
+        )
+        .corner_radius(CornerRadius::same(255))
+        .fill(theme.accent)
+        .stroke(Stroke::new(1.0_f32, theme.accent_hi)),
+    );
+    ui.painter().set(
+        glow,
+        glow_shape(response.rect, 255.0, theme.accent, theme.glow),
+    );
+    response
+}
+
+/// Fixed ±18 dB range of the response graph (27-glass-directions drawChart).
+const GRAPH_DB: f32 = 18.0;
 
 fn draw_graph(
     ui: &mut egui::Ui,
@@ -617,59 +781,42 @@ fn draw_graph(
 ) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(10), theme.chart_canvas);
-    painter.rect_stroke(
+    let card_radius = 18.0;
+    ui.painter().extend(glass_shapes(
         rect,
-        CornerRadius::same(10),
-        Stroke::new(1.0_f32, theme.border),
-        StrokeKind::Inside,
-    );
+        card_radius,
+        theme.glass_top,
+        theme.glass_bottom,
+        theme,
+        true,
+    ));
+    let painter = ui.painter_at(rect);
 
-    let left = if compact { 30.0 } else { 38.0 };
+    let left = if compact { 32.0 } else { 40.0 };
     let plot = Rect::from_min_max(
-        Pos2::new(rect.left() + left, rect.top() + 20.0),
+        Pos2::new(
+            rect.left() + left,
+            rect.top() + if compact { 24.0 } else { 28.0 },
+        ),
         Pos2::new(rect.right() - 16.0, rect.bottom() - 20.0),
     );
 
-    let max_abs = snapshot
-        .correction_db
-        .iter()
-        .chain(snapshot.target_db.iter())
-        .chain(snapshot.result_db.iter())
-        .fold(3.0_f32, |value, sample| value.max(sample.abs()))
-        .ceil();
-    let y_max = max_abs.clamp(6.0, 24.0);
-    let scale = GraphScale { plot, y_max };
+    let scale = GraphScale {
+        plot,
+        y_max: GRAPH_DB,
+    };
     let x_for = |frequency: f32| scale.x(frequency);
     let y_for = |db: f32| scale.y(db);
+    let label_font = FontId::new(8.5, FontFamily::Proportional);
 
-    // Grid.
-    for frequency in [
-        20.0_f32, 50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0, 20_000.0,
-    ] {
-        let x = x_for(frequency);
-        let major = matches!(frequency, 100.0 | 1_000.0 | 10_000.0);
-        painter.line_segment(
-            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
-            Stroke::new(
-                1.0_f32,
-                if major {
-                    theme.grid_major
-                } else {
-                    theme.grid_minor
-                },
-            ),
-        );
-    }
-    for step in [-2.0_f32, -1.0, 0.0, 1.0, 2.0] {
-        let db = step * y_max / 2.0;
+    // Grid: ±18 dB in 9 dB steps with true-minus labels, decade lines only.
+    for db in [18.0_f32, 9.0, 0.0, -9.0, -18.0] {
         let y = y_for(db);
         painter.line_segment(
             [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
             Stroke::new(
-                if step == 0.0 { 1.2_f32 } else { 1.0_f32 },
-                if step == 0.0 {
+                1.0_f32,
+                if db == 0.0 {
                     theme.axis_line
                 } else {
                     theme.grid_minor
@@ -677,65 +824,84 @@ fn draw_graph(
             ),
         );
         painter.text(
-            Pos2::new(plot.left() - 6.0, y),
+            Pos2::new(plot.left() - 8.0, y),
             Align2::RIGHT_CENTER,
-            if step == 0.0 {
-                "0".to_string()
-            } else {
-                format!("{db:+.0}")
-            },
-            FontId::new(8.5, FontFamily::Monospace),
+            db_label(db),
+            label_font.clone(),
             theme.axis_label,
         );
     }
-
-    for (frequency, label) in [
-        (20.0_f32, "20"),
-        (100.0, "100"),
-        (1_000.0, "1k"),
-        (10_000.0, "10k"),
-        (20_000.0, "20k"),
-    ] {
+    for frequency in [100.0_f32, 1_000.0, 10_000.0] {
+        let x = x_for(frequency);
+        painter.line_segment(
+            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+            Stroke::new(1.0_f32, theme.grid_minor),
+        );
+    }
+    let frequency_labels: &[(f32, &str)] = if compact {
+        &[
+            (20.0, "20"),
+            (100.0, "100"),
+            (1_000.0, "1k"),
+            (10_000.0, "10k"),
+            (20_000.0, "20k"),
+        ]
+    } else {
+        &[
+            (20.0, "20"),
+            (50.0, "50"),
+            (100.0, "100"),
+            (200.0, "200"),
+            (500.0, "500"),
+            (1_000.0, "1k"),
+            (2_000.0, "2k"),
+            (5_000.0, "5k"),
+            (10_000.0, "10k"),
+            (20_000.0, "20k"),
+        ]
+    };
+    for &(frequency, label) in frequency_labels {
+        let align = if frequency <= 20.0 {
+            Align2::LEFT_TOP
+        } else if frequency >= 20_000.0 {
+            Align2::RIGHT_TOP
+        } else {
+            Align2::CENTER_TOP
+        };
         painter.text(
             Pos2::new(x_for(frequency), plot.bottom() + 5.0),
-            Align2::CENTER_TOP,
+            align,
             label,
-            FontId::new(8.5, FontFamily::Monospace),
+            label_font.clone(),
             theme.axis_label,
         );
     }
-    painter.text(
-        Pos2::new(plot.left(), rect.top() + 5.0),
-        Align2::LEFT_TOP,
-        "dB",
-        FontId::new(8.5, FontFamily::Monospace),
-        theme.axis_label,
-    );
 
     if !snapshot.has_curve_data() && snapshot.result_db.iter().all(|value| *value == 0.0) {
         let card = Rect::from_center_size(
             plot.center(),
-            Vec2::new((plot.width() - 40.0).min(380.0), 84.0),
+            Vec2::new((plot.width() - 40.0).min(380.0), 76.0),
         );
-        painter.rect_filled(card, CornerRadius::same(8), theme.overlay);
-        painter.rect_stroke(
+        painter.extend(glass_shapes(
             card,
-            CornerRadius::same(8),
-            Stroke::new(1.0_f32, theme.border),
-            StrokeKind::Inside,
-        );
+            16.0,
+            theme.overlay,
+            theme.overlay,
+            theme,
+            true,
+        ));
         painter.text(
-            Pos2::new(card.left() + 14.0, card.top() + 12.0),
+            Pos2::new(card.left() + 16.0, card.top() + 16.0),
             Align2::LEFT_TOP,
             "No profile selected",
-            FontId::new(12.0, FontFamily::Proportional),
+            FontId::new(12.5, FontFamily::Proportional),
             theme.text,
         );
         painter.text(
-            Pos2::new(card.left() + 14.0, card.top() + 32.0),
+            Pos2::new(card.left() + 16.0, card.top() + 38.0),
             Align2::LEFT_TOP,
             "Choose a desktop profile above, or keep the stored correction.",
-            FontId::new(9.0, FontFamily::Proportional),
+            FontId::new(9.5, FontFamily::Proportional),
             theme.text_secondary,
         );
         return;
@@ -749,72 +915,79 @@ fn draw_graph(
         paint_tolerance_band(&painter, snapshot, &scale, theme.series_band);
     }
 
-    paint_curve(
-        &painter,
-        &snapshot.frequencies,
-        &snapshot.correction_db,
-        &scale,
-        theme.series_correction,
-        1.2,
-        false,
-    );
-    paint_curve(
-        &painter,
-        &snapshot.frequencies,
-        &snapshot.target_db,
-        &scale,
-        theme.series_target,
-        1.3,
-        true,
-    );
-    paint_curve(
-        &painter,
-        &snapshot.frequencies,
-        &snapshot.result_db,
-        &scale,
-        theme.series_result,
-        2.3,
-        false,
-    );
+    let result = curve_points(&snapshot.frequencies, &snapshot.result_db, &scale);
+    paint_area(&painter, &result, plot, theme.series_result, theme.glow);
+    let correction = curve_points(&snapshot.frequencies, &snapshot.correction_db, &scale);
+    if correction.len() > 1 {
+        painter.add(egui::Shape::line(
+            correction,
+            Stroke::new(1.2_f32, theme.series_correction),
+        ));
+    }
+    let target = curve_points(&snapshot.frequencies, &snapshot.target_db, &scale);
+    if target.len() > 1 {
+        painter.add(egui::Shape::dashed_line(
+            &target,
+            Stroke::new(1.5_f32, theme.series_target),
+            6.0,
+            5.0,
+        ));
+    }
+    paint_glow_line(&painter, result, theme.series_result, 2.5, theme.glow);
 
     // Legend and target label.
-    let legend_y = rect.top() + 8.0;
-    let mut legend_x = plot.left() + 2.0;
-    for (label, color, dashed) in [
-        ("Correction", theme.series_correction, false),
-        ("Target", theme.series_target, true),
-        ("Result", theme.series_result, false),
+    let legend_y = rect.top() + if compact { 12.0 } else { 14.0 };
+    let mut legend_x = plot.left();
+    let legend_font = FontId::new(9.0, FontFamily::Proportional);
+    for (label, color, style) in [
+        ("Result", theme.series_result, 0),
+        ("Target", theme.series_target, 1),
+        ("Correction", theme.series_correction, 2),
     ] {
-        let end = Pos2::new(legend_x + 16.0, legend_y + 4.0);
-        if dashed {
-            painter.add(egui::Shape::dashed_line(
-                &[Pos2::new(legend_x, legend_y + 4.0), end],
-                Stroke::new(1.3_f32, color),
-                3.0,
-                2.0,
-            ));
-        } else {
-            painter.line_segment(
-                [Pos2::new(legend_x, legend_y + 4.0), end],
-                Stroke::new(1.6_f32, color),
-            );
+        let start = Pos2::new(legend_x, legend_y);
+        let end = Pos2::new(legend_x + 16.0, legend_y);
+        match style {
+            0 => paint_glow_line(&painter, vec![start, end], color, 2.5, theme.glow),
+            1 => {
+                painter.add(egui::Shape::dashed_line(
+                    &[start, end],
+                    Stroke::new(1.5_f32, color),
+                    4.0,
+                    3.0,
+                ));
+            }
+            _ => {
+                painter.line_segment([start, end], Stroke::new(1.2_f32, color));
+            }
         }
-        painter.text(
-            Pos2::new(legend_x + 20.0, legend_y + 4.0),
-            Align2::LEFT_CENTER,
-            label,
-            FontId::new(9.0, FontFamily::Proportional),
-            theme.text,
+        let galley =
+            painter.layout_no_wrap(label.to_string(), legend_font.clone(), theme.text_secondary);
+        let label_width = galley.size().x;
+        painter.galley(
+            Pos2::new(legend_x + 21.0, legend_y - galley.size().y / 2.0),
+            galley,
+            theme.text_secondary,
         );
-        legend_x += 20.0 + label.len() as f32 * 4.6 + 8.0;
+        legend_x += 21.0 + label_width + 14.0;
     }
     painter.text(
-        Pos2::new(rect.right() - 12.0, legend_y + 4.0),
+        Pos2::new(rect.right() - 16.0, legend_y),
         Align2::RIGHT_CENTER,
         format!("{} · correction + target", snapshot.target_label),
-        FontId::new(8.0, FontFamily::Monospace),
+        FontId::new(8.5, FontFamily::Proportional),
         theme.text_tertiary,
     );
+}
+
+/// Axis label with a true minus sign (U+2212), never a hyphen.
+fn db_label(db: f32) -> String {
+    if db > 0.0 {
+        format!("+{db:.0}")
+    } else if db < 0.0 {
+        format!("\u{2212}{:.0}", -db)
+    } else {
+        "0".to_string()
+    }
 }
 
 struct GraphScale {
@@ -834,32 +1007,85 @@ impl GraphScale {
     }
 }
 
-fn paint_curve(
+fn curve_points(frequencies: &[f32], values: &[f32], scale: &GraphScale) -> Vec<Pos2> {
+    if values.len() < 2 || frequencies.len() < values.len() {
+        return Vec::new();
+    }
+    values
+        .iter()
+        .zip(frequencies)
+        .map(|(value, frequency)| Pos2::new(scale.x(*frequency), scale.y(*value)))
+        .collect()
+}
+
+/// A line with a glow: wide low-alpha strokes under the line itself, since
+/// egui has no blur.
+fn paint_glow_line(
     painter: &egui::Painter,
-    frequencies: &[f32],
-    values: &[f32],
-    scale: &GraphScale,
+    points: Vec<Pos2>,
     color: Color32,
     width: f32,
-    dashed: bool,
+    glow: f32,
 ) {
-    if values.len() < 2 || frequencies.len() < values.len() {
+    if points.len() < 2 {
         return;
     }
-    let points: Vec<Pos2> = values
-        .iter()
-        .enumerate()
-        .map(|(index, value)| Pos2::new(scale.x(frequencies[index]), scale.y(*value)))
-        .collect();
-    if dashed {
-        painter.add(egui::Shape::dashed_line(
-            &points,
-            Stroke::new(width, color),
-            4.0,
-            3.0,
+    for (extra, alpha) in [(10.0, 0.06), (6.0, 0.1), (3.0, 0.18)] {
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(width + extra, color.gamma_multiply(alpha * glow)),
         ));
-    } else {
-        painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+    }
+    painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+}
+
+/// Accent light under the result curve, fading toward the plot floor. One
+/// gradient for the whole area, measured from the curve's peak, with a fast
+/// falloff so it reads as light rather than a slab (the desktop
+/// `ResponseCurve`).
+fn area_mesh(points: &[Pos2], plot: Rect, color: Color32, glow: f32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    if points.len() < 2 {
+        return mesh;
+    }
+    let top = points
+        .iter()
+        .map(|point| point.y)
+        .fold(f32::INFINITY, f32::min);
+    let span = (plot.bottom() - top).max(1.0);
+    let knee = top + 0.45 * span;
+    let strength = glow.max(0.65);
+    let alpha_at = |y: f32| {
+        let t = ((y - top) / span).clamp(0.0, 1.0);
+        let alpha = if t < 0.45 {
+            0.28 + (0.08 - 0.28) * t / 0.45
+        } else {
+            0.08 * (1.0 - (t - 0.45) / 0.55)
+        };
+        color.gamma_multiply(alpha * strength)
+    };
+    for point in points {
+        let y = point.y.min(plot.bottom());
+        let mid = knee.max(y);
+        mesh.colored_vertex(Pos2::new(point.x, y), alpha_at(y));
+        mesh.colored_vertex(Pos2::new(point.x, mid), alpha_at(mid));
+        mesh.colored_vertex(Pos2::new(point.x, plot.bottom()), Color32::TRANSPARENT);
+    }
+    for index in 0..points.len() as u32 - 1 {
+        let column = index * 3;
+        let next = column + 3;
+        mesh.add_triangle(column, column + 1, next);
+        mesh.add_triangle(column + 1, next + 1, next);
+        mesh.add_triangle(column + 1, column + 2, next + 1);
+        mesh.add_triangle(column + 2, next + 2, next + 1);
+    }
+    mesh
+}
+
+fn paint_area(painter: &egui::Painter, points: &[Pos2], plot: Rect, color: Color32, glow: f32) {
+    let mesh = area_mesh(points, plot, color, glow);
+    if !mesh.is_empty() {
+        painter.add(egui::Shape::mesh(mesh));
     }
 }
 
@@ -1725,6 +1951,177 @@ fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState) {
     state.show_systemwide_help = open;
 }
 
+/// A rounded rectangle filled with a vertical gradient (triangle fan).
+fn gradient_mesh(rect: Rect, radius: f32, top: Color32, bottom: Color32) -> egui::Mesh {
+    if rect.width() <= 0.0 || rect.height() <= 0.0 {
+        return egui::Mesh::default();
+    }
+    let r = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    let mut points = Vec::new();
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut points,
+        rect,
+        egui::epaint::CornerRadiusF32::same(r),
+    );
+    let color_at = |y: f32| {
+        crate::theme::mix(
+            top,
+            bottom,
+            ((y - rect.top()) / rect.height()).clamp(0.0, 1.0),
+        )
+    };
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.center(), color_at(rect.center().y));
+    for point in &points {
+        mesh.colored_vertex(*point, color_at(point.y));
+    }
+    let n = points.len() as u32;
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    mesh
+}
+
+/// A soft accent glow around a rounded rect.
+fn glow_shape(rect: Rect, radius: f32, color: Color32, strength: f32) -> egui::Shape {
+    egui::Shape::from(
+        egui::epaint::Shadow {
+            offset: [0, 0],
+            blur: 14,
+            spread: 1,
+            color: color.gamma_multiply(0.45 * strength),
+        }
+        .as_shape(rect, CornerRadius::same(radius.clamp(0.0, 255.0) as u8)),
+    )
+}
+
+/// The glass card look: shadow, gradient fill, rim stroke, top highlight.
+fn glass_shapes(
+    rect: Rect,
+    radius: f32,
+    top: Color32,
+    bottom: Color32,
+    theme: &Theme,
+    shadow: bool,
+) -> Vec<egui::Shape> {
+    let cr = CornerRadius::same(radius.clamp(0.0, 255.0) as u8);
+    let r = radius.clamp(0.0, rect.width().min(rect.height()) / 2.0);
+    let mut shapes = Vec::new();
+    if shadow {
+        shapes.push(egui::Shape::from(
+            egui::epaint::Shadow {
+                offset: [0, 6],
+                blur: 18,
+                spread: 0,
+                color: theme.shadow,
+            }
+            .as_shape(rect, cr),
+        ));
+    }
+    shapes.push(egui::Shape::mesh(gradient_mesh(rect, radius, top, bottom)));
+    shapes.push(egui::Shape::rect_stroke(
+        rect,
+        cr,
+        Stroke::new(1.0_f32, theme.border),
+        StrokeKind::Inside,
+    ));
+    if rect.width() > 2.0 * r {
+        shapes.push(egui::Shape::line_segment(
+            [
+                Pos2::new(rect.left() + r, rect.top() + 1.0),
+                Pos2::new(rect.right() - r, rect.top() + 1.0),
+            ],
+            Stroke::new(1.0_f32, theme.highlight),
+        ));
+    }
+    shapes
+}
+
+/// A glass panel that paints its background behind the framed contents.
+fn glass_frame<R>(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    radius: f32,
+    margin: Margin,
+    shadow: bool,
+    add_contents: impl FnOnce(&mut egui::Ui) -> R,
+) -> egui::InnerResponse<R> {
+    let background = ui.painter().add(egui::Shape::Noop);
+    let inner = Frame::new().inner_margin(margin).show(ui, add_contents);
+    ui.painter().set(
+        background,
+        egui::Shape::Vec(glass_shapes(
+            inner.response.rect,
+            radius,
+            theme.glass_top,
+            theme.glass_bottom,
+            theme,
+            shadow,
+        )),
+    );
+    inner
+}
+
+#[cfg(test)]
+mod glass_tests {
+    use super::*;
+
+    #[test]
+    fn gradient_mesh_fills_vertical_gradient() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 40.0));
+        let mesh = gradient_mesh(rect, 10.0, Color32::WHITE, Color32::BLACK);
+        assert!(mesh.vertices.len() > 4);
+        assert_eq!(mesh.indices.len() % 3, 0);
+        let top = mesh
+            .vertices
+            .iter()
+            .min_by(|a, b| a.pos.y.total_cmp(&b.pos.y))
+            .expect("top vertex");
+        let bottom = mesh
+            .vertices
+            .iter()
+            .max_by(|a, b| a.pos.y.total_cmp(&b.pos.y))
+            .expect("bottom vertex");
+        assert_eq!(top.color, Color32::WHITE);
+        assert_eq!(bottom.color, Color32::BLACK);
+    }
+
+    #[test]
+    fn gradient_mesh_empty_rect_has_no_vertices() {
+        let mesh = gradient_mesh(
+            Rect::from_min_size(Pos2::ZERO, Vec2::ZERO),
+            10.0,
+            Color32::WHITE,
+            Color32::BLACK,
+        );
+        assert!(mesh.vertices.is_empty());
+    }
+
+    #[test]
+    fn glass_shapes_counts_shadow_and_highlight() {
+        let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(100.0, 40.0));
+        let theme = Theme::resolve(Default::default());
+        let with_shadow = glass_shapes(
+            rect,
+            10.0,
+            theme.glass_top,
+            theme.glass_bottom,
+            &theme,
+            true,
+        );
+        assert_eq!(with_shadow.len(), 4);
+        let without_shadow = glass_shapes(
+            rect,
+            10.0,
+            theme.glass_top,
+            theme.glass_bottom,
+            &theme,
+            false,
+        );
+        assert_eq!(without_shadow.len(), 3);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -1940,15 +2337,16 @@ mod tests {
         let (mut state, _commands) = test_state();
         let ctx = egui::Context::default();
         state.apply_style(&ctx);
-        assert!(!ctx.style().visuals.dark_mode);
+        // Plugins open dark by default.
+        assert!(ctx.style().visuals.dark_mode);
 
         state.set_appearance(AppearanceSettings {
-            theme: ThemeMode::Dark,
+            theme: ThemeMode::Light,
             accent: crate::theme::AccentPreset::Teal,
             contrast: 80.0,
         });
         state.apply_style_if_needed(&ctx);
-        assert!(ctx.style().visuals.dark_mode);
+        assert!(!ctx.style().visuals.dark_mode);
         assert_eq!(state.appearance.accent, crate::theme::AccentPreset::Teal);
         assert_eq!(state.appearance.contrast, 80.0);
     }

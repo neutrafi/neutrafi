@@ -485,6 +485,55 @@ mod profile_state_tests {
         assert_eq!(restored.profile_selection(), selection);
     }
 
+    /// Sessions saved with a Daylight Studio accent that Liquid Glass dropped
+    /// must load: the accent maps to the nearest preset and every other
+    /// persisted field (and the rest of the appearance) is kept.
+    #[test]
+    fn sessions_with_removed_accents_load_without_resetting_other_state() {
+        use crate::theme::{AccentPreset, ThemeMode};
+        let selection = ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("studio-room".to_string()),
+        };
+        for (old_id, expected) in [
+            ("coral", AccentPreset::Pink),
+            ("rust", AccentPreset::Amber),
+            ("cyan", AccentPreset::Teal),
+            ("green", AccentPreset::Teal),
+            ("blue", AccentPreset::Blue),
+            ("amber", AccentPreset::Amber),
+            ("teal", AccentPreset::Teal),
+            ("violet", AccentPreset::Violet),
+        ] {
+            let mut fields = std::collections::BTreeMap::new();
+            fields.insert(
+                "editor-appearance".to_string(),
+                format!(r#"{{"accent":"{old_id}","contrast":40.0,"theme":"light"}}"#),
+            );
+            fields.insert(
+                "profile-settings".to_string(),
+                serde_json::to_string(&selection.to_json()).expect("serialises"),
+            );
+            fields.insert("processing-topology".to_string(), "2".to_string());
+
+            let params = PluginParams::default();
+            params.deserialize_fields(&fields);
+            let appearance = params.appearance();
+            assert_eq!(appearance.accent, expected, "{old_id}");
+            assert_eq!(appearance.contrast, 40.0, "{old_id}");
+            assert_eq!(appearance.theme, ThemeMode::Light, "{old_id}");
+            assert_eq!(params.profile_selection(), selection, "{old_id}");
+        }
+    }
+
+    #[test]
+    fn new_instances_default_to_the_graphite_dark_appearance() {
+        let params = PluginParams::default();
+        let appearance = params.appearance();
+        assert_eq!(appearance.accent, crate::theme::AccentPreset::Graphite);
+        assert_eq!(appearance.theme, crate::theme::ThemeMode::Dark);
+    }
+
     #[test]
     fn target_defaults_are_the_preference_preset_and_profile_mode() {
         let params = PluginParams::default();
