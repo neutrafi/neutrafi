@@ -144,10 +144,12 @@ function PopoverPanel({ snapshot }: { snapshot: CorrectionSnapshot | null }) {
       <div
         data-testid="dense-popover"
         className={cn(
-          'flex flex-col overflow-hidden bg-[var(--nf-color-surface-overlay)] text-foreground',
+          'flex flex-col overflow-hidden text-foreground',
+          // In the app the window is the panel: glass over the native material
+          // (solid where there is none), rounded like the material's 12 px.
           isTauri
-            ? 'h-full w-full'
-            : 'h-[520px] w-[360px] rounded-popover border border-[var(--nf-color-border-default)] shadow-overlay',
+            ? 'nf-glass h-full w-full rounded-[12px]'
+            : 'h-[520px] w-[360px] rounded-popover border border-[var(--nf-color-border-default)] bg-[var(--nf-color-surface-overlay)] shadow-overlay',
         )}
         aria-label="Neutrafi menu-bar popover"
       >

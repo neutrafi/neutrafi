@@ -26,8 +26,8 @@ export function CheckOverview({
             Translation Check
           </h2>
           <p className="mt-1 flex-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Hear your mix on laptop, phone, earbuds, car, club and TV. Emulation is level-matched;
-            built-ins are original parametric approximations, not vendor curves.
+            Hear your mix on laptop, phone, earbuds, car, club and TV. Levels are matched without
+            boosting past +6 dB; built-ins are original parametric approximations, not vendor curves.
           </p>
           <p className="mt-2 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
             Up to 4 devices at once · Built-in model / Your file

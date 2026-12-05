@@ -28,6 +28,7 @@ interface AppearanceContextValue extends AppearanceSettings {
   setAccent: (accent: string) => void
   setContrast: (contrast: number) => void
   setDensity: (density: Density) => void
+  setTransparency: (transparency: number) => void
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null)
@@ -95,9 +96,17 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     setSettings((current) => ({ ...current, density }))
   }, [])
 
+  const setTransparency = useCallback((transparency: number) => {
+    if (!Number.isFinite(transparency)) return
+    setSettings((current) => ({
+      ...current,
+      transparency: Math.max(0, Math.min(100, Math.round(transparency))),
+    }))
+  }, [])
+
   const value = useMemo<AppearanceContextValue>(
-    () => ({ ...settings, mode, setTheme, setAccent, setContrast, setDensity }),
-    [settings, mode, setTheme, setAccent, setContrast, setDensity],
+    () => ({ ...settings, mode, setTheme, setAccent, setContrast, setDensity, setTransparency }),
+    [settings, mode, setTheme, setAccent, setContrast, setDensity, setTransparency],
   )
 
   return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>

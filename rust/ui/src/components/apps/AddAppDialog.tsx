@@ -126,7 +126,9 @@ export function AddAppDialog({
         <ul className="mt-2 max-h-56 space-y-1 overflow-y-auto" aria-label="Running applications">
           {running.length === 0 ? (
             <li className="rounded-field border border-dashed border-[var(--nf-color-border-default)] px-3 py-4 text-center text-[11px] text-[var(--nf-color-text-secondary)]">
-              {full ? atLimitReason : 'No other apps are running.'}
+              {full
+                ? atLimitReason
+                : 'No apps are playing audio right now. Start playback, or enter an identifier below.'}
             </li>
           ) : (
             running.map((app) => (

@@ -24,6 +24,8 @@ export interface AppearanceSettings {
   accent: string
   contrast: number
   density: Density
+  /** Window glass, 0 (solid) to 100 (most of the native material shows). */
+  transparency: number
 }
 
 export interface AccentPreset {
@@ -99,6 +101,20 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   accent: DEFAULT_ACCENT,
   contrast: 0,
   density: 'comfortable',
+  transparency: 70,
+}
+
+/**
+ * Window paint alpha at full transparency. The native material behind the
+ * page (vibrancy, Mica) is itself a tinted blur, so text is read against that,
+ * never against the raw desktop.
+ */
+const MIN_WINDOW_ALPHA: Record<ResolvedTheme, number> = { light: 0.4, dark: 0.3 }
+
+/** Alpha of the window paint over the native material; contrast pulls it back to solid. */
+export function windowAlpha(mode: ResolvedTheme, transparency: number, contrast: number): number {
+  const glass = 1 - (1 - MIN_WINDOW_ALPHA[mode]) * clamp01(transparency / 100)
+  return glass + (1 - glass) * clamp01(contrast / 100)
 }
 
 /** Solid window colour per mode; accent derivation measures against it. */
@@ -496,6 +512,21 @@ export function applyAppearance(
   for (const role of CONTRAST_ROLES) {
     root.style.setProperty(ROLE_CSS_VARIABLES[role], tokens[role])
   }
+  const transparency = clamp(
+    Number.isFinite(settings.transparency)
+      ? settings.transparency
+      : DEFAULT_APPEARANCE.transparency,
+    0,
+    100,
+  )
+  root.dataset.transparency = String(Math.round(transparency))
+  const windowRgb = parseHex(tokens['surface.window'])
+  if (windowRgb) {
+    root.style.setProperty(
+      ROLE_CSS_VARIABLES['surface.window'],
+      toHex({ ...windowRgb, a: windowAlpha(mode, transparency, contrast) * 255 }),
+    )
+  }
   root.style.setProperty('--accent', accent.accent)
   root.style.setProperty('--accent-2', accent.accent2)
   root.style.setProperty('--accent-hover', accent.hover)
@@ -525,7 +556,12 @@ function coerceAppearance(value: unknown): AppearanceSettings {
     ? clamp(Math.round(contrastValue), 0, 100)
     : DEFAULT_APPEARANCE.contrast
   const density = record.density === 'compact' ? 'compact' : 'comfortable'
-  return { theme, accent, contrast, density }
+  const transparencyValue = Number(record.transparency)
+  const transparency =
+    record.transparency !== undefined && Number.isFinite(transparencyValue)
+      ? clamp(Math.round(transparencyValue), 0, 100)
+      : DEFAULT_APPEARANCE.transparency
+  return { theme, accent, contrast, density, transparency }
 }
 
 export function loadAppearance(): AppearanceSettings {

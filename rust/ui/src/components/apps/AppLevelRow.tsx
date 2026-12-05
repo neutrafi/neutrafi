@@ -18,6 +18,8 @@ interface AppLevelRowProps {
   disabled: boolean
   disabledReason?: string | null
   supportsExclusions: boolean
+  /** Hide the activity meter when the tap cannot report per-app peaks. */
+  showActivity?: boolean
   /** Resolves once the level is applied, so the slider can drop its draft. */
   onLevelChange: (level: number) => void | Promise<void>
   onMutedChange: (muted: boolean) => void
@@ -30,6 +32,7 @@ export function AppLevelRow({
   disabled,
   disabledReason,
   supportsExclusions,
+  showActivity = true,
   onLevelChange,
   onMutedChange,
   onRemove,
@@ -117,24 +120,26 @@ export function AppLevelRow({
 
       <div className="col-span-2 flex items-center gap-2 lg:col-span-1">
         <StatusBadge label={status.label} tone={status.tone} />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <div
-            className="nf-meter-track h-1.5 min-w-10 flex-1"
-            role="meter"
-            aria-label={`${app.name} activity`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={app.status === 'waiting' ? 0 : app.activity}
-            aria-valuetext={
-              app.status === 'waiting' ? 'Waiting for audio' : `${app.activity} percent activity`
-            }
-          >
-            <span
-              className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--accent)]"
-              style={{ width: `calc(${app.status === 'waiting' ? 0 : app.activity}% - 2px)` }}
-            />
+        {showActivity && (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div
+              className="nf-meter-track h-1.5 min-w-10 flex-1"
+              role="meter"
+              aria-label={`${app.name} activity`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={app.status === 'waiting' ? 0 : app.activity}
+              aria-valuetext={
+                app.status === 'waiting' ? 'Waiting for audio' : `${app.activity} percent activity`
+              }
+            >
+              <span
+                className="absolute bottom-px left-px top-px rounded-[2px] bg-[var(--accent)]"
+                style={{ width: `calc(${app.status === 'waiting' ? 0 : app.activity}% - 2px)` }}
+              />
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {excluded ? (

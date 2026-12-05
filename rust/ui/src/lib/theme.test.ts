@@ -12,6 +12,9 @@ import {
   resolveMode,
   wcagContrast,
   DEFAULT_APPEARANCE,
+  loadAppearance,
+  STORAGE_KEY,
+  windowAlpha,
 } from './theme'
 
 describe('theme math', () => {
@@ -135,5 +138,25 @@ describe('theme math', () => {
     expect(root.dataset.accent).toBe('blue')
     expect(root.style.getPropertyValue('--accent')).toBe(accent.accent)
     expect(root.style.getPropertyValue('--nf-color-surface-base')).toBeTruthy()
+  })
+})
+
+describe('window transparency', () => {
+  it('is solid at 0, lets the material through as it rises, and contrast pulls it back', () => {
+    expect(windowAlpha('dark', 0, 0)).toBe(1)
+    expect(windowAlpha('dark', 100, 0)).toBeCloseTo(0.3)
+    expect(windowAlpha('light', 100, 0)).toBeCloseTo(0.4)
+    expect(windowAlpha('dark', 50, 0)).toBeGreaterThan(windowAlpha('dark', 100, 0))
+    expect(windowAlpha('dark', 100, 100)).toBe(1)
+  })
+
+  it('paints the window colour with that alpha and keeps older saved settings', () => {
+    const root = document.createElement('div')
+    applyAppearance(root, { ...DEFAULT_APPEARANCE, transparency: 0 }, 'dark')
+    expect(root.style.getPropertyValue('--nf-color-surface-window')).toMatch(/^#[0-9A-F]{6}$/)
+    applyAppearance(root, { ...DEFAULT_APPEARANCE, transparency: 100 }, 'dark')
+    expect(root.style.getPropertyValue('--nf-color-surface-window')).toMatch(/^#[0-9A-F]{6}4D$/)
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ theme: 'dark', contrast: 10 }))
+    expect(loadAppearance().transparency).toBe(DEFAULT_APPEARANCE.transparency)
   })
 })

@@ -58,6 +58,11 @@ export function AppsPage() {
   }, [load])
 
   const update = (next: AppsState) => setState(next)
+  // The picker lists apps playing right now, so fetch a fresh list on open.
+  const openAdd = () => {
+    setAddOpen(true)
+    getAppsState().then(setState, () => {})
+  }
 
   const run = async (action: () => Promise<AppsState>) => {
     try {
@@ -114,7 +119,7 @@ export function AppsPage() {
               <Button
                 type="button"
                 size="sm"
-                onClick={() => setAddOpen(true)}
+                onClick={openAdd}
                 disabled={permissionDenied || atCap || loading}
                 title={
                   atCap
@@ -234,12 +239,7 @@ export function AppsPage() {
                 body="Everything plays through the master. Add an app when one needs its own level or mute."
                 icon={<Volume2 className="h-5 w-5" aria-hidden="true" />}
                 action={
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={permissionDenied}
-                    onClick={() => setAddOpen(true)}
-                  >
+                  <Button type="button" size="sm" disabled={permissionDenied} onClick={openAdd}>
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Add app
                   </Button>
@@ -257,6 +257,7 @@ export function AppsPage() {
                     disabled={levelsDisabled}
                     disabledReason={disabledReason}
                     supportsExclusions={supportsExclusions(state.platform)}
+                    showActivity={state.capabilities?.activityMeter ?? true}
                     onLevelChange={(level) => run(() => setAppLevel(app.id, level))}
                     onMutedChange={(muted) => void run(() => setAppMuted(app.id, muted))}
                     onRemove={() => setPendingRemove(app)}

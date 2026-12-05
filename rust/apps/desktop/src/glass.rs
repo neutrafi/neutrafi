@@ -18,7 +18,10 @@ pub fn apply(window: &WebviewWindow, glass: Glass) {
     #[cfg(target_os = "macos")]
     {
         let (material, radius) = match glass {
-            Glass::Main => (Effect::UnderWindowBackground, 12.0),
+            // Sidebar is the see-through material (Music, Finder sidebars);
+            // UnderWindowBackground is nearly opaque. The page sets how much
+            // of it shows (Settings › Appearance › Transparency).
+            Glass::Main => (Effect::Sidebar, 12.0),
             Glass::Popover => (Effect::Popover, 12.0),
             Glass::Osd => (Effect::HudWindow, 32.0),
         };

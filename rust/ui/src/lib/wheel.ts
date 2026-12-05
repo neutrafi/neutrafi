@@ -1,5 +1,9 @@
-/** Trackpad travel, in CSS pixels, for one step. */
-export const PIXELS_PER_STEP = 6
+/**
+ * Travel, in CSS pixels, for one step. WebKit on macOS smooths each mouse
+ * notch into a stream of small pixel events that adds up to 40 px, with no
+ * notch marker, so 40 px keeps one notch at one step there too.
+ */
+export const PIXELS_PER_STEP = 40
 
 export interface WheelInput {
   deltaY: number

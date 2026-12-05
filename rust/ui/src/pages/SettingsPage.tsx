@@ -106,8 +106,21 @@ export function SettingsPage({
 }
 
 function AppearancePanel() {
-  const { theme, accent, contrast, density, mode, setTheme, setAccent, setContrast, setDensity } =
-    useAppearance()
+  const {
+    theme,
+    accent,
+    contrast,
+    density,
+    transparency,
+    mode,
+    setTheme,
+    setAccent,
+    setContrast,
+    setDensity,
+    setTransparency,
+  } = useAppearance()
+  const nativeGlass =
+    typeof document !== 'undefined' && document.documentElement.dataset.glass === 'native'
   const [hexDraft, setHexDraft] = useState<string | null>(null)
   const readout = contrastReadout(mode, contrast)
   const derived = deriveAccent(accent, { mode })
@@ -372,6 +385,50 @@ function AppearancePanel() {
         <p className="mt-3 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Interpolates text, border and surface roles from Daylight Studio to High Contrast Pro.
           Chart series, feedback hues and the accent derivation stay fixed.
+        </p>
+      </section>
+
+      <section className="nf-card p-5" aria-labelledby="appearance-glass-title">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="nf-eyebrow">Window glass</p>
+            <h2 id="appearance-glass-title" className="mt-1 text-[17px] font-semibold">
+              Transparency
+            </h2>
+          </div>
+          <span className="nf-meta">{transparency === 0 ? 'Solid' : `${transparency} / 100`}</span>
+        </div>
+
+        <div className="mt-4">
+          <label
+            htmlFor="transparency-slider"
+            className="text-[11px] font-medium text-[var(--nf-color-text-secondary)]"
+          >
+            Transparency
+          </label>
+          <input
+            id="transparency-slider"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={transparency}
+            onChange={(event) => setTransparency(Number(event.target.value))}
+            aria-valuetext={transparency === 0 ? 'Solid' : `${transparency} of 100`}
+            className="nf-range mt-2"
+            style={{ ['--range-progress' as string]: `${transparency}%` }}
+            data-testid="transparency-slider"
+          />
+          <div className="flex justify-between font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
+            <span>0 Solid</span>
+            <span>100 Clear glass</span>
+          </div>
+        </div>
+
+        <p className="mt-3 font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          {nativeGlass
+            ? 'Lets the desktop show through the main window, tray popover and volume overlay. Higher contrast and Reduce transparency in system settings make windows solid.'
+            : 'Window glass needs the desktop app on macOS or Windows; this window stays solid.'}
         </p>
       </section>
 
