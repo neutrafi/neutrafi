@@ -2065,7 +2065,10 @@ pub(crate) fn media_keys_pref(app: &AppHandle) -> (bool, Option<String>) {
         .ok()
         .and_then(|path| DeviceSettings::load(&path).ok())
         .unwrap_or_default();
-    (settings.media_keys_enabled, settings.media_keys_prompted_build)
+    (
+        settings.media_keys_enabled,
+        settings.media_keys_prompted_build,
+    )
 }
 
 pub(crate) fn save_media_keys_pref(

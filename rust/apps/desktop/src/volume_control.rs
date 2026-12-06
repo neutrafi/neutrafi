@@ -398,7 +398,10 @@ mod tests {
         assert!(close(change.level, 0.52));
         assert_eq!(change.path, "usb");
         assert_eq!(change.device_name.as_deref(), Some("Desk Speakers"));
-        assert!(close(backend.get_volume("out").unwrap().unwrap().level, 0.52));
+        assert!(close(
+            backend.get_volume("out").unwrap().unwrap().level,
+            0.52
+        ));
         assert_eq!(lock(&sw).software_volume(), 0.25);
     }
 
