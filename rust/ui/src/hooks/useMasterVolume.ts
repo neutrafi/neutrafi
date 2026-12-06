@@ -30,10 +30,11 @@ export const SOFTWARE_INACTIVE_REASON =
   'Software volume applies while Neutrafi is processing audio.'
 
 /**
- * The master knob drives the active output's own volume when the device is
- * writable (`outputs_set_device_volume`). Otherwise it drives Neutrafi's
- * software volume (`software_volume_set`), which applies in the tap path.
- * `volume://changed` keeps it in step with the volume keys and other windows.
+ * The master knob drives the active output's own volume when the backend
+ * reports a device path (`outputs_set_device_volume`). Otherwise it drives
+ * Neutrafi's software volume (`software_volume_set`), which applies in the
+ * tap path. `volume://changed` keeps it in step with the volume keys and
+ * other windows.
  */
 export function useMasterVolume(): MasterVolume {
   const [device, setDevice] = useState<AudioDevice | null>(null)
@@ -47,7 +48,15 @@ export function useMasterVolume(): MasterVolume {
   const throttleRef = useRef<VolumeThrottle | null>(null)
   const lastLocalRef = useRef(0)
 
-  const mode: MasterVolumeMode = device?.volumeWritable ? 'hardware' : 'software'
+  // The backend's path is the truth (a playing group uses software volume even
+  // on a writable device); the device flag only covers the moment before it reports.
+  const mode: MasterVolumeMode = reportedPath
+    ? reportedPath === 'software'
+      ? 'software'
+      : 'hardware'
+    : device?.volumeWritable
+      ? 'hardware'
+      : 'software'
   useEffect(() => {
     modeRef.current = mode
   }, [mode])

@@ -1722,7 +1722,7 @@ fn group_playback() -> std::sync::MutexGuard<'static, Option<GroupPlayback>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn running_group_id() -> Option<String> {
+pub(crate) fn running_group_id() -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         group_playback()
@@ -1772,6 +1772,8 @@ fn start_group_engine(
         .map_err(|_| fail(CommandError::internal("correction state lock poisoned")))
         .and_then(|mut control| {
             control.set_tone(tone);
+            // A group mixes to several devices, so its level is the software volume.
+            control.set_hardware_controls(false, false);
             control
                 .prepare_session(sample_rate.round() as u32)
                 .map_err(|message| fail(CommandError::internal(message)))
@@ -1797,6 +1799,8 @@ fn start_group_engine(
                 targets,
                 resume_live,
             });
+            // Every window and the phone now see the group's software path.
+            crate::volume_control::emit_current(app, None);
             Ok(())
         }
         Err(error) => {
@@ -1856,8 +1860,12 @@ fn take_group_engine(app: &AppHandle) -> Option<bool> {
 /// Stop the running group and hand back to system audio if it took over.
 fn stop_group_engine(app: &AppHandle) {
     #[cfg(target_os = "macos")]
-    if take_group_engine(app) == Some(true) {
-        restore_live(app);
+    {
+        if take_group_engine(app) == Some(true) {
+            restore_live(app);
+        }
+        // The default output's own controls apply again.
+        crate::volume_control::emit_current(app, None);
     }
     #[cfg(not(target_os = "macos"))]
     let _ = app;

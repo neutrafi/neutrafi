@@ -4,6 +4,11 @@
 //! Volume: the output's own level when the device reports it writable
 //! (`hardware`, `virtualMain` or `usb`), otherwise Neutrafi's software volume.
 //! Mute: the device mute when it is writable, otherwise the software mute.
+//! A playing group always uses the software volume and mute. Every read of
+//! the active output also tells the live chain which controls the device
+//! owns (`CorrectionControl::set_hardware_controls`), so the chain never
+//! applies a software level or mute on top of the device's own. Device
+//! changes reach it through the tray refresh on `device://changed`.
 //! Every change from any source is broadcast as `volume://changed`.
 
 use crate::correction_commands::CorrectionControl;
@@ -43,6 +48,10 @@ struct Active {
 impl Active {
     /// A backend error (no device, unsupported platform) falls back to software.
     fn read(backend: &dyn DeviceBackend) -> Self {
+        // One device's own volume cannot set a whole group's level.
+        if crate::device_commands::running_group_id().is_some() {
+            return Self::default();
+        }
         let Ok(Some(uid)) = backend.default_output_uid() else {
             return Self::default();
         };
@@ -69,6 +78,10 @@ impl Active {
 
     fn change(&self, software: &Mutex<CorrectionControl>) -> VolumeChange {
         let control = lock(software);
+        control.set_hardware_controls(
+            self.hardware_volume().is_some(),
+            self.hardware_mute().is_some(),
+        );
         let (level, path) = match self.hardware_volume() {
             Some(volume) => (volume.level, volume.path.clone()),
             None => (control.software_volume(), "software".to_string()),
@@ -478,5 +491,20 @@ mod tests {
         assert!(lock(&sw).software_muted());
         assert!(!backend.get_mute("out").unwrap().unwrap().muted);
         assert!(!set_muted(&backend, &sw, false).unwrap().muted);
+    }
+
+    #[test]
+    fn reads_tell_the_chain_which_controls_the_device_owns() {
+        let sw = software(0.55);
+        current(&output(hardware(0.94), mute(false, true)), &sw);
+        assert_eq!(lock(&sw).hardware_controls(), (true, true));
+
+        current(&output(hardware(0.94), None), &sw);
+        assert_eq!(lock(&sw).hardware_controls(), (true, false));
+
+        current(&output(None, None), &sw);
+        assert_eq!(lock(&sw).hardware_controls(), (false, false));
+        // The saved software level itself is never touched.
+        assert!(close(lock(&sw).software_volume(), 0.55));
     }
 }

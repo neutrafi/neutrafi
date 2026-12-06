@@ -380,6 +380,12 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
                 .map_err(|_| "correction state lock poisoned".to_string())?;
             control.prepare_session(sample_rate)?
         };
+        // Tell the chain which controls the output owns before audio flows.
+        let sync_app = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            crate::volume_control::emit_current(&sync_app, None)
+        })
+        .await;
         let started = tauri::async_runtime::spawn_blocking(move || {
             MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
         })

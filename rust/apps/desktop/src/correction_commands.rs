@@ -70,6 +70,12 @@ pub struct CorrectionControl {
     software_volume: Arc<AtomicU32>,
     /// Software mute, read by the live chain. Not persisted: a restart is never silent.
     software_muted: Arc<AtomicBool>,
+    /// True while the active output's own volume is writable: the live chain
+    /// then leaves the level to the device and applies no software level.
+    hardware_volume: Arc<AtomicBool>,
+    /// True while the active output's own mute is writable: the live chain
+    /// then ignores the software mute.
+    hardware_mute: Arc<AtomicBool>,
     /// Count of output blocks that reached 0 dBFS, bumped by the live chain.
     /// Shared across sessions so one watcher serves every session.
     clip_blocks: Arc<AtomicU32>,
@@ -84,6 +90,8 @@ impl Default for CorrectionControl {
         Self {
             software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             software_muted: Arc::new(AtomicBool::new(false)),
+            hardware_volume: Arc::new(AtomicBool::new(false)),
+            hardware_mute: Arc::new(AtomicBool::new(false)),
             clip_blocks: Arc::new(AtomicU32::new(0)),
             settings: CorrectionSettings::none(),
             delay_ms: [0.0; 2],
@@ -134,6 +142,22 @@ impl CorrectionControl {
 
     pub fn set_software_muted(&self, muted: bool) {
         self.software_muted.store(muted, Ordering::Relaxed);
+    }
+
+    /// Record which controls the active output owns, so the live chain applies
+    /// the software level and mute only where the device has none.
+    pub fn set_hardware_controls(&self, volume: bool, mute: bool) {
+        self.hardware_volume.store(volume, Ordering::Relaxed);
+        self.hardware_mute.store(mute, Ordering::Relaxed);
+    }
+
+    /// `(volume, mute)`: whether the active output owns each control.
+    #[cfg(test)]
+    pub fn hardware_controls(&self) -> (bool, bool) {
+        (
+            self.hardware_volume.load(Ordering::Relaxed),
+            self.hardware_mute.load(Ordering::Relaxed),
+        )
     }
 
     /// Current snapshot for the UI and tests.
@@ -441,6 +465,8 @@ impl CorrectionControl {
             live_rate: Arc::clone(&self.live_rate),
             software_volume: Arc::clone(&self.software_volume),
             software_muted: Arc::clone(&self.software_muted),
+            hardware_volume: Arc::clone(&self.hardware_volume),
+            hardware_mute: Arc::clone(&self.hardware_mute),
             clip_blocks: self.clip_counter(),
             check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
         })
@@ -480,6 +506,10 @@ pub struct CorrectionRuntime {
     pub software_volume: Arc<AtomicU32>,
     /// Software mute shared with the control side.
     pub software_muted: Arc<AtomicBool>,
+    /// Whether the active output owns its volume, shared with the control side.
+    pub hardware_volume: Arc<AtomicBool>,
+    /// Whether the active output owns its mute, shared with the control side.
+    pub hardware_mute: Arc<AtomicBool>,
     /// Bumped once per output block with a sample at or past 0 dBFS.
     pub clip_blocks: Arc<AtomicU32>,
     /// Check-stage packets (mix, gain, emulation), adopted after the tone.

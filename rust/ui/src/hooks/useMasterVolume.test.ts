@@ -145,6 +145,28 @@ describe('useMasterVolume', () => {
     expect(result.current.path).toBe('usb')
   })
 
+  it('drives the software volume while the backend reports the software path', async () => {
+    // A playing group: the active device is writable, but the backend routes the knob to software.
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
+    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.6, active: true })
+    vi.mocked(getVolume).mockResolvedValue({
+      level: 0.6,
+      muted: false,
+      path: 'software',
+      deviceName: null,
+    })
+    vi.mocked(setSoftwareVolume).mockResolvedValue({ level: 0.3, active: true })
+    const { result } = renderHook(() => useMasterVolume())
+
+    await waitFor(() => expect(result.current.writable).toBe(true))
+    expect(result.current.mode).toBe('software')
+    expect(result.current.value).toBe(60)
+
+    act(() => result.current.setValue(30))
+    await waitFor(() => expect(setSoftwareVolume).toHaveBeenCalledWith(0.3))
+    expect(setDeviceVolume).not.toHaveBeenCalled()
+  })
+
   it('follows software volume changes', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(outputs(output({ volumeWritable: false })))
     vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.5, active: true })

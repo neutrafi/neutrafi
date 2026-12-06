@@ -43,6 +43,8 @@ use std::sync::Arc;
 pub struct SoftwareVolume {
     level: Arc<AtomicU32>,
     muted: Arc<AtomicBool>,
+    hardware_volume: Arc<AtomicBool>,
+    hardware_mute: Arc<AtomicBool>,
     gain: f32,
     coeff: f32,
 }
@@ -52,10 +54,17 @@ impl SoftwareVolume {
     /// Below this distance the gain snaps to its target, so unity is reached exactly.
     const SNAP: f32 = 1.0e-6;
 
-    pub fn new(level: Arc<AtomicU32>, muted: Arc<AtomicBool>) -> Self {
+    pub fn new(
+        level: Arc<AtomicU32>,
+        muted: Arc<AtomicBool>,
+        hardware_volume: Arc<AtomicBool>,
+        hardware_mute: Arc<AtomicBool>,
+    ) -> Self {
         Self {
             level,
             muted,
+            hardware_volume,
+            hardware_mute,
             gain: 1.0,
             coeff: 1.0,
         }
@@ -68,10 +77,15 @@ impl SoftwareVolume {
         self.gain = self.target();
     }
 
-    /// Current level squared, clamped to `0..=1`. A non-finite level passes at unity.
+    /// Current level squared, clamped to `0..=1`. A non-finite level passes at
+    /// unity. The device's own controls win: a saved software level or mute
+    /// never scales an output that has its own.
     fn target(&self) -> f32 {
-        if self.muted.load(Ordering::Relaxed) {
+        if self.muted.load(Ordering::Relaxed) && !self.hardware_mute.load(Ordering::Relaxed) {
             return 0.0;
+        }
+        if self.hardware_volume.load(Ordering::Relaxed) {
+            return 1.0;
         }
         let level = f32::from_bits(self.level.load(Ordering::Relaxed));
         let level = if level.is_finite() {
@@ -261,7 +275,12 @@ impl LiveChain {
             headroom: runtime.headroom,
             scratch: Vec::new(),
             check: CheckStage::new(runtime.check),
-            volume: SoftwareVolume::new(runtime.software_volume, runtime.software_muted),
+            volume: SoftwareVolume::new(
+                runtime.software_volume,
+                runtime.software_muted,
+                runtime.hardware_volume,
+                runtime.hardware_mute,
+            ),
             clip_blocks: runtime.clip_blocks,
         };
         chain
@@ -566,6 +585,21 @@ mod tests {
         assert!(reaches_full_scale(&[0.0, -1.0]));
     }
 
+    #[test]
+    fn a_device_owned_volume_leaves_the_chain_at_unity_and_clip_still_counts() {
+        let mut control = CorrectionControl::default();
+        control.set_software_volume(0.55).unwrap();
+        control.set_hardware_controls(true, true);
+        let runtime = control.prepare_session(RATE).expect("session");
+        let mut chain = LiveChain::new(runtime);
+        chain.prepare(f64::from(RATE), 512);
+        let clips = control.clip_counter();
+        let mut output = vec![0.0_f32; 1024];
+        chain.process(&vec![1.0_f32; 1024], &mut output, 512);
+        assert!(output.iter().all(|sample| *sample == 1.0));
+        assert_eq!(clips.load(Ordering::Relaxed), 1);
+    }
+
     /// The Check stage on offline buffers through the whole chain.
     mod check {
         use super::*;
@@ -839,7 +873,12 @@ mod software_volume_tests {
 
     fn volume(level: f32) -> (Arc<AtomicU32>, SoftwareVolume) {
         let shared = Arc::new(AtomicU32::new(level.to_bits()));
-        let mut stage = SoftwareVolume::new(Arc::clone(&shared), Arc::new(AtomicBool::new(false)));
+        let mut stage = SoftwareVolume::new(
+            Arc::clone(&shared),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
         stage.prepare(RATE);
         (shared, stage)
     }
@@ -927,7 +966,12 @@ mod software_volume_tests {
     fn mute_ramps_to_silence_without_a_step_and_restores_the_level() {
         let level = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
         let muted = Arc::new(AtomicBool::new(false));
-        let mut stage = SoftwareVolume::new(Arc::clone(&level), Arc::clone(&muted));
+        let mut stage = SoftwareVolume::new(
+            Arc::clone(&level),
+            Arc::clone(&muted),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
         stage.prepare(RATE);
         muted.store(true, Ordering::Relaxed);
         let coeff = 1.0 - (-1.0 / (0.010 * RATE as f32)).exp();
@@ -945,5 +989,39 @@ mod software_volume_tests {
         let mut samples = vec![1.0_f32; 16_384];
         stage.apply(&mut samples);
         assert_eq!(*samples.last().unwrap(), 1.0);
+    }
+
+    #[test]
+    fn device_owned_controls_bypass_the_software_level_and_mute() {
+        let level = Arc::new(AtomicU32::new(0.55_f32.to_bits()));
+        let muted = Arc::new(AtomicBool::new(true));
+        let hardware_volume = Arc::new(AtomicBool::new(true));
+        let hardware_mute = Arc::new(AtomicBool::new(true));
+        let mut stage = SoftwareVolume::new(
+            Arc::clone(&level),
+            Arc::clone(&muted),
+            Arc::clone(&hardware_volume),
+            Arc::clone(&hardware_mute),
+        );
+        // The device owns volume and mute: unity, whatever was saved.
+        stage.prepare(RATE);
+        let mut samples = vec![0.5_f32; 8];
+        stage.apply(&mut samples);
+        assert!(samples.iter().all(|sample| *sample == 0.5));
+
+        // The device owns volume but not mute: the software mute applies.
+        hardware_mute.store(false, Ordering::Relaxed);
+        stage.prepare(RATE);
+        let mut samples = vec![0.5_f32; 8];
+        stage.apply(&mut samples);
+        assert!(samples.iter().all(|sample| *sample == 0.0));
+
+        // A software-only output: the saved level applies as level squared.
+        muted.store(false, Ordering::Relaxed);
+        hardware_volume.store(false, Ordering::Relaxed);
+        stage.prepare(RATE);
+        let mut samples = vec![1.0_f32; 8];
+        stage.apply(&mut samples);
+        assert!(samples.iter().all(|sample| (*sample - 0.3025).abs() < 1e-6));
     }
 }
