@@ -43,38 +43,3 @@ void nf_panel_show_key(void *window) {
     [w orderFrontRegardless];
     [w makeKeyWindow];
 }
-
-// window-vibrancy rounds its blur with NSVisualEffectView's private
-// cornerRadius, which no longer clips on current macOS, so the square blur
-// showed as a box around the rounded page. A mask image is the public way.
-static NSImage *nf_rounded_mask(CGFloat radius) {
-    CGFloat edge = radius * 2 + 1;
-    NSImage *mask = [NSImage imageWithSize:NSMakeSize(edge, edge)
-                                   flipped:NO
-                            drawingHandler:^BOOL(NSRect rect) {
-                                [NSColor.blackColor setFill];
-                                [[NSBezierPath bezierPathWithRoundedRect:rect
-                                                                 xRadius:radius
-                                                                 yRadius:radius] fill];
-                                return YES;
-                            }];
-    mask.capInsets = NSEdgeInsetsMake(radius, radius, radius, radius);
-    mask.resizingMode = NSImageResizingModeStretch;
-    return mask;
-}
-
-// Clip every blur view in the window to `radius` corners. Idempotent.
-void nf_panel_round_glass(void *window, double radius) {
-    NSWindow *w = (__bridge NSWindow *)window;
-    NSMutableArray<NSView *> *pending = [NSMutableArray array];
-    if (w.contentView) [pending addObject:w.contentView];
-    while (pending.count > 0) {
-        NSView *view = pending.lastObject;
-        [pending removeLastObject];
-        if ([view isKindOfClass:NSVisualEffectView.class]) {
-            NSVisualEffectView *glass = (NSVisualEffectView *)view;
-            if (glass.maskImage == nil) glass.maskImage = nf_rounded_mask(radius);
-        }
-        [pending addObjectsFromArray:view.subviews];
-    }
-}

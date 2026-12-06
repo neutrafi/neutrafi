@@ -722,7 +722,6 @@ fn create_popover(app: &AppHandle) -> tauri::Result<()> {
 extern "C" {
     fn nf_panel_convert(window: *mut std::ffi::c_void, takes_keys: bool);
     fn nf_panel_show_key(window: *mut std::ffi::c_void);
-    fn nf_panel_round_glass(window: *mut std::ffi::c_void, radius: f64);
 }
 
 fn on_tray_event(app: &AppHandle, event: TrayIconEvent) {
@@ -775,10 +774,7 @@ fn toggle_popover(app: &AppHandle, icon_rect: tauri::Rect) {
     // set_focus would activate Neutrafi, which leaves a full-screen Space.
     #[cfg(target_os = "macos")]
     if let Ok(ns_window) = window.ns_window() {
-        unsafe {
-            nf_panel_round_glass(ns_window, crate::glass::POPOVER_RADIUS);
-            nf_panel_show_key(ns_window)
-        };
+        unsafe { nf_panel_show_key(ns_window) };
     }
     #[cfg(not(target_os = "macos"))]
     {

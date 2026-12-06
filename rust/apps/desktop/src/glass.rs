@@ -13,11 +13,6 @@ pub enum Glass {
     Osd,
 }
 
-/// Corner radius of the popover's glass, logical px (28-liquid-glass drawPopover).
-pub const POPOVER_RADIUS: f64 = 26.0;
-/// Corner radius of the OSD's glass, logical px (`--nf-radius-osd`).
-pub const OSD_RADIUS: f64 = 32.0;
-
 /// Apply the material for `glass`. A window that refuses it keeps solid paint.
 pub fn apply(window: &WebviewWindow, glass: Glass) {
     #[cfg(target_os = "macos")]
@@ -28,8 +23,8 @@ pub fn apply(window: &WebviewWindow, glass: Glass) {
             // of it shows (Settings › Appearance › Transparency).
             Glass::Main => (Effect::Sidebar, 12.0),
             // 28-liquid-glass drawPopover: 26 px corners.
-            Glass::Popover => (Effect::Popover, POPOVER_RADIUS),
-            Glass::Osd => (Effect::HudWindow, OSD_RADIUS),
+            Glass::Popover => (Effect::Popover, 26.0),
+            Glass::Osd => (Effect::HudWindow, 32.0),
         };
         report(
             window.set_effects(
@@ -44,7 +39,7 @@ pub fn apply(window: &WebviewWindow, glass: Glass) {
     #[cfg(target_os = "windows")]
     {
         let radius = if matches!(glass, Glass::Osd) {
-            OSD_RADIUS
+            32.0
         } else {
             8.0
         };

@@ -23,7 +23,6 @@ static POKE: OnceLock<Sender<()>> = OnceLock::new();
 #[cfg(target_os = "macos")]
 extern "C" {
     fn nf_panel_convert(window: *mut std::ffi::c_void, takes_keys: bool);
-    fn nf_panel_round_glass(window: *mut std::ffi::c_void, radius: f64);
     fn nf_osd_configure(window: *mut std::ffi::c_void);
     fn nf_osd_show(window: *mut std::ffi::c_void);
     fn nf_osd_hide(window: *mut std::ffi::c_void);
@@ -140,10 +139,7 @@ fn show(app: &AppHandle) {
         let target = window.clone();
         let _ = app.run_on_main_thread(move || {
             if let Ok(ns_window) = target.ns_window() {
-                unsafe {
-                    nf_panel_round_glass(ns_window, crate::glass::OSD_RADIUS);
-                    nf_osd_show(ns_window)
-                };
+                unsafe { nf_osd_show(ns_window) };
             }
         });
     }

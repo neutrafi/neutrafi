@@ -932,12 +932,14 @@ textarea {
     var(--nf-shadow-3);
 }
 
+/* The panel fills its own transparent window, which cuts anything drawn
+   outside the rounded panel off at its square edges: an outer shadow or a
+   CSS backdrop showed as a box. The native material already blurs. */
 [data-glass='native'] .nf-glass {
   background:
     linear-gradient(180deg, var(--nf-glass-sheen), transparent 120px),
     var(--nf-color-surface-window);
-  -webkit-backdrop-filter: var(--nf-glass-blur);
-  backdrop-filter: var(--nf-glass-blur);
+  box-shadow: inset 0 1px 0 var(--nf-glass-spec);
 }
 
 .nf-card {
