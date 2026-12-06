@@ -9,7 +9,7 @@ export function volumeKeysText(status: MediaKeysStatus): string {
   if (!status.enabled) return 'Off. The volume keys use the system volume and display.'
   if (status.active) return 'On. The volume keys change Neutrafi’s volume and show its display.'
   if (!status.trusted)
-    return 'Needs Accessibility access: allow Neutrafi in Privacy & Security › Accessibility. It starts working as soon as you do.'
+    return 'Needs Accessibility access: allow Neutrafi in Privacy & Security › Accessibility. After an update, Neutrafi may already be listed and on: switch it off and on again. It starts working as soon as you do.'
   return 'Access is granted but the key tap is not running yet. Neutrafi retries automatically. If this stays, switch Neutrafi off and on again in the Accessibility list.'
 }
 

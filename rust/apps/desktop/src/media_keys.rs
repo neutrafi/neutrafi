@@ -201,6 +201,21 @@ fn refresh() {
     }
 }
 
+/// Identity of this build. A rebuild of an ad-hoc signed app loses macOS
+/// Accessibility trust, so the prompt may show once per build.
+fn build_id() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    std::env::current_exe()
+        .and_then(|path| path.metadata())
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or_else(
+            || version.to_string(),
+            |age| format!("{version}-{}", age.as_secs()),
+        )
+}
+
 /// Start the worker, apply the saved setting and keep re-checking trust.
 pub fn install(app: &App) {
     let (sender, receiver) = mpsc::channel::<Action>();
@@ -227,11 +242,12 @@ pub fn install(app: &App) {
     if !platform::SUPPORTED {
         return;
     }
-    let (enabled, prompted) = crate::device_commands::media_keys_pref(app.handle());
+    let (enabled, prompted_build) = crate::device_commands::media_keys_pref(app.handle());
     ENABLED.store(enabled, Ordering::Relaxed);
-    if enabled && !prompted && !platform::trusted(false) {
+    let build = build_id();
+    if enabled && prompted_build.as_deref() != Some(build.as_str()) && !platform::trusted(false) {
         platform::trusted(true);
-        let _ = crate::device_commands::save_media_keys_pref(app.handle(), true, true);
+        let _ = crate::device_commands::save_media_keys_pref(app.handle(), true, Some(build));
     }
     refresh();
 
@@ -243,12 +259,22 @@ pub fn install(app: &App) {
             }
         });
     }
+    let tray_app = app.handle().clone();
     std::thread::Builder::new()
         .name("neutrafi-volume-keys-trust".into())
-        .spawn(|| loop {
-            std::thread::sleep(Duration::from_secs(3));
-            if ENABLED.load(Ordering::Relaxed) {
-                refresh();
+        .spawn(move || {
+            let mut was_active = status().active;
+            loop {
+                std::thread::sleep(Duration::from_secs(3));
+                if ENABLED.load(Ordering::Relaxed) {
+                    refresh();
+                }
+                // The tray's Accessibility item follows the tap.
+                let active = status().active;
+                if active != was_active {
+                    was_active = active;
+                    crate::tray::refresh(&tray_app);
+                }
             }
         })
         .expect("spawn volume key trust check");
@@ -265,14 +291,14 @@ pub async fn media_keys_set_enabled(
     enabled: bool,
 ) -> Result<MediaKeysStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (_, mut prompted) = crate::device_commands::media_keys_pref(&app);
+        let (_, mut prompted_build) = crate::device_commands::media_keys_pref(&app);
         ENABLED.store(enabled && platform::SUPPORTED, Ordering::Relaxed);
         if enabled && platform::SUPPORTED && !platform::trusted(false) {
             // An explicit switch-on may prompt again.
             platform::trusted(true);
-            prompted = true;
+            prompted_build = Some(build_id());
         }
-        crate::device_commands::save_media_keys_pref(&app, enabled, prompted)?;
+        crate::device_commands::save_media_keys_pref(&app, enabled, prompted_build)?;
         refresh();
         Ok(status())
     })
@@ -548,6 +574,11 @@ mod tests {
             .is_some());
         // Repeats are swallowed even when throttled.
         assert!(keys.handle(press(Key::Up, true), false, at(1390)).0);
+    }
+
+    #[test]
+    fn build_id_starts_with_the_package_version() {
+        assert!(build_id().starts_with(env!("CARGO_PKG_VERSION")));
     }
 
     #[test]

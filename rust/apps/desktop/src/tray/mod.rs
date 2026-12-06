@@ -250,6 +250,7 @@ async fn gather(app: &AppHandle) -> TrayState {
     }
     let keys = crate::media_keys::media_keys_status();
     state.volume_keys = (keys.platform != "linux").then_some(keys.enabled);
+    state.volume_keys_blocked = keys.platform == "macos" && keys.enabled && !keys.trusted;
 
     if let Some(outputs) = read_outputs(app).await {
         apply_outputs(&mut state, outputs);
@@ -480,6 +481,13 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
                 refresh(&app);
             });
+        }
+        Action::AllowVolumeKeys => {
+            if let Err(error) =
+                crate::host_commands::host_open_system_settings("accessibility".to_string())
+            {
+                report(app, "Couldn't open Accessibility settings.", &error.message);
+            }
         }
     }
     refresh(app);

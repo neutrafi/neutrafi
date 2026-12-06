@@ -16,6 +16,7 @@ pub mod ids {
     pub const SETTINGS: &str = "settings";
     pub const QUIT: &str = "quit";
     pub const VOLUME_KEYS: &str = "volume_keys";
+    pub const VOLUME_KEYS_ALLOW: &str = "volume_keys_allow";
     pub const PROFILE_PREFIX: &str = "profile:";
     pub const OUTPUT_PREFIX: &str = "output:";
 }
@@ -58,6 +59,9 @@ pub struct TrayState {
     /// Whether the volume keys go through Neutrafi; `None` where key capture
     /// is unsupported (Linux).
     pub volume_keys: Option<bool>,
+    /// The volume keys are on but macOS Accessibility access is missing, so
+    /// they do nothing until it is granted.
+    pub volume_keys_blocked: bool,
     /// The output clipped within the last couple of seconds.
     pub clipping: bool,
 }
@@ -273,6 +277,13 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
             enabled,
             true,
         ));
+        if enabled && state.volume_keys_blocked {
+            entries.push(item(
+                ids::VOLUME_KEYS_ALLOW,
+                "Allow Volume Keys in Accessibility…",
+                true,
+            ));
+        }
     }
     entries.push(Entry::Separator);
 
@@ -294,6 +305,7 @@ pub enum Action<'a> {
     Bypass,
     SwitchAb,
     VolumeKeys,
+    AllowVolumeKeys,
     Settings,
     Quit,
 }
@@ -313,6 +325,7 @@ pub fn parse_action(id: &str) -> Option<Action<'_>> {
         ids::BYPASS => Action::Bypass,
         ids::AB => Action::SwitchAb,
         ids::VOLUME_KEYS => Action::VolumeKeys,
+        ids::VOLUME_KEYS_ALLOW => Action::AllowVolumeKeys,
         ids::SETTINGS => Action::Settings,
         ids::QUIT => Action::Quit,
         _ => return None,
@@ -347,6 +360,7 @@ mod tests {
             processing_supported: true,
             ab_target: None,
             volume_keys: None,
+            volume_keys_blocked: false,
             clipping: false,
         }
     }
@@ -426,6 +440,24 @@ mod tests {
         state.volume_keys = Some(true);
         assert!(checked(&menu_entries(&state), ids::VOLUME_KEYS));
         assert_eq!(parse_action(ids::VOLUME_KEYS), Some(Action::VolumeKeys));
+    }
+
+    #[test]
+    fn blocked_volume_keys_offer_accessibility() {
+        let mut state = TrayState {
+            volume_keys: Some(true),
+            ..TrayState::default()
+        };
+        assert!(find(&menu_entries(&state), ids::VOLUME_KEYS_ALLOW).is_none());
+        state.volume_keys_blocked = true;
+        assert!(find(&menu_entries(&state), ids::VOLUME_KEYS_ALLOW).is_some());
+        // Switched off, there is nothing to allow.
+        state.volume_keys = Some(false);
+        assert!(find(&menu_entries(&state), ids::VOLUME_KEYS_ALLOW).is_none());
+        assert_eq!(
+            parse_action(ids::VOLUME_KEYS_ALLOW),
+            Some(Action::AllowVolumeKeys)
+        );
     }
 
     #[test]

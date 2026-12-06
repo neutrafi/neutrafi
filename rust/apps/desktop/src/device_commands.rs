@@ -149,8 +149,10 @@ struct DeviceSettings {
     /// Neutrafi handles the keyboard volume keys. On by default.
     #[serde(default = "enabled_by_default")]
     media_keys_enabled: bool,
-    /// The Accessibility prompt was shown once already.
-    media_keys_prompted: bool,
+    /// The build the Accessibility prompt was last shown for. A rebuild gets a
+    /// new code signature, which loses the grant, so each build may prompt once.
+    #[serde(default)]
+    media_keys_prompted_build: Option<String>,
     #[serde(flatten)]
     extra: BTreeMap<String, serde_json::Value>,
 }
@@ -176,7 +178,7 @@ impl Default for DeviceSettings {
             return_when_reappears: false,
             software_volume: unity_level(),
             media_keys_enabled: true,
-            media_keys_prompted: false,
+            media_keys_prompted_build: None,
             extra: BTreeMap::new(),
         }
     }
@@ -2056,26 +2058,26 @@ pub(crate) fn save_software_volume(app: &AppHandle, level: f32) -> Result<(), Co
     Ok(())
 }
 
-/// Saved volume-key preference: `(enabled, prompted)`. Unreadable settings
-/// give the defaults.
-pub(crate) fn media_keys_pref(app: &AppHandle) -> (bool, bool) {
+/// Saved volume-key preference: `(enabled, prompted_build)`. Unreadable
+/// settings give the defaults.
+pub(crate) fn media_keys_pref(app: &AppHandle) -> (bool, Option<String>) {
     let settings = device_settings_path(app)
         .ok()
         .and_then(|path| DeviceSettings::load(&path).ok())
         .unwrap_or_default();
-    (settings.media_keys_enabled, settings.media_keys_prompted)
+    (settings.media_keys_enabled, settings.media_keys_prompted_build)
 }
 
 pub(crate) fn save_media_keys_pref(
     app: &AppHandle,
     enabled: bool,
-    prompted: bool,
+    prompted_build: Option<String>,
 ) -> Result<(), CommandError> {
     let path = device_settings_path(app)?;
     let _guard = settings_guard();
     let mut settings = DeviceSettings::load(&path)?;
     settings.media_keys_enabled = enabled;
-    settings.media_keys_prompted = prompted;
+    settings.media_keys_prompted_build = prompted_build;
     settings.save(&path)?;
     Ok(())
 }
