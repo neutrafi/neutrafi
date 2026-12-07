@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -43,6 +43,7 @@ import {
   type SurveyState,
 } from '@/lib/survey'
 import { readTextFile } from '@/lib/micFile'
+import { addMic, defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { setMockLevelScenario } from '@/lib/measureApi'
 import { isTauri } from '@/lib/api'
 import { TARGET_PRESETS, targetResponsePoints, type TargetPresetId } from '@/lib/target'
@@ -561,24 +562,78 @@ function MicStep({ state, engine }: StepProps) {
     ? (imported?.orientation ?? selected.orientation)
     : selected.orientation
   const mismatch = fileOrientation !== state.draft.orientation
+  const [library, setLibrary] = useState(loadMicLibrary)
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const autoImported = useRef(false)
+
+  useEffect(() => {
+    const refresh = () => setLibrary(loadMicLibrary())
+    window.addEventListener('neutrafi:mics-changed', refresh)
+    return () => window.removeEventListener('neutrafi:mics-changed', refresh)
+  }, [])
+
+  /** One path for a picked file and for a saved mic, so both keep the same state. */
+  const importText = useCallback(
+    async (text: string, fileName: string): Promise<boolean> => {
+      setImporting(true)
+      setImportError(null)
+      try {
+        const ok = await engine.importMic(text, fileName)
+        if (!ok) {
+          setImportError('That file could not be used as a microphone calibration.')
+          return false
+        }
+        return true
+      } catch {
+        setImportError('That file could not be read as text.')
+        return false
+      } finally {
+        setImporting(false)
+      }
+    },
+    [engine],
+  )
 
   const handleFile = async (file: File | null | undefined) => {
     if (!file) return
-    setImporting(true)
-    setImportError(null)
+    let text: string
     try {
-      const text = await readTextFile(file)
-      const ok = await engine.importMic(text, file.name)
-      if (!ok) setImportError('That file could not be used as a microphone calibration.')
+      text = await readTextFile(file)
     } catch {
       setImportError('That file could not be read as text.')
-    } finally {
-      setImporting(false)
+      return
     }
+    if (!(await importText(text, file.name))) return
+    // The engine commits before its promise resolves, so this reads the import.
+    const info = engine.getState().draft.importedMic
+    if (!info) return
+    setLibrary(
+      addMic({
+        model: info.model,
+        serial: info.serial,
+        orientation: info.orientation,
+        points: info.pointCount,
+        range: `${info.minHz}–${info.maxHz} Hz`,
+        fileName: info.fileName,
+        calibrationText: text,
+        sensitivityDb: null,
+      }),
+    )
   }
+
+  // Opening the step with no file selected starts from the user's default mic.
+  useEffect(() => {
+    if (autoImported.current || state.draft.micId !== 'native') return
+    const fallback = defaultMic(library)
+    if (!fallback) return
+    const timer = window.setTimeout(() => {
+      autoImported.current = true
+      void importText(fallback.calibrationText, fallback.fileName)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [importText, library, state.draft.micId])
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
@@ -653,7 +708,7 @@ function MicStep({ state, engine }: StepProps) {
 
         <Panel
           title="Calibration file"
-          right={imported ? imported.fileName : `${MIC_FILES.length} options`}
+          right={imported ? imported.fileName : `${library.mics.length} saved`}
         >
           <div className="space-y-2" role="radiogroup" aria-label="Microphone calibration file">
             {MIC_FILES.map((mic) => {
@@ -673,25 +728,40 @@ function MicStep({ state, engine }: StepProps) {
                     {active && <Check className="h-2.5 w-2.5" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2">
-                      <span className="text-[12px] font-semibold">{mic.model}</span>
-                      {!mic.serialSpecific && mic.id !== 'native' && (
-                        <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="warning">
-                          Not serial-specific
-                        </span>
-                      )}
-                      {mic.id === 'umik-1' && (
-                        <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="live">
-                          Serial match
-                        </span>
-                      )}
+                    <span className="text-[12px] font-semibold">
+                      {mic.model} · {mic.note}
                     </span>
+                  </span>
+                </button>
+              )
+            })}
+            {library.mics.map((mic) => {
+              const active =
+                importedActive &&
+                imported?.fileName === mic.fileName &&
+                imported?.model === mic.model
+              return (
+                <button
+                  key={mic.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => void importText(mic.calibrationText, mic.fileName)}
+                  className={cn(
+                    'nf-tile flex w-full items-start gap-3 !rounded-[14px] p-3.5 text-left',
+                  )}
+                >
+                  <span className="nf-radio mt-0.5" data-checked={active} aria-hidden="true">
+                    {active && <Check className="h-2.5 w-2.5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="text-[12px] font-semibold">{mic.model}</span>
                     <span className="mt-0.5 block font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                       {mic.serial ? `serial ${mic.serial} · ` : ''}
-                      {mic.orientation}° · {mic.range}
+                      {mic.orientation ?? 0}° · {mic.range}
                     </span>
                     <span className="mt-0.5 block text-[11px] text-[var(--nf-color-text-secondary)]">
-                      {mic.note}
+                      {mic.fileName}
                     </span>
                   </span>
                 </button>
@@ -721,7 +791,7 @@ function MicStep({ state, engine }: StepProps) {
               }}
             />
             <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              Parsed by nf-room · copied and hashed
+              Saved with the room profile
             </span>
           </div>
           {importError && (
@@ -778,16 +848,7 @@ function MicStep({ state, engine }: StepProps) {
         <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
           Point the capsule at the centre of the speaker pair.
         </p>
-        {selected.id === 'umik-1' && (
-          <p
-            className="mt-3 flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
-            data-tone="live"
-          >
-            <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-            The connected mic’s serial matches this file.
-          </p>
-        )}
-        {selected.id === 'native' && (
+        {!importedActive && (
           <Hint warn>
             No calibration file. The measurement will use the mic’s native response and relative
             levels only.
@@ -2040,6 +2101,8 @@ function ApplyStep({ state }: StepProps) {
   const design = state.design
   const [activate, setActivate] = useState(true)
   const [verifyAfter, setVerifyAfter] = useState(true)
+  const micInfo =
+    state.draft.micId === 'imported' && state.draft.importedMic ? state.draft.importedMic : null
   const rows: Array<[string, string]> = [
     ['Profile', state.draft.name || 'Studio room'],
     ['Output', `${state.draft.setup.output} · 48 kHz`],
@@ -2056,9 +2119,9 @@ function ApplyStep({ state }: StepProps) {
     ],
     [
       'Microphone',
-      `${MIC_FILES.find((mic) => mic.id === state.draft.micId)?.model ?? 'UMIK-1'} · ${
-        state.draft.orientation
-      }° · ${MIC_FILES.find((mic) => mic.id === state.draft.micId)?.serial ?? '—'}`,
+      `${micInfo?.model ?? 'No calibration file'} · ${state.draft.orientation}° · ${
+        micInfo?.serial ?? '—'
+      }`,
     ],
     ['Profile ID', state.savedProfile?.profileId ?? 'assigned on save'],
     ['Room document', state.savedProfile?.roomPath ?? 'room/<id>/profile.json · IR sidecar'],
@@ -2575,9 +2638,11 @@ export function stepContext(state: SurveyState): string {
     case 0:
       return `${BUDGET_BY_ID[state.draft.budget].label} measurement · ${BUDGET_BY_ID[state.draft.budget].points} points`
     case 1:
-      return `${MIC_FILES.find((mic) => mic.id === state.draft.micId)?.model ?? 'Microphone'} · ${
-        state.draft.orientation
-      }°`
+      return `${
+        state.draft.micId === 'imported' && state.draft.importedMic
+          ? state.draft.importedMic.model
+          : 'No calibration file'
+      } · ${state.draft.orientation}°`
     case 2:
       return state.busy === 'level'
         ? `Checking · ${Math.round(state.progress)}%`

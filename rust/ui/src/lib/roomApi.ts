@@ -17,7 +17,6 @@ import { measurementClient, type MeasureLevelCheck } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { targetResponseDb, targetResponsePoints } from './target'
 import {
-  MIC_FILES,
   createDemoDraft,
   createMockSurveyEngine,
   curveDeviation,
@@ -1262,7 +1261,8 @@ function importedMicFrom(summary: RoomMicSummary, fileName: string): ImportedMic
   }
 }
 
-function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInput['mic'] {
+/** The mic metadata attached to a saved room profile. */
+export function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInput['mic'] {
   if (draft.micId === 'imported' && draft.importedMic && calibrationText) {
     return {
       model: draft.importedMic.model,
@@ -1271,12 +1271,7 @@ function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInp
       calibrationText,
     }
   }
-  const mic = MIC_FILES.find((candidate) => candidate.id === draft.micId) ?? MIC_FILES[0]
-  return {
-    model: mic.model,
-    serial: mic.serial ?? undefined,
-    orientation: String(draft.orientation),
-  }
+  return { orientation: String(draft.orientation) }
 }
 
 /**

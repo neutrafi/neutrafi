@@ -1,0 +1,123 @@
+/**
+ * The microphone calibration library: imported files live in `localStorage`
+ * so every screen (Microphones, the survey, the hub) sees the same list and
+ * the raw file text can be re-imported without picking the file again.
+ */
+
+export interface SavedMic {
+  /** `${model}-${Date.now()}` */
+  id: string
+  model: string
+  serial: string | null
+  orientation: 0 | 30 | 90 | null
+  sensitivityDb: number | null
+  range: string
+  points: number
+  fileName: string
+  /** The raw file text, needed to re-import it later. */
+  calibrationText: string
+  /** ISO date */
+  addedAt: string
+}
+
+export interface MicLibrary {
+  mics: SavedMic[]
+  defaultId: string | null
+}
+
+export const MIC_LIBRARY_KEY = 'neutrafi.mics.v1'
+
+function isSavedMic(value: unknown): value is SavedMic {
+  if (typeof value !== 'object' || value === null) return false
+  const mic = value as Partial<SavedMic>
+  return (
+    typeof mic.id === 'string' &&
+    typeof mic.model === 'string' &&
+    typeof mic.fileName === 'string' &&
+    typeof mic.calibrationText === 'string'
+  )
+}
+
+/** Never throws: a disabled or corrupt store reads as an empty library. */
+export function loadMicLibrary(): MicLibrary {
+  try {
+    const raw = window.localStorage.getItem(MIC_LIBRARY_KEY)
+    const parsed = raw ? (JSON.parse(raw) as Partial<MicLibrary>) : null
+    const mics = Array.isArray(parsed?.mics) ? parsed.mics.filter(isSavedMic) : []
+    const defaultId =
+      parsed?.defaultId && mics.some((mic) => mic.id === parsed.defaultId)
+        ? parsed.defaultId
+        : (mics[0]?.id ?? null)
+    return { mics, defaultId }
+  } catch {
+    return { mics: [], defaultId: null }
+  }
+}
+
+/** Never throws: a full store must not break the screen that saves to it. */
+export function saveMicLibrary(library: MicLibrary): void {
+  try {
+    window.localStorage.setItem(MIC_LIBRARY_KEY, JSON.stringify(library))
+  } catch {
+    /* a disabled store never breaks the screen */
+  }
+}
+
+function notifyChanged(): void {
+  try {
+    window.dispatchEvent(new Event('neutrafi:mics-changed'))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Appends the mic, makes it default, saves and returns the new library. */
+export function addMic(mic: Omit<SavedMic, 'id' | 'addedAt'>): MicLibrary {
+  const library = loadMicLibrary()
+  const existing = library.mics.find((item) => item.calibrationText === mic.calibrationText)
+  if (existing) {
+    const next: MicLibrary = { mics: library.mics, defaultId: existing.id }
+    saveMicLibrary(next)
+    notifyChanged()
+    return next
+  }
+  const saved: SavedMic = {
+    ...mic,
+    id: `${mic.model}-${Date.now()}`,
+    addedAt: new Date().toISOString(),
+  }
+  const next: MicLibrary = { mics: [...library.mics, saved], defaultId: saved.id }
+  saveMicLibrary(next)
+  notifyChanged()
+  return next
+}
+
+/** Removes the mic; a removed default falls to the first remaining mic. */
+export function removeMic(id: string): MicLibrary {
+  const library = loadMicLibrary()
+  const mics = library.mics.filter((mic) => mic.id !== id)
+  const defaultId =
+    library.defaultId === id || !mics.some((mic) => mic.id === library.defaultId)
+      ? (mics[0]?.id ?? null)
+      : library.defaultId
+  const next: MicLibrary = { mics, defaultId }
+  saveMicLibrary(next)
+  notifyChanged()
+  return next
+}
+
+export function setDefaultMic(id: string): MicLibrary {
+  const library = loadMicLibrary()
+  const next: MicLibrary = {
+    mics: library.mics,
+    defaultId: library.mics.some((mic) => mic.id === id) ? id : (library.mics[0]?.id ?? null),
+  }
+  saveMicLibrary(next)
+  notifyChanged()
+  return next
+}
+
+export function defaultMic(library?: MicLibrary): SavedMic | null {
+  const current = library ?? loadMicLibrary()
+  return current.mics.find((mic) => mic.id === current.defaultId) ?? null
+}

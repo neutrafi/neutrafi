@@ -140,30 +140,12 @@ export const MIC_FILES: ReadonlyArray<{
   serialSpecific: boolean
 }> = [
   {
-    id: 'umik-1',
-    model: 'UMIK-1',
-    serial: '7012345',
-    orientation: 0,
-    range: '10 Hz – 20 kHz',
-    note: 'Serial-specific · default',
-    serialSpecific: true,
-  },
-  {
-    id: 'm30',
-    model: 'Earthworks M30',
-    serial: null,
-    orientation: 0,
-    range: '20 Hz – 20 kHz',
-    note: 'Model average · not serial-specific',
-    serialSpecific: false,
-  },
-  {
     id: 'native',
-    model: 'Native mic response',
+    model: 'No calibration file',
     serial: null,
     orientation: 0,
     range: 'Relative only',
-    note: 'No calibration file',
+    note: 'Flat mic assumed',
     serialSpecific: false,
   },
 ]
@@ -798,7 +780,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     seat: 'Main seat',
     budget: 'standard',
     flow: 'detailed',
-    micId: 'umik-1',
+    micId: 'native',
     orientation: 0,
     setup: {
       input: MOCK_INPUT_DEVICES[0].name,
@@ -852,6 +834,11 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
   }
 }
 
+/** The demo mic ids are gone; only a real import or the flat default remains. */
+function normalizeMicId(micId: string | undefined): string {
+  return micId === 'imported' || micId === 'native' ? micId : 'native'
+}
+
 /** Fill fields added after a draft was saved, so resume never blocks on `undefined`. */
 export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
   const base = createDraft()
@@ -863,6 +850,7 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
   return {
     ...base,
     ...draft,
+    micId: normalizeMicId(draft.micId),
     flow: draft.flow === 'quick' ? 'quick' : 'detailed',
     setup: {
       ...base.setup,
@@ -2020,7 +2008,7 @@ function writeJson(key: string, value: unknown): void {
 
 export function loadSavedDraft(): SurveyDraft | null {
   const draft = readJson<SurveyDraft>(DRAFT_STORAGE_KEY)
-  return draft?.version === 1 ? draft : null
+  return draft?.version === 1 ? { ...draft, micId: normalizeMicId(draft.micId) } : null
 }
 
 export function clearSavedDraft(): void {

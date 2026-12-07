@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   Armchair,
@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { SURVEY_FLOWS, loadSavedDraft } from '@/lib/survey'
+import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
@@ -86,6 +87,17 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
   const [draftDismissed, setDraftDismissed] = useState(false)
+  const [micDefault, setMicDefault] = useState(() => defaultMic(loadMicLibrary()))
+  // The row reports the saved default, so re-read it when the hub revisits.
+  useEffect(() => {
+    const refresh = () => setMicDefault(defaultMic(loadMicLibrary()))
+    refresh()
+    window.addEventListener('neutrafi:mics-changed', refresh)
+    return () => window.removeEventListener('neutrafi:mics-changed', refresh)
+  }, [revision])
+  const micLabel = micDefault
+    ? `${micDefault.model}${micDefault.serial ? ` · serial ${micDefault.serial}` : ''} · used for new measurements`
+    : null
   const room = hubRoomModel()
   const draft = mockDraft()
   const headphones = useHeadphoneProfiles(revision)
@@ -145,7 +157,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           {!measured ? (
             <>
               <ol aria-label="Room measurement steps" className="flex-1 px-6 pt-4">
-                <li className="relative flex gap-4 pb-5">
+                <li className="relative flex gap-4 pb-5" data-testid="hub-mic">
                   <span className="nf-step-badge !h-9 !w-9 shrink-0">1</span>
                   <span
                     aria-hidden="true"
@@ -158,11 +170,11 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                         Optional
                       </span>
                       <TextButton className="ml-auto" onClick={() => onNavigate('microphones')}>
-                        Add calibration file
+                        {micDefault ? 'Change' : 'Add calibration file'}
                       </TextButton>
                     </div>
                     <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-                      Without a calibration file, Neutrafi assumes a flat mic.
+                      {micLabel ?? 'Without a calibration file, Neutrafi assumes a flat mic.'}
                     </p>
                   </div>
                 </li>
@@ -338,7 +350,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               <h2 className="px-5 pt-4 text-[12.5px] font-semibold text-[var(--nf-color-text-secondary)]">
                 Calibration
               </h2>
-              <div className="flex items-center gap-3 px-5 py-2.5">
+              <div className="flex items-center gap-3 px-5 py-2.5" data-testid="hub-mic">
                 <span
                   className="nf-well flex h-7 w-7 shrink-0 items-center justify-center !rounded-full"
                   aria-hidden="true"
@@ -348,10 +360,12 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 <div className="min-w-0 flex-1">
                   <p className="text-[13px] font-semibold">Microphone</p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
-                    Optional · flat mic assumed
+                    {micLabel ?? 'Optional · flat mic assumed'}
                   </p>
                 </div>
-                <TextButton onClick={() => onNavigate('microphones')}>Add file</TextButton>
+                <TextButton onClick={() => onNavigate('microphones')}>
+                  {micDefault ? 'Change' : 'Add file'}
+                </TextButton>
               </div>
               <div className="flex items-center gap-3 px-5 py-2.5">
                 <span

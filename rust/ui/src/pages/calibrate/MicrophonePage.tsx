@@ -9,27 +9,16 @@ import {
   type MicOrientation,
   type MicParseError,
 } from '@/lib/micFile'
+import { addMic, loadMicLibrary, removeMic, setDefaultMic } from '@/lib/micLibrary'
 import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
-
-interface StoredMic {
-  id: string
-  model: string
-  serial: string | null
-  orientation: MicOrientation | null
-  sensitivityDb: number | null
-  range: string
-  points: number
-  fileName: string
-  usedBy: number
-}
 
 const ORIENTATIONS: ReadonlyArray<MicOrientation> = [0, 30, 90]
 
 export function MicrophonePage({ onBack }: { onBack: () => void }) {
-  const [mics, setMics] = useState<StoredMic[]>([])
-  const [defaultId, setDefaultId] = useState('')
+  const [library, setLibrary] = useState(loadMicLibrary)
   const [calibration, setCalibration] = useState<MicCalibration | null>(null)
+  const [rawText, setRawText] = useState('')
   const [errors, setErrors] = useState<MicParseError[]>([])
   const [fileName, setFileName] = useState('')
   const [orientation, setOrientation] = useState<MicOrientation>(0)
@@ -46,6 +35,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
     setFileName(file.name)
     try {
       const text = await readTextFile(file)
+      setRawText(text)
       if (isTauri) {
         try {
           const summary = await roomMicImport(text)
@@ -92,11 +82,8 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
 
   const save = () => {
     if (!calibration) return
-    const id = `${calibration.model}-${Date.now()}`
-    setMics((current) => [
-      ...current,
-      {
-        id,
+    setLibrary(
+      addMic({
         model: calibration.model,
         serial: calibration.serial,
         orientation,
@@ -104,12 +91,12 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         range: calibration.rangeLabel,
         points: calibration.pointCount,
         fileName: calibration.fileName,
-        usedBy: 0,
-      },
-    ])
-    setDefaultId(id)
+        calibrationText: rawText,
+      }),
+    )
     setCalibration(null)
     setFileName('')
+    setRawText('')
   }
 
   return (
@@ -122,8 +109,8 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Microphones</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Import the calibration file that came with your measurement mic. Files are copied into
-            Neutrafi’s data folder and hashed; nothing is uploaded.
+            Import the calibration file that came with your measurement mic. The default file is
+            used for new measurements and saved with each room profile. Nothing is uploaded.
           </p>
         </div>
         <Button size="sm" onClick={() => inputRef.current?.click()}>
@@ -301,6 +288,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   setCalibration(null)
                   setErrors([])
                   setFileName('')
+                  setRawText('')
                 }}
               >
                 Cancel
@@ -319,18 +307,18 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
             </h2>
           </div>
           <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-            {mics.length} files
+            {library.mics.length} files
           </span>
         </div>
-        {mics.length === 0 && (
+        {library.mics.length === 0 && (
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
             No calibration file added yet. Add one above; files added here are kept for this window
             only.
           </p>
         )}
         <ul className="mt-3 divide-y divide-[var(--nf-color-border-subtle)]">
-          {mics.map((mic) => {
-            const isDefault = mic.id === defaultId
+          {library.mics.map((mic) => {
+            const isDefault = mic.id === library.defaultId
             return (
               <li key={mic.id} className="flex flex-wrap items-center gap-3 py-3">
                 <Mic className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
@@ -345,8 +333,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   </p>
                   <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
                     {mic.serial ? `serial ${mic.serial} · ` : 'model average · '}
-                    {mic.orientation ?? '—'}° · {mic.range} · {mic.points} points · used by{' '}
-                    {mic.usedBy}
+                    {mic.orientation ?? '—'}° · {mic.range} · {mic.points} points
                   </p>
                   <p className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     {mic.fileName}
@@ -355,7 +342,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                 <Button
                   variant="secondary"
                   size="xs"
-                  onClick={() => setDefaultId(mic.id)}
+                  onClick={() => setLibrary(setDefaultMic(mic.id))}
                   disabled={isDefault}
                 >
                   {isDefault ? 'Default' : 'Use by default'}
@@ -364,11 +351,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Delete ${mic.model}`}
-                  onClick={() => {
-                    setMics((current) => current.filter((candidate) => candidate.id !== mic.id))
-                    if (isDefault)
-                      setDefaultId(mics.find((candidate) => candidate.id !== mic.id)?.id ?? '')
-                  }}
+                  onClick={() => setLibrary(removeMic(mic.id))}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 </Button>
