@@ -1,18 +1,20 @@
 import { useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
-  ArrowRight,
+  Armchair,
+  AudioWaveform,
+  Box,
   Check,
+  FileAudio,
   Headphones,
-  Import,
+  Lock,
   Mic,
   Pause,
-  ShieldCheck,
-  Sparkles,
+  Speaker,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
-import { loadSavedDraft } from '@/lib/survey'
+import { ResponseCurve } from '@/components/ResponseCurve'
+import { SURVEY_FLOWS, loadSavedDraft } from '@/lib/survey'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
@@ -20,6 +22,8 @@ import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 export type CalibrateRoute =
   | 'hub'
   | 'survey'
+  | 'survey-detailed'
+  | 'survey-quick'
   | 'survey-resume'
   | 'survey-demo'
   | 'microphones'
@@ -51,72 +55,31 @@ function StatePill({ tone, label }: { tone: HubStateTone; label: string }) {
   )
 }
 
-/** One row of the setup checklist. Rows carry secondary actions only. */
-function ChecklistRow({
-  title,
-  icon,
-  tone,
-  stateLabel,
-  meta,
-  detail,
-  optional,
+/** Accent text button, used for secondary actions inside the rail cards. */
+function TextButton({
+  onClick,
   children,
+  className = '',
 }: {
-  title: string
-  icon: ReactNode
-  tone: HubStateTone
-  stateLabel: string
-  meta: string
-  detail?: string
-  optional?: boolean
-  children?: ReactNode
+  onClick: () => void
+  children: ReactNode
+  className?: string
 }) {
-  const id = `hub-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`
   return (
-    <li>
-      <section
-        aria-labelledby={id}
-        className="flex flex-wrap items-center gap-3 px-5 py-3.5"
-        data-testid={`hub-row-${title.toLowerCase().replace(/[^a-z]+/g, '-')}`}
-      >
-        <span
-          className={cn(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full',
-            tone === 'done'
-              ? 'nf-step-badge !h-8 !w-8'
-              : 'nf-well !rounded-full text-[var(--nf-color-text-secondary)]',
-          )}
-          data-state={tone === 'done' ? 'done' : undefined}
-          aria-hidden="true"
-        >
-          {tone === 'done' ? <Check className="h-4 w-4" strokeWidth={2.5} /> : icon}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id={id} className="text-[13px] font-semibold leading-5">
-              {title}
-            </h2>
-            <StatePill tone={tone} label={stateLabel} />
-            {optional && stateLabel !== 'Optional' && (
-              <span className="text-[11px] text-[var(--nf-color-text-tertiary)]">Optional</span>
-            )}
-          </div>
-          <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-            {meta}
-          </p>
-          {detail && (
-            <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{detail}</p>
-          )}
-        </div>
-        {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-      </section>
-    </li>
+    <button
+      type="button"
+      onClick={onClick}
+      className={`text-[12px] font-semibold text-[var(--nf-accent-ink)] hover:underline ${className}`}
+    >
+      {children}
+    </button>
   )
 }
 
 /**
- * S-CAL-HUB as a checklist (audit F-11). One primary next action sits on top;
- * the rows below carry secondary actions, and a saved draft is a quiet row.
+ * S-CAL-HUB as a side rail: the room card leads (steps when unmeasured, the
+ * graph and stats when measured), the rail carries prep and the next action,
+ * and the two tiles stay one click from Headphones and the IR import.
  */
 export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: CalibrateHubProps) {
   const [discardOpen, setDiscardOpen] = useState(false)
@@ -128,155 +91,368 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const headphones = useHeadphoneProfiles(revision)
   const showDraft = !draftDismissed && (draft.captured > 0 || loadSavedDraft() !== null)
   const headphoneCount = headphones?.length ?? 0
+  const profile = room.profile
+  const measured = profile !== null
+  const stale = measured && room.stale
+  const curves = profile?.curves ?? null
+
+  const subtitle = !measured
+    ? 'Measure your room, then check the result. Detailed takes about 12 minutes.'
+    : stale
+      ? 'The last check didn’t pass. Re-verify, or measure again.'
+      : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
+
+  const roomTone: HubStateTone = !measured ? 'stale' : stale ? 'stale' : 'done'
+  const roomLabel = !measured ? 'Not measured' : stale ? 'Check failed' : 'Verified'
 
   return (
     <div className="nf-page" data-revision={revision}>
       <div>
         <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Calibrate</h1>
         <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-          Measure your speakers and room, add headphone corrections, and check the result.
-          Everything stays on this machine.
+          {subtitle}
         </p>
       </div>
 
-      {room.stale ? (
+      <div className="mt-5 grid items-stretch gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <section
-          aria-labelledby="hub-next-title"
-          data-testid="hub-next"
-          className="nf-card mt-5 flex flex-wrap items-center gap-4 !border-[var(--accent)] p-5"
+          data-testid="hub-room"
+          aria-labelledby="hub-room-title"
+          className="nf-card flex flex-col !p-0 overflow-hidden"
         >
-          <div className="min-w-0 flex-1">
-            <h2 id="hub-next-title" className="mt-0.5 text-[17px] font-semibold">
-              Measure your room
-            </h2>
-            <p className="mt-1 max-w-[60ch] text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
-              Quick takes about 5 minutes and three positions. Choose Detailed if you want every
-              setting.
-            </p>
+          <div className="flex items-start gap-3 px-6 pt-5">
+            <span
+              className="nf-well flex h-8 w-8 shrink-0 items-center justify-center !rounded-full"
+              aria-hidden="true"
+            >
+              <Box className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <h2 id="hub-room-title" className="text-[17px] font-semibold">
+                Speakers &amp; room
+              </h2>
+              {measured && (
+                <p className="text-[12px] text-[var(--nf-color-text-tertiary)]">
+                  {profile.name} · {room.ageLabel}
+                </p>
+              )}
+            </div>
+            <span className="ml-auto">
+              <StatePill tone={roomTone} label={roomLabel} />
+            </span>
           </div>
-          <Button size="lg" onClick={() => onNavigate('survey')}>
-            New measurement
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </Button>
-        </section>
-      ) : (
-        <section
-          aria-labelledby="hub-next-title"
-          data-testid="hub-next"
-          className="nf-card mt-5 flex flex-wrap items-center gap-4 p-5"
-        >
-          <div className="min-w-0 flex-1">
-            <p className="nf-eyebrow">Status</p>
-            <h2 id="hub-next-title" className="mt-0.5 text-[17px] font-semibold">
-              Your room is set up
-            </h2>
-            <p className="mt-1 text-[12px] leading-5 text-[var(--nf-color-text-secondary)]">
-              Measure again if you move the speakers or change the room.
-            </p>
-          </div>
-        </section>
-      )}
 
-      <ol
-        className="nf-card mt-4 divide-y divide-[var(--nf-color-border-subtle)] overflow-hidden !p-0"
-        aria-label="Calibration checklist"
-      >
-        <ChecklistRow
-          title="Microphone"
-          icon={<Mic className="h-3.5 w-3.5" />}
-          optional
-          tone="empty"
-          stateLabel="Optional"
-          meta="Add a calibration file for your measurement microphone."
-          detail="Without one, measurements assume a flat microphone."
-        >
-          <Button variant="secondary" size="sm" onClick={() => onNavigate('microphones')}>
-            Manage microphones
-          </Button>
-        </ChecklistRow>
-
-        <ChecklistRow
-          title="Speakers & room"
-          icon={<ShieldCheck className="h-3.5 w-3.5" />}
-          tone={room.stale ? 'stale' : 'done'}
-          stateLabel={room.stale ? 'Needs measuring' : 'Done · verified'}
-          meta={
-            room.profile
-              ? `${room.profile.name} · ${room.profile.points} points · ${room.ageLabel}`
-              : 'No room measured yet'
-          }
-          detail={
-            !room.profile
-              ? 'Measure once to design a Correction for this room.'
-              : room.stale
-                ? 'The last verification failed. Measure again or re-verify.'
-                : `${room.profile.latencyMs.toFixed(1)} ms latency · safety gain ${room.profile.safetyGainDb.toFixed(1)} dB`
-          }
-        >
-          {!room.stale && (
-            <Button variant="secondary" size="sm" onClick={() => onNavigate('survey')}>
-              New measurement
-            </Button>
+          {!measured ? (
+            <>
+              <ol aria-label="Room measurement steps" className="flex-1 px-6 pt-4">
+                <li className="relative flex gap-4 pb-5">
+                  <span className="nf-step-badge !h-9 !w-9 shrink-0">1</span>
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-[17px] top-10 h-[calc(100%-44px)] w-px bg-[var(--nf-color-border-subtle)]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[14.5px] font-semibold">Microphone</p>
+                      <span className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">
+                        Optional
+                      </span>
+                      <TextButton className="ml-auto" onClick={() => onNavigate('microphones')}>
+                        Add calibration file
+                      </TextButton>
+                    </div>
+                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                      Without a calibration file, Neutrafi assumes a flat mic.
+                    </p>
+                  </div>
+                </li>
+                <li className="relative flex gap-4 pb-5">
+                  <span className="nf-step-badge !h-9 !w-9 shrink-0" data-state="current">
+                    2
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-[17px] top-10 h-[calc(100%-44px)] w-px bg-[var(--nf-color-border-subtle)]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold">Measure</p>
+                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                      Play test sweeps from several seats around your listening spot.
+                    </p>
+                  </div>
+                </li>
+                <li className="relative flex gap-4 pb-5">
+                  <span className="nf-step-badge !h-9 !w-9 shrink-0">3</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[14.5px] font-semibold text-[var(--nf-color-text-secondary)]">
+                      Verify
+                    </p>
+                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                      Check the result from a seat you didn’t measure.
+                    </p>
+                  </div>
+                </li>
+              </ol>
+              <div className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-[var(--nf-color-border-subtle)] px-6 py-4">
+                <Button onClick={() => onNavigate('survey-detailed')}>
+                  <AudioWaveform className="h-4 w-4" aria-hidden="true" />
+                  Start detailed measurement
+                </Button>
+                <Button variant="secondary" onClick={() => onNavigate('survey-quick')}>
+                  Quick measurement
+                </Button>
+                <span className="ml-auto text-[12px] text-[var(--nf-color-text-tertiary)]">
+                  Detailed · {SURVEY_FLOWS.detailed.positions} seats · about{' '}
+                  {SURVEY_FLOWS.detailed.minutes} min
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              {curves ? (
+                <>
+                  <div className="px-4 pt-3" data-testid="hub-room-chart">
+                    <ResponseCurve
+                      measured={curves.before}
+                      target={curves.target}
+                      response={curves.after}
+                      height={186}
+                      showLegend={false}
+                      showNodes={false}
+                      ariaLabel="Room response before and after correction, against the target"
+                    />
+                  </div>
+                  <ul className="mt-2 flex gap-[18px] px-6 text-[12px] text-[var(--nf-color-text-secondary)]">
+                    <li className="flex items-center gap-2">
+                      <span
+                        className="h-[2px] w-[18px] bg-[var(--nf-color-chart-series-measured)]"
+                        aria-hidden="true"
+                      />
+                      Before
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span
+                        className="w-[18px] border-t-[1.5px] border-dashed border-[var(--nf-color-chart-series-target)]"
+                        aria-hidden="true"
+                      />
+                      Target
+                    </li>
+                    <li className="flex items-center gap-2">
+                      <span
+                        className="h-[3px] w-[18px] rounded-full bg-[var(--nf-color-chart-series-corrected)] shadow-[0_0_6px_var(--nf-glow)]"
+                        aria-hidden="true"
+                      />
+                      After
+                    </li>
+                  </ul>
+                </>
+              ) : (
+                <div className="nf-well mx-6 mt-3 flex h-[186px] items-center justify-center text-center text-[12px] text-[var(--nf-color-text-secondary)]">
+                  Before and after curves appear here after your next measurement.
+                </div>
+              )}
+              <div className="mt-auto flex flex-wrap items-end gap-x-10 gap-y-3 border-t border-[var(--nf-color-border-subtle)] px-6 py-4">
+                <div>
+                  <p className="text-[17px] font-semibold tabular-nums">
+                    {profile.rmsDb.toFixed(1)} dB
+                  </p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">RMS error</p>
+                </div>
+                <div>
+                  <p className="text-[17px] font-semibold tabular-nums">
+                    {profile.rt60S.toFixed(2)} s
+                  </p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">RT60</p>
+                </div>
+                <div>
+                  <p className="text-[17px] font-semibold tabular-nums">
+                    {profile.latencyMs.toFixed(1)} ms
+                  </p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">Latency</p>
+                </div>
+                <div>
+                  <p className="text-[17px] font-semibold tabular-nums">
+                    {profile.safetyGainDb.toFixed(1).replace('-', '−')} dB
+                  </p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">Safety gain</p>
+                </div>
+              </div>
+            </>
           )}
-        </ChecklistRow>
+        </section>
 
-        <ChecklistRow
-          title="Verify"
-          icon={
-            room.stale ? (
-              <AlertTriangle className="h-3.5 w-3.5" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )
-          }
-          tone={room.stale ? 'empty' : 'done'}
-          stateLabel={
-            room.profile && !room.stale
-              ? `${room.profile.rmsDb.toFixed(1)} dB RMS`
-              : 'After measuring'
-          }
-          meta={
-            room.profile
-              ? `Last verified ${room.ageLabel} · ${room.profile.rmsDb.toFixed(1)} dB RMS`
-              : 'Nothing to verify yet'
-          }
-          detail={
-            !room.profile
-              ? 'Verification compares a new point against the saved measurement.'
-              : room.stale
-                ? 'A quick re-verify of one point shows whether the old correction still holds.'
-                : `RT60 ${room.profile.rt60S.toFixed(2)} s · latency ${room.profile.latencyMs.toFixed(1)} ms`
-          }
+        {!measured ? (
+          <section data-testid="hub-prep" className="nf-card flex flex-col !p-0">
+            <h2 className="px-5 pt-5 text-[15px] font-semibold">Before you start</h2>
+            <ul className="mt-4 space-y-4 px-5">
+              <li className="flex items-center gap-3">
+                <span
+                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <Mic className="h-3.5 w-3.5" />
+                </span>
+                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
+                  A measurement mic, or your phone as the mic
+                </p>
+              </li>
+              <li className="flex items-center gap-3">
+                <span
+                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <Speaker className="h-3.5 w-3.5" />
+                </span>
+                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
+                  Speakers on, at a comfortable listening level
+                </p>
+              </li>
+              <li className="flex items-center gap-3">
+                <span
+                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <Armchair className="h-3.5 w-3.5" />
+                </span>
+                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
+                  A quiet room for about {SURVEY_FLOWS.detailed.minutes} minutes
+                </p>
+              </li>
+            </ul>
+            <div className="mt-auto border-t border-[var(--nf-color-border-subtle)] px-5 py-4">
+              <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)]">
+                No mic yet?
+                <button
+                  type="button"
+                  onClick={() => onNavigate('survey-demo')}
+                  className="font-semibold text-[var(--nf-accent-ink)] hover:underline"
+                >
+                  Try with a demo room
+                </button>
+              </p>
+            </div>
+          </section>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <section data-testid="hub-steps" aria-label="Calibration" className="nf-card !p-0">
+              <h2 className="px-5 pt-4 text-[12.5px] font-semibold text-[var(--nf-color-text-secondary)]">
+                Calibration
+              </h2>
+              <div className="flex items-center gap-3 px-5 py-2.5">
+                <span
+                  className="nf-well flex h-7 w-7 shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <Mic className="h-3.5 w-3.5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold">Microphone</p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
+                    Optional · flat mic assumed
+                  </p>
+                </div>
+                <TextButton onClick={() => onNavigate('microphones')}>Add file</TextButton>
+              </div>
+              <div className="flex items-center gap-3 px-5 py-2.5">
+                <span
+                  className="nf-step-badge !h-7 !w-7 shrink-0"
+                  data-state="done"
+                  aria-hidden="true"
+                >
+                  <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold">Measured</p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
+                    {profile.points} points · {room.ageLabel}
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 px-5 py-2.5">
+                {stale ? (
+                  <span
+                    className="nf-well flex h-7 w-7 shrink-0 items-center justify-center !rounded-full text-[var(--nf-color-status-warning,var(--nf-color-text-secondary))]"
+                    aria-hidden="true"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                  </span>
+                ) : (
+                  <span
+                    className="nf-step-badge !h-7 !w-7 shrink-0"
+                    data-state="done"
+                    aria-hidden="true"
+                  >
+                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-semibold">{stale ? 'Verify' : 'Verified'}</p>
+                  <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
+                    {stale
+                      ? `Last check didn’t pass · ${profile.rmsDb.toFixed(1)} dB RMS`
+                      : `${profile.rmsDb.toFixed(1)} dB RMS from a new seat`}
+                  </p>
+                </div>
+                <TextButton onClick={() => onNavigate('verify')}>Re-verify</TextButton>
+              </div>
+            </section>
+
+            <section
+              data-testid="hub-new-measurement"
+              aria-labelledby="hub-new-title"
+              className="nf-card flex flex-1 flex-col !border-[var(--accent)] shadow-[var(--nf-accent-glow)]"
+            >
+              <div className="flex items-center gap-3">
+                <span
+                  className="nf-well flex h-8 w-8 shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <AudioWaveform className="h-4 w-4" />
+                </span>
+                <h2 id="hub-new-title" className="text-[15px] font-semibold">
+                  New measurement
+                </h2>
+              </div>
+              <p className="mt-3 text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                Moved speakers or furniture? Your current Correction stays on until you apply a new
+                one.
+              </p>
+              <div className="mt-auto flex flex-wrap items-center gap-3 pt-4">
+                <Button onClick={() => onNavigate('survey-detailed')}>
+                  Start detailed measurement
+                </Button>
+                <TextButton onClick={() => onNavigate('survey-quick')}>Quick instead</TextButton>
+              </div>
+            </section>
+          </div>
+        )}
+      </div>
+
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <section
+          className="nf-card flex items-center gap-4 !py-4"
+          data-testid="hub-tile-headphones"
         >
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => onNavigate('verify')}
-            disabled={!room.profile}
+          <span
+            className="nf-well flex h-10 w-10 shrink-0 items-center justify-center !rounded-full"
+            aria-hidden="true"
           >
-            {room.stale ? 'Quick re-verify' : 'Open verification'}
-          </Button>
-        </ChecklistRow>
-
-        <ChecklistRow
-          title="Headphones"
-          icon={<Headphones className="h-3.5 w-3.5" />}
-          optional
-          tone={headphoneCount > 0 ? 'done' : 'empty'}
-          stateLabel={
-            headphones === null
-              ? 'Checking…'
-              : headphoneCount > 0
-                ? `${headphoneCount} saved`
-                : 'None yet'
-          }
-          meta={
-            headphoneCount > 0
-              ? (headphones ?? []).map((profile) => profile.name).join(' · ')
-              : 'No headphone corrections saved'
-          }
-          detail="Import a correction file you downloaded. Nothing is uploaded."
-        >
+            <Headphones className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[14px] font-semibold">Headphones</p>
+              {headphones === null && <StatePill tone="empty" label="Checking…" />}
+              {headphones !== null && headphoneCount > 0 && (
+                <StatePill tone="done" label={`${headphoneCount} saved`} />
+              )}
+            </div>
+            <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
+              {headphoneCount > 0
+                ? (headphones ?? []).map((summary) => summary.name).join(' · ')
+                : 'Import an AutoEQ or Equalizer APO file for your model.'}
+            </p>
+          </div>
           <Button variant="secondary" size="sm" asChild>
             <a
               href="/calibrate/headphones"
@@ -285,25 +461,29 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 onNavigate('headphones')
               }}
             >
-              Set up headphones
+              {headphoneCount > 0 ? 'Manage' : 'Set up'}
             </a>
           </Button>
-        </ChecklistRow>
+        </section>
 
-        <ChecklistRow
-          title="Import"
-          icon={<Import className="h-3.5 w-3.5" />}
-          optional
-          tone="empty"
-          stateLabel="Not set up"
-          meta="No impulse response imported"
-          detail={HUB_IR_IMPORT.note}
-        >
+        <section className="nf-card flex items-center gap-4 !py-4" data-testid="hub-tile-impulse">
+          <span
+            className="nf-well flex h-10 w-10 shrink-0 items-center justify-center !rounded-full"
+            aria-hidden="true"
+          >
+            <FileAudio className="h-4 w-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[14px] font-semibold">Impulse response</p>
+            <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
+              Preview a .wav correction. {HUB_IR_IMPORT.note}
+            </p>
+          </div>
           <Button variant="secondary" size="sm" onClick={() => onNavigate('import-ir')}>
-            Import correction…
+            Import…
           </Button>
-        </ChecklistRow>
-      </ol>
+        </section>
+      </div>
 
       {showDraft && (
         <section
@@ -336,19 +516,9 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         </section>
       )}
 
-      <p className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-        <span className="flex items-center gap-1.5">
-          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          Microphone and IR files are copied into Neutrafi’s data folder and hashed. Nothing is
-          uploaded.
-        </span>
-        <button
-          type="button"
-          onClick={() => onNavigate('survey-demo')}
-          className="rounded-full font-medium text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
-        >
-          Try with a demo room
-        </button>
+      <p className="mt-4 flex items-center gap-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <Lock className="h-3 w-3" aria-hidden="true" />
+        Calibration files stay in Neutrafi’s data folder. Nothing is uploaded.
       </p>
 
       {discardOpen && (

@@ -29,7 +29,7 @@ test('survey mode choice and Quick steps have no serious or critical violations'
   page,
 }) => {
   await expectNoSeriousViolations(page)
-  await page.getByRole('button', { name: 'New measurement' }).click()
+  await page.goto('/calibrate/survey?mode=new')
   await expect(page.getByTestId('survey-mode-choice')).toBeVisible()
   await expectNoSeriousViolations(page)
 

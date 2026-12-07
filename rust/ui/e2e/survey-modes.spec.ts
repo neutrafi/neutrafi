@@ -7,25 +7,27 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
 })
 
-test('New measurement offers Quick and Detailed first', async ({ page }) => {
-  await page.getByRole('button', { name: 'New measurement' }).click()
+test('the mode choice recommends Detailed', async ({ page }) => {
+  await page.goto('/calibrate/survey?mode=new')
   const choice = page.getByTestId('survey-mode-choice')
   await expect(choice).toBeVisible()
-  await expect(choice.getByTestId('survey-mode-quick')).toContainText('3 positions')
-  await expect(choice.getByTestId('survey-mode-quick')).toContainText('Recommended')
   await expect(choice.getByTestId('survey-mode-detailed')).toContainText('9 positions')
+  await expect(choice.getByTestId('survey-mode-detailed')).toContainText('Recommended')
+  await expect(choice.getByTestId('survey-mode-quick')).toContainText('3 positions')
+  await expect(choice.getByTestId('survey-mode-quick')).not.toContainText('Recommended')
   await choice.getByRole('button', { name: /^Calibrate$/ }).click()
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
 })
 
 test('Quick measures three positions and ends in one review and one Apply', async ({ page }) => {
-  let clicks = 2 // tab + New measurement (counted from Home, as in the audit)
+  let clicks = 1 // tab (counted from Home, as in the audit)
   const click = async (action: () => Promise<void>) => {
     await action()
     clicks += 1
   }
-  await page.getByRole('button', { name: 'New measurement' }).click()
-  await click(() => page.getByTestId('survey-mode-quick').click())
+  await click(() =>
+    page.getByRole('button', { name: /^Quick (measurement|instead)$/ }).first().click(),
+  )
   await expect(page.getByTestId('room-survey')).toHaveAttribute('data-flow', 'quick')
   await expect(page.getByTestId('survey-phases')).toBeVisible()
   // Quick hides the 11-step rail.
@@ -60,7 +62,7 @@ test('Quick measures three positions and ends in one review and one Apply', asyn
   await click(() => page.getByTestId('survey-primary').click())
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
-  await expect(page.getByText('Done · verified')).toBeVisible()
+  await expect(page.getByTestId('hub-room')).toContainText('Verified')
   // Detailed takes 21 clicks from Home in the same mock; Quick must stay under half plus change.
   expect(clicks).toBeLessThanOrEqual(11)
   console.log(`quick clicks from Home: ${clicks}`)
@@ -120,16 +122,15 @@ test('Quick keeps the mode when resuming a kept draft', async ({ page }) => {
   await expect(page.getByTestId('room-survey')).toHaveAttribute('data-flow', 'quick')
 })
 
-test('the hub is a checklist with one primary action and a matching headphone count', async ({
-  page,
-}) => {
-  await expect(page.getByTestId('hub-next').getByRole('button')).toHaveCount(1)
-  await expect(page.getByRole('list', { name: 'Calibration checklist' })).toBeVisible()
+test('the hub leads with Detailed and counts headphone profiles', async ({ page }) => {
+  await expect(
+    page.getByTestId('hub-room').getByRole('button', { name: 'Start detailed measurement' }),
+  ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Try with a demo room' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Demo room (simulated)' })).toHaveCount(0)
-  await expect(page.getByTestId('hub-row-headphones')).toContainText('None yet')
+  await expect(page.getByTestId('hub-tile-headphones')).toContainText('Set up')
 
-  await page.getByRole('link', { name: 'Set up headphones' }).click()
+  await page.getByTestId('hub-tile-headphones').getByRole('link').click()
   await expect(page.getByTestId('headphone-saved-item')).toHaveCount(0)
   await page.getByLabel('Model name').fill('Count Test')
   await page.getByTestId('headphone-file').setInputFiles({
@@ -140,5 +141,5 @@ test('the hub is a checklist with one primary action and a matching headphone co
   await page.getByRole('button', { name: 'Save as profile' }).click()
   await expect(page.getByTestId('headphone-saved-item')).toHaveCount(1)
   await page.getByRole('button', { name: 'Calibrate' }).first().click()
-  await expect(page.getByTestId('hub-row-headphones')).toContainText('1 saved')
+  await expect(page.getByTestId('hub-tile-headphones')).toContainText('1 saved')
 })

@@ -6,7 +6,7 @@ import { IrImportPage } from '@/pages/calibrate/IrImportPage'
 import { MicrophonePage } from '@/pages/calibrate/MicrophonePage'
 import { RoomSurvey } from '@/pages/calibrate/RoomSurvey'
 import { VerifyPage } from '@/pages/calibrate/VerifyPage'
-import { clearSavedDraft, loadSavedDraft } from '@/lib/survey'
+import { clearSavedDraft, loadSavedDraft, type SurveyFlow } from '@/lib/survey'
 import { mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HeadphoneCorrection, Profile } from '@/types'
 
@@ -19,29 +19,44 @@ interface CalibratePageProps {
   onSaveAsProfile: (correction: HeadphoneCorrection) => Promise<Profile>
 }
 
-function viewFromLocation(): { view: View; resume: boolean; demo: boolean } {
-  if (typeof window === 'undefined') return { view: 'hub', resume: false, demo: false }
+function viewFromLocation(): {
+  view: View
+  resume: boolean
+  demo: boolean
+  flow: SurveyFlow | null
+} {
+  if (typeof window === 'undefined') return { view: 'hub', resume: false, demo: false, flow: null }
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   const params = new URLSearchParams(window.location.search)
   if (path === '/calibrate/survey') {
     const mode = params.get('mode')
+    const rawFlow = params.get('flow')
     return {
       view: 'survey',
       resume: mode === 'resume' || (mode === null && loadSavedDraft() !== null),
       demo: mode === 'demo',
+      flow: rawFlow === 'quick' || rawFlow === 'detailed' ? rawFlow : null,
     }
   }
-  if (path === '/calibrate/microphones') return { view: 'microphones', resume: false, demo: false }
-  if (path === '/calibrate/import-ir') return { view: 'import-ir', resume: false, demo: false }
-  if (path === '/calibrate/verify') return { view: 'verify', resume: false, demo: false }
-  if (path === '/calibrate/headphones') return { view: 'headphones', resume: false, demo: false }
-  return { view: 'hub', resume: false, demo: false }
+  if (path === '/calibrate/microphones')
+    return { view: 'microphones', resume: false, demo: false, flow: null }
+  if (path === '/calibrate/import-ir')
+    return { view: 'import-ir', resume: false, demo: false, flow: null }
+  if (path === '/calibrate/verify')
+    return { view: 'verify', resume: false, demo: false, flow: null }
+  if (path === '/calibrate/headphones')
+    return { view: 'headphones', resume: false, demo: false, flow: null }
+  return { view: 'hub', resume: false, demo: false, flow: null }
 }
 
 function pathForRoute(route: CalibrateRoute): string {
   switch (route) {
     case 'survey':
       return '/calibrate/survey?mode=new'
+    case 'survey-detailed':
+      return '/calibrate/survey?mode=new&flow=detailed'
+    case 'survey-quick':
+      return '/calibrate/survey?mode=new&flow=quick'
     case 'survey-resume':
       return '/calibrate/survey?mode=resume'
     case 'survey-demo':
@@ -96,6 +111,7 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
           <RoomSurvey
             mode={location.demo ? 'demo' : location.resume ? 'resume' : 'new'}
             initialDraft={location.resume ? (loadSavedDraft() ?? mockDraft().draft) : null}
+            initialFlow={location.flow}
             onExit={(keepDraft) => {
               if (!keepDraft) clearSavedDraft()
               setRevision((value) => value + 1)
@@ -129,6 +145,7 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
   }, [
     finishSurvey,
     location.demo,
+    location.flow,
     location.resume,
     location.view,
     navigate,

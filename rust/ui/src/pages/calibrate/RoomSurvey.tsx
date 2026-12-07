@@ -32,6 +32,8 @@ import { cn } from '@/lib/utils'
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo'
   initialDraft?: SurveyDraft | null
+  /** A flow picked on the hub starts the survey directly, without the choice screen. */
+  initialFlow?: SurveyFlow | null
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
 }
@@ -41,7 +43,13 @@ interface RoomSurveyProps {
  * shell while this is mounted; Back / Continue / Cancel live in a fixed
  * footer and the stepper is keyboard navigable.
  */
-export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
+export function RoomSurvey({
+  mode,
+  initialDraft,
+  initialFlow,
+  onExit,
+  onComplete,
+}: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
@@ -55,8 +63,9 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   const [cancelOpen, setCancelOpen] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
-  // A new measurement starts with the Quick / Detailed choice (decision 18).
-  const [chosenFlow, setChosenFlow] = useState<SurveyFlow | null>(null)
+  // A new measurement starts with the Quick / Detailed choice (decision 18),
+  // unless the hub already picked a flow.
+  const [chosenFlow, setChosenFlow] = useState<SurveyFlow | null>(initialFlow ?? null)
   const awaitingMode = mode === 'new' && chosenFlow === null
   const designAttemptRef = useRef<unknown>(null)
   const reviewedRef = useRef<unknown>(null)

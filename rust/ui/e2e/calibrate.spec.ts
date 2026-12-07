@@ -68,7 +68,7 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await page.getByTestId('survey-primary').click()
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
-  await expect(page.getByText('Done · verified')).toBeVisible()
+  await expect(page.getByTestId('hub-room')).toContainText('Verified')
   await expect(page.getByTestId('hub-draft')).toHaveCount(0)
 })
 
@@ -112,7 +112,7 @@ test('moves the step rail with the keyboard and keeps a cancelled draft', async 
 })
 
 test('imports a synthetic ParametricEQ file and shows it in the profile chip', async ({ page }) => {
-  await page.getByRole('link', { name: 'Set up headphones' }).click()
+  await page.getByTestId('hub-tile-headphones').getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1, name: 'Headphones' })).toBeVisible()
 
   await page.getByLabel('Model name').fill('Synthetic Import')
@@ -137,7 +137,7 @@ test('imports a synthetic ParametricEQ file and shows it in the profile chip', a
 })
 
 test('shows the line-numbered import error in the browser mock', async ({ page }) => {
-  await page.getByRole('link', { name: 'Set up headphones' }).click()
+  await page.getByTestId('hub-tile-headphones').getByRole('link').click()
   await expect(page.getByRole('heading', { level: 1, name: 'Headphones' })).toBeVisible()
 
   await page.getByLabel('Model name').fill('Broken file')
@@ -187,7 +187,7 @@ test('runs the simulated demo room through nf-room and saves it', async ({ page 
 })
 
 test('analyses an imported REW text export with the room bridge', async ({ page }) => {
-  await page.getByRole('button', { name: 'Import correction…' }).click()
+  await page.getByTestId('hub-tile-impulse').getByRole('button', { name: 'Import…' }).click()
   await expect(page.getByRole('heading', { name: 'Import correction' })).toBeVisible()
 
   await page.getByTestId('ir-file-input').setInputFiles({

@@ -532,6 +532,8 @@ export interface SavedRoomProfile {
   roomPath?: string
   analysisId?: string
   designId?: string
+  /** Before / target / after from the design, for the Calibrate hub graph. */
+  curves?: { before: ResponsePoint[]; target: ResponsePoint[]; after: ResponsePoint[] }
 }
 
 export interface LevelReading {
@@ -1302,6 +1304,12 @@ function makeProfile(state: SurveyState): SavedRoomProfile {
   }
 }
 
+/** Attach the design's before / target / after curves when the design has them. */
+function withCurves(profile: SavedRoomProfile, design: CorrectionDesign | null): SavedRoomProfile {
+  if (!design || design.before.length === 0 || design.after.length === 0) return profile
+  return { ...profile, curves: { before: design.before, target: design.target, after: design.after } }
+}
+
 export type SurveyAction =
   | { type: 'start'; flow?: SurveyFlow }
   | { type: 'resume'; draft?: SurveyDraft | null }
@@ -1915,7 +1923,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'saveProfile':
       return {
         ...state,
-        savedProfile: action.saved ?? makeProfile(state),
+        savedProfile: withCurves(action.saved ?? makeProfile(state), state.design),
         error: null,
         busy: null,
         progress: 100,
@@ -2229,7 +2237,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   }
   const persistSaved = (saved: SavedRoomProfile) => {
     commit({ type: 'saveProfile', saved })
-    saveRoomProfile(saved)
+    if (state.savedProfile) saveRoomProfile(state.savedProfile)
   }
   const saveWithProvider = () => {
     if (!providers?.save) {

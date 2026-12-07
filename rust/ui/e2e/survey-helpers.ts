@@ -1,10 +1,18 @@
 import { expect, type Page } from '@playwright/test'
 
-/** From the Calibrate hub: New measurement, then pick a mode on the first screen. */
+/** From the Calibrate hub: the rail button starts the chosen flow directly. */
 export async function startMeasurement(page: Page, flow: 'quick' | 'detailed'): Promise<void> {
-  await page.getByRole('button', { name: 'New measurement' }).click()
-  await expect(page.getByTestId('survey-mode-choice')).toBeVisible()
-  await page.getByTestId(`survey-mode-${flow}`).click()
+  if (flow === 'detailed') {
+    await page
+      .getByRole('button', { name: 'Start detailed measurement' })
+      .first()
+      .click()
+  } else {
+    await page
+      .getByRole('button', { name: /^Quick (measurement|instead)$/ })
+      .first()
+      .click()
+  }
   await expect(page.getByTestId('room-survey')).toBeVisible()
 }
 

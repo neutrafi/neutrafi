@@ -149,6 +149,7 @@ describe('survey state machine', () => {
 
     state = surveyReducer(state, { type: 'saveProfile' })
     expect(state.savedProfile?.points).toBe(3)
+    expect(state.savedProfile?.curves?.after.length).toBeGreaterThan(0)
     expect(canContinue(state)).toBe(true)
     state = surveyReducer(state, { type: 'next' })
     expect(state.stepIndex).toBe(STEP_INDEX.verify)
