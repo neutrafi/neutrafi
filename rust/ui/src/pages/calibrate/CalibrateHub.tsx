@@ -216,7 +216,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                       measured={curves.before}
                       target={curves.target}
                       response={curves.after}
-                      height={186}
+                      height={214}
                       showLegend={false}
                       showNodes={false}
                       ariaLabel="Room response before and after correction, against the target"
@@ -247,7 +247,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   </ul>
                 </>
               ) : (
-                <div className="nf-well mx-6 mt-3 flex h-[186px] items-center justify-center text-center text-[12px] text-[var(--nf-color-text-secondary)]">
+                <div className="nf-well mx-6 mt-3 flex h-[214px] items-center justify-center text-center text-[12px] text-[var(--nf-color-text-secondary)]">
                   Before and after curves appear here after your next measurement.
                 </div>
               )}
@@ -371,7 +371,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               <div className="flex items-center gap-3 px-5 py-2.5">
                 {stale ? (
                   <span
-                    className="nf-well flex h-7 w-7 shrink-0 items-center justify-center !rounded-full text-[var(--nf-color-status-warning,var(--nf-color-text-secondary))]"
+                    className="nf-well flex h-7 w-7 shrink-0 items-center justify-center !rounded-full text-[var(--nf-color-feedback-warning)]"
                     aria-hidden="true"
                   >
                     <AlertTriangle className="h-3.5 w-3.5" />
@@ -400,7 +400,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
             <section
               data-testid="hub-new-measurement"
               aria-labelledby="hub-new-title"
-              className="nf-card flex flex-1 flex-col !border-[var(--accent)] shadow-[var(--nf-accent-glow)]"
+              className="nf-card flex flex-1 flex-col !border-[var(--accent)] p-5 shadow-[var(--nf-accent-glow)]"
             >
               <div className="flex items-center gap-3">
                 <span
@@ -430,7 +430,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
 
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <section
-          className="nf-card flex items-center gap-4 !py-4"
+          className="nf-card flex items-center gap-4 px-5 py-4"
           data-testid="hub-tile-headphones"
         >
           <span
@@ -466,7 +466,10 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           </Button>
         </section>
 
-        <section className="nf-card flex items-center gap-4 !py-4" data-testid="hub-tile-impulse">
+        <section
+          className="nf-card flex items-center gap-4 px-5 py-4"
+          data-testid="hub-tile-impulse"
+        >
           <span
             className="nf-well flex h-10 w-10 shrink-0 items-center justify-center !rounded-full"
             aria-hidden="true"
