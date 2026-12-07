@@ -34,7 +34,9 @@ impl LiveSnapshot {
 impl LiveConnections {
     fn counts(&self) -> MutexGuard<'_, HashMap<String, usize>> {
         // A panic while holding the lock must not leak counts forever.
-        self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.counts
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn connect(&self, device_id: &str) {
@@ -99,13 +101,19 @@ mod tests {
         let third = LiveGuard::new(&registry, "dev_a");
         let snapshot = registry.snapshot();
         assert_eq!(snapshot.connections, 3);
-        assert_eq!(snapshot.device_ids, vec!["dev_a".to_string(), "dev_b".to_string()]);
+        assert_eq!(
+            snapshot.device_ids,
+            vec!["dev_a".to_string(), "dev_b".to_string()]
+        );
         assert!(snapshot.is_connected("dev_a"));
 
         drop(second);
         let snapshot = registry.snapshot();
         assert_eq!(snapshot.connections, 2);
-        assert!(snapshot.is_connected("dev_a"), "one socket of dev_a is still open");
+        assert!(
+            snapshot.is_connected("dev_a"),
+            "one socket of dev_a is still open"
+        );
 
         drop(third);
         let snapshot = registry.snapshot();

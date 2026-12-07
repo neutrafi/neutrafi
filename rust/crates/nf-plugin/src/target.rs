@@ -10,9 +10,9 @@
 //! copied into [`crate::params::PluginParams::target_settings`] before the
 //! worker builds a bank).
 
-use nih_plug::prelude::Enum;
 use nf_profile::TargetRef;
 use nf_target::{TargetParams, TargetPreset};
+use nih_plug::prelude::Enum;
 
 /// Which target curve the plugin should apply.
 #[derive(Enum, Debug, Default, PartialEq, Eq, Clone, Copy)]

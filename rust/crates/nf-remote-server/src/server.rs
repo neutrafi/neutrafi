@@ -351,10 +351,8 @@ impl RemoteServer {
         peer: SocketAddr,
     ) {
         let mut state_rx = self.inner.state_tx.subscribe();
-        let mut ping = tokio::time::interval_at(
-            tokio::time::Instant::now() + PING_INTERVAL,
-            PING_INTERVAL,
-        );
+        let mut ping =
+            tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut connection = ConnectionState::new();
         let mut last_heard = Instant::now();

@@ -127,6 +127,11 @@ fn resume_hint_rejects_bad_ids_and_oversized_capture_lists() {
     assert!(auth_ok_with(bad_point).validate().is_err());
 
     let mut too_many = resume(3, 3);
-    too_many.captured_point_ids = vec!["pt_001".into(), "pt_002".into(), "pt_003".into(), "pt_004".into()];
+    too_many.captured_point_ids = vec![
+        "pt_001".into(),
+        "pt_002".into(),
+        "pt_003".into(),
+        "pt_004".into(),
+    ];
     assert!(auth_ok_with(too_many).validate().is_err());
 }

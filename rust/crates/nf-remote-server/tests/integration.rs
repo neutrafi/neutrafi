@@ -854,7 +854,12 @@ async fn live_count_follows_authenticated_sockets_only() {
 
     // A socket that never authenticates is never counted.
     let mut unauthenticated = connect(&server, &server.pin()).await.expect("connect");
-    send(&mut unauthenticated, "h-0", MessageBody::Hello(test_hello())).await;
+    send(
+        &mut unauthenticated,
+        "h-0",
+        MessageBody::Hello(test_hello()),
+    )
+    .await;
     receive(&mut unauthenticated).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(server.live_connections().connections, 0);

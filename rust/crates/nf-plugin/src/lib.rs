@@ -300,8 +300,7 @@ impl ClapPlugin for MonitorCorrection {
     const CLAP_ID: &'static str = "com.neutrafi.monitor-correction";
     const CLAP_DESCRIPTION: Option<&'static str> =
         Some("Monitor and headphone correction with dry/wet, mono check and L/R solo");
-    const CLAP_MANUAL_URL: Option<&'static str> =
-        Some(SOURCE_URL);
+    const CLAP_MANUAL_URL: Option<&'static str> = Some(SOURCE_URL);
     const CLAP_SUPPORT_URL: Option<&'static str> = None;
     const CLAP_FEATURES: &'static [ClapFeature] = &[
         ClapFeature::AudioEffect,

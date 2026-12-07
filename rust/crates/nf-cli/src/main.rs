@@ -15,10 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "nf-eq",
-    about = "Neutrafi global equalizer and profile tools"
-)]
+#[command(name = "nf-eq", about = "Neutrafi global equalizer and profile tools")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

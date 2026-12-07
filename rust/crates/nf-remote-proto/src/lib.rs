@@ -452,10 +452,16 @@ impl SurveyResume {
             return Err(invalid("resume.pointCount", "must be 1..=64"));
         }
         if self.point_index == 0 || self.point_index > self.point_count {
-            return Err(invalid("resume.pointIndex", "must be within 1..=pointCount"));
+            return Err(invalid(
+                "resume.pointIndex",
+                "must be within 1..=pointCount",
+            ));
         }
         if self.captured_point_ids.len() > self.point_count as usize {
-            return Err(invalid("resume.capturedPointIds", "must not exceed pointCount"));
+            return Err(invalid(
+                "resume.capturedPointIds",
+                "must not exceed pointCount",
+            ));
         }
         for id in &self.captured_point_ids {
             validate_message_id(id)?;

@@ -2245,7 +2245,10 @@ mod tests {
                 "room case {sample_rate} Hz: active H {:.2} dB, bypass H {:.2} dB, active settled {settled_db:.3} dBFS",
                 head.active_db, head.bypass_db
             );
-            assert!(worst <= 1.0 + 1e-5, "{sample_rate} Hz: active {settled_db} dBFS");
+            assert!(
+                worst <= 1.0 + 1e-5,
+                "{sample_rate} Hz: active {settled_db} dBFS"
+            );
             // The room correction cuts more than the target boosts, so the
             // active branch never overshoots and needs no headroom (it is never
             // boosted either): it plays at its natural level, about -2.9 dBFS,

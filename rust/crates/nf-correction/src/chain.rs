@@ -268,7 +268,6 @@ mod tests {
         .1
     }
 
-
     #[test]
     fn headroom_is_zero_for_a_flat_chain() {
         let correction = correction_bank(48_000, &[0.0; GRAPHIC_BAND_COUNT]);
@@ -336,10 +335,8 @@ mod tests {
 
     #[test]
     fn headroom_gain_ramps_without_steps() {
-        let mut stage = CorrectionStage::with_bank(correction_bank(
-            48_000,
-            &[0.0; GRAPHIC_BAND_COUNT],
-        ));
+        let mut stage =
+            CorrectionStage::with_bank(correction_bank(48_000, &[0.0; GRAPHIC_BAND_COUNT]));
         let mut buffer = vec![0.5_f32; 4_800 * 2];
         stage
             .process_interleaved_with_headroom(&mut buffer, false, -6.0, -6.0)
