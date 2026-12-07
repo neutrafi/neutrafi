@@ -1269,9 +1269,7 @@ export function micFor(draft: SurveyDraft, calibrationText: string | null): Room
   const text =
     calibrationText ??
     (imported
-      ? loadMicLibrary().mics.find(
-          (mic) => mic.fileName === imported.fileName && mic.model === imported.model,
-        )?.calibrationText
+      ? loadMicLibrary().mics.find((mic) => mic.fileName === imported.fileName)?.calibrationText
       : undefined)
   if (draft.micId === 'imported' && draft.importedMic && text) {
     return {

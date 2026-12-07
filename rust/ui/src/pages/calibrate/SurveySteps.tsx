@@ -736,10 +736,8 @@ function MicStep({ state, engine }: StepProps) {
               )
             })}
             {library.mics.map((mic) => {
-              const active =
-                importedActive &&
-                imported?.fileName === mic.fileName &&
-                imported?.model === mic.model
+              // The file name is what importText passed in; the parsed model can differ.
+              const active = importedActive && imported?.fileName === mic.fileName
               return (
                 <button
                   key={mic.id}
