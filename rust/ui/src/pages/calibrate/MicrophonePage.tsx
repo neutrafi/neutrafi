@@ -312,8 +312,8 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         </div>
         {library.mics.length === 0 && (
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            No calibration file added yet. Add one above; files added here are kept for this window
-            only.
+            No calibration file added yet. Add one above; it becomes the default for new
+            measurements.
           </p>
         )}
         <ul className="mt-3 divide-y divide-[var(--nf-color-border-subtle)]">

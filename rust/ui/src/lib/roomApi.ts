@@ -15,6 +15,7 @@ import { defaultSettings } from './eq'
 import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersistence'
 import { measurementClient, type MeasureLevelCheck } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
+import { loadMicLibrary } from './micLibrary'
 import { targetResponseDb, targetResponsePoints } from './target'
 import {
   createDemoDraft,
@@ -1263,12 +1264,21 @@ function importedMicFrom(summary: RoomMicSummary, fileName: string): ImportedMic
 
 /** The mic metadata attached to a saved room profile. */
 export function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInput['mic'] {
-  if (draft.micId === 'imported' && draft.importedMic && calibrationText) {
+  const imported = draft.importedMic
+  // A resumed survey has no in-memory file text; the library keeps every imported file.
+  const text =
+    calibrationText ??
+    (imported
+      ? loadMicLibrary().mics.find(
+          (mic) => mic.fileName === imported.fileName && mic.model === imported.model,
+        )?.calibrationText
+      : undefined)
+  if (draft.micId === 'imported' && draft.importedMic && text) {
     return {
       model: draft.importedMic.model,
       serial: draft.importedMic.serial ?? undefined,
       orientation: String(draft.orientation),
-      calibrationText,
+      calibrationText: text,
     }
   }
   return { orientation: String(draft.orientation) }

@@ -587,7 +587,7 @@ function MicStep({ state, engine }: StepProps) {
         }
         return true
       } catch {
-        setImportError('That file could not be read as text.')
+        setImportError('That file could not be used as a microphone calibration.')
         return false
       } finally {
         setImporting(false)

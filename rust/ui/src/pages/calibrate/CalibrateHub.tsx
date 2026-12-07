@@ -95,9 +95,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
     window.addEventListener('neutrafi:mics-changed', refresh)
     return () => window.removeEventListener('neutrafi:mics-changed', refresh)
   }, [revision])
-  const micLabel = micDefault
-    ? `${micDefault.model}${micDefault.serial ? ` · serial ${micDefault.serial}` : ''} · used for new measurements`
-    : null
+  const micLabel = micDefault ? `${micDefault.model} · default file` : null
   const room = hubRoomModel()
   const draft = mockDraft()
   const headphones = useHeadphoneProfiles(revision)
