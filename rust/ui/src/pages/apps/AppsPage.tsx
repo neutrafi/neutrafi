@@ -212,10 +212,7 @@ export function AppsPage() {
             </div>
 
             {loading && !state ? (
-              <div
-                className="nf-card divide-y divide-[var(--nf-ink-line)] !p-0"
-                aria-busy="true"
-              >
+              <div className="nf-card divide-y divide-[var(--nf-ink-line)] !p-0" aria-busy="true">
                 {[0, 1, 2].map((row) => (
                   <div key={row} className="flex items-center gap-3 px-5 py-4">
                     <span className="h-10 w-10 animate-pulse rounded-chip bg-[var(--nf-color-surface-sunken)]" />
@@ -278,9 +275,7 @@ export function AppsPage() {
                 disabled instead of pretending to lower other apps.
               </PlatformNote>
             )}
-            <p className="nf-meta px-1">
-              Capture mode: {perAppCaptureMode(platform)}
-            </p>
+            <p className="nf-meta px-1">Capture mode: {perAppCaptureMode(platform)}</p>
           </div>
         </>
       )}

@@ -160,7 +160,8 @@ export function EqWorkspace({
     setCompare('B')
     void onAudition(null).catch(() => undefined)
   }
-  const edit = <Args extends unknown[]>(fn: (...args: Args) => void) =>
+  const edit =
+    <Args extends unknown[]>(fn: (...args: Args) => void) =>
     (...args: Args) => {
       endCompare()
       fn(...args)

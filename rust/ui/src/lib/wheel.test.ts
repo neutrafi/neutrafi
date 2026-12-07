@@ -26,7 +26,9 @@ describe('wheelSteps', () => {
     // Measured in WKWebView: one synthetic line tick, deltaY values, wheelDeltaY = -3 × deltaY.
     const stream = [7, 13, 8, 5, 3, 2, 1, 1]
     const state = { rest: 0 }
-    const steps = stream.map((deltaY) => wheelSteps({ deltaY: -deltaY, deltaMode: 0, wheelDeltaY: 3 * deltaY }, state))
+    const steps = stream.map((deltaY) =>
+      wheelSteps({ deltaY: -deltaY, deltaMode: 0, wheelDeltaY: 3 * deltaY }, state),
+    )
     expect(steps.reduce((sum, step) => sum + step, 0)).toBe(1)
   })
 

@@ -287,12 +287,7 @@ export interface RemoteSurveyCapture {
 }
 
 export type RemoteCapturePhase =
-  | 'pending'
-  | 'ready'
-  | 'playing'
-  | 'uploading'
-  | 'captured'
-  | 'failed'
+  'pending' | 'ready' | 'playing' | 'uploading' | 'captured' | 'failed'
 
 export type RemoteSurveyPointStatus = 'pending' | 'current' | 'captured'
 

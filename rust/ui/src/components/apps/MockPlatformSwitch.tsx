@@ -30,9 +30,7 @@ export function MockPlatformSwitch({ platform }: { platform: Platform }) {
           </button>
         ))}
       </div>
-      <span className="nf-meta">
-        ?platform={platform}
-      </span>
+      <span className="nf-meta">?platform={platform}</span>
     </div>
   )
 }

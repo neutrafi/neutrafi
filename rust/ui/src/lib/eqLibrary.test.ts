@@ -51,7 +51,13 @@ describe('library search and grouping', () => {
     expect(next).toHaveLength(4)
     expect(next[0].name).toBe('Aardvark')
     const added = upsertEntry(next, entry('e', 'Car', 'imported'))
-    expect(added.map((row) => row.name)).toEqual(['Aardvark', 'Car', 'HD 650', 'Late night', 'Room fix'])
+    expect(added.map((row) => row.name)).toEqual([
+      'Aardvark',
+      'Car',
+      'HD 650',
+      'Late night',
+      'Room fix',
+    ])
   })
 
   it('names new EQs without clashing with existing names', () => {
@@ -79,7 +85,12 @@ describe('import apply', () => {
     correction: null,
     correctionError: null,
   }
-  const source: ImportSource = { text: 'Preamp: -6.2 dB', name: 'Desk speakers.txt', size: 15, origin: 'chosen' }
+  const source: ImportSource = {
+    text: 'Preamp: -6.2 dB',
+    name: 'Desk speakers.txt',
+    size: 15,
+    origin: 'chosen',
+  }
 
   function choice(target: ImportChoice['target'], autoPreamp = true): ImportChoice {
     return { target, preview, autoPreamp, source }
@@ -92,14 +103,25 @@ describe('import apply', () => {
   })
 
   it('saves to Imported and loads the EQ for Tone EQ', async () => {
-    const saveEntry = vi.fn(async (draft) => ({ ...entry('new', draft.name, 'imported'), ...draft }))
+    const saveEntry = vi.fn(async (draft) => ({
+      ...entry('new', draft.name, 'imported'),
+      ...draft,
+    }))
     const loadEq = vi.fn(async () => undefined)
     const saveCorrection = vi.fn(async () => undefined)
     const saved = await applyImport(choice('tone'), { saveEntry, loadEq, saveCorrection })
     expect(saveEntry).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Desk speakers', kind: 'imported', fileName: 'Desk speakers.txt', sourceFormat: 'apo' }),
+      expect.objectContaining({
+        name: 'Desk speakers',
+        kind: 'imported',
+        fileName: 'Desk speakers.txt',
+        sourceFormat: 'apo',
+      }),
     )
-    expect(loadEq).toHaveBeenCalledWith(expect.objectContaining({ parametric: eq.parametric }), 'Imported Desk speakers.')
+    expect(loadEq).toHaveBeenCalledWith(
+      expect.objectContaining({ parametric: eq.parametric }),
+      'Imported Desk speakers.',
+    )
     expect(saveCorrection).not.toHaveBeenCalled()
     expect(saved.id).toBe('new')
   })
@@ -146,7 +168,11 @@ describe('unsavedDraft', () => {
   })
 
   it('keeps an unsaved, never-saved EQ as the next Untitled My EQ', () => {
-    expect(unsavedDraft(null, edited(), ROWS)).toEqual({ name: 'Untitled EQ', kind: 'my', eq: edited() })
+    expect(unsavedDraft(null, edited(), ROWS)).toEqual({
+      name: 'Untitled EQ',
+      kind: 'my',
+      eq: edited(),
+    })
   })
 
   it('keeps edits to a selected entry as a new "(edited)" My EQ', () => {

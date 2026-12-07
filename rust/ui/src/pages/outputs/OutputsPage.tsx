@@ -97,7 +97,11 @@ export function OutputsPage() {
             rates stay read-only except on macOS.
           </p>
         </div>
-        <div className="nf-segmented nf-segmented-md mt-1" role="group" aria-label="Outputs sections">
+        <div
+          className="nf-segmented nf-segmented-md mt-1"
+          role="group"
+          aria-label="Outputs sections"
+        >
           {VIEWS.map((entry) => {
             const Icon = entry.icon
             return (

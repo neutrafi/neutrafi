@@ -35,7 +35,10 @@ describe('arrival alignment', () => {
     expect(channelDelayFor(0.1, null)).toEqual({ left: 0, right: 0 })
     expect(channelDelayFor(20, null)).toEqual({ left: 0, right: 0 })
     expect(channelDelayFor(21, true)).toEqual({ left: 0, right: 0 })
-    const state = surveyReducer(started(), { type: 'setCorrection', patch: { alignArrival: false } })
+    const state = surveyReducer(started(), {
+      type: 'setCorrection',
+      patch: { alignArrival: false },
+    })
     expect(state.draft.correction.alignArrival).toBe(false)
   })
 })

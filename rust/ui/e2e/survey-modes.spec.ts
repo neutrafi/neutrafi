@@ -26,7 +26,10 @@ test('Quick measures three positions and ends in one review and one Apply', asyn
     clicks += 1
   }
   await click(() =>
-    page.getByRole('button', { name: /^Quick (measurement|instead)$/ }).first().click(),
+    page
+      .getByRole('button', { name: /^Quick (measurement|instead)$/ })
+      .first()
+      .click(),
   )
   await expect(page.getByTestId('room-survey')).toHaveAttribute('data-flow', 'quick')
   await expect(page.getByTestId('survey-phases')).toBeVisible()

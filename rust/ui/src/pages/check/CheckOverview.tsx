@@ -27,11 +27,10 @@ export function CheckOverview({
           </h2>
           <p className="mt-1 flex-1 text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
             Hear your mix on laptop, phone, earbuds, car, club and TV. Levels are matched without
-            boosting past +6 dB; built-ins are original parametric approximations, not vendor curves.
+            boosting past +6 dB; built-ins are original parametric approximations, not vendor
+            curves.
           </p>
-          <p className="nf-meta mt-2">
-            Up to 4 devices at once · Built-in model / Your file
-          </p>
+          <p className="nf-meta mt-2">Up to 4 devices at once · Built-in model / Your file</p>
           <Button className="mt-4 self-start" onClick={onTranslation}>
             Open Translation Check
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -46,12 +45,10 @@ export function CheckOverview({
             Compare
           </h2>
           <p className="mt-1 flex-1 text-[12.5px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Reference level, mono, L/R solo and gain-matched Correction before and after. Everything here is
-            temporary and reverts when you leave the screen.
+            Reference level, mono, L/R solo and gain-matched Correction before and after. Everything
+            here is temporary and reverts when you leave the screen.
           </p>
-          <p className="nf-meta mt-2">
-            Solo is not a balance change · notes are saved locally
-          </p>
+          <p className="nf-meta mt-2">Solo is not a balance change · notes are saved locally</p>
           <Button className="mt-4 self-start" variant="secondary" onClick={onCompare}>
             Open Compare
             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -130,10 +130,7 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
   const ready = status.kind === 'preview' ? status.preview : null
   const correctionAvailable = Boolean(ready?.correction)
   const canImport =
-    ready !== null &&
-    !importing &&
-    !ready.overBudget &&
-    (target === 'tone' || correctionAvailable)
+    ready !== null && !importing && !ready.overBudget && (target === 'tone' || correctionAvailable)
 
   const runImport = async () => {
     if (!ready || !source || !canImport) return
@@ -329,8 +326,8 @@ function PreviewBody({
         >
           <CircleAlert aria-hidden="true" />
           <p>
-            This file has {preview.filterCount} filters; Neutrafi holds {preview.maxFilters}. Nothing
-            can be imported as it is. Remove {preview.filterCount - preview.maxFilters}{' '}
+            This file has {preview.filterCount} filters; Neutrafi holds {preview.maxFilters}.
+            Nothing can be imported as it is. Remove {preview.filterCount - preview.maxFilters}{' '}
             {preview.filterCount - preview.maxFilters === 1 ? 'filter' : 'filters'} from the file,
             then import it again.
           </p>
@@ -415,8 +412,8 @@ function PreviewBody({
           )}
           {graphic && (
             <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-              {preview.pointCount} GraphicEQ points. As Tone EQ they map onto the 10-band graphic
-              EQ (±12 dB); as a correction they are kept point for point.
+              {preview.pointCount} GraphicEQ points. As Tone EQ they map onto the 10-band graphic EQ
+              (±12 dB); as a correction they are kept point for point.
             </p>
           )}
         </div>
@@ -467,7 +464,11 @@ function PreviewBody({
               </p>
               <label className="flex items-center justify-between gap-2 text-[var(--nf-color-text-secondary)]">
                 Auto preamp
-                <Switch checked={autoPreamp} onCheckedChange={onAutoPreamp} aria-label="Auto preamp" />
+                <Switch
+                  checked={autoPreamp}
+                  onCheckedChange={onAutoPreamp}
+                  aria-label="Auto preamp"
+                />
               </label>
               {autoPreamp && (
                 <p className="text-[11.5px] leading-[15px] text-[var(--nf-color-text-tertiary)]">

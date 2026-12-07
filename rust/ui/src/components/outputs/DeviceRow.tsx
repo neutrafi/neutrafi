@@ -115,9 +115,12 @@ export function DeviceRow({
     // after 800 ms. Always deferred, so the effect never sets state
     // synchronously.
     const settled = Math.abs(volumePercent - draft) <= 1
-    const timer = window.setTimeout(() => {
-      if (!draggingRef.current) setDraft(null)
-    }, settled ? 0 : 800)
+    const timer = window.setTimeout(
+      () => {
+        if (!draggingRef.current) setDraft(null)
+      },
+      settled ? 0 : 800,
+    )
     return () => window.clearTimeout(timer)
   }, [volumePercent, draft, releaseTick])
 
@@ -280,7 +283,11 @@ export function DeviceRow({
         {input ? (
           <span className="nf-meta">Not a playback target</span>
         ) : selected ? (
-          <span className="nf-badge" data-tone="live" title={`${device.name} is the current output`}>
+          <span
+            className="nf-badge"
+            data-tone="live"
+            title={`${device.name} is the current output`}
+          >
             <span className="nf-badge-dot" aria-hidden="true" />
             In use
           </span>
@@ -299,4 +306,3 @@ export function DeviceRow({
     </li>
   )
 }
-

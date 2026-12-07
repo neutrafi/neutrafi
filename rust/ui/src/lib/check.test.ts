@@ -100,12 +100,18 @@ describe('compare check settings', () => {
 
   it('summarises an active override for the header pill', () => {
     expect(checkSummary(IDLE_CHECK)).toBeNull()
-    expect(checkSummary({ mix: 'left', offsetDb: -6, device: null })).toBe('Check · Solo L · -6.0 dB')
+    expect(checkSummary({ mix: 'left', offsetDb: -6, device: null })).toBe(
+      'Check · Solo L · -6.0 dB',
+    )
     expect(
       checkSummary({ mix: 'stereo', offsetDb: 0, device: { kind: 'builtIn', id: 'club' } }),
     ).toBe('Check · Club PA')
     expect(
-      checkSummary({ mix: 'mono', offsetDb: 0, device: { kind: 'file', name: 'tv.txt', text: '' } }),
+      checkSummary({
+        mix: 'mono',
+        offsetDb: 0,
+        device: { kind: 'file', name: 'tv.txt', text: '' },
+      }),
     ).toBe('Check · tv.txt · Mono')
   })
 })

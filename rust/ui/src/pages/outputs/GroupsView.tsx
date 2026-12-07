@@ -178,9 +178,7 @@ export function GroupsView({
             <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
             Experimental
           </span>
-          <p className="nf-meta">
-            macOS only · devices must share a sample rate
-          </p>
+          <p className="nf-meta">macOS only · devices must share a sample rate</p>
         </div>
         <Button
           type="button"

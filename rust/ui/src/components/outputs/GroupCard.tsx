@@ -166,9 +166,7 @@ export function GroupCard({
         <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={onDelete}>
           Delete group
         </Button>
-        <span className="nf-meta">
-          Trims apply live · each destination keeps its own level
-        </span>
+        <span className="nf-meta">Trims apply live · each destination keeps its own level</span>
       </div>
     </article>
   )

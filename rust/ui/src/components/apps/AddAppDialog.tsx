@@ -122,7 +122,10 @@ export function AddAppDialog({
           />
         </div>
 
-        <ul className="mt-2.5 max-h-60 space-y-1.5 overflow-y-auto" aria-label="Running applications">
+        <ul
+          className="mt-2.5 max-h-60 space-y-1.5 overflow-y-auto"
+          aria-label="Running applications"
+        >
           {running.length === 0 ? (
             <li className="nf-well px-4 py-5 text-center text-[12.5px] text-[var(--nf-color-text-secondary)]">
               {full
@@ -151,7 +154,10 @@ export function AddAppDialog({
                       {app.identifier}
                     </span>
                   </span>
-                  <Plus className="h-4 w-4 text-[var(--nf-color-text-secondary)]" aria-hidden="true" />
+                  <Plus
+                    className="h-4 w-4 text-[var(--nf-color-text-secondary)]"
+                    aria-hidden="true"
+                  />
                 </button>
               </li>
             ))

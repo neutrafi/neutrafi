@@ -19,7 +19,11 @@ function formatFrequency(hz: number): string {
 /** One card per band under the graph; selecting a card selects its node. */
 export function BandStrip({ bands, selected, canAdd, onSelect, onAdd }: BandStripProps) {
   return (
-    <div className="-mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1 pt-0.5" role="group" aria-label="Bands">
+    <div
+      className="-mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1 pt-0.5"
+      role="group"
+      aria-label="Bands"
+    >
       {bands.map((band, index) => {
         const isSelected = selected === index
         return (

@@ -105,9 +105,7 @@ export function DeviceLostDialog({
           channel numbers; rebind a route when the device returns.
         </p>
       </div>
-      <p className="nf-meta mt-3">
-        Last used 2 min ago · profile and Compare pair kept
-      </p>
+      <p className="nf-meta mt-3">Last used 2 min ago · profile and Compare pair kept</p>
     </AccessibleDialog>
   )
 }

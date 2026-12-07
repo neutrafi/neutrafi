@@ -396,7 +396,9 @@ export function VolumeKnob({
           style={{ fontSize: 'inherit' }}
         />
         {unit && (
-          <span className={cn('font-normal text-[var(--nf-color-text-secondary)]', UNIT_CLASS[size])}>
+          <span
+            className={cn('font-normal text-[var(--nf-color-text-secondary)]', UNIT_CLASS[size])}
+          >
             {unit}
           </span>
         )}

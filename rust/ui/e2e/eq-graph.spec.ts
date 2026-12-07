@@ -64,7 +64,9 @@ test('keyboard edits frequency, gain and Q; Delete removes the band', async ({ p
   await page.keyboard.press('ArrowRight')
   expect(Number(await page.getByLabel('Frequency (Hz)').inputValue())).toBeGreaterThan(1050)
   await page.keyboard.press('Alt+ArrowUp')
-  expect(Number(await page.getByRole('spinbutton', { name: 'Q', exact: true }).inputValue())).toBeGreaterThan(1.05)
+  expect(
+    Number(await page.getByRole('spinbutton', { name: 'Q', exact: true }).inputValue()),
+  ).toBeGreaterThan(1.05)
   await expect(node).toHaveAttribute('aria-valuenow', '1.1')
 
   await page.keyboard.press('Delete')

@@ -253,7 +253,9 @@ export function RouteEditorSheet({
             <label htmlFor="route-trim" className="nf-group-label">
               Trim
             </label>
-            <span className="text-[13px] font-semibold tabular-nums">{formatTrimDb(draft.trimDb)}</span>
+            <span className="text-[13px] font-semibold tabular-nums">
+              {formatTrimDb(draft.trimDb)}
+            </span>
           </div>
           <input
             id="route-trim"
@@ -329,9 +331,7 @@ export function RouteEditorSheet({
           </p>
         )}
         {!route && !duplicate && (
-          <p className="nf-meta">
-            Changes rebuild the session with a 30 ms fade.
-          </p>
+          <p className="nf-meta">Changes rebuild the session with a 30 ms fade.</p>
         )}
       </div>
     </AccessibleDialog>

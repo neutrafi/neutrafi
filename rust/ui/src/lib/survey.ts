@@ -1307,7 +1307,10 @@ function makeProfile(state: SurveyState): SavedRoomProfile {
 /** Attach the design's before / target / after curves when the design has them. */
 function withCurves(profile: SavedRoomProfile, design: CorrectionDesign | null): SavedRoomProfile {
   if (!design || design.before.length === 0 || design.after.length === 0) return profile
-  return { ...profile, curves: { before: design.before, target: design.target, after: design.after } }
+  return {
+    ...profile,
+    curves: { before: design.before, target: design.target, after: design.after },
+  }
 }
 
 export type SurveyAction =
@@ -1953,7 +1956,8 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'setVerificationOutcome':
       return { ...state, verificationOutcome: action.outcome, verification: null }
     case 'acceptVerification': {
-      const verification = state.verification ??
+      const verification =
+        state.verification ??
         buildVerification(state.verificationOutcome, {
           latencyMs: state.design?.latencyMs,
           rt60S: state.analysis?.rt60S,

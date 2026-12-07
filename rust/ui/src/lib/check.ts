@@ -205,7 +205,9 @@ export function checkSummary(settings: CheckSettings): string | null {
   const parts: string[] = []
   const device = settings.device
   if (device?.kind === 'builtIn') {
-    parts.push(TRANSLATION_DEVICES.find((candidate) => candidate.id === device.id)?.name ?? device.id)
+    parts.push(
+      TRANSLATION_DEVICES.find((candidate) => candidate.id === device.id)?.name ?? device.id,
+    )
   } else if (device?.kind === 'file') {
     parts.push(device.name || 'Your file')
   }

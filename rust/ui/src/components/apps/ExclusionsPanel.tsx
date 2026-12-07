@@ -125,9 +125,7 @@ export function ExclusionsPanel({
           <h2 id="exclusions-list-title" className="text-[15px] font-semibold">
             Excluded apps
           </h2>
-          <span className="nf-meta">
-            {state.exclusions.length} excluded
-          </span>
+          <span className="nf-meta">{state.exclusions.length} excluded</span>
         </div>
         {state.exclusions.length === 0 ? (
           <div className="p-3">
@@ -139,10 +137,7 @@ export function ExclusionsPanel({
             />
           </div>
         ) : (
-          <ul
-            aria-label="Excluded applications"
-            className="divide-y divide-[var(--nf-ink-line)]"
-          >
+          <ul aria-label="Excluded applications" className="divide-y divide-[var(--nf-ink-line)]">
             {state.exclusions.map((app) => (
               <li
                 key={app.id}
@@ -216,10 +211,7 @@ export function ExclusionsPanel({
             Exclude
           </Button>
         </form>
-        <p
-          id={`${inputId}-help`}
-          className="nf-meta mt-2 leading-4"
-        >
+        <p id={`${inputId}-help`} className="nf-meta mt-2 leading-4">
           Applies to the live tap immediately when the app is running. Duplicate IDs are a no-op.
         </p>
         {supported && (
@@ -237,9 +229,7 @@ export function ExclusionsPanel({
                 {app.name}
               </Button>
             ))}
-            <span className="nf-meta">
-              Edition variants share the same identifier.
-            </span>
+            <span className="nf-meta">Edition variants share the same identifier.</span>
           </div>
         )}
         {error && (

@@ -9,7 +9,9 @@ import {
 import { phoneResumeNotice, resumeErrorNotice } from '@/lib/phoneResume'
 import type { RemoteSurveyStatus } from '@/types'
 
-function statusWith(survey: Partial<NonNullable<RemoteSurveyStatus['survey']>>): RemoteSurveyStatus {
+function statusWith(
+  survey: Partial<NonNullable<RemoteSurveyStatus['survey']>>,
+): RemoteSurveyStatus {
   return {
     active: true,
     survey: {
@@ -52,7 +54,9 @@ describe('phoneResumeNotice', () => {
 
   it('shows the rejection reason when the desktop refused the phone', () => {
     expect(
-      phoneResumeNotice(statusWith({ joinRejection: 'This phone is not paired with the resumed survey.' })),
+      phoneResumeNotice(
+        statusWith({ joinRejection: 'This phone is not paired with the resumed survey.' }),
+      ),
     ).toEqual({
       tone: 'warning',
       text: 'Phone not reconnected. This phone is not paired with the resumed survey.',
@@ -61,7 +65,12 @@ describe('phoneResumeNotice', () => {
 
   it('is silent for surveys that were not resumed', () => {
     expect(phoneResumeNotice(statusWith({ resumed: false }))).toBeNull()
-    expect(phoneResumeNotice({ active: false, remote: { enabled: false, running: false, desktopName: '', mdns: false } } as RemoteSurveyStatus)).toBeNull()
+    expect(
+      phoneResumeNotice({
+        active: false,
+        remote: { enabled: false, running: false, desktopName: '', mdns: false },
+      } as RemoteSurveyStatus),
+    ).toBeNull()
   })
 })
 
@@ -72,8 +81,14 @@ describe('resumeErrorNotice', () => {
 
   it('shows an expired pairing with its reason', () => {
     expect(
-      resumeErrorNotice({ code: 'remote.survey.link_expired', message: 'This survey expired after 30 days.' }),
-    ).toEqual({ tone: 'warning', text: 'Phone not reconnected. This survey expired after 30 days.' })
+      resumeErrorNotice({
+        code: 'remote.survey.link_expired',
+        message: 'This survey expired after 30 days.',
+      }),
+    ).toEqual({
+      tone: 'warning',
+      text: 'Phone not reconnected. This survey expired after 30 days.',
+    })
   })
 
   it('reads plain Error objects too', () => {

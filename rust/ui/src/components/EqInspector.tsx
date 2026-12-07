@@ -227,7 +227,10 @@ function NumberField({
         }}
         className="h-8 px-2.5 text-[12.5px] tabular-nums"
       />
-      <p role="status" className="min-h-[14px] text-[10.5px] text-[var(--nf-color-feedback-warning)]">
+      <p
+        role="status"
+        className="min-h-[14px] text-[10.5px] text-[var(--nf-color-feedback-warning)]"
+      >
         {clampNote ?? ''}
       </p>
     </div>

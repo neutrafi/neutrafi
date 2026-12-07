@@ -24,7 +24,11 @@ export function wheelSteps(event: WheelInput, state: { rest: number }): number {
     return notch / 120
   }
   const pixels =
-    event.deltaMode === 1 ? event.deltaY * 16 : event.deltaMode === 2 ? event.deltaY * 100 : event.deltaY
+    event.deltaMode === 1
+      ? event.deltaY * 16
+      : event.deltaMode === 2
+        ? event.deltaY * 100
+        : event.deltaY
   state.rest -= pixels
   const steps = Math.trunc(state.rest / PIXELS_PER_STEP)
   state.rest -= steps * PIXELS_PER_STEP

@@ -86,8 +86,8 @@ export function RoutesView({
         <div>
           <h2 className="text-[15px] font-semibold">Routes</h2>
           <p className="nf-meta mt-0.5">
-            {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} · Compare{' '}
-            {abDraft.length === 2 ? 'ready' : 'incomplete'}
+            {state.routes.length} routes · {active ? `${active.name} active` : 'none active'} ·
+            Compare {abDraft.length === 2 ? 'ready' : 'incomplete'}
           </p>
         </div>
         <Button

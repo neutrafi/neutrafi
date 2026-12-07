@@ -110,8 +110,8 @@ export function DevicesView({
           <div className="min-w-0 flex-1">
             <p className="nf-note-title">{disconnected.name} is disconnected</p>
             <p>
-              Playing through {active?.name ?? 'the system default'}. The profile and Compare pair are
-              kept; routes wait for a rebind.
+              Playing through {active?.name ?? 'the system default'}. The profile and Compare pair
+              are kept; routes wait for a rebind.
             </p>
           </div>
           <Button type="button" variant="secondary" size="sm" onClick={() => setLostOpen(true)}>
@@ -219,8 +219,8 @@ export function DevicesView({
 
       {state.surveyActive && (
         <PlatformNote tone="warning" className="mt-2" title="Measurement is running">
-          Finish or exit the measurement before changing an output rate. Measurement depends on a stable
-          clock.
+          Finish or exit the measurement before changing an output rate. Measurement depends on a
+          stable clock.
         </PlatformNote>
       )}
 

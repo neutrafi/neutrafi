@@ -117,7 +117,11 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
 
             <div className="mt-4">
               <p className="nf-group-label">Solo</p>
-              <div className="nf-segmented nf-segmented-md mt-2" role="group" aria-label="Solo channel">
+              <div
+                className="nf-segmented nf-segmented-md mt-2"
+                role="group"
+                aria-label="Solo channel"
+              >
                 {(
                   [
                     ['left', 'L'],
@@ -173,9 +177,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
                     }}
                     className="h-8 w-20 text-center text-[13px] font-semibold tabular-nums"
                   />
-                  <span className="text-[12px] text-[var(--nf-color-text-secondary)]">
-                    dB
-                  </span>
+                  <span className="text-[12px] text-[var(--nf-color-text-secondary)]">dB</span>
                 </div>
               </div>
               <p className="nf-meta max-w-[42ch] leading-4">
@@ -250,10 +252,7 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             ['Mix', mixLabel],
             ['Level', offsetDb === 0 ? 'Your level' : `${offsetDb.toFixed(1)} dB`],
           ].map(([label, value]) => (
-            <div
-              key={label}
-              className="nf-card px-5 py-3.5"
-            >
+            <div key={label} className="nf-card px-5 py-3.5">
               <p className="nf-group-label">{label}</p>
               <p className="mt-1 text-[17px] font-semibold tabular-nums">{value}</p>
             </div>

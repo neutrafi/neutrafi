@@ -37,9 +37,9 @@ describe('HardwareCheck', () => {
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
     }
-    expect(screen.getAllByTestId('check-status').every((badge) => badge.textContent === 'Not run')).toBe(
-      true,
-    )
+    expect(
+      screen.getAllByTestId('check-status').every((badge) => badge.textContent === 'Not run'),
+    ).toBe(true)
   })
 
   it('runs the devices check, shows devices and a restored volume test', async () => {
@@ -71,7 +71,9 @@ describe('HardwareCheck', () => {
 
     await user.click(screen.getByRole('button', { name: "Didn't hear it on both" }))
     expect(within(cardFor('sweep')).getByTestId('check-status')).toHaveTextContent('Fail')
-    expect(within(cardFor('sweep')).getByText(/Left: heard, Right: heard, Both: did not hear/)).toBeInTheDocument()
+    expect(
+      within(cardFor('sweep')).getByText(/Left: heard, Right: heard, Both: did not hear/),
+    ).toBeInTheDocument()
   })
 
   it('passes the sweep check when every channel is heard', async () => {
@@ -115,14 +117,18 @@ describe('HardwareCheck', () => {
     await waitFor(() =>
       expect(within(cardFor('phone')).getByTestId('check-status')).toHaveTextContent('Skipped'),
     )
-    expect(within(cardFor('phone')).getByTestId('check-phone-summary')).toHaveTextContent('Remote is off')
+    expect(within(cardFor('phone')).getByTestId('check-phone-summary')).toHaveTextContent(
+      'Remote is off',
+    )
   })
 
   it('lists apps that are playing audio and reports when the chosen one is idle', async () => {
     const user = userEvent.setup()
     render(<HardwareCheck />)
 
-    await user.click(within(cardFor('exclusion')).getByRole('button', { name: 'List apps playing audio' }))
+    await user.click(
+      within(cardFor('exclusion')).getByRole('button', { name: 'List apps playing audio' }),
+    )
     const appSelect = await screen.findByRole('combobox', { name: 'App to check' })
     expect(within(appSelect).getByRole('option', { name: 'Music' })).toBeInTheDocument()
 

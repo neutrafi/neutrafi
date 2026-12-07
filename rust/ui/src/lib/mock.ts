@@ -422,7 +422,8 @@ export function mockWriteProfileFile(path: string, text: string): void {
 /** The preview's version of the desktop profile file checks. */
 function readMockProfileFile(path: string): Profile {
   const text = mockProfileFiles.get(path)
-  if (text === undefined) mockError('profile.import.invalid', 'Could not read the file: no such file.')
+  if (text === undefined)
+    mockError('profile.import.invalid', 'Could not read the file: no such file.')
   let doc: Partial<Record<keyof Profile, unknown>>
   try {
     doc = JSON.parse(text) as typeof doc
@@ -1171,7 +1172,10 @@ function mockDiagnostics<T>(command: string, args?: Record<string, unknown>): T 
         summary: `${MOCK_DEVICES.filter((d) => d.kind === 'output').length} output and ${MOCK_DEVICES.filter((d) => d.kind === 'input').length} input devices.${probe ? ' ' + probe.detail : ''}`,
         devices: MOCK_DEVICES.map((device) => ({
           ...device,
-          volume: device.kind === 'output' ? { levelPercent: before, writable: true, path: 'hardware' } : null,
+          volume:
+            device.kind === 'output'
+              ? { levelPercent: before, writable: true, path: 'hardware' }
+              : null,
         })),
         volumeTest: probe,
       } as T

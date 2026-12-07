@@ -91,7 +91,10 @@ export function useEq() {
   }, [flush])
 
   const mutate = useCallback(
-    (updater: (settings: GlobalEq) => GlobalEq, mode: 'debounce' | 'immediate' | 'local' = 'debounce') => {
+    (
+      updater: (settings: GlobalEq) => GlobalEq,
+      mode: 'debounce' | 'immediate' | 'local' = 'debounce',
+    ) => {
       const next = updater(settingsRef.current)
       settingsRef.current = next
       generation.current += 1
@@ -258,26 +261,23 @@ export function useEq() {
   }, [])
 
   /** Load a whole EQ (a library entry or an import) into the editor and engine. */
-  const replaceSettings = useCallback(
-    async (next: GlobalEq, message = 'EQ loaded.') => {
-      generation.current += 1
-      pending.current = null
-      if (timer.current !== null) {
-        window.clearTimeout(timer.current)
-        timer.current = null
-      }
-      try {
-        const state = await api.setSettings(next)
-        setSnapshot(state)
-        settingsRef.current = state.settings
-        setToast({ text: message, tone: 'good' })
-      } catch (error) {
-        setToast({ text: String(error), tone: 'error' })
-        throw error
-      }
-    },
-    [],
-  )
+  const replaceSettings = useCallback(async (next: GlobalEq, message = 'EQ loaded.') => {
+    generation.current += 1
+    pending.current = null
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+    try {
+      const state = await api.setSettings(next)
+      setSnapshot(state)
+      settingsRef.current = state.settings
+      setToast({ text: message, tone: 'good' })
+    } catch (error) {
+      setToast({ text: String(error), tone: 'error' })
+      throw error
+    }
+  }, [])
 
   /**
    * Compare A/B: play `other` without changing the editor, or the editor's

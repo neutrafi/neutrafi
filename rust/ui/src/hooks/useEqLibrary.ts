@@ -30,7 +30,7 @@ export function useEqLibrary() {
     }
   }, [])
 
-  const run = useCallback(async <T,>(action: () => Promise<T>): Promise<T> => {
+  const run = useCallback(async <T>(action: () => Promise<T>): Promise<T> => {
     try {
       const result = await action()
       setError(null)

@@ -12,7 +12,9 @@ interface PreampPanelProps {
 
 export function PreampPanel({ preampDb, suggestedDb, onChange, onAuto }: PreampPanelProps) {
   const suggestion =
-    suggestedDb < -0.05 ? `Suggested ${formatDb(suggestedDb).replace('-', '−')} dB` : 'No headroom correction needed.'
+    suggestedDb < -0.05
+      ? `Suggested ${formatDb(suggestedDb).replace('-', '−')} dB`
+      : 'No headroom correction needed.'
 
   return (
     <section
