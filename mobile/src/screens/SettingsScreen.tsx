@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 
+import { BrandMark } from '../components/BrandMark';
 import {
-  accentPill,
   backdrop,
   Body,
   Button,
@@ -48,14 +47,7 @@ export function SettingsScreen() {
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-          <View style={[accentPill(theme, 13), { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }]}>
-            {/* app-mark from design/icons/svg */}
-            <Svg width={26} height={26} viewBox="0 0 24 24" fill="none">
-              <Path d="M12 2.5 C6.75 2.5 2.5 6.75 2.5 12 C2.5 17.25 6.75 21.5 12 21.5 C17.25 21.5 21.5 17.25 21.5 12" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinecap="round" />
-              <Path d="M8 9 H10.3 L13.8 6 V18 L10.3 15 H8 Z" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinejoin="round" />
-              <Path d="M16 9.7 C17.4 10.7 17.4 13.3 16 14.3" stroke={theme.color.onAccent} strokeWidth={1.7} strokeLinecap="round" />
-            </Svg>
-          </View>
+          <BrandMark size={44} />
           <View style={{ flex: 1 }}>
             <SectionTitle>Neutrafi Remote</SectionTitle>
             <Meta style={{ marginTop: 2 }}>{APP_VERSION} · separate companion client</Meta>

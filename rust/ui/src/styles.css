@@ -95,6 +95,7 @@
   --nf-font-display:
     -apple-system, BlinkMacSystemFont, 'Inter Tight Variable', 'Inter Variable', Inter, system-ui,
     sans-serif;
+  --nf-font-brand: 'JetBrains Mono Variable', ui-monospace, monospace;
   /* Values and meta text are set in the UI font with tabular numerals. */
   --nf-font-mono: var(--nf-font-sans);
   --nf-font-code: ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
@@ -866,6 +867,13 @@ h1,
 h2,
 h3 {
   font-family: var(--nf-font-display);
+}
+
+/* Neutrafi wordmark: JetBrains Mono Medium, -2 % tracking (design/brand/README.md). */
+.nf-wordmark {
+  font-family: var(--nf-font-brand);
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 pre,

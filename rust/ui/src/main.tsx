@@ -2,6 +2,8 @@
 // the system font (SF Pro) first, so these files are never fetched there.
 import '@fontsource-variable/inter'
 import '@fontsource-variable/inter-tight'
+// JetBrains Mono sets the Neutrafi wordmark on every platform.
+import '@fontsource-variable/jetbrains-mono'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App, { isPopoverRoute } from './App'

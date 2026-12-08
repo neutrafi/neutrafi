@@ -448,11 +448,17 @@ fn draw_header(
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let size = if compact { 22.0 } else { 26.0 };
                 let (mark_rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-                paint_brand_mark(ui.painter(), mark_rect, theme, compact);
+                paint_brand_mark(ui.painter(), mark_rect, theme);
                 if !compact {
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 0.0;
-                        overline(ui, "NEUTRAFI", theme);
+                        // Wordmark: mono, capital N only (design/brand/README.md).
+                        ui.label(
+                            RichText::new("Neutrafi")
+                                .monospace()
+                                .size(10.0)
+                                .color(theme.text_secondary),
+                        );
                         ui.label(
                             RichText::new("Monitor Correction")
                                 .size(12.0)
@@ -627,32 +633,43 @@ fn draw_header(
     });
 }
 
-/// The Neutrafi mark: a lit accent disc with a soft glow.
-fn paint_brand_mark(painter: &egui::Painter, rect: Rect, theme: &Theme, compact: bool) {
-    painter.add(glow_shape(
-        rect.shrink(2.0),
-        255.0,
-        theme.accent,
-        theme.glow,
-    ));
-    painter.add(egui::Shape::mesh(gradient_mesh(
+/// The Neutrafi mark (design/brand/README.md): the white two-cycle sine on a near-black tile, with a cyan glow.
+fn paint_brand_mark(painter: &egui::Painter, rect: Rect, theme: &Theme) {
+    let radius = (rect.width() * 0.2237).round().clamp(0.0, 255.0) as u8;
+    painter.rect_filled(
         rect,
-        rect.width() / 2.0,
-        theme.accent_hi,
-        theme.accent,
-    )));
-    painter.circle_stroke(
-        rect.center(),
-        rect.width() / 2.0 - 0.5,
+        CornerRadius::same(radius),
+        Color32::from_rgb(0x0B, 0x0C, 0x0F),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(radius),
         Stroke::new(1.0_f32, theme.highlight),
+        StrokeKind::Inside,
     );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        "O",
-        FontId::new(if compact { 11.0 } else { 13.0 }, FontFamily::Proportional),
-        theme.accent_fg,
-    );
+    let n = 48;
+    let amp = rect.width() * 0.157;
+    let points: Vec<Pos2> = (0..n)
+        .map(|i| {
+            let t = i as f32 / (n - 1) as f32;
+            Pos2::new(
+                rect.left() + rect.width() * (0.2 + 0.6 * t),
+                rect.center().y - amp * (std::f32::consts::TAU * 2.0 * t).sin(),
+            )
+        })
+        .collect();
+    let w = (rect.width() * 0.065).max(1.2);
+    painter.add(egui::Shape::line(
+        points.clone(),
+        Stroke::new(
+            w * 2.8,
+            Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 70),
+        ),
+    ));
+    painter.add(egui::Shape::line(
+        points,
+        Stroke::new(w, Color32::from_rgb(0xF1, 0xF5, 0xFB)),
+    ));
 }
 
 /// Double-correction detection. While the desktop IPC endpoint is connected

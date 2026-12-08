@@ -1,3 +1,5 @@
+<p align="center"><img src="design/brand/logo/banners/github-readme-header-1280x320.png" alt="Neutrafi: system-wide EQ with room and headphone correction" width="100%"></p>
+
 # Neutrafi
 
 Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP, VST3 and AU plugin.

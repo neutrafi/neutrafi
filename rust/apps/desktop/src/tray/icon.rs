@@ -1,6 +1,7 @@
 //! Tray icon pixels, drawn at runtime so no extra assets ship.
 //!
-//! macOS: the design-28 waveform glyph (`design/icons/svg/waveform.svg`) with
+//! macOS: the Neutrafi logo curve (`design/icons/svg/menubar-template.svg`;
+//! same path as `design/icons/svg/app-mark.svg`) with
 //! the status dot top-right (drawStatusCard: Live green, Bypass amber, Clip
 //! red, Off dimmed without a dot). A template image cannot carry the dot
 //! colour, so this is a colour image whose ink follows the menu bar: dark ink
@@ -115,13 +116,18 @@ pub fn app_icon_rgba(base: &[u8], width: u32, height: u32, glyph: Glyph) -> Vec<
     rgba
 }
 
-/// `waveform.svg` (`M3 12 C5 4.5 7 4.5 9 12 C11 19.5 …`) as a polyline in
-/// menu-bar pixels.
+/// The Neutrafi logo curve (`design/icons/svg/menubar-template.svg`, same path
+/// as `design/icons/svg/app-mark.svg`) as a polyline in menu-bar pixels.
 fn waveform_points() -> Vec<(f32, f32)> {
-    const SEGMENTS: [[(f32, f32); 4]; 3] = [
-        [(3.0, 12.0), (5.0, 4.5), (7.0, 4.5), (9.0, 12.0)],
-        [(9.0, 12.0), (11.0, 19.5), (13.0, 19.5), (15.0, 12.0)],
-        [(15.0, 12.0), (17.0, 4.5), (19.0, 4.5), (21.0, 12.0)],
+    const SEGMENTS: [[(f32, f32); 4]; 8] = [
+        [(3.0, 12.0), (3.75, 9.53), (4.5, 7.29), (5.25, 7.29)],
+        [(5.25, 7.29), (6.0, 7.29), (6.75, 9.53), (7.5, 12.0)],
+        [(7.5, 12.0), (8.25, 14.47), (9.0, 16.71), (9.75, 16.71)],
+        [(9.75, 16.71), (10.5, 16.71), (11.25, 14.47), (12.0, 12.0)],
+        [(12.0, 12.0), (12.75, 9.53), (13.5, 7.29), (14.25, 7.29)],
+        [(14.25, 7.29), (15.0, 7.29), (15.75, 9.53), (16.5, 12.0)],
+        [(16.5, 12.0), (17.25, 14.47), (18.0, 16.71), (18.75, 16.71)],
+        [(18.75, 16.71), (19.5, 16.71), (20.25, 14.47), (21.0, 12.0)],
     ];
     const STEPS: usize = 32;
     let map = |(x, y): (f32, f32)| (ORIGIN.0 + x * K, ORIGIN.1 + y * K);

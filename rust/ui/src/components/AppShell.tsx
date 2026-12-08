@@ -134,7 +134,7 @@ export function AppShell({
         >
           <div className="nf-control flex h-9 shrink-0 items-center gap-2 justify-self-start rounded-full pl-2.5 pr-3.5">
             <AppMark className="shrink-0" />
-            <span className="nf-brand-name font-display text-[14px] font-semibold tracking-[-0.01em]">
+            <span className="nf-brand-name nf-wordmark text-[14px]">
               Neutrafi
             </span>
             {hideTabs && (

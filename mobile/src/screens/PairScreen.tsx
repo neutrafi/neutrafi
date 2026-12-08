@@ -3,9 +3,10 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, Te
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
+import { BrandMark } from '../components/BrandMark';
 import { CodeInput } from '../components/CodeInput';
 import { QrScannerCard } from '../components/QrScannerCard';
-import { accentPill, backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
+import { backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
 import { TRANSPORT_MODE } from '../config';
 import { parsePairUri } from '../protocol/pairing';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
@@ -73,9 +74,7 @@ export function PairScreen() {
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <View style={[accentPill(theme, 9), { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' }]}>
-                <AppMark color={theme.color.onAccent} />
-              </View>
+              <BrandMark size={30} />
               <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Neutrafi Remote</Text>
             </View>
             {showPair ? (
@@ -226,17 +225,7 @@ export function PairScreen() {
   );
 }
 
-// Icon paths from design/icons/svg (app-mark, window-mac).
-function AppMark({ color }: { color: string }) {
-  return (
-    <Svg width={20} height={20} viewBox="0 0 24 24" fill="none">
-      <Path d="M12 2.5 C6.75 2.5 2.5 6.75 2.5 12 C2.5 17.25 6.75 21.5 12 21.5 C17.25 21.5 21.5 17.25 21.5 12" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-      <Path d="M8 9 H10.3 L13.8 6 V18 L10.3 15 H8 Z" stroke={color} strokeWidth={1.8} strokeLinejoin="round" />
-      <Path d="M16 9.7 C17.4 10.7 17.4 13.3 16 14.3" stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-    </Svg>
-  );
-}
-
+// Icon path from design/icons/svg/window-mac.svg.
 function MacIcon({ color }: { color: string }) {
   return (
     <Svg width={22} height={22} viewBox="0 0 24 24" fill="none">

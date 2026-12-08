@@ -304,7 +304,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
       >
         <div className="mt-[14px] flex h-6 shrink-0 items-center">
           <AppMark size={20} />
-          <h1 className="ml-2 text-[15px] font-semibold leading-5">Neutrafi</h1>
+          <h1 className="nf-wordmark ml-2 text-[15px] leading-5">Neutrafi</h1>
           <StatusBadge label={status.label} tone={status.tone} className="ml-auto" />
           {/* Esc, a click outside or the tray icon hide the popover (HOM-18);
               this button serves keyboard and screen-reader users and shows when focused. */}
