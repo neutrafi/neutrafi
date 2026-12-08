@@ -6,7 +6,7 @@
    Neutrafi design tokens — chosen direction: A "Liquid Glass" (refined)
    --------------------------------------------------------------------------
    Source: design/figcraft/pages/28-liquid-glass.mjs (BASE, ACCENTS, ELEVATION,
-   edge, spec) and 27-glass-directions.mjs (direction A radii). Light and dark
+   edge, spec) and _glass.mjs (direction A radii). Light and dark
    are peers; JS (lib/theme.ts › applyAppearance) sets data-theme, data-mode
    and writes the contrast roles and accent on :root before first paint.
 

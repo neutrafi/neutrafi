@@ -4,7 +4,7 @@
  * Pure colour helpers plus the derived systems the product owner approved:
  *   - seven accent presets with their exact per-mode values; a custom colour
  *     is derived (hover/pressed/foreground/focus/subtle) with a WCAG guard,
- *     ported from design/figcraft/pages/_ui.mjs;
+ *     ported from the retired design/figcraft/pages/_ui.mjs (git history);
  *   - continuous contrast, interpolating the text/border/surface roles from
  *     the Liquid Glass values (0) to High Contrast Pro / dirI (100);
  *   - native window glass detection (vibrancy, Mica) for the root element.

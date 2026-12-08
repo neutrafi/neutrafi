@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import App from './App'
 
 describe('App', () => {
-  it('renders the Daylight Studio shell with the Home surface', async () => {
+  it('renders the app shell with the Home surface', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
     expect(screen.getByRole('tablist', { name: 'Sections' })).toBeInTheDocument()

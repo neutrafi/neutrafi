@@ -1,6 +1,6 @@
 //! The single-panel plugin editor.
 //!
-//! Layout follows `design/figcraft/pages/100-plugin.mjs` (decision 12, single
+//! Layout follows `design/figcraft/pages/35-lg-plugin.mjs` (decision 12, single
 //! panel): header with profile, Correction and hold-to-bypass; the response
 //! graph as the hero; one metadata/control panel; and a footer that names the
 //! formats. The window is resizable with a 600×360 minimum.

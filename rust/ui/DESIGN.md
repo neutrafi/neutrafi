@@ -1,50 +1,54 @@
 # Neutrafi — interface system
 
-**Direction:** Daylight Studio (design system direction B). Source of truth:
-[`DESIGN_SYSTEM.md`](../../design/system/DESIGN_SYSTEM.md) and
-[`DECISIONS.md`](../../project notes).
+**Direction:** Liquid Glass. Source of truth:
+[`DESIGN_SYSTEM.md`](../../design/system/DESIGN_SYSTEM.md) and the FigCraft
+design file (`design/Neutrafi.figcraft`, built from `design/figcraft/pages`).
 
 **Surface:** one top-tab application shell. There is no sidebar. The shell is
-`Home · Calibrate · Sound · Check · Apps · Outputs · Settings`; a 28 px signal
+`Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
 strip under the tabs reports `Apps › Correction › Tone › Safety › Output`. The
-title bar carries the app mark, page title, profile chip, status badge and
+title bar carries the app mark, profile chip, correction status and the
 settings gear. `⌘1…7` / `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex
 ARIA tablist.
 
 **Modes.** Light and dark are authored peers and follow
 `prefers-color-scheme` when the preference is `system`. The preference is stored
 as `data-theme="system|light|dark"`; `data-mode="light|dark"` is the resolved
-value used by CSS. The full Daylight Studio token set lives in
-[`src/styles.css`](src/styles.css), mirrored from `design/system/tokens.css`
-with IBM Plex substituted for Inter/Geist Mono (the bundled families).
+value used by CSS. Every token lives in [`src/styles.css`](src/styles.css);
+`design/system/tokens.json` and `tokens.css` are generated from it.
 
-**Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts):
-`deriveAccent()` ports the design-system algorithm and guarantees ≥ 4.5:1
-text-on-accent and ≥ 3:1 accent-vs-surface. Eight presets come from
-`_ui.mjs` (`#1E5AC8` default, amber, coral, teal, cyan, terracotta, signal
-green, violet); a custom hex is accepted and auto-adjusted. The public runtime
-names are `--accent`, `--accent-hover`, `--accent-pressed`, `--accent-fg`,
-`--accent-subtle`, plus `--accent-focus` and `--accent-subtle-fg`.
+**Glass.** Window, card, control, accent pill and recessed track layers, with
+lit rims, a specular line and layered shadows (see the header of
+`src/styles.css`). With a native material behind the window (macOS vibrancy,
+Windows 11 Mica) the window is translucent; under
+`prefers-reduced-transparency` it is solid.
+
+**Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts).
+Seven presets match `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`:
+Graphite (default), Blue, Indigo, Violet, Pink, Amber and Teal, each with exact
+per-mode values. A custom colour is adjusted to ≥ 4.5:1 text-on-accent and
+≥ 3:1 against the surface. The public runtime names are `--accent`,
+`--accent-2`, `--accent-hover`, `--accent-pressed`, `--accent-fg`,
+`--accent-subtle`, `--accent-focus` and `--accent-subtle-fg`.
 
 **Contrast.** Settings › Appearance › Contrast is a continuous 0–100 slider.
 The interpolated roles (surface, border, primary/secondary/tertiary text) are
-mixed in sRGB from Daylight Studio (0) to High Contrast Pro / dirI (100) and
-written to `:root` as inline custom properties, so it works without
-`color-mix()` support. Chart series, feedback hues, meter colours, shadows and
-layout are not interpolated.
+mixed in sRGB from Liquid Glass (0) to High Contrast Pro (100) and written to
+`:root` as inline custom properties, so it works without `color-mix()`
+support. Chart series, feedback hues, meter colours, shadows and layout are
+not interpolated.
 
 **Density.** Comfortable is the default; Compact shrinks `--nf-space-page`,
 control heights and row heights without changing type roles, radii or layout.
 
-**Type.** IBM Plex Sans Variable for UI and IBM Plex Mono for data, rates,
-frequencies, gain, percentages and keyboard hints. Numbers use tabular figures.
-Sizes follow the design roles: 28 px page title, 17 px card title, 13 px body,
-11 px meta, 9–10 px mono metadata.
+**Type.** The system UI font (SF Pro) on macOS; Inter (text) and Inter Tight
+(display), bundled, on Windows and Linux. Numbers use tabular figures. Sizes
+come from the `--nf-type-*` roles in `src/styles.css`.
 
-**Colour.** Paper/graphite surfaces and one accent for action. Data-viz colours
-are fixed (`--nf-color-chart-series-*`) and never follow the accent. Green is
-live, cyan is measuring, violet is uncertainty, red is danger. Status badges
-always include text (`Corrected`, `Bypassed`, `Correction off`).
+**Colour.** Glass surfaces and one highlight for the active state. Data-viz
+colours are fixed (`--nf-color-chart-series-*`) and never follow the accent,
+except the correction curve. Green is live, amber is bypassed, blue is
+measuring, red is danger. Status badges always include text.
 
 **Components.**
 

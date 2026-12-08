@@ -41,7 +41,7 @@ Apache-2.0, egui-baseview MIT, baseview MIT OR Apache-2.0) is pinned in
 larger style/animation tree for a panel that does not need it.
 `nih_plug_egui` itself is ISC, like nih-plug.
 
-The layout follows `design/figcraft/pages/100-plugin.mjs`: header (wordmark,
+The layout follows `design/figcraft/pages/35-lg-plugin.mjs`: header (wordmark,
 desktop-profile picker, Correction switch, hold-to-bypass, output meter and
 latency badge), an optional warning strip, the response graph, one control
 panel, and a footer naming CLAP · VST3 · AU. The graph draws the
@@ -57,8 +57,8 @@ the headroom/clip meter. The target controls are normal host parameters
 with an atomic comparison and asks the worker to rebuild the bank.
 
 Appearance lives in plugin state, not in host automation:
-`#[persist = "editor-appearance"]` stores the accent preset (the eight Daylight
-Studio presets from `design/system/tokens.json`), the 0–100 contrast value and
+`#[persist = "editor-appearance"]` stores the accent preset (the seven Liquid
+Glass highlights, Graphite by default, as in `src/theme.rs`), the 0–100 contrast value and
 the light/dark peer. `#[persist = "editor-state"]` stores the window size.
 Accent derivation follows the tokens contract (≥ 4.5:1 text on accent, ≥ 3:1
 UI against the surface); chart series and feedback colours stay fixed.
