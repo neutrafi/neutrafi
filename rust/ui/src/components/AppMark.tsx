@@ -23,11 +23,25 @@ export function AppMark({ className, size = 18 }: { className?: string; size?: n
       className={className}
     >
       <defs>
-        <linearGradient id={`${id}-tile`} x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={`${id}-tile`}
+          x1="0"
+          y1="0"
+          x2="24"
+          y2="24"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0" stopColor="#08090B" />
           <stop offset="1" stopColor="#121418" />
         </linearGradient>
-        <linearGradient id={`${id}-fill`} x1="0" y1="8.48" x2="0" y2="15.81" gradientUnits="userSpaceOnUse">
+        <linearGradient
+          id={`${id}-fill`}
+          x1="0"
+          y1="8.48"
+          x2="0"
+          y2="15.81"
+          gradientUnits="userSpaceOnUse"
+        >
           <stop offset="0" stopColor="#38BDF8" stopOpacity="0.7" />
           <stop offset="0.333" stopColor="#38BDF8" stopOpacity="0.22" />
           <stop offset="0.667" stopColor="#38BDF8" stopOpacity="0.02" />
@@ -35,9 +49,24 @@ export function AppMark({ className, size = 18 }: { className?: string; size?: n
         </linearGradient>
       </defs>
       <rect width="24" height="24" rx="5.37" fill={`url(#${id}-tile)`} />
-      <rect x="0.25" y="0.25" width="23.5" height="23.5" rx="5.12" stroke="#FFFFFF" strokeOpacity="0.12" strokeWidth="0.5" />
+      <rect
+        x="0.25"
+        y="0.25"
+        width="23.5"
+        height="23.5"
+        rx="5.12"
+        stroke="#FFFFFF"
+        strokeOpacity="0.12"
+        strokeWidth="0.5"
+      />
       <path d={`${CURVE} L18.72 15.81 L5.28 15.81 Z`} fill={`url(#${id}-fill)`} />
-      <path d={CURVE} stroke="#F1F5FB" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d={CURVE}
+        stroke="#F1F5FB"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   )
 }
