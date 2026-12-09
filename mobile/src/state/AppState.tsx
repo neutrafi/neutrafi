@@ -20,7 +20,12 @@ import type {
   State,
   SurveyResume,
 } from '../protocol/types';
-import { initialRemoteSurvey, remoteSurveyReducer, shouldAutoCapture } from './remoteSurvey';
+import {
+  initialRemoteSurvey,
+  remoteSurveyReducer,
+  shouldAutoCapture,
+  type RemoteSurveyEvent,
+} from './remoteSurvey';
 
 const TOKEN_KEY = 'neutrafi.remote.pairingToken';
 const SESSION_KEY = 'neutrafi.remote.sessionToken';
@@ -104,6 +109,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [surveyView, setSurveyView] = useState<SurveyView>('idle');
   const [guidance, setGuidance] = useState<PositionGuidance | null>(null);
   const [remote, dispatchRemote] = useReducer(remoteSurveyReducer, initialRemoteSurvey);
+  // The same state, current while messages are handled, before React renders it.
+  const remoteRef = useRef(initialRemoteSurvey);
+  const applyRemote = useCallback((event: RemoteSurveyEvent) => {
+    remoteRef.current = remoteSurveyReducer(remoteRef.current, event);
+    dispatchRemote(event);
+  }, []);
+  /** The desktop's view when the current `capture_request` arrived. */
+  const requestViewRef = useRef<RemoteView | null>(null);
   const [captureRequest, setCaptureRequest] = useState<CaptureRequest | null>(null);
   const [captureResult, setCaptureResult] = useState<CaptureResult | null>(null);
   const [captureProgress, setCaptureProgress] = useState(0);
@@ -158,6 +171,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         case 'capture_request':
           // A position the desktop already stored is never recorded again.
           if (!shouldRecordPoint(resumeRef.current, event.payload.pointId)) return;
+          requestViewRef.current = remoteRef.current.view;
           setCaptureRequest(event.payload);
           uploadedPoint.current = null;
           return;
@@ -171,13 +185,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           setSurveyView('ended');
           setCaptureRequest(null);
           setGuidance(null);
-          dispatchRemote({ type: 'leave' });
+          applyRemote({ type: 'leave' });
           return;
         case 'remote_view':
-          dispatchRemote({ type: 'view', view: event.payload });
+          applyRemote({ type: 'view', view: event.payload });
           return;
         case 'position_update':
-          dispatchRemote({ type: 'position', position: event.payload });
+          applyRemote({ type: 'position', position: event.payload });
           return;
         case 'error':
           // A stale `remote_action` just waits for the next `remote_view`.
@@ -313,7 +327,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setGuidance(null);
     setCaptureResult(null);
     setResume(null);
-    dispatchRemote({ type: 'leave' });
+    applyRemote({ type: 'leave' });
   }, [session, setResume]);
 
   const setTab = useCallback((next: Tab) => {
@@ -462,13 +476,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     startCapture(captureRequest);
   }, [captureRequest, startCapture, surveyView]);
 
-  // While the desktop drives the survey through `remote_view`, it decides when
-  // to measure (automatic capture or its own Capture button), so each
-  // `capture_request` starts recording without a tap on the phone.
+  // While the desktop leads the measurement through `remote_view`, it decides
+  // when to measure (automatic capture or its own Capture button), so each
+  // `capture_request` that arrives then starts recording without a tap.
   const autoStarted = useRef<CaptureRequest | null>(null);
   useEffect(() => {
     const capture = {
-      view: remote.view,
+      view: requestViewRef.current,
       request: captureRequest,
       capturing: surveyView === 'capturing',
       lastStarted: autoStarted.current,
@@ -476,7 +490,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     if (!captureRequest || !shouldAutoCapture(capture)) return;
     autoStarted.current = captureRequest;
     startCapture(captureRequest);
-  }, [captureRequest, remote.view, startCapture, surveyView]);
+  }, [captureRequest, startCapture, surveyView]);
 
   const uploadMockCapture = useCallback(() => {
     if (!captureRequest) return;
@@ -524,7 +538,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setGuidance(null);
     setCaptureResult(null);
     setCaptureRequest(null);
-    dispatchRemote({ type: 'leave' });
+    applyRemote({ type: 'leave' });
     setTabState('home');
   }, [clearCaptureTimer]);
 
@@ -546,7 +560,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSurveyView('idle');
     setGuidance(null);
     setCaptureResult(null);
-    dispatchRemote({ type: 'leave' });
+    applyRemote({ type: 'leave' });
     setTabState('home');
   }, [clearCaptureTimer, session]);
 

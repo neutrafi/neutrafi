@@ -97,6 +97,37 @@ describe('shouldAutoCapture', () => {
     expect(shouldAutoCapture({ view: view(), request: request(), capturing: false, lastStarted: first })).toBe(true);
   });
 
+  it('records on its own only while the desktop leads Measure or Apply', () => {
+    const input = (id: RemoteView['view']) => ({
+      view: view({ view: id }),
+      request: request(),
+      capturing: false,
+      lastStarted: null,
+    });
+    expect(shouldAutoCapture(input('measure'))).toBe(true);
+    expect(shouldAutoCapture(input('apply'))).toBe(true);
+    // A request that arrives on any other step waits for a tap.
+    expect(shouldAutoCapture(input('speakers'))).toBe(false);
+    expect(shouldAutoCapture(input('area'))).toBe(false);
+    expect(shouldAutoCapture(input('results'))).toBe(false);
+  });
+
+  it('starts one recording per request', () => {
+    const requests = [request(), request()];
+    let lastStarted: CaptureRequest | null = null;
+    let started = 0;
+    // Each request is seen on several renders, while idle and while capturing.
+    for (const current of [requests[0], requests[0], requests[1], requests[1]]) {
+      for (const capturing of [false, true, false]) {
+        if (shouldAutoCapture({ view: view(), request: current, capturing, lastStarted })) {
+          lastStarted = current;
+          started += 1;
+        }
+      }
+    }
+    expect(started).toBe(2);
+  });
+
   it('waits for a tap without a remote view, and never interrupts a capture', () => {
     expect(shouldAutoCapture({ view: null, request: request(), capturing: false, lastStarted: null })).toBe(false);
     expect(shouldAutoCapture({ view: view(), request: request(), capturing: true, lastStarted: null })).toBe(false);

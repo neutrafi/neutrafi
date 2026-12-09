@@ -55,10 +55,16 @@ export function remoteSurveyReducer(
   }
 }
 
+/** Desktop views that lead a capture (LOCAL_PROTOCOL `capture_request`). */
+const LEADING_VIEWS: ReadonlySet<RemoteView['view']> = new Set(['measure', 'apply']);
+
 /**
- * While the desktop drives the survey (`remote_view`), it decides when to
- * measure, so a new `capture_request` starts recording without a tap. Each
- * request object starts once; a retry arrives as a new request.
+ * While the desktop leads the measurement (`remote_view` on Measure or Apply),
+ * it decides when to measure, so a `capture_request` that arrives then starts
+ * recording without a tap. `view` is the desktop's view when the request
+ * arrived. Each request object starts once; a retry arrives as a new request.
+ * Without a leading view (an older desktop, or another step) the phone waits
+ * for a tap.
  */
 export function shouldAutoCapture(input: {
   view: RemoteView | null;
@@ -66,5 +72,11 @@ export function shouldAutoCapture(input: {
   capturing: boolean;
   lastStarted: CaptureRequest | null;
 }): boolean {
-  return Boolean(input.view && input.request && !input.capturing && input.request !== input.lastStarted);
+  return Boolean(
+    input.view &&
+      LEADING_VIEWS.has(input.view.view) &&
+      input.request &&
+      !input.capturing &&
+      input.request !== input.lastStarted,
+  );
 }
