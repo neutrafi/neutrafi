@@ -209,10 +209,14 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
    * offer Continue once the average settles. Failures leave the fixed
    * minimum and cap in charge.
    */
+  let convergenceRun = 0
   const updateConvergence = async () => {
+    // A newer run, or a discarded spot, makes this one stale.
+    const run = ++convergenceRun
     if (!providers?.analyze || capturedPoints(state).length < 2) return
     try {
       const result = await providers.analyze(state.draft, Array.from(captures.values()))
+      if (run !== convergenceRun) return
       const room = result.analysis.room as { convergence?: SurveyState['convergence'] } | undefined
       commit({ type: 'convergence', convergence: room?.convergence ?? null })
     } catch {
@@ -412,6 +416,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         message: measureErrorCopy(error),
         cancelled: apiError.code === 'measure.cancelled',
         channel: onlyChannel,
+        pointId: point.id,
+        code: apiError.code,
       })
     })
   }
@@ -524,6 +530,17 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       }
       await captureTask(id, channel)
     },
+    async rejectCapture(id, reason) {
+      if (state.busy) return
+      // Nothing recorded at a rejected spot reaches the analysis (positioning rule R4).
+      for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
+      commit({ type: 'rejectCapture', id, reason })
+      void updateConvergence()
+      if (state.retry?.attempts === 1) await captureTask(id)
+    },
+    setSeatAnchor(anchor) {
+      commit({ type: 'seatAnchor', anchor })
+    },
     async startDemo() {
       clearTimer()
       captures.clear()
@@ -609,8 +626,13 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       if (state.busy === 'analysis' && !state.analysis) autoAnalyze()
     },
     skipPoint(id) {
-      captures.delete(id)
+      if (id === state.draft.points[0]?.id) {
+        commit({ type: 'skipPoint', id })
+        return
+      }
+      for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
       commit({ type: 'skipPoint', id })
+      void updateConvergence()
     },
     togglePoint(id) {
       commit({ type: 'togglePoint', id })

@@ -7,6 +7,7 @@ import { SURVEY_STEPS } from './types'
 import type {
   BlindTestProgress,
   AnalysisResult,
+  CaptureProblem,
   CaptureSummary,
   CorrectionDesign,
   CorrectionSettings,
@@ -122,7 +123,16 @@ export type SurveyAction =
       pointId?: string
     }
   | { type: 'captureSettled'; summary?: CaptureSummary }
-  | { type: 'captureFailed'; message: string; cancelled?: boolean; channel?: SurveyChannel }
+  | {
+      type: 'captureFailed'
+      message: string
+      cancelled?: boolean
+      channel?: SurveyChannel
+      pointId?: string
+      code?: string
+    }
+  | { type: 'rejectCapture'; id: string; reason: CaptureProblem }
+  | { type: 'seatAnchor'; anchor: SurveyState['seatAnchor'] }
   | { type: 'pause' }
   | { type: 'finishEarly' }
   | { type: 'skipPoint'; id: string }
@@ -158,6 +168,18 @@ export type SurveyAction =
   | { type: 'busy'; busy: SurveyBusy; progress?: number }
   | { type: 'error'; message: string }
   | { type: 'dismissError' }
+
+/** A spot left the average: drop the settle measure until the analysis runs again. */
+function staleConvergence(
+  state: SurveyState,
+  points: SurveyDraft['points'],
+): Pick<SurveyState, 'convergence' | 'convergenceHistory'> {
+  const spots = points.filter((point) => point.captured).length
+  return {
+    convergence: null,
+    convergenceHistory: (state.convergenceHistory ?? []).filter((entry) => entry.spots <= spots),
+  }
+}
 
 function withDraft(state: SurveyState, draft: SurveyDraft): SurveyState {
   return { ...state, draft: { ...draft, updatedAt: Date.now() } }
@@ -560,10 +582,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         levelLive: null,
         error: action.message,
         lastCapture: {
-          pointId: '',
+          pointId: action.pointId ?? '',
           channel: action.channel,
           accepted: false,
           cancelled: action.cancelled ?? false,
+          code: action.code,
           message: action.message,
         },
       }
@@ -588,11 +611,13 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'skipPoint': {
       const points = state.draft.points.map((point) =>
         point.id === action.id && point.label !== '1'
-          ? { ...point, skipped: true, captured: false }
+          ? { ...point, skipped: true, captured: false, channels: {} }
           : point,
       )
       return {
         ...withDraft(state, { ...state.draft, points }),
+        ...staleConvergence(state, points),
+        retry: null,
         analysis: null,
         design: null,
         verification: null,
@@ -631,8 +656,36 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
     case 'analysisProgress':
       return { ...state, busy: 'analysis', progress: clamp(action.progress, 0, 100) }
-    case 'convergence':
-      return { ...state, convergence: action.convergence }
+    case 'convergence': {
+      const latest = action.convergence
+      const history = (state.convergenceHistory ?? []).filter(
+        (entry) => !latest || entry.spots < latest.spots,
+      )
+      if (latest?.changeDb != null) history.push({ spots: latest.spots, changeDb: latest.changeDb })
+      return { ...state, convergence: latest, convergenceHistory: history }
+    }
+    case 'seatAnchor':
+      return { ...state, seatAnchor: action.anchor }
+    case 'rejectCapture': {
+      const target = state.draft.points.find((point) => point.id === action.id)
+      if (!target) return state
+      const points = state.draft.points.map((point) =>
+        point.id === action.id
+          ? { ...point, captured: false, skipped: false, channels: {} }
+          : point,
+      )
+      const attempts = state.retry?.pointId === action.id ? state.retry.attempts + 1 : 1
+      return {
+        ...withDraft(state, { ...state.draft, points }),
+        ...staleConvergence(state, points),
+        retry: { pointId: action.id, label: target.label, reason: action.reason, attempts },
+        analysis: null,
+        design: null,
+        verification: null,
+        lastCapture: null,
+        error: null,
+      }
+    }
     case 'analysisDone':
       return {
         ...state,

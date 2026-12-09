@@ -1,6 +1,6 @@
 import type { RoomConvergence } from '@/lib/roomApi'
 import type { ResponsePoint, RoomTarget } from '@/types'
-import type { MeasureInputDevice } from '@/lib/measureApi'
+import type { MeasureBandSnr, MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
 
@@ -147,7 +147,22 @@ export interface CaptureSummary {
   clipped?: boolean
   tooQuiet?: boolean
   cancelled?: boolean
+  /** Error code of a failed capture, e.g. `measure.clipped`. */
+  code?: string
+  /** Per-band signal-to-noise of the take, when the desktop reports it (W9). */
+  bandSnr?: MeasureBandSnr | null
   warnings?: SurveyWarning[]
+}
+
+/** Why a finished capture is measured again. Never where the mic was (positioning rule R2). */
+export type CaptureProblem = 'moved' | 'clipped' | 'noisy'
+
+/** The spot whose capture was rejected, and how many times in a row. */
+export interface CaptureRetry {
+  pointId: string
+  label: string
+  reason: CaptureProblem
+  attempts: number
 }
 
 export interface SurveyPoint {
@@ -484,6 +499,15 @@ export interface SurveyState {
   blindTest?: BlindTestProgress | null
   /** Apply: the checked filter is kept and All set shows until Done. */
   accepted?: boolean
+  /** `changeDb` after each spot, oldest first, for the settle bars. */
+  convergenceHistory?: Array<{ spots: number; changeDb: number }>
+  /** The newest rejected capture; the measure step offers Retry or Skip after one auto retry. */
+  retry?: CaptureRetry | null
+  /**
+   * The live dot when the seat was measured, grille-pair frame in metres. It
+   * places the rings only and never reaches the analysis (positioning rule R1).
+   */
+  seatAnchor?: { xM: number; yM: number } | null
 }
 
 /** How far the Listen step's blind test is; Apply waits until it is done or stopped. */
@@ -506,6 +530,13 @@ export interface SurveyEngine {
   importMic(text: string, fileName: string): Promise<boolean>
   cancelCapture(): Promise<void>
   retryPoint(id: string, channel?: SurveyChannel): Promise<void>
+  /**
+   * Discard a spot's capture because the mic moved, clipped or heard too much
+   * noise. The first rejection in a row measures the spot again at once.
+   */
+  rejectCapture(id: string, reason: CaptureProblem): Promise<void>
+  /** Keep where the seat was measured, so the other rings sit around it. */
+  setSeatAnchor(anchor: { xM: number; yM: number } | null): void
   exitSurvey(keepDraft: boolean): void
   goToStep(index: number): void
   next(): void
