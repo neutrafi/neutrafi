@@ -10,6 +10,7 @@ import {
 } from '@/lib/roomTargets'
 import type { Profile, RoomTarget } from '@/types'
 import { cn } from '@/lib/utils'
+import { CustomTargetEditor } from './CustomTargetEditor'
 import { TargetLibrary } from './TargetLibrary'
 import { useRoomTargetCatalog } from './useRoomTargetCatalog'
 
@@ -42,6 +43,7 @@ export function RoomTargetSection({
   const [previewError, setPreviewError] = useState<string | null>(null)
   const [applyState, setApplyState] = useState<'idle' | 'applying' | 'applied' | 'error'>('idle')
   const [applyError, setApplyError] = useState('')
+  const [editing, setEditing] = useState(false)
   const dirty = !sameRoomTarget(target, stored)
 
   // A new profile, or one saved elsewhere, resets the choice to what it stores.
@@ -82,9 +84,9 @@ export function RoomTargetSection({
     }
   }
 
-  const saveAs = async (name: string) => {
+  const saveAs = async (name: string, saved: RoomTarget = target) => {
     if (!correction) return
-    const result = saveRoomTargetAs(savedTargets, name, target)
+    const result = saveRoomTargetAs(savedTargets, name, saved)
     if (!result.ok) throw new Error(result.error)
     onProfile(
       await api.profileSave({
@@ -94,9 +96,33 @@ export function RoomTargetSection({
     )
   }
 
+  // Saved like "Save as…", then selected for preview and Apply.
+  const saveCustom = async (name: string, custom: RoomTarget) => {
+    await saveAs(name, custom)
+    setTarget(custom)
+    setEditing(false)
+  }
+
   if (!correction) return null
-  const appliedName =
-    catalog?.find((card) => card.id === stored.preset)?.name ?? roomPresetName(stored.preset)
+  const cardName = (preset: RoomTarget['preset']) =>
+    catalog?.find((card) => card.id === preset)?.name ?? roomPresetName(preset)
+  const appliedName = stored.custom
+    ? (savedTargets.find((saved) => sameRoomTarget(saved.target, stored))?.name ?? 'Custom')
+    : cardName(stored.preset)
+
+  if (editing) {
+    return (
+      <div className="mt-5" data-testid="room-target-section">
+        <CustomTargetEditor
+          base={target}
+          baseName={cardName(target.preset)}
+          initialName={savedTargets.find((saved) => sameRoomTarget(saved.target, target))?.name}
+          onSave={saveCustom}
+          onCancel={() => setEditing(false)}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="mt-5 flex flex-col gap-4" data-testid="room-target-section">
@@ -113,7 +139,8 @@ export function RoomTargetSection({
         measured={preview?.measured}
         predicted={preview?.corrected}
         savedTargets={savedTargets}
-        onSaveAs={saveAs}
+        onSaveAs={(name) => saveAs(name)}
+        onCustom={() => setEditing(true)}
       />
       <div
         data-testid="room-target-bar"

@@ -166,7 +166,9 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.results:
       return `${capturedPoints(state).length} spots · ${activePoints(state).length} active`
     case STEP_INDEX.target:
-      return roomPresetName(state.draft.roomTarget.preset)
+      return state.draft.roomTarget.custom
+        ? `Custom · based on ${roomPresetName(state.draft.roomTarget.preset)}`
+        : roomPresetName(state.draft.roomTarget.preset)
     case STEP_INDEX.strength:
       return state.design
         ? `${STRENGTH_PRESETS[state.draft.correction.strength].label} · ${state.design.bands} bands`

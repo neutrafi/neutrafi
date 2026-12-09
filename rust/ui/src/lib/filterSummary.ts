@@ -10,7 +10,7 @@ export function rangeText({ minHz, maxHz }: { minHz: number; maxHz: number }): s
 }
 
 export function targetName(state: SurveyState): string {
-  return roomPresetName(state.draft.roomTarget.preset)
+  return state.draft.roomTarget.custom ? 'Custom' : roomPresetName(state.draft.roomTarget.preset)
 }
 
 export function strengthName(state: SurveyState): string {

@@ -83,7 +83,25 @@ describe('TargetStep', () => {
       'false',
     )
     expect(screen.getByTestId('target-graph-title')).toHaveTextContent('Living-room warm')
-    expect(screen.getByRole('button', { name: /Custom target/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Custom target/ })).toBeEnabled()
+  })
+
+  it('a saved custom target drives the design like a card', async () => {
+    const engine = renderStep()
+    await userEvent.click(await screen.findByRole('button', { name: /Custom target/ }))
+    expect(await screen.findByText('Based on Living-room warm')).toBeInTheDocument()
+    const points = await screen.findAllByTestId('custom-target-point')
+    fireEvent.keyDown(points[2], { key: 'ArrowUp' })
+    await userEvent.type(screen.getByRole('textbox', { name: 'Name' }), 'My room')
+    await userEvent.click(screen.getByRole('button', { name: 'Save target' }))
+    const target = engine.getState().draft.roomTarget
+    expect(target.preset).toBe('livingRoomWarm')
+    expect(target.custom?.points).toHaveLength(8)
+    expect(await screen.findByTestId('target-graph-title')).toHaveTextContent('Custom')
+    expect(screen.getByRole('button', { name: /Living-room warm/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
   })
 
   it('shows Pro cards only with Pro curves on', async () => {

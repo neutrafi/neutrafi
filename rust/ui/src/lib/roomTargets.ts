@@ -6,6 +6,7 @@
  * and mirrors the validation ranges so the UI never sends a target the
  * profile store rejects.
  */
+import { isValidCustomCurve } from './customCurve'
 import type { RoomCurveGroup, RoomCurveInfo } from './roomApi'
 import type { ResponsePoint, RoomTarget, RoomTargetPreset } from '@/types'
 
@@ -116,6 +117,9 @@ export function normalizeRoomTarget(raw?: Partial<RoomTarget> | null): RoomTarge
     },
     nightAmount: clampRange(raw.nightAmount, 0, 1, 0),
     dialogue: raw.dialogue === true,
+    ...(isValidCustomCurve(raw.custom)
+      ? { custom: { points: raw.custom.points.map((point) => ({ ...point })) } }
+      : {}),
   }
 }
 
@@ -134,9 +138,9 @@ export function buildRoomTarget(
   })
 }
 
-/** Fine-tune and add-ons stack on the selected card, so switching keeps them. */
+/** Fine-tune and add-ons stack on the selected card, so switching keeps them. Picking a card leaves a custom curve. */
 export function withRoomPreset(target: RoomTarget, preset: RoomTargetPreset): RoomTarget {
-  return normalizeRoomTarget({ ...target, preset })
+  return normalizeRoomTarget({ ...target, preset, custom: undefined })
 }
 
 export function withFineTune(
@@ -179,7 +183,8 @@ export function sameRoomTarget(a: RoomTarget, b: RoomTarget): boolean {
     left.fineTune.bassDb === right.fineTune.bassDb &&
     left.fineTune.trebleDb === right.fineTune.trebleDb &&
     left.nightAmount === right.nightAmount &&
-    left.dialogue === right.dialogue
+    left.dialogue === right.dialogue &&
+    JSON.stringify(left.custom ?? null) === JSON.stringify(right.custom ?? null)
   )
 }
 

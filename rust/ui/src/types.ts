@@ -116,6 +116,12 @@ export type RoomTargetPreset =
   | 'relaxed'
   | 'tightBass'
 
+/** A custom room target curve, matching `nf_target::curve_file::CustomCurve`. */
+export interface CustomCurve {
+  /** Points at strictly increasing frequencies. */
+  points: { hz: number; db: number }[]
+}
+
 /** A room target, matching `nf_target::room::RoomTarget`. */
 export interface RoomTarget {
   preset: RoomTargetPreset
@@ -123,6 +129,8 @@ export interface RoomTarget {
   fineTune: { bassDb: number; trebleDb: number }
   nightAmount: number
   dialogue: boolean
+  /** Replaces the card's curve; `preset` stays as the card it was based on. */
+  custom?: CustomCurve
 }
 
 export type Correction =

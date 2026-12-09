@@ -8,9 +8,10 @@
  * decorates it with real analysis/design/save hooks in Tauri mode.
  */
 import { invoke } from '@tauri-apps/api/core'
-import type { Profile, ResponsePoint, RoomTarget } from '@/types'
+import type { CustomCurve, Profile, ResponsePoint, RoomTarget } from '@/types'
 import * as api from './api'
 import { ApiError, isTauri } from './api'
+import { interpolateDb, isValidCustomCurve } from './customCurve'
 import { defaultSettings } from './eq'
 import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersistence'
 import {
@@ -881,11 +882,62 @@ export async function roomTargetCurve(target: RoomTargetSpec): Promise<RoomPoint
   if (isTauri) {
     return invokeRoom<RoomPoint[]>('room_target_curve', { roomTarget: target })
   }
-  // Browser mock: a gentle downward tilt with 0 dB at 1 kHz.
+  // Browser mock: the custom curve, or a gentle downward tilt with 0 dB at 1 kHz.
+  const custom = target.custom
   return Array.from({ length: 96 }, (_, index) => {
     const hz = 20 * 1000 ** (index / 95)
-    return { hz, db: mockTargetTilt(hz) }
+    return { hz, db: custom ? interpolateDb(custom.points, hz) : mockTargetTilt(hz) }
   })
+}
+
+/** Browser mock of `parse_curve_text`: `frequency gain` lines, comments, one header. */
+function browserParseCurve(text: string): CustomCurve {
+  const fail = (message: string, line?: number): never => {
+    throw new ApiError({ code: 'room.target.curve', message, line })
+  }
+  const points: { hz: number; db: number }[] = []
+  let headerSeen = false
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = raw.trim().replace(/^\uFEFF/, '')
+    if (line === '' || /^(\*|#|;|\/\/|")/.test(line)) return
+    const fields = line.includes(';')
+      ? line.split(';').map((field) => field.trim().replace(',', '.'))
+      : line.split(/[\s,]+/)
+    const [hz, db] = fields.filter((field) => field !== '').map(Number)
+    if (Number.isFinite(hz) && Number.isFinite(db)) {
+      points.push({ hz, db })
+    } else if (points.length === 0 && !headerSeen) {
+      headerSeen = true
+    } else {
+      fail(`line ${index + 1} is not a frequency and gain pair: "${line}"`, index + 1)
+    }
+  })
+  if (points.length < 2) fail(`a custom curve needs at least 2 points (got ${points.length})`)
+  points.sort((a, b) => a.hz - b.hz)
+  const offset = interpolateDb(points, 1000)
+  const curve = { points: points.map((point) => ({ hz: point.hz, db: point.db - offset })) }
+  if (!isValidCustomCurve(curve)) fail('points must be inside 10 Hz-24 kHz and ±30 dB, once each')
+  return curve
+}
+
+/** Parse a REW house curve or CSV file into a custom curve, 0 dB at 1 kHz. */
+export async function roomTargetParseCurve(text: string): Promise<CustomCurve> {
+  if (isTauri) {
+    return invokeRoom<CustomCurve>('room_target_parse_curve', { text })
+  }
+  return browserParseCurve(text)
+}
+
+/** A custom curve as REW house-curve text. */
+export async function roomTargetExportCurve(curve: CustomCurve): Promise<string> {
+  if (isTauri) {
+    return invokeRoom<string>('room_target_export_curve', { curve })
+  }
+  return [
+    '* Neutrafi custom target, 0 dB at 1 kHz',
+    ...curve.points.map((point) => `${point.hz.toFixed(3)} ${point.db.toFixed(3)}`),
+    '',
+  ].join('\n')
 }
 
 function browserRedesign(profileId: string, roomTarget: RoomTargetSpec): RoomDesignResult {

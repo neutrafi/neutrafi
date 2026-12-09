@@ -47,6 +47,8 @@ export interface TargetLibraryProps {
   savedTargets?: SavedRoomTarget[]
   /** Save the current target by name; absent hides "Save as…". Rejects with a message to show. */
   onSaveAs?: (name: string) => Promise<void>
+  /** Open the Custom target editor; absent disables the button. */
+  onCustom?: () => void
 }
 
 function formatDb(value: number): string {
@@ -64,6 +66,7 @@ export function TargetLibrary({
   predicted,
   savedTargets = [],
   onSaveAs,
+  onCustom,
 }: TargetLibraryProps) {
   const [pro, setPro] = useState(false)
   const [compareChoice, setCompareChoice] = useState<string | null>(null)
@@ -90,7 +93,7 @@ export function TargetLibrary({
 
   const cardName =
     catalog?.find((card) => card.id === target.preset)?.name ?? roomPresetName(target.preset)
-  const title = isPersonalised(target) ? 'Your target' : cardName
+  const title = target.custom ? 'Custom' : isPersonalised(target) ? 'Your target' : cardName
   const compareName = compare
     ? (catalog?.find((card) => card.id === compare)?.name ?? roomPresetName(compare))
     : null
@@ -134,7 +137,7 @@ export function TargetLibrary({
                         {card.default && <span className="nf-tag">Default</span>}
                         {card.pro && <span className="nf-tag">Pro</span>}
                       </span>
-                      {card.id === target.preset && (
+                      {card.id === target.preset && !target.custom && (
                         <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       )}
                     </span>
@@ -159,7 +162,7 @@ export function TargetLibrary({
                   <button
                     key={card.id}
                     type="button"
-                    aria-pressed={card.id === target.preset}
+                    aria-pressed={card.id === target.preset && !target.custom}
                     onClick={() => onTarget(withRoomPreset(target, preset))}
                     className="nf-tile flex w-full flex-col items-start gap-1 p-3 text-left"
                   >
@@ -172,10 +175,9 @@ export function TargetLibrary({
         </div>
 
         <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3">
-          <Button variant="secondary" size="sm" disabled title="Coming soon">
+          <Button variant="secondary" size="sm" onClick={onCustom} disabled={!onCustom}>
             <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
             Custom target
-            <span className="nf-meta">Coming soon</span>
           </Button>
           <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
             Harman, Brüel &amp; Kjær and Dolby are trademarks of their owners; Neutrafi is not

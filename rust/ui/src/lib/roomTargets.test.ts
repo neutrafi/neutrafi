@@ -161,3 +161,41 @@ describe('predicted result', () => {
     expect(predictTowardTarget(measured, [])).toEqual([])
   })
 })
+
+describe('custom curves on room targets', () => {
+  const custom = {
+    points: [
+      { hz: 20, db: 4 },
+      { hz: 1000, db: 0 },
+      { hz: 20000, db: -6 },
+    ],
+  }
+
+  it('keeps a valid custom curve and drops an invalid one', () => {
+    expect(normalizeRoomTarget({ ...DEFAULT_ROOM_TARGET, custom }).custom).toEqual(custom)
+    const unsorted = {
+      points: [
+        { hz: 1000, db: 0 },
+        { hz: 20, db: 4 },
+      ],
+    }
+    expect(normalizeRoomTarget({ ...DEFAULT_ROOM_TARGET, custom: unsorted }).custom).toBeUndefined()
+    expect('custom' in normalizeRoomTarget(DEFAULT_ROOM_TARGET)).toBe(false)
+  })
+
+  it('picking a card leaves the custom curve; fine-tune keeps it', () => {
+    const target = normalizeRoomTarget({ ...DEFAULT_ROOM_TARGET, custom })
+    expect(withRoomPreset(target, 'relaxed').custom).toBeUndefined()
+    expect(withFineTune(target, { bassDb: 1 }).custom).toEqual(custom)
+  })
+
+  it('compares custom curves', () => {
+    const target = normalizeRoomTarget({ ...DEFAULT_ROOM_TARGET, custom })
+    expect(sameRoomTarget(target, DEFAULT_ROOM_TARGET)).toBe(false)
+    expect(sameRoomTarget(target, normalizeRoomTarget({ ...DEFAULT_ROOM_TARGET, custom }))).toBe(
+      true,
+    )
+    const saved = saveRoomTargetAs([], 'Mine', target)
+    expect(saved.ok && saved.list[0].target.custom).toEqual(custom)
+  })
+})
