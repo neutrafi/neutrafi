@@ -23,7 +23,8 @@ describe('survey output routing', () => {
     fireEvent.change(select, { target: { value: '2' } })
     expect(engine.getState().draft.setup.outputPair).toBe(2)
     engine.setSetup({ channelMode: 'both' })
-    const state = { ...engine.getState(), stepIndex: STEP_INDEX.measure }
+    // The channel chips show while a spot is measured.
+    const state = { ...engine.getState(), stepIndex: STEP_INDEX.measure, busy: 'capture' as const }
     render(<SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />)
     expect(screen.getByTestId('channel-both')).toHaveTextContent('Summed')
     engine.dispose()

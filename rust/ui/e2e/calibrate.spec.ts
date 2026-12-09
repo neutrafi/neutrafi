@@ -29,10 +29,13 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByText('Either way, the first spot is your seat.')).toBeVisible()
 
   await continueTo(page, 'Measure')
-  await captureSpots(page, 0, 5)
-  await page.getByTestId('stop-here').click()
-
-  await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
+  await expect(page.getByRole('img', { name: /Top-down room map/ })).toBeVisible()
+  await expect(page.getByTestId('measure-status')).toContainText('Go to spot 1')
+  // The browser analysis mock settles after six spots: Continue replaces Capture.
+  await captureSpots(page, 0, 6)
+  await expect(page.getByTestId('settled-notice')).toContainText('Results have settled')
+  await expect(page.getByTestId('settle-line')).toContainText('Settled: 0.3 dB change')
+  await continueTo(page, 'Results')
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
   await continueTo(page, 'Choose your target')
   await continueTo(page, 'Correction strength')

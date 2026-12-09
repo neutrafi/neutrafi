@@ -32,7 +32,7 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   await continueTo(page, 'Measure')
   await expect(page.getByTestId('stop-here')).toHaveCount(0)
   await captureSpots(page, 0, 4)
-  await expect(page.getByTestId('stop-status')).toContainText('Measure at least 5 spots')
+  await expect(page.getByTestId('stop-note')).toHaveText('Stop here appears after 5 spots.')
   await expect(page.getByTestId('stop-here')).toHaveCount(0)
   await captureSpots(page, 4, 5)
   await expect(page.getByTestId('survey-primary')).toHaveText('Capture spot')

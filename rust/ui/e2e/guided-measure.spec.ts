@@ -36,14 +36,12 @@ test('guides a live measurement from permission to a measured verification', asy
     const capture = page.getByTestId('capture-now')
     await expect(capture).toBeEnabled()
     await capture.click()
-    // One position is measured left, then right; the point completes after both.
-    await expect(page.getByText(`Point ${point} R accepted`)).toBeVisible()
-    await expect(page.getByTestId(`point-p${point - 1}-left`)).toContainText('✓')
-    await expect(page.getByTestId(`point-p${point - 1}-right`)).toContainText('✓')
+    // One position is measured left, then right; the spot counts after both.
+    await expect(page.getByTestId('channel-left')).toBeVisible()
+    await expect(page.getByTestId('spots-measured')).toHaveText(String(point))
   }
-  // Every position exposes a per-channel retry.
-  await expect(page.getByRole('button', { name: 'Retry point 1 L' })).toBeEnabled()
-  await expect(page.getByRole('button', { name: 'Retry point 1 R' })).toBeEnabled()
+  // Browser mode has no live locating: the spots are numbered and captured on tap.
+  await expect(page.getByText('Live locating is not available with this mic.')).toBeVisible()
   await page.getByTestId('stop-here').click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
@@ -80,12 +78,11 @@ test('resumes a measurement with restored recordings', async ({ page }) => {
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
   await page.getByTestId('capture-now').click()
-  await expect(page.getByText('Point 1 R accepted')).toBeVisible()
+  await expect(page.getByTestId('spots-measured')).toHaveText('1')
   await page.reload()
   await expect(page.getByRole('heading', { level: 1, name: 'Measure' })).toBeVisible()
-  await expect(page.getByTestId('point-p0-left')).toContainText('✓')
-  await expect(page.getByTestId('point-p0-right')).toContainText('✓')
-  await expect(page.getByText('restored', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('spots-measured')).toHaveText('1')
+  await expect(page.getByTestId('measure-status')).toContainText('Go to spot 2')
 })
 
 test('a too-quiet level check explains the fix and blocks the measurement', async ({ page }) => {
@@ -112,10 +109,10 @@ test('cancelling a sweep reports it honestly and allows a retry', async ({ page 
   await expect(page.getByTestId('stop-sweep')).toBeEnabled()
   await page.getByTestId('stop-sweep').click()
   await expect(page.getByRole('alert')).toContainText('Measurement cancelled')
-  await expect(page.getByTestId('position-list')).toContainText('pending')
+  await expect(page.getByTestId('spots-measured')).toHaveText('0')
+  await expect(page.getByTestId('measure-status')).toContainText('Go to spot 1')
 
   // The cancelled sweep stored nothing; the same position can be retried.
   await page.getByTestId('capture-now').click()
-  await expect(page.getByText('Point 1 R accepted')).toBeVisible()
-  await expect(page.getByTestId('position-list')).toContainText('captured')
+  await expect(page.getByTestId('spots-measured')).toHaveText('1')
 })
