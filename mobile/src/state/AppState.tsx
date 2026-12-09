@@ -20,7 +20,7 @@ import type {
   State,
   SurveyResume,
 } from '../protocol/types';
-import { initialRemoteSurvey, remoteSurveyReducer } from './remoteSurvey';
+import { initialRemoteSurvey, remoteSurveyReducer, shouldAutoCapture } from './remoteSurvey';
 
 const TOKEN_KEY = 'neutrafi.remote.pairingToken';
 const SESSION_KEY = 'neutrafi.remote.sessionToken';
@@ -440,20 +440,43 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [clearCaptureTimer, nextId, session],
   );
 
+  const startCapture = useCallback(
+    (request: CaptureRequest) => {
+      setCaptureProgress(0);
+      clearCaptureTimer();
+      if (session.mode === 'mock') {
+        session.captureReady(request);
+        setSurveyView('capturing');
+        captureTimer.current = setInterval(() => {
+          setCaptureProgress((value) => Math.min(100, value + 5));
+        }, 400);
+        return;
+      }
+      void uploadNetworkCapture(request);
+    },
+    [clearCaptureTimer, session, uploadNetworkCapture],
+  );
+
   const beginCapture = useCallback(() => {
     if (!captureRequest || surveyView !== 'position') return;
-    setCaptureProgress(0);
-    clearCaptureTimer();
-    if (session.mode === 'mock') {
-      session.captureReady(captureRequest);
-      setSurveyView('capturing');
-      captureTimer.current = setInterval(() => {
-        setCaptureProgress((value) => Math.min(100, value + 5));
-      }, 400);
-      return;
-    }
-    void uploadNetworkCapture(captureRequest);
-  }, [captureRequest, clearCaptureTimer, session.mode, surveyView, uploadNetworkCapture]);
+    startCapture(captureRequest);
+  }, [captureRequest, startCapture, surveyView]);
+
+  // While the desktop drives the survey through `remote_view`, it decides when
+  // to measure (automatic capture or its own Capture button), so each
+  // `capture_request` starts recording without a tap on the phone.
+  const autoStarted = useRef<CaptureRequest | null>(null);
+  useEffect(() => {
+    const capture = {
+      view: remote.view,
+      request: captureRequest,
+      capturing: surveyView === 'capturing',
+      lastStarted: autoStarted.current,
+    };
+    if (!captureRequest || !shouldAutoCapture(capture)) return;
+    autoStarted.current = captureRequest;
+    startCapture(captureRequest);
+  }, [captureRequest, remote.view, startCapture, surveyView]);
 
   const uploadMockCapture = useCallback(() => {
     if (!captureRequest) return;

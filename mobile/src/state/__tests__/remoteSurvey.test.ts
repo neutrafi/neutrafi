@@ -1,7 +1,8 @@
-import type { PositionUpdate, RemoteView } from '../../protocol/types';
+import type { CaptureRequest, PositionUpdate, RemoteView } from '../../protocol/types';
 import {
   initialRemoteSurvey,
   remoteSurveyReducer,
+  shouldAutoCapture,
   type RemoteSurveyState,
 } from '../remoteSurvey';
 
@@ -74,5 +75,31 @@ describe('remote survey view state', () => {
       { type: 'leave' },
     ]);
     expect(state).toEqual(initialRemoteSurvey);
+  });
+});
+
+describe('shouldAutoCapture', () => {
+  const request = (): CaptureRequest => ({
+    surveyId: 'srv_1',
+    pointId: 'p0',
+    durationMs: 9000,
+    sampleRateHz: 48000,
+    channels: 1,
+    encoding: 'f32le',
+    maxChunkBytes: 65536,
+  });
+
+  it('records a desktop request on its own while the desktop drives the survey', () => {
+    const first = request();
+    expect(shouldAutoCapture({ view: view(), request: first, capturing: false, lastStarted: null })).toBe(true);
+    // The same request never starts twice; a retry is a new request.
+    expect(shouldAutoCapture({ view: view(), request: first, capturing: false, lastStarted: first })).toBe(false);
+    expect(shouldAutoCapture({ view: view(), request: request(), capturing: false, lastStarted: first })).toBe(true);
+  });
+
+  it('waits for a tap without a remote view, and never interrupts a capture', () => {
+    expect(shouldAutoCapture({ view: null, request: request(), capturing: false, lastStarted: null })).toBe(false);
+    expect(shouldAutoCapture({ view: view(), request: request(), capturing: true, lastStarted: null })).toBe(false);
+    expect(shouldAutoCapture({ view: view(), request: null, capturing: false, lastStarted: null })).toBe(false);
   });
 });

@@ -3,7 +3,7 @@
  * the survey this phone follows. Pure reducer so the message handler stays
  * thin and the revision rules stay testable (LOCAL_PROTOCOL §7).
  */
-import type { PositionUpdate, RemoteView } from '../protocol/types';
+import type { CaptureRequest, PositionUpdate, RemoteView } from '../protocol/types';
 
 export interface RemoteSurveyState {
   /** Survey this phone follows; null until the first view or position arrives. */
@@ -53,4 +53,18 @@ export function remoteSurveyReducer(
     default:
       return state;
   }
+}
+
+/**
+ * While the desktop drives the survey (`remote_view`), it decides when to
+ * measure, so a new `capture_request` starts recording without a tap. Each
+ * request object starts once; a retry arrives as a new request.
+ */
+export function shouldAutoCapture(input: {
+  view: RemoteView | null;
+  request: CaptureRequest | null;
+  capturing: boolean;
+  lastStarted: CaptureRequest | null;
+}): boolean {
+  return Boolean(input.view && input.request && !input.capturing && input.request !== input.lastStarted);
 }
