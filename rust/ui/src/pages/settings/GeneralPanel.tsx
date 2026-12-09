@@ -1,5 +1,12 @@
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
+import {
+  REMINDER_CHOICES,
+  readReminderMonths,
+  reminderLabel,
+  writeReminderMonths,
+} from '@/lib/reminder'
 import { navigateTo } from '@/onboarding/navigation'
 import { openWizard } from '@/onboarding/onboardingStore'
 import { Row, SettingsCard, SettingsPanel } from './SettingsParts'
@@ -11,6 +18,7 @@ import { VolumeKeysRow } from './VolumeKeysRow'
  */
 export function GeneralPanel() {
   const systemAudio = useSystemAudio()
+  const [reminderMonths, setReminderMonths] = useState(readReminderMonths)
   return (
     <SettingsPanel id="general" title="General">
       <SettingsCard>
@@ -43,6 +51,29 @@ export function GeneralPanel() {
           Choose your output, review permissions and decide how to correct your sound.
         </Row>
         <VolumeKeysRow />
+        <Row
+          label="Re-measure reminder"
+          action={
+            <div className="nf-segmented" role="group" aria-label="Re-measure reminder">
+              {REMINDER_CHOICES.map((months) => (
+                <button
+                  key={months}
+                  type="button"
+                  className="nf-segment"
+                  aria-pressed={reminderMonths === months}
+                  onClick={() => {
+                    setReminderMonths(months)
+                    writeReminderMonths(months)
+                  }}
+                >
+                  {reminderLabel(months)}
+                </button>
+              ))}
+            </div>
+          }
+        >
+          A reminder to measure your room again. Off never reminds you.
+        </Row>
         <Row
           label="Theme, density, accent and contrast"
           action={

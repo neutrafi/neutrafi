@@ -1,5 +1,5 @@
 import { AudioWaveform } from 'lucide-react'
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { CorrectionControls } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
@@ -8,15 +8,30 @@ import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
+import * as api from '@/lib/api'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
 import { approximateResponse, responsePoints } from '@/lib/eq'
 import { GRAPH } from '@/lib/eqGraph'
+import {
+  isReminderDue,
+  measuredAtFromProfile,
+  readReminderMonths,
+  readSnoozedUntil,
+  snoozeReminder,
+  wholeMonthsBetween,
+} from '@/lib/reminder'
 import { presetById, type TargetPresetId, type TargetValues } from '@/lib/target'
 import { volumePathLabel } from '@/lib/volumeApi'
 import { cn } from '@/lib/utils'
 import type { AppTabId } from '@/components/TabBar'
-import type { CorrectionSettings, CorrectionSnapshot, GlobalEq, ResponsePoint } from '@/types'
+import type {
+  CorrectionSettings,
+  CorrectionSnapshot,
+  GlobalEq,
+  Profile,
+  ResponsePoint,
+} from '@/types'
 
 interface HomePageProps {
   settings: GlobalEq
@@ -108,6 +123,26 @@ export function HomePage({
   const master = useMasterVolume()
   const room = useMemo(() => loadRoomProfile(), [])
   const roomOk = room !== null && !room.stale
+  // The re-measure reminder reads the measurement date off the profile
+  // document; this page receives only its display name.
+  const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const list = await api.profileList()
+        const id = list.activeId
+        if (!id) return
+        const profile = await api.profileGet(id)
+        if (!cancelled) setActiveProfile(profile)
+      } catch {
+        // No profile document: nothing to remind about.
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
   const [chartBox, chartHeight] = useBoxHeight<HTMLDivElement>(220)
   const activePath = volumePathLabel(master.path)
 
@@ -120,6 +155,11 @@ export function HomePage({
       <div className="grid min-h-full gap-4 md:grid-cols-[minmax(0,1fr)_clamp(300px,33vw,372px)] md:gap-x-5">
         <div className="flex min-w-0 flex-col gap-4">
           <HomeSetupChecklist />
+
+          <ReMeasureNotice
+            profile={activeProfile}
+            onMeasureAgain={() => onTabChange('calibrate')}
+          />
 
           <section
             className="nf-card flex min-h-[300px] flex-1 flex-col p-5"
@@ -288,6 +328,52 @@ export function HomePage({
           />
         </section>
       </div>
+    </div>
+  )
+}
+
+const monthsText = (months: number) => (months === 1 ? '1 month' : `${months} months`)
+
+/**
+ * Time-based reminder to measure the room again. The due date comes from the
+ * profile's measurement date alone; it never listens to the room.
+ */
+export function ReMeasureNotice({
+  profile,
+  onMeasureAgain,
+}: {
+  profile: Profile | null
+  onMeasureAgain: () => void
+}) {
+  const [dismissed, setDismissed] = useState(false)
+  const measuredAt = profile ? measuredAtFromProfile(profile) : null
+  const now = new Date()
+  const snoozedUntil = readSnoozedUntil()
+  const snoozed = snoozedUntil !== null && snoozedUntil.getTime() > now.getTime()
+  if (!profile || !measuredAt || dismissed || snoozed) return null
+  if (!isReminderDue(now, measuredAt, readReminderMonths())) return null
+  return (
+    <div
+      role="status"
+      className="nf-notice flex items-center gap-3 px-3.5 py-2.5"
+      data-testid="re-measure-notice"
+    >
+      <p className="min-w-0 flex-1 text-[12px] leading-[18px]">
+        {`It has been ${monthsText(wholeMonthsBetween(measuredAt, now))} since you measured ${profile.name}. Rooms and speakers drift.`}
+      </p>
+      <Button size="sm" onClick={onMeasureAgain}>
+        Measure again
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => {
+          snoozeReminder(new Date())
+          setDismissed(true)
+        }}
+      >
+        Later
+      </Button>
     </div>
   )
 }

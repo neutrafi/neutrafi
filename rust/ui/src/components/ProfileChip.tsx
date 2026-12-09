@@ -2,7 +2,9 @@ import { Check, ChevronDown } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
+import * as api from '@/lib/api'
 import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
+import { measuredAtFromProfile, profileAgeLabel } from '@/lib/reminder'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -28,6 +30,36 @@ export function ProfileChip({
   const menuId = useId()
   const list = profiles && profiles.length > 0 ? profiles : FALLBACK_PROFILE_SUMMARIES
   const active = list.find((profile) => profile.id === activeId) ?? list[0]
+  const shownId = active.id
+  // A summary carries no dates: the age comes from the profile document.
+  const [age, setAge] = useState<{ id: string; label: string | null } | null>(null)
+  const ageLabel = age && age.id === shownId ? age.label : null
+
+  useEffect(() => {
+    let cancelled = false
+    const load = () => {
+      void api.profileGet(shownId).then(
+        (profile) => {
+          if (cancelled) return
+          const measuredAt = measuredAtFromProfile(profile)
+          setAge({
+            id: shownId,
+            label: measuredAt ? profileAgeLabel(new Date(), measuredAt) : null,
+          })
+        },
+        () => {
+          if (!cancelled) setAge({ id: shownId, label: null })
+        },
+      )
+    }
+    load()
+    // A re-measure saves the profile in place; re-read so the age stays true.
+    window.addEventListener('neutrafi:profiles-changed', load)
+    return () => {
+      cancelled = true
+      window.removeEventListener('neutrafi:profiles-changed', load)
+    }
+  }, [shownId])
 
   useEffect(() => {
     if (!open) return
@@ -72,8 +104,16 @@ export function ProfileChip({
           )}
           aria-hidden="true"
         />
-        <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
-          {active.name}
+        <span className="min-w-0 text-[13px] font-medium text-foreground">
+          <span className="block truncate leading-4">{active.name}</span>
+          {ageLabel && (
+            <span
+              className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]"
+              data-testid="profile-age"
+            >
+              {ageLabel}
+            </span>
+          )}
         </span>
         <ChevronDown
           className={cn(

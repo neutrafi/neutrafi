@@ -1,3 +1,4 @@
+import { readPref, writePref } from '@/lib/uiPrefs'
 import type { Profile } from '@/types'
 
 /** Months between re-measure reminders; 0 turns reminders off. */
@@ -84,4 +85,41 @@ export function parseReminderMonths(value: unknown): ReminderMonths {
   return REMINDER_CHOICES.includes(value as ReminderMonths)
     ? (value as ReminderMonths)
     : DEFAULT_REMINDER_MONTHS
+}
+
+/** Settings key for the chosen reminder period. */
+export const REMINDER_PREF_KEY = 'neutrafi.reminderMonths'
+
+/** Settings key for the moment the reminder was snoozed to (ISO date). */
+export const SNOOZE_PREF_KEY = 'neutrafi.reminderSnoozedUntil'
+
+/** Days a "Later" click postpones the reminder. */
+const SNOOZE_DAYS = 7
+
+/** The chosen reminder period, or the default when unset or unknown. */
+export function readReminderMonths(): ReminderMonths {
+  return parseReminderMonths(readPref<unknown>(REMINDER_PREF_KEY, DEFAULT_REMINDER_MONTHS))
+}
+
+/** Remember the chosen reminder period. */
+export function writeReminderMonths(months: ReminderMonths): void {
+  writePref(REMINDER_PREF_KEY, months)
+}
+
+/** When the reminder was snoozed to, or null when it is not snoozed. */
+export function readSnoozedUntil(): Date | null {
+  const raw = readPref<unknown>(SNOOZE_PREF_KEY, null)
+  if (typeof raw !== 'string') return null
+  const time = Date.parse(raw)
+  return Number.isNaN(time) ? null : new Date(time)
+}
+
+/** Snooze the reminder for a week from now. */
+export function snoozeReminder(now: Date): void {
+  writePref(SNOOZE_PREF_KEY, new Date(now.getTime() + SNOOZE_DAYS * DAY_MS).toISOString())
+}
+
+/** Settings label for one reminder period. */
+export function reminderLabel(months: ReminderMonths): 'Off' | '1 month' | '3 months' | '6 months' {
+  return months === 0 ? 'Off' : months === 1 ? '1 month' : months === 3 ? '3 months' : '6 months'
 }

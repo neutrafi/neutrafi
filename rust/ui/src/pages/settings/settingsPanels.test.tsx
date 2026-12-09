@@ -7,6 +7,7 @@ import { duplicateProfile, deleteBlockedReason, uniqueProfileId } from '@/lib/pr
 import { seedProfiles } from '@/lib/profiles'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AboutPanel } from './AboutPanel'
+import { GeneralPanel } from './GeneralPanel'
 import { HudPanel } from './HudPanel'
 import { PluginPanel, hasPluginConflict } from './PluginPanel'
 import { PrivacyPanel } from './PrivacyPanel'
@@ -71,6 +72,25 @@ describe('settings panels', () => {
     await user.click(screen.getByRole('button', { name: 'Delete recordings' }))
     expect(await screen.findByTestId('privacy-cleared')).toBeInTheDocument()
     expect(window.localStorage.getItem('neutrafi.survey.recordings.v1')).toBeNull()
+  })
+
+  it('Re-measure reminder stores the chosen period and reads it back', async () => {
+    const user = userEvent.setup()
+    const view = render(<GeneralPanel />)
+    expect(
+      screen.getByText('A reminder to measure your room again. Off never reminds you.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: '6 months' }))
+    expect(window.localStorage.getItem('neutrafi.reminderMonths')).toBe('6')
+    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    view.unmount()
+    render(<GeneralPanel />)
+    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('Plugin lists installed formats from the preview scan', async () => {

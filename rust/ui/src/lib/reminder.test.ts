@@ -1,14 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import type { Profile } from '@/types'
 import {
   DEFAULT_REMINDER_MONTHS,
+  REMINDER_PREF_KEY,
+  SNOOZE_PREF_KEY,
   addMonths,
   isReminderDue,
   measuredAtFromProfile,
   parseReminderMonths,
   profileAgeLabel,
+  readReminderMonths,
+  readSnoozedUntil,
   reminderDueAt,
+  reminderLabel,
+  snoozeReminder,
   wholeMonthsBetween,
+  writeReminderMonths,
 } from './reminder'
 
 const at = (iso: string) => new Date(iso)
@@ -104,5 +111,53 @@ describe('measuredAtFromProfile', () => {
       correction: { mode: 'room', path: 'room/room-living-room/profile.json' },
     } as unknown as Profile
     expect(measuredAtFromProfile(badDate)).toBeNull()
+  })
+})
+
+describe('reminder preferences', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('falls back to the default period when unset or unknown', () => {
+    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+    window.localStorage.setItem(REMINDER_PREF_KEY, JSON.stringify(6))
+    expect(readReminderMonths()).toBe(6)
+    window.localStorage.setItem(REMINDER_PREF_KEY, JSON.stringify(2))
+    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+    window.localStorage.setItem(REMINDER_PREF_KEY, '"3"')
+    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+    window.localStorage.setItem(REMINDER_PREF_KEY, 'not json')
+    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+  })
+
+  it('stores the chosen period', () => {
+    writeReminderMonths(0)
+    expect(window.localStorage.getItem(REMINDER_PREF_KEY)).toBe('0')
+    expect(readReminderMonths()).toBe(0)
+    writeReminderMonths(6)
+    expect(readReminderMonths()).toBe(6)
+  })
+
+  it('snoozes for seven days', () => {
+    const now = new Date('2026-12-09T10:00:00Z')
+    expect(readSnoozedUntil()).toBeNull()
+    snoozeReminder(now)
+    expect(window.localStorage.getItem(SNOOZE_PREF_KEY)).toContain('2026-12-16T10:00:00.000Z')
+    expect(readSnoozedUntil()?.toISOString()).toBe('2026-12-16T10:00:00.000Z')
+  })
+
+  it('reads the snooze time back and ignores junk', () => {
+    window.localStorage.setItem(SNOOZE_PREF_KEY, JSON.stringify('2026-12-16T10:00:00.000Z'))
+    expect(readSnoozedUntil()?.toISOString()).toBe('2026-12-16T10:00:00.000Z')
+    window.localStorage.setItem(SNOOZE_PREF_KEY, JSON.stringify('yesterday'))
+    expect(readSnoozedUntil()).toBeNull()
+    window.localStorage.setItem(SNOOZE_PREF_KEY, JSON.stringify(5))
+    expect(readSnoozedUntil()).toBeNull()
+  })
+
+  it('labels the choices', () => {
+    expect(reminderLabel(0)).toBe('Off')
+    expect(reminderLabel(1)).toBe('1 month')
+    expect(reminderLabel(3)).toBe('3 months')
+    expect(reminderLabel(6)).toBe('6 months')
   })
 })
