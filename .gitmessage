@@ -1,0 +1,18 @@
+
+# <type>(<scope>): <subject>
+#   72 characters at most, imperative mood, lower case, no full stop.
+#   Example: fix(calibrate): keep the saved mic selected after import
+#
+# Types:  feat fix docs style refactor perf test build ci chore revert
+# Scopes: audio eq room calibrate correction devices plugin ui tray desktop
+#         macos mobile protocol profiles cli deps github
+#
+# Body (optional, after one blank line): what changed and why.
+# Wrap at 72 columns.
+#
+# Trailers (optional, one per line, after one blank line):
+#   Closes #123
+#   Co-Authored-By: Name <email>
+#
+# Lines starting with # are removed. Enable this template once per clone:
+#   git config commit.template .gitmessage

@@ -19,7 +19,7 @@ Build and test as described in BUILDING.md. Run `cargo test --workspace`, `cargo
 ## Pull requests
 
 - Keep one topic per pull request. Unrelated clean-ups go in their own pull request.
-- Title it in [Conventional Commits](https://www.conventionalcommits.org/) form, for example `fix(calibrate): keep the saved mic selected` or `feat(ui): add a saved-microphone library`. Common types are `feat`, `fix`, `docs`, `design`, `refactor`, `test` and `chore`.
+- Title it in [Conventional Commits](https://www.conventionalcommits.org/) form, for example `fix(calibrate): keep the saved mic selected` or `feat(ui): add a saved-microphone library`. Common types are `feat`, `fix`, `docs`, `refactor`, `test`, `ci` and `chore`. Commit messages follow the same form; run `git config commit.template .gitmessage` once per clone to get the template.
 - Fill in the pull request template: what changed, why, and how you tested it. Link the issue with `Closes #123`.
 - Add a line under `Unreleased` in [CHANGELOG.md](CHANGELOG.md) for any user-facing change.
 - Open a draft pull request while the work is in progress.
