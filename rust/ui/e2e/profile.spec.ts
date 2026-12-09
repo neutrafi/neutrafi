@@ -1,9 +1,16 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
 })
+
+/** Room profiles get the room target library; the legacy target view stays on other profiles. */
+async function useFlatProfile(page: Page): Promise<void> {
+  await page.getByTestId('profile-chip').click()
+  await page.getByRole('menuitemradio', { name: /Flat/ }).click()
+  await expect(page.getByTestId('profile-chip')).toContainText('Flat')
+}
 
 test('switches the active profile through the chip', async ({ page }) => {
   await page.getByTestId('profile-chip').click()
@@ -18,6 +25,7 @@ test('switches the active profile through the chip', async ({ page }) => {
 })
 
 test('saves fine-tune target values to the active profile', async ({ page }) => {
+  await useFlatProfile(page)
   await page.getByRole('tab', { name: 'EQ' }).click()
   await page.getByRole('button', { name: 'Target', exact: true }).click()
 
@@ -29,7 +37,7 @@ test('saves fine-tune target values to the active profile', async ({ page }) => 
   const save = page.getByRole('button', { name: 'Save to profile' })
   await expect(save).toBeEnabled()
   await save.click()
-  await expect(page.getByText('Saved to Studio room.')).toBeVisible()
+  await expect(page.getByText('Saved to Flat.')).toBeVisible()
 
   await page.getByRole('tab', { name: 'Home' }).click()
   await expect(page.getByText('+12.0 dB')).toBeVisible()

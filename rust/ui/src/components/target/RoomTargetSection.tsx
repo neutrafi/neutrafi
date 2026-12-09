@@ -1,0 +1,151 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import * as api from '@/lib/api'
+import { roomApplyTarget, roomRedesign, type RoomDesignResult } from '@/lib/roomApi'
+import {
+  normalizeRoomTarget,
+  roomPresetName,
+  sameRoomTarget,
+  saveRoomTargetAs,
+} from '@/lib/roomTargets'
+import type { Profile, RoomTarget } from '@/types'
+import { cn } from '@/lib/utils'
+import { TargetLibrary } from './TargetLibrary'
+import { useRoomTargetCatalog } from './useRoomTargetCatalog'
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * Sound › Target for a room profile: pick a card, preview the re-design from
+ * the stored measurement, then apply it or save it by name. Nothing is
+ * measured again.
+ */
+export function RoomTargetSection({
+  profile,
+  onProfile,
+}: {
+  profile: Profile
+  onProfile: (profile: Profile) => void
+}) {
+  const correction = profile.correction.mode === 'room' ? profile.correction : null
+  const storedKey = JSON.stringify(correction?.target ?? null)
+  const stored = useMemo(
+    () => normalizeRoomTarget(JSON.parse(storedKey) as RoomTarget | null),
+    [storedKey],
+  )
+  const savedTargets = useMemo(() => correction?.savedTargets ?? [], [correction?.savedTargets])
+  const { catalog, error: catalogError } = useRoomTargetCatalog()
+  const [target, setTarget] = useState<RoomTarget>(stored)
+  const [preview, setPreview] = useState<RoomDesignResult | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+  const [applyState, setApplyState] = useState<'idle' | 'applying' | 'applied' | 'error'>('idle')
+  const [applyError, setApplyError] = useState('')
+  const dirty = !sameRoomTarget(target, stored)
+
+  // A new profile, or one saved elsewhere, resets the choice to what it stores.
+  const resetKey = `${profile.id}|${storedKey}`
+  const [seenKey, setSeenKey] = useState(resetKey)
+  if (seenKey !== resetKey) {
+    setSeenKey(resetKey)
+    setTarget(stored)
+  }
+
+  const targetKey = JSON.stringify(target)
+  useEffect(() => {
+    let cancelled = false
+    roomRedesign(profile.id, JSON.parse(targetKey) as RoomTarget).then(
+      (design) => {
+        if (cancelled) return
+        setPreview(design)
+        setPreviewError(null)
+      },
+      (error: unknown) => {
+        if (!cancelled) setPreviewError(message(error))
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [profile.id, targetKey])
+
+  const apply = async () => {
+    setApplyState('applying')
+    setApplyError('')
+    try {
+      onProfile(await roomApplyTarget(profile.id, target))
+      setApplyState('applied')
+    } catch (error) {
+      setApplyState('error')
+      setApplyError(message(error))
+    }
+  }
+
+  const saveAs = async (name: string) => {
+    if (!correction) return
+    const result = saveRoomTargetAs(savedTargets, name, target)
+    if (!result.ok) throw new Error(result.error)
+    onProfile(
+      await api.profileSave({
+        ...profile,
+        correction: { ...correction, savedTargets: result.list },
+      }),
+    )
+  }
+
+  if (!correction) return null
+  const appliedName =
+    catalog?.find((card) => card.id === stored.preset)?.name ?? roomPresetName(stored.preset)
+
+  return (
+    <div className="mt-5 flex flex-col gap-4" data-testid="room-target-section">
+      {previewError && (
+        <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
+          Could not preview this target: {previewError}
+        </p>
+      )}
+      <TargetLibrary
+        catalog={catalog}
+        catalogError={catalogError}
+        target={target}
+        onTarget={setTarget}
+        measured={preview?.measured}
+        predicted={preview?.corrected}
+        savedTargets={savedTargets}
+        onSaveAs={saveAs}
+      />
+      <div
+        data-testid="room-target-bar"
+        className="nf-card sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 !bg-[var(--nf-color-surface-overlay)] px-5 py-3 backdrop-blur-xl"
+      >
+        <div className="min-w-0">
+          <p className="text-[13px] font-semibold">
+            {dirty ? 'Previewing · not applied' : `Applied · ${appliedName}`}
+          </p>
+          <p className="text-[12px] text-[var(--nf-color-text-secondary)]">
+            Switching targets redesigns the filter from your measurement. It does not measure again.
+          </p>
+          {(applyState === 'error' || (applyState === 'applied' && !dirty)) && (
+            <p
+              role={applyState === 'error' ? 'alert' : 'status'}
+              className={cn(
+                'mt-0.5 text-[11px]',
+                applyState === 'error'
+                  ? 'text-[var(--nf-color-feedback-danger)]'
+                  : 'text-[var(--nf-color-feedback-live)]',
+              )}
+            >
+              {applyState === 'error'
+                ? `Could not apply: ${applyError}`
+                : `Applied to ${profile.name}.`}
+            </p>
+          )}
+        </div>
+        <Button onClick={() => void apply()} disabled={!dirty || applyState === 'applying'}>
+          {applyState === 'applying' ? 'Applying…' : 'Apply'}
+        </Button>
+      </div>
+    </div>
+  )
+}

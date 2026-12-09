@@ -5,7 +5,8 @@ import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import { Slider } from '@/components/ui/slider'
 import { presetById, TARGET_PRESETS, type TargetPresetId, type TargetValues } from '@/lib/target'
-import type { ResponsePoint } from '@/types'
+import { RoomTargetSection } from '@/components/target/RoomTargetSection'
+import type { Profile, ResponsePoint } from '@/types'
 import { cn } from '@/lib/utils'
 
 type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
@@ -19,6 +20,9 @@ type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
   onTargetPreset: (id: TargetPresetId) => void
   onTargetValues: (values: TargetValues) => void
   onSaveTarget: () => Promise<void>
+  /** The active profile; a room profile gets the room target library. */
+  activeProfile?: Profile | null
+  onRoomProfile?: (profile: Profile) => void
 }
 
 export function SoundPage({
@@ -34,6 +38,8 @@ export function SoundPage({
   onTargetPreset,
   onTargetValues,
   onSaveTarget,
+  activeProfile,
+  onRoomProfile,
   ...workspace
 }: SoundPageProps) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -93,6 +99,8 @@ export function SoundPage({
           }}
           {...workspace}
         />
+      ) : activeProfile?.correction.mode === 'room' && onRoomProfile ? (
+        <RoomTargetSection profile={activeProfile} onProfile={onRoomProfile} />
       ) : (
         <div className="mt-5 flex flex-col gap-4">
           <section className="nf-card p-5" aria-labelledby="target-presets-title">

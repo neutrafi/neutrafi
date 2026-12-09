@@ -957,6 +957,11 @@ export async function roomApplyTarget(
   if (isTauri) {
     return invokeRoom<Profile>('room_apply_target', { profileId, roomTarget })
   }
+  // Browser mock: a profile in the mock store keeps its name and filters.
+  const stored = await api.profileGet(profileId).catch(() => null)
+  if (stored?.correction.mode === 'room') {
+    return api.profileSave({ ...stored, correction: { ...stored.correction, target: roomTarget } })
+  }
   const design = browserRedesign(profileId, roomTarget)
   const saved = browserProfile('Room', {
     name: 'Room',

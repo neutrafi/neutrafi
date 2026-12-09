@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -6,6 +6,13 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'EQ', exact: true })).toBeVisible()
   await expect(page.locator('canvas[aria-label="EQ frequency response"]')).toBeVisible()
 })
+
+/** Room profiles get the room target library; the legacy target view stays on other profiles. */
+async function useFlatProfile(page: Page): Promise<void> {
+  await page.getByTestId('profile-chip').click()
+  await page.getByRole('menuitemradio', { name: /Flat/ }).click()
+  await expect(page.getByTestId('profile-chip')).toContainText('Flat')
+}
 
 test('loads the EQ console with ten graphic bands and flat response', async ({ page }) => {
   await page.getByRole('button', { name: 'Graphic', exact: true }).click()
@@ -78,9 +85,10 @@ test('rejects an unsupported APO configuration with a visible error', async ({ p
 })
 
 test('the target sub-view computes presets and fine-tune values client-side', async ({ page }) => {
+  await useFlatProfile(page)
   await page.getByRole('button', { name: 'Target', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Preference' })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Preference/ })).toHaveAttribute(
+  await expect(page.getByRole('heading', { name: 'Flat' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Flat No shelf/ })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -99,6 +107,7 @@ test('the target sub-view computes presets and fine-tune values client-side', as
 })
 
 test('Target shows Auditioning vs Saved and keeps a sticky save bar in view', async ({ page }) => {
+  await useFlatProfile(page)
   await page.getByRole('button', { name: 'Target', exact: true }).click()
   await expect(page.getByTestId('target-state-chip')).toHaveText('Saved')
   await page.getByRole('button', { name: /Bass-forward/ }).click()

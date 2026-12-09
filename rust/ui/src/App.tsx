@@ -188,6 +188,15 @@ function MainWindow() {
     setProfileError(null)
   }, [activeProfile, applyProfile, targetPreset, targetValues])
 
+  const onRoomProfile = useCallback(
+    (saved: Profile) => {
+      applyProfile(saved)
+      setProfiles((previous) => mergeProfileSummary(previous, saved))
+      setProfileError(null)
+    },
+    [applyProfile],
+  )
+
   const onSaveHeadphoneProfile = useCallback(
     async (correction: HeadphoneCorrection) => {
       const profile = makeHeadphoneProfile(correction)
@@ -231,6 +240,8 @@ function MainWindow() {
         onTargetPreset={onTargetPreset}
         onTargetValues={onTargetValues}
         onSaveTarget={onSaveTarget}
+        activeProfile={activeProfile}
+        onRoomProfile={onRoomProfile}
         onSaveHeadphoneProfile={onSaveHeadphoneProfile}
         eq={eq}
         busy={busy}
@@ -259,6 +270,8 @@ function MainShell({
   onTargetPreset,
   onTargetValues,
   onSaveTarget,
+  activeProfile,
+  onRoomProfile,
   onSaveHeadphoneProfile,
   eq,
   busy,
@@ -280,6 +293,8 @@ function MainShell({
   onTargetPreset: (id: TargetPresetId) => void
   onTargetValues: (values: TargetValues) => void
   onSaveTarget: () => Promise<void>
+  activeProfile: Profile | null
+  onRoomProfile: (profile: Profile) => void
   onSaveHeadphoneProfile: (correction: HeadphoneCorrection) => Promise<Profile>
   eq: EqController
   busy: boolean
@@ -381,6 +396,8 @@ function MainShell({
           onTargetPreset={onTargetPreset}
           onTargetValues={onTargetValues}
           onSaveTarget={onSaveTarget}
+          activeProfile={activeProfile}
+          onRoomProfile={onRoomProfile}
           onLoadSettings={eq.replaceSettings}
           onAudition={eq.audition}
           onSaveHeadphoneProfile={onSaveHeadphoneProfile}
