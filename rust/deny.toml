@@ -1,0 +1,43 @@
+# cargo-deny checks for licenses, advisories, banned crates and sources.
+# Run from rust/: cargo deny check
+# Docs: https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+# Flag unmaintained crates only when the workspace depends on them directly;
+# transitive ones need an upstream fix first.
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# Licenses that can ship inside an AGPL-3.0-only application.
+# OR expressions need one allowed license; AND expressions need all of them.
+allow = [
+    "AGPL-3.0-only",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+
+[sources.allow-org]
+# nih-plug and the plugin crates it pins by git revision.
+github = ["robbert-vdh", "RustAudio", "micahrj", "BillyDM", "nicokoch"]

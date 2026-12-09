@@ -1,5 +1,8 @@
 name: Rust global EQ
 
+# Every job is skipped while the repository is private, so no Actions minutes
+# are billed. Once the repository is public, the jobs run on push and pull
+# request automatically. "Run workflow" (workflow_dispatch) forces a run.
 on:
   push:
     paths:
@@ -9,10 +12,15 @@ on:
     paths:
       - "rust/**"
       - ".github/workflows/rust.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test:
     name: test / ${{ matrix.os }}
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +38,7 @@ jobs:
 
   frontend:
     name: frontend / React + Vite
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -58,8 +67,9 @@ jobs:
       - name: Build
         run: npm run build
 
-  desktop:
-    name: desktop check / macOS
+  workspace:
+    name: workspace clippy + test / macOS
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -69,8 +79,25 @@ jobs:
           cache: npm
           cache-dependency-path: rust/ui/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build frontend
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build frontend (embedded by the desktop app)
         working-directory: rust/ui
         run: npm ci && npm run build
-      - name: Build check
-        run: cargo check --manifest-path rust/Cargo.toml -p neutrafi-desktop
+      - name: Clippy
+        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --manifest-path rust/Cargo.toml --workspace
+
+  deny:
+    name: cargo-deny (licenses, advisories, sources)
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: rust/Cargo.toml
