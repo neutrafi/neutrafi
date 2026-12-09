@@ -8,7 +8,7 @@ import {
 } from '@/lib/survey'
 import type { RoomCurveInfo } from '@/lib/roomApi'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
-import { phoneMapPoint, runRemoteAction, surveyRemoteView } from './remoteView'
+import { phoneMapFromPair, phoneMapPoint, runRemoteAction, surveyRemoteView } from './remoteView'
 
 function stateAt(step: number, patch: Partial<SurveyState> = {}): SurveyState {
   return { ...createInitialState(createDraft()), status: 'active', stepIndex: step, ...patch }
@@ -59,6 +59,15 @@ describe('phoneMapPoint', () => {
   })
 })
 
+describe('phoneMapFromPair', () => {
+  it('places pair-frame points like the desktop places the dot', () => {
+    // Speakers 2 m apart: the left speaker is the map's left speaker, and one
+    // spacing in front of the middle is the map's seat.
+    expect(phoneMapFromPair(0, 0, 2)).toEqual({ xM: 1.1, yM: 0.7 })
+    expect(phoneMapFromPair(1, 2, 2)).toEqual({ xM: 3, yM: 2.9 })
+  })
+})
+
 describe('surveyRemoteView', () => {
   it('lists the setup to confirm', () => {
     const view = surveyRemoteView(stateAt(STEP_INDEX.setup), null, null)
@@ -84,6 +93,22 @@ describe('surveyRemoteView', () => {
 
     const enough = surveyRemoteView(withCaptured(stateAt(STEP_INDEX.measure), 5), null, null)
     expect(enough?.actions).toContain('stop_here')
+  })
+
+  it('rings follow the measured seat once locating has found the speakers', () => {
+    const base = withCaptured(stateAt(STEP_INDEX.measure, { seatAnchor: { xM: 1, yM: 2 } }), 1)
+    const tracking = {
+      running: true,
+      grille: { spacingM: 2, swapped: false },
+      position: null,
+    } as unknown as Parameters<typeof surveyRemoteView>[1]
+    const rings = surveyRemoteView(base, tracking, null)?.data.rings as Array<{
+      xM: number
+      yM: number
+    }>
+    // The seat ring sits on the anchor, the next one 40 cm to its left.
+    expect(rings[0]).toMatchObject({ xM: 3, yM: 2.9 })
+    expect(rings[1].xM).toBeCloseTo(3 - 0.4 * 1.9)
   })
 
   it('asks to hold still while a spot is measured', () => {

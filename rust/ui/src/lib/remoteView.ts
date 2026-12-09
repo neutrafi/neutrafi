@@ -25,6 +25,7 @@ import {
   withRoomPreset,
 } from '@/lib/roomTargets'
 import { isTauri } from '@/lib/api'
+import { RING_RADIUS_M, ringCentres } from '@/lib/autoCapture'
 import type { RemoteActionId, RemoteActionNotice, RemoteViewId } from '@/lib/remoteViewApi'
 
 /* ------------------------------------------------------------------ */
@@ -45,12 +46,11 @@ export function remoteFollows(state: SurveyState): boolean {
 /** The layout's seat spot (SPOT_LAYOUTS) and the phone map's (LOCAL_PROTOCOL §7). */
 const LAYOUT_SEAT = { x: 3.0, y: 2.76 }
 const MAP_SEAT = { x: 3.0, y: 2.9 }
+const MAP_LEFT = { x: 1.1, y: 0.7 }
 const MAP_SPACING_M = 3.8
 const MAP_SEAT_DEPTH_M = 2.2
 /** Speaker spacing assumed before the grille measures it. */
 const DEFAULT_SPACING_M = 2.7
-/** Ring radius, in real metres. */
-export const RING_RADIUS_M = 0.08
 
 const round = (value: number) => Math.round(value * 1000) / 1000
 
@@ -68,6 +68,17 @@ export function phoneMapPoint(
   return {
     xM: round(MAP_SEAT.x + ((x - LAYOUT_SEAT.x) * MAP_SPACING_M) / spacingM),
     yM: round(MAP_SEAT.y + ((y - LAYOUT_SEAT.y) * MAP_SEAT_DEPTH_M) / spacingM),
+  }
+}
+
+/**
+ * A grille-pair point (left speaker at 0,0, y toward the listener) on the
+ * phone map, placed exactly as the desktop places the live dot.
+ */
+export function phoneMapFromPair(xM: number, yM: number, spacingM: number) {
+  return {
+    xM: round(MAP_LEFT.x + (xM * MAP_SPACING_M) / spacingM),
+    yM: round(MAP_LEFT.y + (yM * MAP_SEAT_DEPTH_M) / spacingM),
   }
 }
 
@@ -299,13 +310,24 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
   const live = Boolean(tracking?.running && tracking.grille)
   const dot = tracking?.position?.dot ?? null
   const spacingM = tracking?.grille?.spacingM ?? DEFAULT_SPACING_M
+  // Once the seat is measured with locating on, rings sit around the real seat
+  // in the dot's own frame, so the phone's dot and rings agree.
+  const anchored = tracking?.grille
+    ? ringCentres(state.draft.points, state.seatAnchor ?? null)
+    : null
+  const centres = new Map(anchored?.map((centre) => [centre.id, centre]))
   const rings = state.draft.points
     .filter((point) => !point.skipped)
-    .map((point) => ({
-      ...phoneMapPoint(point.x, point.y, spacingM),
-      radiusM: round((RING_RADIUS_M * MAP_SPACING_M) / spacingM),
-      state: point.captured ? 'done' : point.id === next?.id ? 'next' : 'todo',
-    }))
+    .map((point) => {
+      const centre = centres.get(point.id)
+      return {
+        ...(centre
+          ? phoneMapFromPair(centre.xM, centre.yM, spacingM)
+          : phoneMapPoint(point.x, point.y, spacingM)),
+        radiusM: round((RING_RADIUS_M * MAP_SPACING_M) / spacingM),
+        state: point.captured ? 'done' : point.id === next?.id ? 'next' : 'todo',
+      }
+    })
   const room = state.analysis?.room as RoomAnalysis | undefined
   const settle = state.convergence ?? room?.convergence ?? null
   const status =
