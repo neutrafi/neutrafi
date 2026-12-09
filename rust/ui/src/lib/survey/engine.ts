@@ -1,0 +1,690 @@
+import { ApiError } from '@/lib/api'
+import { measureErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
+import type { MeasureInputDevice } from '@/lib/measureApi'
+import type {
+  AnalysisResult,
+  CaptureSummary,
+  CorrectionDesign,
+  ImportedMicInfo,
+  LevelReading,
+  SavedRoomProfile,
+  SurveyBusy,
+  SurveyCapture,
+  SurveyChannel,
+  SurveyDraft,
+  SurveyEngine,
+  SurveyPoint,
+  SurveyState,
+  VerificationResult,
+} from './types'
+import { STEP_INDEX } from './flow'
+import {
+  DRAFT_STORAGE_KEY,
+  clearSavedDraft,
+  loadSavedDraft,
+  saveRoomProfile,
+  writeJson,
+} from './storage'
+import { createDemoDraft, createDraft } from './draft'
+import {
+  canGoToStep,
+  channelLabel,
+  createInitialState,
+  pointChannelDone,
+  pointChannelsComplete,
+  requiredChannels,
+  suggestedPoint,
+} from './selectors'
+import { buildAnalysis, buildDesign } from './curves'
+import { normalizePermission, surveyReducer } from './reducer'
+import type { SurveyAction } from './reducer'
+
+export interface SurveyProviderInput {
+  draft: SurveyDraft
+  analysis: AnalysisResult | null
+  design: CorrectionDesign | null
+  verification: VerificationResult | null
+}
+
+/**
+ * Optional real-backend hooks. The mock engine falls back to its deterministic
+ * builders when a hook is absent, so browser mode keeps working unchanged.
+ */
+export interface SurveyCaptureOutcome {
+  capture: SurveyCapture | null
+  summary: CaptureSummary
+  analysisHint?: { directDelayMs: number | null; snrDb: number | null; rt60S: number | null }
+}
+
+export interface SurveyVerificationOutcome {
+  verification: VerificationResult
+}
+
+export interface SurveyProviders {
+  analyze?(
+    draft: SurveyDraft,
+    captures: SurveyCapture[],
+  ): Promise<{ analysis: AnalysisResult; design?: CorrectionDesign | null }>
+  design?(draft: SurveyDraft, analysis: AnalysisResult): Promise<CorrectionDesign>
+  save?(input: SurveyProviderInput): Promise<SavedRoomProfile>
+  demo?(
+    draft: SurveyDraft,
+  ): Promise<{ draft: SurveyDraft; analysis: AnalysisResult; design: CorrectionDesign | null }>
+  restore?(draft: SurveyDraft): Promise<{
+    restored: SurveyCapture[]
+    failures: Array<{ position: string; channel: string; reason: string }>
+  }>
+  /** Live measurement hooks; absent in the plain mock engine. */
+  listInputs?(): Promise<MeasureInputDevice[]>
+  permission?(): Promise<{ status: string; authorized: boolean }>
+  requestPermission?(): Promise<{ status: string; authorized: boolean }>
+  defaultOutput?(): Promise<{ uid: string; outputChannels?: number } | null>
+  levelCheck?(
+    draft: SurveyDraft,
+    onLevel?: (levelDb: number) => void,
+    onProgress?: (progress: number) => void,
+  ): Promise<LevelReading>
+  capture?(
+    draft: SurveyDraft,
+    point: SurveyPoint,
+    channel: SurveyChannel,
+    onLevel?: (levelDb: number) => void,
+    onProgress?: (progress: number) => void,
+  ): Promise<SurveyCaptureOutcome>
+  cancelCapture?(): Promise<void>
+  /** Free the desktop-side IRs when the survey is cancelled or completed. */
+  release?(draft: SurveyDraft): Promise<void>
+  verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
+  importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
+}
+
+export interface SurveyEngineOptions {
+  tickMs?: number
+  ticks?: number
+  persist?: boolean
+  initialDraft?: SurveyDraft | null
+  providers?: SurveyProviders
+}
+
+/**
+ * Deterministic mock implementation. Every simulated run advances a progress
+ * value on a timer, then resolves into the same state the real engine will
+ * produce. `tickMs` is injectable so tests stay fast.
+ */
+export function createMockSurveyEngine(options: SurveyEngineOptions = {}): SurveyEngine {
+  const tickMs = Math.max(1, options.tickMs ?? 70)
+  const ticks = Math.max(2, options.ticks ?? 10)
+  const persist = options.persist ?? true
+  const providers = options.providers
+  let state = createInitialState(options.initialDraft ?? loadSavedDraft() ?? createDraft())
+  const listeners = new Set<(state: SurveyState) => void>()
+  let timer: ReturnType<typeof setInterval> | null = null
+  let levelTimer: ReturnType<typeof setInterval> | null = null
+  /** Captured IRs stay in memory: never persisted and never rendered raw. */
+  const captures = new Map<string, SurveyCapture>()
+
+  const emit = () => {
+    for (const listener of listeners) listener(state)
+  }
+  const persistDraft = () => {
+    if (!persist) return
+    if (state.status === 'active') writeJson(DRAFT_STORAGE_KEY, state.draft)
+  }
+  const commit = (action: SurveyAction) => {
+    state = surveyReducer(state, action)
+    persistDraft()
+    emit()
+  }
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearInterval(timer)
+      timer = null
+    }
+    if (levelTimer !== null) {
+      clearInterval(levelTimer)
+      levelTimer = null
+    }
+  }
+  const run = (
+    busy: Exclude<SurveyBusy, null>,
+    done: () => void,
+    progressAction: (progress: number) => SurveyAction,
+  ) =>
+    new Promise<void>((resolve) => {
+      clearTimer()
+      commit({ type: 'busy', busy, progress: 0 })
+      let step = 0
+      timer = setInterval(() => {
+        step += 1
+        const progress = Math.round((step / ticks) * 100)
+        commit(progressAction(progress))
+        if (step >= ticks) {
+          clearTimer()
+          done()
+          emit()
+          resolve()
+        }
+      }, tickMs)
+    })
+  const providerError = (error: unknown) => (error instanceof Error ? error.message : String(error))
+  const runProvider = <T>(
+    busy: Exclude<SurveyBusy, null>,
+    task: () => Promise<T>,
+    done: (value: T) => void,
+  ) =>
+    new Promise<void>((resolve) => {
+      clearTimer()
+      commit({ type: 'busy', busy, progress: 10 })
+      void task()
+        .then((value) => {
+          done(value)
+          emit()
+          resolve()
+        })
+        .catch((error: unknown) => {
+          commit({ type: 'error', message: providerError(error) })
+          resolve()
+        })
+    })
+  const analyzeWithProvider = () => {
+    if (!providers?.analyze) {
+      return run(
+        'analysis',
+        () => commit({ type: 'analysisDone' }),
+        (progress) => ({ type: 'analysisProgress', progress }),
+      )
+    }
+    return runProvider(
+      'analysis',
+      () => providers.analyze!(state.draft, Array.from(captures.values())),
+      (result) => {
+        commit({ type: 'analysisDone', analysis: result.analysis })
+        if (result.design) commit({ type: 'designDone', design: result.design })
+      },
+    )
+  }
+  const autoAnalyze = () => {
+    void analyzeWithProvider()
+  }
+  const persistSaved = (saved: SavedRoomProfile) => {
+    commit({ type: 'saveProfile', saved })
+    if (state.savedProfile) saveRoomProfile(state.savedProfile)
+  }
+  const saveWithProvider = () => {
+    if (!providers?.save) {
+      commit({ type: 'saveProfile' })
+      if (state.savedProfile) saveRoomProfile(state.savedProfile)
+      return
+    }
+    return runProvider(
+      'save',
+      () =>
+        providers.save!({
+          draft: state.draft,
+          analysis: state.analysis,
+          design: state.design,
+          verification: state.verification,
+        }),
+      persistSaved,
+    )
+  }
+  const runMeasured = <T>(
+    busy: Exclude<SurveyBusy, null>,
+    task: () => Promise<T>,
+    done: (value: T) => void,
+  ) =>
+    new Promise<void>((resolve) => {
+      clearTimer()
+      commit({ type: 'busy', busy, progress: 5 })
+      let progress = 5
+      levelTimer = setInterval(() => {
+        progress = Math.min(92, progress + 4)
+        commit({ type: 'busy', busy, progress })
+      }, 150)
+      void task()
+        .then((value) => {
+          clearTimer()
+          done(value)
+          emit()
+        })
+        .catch((error: unknown) => {
+          clearTimer()
+          commit({ type: 'liveLevel', levelDb: null })
+          commit({ type: 'error', message: measureErrorCopy(error) })
+        })
+        .finally(() => resolve())
+    })
+  const verifyRun = () => {
+    if (!providers?.verify) {
+      return run(
+        'verify',
+        () => commit({ type: 'verifyDone' }),
+        (progress) => ({ type: 'verifyProgress', progress }),
+      )
+    }
+    return runMeasured(
+      'verify',
+      () => providers.verify!(state.draft, state.design),
+      (result) => commit({ type: 'verificationMeasured', verification: result.verification }),
+    )
+  }
+  const levelTask = () => {
+    if (!providers?.levelCheck) {
+      return run(
+        'level',
+        () => commit({ type: 'levelDone' }),
+        (progress) => ({ type: 'busy', busy: 'level', progress }),
+      )
+    }
+    return runMeasured(
+      'level',
+      () => providers.levelCheck!(state.draft, (levelDb) => commit({ type: 'liveLevel', levelDb })),
+      (reading) => commit({ type: 'levelReading', reading }),
+    )
+  }
+  const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`
+  /** Restore only recordings that actually survived on disk. */
+  const restoreCaptures = () => {
+    if (!providers?.restore) return
+    const surveyId = state.draft.id
+    commit({ type: 'busy', busy: 'capture' })
+    void providers
+      .restore(state.draft)
+      .then((result) => {
+        if (state.status !== 'active' || state.draft.id !== surveyId) return
+        captures.clear()
+        const accepted = result.restored.filter((capture) => {
+          const point = state.draft.points.find((item) => item.id === capture.pointId)
+          if (!point || capture.handle !== `${surveyId}/${capture.pointId}/${capture.channel}`) {
+            return false
+          }
+          // The desktop has already picked the newest recording per position, so
+          // a phone recording is accepted even when the draft never saved it.
+          if (capture.channel === 'both') return true
+          return (
+            requiredChannels(state).includes(capture.channel) &&
+            (pointChannelDone(point, capture.channel) || (point.captured && !point.channels))
+          )
+        })
+        for (const capture of accepted)
+          captures.set(captureKey(capture.pointId, capture.channel), capture)
+        commit({ type: 'restored', captures: accepted, failures: result.failures })
+      })
+      .catch((error: unknown) => {
+        if (state.status !== 'active' || state.draft.id !== surveyId) return
+        const reason = providerError(error)
+        const failures = state.draft.points.flatMap((point) =>
+          requiredChannels(state)
+            .filter(
+              (channel) => pointChannelDone(point, channel) || (point.captured && !point.channels),
+            )
+            .map((channel) => ({ position: point.id, channel, reason })),
+        )
+        commit({ type: 'restored', captures: [], failures })
+      })
+  }
+  const captureTask = (pointId?: string, onlyChannel?: SurveyChannel) => {
+    const point = pointId
+      ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
+      : suggestedPoint(state)
+    if (!point) return Promise.resolve()
+    if (!providers?.capture) {
+      return run(
+        'capture',
+        () => commit({ type: 'captureDone' }),
+        (progress) => ({ type: 'captureProgress', progress }),
+      )
+    }
+    const pending = requiredChannels(state).filter(
+      (channel) => (!onlyChannel || channel === onlyChannel) && !pointChannelDone(point, channel),
+    )
+    if (pending.length === 0) return Promise.resolve()
+    clearTimer()
+    commit({ type: 'beginCapture' })
+    commit({ type: 'liveLevel', levelDb: null })
+    let progress = 0
+    timer = setInterval(() => {
+      progress = Math.min(95, progress + 4)
+      commit({ type: 'captureProgress', progress })
+    }, 150)
+    return (async () => {
+      let last: CaptureSummary | undefined
+      for (let index = 0; index < pending.length; index += 1) {
+        const channel = pending[index]
+        const base = (index / pending.length) * 100
+        const outcome = await providers.capture!(
+          state.draft,
+          point,
+          channel,
+          (levelDb) => commit({ type: 'liveLevel', levelDb }),
+          (value) =>
+            commit({
+              type: 'captureProgress',
+              progress: Math.max(
+                progress,
+                Math.min(99, Math.round(base + (value * 100) / pending.length)),
+              ),
+            }),
+        )
+        if (!outcome.capture) {
+          throw new ApiError({
+            code: 'measure.no_signal',
+            message: `The ${channelLabel(channel)} sweep finished without a usable capture.`,
+          })
+        }
+        captures.set(captureKey(point.id, channel), outcome.capture)
+        last = outcome.summary
+        commit({
+          type: 'captureChannelDone',
+          summary: outcome.summary,
+          pointId: point.id,
+          channel,
+        })
+      }
+      clearTimer()
+      const current = state.draft.points.find((candidate) => candidate.id === point.id)
+      if (!current || !pointChannelsComplete(state, current)) {
+        commit({ type: 'captureSettled', summary: last })
+      }
+    })().catch((error: unknown) => {
+      clearTimer()
+      const apiError = normalizeMeasureError(error)
+      commit({
+        type: 'captureFailed',
+        message: measureErrorCopy(error),
+        cancelled: apiError.code === 'measure.cancelled',
+        channel: onlyChannel,
+      })
+    })
+  }
+  const loadDevicesTask = async () => {
+    if (!providers?.listInputs && !providers?.permission) return
+    commit({ type: 'devicesLoading' })
+    commit({ type: 'permissionBusy' })
+    try {
+      const devices = providers.listInputs ? await providers.listInputs() : state.inputs
+      const permission = providers.permission ? await providers.permission() : null
+      const output = providers.defaultOutput
+        ? await providers.defaultOutput().catch(() => null)
+        : null
+      commit({
+        type: 'devicesLoaded',
+        devices,
+        outputUid: output?.uid ?? null,
+        outputChannels: output?.outputChannels,
+        permission: permission
+          ? normalizePermission(permission.authorized ? 'authorized' : permission.status)
+          : null,
+      })
+    } catch (error: unknown) {
+      commit({ type: 'devicesFailed', message: measureErrorCopy(error) })
+      commit({ type: 'permissionLoaded', status: 'unknown' })
+    }
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    startSurvey(flow) {
+      clearTimer()
+      void providers?.release?.(state.draft).catch(() => undefined)
+      captures.clear()
+      clearSavedDraft()
+      commit({ type: 'start', flow })
+    },
+    resumeSurvey() {
+      clearTimer()
+      captures.clear()
+      commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
+      restoreCaptures()
+    },
+    loadDevices: loadDevicesTask,
+    async requestPermission() {
+      if (!providers?.requestPermission) return
+      commit({ type: 'permissionBusy' })
+      try {
+        const result = await providers.requestPermission()
+        const status = normalizePermission(result.authorized ? 'authorized' : result.status)
+        commit({ type: 'permissionLoaded', status })
+        if (status === 'authorized') await loadDevicesTask()
+        else {
+          commit({
+            type: 'error',
+            message:
+              'Microphone access was not granted. Open System Settings › Privacy & Security › Microphone and enable Neutrafi.',
+          })
+        }
+      } catch (error: unknown) {
+        commit({ type: 'permissionLoaded', status: 'denied' })
+        commit({ type: 'error', message: measureErrorCopy(error) })
+      }
+    },
+    setInput(uid) {
+      const device = state.inputs.find((candidate) => candidate.uid === uid)
+      if (!device) return
+      commit({
+        type: 'setSetup',
+        patch: {
+          input: device.name,
+          inputUid: device.uid,
+          sampleRate: Math.round(device.nominalSampleRate),
+          inputChannels: device.inputChannels,
+        },
+      })
+    },
+    async importMic(text, fileName) {
+      if (!providers?.importMic) return false
+      try {
+        const mic = await providers.importMic(text, fileName)
+        commit({ type: 'micImported', mic })
+        return true
+      } catch (error: unknown) {
+        commit({ type: 'error', message: normalizeMeasureError(error).message })
+        return false
+      }
+    },
+    async cancelCapture() {
+      if (state.busy !== 'capture' && state.busy !== 'level' && state.busy !== 'verify') return
+      if (providers?.cancelCapture) {
+        await providers.cancelCapture().catch(() => undefined)
+        return
+      }
+      clearTimer()
+      commit({ type: 'pause' })
+    },
+    async retryPoint(id, channel) {
+      if (state.busy) return
+      const channels = channel ? [channel] : requiredChannels(state)
+      for (const candidate of channels) captures.delete(captureKey(id, candidate))
+      commit({ type: 'uncapturePoint', id, channel })
+      if (state.stepIndex !== STEP_INDEX.measure) {
+        if (!canGoToStep(state, STEP_INDEX.measure)) return
+        commit({ type: 'goto', index: STEP_INDEX.measure })
+      }
+      await captureTask(id, channel)
+    },
+    async startDemo() {
+      clearTimer()
+      captures.clear()
+      commit({ type: 'start' })
+      if (providers?.demo) {
+        await runProvider(
+          'analysis',
+          () => providers.demo!(state.draft),
+          (result) =>
+            commit({
+              type: 'demoLoaded',
+              draft: result.draft,
+              analysis: result.analysis,
+              design: result.design,
+            }),
+        )
+        return
+      }
+      const draft = createDemoDraft(state.draft)
+      const analysis = buildAnalysis(draft)
+      commit({
+        type: 'demoLoaded',
+        draft,
+        analysis,
+        design: buildDesign(draft, analysis),
+      })
+    },
+    exitSurvey(keepDraft) {
+      clearTimer()
+      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
+        void providers?.cancelCapture?.().catch(() => undefined)
+      }
+      // "Keep draft & exit" is a pause: keep the desktop IRs alive so the
+      // survey can resume in this session. Discarding frees them immediately.
+      if (!keepDraft) void providers?.release?.(state.draft).catch(() => undefined)
+      captures.clear()
+      commit({ type: 'exit', keepDraft })
+      if (!keepDraft) clearSavedDraft()
+    },
+    goToStep(index) {
+      commit({ type: 'goto', index })
+    },
+    next() {
+      const before = state.stepIndex
+      commit({ type: 'next' })
+      if (state.stepIndex === before && state.error) return
+      if (state.stepIndex === STEP_INDEX.analyze && state.busy === 'analysis' && !state.analysis) {
+        autoAnalyze()
+      }
+    },
+    back() {
+      commit({ type: 'back' })
+    },
+    setBudget(budget) {
+      captures.clear()
+      commit({ type: 'setBudget', budget })
+    },
+    setSetup(patch) {
+      commit({ type: 'setSetup', patch })
+    },
+    setMic(micId, orientation) {
+      commit({ type: 'setMic', micId, orientation })
+    },
+    setLevelState(level) {
+      commit({ type: 'setLevel', level })
+    },
+    checkLevel: levelTask,
+    toggleAnchor(id) {
+      commit({ type: 'toggleAnchor', id })
+    },
+    testChirps() {
+      commit({ type: 'testChirps' })
+    },
+    startCapturing() {
+      commit({ type: 'beginCapture' })
+    },
+    capturePoint: captureTask,
+    pause() {
+      clearTimer()
+      commit({ type: 'pause' })
+    },
+    finishEarly() {
+      commit({ type: 'finishEarly' })
+      if (state.busy === 'analysis' && !state.analysis) autoAnalyze()
+    },
+    skipPoint(id) {
+      captures.delete(id)
+      commit({ type: 'skipPoint', id })
+    },
+    togglePoint(id) {
+      commit({ type: 'togglePoint', id })
+    },
+    addPoints() {
+      commit({ type: 'addPoints' })
+    },
+    analyze() {
+      return analyzeWithProvider()
+    },
+    setTargetPreset(preset) {
+      commit({ type: 'setTargetPreset', preset })
+    },
+    setTargetValues(values) {
+      commit({ type: 'setTargetValues', values })
+    },
+    setCorrection(patch) {
+      commit({ type: 'setCorrection', patch })
+    },
+    designCorrection() {
+      if (!providers?.design) {
+        return run(
+          'design',
+          () => commit({ type: 'designDone' }),
+          (progress) => ({ type: 'designProgress', progress }),
+        )
+      }
+      const analysis = state.analysis ?? buildAnalysis(state.draft)
+      return runProvider(
+        'design',
+        () => providers.design!(state.draft, analysis),
+        (design) => commit({ type: 'designDone', design }),
+      )
+    },
+    togglePreview(active = true) {
+      commit({
+        type: 'error',
+        message: active ? 'Preview only, not saved' : 'Preview stopped',
+      })
+    },
+    saveProfile() {
+      return saveWithProvider()
+    },
+    saveAndVerify() {
+      if (!providers?.save) {
+        commit({ type: 'saveProfile' })
+        if (state.savedProfile) saveRoomProfile(state.savedProfile)
+        commit({ type: 'next' })
+        void verifyRun()
+        return
+      }
+      return (async () => {
+        await saveWithProvider()
+        if (!state.savedProfile) return
+        commit({ type: 'next' })
+        await verifyRun()
+      })()
+    },
+    verify: verifyRun,
+    setVerificationOutcome(outcome) {
+      commit({ type: 'setVerificationOutcome', outcome })
+    },
+    acceptVerification() {
+      commit({ type: 'acceptVerification' })
+      const profile = state.savedProfile
+      if (profile) saveRoomProfile(profile)
+      void providers?.release?.(state.draft).catch(() => undefined)
+      captures.clear()
+      clearSavedDraft()
+    },
+    openPhone() {
+      commit({ type: 'phoneOpen' })
+    },
+    pairPhone() {
+      commit({ type: 'phonePaired' })
+    },
+    failPhone() {
+      commit({ type: 'phoneFailed' })
+    },
+    closePhone() {
+      commit({ type: 'phoneClose' })
+    },
+    dismissError() {
+      commit({ type: 'dismissError' })
+    },
+    dispose() {
+      clearTimer()
+      if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
+        void providers?.cancelCapture?.().catch(() => undefined)
+      }
+      listeners.clear()
+    },
+  }
+}
