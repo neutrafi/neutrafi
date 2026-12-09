@@ -93,6 +93,7 @@ export type SurveyAction =
   | { type: 'back' }
   | { type: 'setArea'; area: SurveyArea }
   | { type: 'setSetup'; patch: Partial<SurveySetup> & { name?: string; seat?: string } }
+  | { type: 'swapOutputChannels' }
   | { type: 'setMic'; micId: string; orientation: 0 | 30 | 90 }
   | { type: 'setLevel'; level: LevelState }
   | { type: 'levelReading'; reading: LevelReading }
@@ -338,6 +339,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
       return withDraft(state, draft)
     }
+    case 'swapOutputChannels':
+      return withDraft(state, {
+        ...state.draft,
+        setup: { ...state.draft.setup, outputSwapped: !state.draft.setup.outputSwapped },
+      })
     case 'setMic':
       return withDraft(state, {
         ...state.draft,

@@ -166,7 +166,13 @@ export function continueHint(state: SurveyState): string | null {
     case 'levels':
       return state.level.state === 'good' ? null : 'Get a good level before continuing.'
     case 'speakers':
-      return state.draft.anchors.length >= 2 ? null : 'At least two reference points are needed.'
+      // The grille check confirms speakers into the draft; the phone flow
+      // waits for both of them. The manual check keeps the reference-point rule.
+      return state.draft.anchors.length >= 2
+        ? null
+        : state.draft.setup.micSource === 'phone' && state.phone === 'paired'
+          ? 'Waiting for both speakers.'
+          : 'At least two reference points are needed.'
     case 'area':
       return null
     case 'measure':

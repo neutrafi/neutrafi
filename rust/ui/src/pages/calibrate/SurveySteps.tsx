@@ -15,7 +15,7 @@ import { roomPresetName } from '@/lib/roomTargets'
 import { SetupStep } from './steps/SetupStep'
 import { MicStep } from './steps/MicStep'
 import { LevelStep } from './steps/LevelStep'
-import { AnchorsStep } from './steps/AnchorsStep'
+import { SpeakersStep } from './steps/SpeakersStep'
 import { AreaStep } from './steps/AreaStep'
 import { MeasureStep } from './steps/MeasureStep'
 import { AnalysisStep } from './steps/AnalysisStep'
@@ -35,8 +35,9 @@ export function SurveyStepBody({
 }) {
   switch (state.stepIndex) {
     case STEP_INDEX.speakers:
-      // Stand-in until the grille hold lands: today's reference points.
-      return <AnchorsStep state={state} engine={engine} />
+      // The grille hold finds the speakers; without live locating the step
+      // falls back to a check the person drives.
+      return <SpeakersStep state={state} engine={engine} />
     case STEP_INDEX.levels:
       return <LevelStep state={state} engine={engine} />
     case STEP_INDEX.area:

@@ -81,6 +81,8 @@ export interface SurveySetup {
   inputChannels?: number
   outputChannels?: number
   outputPair?: number
+  /** The grille check found left and right reversed on the pair; swaps it. */
+  outputSwapped?: boolean
   /** `stereo` measures left then right; `both` measures the summed response. */
   channelMode: SurveyChannelMode
   timing: TimingReference
@@ -543,6 +545,8 @@ export interface SurveyEngine {
   back(): void
   setArea(area: SurveyArea): void
   setSetup(patch: Partial<SurveySetup> & { name?: string; seat?: string }): void
+  /** Swap the survey's left and right output channels. */
+  swapOutputChannels(): void
   setMic(micId: string, orientation: 0 | 30 | 90): void
   setLevelState(state: LevelState): void
   checkLevel(): Promise<void>

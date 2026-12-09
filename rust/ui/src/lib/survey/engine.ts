@@ -600,6 +600,9 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     setSetup(patch) {
       commit({ type: 'setSetup', patch })
     },
+    swapOutputChannels() {
+      commit({ type: 'swapOutputChannels' })
+    },
     setMic(micId, orientation) {
       commit({ type: 'setMic', micId, orientation })
     },

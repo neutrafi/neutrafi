@@ -8,6 +8,7 @@ import {
   buildVerification,
   canContinue,
   capturedPoints,
+  continueHint,
   stopRule,
   channelDelayFor,
   createDraft,
@@ -243,6 +244,28 @@ describe('survey mock data', () => {
   it('exposes a room curve for every chart series', () => {
     expect(mockRoomCurve('measured-left')).toHaveLength(mockRoomCurve('target').length)
     expect(mockRoomCurve('after').length).toBe(mockRoomCurve('before').length)
+  })
+})
+
+describe('output channel swap', () => {
+  it('swaps the survey left/right output channels and swaps back', () => {
+    let state = started()
+    expect(state.draft.setup.outputSwapped ?? false).toBe(false)
+    state = surveyReducer(state, { type: 'swapOutputChannels' })
+    expect(state.draft.setup.outputSwapped).toBe(true)
+    state = surveyReducer(state, { type: 'swapOutputChannels' })
+    expect(state.draft.setup.outputSwapped).toBe(false)
+  })
+
+  it('follows the phone flow hint on the speakers step', () => {
+    let state = apply(started(), { type: 'setSetup', patch: { micSource: 'phone' } })
+    state = surveyReducer(state, { type: 'phonePaired' })
+    state = apply(state, { type: 'next' })
+    expect(state.stepIndex).toBe(STEP_INDEX.speakers)
+    expect(canContinue(state)).toBe(true)
+    state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
+    expect(canContinue(state)).toBe(false)
+    expect(continueHint(state)).toBe('Waiting for both speakers.')
   })
 })
 
