@@ -43,6 +43,20 @@ export function remoteFollows(state: SurveyState): boolean {
   return isTauri && state.draft.setup.micSource === 'phone' && state.status === 'active'
 }
 
+/**
+ * Live locating runs from finding the speakers until measuring ends, only with
+ * a joined phone streaming its mic (positions guide only).
+ */
+export function liveLocating(state: SurveyState, tauri = isTauri): boolean {
+  return (
+    tauri &&
+    state.draft.setup.micSource === 'phone' &&
+    state.phone === 'paired' &&
+    state.stepIndex >= STEP_INDEX.speakers &&
+    state.stepIndex <= STEP_INDEX.measure
+  )
+}
+
 /** The layout's seat spot (SPOT_LAYOUTS) and the phone map's (LOCAL_PROTOCOL §7). */
 const LAYOUT_SEAT = { x: 3.0, y: 2.76 }
 const MAP_SEAT = { x: 3.0, y: 2.9 }

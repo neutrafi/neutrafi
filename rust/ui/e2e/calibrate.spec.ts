@@ -66,20 +66,16 @@ test('shows the v2 window chrome on the setup step', async ({ page }) => {
   await expect(page.getByTestId('survey-phase-apply')).toContainText('Listen & apply')
 })
 
-test('opens the phone hand-off sheet from the area step onward', async ({ page }) => {
+test('a wired mic measures on the Mac without a phone hand-off', async ({ page }) => {
   await startSurvey(page)
   // Setup → Speakers → Levels → Area.
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
   await continueTo(page, 'Where do you listen?')
-  await page.getByRole('button', { name: 'Continue on phone' }).last().click()
-  const sheet = page.getByTestId('phone-handoff-sheet')
-  await expect(sheet).toBeVisible()
-  await expect(sheet.getByText('Waiting for your phone…')).toBeVisible()
-  await sheet.getByRole('button', { name: 'Simulate pairing' }).click()
-  await expect(sheet.getByText('Pixel 8 connected')).toBeVisible()
-  await sheet.getByRole('button', { name: 'Continue on desktop' }).click()
-  await expect(sheet).toHaveCount(0)
+  // The phone is chosen as the mic in Setup; nothing switches to it midway.
+  await expect(page.getByRole('button', { name: 'Continue on phone' })).toHaveCount(0)
+  await expect(page.getByTestId('phone-mic-status')).toHaveCount(0)
+  await expect(page.getByTestId('phone-handoff-sheet')).toHaveCount(0)
 })
 
 test('moves the step rail with the keyboard and keeps a cancelled draft', async ({ page }) => {

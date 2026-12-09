@@ -96,13 +96,16 @@ test('a phone microphone skips the level step and opens the pairing sheet', asyn
   await expect(page.getByTestId('mic-source-note')).toContainText('pair your phone')
   await expect(page.getByTestId('setup-row-microphone')).toContainText('Uncalibrated phone')
   await continueTo(page, 'Find your speakers')
-  await page.getByTestId('survey-primary').click()
-  // Levels is skipped; the sheet opens where measuring starts.
-  await expect(page.getByRole('heading', { level: 1, name: 'Where do you listen?' })).toBeVisible()
+  // The sheet opens once Setup is confirmed, where the phone measurement starts.
   const sheet = page.getByTestId('phone-handoff-sheet')
   await expect(sheet).toBeVisible()
   await expect(page.getByTestId('phone-handoff-code')).toContainText('428')
-  await sheet.getByRole('button', { name: 'Use desktop mic' }).click()
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(sheet).toHaveCount(0)
+  await expect(page.getByTestId('phone-mic-status')).toContainText('Waiting for your phone')
+  await page.getByTestId('survey-primary').click()
+  // Levels is skipped.
+  await expect(page.getByRole('heading', { level: 1, name: 'Where do you listen?' })).toBeVisible()
   await expect(sheet).toHaveCount(0)
 })
 

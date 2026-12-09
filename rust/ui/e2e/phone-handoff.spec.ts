@@ -1,32 +1,40 @@
 import { expect, test } from '@playwright/test'
+import { captureSpots, continueTo, startSurvey } from './survey-helpers'
 
-test('phone hand-off shows pairing, connection and per-position capture status', async ({
-  page,
-}) => {
-  await page.goto('/calibrate/survey?mode=new')
-  await expect(page.getByTestId('room-survey')).toBeVisible()
-  // Setup → Speakers → Levels → Area.
-  for (let step = 0; step < 3; step += 1) {
-    await page.getByTestId('survey-primary').click()
-  }
-  await expect(page.getByRole('heading', { level: 1, name: 'Where do you listen?' })).toBeVisible()
-  await page.getByRole('button', { name: 'Continue on phone' }).last().click()
+test('a phone-mic survey walks setup, speakers, area and measure to results', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('tab', { name: 'Calibrate' }).click()
+  await startSurvey(page)
+  await page.getByTestId('setup-change').click()
+  const setupSheet = page.getByTestId('change-setup-sheet')
+  await setupSheet.getByRole('radio', { name: /Neutrafi Remote/ }).click()
+  await setupSheet.getByRole('button', { name: 'Done' }).click()
 
+  // Confirming Setup starts the phone measurement and opens the sheet once.
+  await continueTo(page, 'Find your speakers')
   const sheet = page.getByTestId('phone-handoff-sheet')
   await expect(sheet).toBeVisible()
   await expect(page.getByTestId('phone-handoff-code')).toContainText('428')
   await expect(page.getByTestId('phone-handoff-countdown')).toContainText('Expires in')
-  await expect(page.getByTestId('phone-position-1')).toContainText('Current')
-  await expect(page.getByTestId('phone-handoff-count')).toContainText('0 / 15 captured')
-
+  await expect(page.getByTestId('phone-handoff-count')).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Simulate pairing' }).click()
   await expect(page.getByTestId('phone-handoff-connection')).toHaveText('Pixel 8 connected')
-
-  await sheet.getByRole('button', { name: 'Simulate capture' }).click()
-  await expect(page.getByTestId('phone-handoff-count')).toContainText('1 / 15 captured')
-  await expect(page.getByTestId('phone-position-1')).toContainText('Captured')
-  await expect(page.getByTestId('phone-position-2')).toContainText('Current')
-
   await sheet.getByRole('button', { name: 'Continue on desktop' }).click()
   await expect(sheet).toHaveCount(0)
+
+  // Closing the sheet kept the measurement: the joined phone is the mic.
+  const phone = page.getByTestId('phone-mic-status')
+  await expect(phone).toHaveAttribute('data-state', 'paired')
+  await expect(phone).toContainText('Phone connected')
+
+  // Levels is skipped for a phone mic.
+  await continueTo(page, 'Where do you listen?')
+  await continueTo(page, 'Measure')
+  await expect(phone).toHaveAttribute('data-state', 'paired')
+  // Every spot is recorded by the phone; the analysis mock settles after six.
+  await captureSpots(page, 0, 6)
+  await expect(page.getByTestId('settled-notice')).toContainText('Results have settled')
+  await continueTo(page, 'Results')
+  await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await expect(phone).toHaveAttribute('data-state', 'paired')
 })

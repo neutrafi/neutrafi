@@ -1,23 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import QRCode from 'qrcode'
-import { Check, CircleAlert, Loader2, QrCode, Smartphone, Square, Wifi } from 'lucide-react'
+import { Check, CircleAlert, Loader2, QrCode, Smartphone, Wifi } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
-import {
-  simulateRemoteCapture,
-  simulateRemotePhoneJoin,
-  simulateRemotePlayback,
-  simulateRemoteUploading,
-} from '@/lib/mock'
-import type { RemotePairing, RemoteSurveySnapshot, RemoteSurveyStatus } from '@/types'
+import { simulateRemotePhoneJoin } from '@/lib/mock'
+import type { RemotePairing, RemoteSurveyStatus } from '@/types'
 import { cn } from '@/lib/utils'
 
 export interface PairingSheetProps {
   /**
-   * `survey` starts a desktop survey and tracks per-position capture status
-   * (Calibrate). `pair` only pairs a phone (Settings › Remote). Both turn Remote
-   * on if needed and show the same QR, code and countdown.
+   * `survey` pairs the phone that is Calibrate's measurement mic, starting the
+   * desktop survey if it is not running yet. `pair` only pairs a phone
+   * (Settings › Remote). Both turn Remote on if needed and show the same QR,
+   * code and countdown.
    */
   variant?: 'survey' | 'pair'
   /** Survey name shown on the phone; defaults to a neutral label. */
@@ -46,25 +42,16 @@ function formatRemaining(seconds: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`
 }
 
-function statusLabel(point: RemoteSurveySnapshot['points'][number]): string {
-  if (point.captured || point.phase === 'captured') return 'Captured'
-  if (point.phase === 'playing') return 'Playing sweep…'
-  if (point.phase === 'uploading') return 'Uploading…'
-  if (point.phase === 'failed') return 'Retry'
-  if (point.status === 'current') return 'Current'
-  return 'Pending'
-}
-
 /**
- * The one phone pairing sheet (audit F-08). Calibrate's "Continue on phone"
- * and Settings › Remote both open it.
+ * The one phone pairing sheet (audit F-08). Calibrate's phone-mic survey and
+ * Settings › Remote both open it.
  *
- * In the survey variant (decision 5 = A + phone), opening the sheet turns Remote
- * on if needed, starts a desktop survey, arms a pairing window and shows the
- * real pairing URI/code. The panel polls `remote_survey_status`, so the
- * same component works with the Tauri backend and with the browser mock used
- * by Vitest/Playwright. Per-position capture status comes from the desktop
- * survey object; captures are deconvolved into room IRs there.
+ * In the survey variant, opening the sheet turns Remote on if needed, starts
+ * the desktop survey if it is not running, arms a pairing window and shows the
+ * real pairing URI/code. The panel polls `remote_survey_status`, so the same
+ * component works with the Tauri backend and with the browser mock used by
+ * Vitest/Playwright. Closing it leaves the survey running: the survey screen
+ * owns it and asks the phone for each capture.
  */
 export function PairingSheet({
   variant = 'survey',
@@ -121,14 +108,7 @@ export function PairingSheet({
     }
   }, [name, pointCount, outputRoute, draftId, surveyMode])
 
-  const close = useCallback(async () => {
-    try {
-      if (surveyMode && status?.active) await api.remoteSurveyStop()
-    } catch {
-      // Closing the sheet must not trap the user if the backend is gone.
-    }
-    onClose()
-  }, [onClose, status, surveyMode])
+  const close = useCallback(() => onClose(), [onClose])
 
   useEffect(() => {
     if (booted.current) return
@@ -180,7 +160,7 @@ export function PairingSheet({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        void close()
+        close()
         return
       }
       if (event.key !== 'Tab') return
@@ -203,35 +183,19 @@ export function PairingSheet({
   }, [close])
 
   const survey = status?.survey
-  const captured = survey?.captures.length ?? 0
-  const total = survey?.pointCount ?? pointCount
   const remaining = pairing ? Math.ceil((pairing.expiresAtMs - now) / 1_000) : 0
   const activePairing = pairing && remaining > 0 ? pairing : null
-  const completed = survey?.completed ?? false
-  const phoneJoined = survey?.phoneJoined ?? false
-  const currentPoint = survey?.points.find((point) => point.status === 'current')
+  const phoneJoined = status?.phoneConnected ?? false
   // Live authenticated connection, from the remote server, before the survey join.
   const phoneConnected = (status?.remote.connectedPhones ?? 0) > 0
 
   const connection = useMemo(() => {
-    if (completed) {
-      return {
-        icon: Check,
-        color: 'var(--nf-color-feedback-live)',
-        title: 'Measurement complete',
-        copy: 'Every point reached the desktop and was converted to a room impulse response.',
-        label: 'Complete',
-        spin: false,
-      }
-    }
     if (phoneJoined) {
       return {
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
-        copy: currentPoint
-          ? `The phone is guiding point ${currentPoint.label} · ${currentPoint.note}.`
-          : 'The phone joined the measurement and is waiting for the next capture.',
+        copy: 'The phone joined. It records each spot when this Mac asks, so you can close this sheet.',
         label: 'Paired',
         spin: false,
       }
@@ -276,7 +240,7 @@ export function PairingSheet({
       label: 'Waiting',
       spin: true,
     }
-  }, [busy, completed, currentPoint, phoneConnected, phoneJoined, surveyMode])
+  }, [busy, phoneConnected, phoneJoined, surveyMode])
   const StatusIcon = connection.icon
 
   const newCode = async () => {
@@ -295,26 +259,11 @@ export function PairingSheet({
     await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
   }
 
-  const simulateSweep = async () => {
-    simulateRemotePlayback()
-    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
-  }
-
-  const simulateUpload = async () => {
-    simulateRemoteUploading()
-    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
-  }
-
-  const simulateCapture = async () => {
-    simulateRemoteCapture()
-    await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
-  }
-
   return (
     <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">
       <div
         className="absolute inset-0 bg-[var(--nf-color-surface-scrim)]"
-        onClick={() => void close()}
+        onClick={() => close()}
         aria-hidden="true"
       />
       <div
@@ -330,20 +279,20 @@ export function PairingSheet({
           <QrCode className="mt-0.5 h-5 w-5 text-[var(--nf-accent-ink)]" aria-hidden="true" />
           <div className="min-w-0 flex-1">
             <h2 id="phone-handoff-title" className="text-[17px] font-semibold leading-6">
-              {surveyMode ? 'Continue on phone' : 'Pair a phone'}
+              {surveyMode ? 'Use your phone as the mic' : 'Pair a phone'}
             </h2>
             <p
               id="phone-handoff-copy"
               className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               {surveyMode
-                ? 'Use your phone as the measurement microphone. Positions and captures stay on your local network. The phone measurement measures the summed response of the selected output pair.'
+                ? 'The phone records every sweep this Mac plays. Positions and recordings stay on your local network. A phone paired before joins from its Calibrate tab without a code.'
                 : 'Turns Remote on if needed, then shows a one-use code. Same Wi-Fi only; there is no cloud relay or account.'}
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void close()}
+            onClick={() => close()}
             aria-label={surveyMode ? 'Close phone hand-off' : 'Close pairing'}
             className="nf-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none text-[var(--nf-color-text-secondary)] hover:text-foreground"
           >
@@ -429,7 +378,7 @@ export function PairingSheet({
                 'On the phone: Calibrate → Pair with desktop',
                 'Type the code or scan the QR',
                 surveyMode
-                  ? 'Hold the phone at ear height and capture each point'
+                  ? 'Hold the phone at ear height; this Mac leads each capture'
                   : 'The phone appears under Paired phones',
               ].map((step, index) => (
                 <li key={step} className="flex items-center gap-2.5 text-[12px] leading-4">
@@ -443,65 +392,7 @@ export function PairingSheet({
           </div>
         </div>
 
-        <div className={cn('mt-4 grid gap-3', surveyMode && 'sm:grid-cols-2')}>
-          {surveyMode ? (
-            <section
-              className="nf-tile !rounded-[14px] px-3.5 py-3"
-              aria-labelledby="phone-capture-status"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p id="phone-capture-status" className="nf-eyebrow">
-                  Capture status
-                </p>
-                <span
-                  className="nf-badge !h-5 !px-2 !text-[10.5px]"
-                  data-testid="phone-handoff-count"
-                  style={{ ['--nf-badge-tone' as string]: connection.color }}
-                >
-                  {captured} / {total} captured
-                </span>
-              </div>
-              <ol className="mt-2 space-y-1">
-                {(survey?.points ?? []).map((point) => (
-                  <li
-                    key={point.id}
-                    data-testid={`phone-position-${point.label}`}
-                    className="flex items-center gap-2 text-[11px] leading-4"
-                  >
-                    <span
-                      className="nf-step-badge !h-[18px] !w-[18px] !text-[10px]"
-                      data-state={
-                        point.captured ? 'done' : point.status === 'current' ? 'current' : 'todo'
-                      }
-                    >
-                      {point.captured ? '✓' : point.label}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[var(--nf-color-text-secondary)]">
-                      Point {point.label} · {point.note}
-                    </span>
-                    <span
-                      className={cn(
-                        'shrink-0 font-mono text-[11px]',
-                        point.captured
-                          ? 'text-[var(--nf-color-feedback-live)]'
-                          : point.status === 'current'
-                            ? 'text-[var(--nf-accent-ink)]'
-                            : 'text-[var(--nf-color-text-tertiary)]',
-                      )}
-                    >
-                      {statusLabel(point)}
-                    </span>
-                  </li>
-                ))}
-                {!survey ? (
-                  <li className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                    Starting the measurement…
-                  </li>
-                ) : null}
-              </ol>
-            </section>
-          ) : null}
-
+        <div className="mt-4 grid gap-3">
           <section className="nf-tile !rounded-[14px] px-3.5 py-3">
             <p className="nf-eyebrow">Phone</p>
             <div className="mt-2 flex items-start gap-2">
@@ -553,36 +444,17 @@ export function PairingSheet({
                 Simulate pairing
               </Button>
             ) : null}
-            {surveyMode && !isTauri && survey && phoneJoined && !completed ? (
-              <>
-                <Button variant="secondary" size="sm" onClick={() => void simulateSweep()}>
-                  Simulate sweep
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => void simulateUpload()}>
-                  Simulate upload
-                </Button>
-                <Button variant="secondary" size="sm" onClick={() => void simulateCapture()}>
-                  Simulate capture
-                </Button>
-              </>
-            ) : null}
-            {surveyMode && status?.active ? (
-              <Button variant="ghost" size="sm" onClick={() => void close()}>
-                <Square className="h-3 w-3" aria-hidden="true" />
-                Stop measurement
-              </Button>
-            ) : null}
             {!surveyMode ? (
-              <Button size="sm" onClick={() => void close()}>
+              <Button size="sm" onClick={() => close()}>
                 Done
               </Button>
-            ) : phoneJoined || completed ? (
-              <Button size="sm" onClick={() => void close()}>
+            ) : phoneJoined ? (
+              <Button size="sm" onClick={() => close()}>
                 Continue on desktop
               </Button>
             ) : (
-              <Button variant="secondary" size="sm" onClick={() => void close()}>
-                Use desktop mic
+              <Button variant="secondary" size="sm" onClick={() => close()}>
+                Close
               </Button>
             )}
           </div>

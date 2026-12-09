@@ -127,11 +127,17 @@ export function primaryAction(
           hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,
         }
       }
+      // A phone mic records only while the phone is in the survey.
+      const noPhone = state.draft.setup.micSource === 'phone' && state.phone !== 'paired'
       return {
         label: 'Capture',
-        disabled: busy,
+        disabled: busy || noPhone,
         action: 'capture',
-        hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,
+        hint: noPhone
+          ? 'Waiting for the phone to join.'
+          : stop.canStop
+            ? null
+            : `Measure at least ${MIN_SPOTS} spots.`,
       }
     }
     case STEP_INDEX.listen: {

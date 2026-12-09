@@ -130,7 +130,12 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
   const seat = state.draft.points[0] ?? null
   const [onMac, setOnMac] = useState(false)
 
-  const phoneGone = !onMac && tracking?.ended != null && tracking.ended !== 'stopped'
+  // A phone mic records only while it is in the survey: nothing captures until it
+  // joins, and one that left is reported until it rejoins.
+  const noPhone = state.draft.setup.micSource === 'phone' && state.phone !== 'paired'
+  const phoneDropped = noPhone && state.phone === 'failed'
+  const phoneGone =
+    phoneDropped || (!onMac && tracking?.ended != null && tracking.ended !== 'stopped')
   const grille = !onMac && tracking?.running ? tracking.grille : null
   const live = grille !== null
   // Once the seat is measured, its dot pins the map to the real seat.
@@ -161,7 +166,7 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
   const asking = retry !== null && retry.attempts >= 2 && !sweeping
   const failed = state.lastCapture?.accepted === false ? state.lastCapture : null
   const deviceGone = !sweeping && state.error !== null && DEVICE_GONE.has(failed?.code ?? '')
-  const blocked = state.busy !== null || asking || deviceGone || phoneGone || finished
+  const blocked = state.busy !== null || asking || deviceGone || phoneGone || noPhone || finished
   // The seat is wherever the listener sits; every other ring sits around the seat anchor.
   const seatRing = ring !== null && ring.id === seat?.id
   const centre = ringCentres(state.draft.points, anchor)?.find((item) => item.id === ring?.id)
@@ -451,7 +456,7 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
           size="sm"
           className="mt-3"
           onClick={() => void engine.capturePoint()}
-          disabled={state.busy !== null || !ring || deviceGone}
+          disabled={state.busy !== null || !ring || deviceGone || noPhone}
           data-testid="capture-now"
         >
           <Play className="h-3.5 w-3.5" aria-hidden="true" />
@@ -497,14 +502,22 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
           tone="warning"
           icon={<Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />}
           title="Phone disconnected"
-          body="Measured spots are saved. Keep going here on your Mac, or reconnect the phone."
+          body={
+            phoneDropped
+              ? 'Measured spots are saved. Open Calibrate on the phone to rejoin; measuring continues when it is back.'
+              : 'Measured spots are saved. Keep going here on your Mac, or reconnect the phone.'
+          }
         >
-          <Button size="sm" onClick={() => setOnMac(true)}>
-            Continue on Mac
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => tracking?.restart()}>
-            Reconnect
-          </Button>
+          {phoneDropped ? null : (
+            <>
+              <Button size="sm" onClick={() => setOnMac(true)}>
+                Continue on Mac
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => tracking?.restart()}>
+                Reconnect
+              </Button>
+            </>
+          )}
         </StateCard>
       )}
 

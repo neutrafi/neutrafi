@@ -26,13 +26,14 @@ import {
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
 import { cn } from '@/lib/utils'
 import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
+import { followPhone, usePhoneSurveySession } from '@/hooks/usePhoneSurveySession'
 import {
   useClearRemoteViewOnExit,
   usePublishRemoteView,
   useRemoteActions,
 } from '@/hooks/useRemoteView'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
-import { remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
+import { liveLocating, remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
 
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo' | 'refine'
@@ -72,16 +73,7 @@ export function RoomSurvey({
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
-  // Live locating runs from finding the speakers until measuring ends, only
-  // with a paired phone streaming its mic (positions guide only).
-  const tracking = useLiveTrackingSession(
-    api.isTauri &&
-      state.draft.setup.micSource === 'phone' &&
-      state.phone === 'paired' &&
-      state.stepIndex >= STEP_INDEX.speakers &&
-      state.stepIndex <= STEP_INDEX.measure,
-    state.draft.setup.outputSwapped,
-  )
+  const tracking = useLiveTrackingSession(liveLocating(state), state.draft.setup.outputSwapped)
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state)
   const { catalog } = useRoomTargetCatalog()
@@ -94,6 +86,7 @@ export function RoomSurvey({
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
+  const resumeRef = useRef<Promise<unknown> | null>(null)
 
   // Resume mode: reattach the saved phone measurement and report whether the paired
   // phone has reconnected, where it continues, or why it could not.
@@ -111,7 +104,7 @@ export function RoomSurvey({
         .catch(() => {
           // A transient poll failure keeps the last notice on screen.
         })
-    api
+    resumeRef.current = api
       .remoteSurveyResume(draftId)
       .then((resumed) => {
         if (cancelled) return
@@ -158,14 +151,29 @@ export function RoomSurvey({
     }
   }, [engine, state.analysis, state.busy, state.stepIndex])
 
-  // Phone microphone: open the pairing sheet once, where capturing starts.
-  useEffect(() => {
-    if (state.status !== 'active' || state.draft.setup.micSource !== 'phone') return
-    if (phoneAutoRef.current || state.stepIndex < STEP_INDEX.area) return
-    phoneAutoRef.current = true
-    setPhoneOpen(true)
-    engine.openPhone()
-  }, [engine, state.draft.setup.micSource, state.status, state.stepIndex])
+  // Phone microphone: the phone survey runs from confirming Setup until the
+  // wizard is finished or left. Its joined state drives `state.phone`, so live
+  // locating and phone captures follow the phone; the pairing sheet opens once
+  // when no phone has joined yet.
+  const phoneMic = state.draft.setup.micSource === 'phone'
+  const pair = state.draft.setup.outputPair ?? 0
+  const phoneSessionError = usePhoneSurveySession(
+    phoneMic && state.status === 'active' && state.stepIndex > STEP_INDEX.setup,
+    state.status === 'finished',
+    {
+      draftId: state.draft.id,
+      name: state.draft.name,
+      pointCount: state.draft.points.length,
+      outputRoute: [pair, pair + 1],
+    },
+    (status) => {
+      if (followPhone(engine, status) === 'none-yet' && !phoneAutoRef.current) {
+        phoneAutoRef.current = true
+        setPhoneOpen(true)
+      }
+    },
+    resumeRef,
+  )
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -184,7 +192,7 @@ export function RoomSurvey({
   const heading = stepHeading(state)
   const primary = primaryAction(state, tracking.running && tracking.grille !== null)
   const hint = continueHint(state)
-  const phoneEligible = state.stepIndex >= STEP_INDEX.area && state.stepIndex <= STEP_INDEX.measure
+  const phoneTile = phoneMic && state.stepIndex > STEP_INDEX.setup && state.status === 'active'
 
   const runPrimary = () => {
     switch (primary.action) {
@@ -209,11 +217,6 @@ export function RoomSurvey({
       default:
         engine.next()
     }
-  }
-
-  const closePhone = () => {
-    engine.closePhone()
-    setPhoneOpen(false)
   }
 
   return (
@@ -305,32 +308,49 @@ export function RoomSurvey({
             />
           </LiveTrackingProvider>
 
-          {phoneEligible && (
+          {phoneTile && (
             <div className="mt-4 space-y-2">
-              <div className="nf-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div
+                className="nf-tile flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                data-testid="phone-mic-status"
+                data-state={state.phone}
+              >
                 <div className="flex items-center gap-3">
                   <Smartphone
-                    className="h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
+                    className={cn(
+                      'h-4 w-4 shrink-0',
+                      state.phone === 'failed'
+                        ? 'text-[var(--nf-color-feedback-warning)]'
+                        : 'text-[var(--nf-color-text-secondary)]',
+                    )}
                     aria-hidden="true"
                   />
-                  <div>
-                    <p className="text-[12px] font-medium">Continue on phone from here</p>
+                  <div role="status">
+                    <p className="text-[12px] font-medium">
+                      {phoneSessionError
+                        ? 'Phone measurement not started'
+                        : state.phone === 'paired'
+                          ? 'Phone connected'
+                          : state.phone === 'failed'
+                            ? 'Phone disconnected'
+                            : 'Waiting for your phone'}
+                    </p>
                     <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                      Use the phone as the measurement microphone. Local network only.
+                      {phoneSessionError ??
+                        (state.phone === 'paired'
+                          ? 'The phone is the measurement microphone. Local network only.'
+                          : state.phone === 'failed'
+                            ? 'Measured spots are saved. Open Calibrate on the phone to rejoin; measuring continues when it is back.'
+                            : 'A paired phone joins from its Calibrate tab. A new phone needs the code.')}
                     </p>
                   </div>
                 </div>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => {
-                    setPhoneOpen(true)
-                    engine.openPhone()
-                  }}
-                >
-                  <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-                  Continue on phone
-                </Button>
+                {state.phone !== 'paired' ? (
+                  <Button variant="secondary" size="sm" onClick={() => setPhoneOpen(true)}>
+                    <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+                    Pair phone
+                  </Button>
+                ) : null}
               </div>
             </div>
           )}
@@ -378,7 +398,7 @@ export function RoomSurvey({
           pointCount={state.draft.points.length}
           outputRoute={[state.draft.setup.outputPair ?? 0, (state.draft.setup.outputPair ?? 0) + 1]}
           draftId={state.draft.id}
-          onClose={closePhone}
+          onClose={() => setPhoneOpen(false)}
         />
       )}
 

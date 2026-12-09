@@ -518,7 +518,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
             : 'The mic didn’t hear both speakers. Check the input or move closer.',
       }
     case 'beginCapture':
-      return { ...state, busy: 'capture', progress: 0, error: null, phone: 'closed' }
+      return { ...state, busy: 'capture', progress: 0, error: null }
     case 'captureProgress':
       return { ...state, progress: clamp(action.progress, 0, 100) }
     case 'captureDone': {
