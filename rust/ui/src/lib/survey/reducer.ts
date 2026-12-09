@@ -83,6 +83,12 @@ export type SurveyAction =
   | { type: 'start' }
   | { type: 'resume'; draft?: SurveyDraft | null }
   | {
+      type: 'refine'
+      draft: SurveyDraft
+      profileId: string
+      seatAnchor?: SurveyState['seatAnchor']
+    }
+  | {
       type: 'restored'
       captures: SurveyCapture[]
       failures: Array<{ position: string; channel: string; reason: string }>
@@ -182,6 +188,10 @@ function staleConvergence(
   }
 }
 
+/** Shown when a refine opens on another output than the one it measured. */
+export const REFINE_OUTPUT_CHANGED =
+  'The output changed since this measurement. Check the setup and find your speakers again. Your spots are kept.'
+
 function withDraft(state: SurveyState, draft: SurveyDraft): SurveyState {
   return { ...state, draft: { ...draft, updatedAt: Date.now() } }
 }
@@ -248,6 +258,25 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         draft: { ...initial.draft, step: SURVEY_STEPS[stepIndex].id },
       }
     }
+    case 'refine': {
+      const initial = createInitialState(action.draft)
+      // Spots skipped last time can be measured now. Kept spots, and which of
+      // them are averaged, stay exactly as saved (positioning rule R1, R2).
+      const points = initial.draft.points.map((point) =>
+        point.captured ? point : { ...point, skipped: false },
+      )
+      return {
+        ...initial,
+        status: 'active',
+        stepIndex: STEP_INDEX.measure,
+        draft: { ...initial.draft, points, finishedEarly: false, step: 'measure' },
+        seatAnchor: action.seatAnchor ?? null,
+        refine: {
+          profileId: action.profileId,
+          kept: points.filter((point) => point.captured).length,
+        },
+      }
+    }
     case 'restored': {
       const expected = requiredChannels(state)
       const points = state.draft.points.map((point) => {
@@ -279,7 +308,10 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
           restoreError: reason,
         }
       })
-      return { ...withDraft(state, { ...state.draft, points }), busy: null, progress: 0 }
+      const refine = state.refine
+        ? { ...state.refine, kept: points.filter((point) => point.captured).length }
+        : state.refine
+      return { ...withDraft(state, { ...state.draft, points }), busy: null, progress: 0, refine }
     }
     case 'exit':
       return {
@@ -387,7 +419,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
             sampleRate: Math.round(selected.nominalSampleRate),
             inputChannels: selected.inputChannels,
           }
-      return {
+      const loaded: SurveyState = {
         ...state,
         inputs: devices,
         devicesBusy: false,
@@ -412,6 +444,14 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
           },
         },
       }
+      // Refine keeps setup and speakers only while the output stays the same.
+      const outputChanged =
+        state.refine &&
+        state.stepIndex > STEP_INDEX.setup &&
+        action.outputUid &&
+        action.outputUid !== state.draft.setup.outputUid
+      if (!outputChanged) return loaded
+      return { ...jumpTo(loaded, STEP_INDEX.setup), error: REFINE_OUTPUT_CHANGED }
     }
     case 'devicesFailed':
       return {

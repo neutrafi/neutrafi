@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { isTauri } from './api'
 import type { SurveyCapture } from './survey'
+import { removeRefineRecord } from './survey/storage'
 
 const KEY = 'neutrafi.survey.recordings.v1'
 export interface CaptureRestoreResult {
@@ -39,6 +40,11 @@ export async function deleteSurvey(surveyId: string): Promise<void> {
   const all = readMock()
   delete all[surveyId]
   writeMock(all)
+}
+/** Forget a deleted profile's refine record and free the captures it kept. */
+export async function releaseRefine(profileId: string): Promise<void> {
+  const record = removeRefineRecord(profileId)
+  if (record) await deleteSurvey(record.draft.id)
 }
 export async function storageUsage(): Promise<number> {
   if (isTauri) return invoke<number>('capture_storage_usage')

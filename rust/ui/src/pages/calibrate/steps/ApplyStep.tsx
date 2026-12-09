@@ -1,9 +1,11 @@
 import { Panel, KV, Hint, ProgressBar, SeriesLegend, type StepProps } from './shared'
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Check, CircleAlert, Loader2 } from 'lucide-react'
+import { AlertTriangle, Check, CircleAlert, Loader2, Plus } from 'lucide-react'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { Button } from '@/components/ui/button'
 import {
   activePoints,
+  loadRefineRecord,
   mockRoomCurve,
   type SurveyState,
   type VerificationResult,
@@ -30,7 +32,7 @@ const GRID = 'grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]'
 
 type WorsePick = 'keep' | 'use'
 
-export function ApplyStep({ state, engine }: StepProps) {
+export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: () => void }) {
   const phase = applyPhase(state)
   /** The profile active before this survey saved, for "Keep previous filter". */
   const previousActive = useRef<Promise<string | null> | null>(null)
@@ -106,6 +108,7 @@ export function ApplyStep({ state, engine }: StepProps) {
       <AllSet
         state={state}
         keptPrevious={worsePick === 'keep'}
+        onRefine={onRefine}
         reminderMonths={reminderMonths}
         onReminder={(months) => {
           setReminderMonths(months)
@@ -384,15 +387,20 @@ function SeatGraph({ state }: { state: SurveyState }) {
 function AllSet({
   state,
   keptPrevious,
+  onRefine,
   reminderMonths,
   onReminder,
 }: {
   state: SurveyState
   keptPrevious: boolean
+  onRefine?: () => void
   reminderMonths: ReminderMonths
   onReminder: (months: ReminderMonths) => void
 }) {
   const name = state.draft.name || 'Studio room'
+  const profileId = state.savedProfile?.profileId
+  // Refine needs the survey this profile kept; the demo keeps none.
+  const refinable = onRefine !== undefined && !!profileId && loadRefineRecord(profileId) !== null
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
       <Panel title="Profile">
@@ -428,6 +436,18 @@ function AllSet({
           Add more spots to this measurement later. Setup and speakers are kept unless the output
           changes.
         </p>
+        {refinable && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
+            data-testid="all-set-refine"
+            onClick={onRefine}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Refine
+          </Button>
+        )}
         <Hint>Refine stays on the profile in Calibrate.</Hint>
       </Panel>
     </div>

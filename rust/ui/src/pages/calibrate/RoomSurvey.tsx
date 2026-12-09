@@ -34,10 +34,14 @@ import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
 
 interface RoomSurveyProps {
-  mode: 'new' | 'resume' | 'demo'
+  mode: 'new' | 'resume' | 'demo' | 'refine'
   initialDraft?: SurveyDraft | null
+  /** Refine mode: the saved profile `initialDraft` adds spots to. */
+  refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
+  /** All set: reopen this survey to add spots to the profile it saved. */
+  onRefine?: () => void
 }
 
 /**
@@ -45,12 +49,25 @@ interface RoomSurveyProps {
  * shell while this is mounted; Back / Continue / Cancel live in a fixed
  * footer and the stepper is keyboard navigable.
  */
-export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
+export function RoomSurvey({
+  mode,
+  initialDraft,
+  refine,
+  onExit,
+  onComplete,
+  onRefine,
+}: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
       ticks: 8,
-      initialDraft: mode === 'resume' ? (initialDraft ?? loadSavedDraft()) : null,
+      initialDraft:
+        mode === 'resume'
+          ? (initialDraft ?? loadSavedDraft())
+          : mode === 'refine'
+            ? (initialDraft ?? null)
+            : null,
+      refine: mode === 'refine' ? refine : undefined,
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
@@ -114,6 +131,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     startedRef.current = true
     if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
+    else if (mode === 'refine') engine.refineSurvey()
     else {
       engine.startSurvey()
       const url = new URL(window.location.href)
@@ -277,7 +295,12 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           )}
 
           <LiveTrackingProvider value={tracking}>
-            <SurveyStepBody state={state} engine={engine} onCancel={() => setCancelOpen(true)} />
+            <SurveyStepBody
+              state={state}
+              engine={engine}
+              onCancel={() => setCancelOpen(true)}
+              onRefine={onRefine}
+            />
           </LiveTrackingProvider>
 
           {phoneEligible && (

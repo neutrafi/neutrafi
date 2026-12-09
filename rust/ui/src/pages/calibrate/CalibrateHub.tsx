@@ -10,11 +10,12 @@ import {
   Lock,
   Mic,
   Pause,
+  Plus,
   Speaker,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { hasUnresumableDraft, loadSavedDraft } from '@/lib/survey'
+import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
 import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
@@ -25,6 +26,7 @@ export type CalibrateRoute =
   | 'survey'
   | 'survey-resume'
   | 'survey-demo'
+  | 'survey-refine'
   | 'microphones'
   | 'import-ir'
   | 'verify'
@@ -104,6 +106,8 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const measured = profile !== null
   const stale = measured && room.stale
   const curves = profile?.curves ?? null
+  // Refine stays on the profile while its survey is kept.
+  const refinable = profile?.profileId ? loadRefineRecord(profile.profileId) !== null : false
 
   const subtitle = !measured
     ? 'Measure your room, then check the result. It takes about 5 to 12 minutes.'
@@ -374,6 +378,17 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                     {profile.points} points · {room.ageLabel}
                   </p>
                 </div>
+                {refinable && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="hub-refine"
+                    onClick={() => onNavigate('survey-refine')}
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Refine
+                  </Button>
+                )}
               </div>
               <div className="flex items-center gap-3 px-5 py-2.5">
                 {stale ? (

@@ -6,7 +6,14 @@ import { IrImportPage } from '@/pages/calibrate/IrImportPage'
 import { MicrophonePage } from '@/pages/calibrate/MicrophonePage'
 import { RoomSurvey } from '@/pages/calibrate/RoomSurvey'
 import { VerifyPage } from '@/pages/calibrate/VerifyPage'
-import { clearSavedDraft, loadSavedDraft, savedDraftId } from '@/lib/survey'
+import {
+  clearSavedDraft,
+  loadRefineRecord,
+  loadRoomProfile,
+  loadSavedDraft,
+  savedDraftId,
+  type RefineRecord,
+} from '@/lib/survey'
 import { mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HeadphoneCorrection, Profile } from '@/types'
 
@@ -23,12 +30,21 @@ function viewFromLocation(): {
   view: View
   resume: boolean
   demo: boolean
+  /** Refine: the saved profile and the survey it kept. */
+  refine?: { profileId: string; record: RefineRecord }
 } {
   if (typeof window === 'undefined') return { view: 'hub', resume: false, demo: false }
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   const params = new URLSearchParams(window.location.search)
   if (path === '/calibrate/survey') {
     const mode = params.get('mode')
+    if (mode === 'refine') {
+      const profileId = params.get('profile') ?? ''
+      const record = profileId ? loadRefineRecord(profileId) : null
+      // Nothing kept to refine (the profile was deleted): back to the hub.
+      if (!record) return { view: 'hub', resume: false, demo: false }
+      return { view: 'survey', resume: false, demo: false, refine: { profileId, record } }
+    }
     return {
       view: 'survey',
       resume: mode === 'resume' || (mode === null && loadSavedDraft() !== null),
@@ -50,6 +66,8 @@ function pathForRoute(route: CalibrateRoute): string {
       return '/calibrate/survey?mode=resume'
     case 'survey-demo':
       return '/calibrate/survey?mode=demo'
+    case 'survey-refine':
+      return `/calibrate/survey?mode=refine&profile=${encodeURIComponent(loadRoomProfile()?.profileId ?? '')}`
     case 'microphones':
       return '/calibrate/microphones'
     case 'import-ir':
@@ -70,6 +88,8 @@ function pathForRoute(route: CalibrateRoute): string {
 export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibratePageProps) {
   const [location, setLocation] = useState(viewFromLocation)
   const [revision, setRevision] = useState(0)
+  /** Bumped by Refine on All set, so a refine of a refine opens a fresh survey. */
+  const [surveyRun, setSurveyRun] = useState(0)
 
   useEffect(() => {
     const onPopState = () => setLocation(viewFromLocation())
@@ -95,19 +115,40 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
 
   const body = useMemo(() => {
     switch (location.view) {
-      case 'survey':
+      case 'survey': {
+        const refine = location.refine
+        const mode = refine ? 'refine' : location.demo ? 'demo' : location.resume ? 'resume' : 'new'
         return (
           <RoomSurvey
-            mode={location.demo ? 'demo' : location.resume ? 'resume' : 'new'}
-            initialDraft={location.resume ? (loadSavedDraft() ?? mockDraft().draft) : null}
+            // Refine from All set opens a fresh survey, not the finished one.
+            key={`${mode}-${surveyRun}`}
+            mode={mode}
+            initialDraft={
+              refine
+                ? refine.record.draft
+                : location.resume
+                  ? (loadSavedDraft() ?? mockDraft().draft)
+                  : null
+            }
+            refine={
+              refine
+                ? { profileId: refine.profileId, seatAnchor: refine.record.seatAnchor }
+                : undefined
+            }
             onExit={(keepDraft) => {
-              if (!keepDraft) clearSavedDraft()
+              // A refine never touches the resumable draft of another survey.
+              if (!keepDraft && !refine) clearSavedDraft()
               setRevision((value) => value + 1)
               navigate('hub')
             }}
             onComplete={finishSurvey}
+            onRefine={() => {
+              setSurveyRun((value) => value + 1)
+              navigate('survey-refine')
+            }}
           />
         )
+      }
       case 'microphones':
         return <MicrophonePage onBack={() => navigate('hub')} />
       case 'import-ir':
@@ -133,11 +174,13 @@ export function CalibratePage({ onImmersiveChange, onSaveAsProfile }: CalibrateP
   }, [
     finishSurvey,
     location.demo,
+    location.refine,
     location.resume,
     location.view,
     navigate,
     onSaveAsProfile,
     revision,
+    surveyRun,
   ])
 
   return body

@@ -22,6 +22,7 @@ import {
   DRAFT_STORAGE_KEY,
   clearSavedDraft,
   loadSavedDraft,
+  saveRefineRecord,
   saveRoomProfile,
   writeJson,
 } from './storage'
@@ -42,6 +43,8 @@ import type { SurveyAction } from './reducer'
 
 export interface SurveyProviderInput {
   draft: SurveyDraft
+  /** A refine replaces this saved room profile instead of creating one. */
+  profileId?: string
   analysis: AnalysisResult | null
   design: CorrectionDesign | null
   verification: VerificationResult | null
@@ -105,6 +108,8 @@ export interface SurveyEngineOptions {
   persist?: boolean
   initialDraft?: SurveyDraft | null
   providers?: SurveyProviders
+  /** Refine the saved room profile `profileId`; `initialDraft` is its kept survey. */
+  refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
 }
 
 /**
@@ -127,8 +132,13 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   const emit = () => {
     for (const listener of listeners) listener(state)
   }
+  /** True once a refine record owns this survey's captures; nothing may release them. */
+  let keptForRefine = false
   const persistDraft = () => {
     if (!persist) return
+    // A refine, or a survey kept for refining, is never a draft to resume: the
+    // hub's Discard would free the captures its refine record still needs.
+    if (state.refine || state.accepted) return
     if (state.status === 'active') writeJson(DRAFT_STORAGE_KEY, state.draft)
   }
   const commit = (action: SurveyAction) => {
@@ -241,6 +251,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       () =>
         providers.save!({
           draft: state.draft,
+          profileId: state.refine?.profileId,
           analysis: state.analysis,
           design: state.design,
           verification: state.verification,
@@ -465,6 +476,19 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'resume', draft: options.initialDraft ?? loadSavedDraft() })
       restoreCaptures()
     },
+    refineSurvey() {
+      const draft = options.initialDraft
+      if (!options.refine || !draft) return
+      clearTimer()
+      captures.clear()
+      commit({
+        type: 'refine',
+        draft,
+        profileId: options.refine.profileId,
+        seatAnchor: options.refine.seatAnchor ?? null,
+      })
+      restoreCaptures()
+    },
     loadDevices: loadDevicesTask,
     async requestPermission() {
       if (!providers?.requestPermission) return
@@ -573,9 +597,25 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
         void providers?.cancelCapture?.().catch(() => undefined)
       }
+      const refine = state.refine
+      if (refine) {
+        // The refine record owns the captures, so nothing is released. Keeping
+        // the draft keeps the new spots for the next Refine.
+        if (keepDraft) {
+          saveRefineRecord(refine.profileId, {
+            draft: state.draft,
+            seatAnchor: state.seatAnchor ?? null,
+          })
+        }
+        captures.clear()
+        commit({ type: 'exit', keepDraft })
+        return
+      }
       // "Keep draft & exit" is a pause: keep the desktop IRs alive so the
       // survey can resume in this session. Discarding frees them immediately.
-      if (!keepDraft) void providers?.release?.(state.draft).catch(() => undefined)
+      if (!keepDraft && !keptForRefine) {
+        void providers?.release?.(state.draft).catch(() => undefined)
+      }
       captures.clear()
       commit({ type: 'exit', keepDraft })
       if (!keepDraft) clearSavedDraft()
@@ -704,9 +744,22 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'acceptVerification' })
       const profile = state.savedProfile
       if (profile) saveRoomProfile(profile)
-      void providers?.release?.(state.draft).catch(() => undefined)
+      // Keep the survey and its captures so Refine can add spots to this
+      // profile later. A survey without recordings (the demo) has nothing to refine.
+      if (profile?.profileId && captures.size > 0) {
+        const previous = saveRefineRecord(profile.profileId, {
+          draft: state.draft,
+          seatAnchor: state.seatAnchor ?? null,
+        })
+        keptForRefine = true
+        if (previous && previous.draft.id !== state.draft.id) {
+          void providers?.release?.(previous.draft).catch(() => undefined)
+        }
+      } else {
+        void providers?.release?.(state.draft).catch(() => undefined)
+      }
       captures.clear()
-      clearSavedDraft()
+      if (!state.refine) clearSavedDraft()
     },
     finish() {
       commit({ type: 'finishSurvey' })

@@ -1206,7 +1206,8 @@ function savedFromResult(
 ): SavedRoomProfile {
   return {
     version: 1,
-    name: draft.name.trim() || 'Room',
+    // A refine keeps the name the profile already has.
+    name: result.profile.name || draft.name.trim() || 'Room',
     points: analysis.room?.magnitude.length ?? analysis.captured,
     activePoints: analysis.active,
     verifiedAt: Date.now(),
@@ -1649,12 +1650,13 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         design: adaptDesign(design, demoDraft),
       }
     },
-    async save({ draft, analysis, design }) {
+    async save({ draft, analysis, design, profileId }) {
       if (!analysis?.room || !design?.room) {
         throw new Error('Run analysis and design before saving a room profile.')
       }
       const result = await roomSaveProfile({
         name: draft.name.trim() || 'Room',
+        profileId,
         analysis: analysis.room,
         design: design.room,
         mic: micFor(draft, importedMicText),

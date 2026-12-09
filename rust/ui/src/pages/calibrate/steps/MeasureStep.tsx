@@ -244,6 +244,9 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
   }, [lastMoveM, engine])
 
   const spot = nextPoint?.label ?? String(captured + 1)
+  const refineSub = state.refine
+    ? `Your ${state.refine.kept} spots are kept. Add as many as you like.`
+    : null
   const status: { tone: Tone; title: string; sub: string } = sweeping
     ? {
         tone: 'spin',
@@ -278,20 +281,26 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
                   title: 'Sit at your main seat. Hold the mic at ear height.',
                   sub: 'The first spot is your seat. It sets the ear height.',
                 }
-              : guided
+              : guided && refineSub
                 ? {
                     tone: 'neutral',
-                    title: 'Move to a glowing ring.',
-                    sub:
-                      state.draft.area === 'sofa'
-                        ? 'Spots spread across the sofa. Hold still inside each ring.'
-                        : 'Hold still inside it to measure. The phone ticks when you are in.',
+                    title: 'Move to a glowing ring to add a spot.',
+                    sub: refineSub,
                   }
-                : {
-                    tone: 'neutral',
-                    title: `Go to spot ${spot} and hold the mic at ear height.`,
-                    sub: 'Then select Capture.',
-                  }
+                : guided
+                  ? {
+                      tone: 'neutral',
+                      title: 'Move to a glowing ring.',
+                      sub:
+                        state.draft.area === 'sofa'
+                          ? 'Spots spread across the sofa. Hold still inside each ring.'
+                          : 'Hold still inside it to measure. The phone ticks when you are in.',
+                    }
+                  : {
+                      tone: 'neutral',
+                      title: `Go to spot ${spot} and hold the mic at ear height.`,
+                      sub: refineSub ?? 'Then select Capture.',
+                    }
 
   const change = state.convergence?.changeDb ?? null
   const bars = state.convergenceHistory ?? []

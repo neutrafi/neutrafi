@@ -3,6 +3,7 @@ import { open, save } from '@tauri-apps/plugin-dialog'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
+import { releaseRefine } from '@/lib/capturePersistence'
 import {
   deleteBlockedReason,
   duplicateProfile,
@@ -129,6 +130,8 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
   const remove = (id: string, name: string) =>
     void run(async () => {
       await api.profileDelete(id)
+      // A failed release only leaves recordings behind; the profile is gone.
+      await releaseRefine(id).catch(() => undefined)
       setConfirmDelete(null)
       return `Deleted ${name}.`
     })

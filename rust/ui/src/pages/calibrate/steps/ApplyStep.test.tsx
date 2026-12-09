@@ -7,7 +7,9 @@ import * as api from '@/lib/api'
 import { readReminderMonths } from '@/lib/reminder'
 import {
   buildVerification,
+  createDraft,
   createMockSurveyEngine,
+  saveRefineRecord,
   STEP_INDEX,
   type SavedRoomProfile,
   type SurveyState,
@@ -53,7 +55,7 @@ function correctionSnapshot(): CorrectionSnapshot {
   }
 }
 
-function renderStep(patch: Partial<SurveyState> = {}) {
+function renderStep(patch: Partial<SurveyState> = {}, onRefine?: () => void) {
   const engine = createMockSurveyEngine({ persist: false })
   const state: SurveyState = {
     ...engine.getState(),
@@ -62,7 +64,7 @@ function renderStep(patch: Partial<SurveyState> = {}) {
   }
   render(
     <AppearanceProvider>
-      <ApplyStep state={state} engine={engine} />
+      <ApplyStep state={state} engine={engine} onRefine={onRefine} />
     </AppearanceProvider>,
   )
   return engine
@@ -172,5 +174,21 @@ describe('ApplyStep', () => {
 
     expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
     expect(readReminderMonths()).toBe(6)
+  })
+
+  it('offers Refine on All set while the profile keeps its survey', async () => {
+    const user = userEvent.setup()
+    const onRefine = vi.fn()
+    saveRefineRecord('room-new', { draft: createDraft() })
+    renderStep({ savedProfile, verification: buildVerification('pass'), accepted: true }, onRefine)
+
+    await user.click(screen.getByTestId('all-set-refine'))
+    expect(onRefine).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Refine stays on the profile in Calibrate.')).toBeInTheDocument()
+  })
+
+  it('hides the Refine button when nothing was kept to refine', () => {
+    renderStep({ savedProfile, verification: buildVerification('pass'), accepted: true }, vi.fn())
+    expect(screen.queryByTestId('all-set-refine')).toBeNull()
   })
 })

@@ -510,6 +510,11 @@ export interface SurveyState {
    * places the rings only and never reaches the analysis (positioning rule R1).
    */
   seatAnchor?: { xM: number; yM: number } | null
+  /**
+   * Refine: the saved room profile this survey adds spots to, and how many
+   * of its spots were kept. Saving replaces that profile in place.
+   */
+  refine?: { profileId: string; kept: number } | null
 }
 
 /** How far the Listen step's blind test is; Apply waits until it is done or stopped. */
@@ -525,6 +530,8 @@ export interface SurveyEngine {
   subscribe(listener: (state: SurveyState) => void): () => void
   startSurvey(): void
   resumeSurvey(): void
+  /** Reopen a saved survey at Measure with its kept spots (`options.refine`). */
+  refineSurvey(): void
   /** Progressively enhanced on top of the existing engine contract. */
   loadDevices(): Promise<void>
   requestPermission(): Promise<void>

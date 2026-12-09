@@ -28,10 +28,12 @@ export function SurveyStepBody({
   state,
   engine,
   onCancel,
+  onRefine,
 }: {
   state: SurveyState
   engine: SurveyEngine
   onCancel: () => void
+  onRefine?: () => void
 }) {
   switch (state.stepIndex) {
     case STEP_INDEX.speakers:
@@ -53,7 +55,7 @@ export function SurveyStepBody({
     case STEP_INDEX.listen:
       return <ListenStep state={state} engine={engine} />
     case STEP_INDEX.apply:
-      return <ApplyStep state={state} engine={engine} />
+      return <ApplyStep state={state} engine={engine} onRefine={onRefine} />
     default:
       return (
         <div className="space-y-4">
@@ -161,6 +163,7 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.area:
       return `${SURVEY_AREAS[state.draft.area].label} · up to ${spotProgress(state).planned} spots`
     case STEP_INDEX.measure: {
+      if (state.refine) return `Refine · ${state.refine.kept} spots kept`
       const progress = spotProgress(state)
       return `${progress.captured} of ${progress.planned} spots`
     }
