@@ -67,6 +67,51 @@ class FakeTransport implements ClientTransport {
   }
 }
 
+class StreamingTransport extends FakeTransport {
+  started: Array<[number, number, number]> = []
+  stopped = 0
+  failStart: unknown = null
+  private endHandler: ((streamNo: number, reason: string) => void) | null = null
+
+  canStreamMic(): boolean {
+    return true
+  }
+
+  async startMicStream(streamNo: number, frameSamples: number, maxSeconds: number): Promise<void> {
+    if (this.failStart) throw this.failStart
+    this.started.push([streamNo, frameSamples, maxSeconds])
+  }
+
+  stopMicStream(): void {
+    this.stopped += 1
+  }
+
+  onMicStreamEnd(handler: (streamNo: number, reason: string) => void): () => void {
+    this.endHandler = handler
+    return () => {
+      this.endHandler = null
+    }
+  }
+
+  end(streamNo: number, reason: string): void {
+    this.endHandler?.(streamNo, reason)
+  }
+}
+
+function streamRequest(id: string, streamNo: number): Message {
+  return makeMessage(id, 'mic_stream_request', {
+    surveyId: 'srv_1',
+    streamNo,
+    purpose: 'locate',
+    sampleRateHz: 48000,
+    encoding: 'f32le',
+    frameSamples: 960,
+    maxSeconds: 120,
+  })
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
 const VALID_PIN = `sha256:${'a'.repeat(64)}`
 
 describe('NetworkSession', () => {
@@ -154,5 +199,83 @@ describe('NetworkSession', () => {
     expect(transport.sent[1]).toMatchObject({
       payload: { method: 'session_token', token: 'st_mock_session_token_0000000000000000' },
     })
+  })
+})
+
+describe('NetworkSession mic stream', () => {
+  const pair = { code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN }
+
+  test('offers mic_stream, starts on request, acks and stops when the desktop stops', async () => {
+    const transport = new StreamingTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    expect(transport.sent[0]).toMatchObject({
+      type: 'hello',
+      payload: { capabilities: ['control', 'survey_mic', 'mic_stream'] },
+    })
+
+    transport.deliver(streamRequest('s-10', 3))
+    await flush()
+    expect(transport.started).toEqual([[3, 960, 120]])
+    expect(transport.sent.at(-1)).toMatchObject({
+      type: 'ack',
+      payload: { replyTo: 's-10', requestType: 'mic_stream_request', ok: true },
+    })
+
+    transport.deliver(
+      makeMessage('s-11', 'mic_stream_stop', { surveyId: 'srv_1', streamNo: 3, reason: 'stopped' }),
+    )
+    expect(transport.stopped).toBe(1)
+    session.disconnect()
+  })
+
+  test('answers permission_denied when the mic is off', async () => {
+    const transport = new StreamingTransport()
+    transport.failStart = Object.assign(new Error('denied'), { code: 'permission_denied' })
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    transport.deliver(streamRequest('s-12', 4))
+    await flush()
+    expect(transport.sent.at(-1)).toMatchObject({
+      type: 'error',
+      payload: { code: 'permission_denied', retryable: false, replyTo: 's-12' },
+    })
+    session.disconnect()
+  })
+
+  test('tells the desktop when the native stream fails, but not after the final frame', async () => {
+    const transport = new StreamingTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    transport.deliver(streamRequest('s-13', 5))
+    await flush()
+    transport.end(5, 'failed')
+    expect(transport.sent.at(-1)).toMatchObject({
+      type: 'mic_stream_stop',
+      payload: { surveyId: 'srv_1', streamNo: 5, reason: 'failed' },
+    })
+    transport.deliver(streamRequest('s-14', 6))
+    await flush()
+    const count = transport.sent.length
+    transport.end(6, 'final')
+    expect(transport.sent.length).toBe(count)
+    session.disconnect()
+  })
+
+  test('a build without streaming neither offers it nor accepts a request', async () => {
+    const transport = new FakeTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect(pair)
+    expect(transport.sent[0]).toMatchObject({
+      type: 'hello',
+      payload: { capabilities: ['control', 'survey_mic'] },
+    })
+    transport.deliver(streamRequest('s-15', 7))
+    await flush()
+    expect(transport.sent.at(-1)).toMatchObject({
+      type: 'error',
+      payload: { code: 'not_available', replyTo: 's-15' },
+    })
+    session.disconnect()
   })
 })

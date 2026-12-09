@@ -13,9 +13,11 @@
 import { encodeMessage, isServerEvent, makeMessage, parseMessage } from './messages';
 import type {
   Ack,
+  AckMessage,
   Auth,
   AuthOk,
   ClientMessage,
+  ErrorMessage,
   ErrorPayload,
   Hello,
   HelloAck,
@@ -31,6 +33,13 @@ export interface ClientTransport {
   close(): void;
   onMessage(handler: (text: string) => void): () => void;
   onClose(handler: (reason: string) => void): () => void;
+  /** Whether `startMicStream` can stream the mic on this socket (v1.3). */
+  canStreamMic?(): boolean;
+  /** Stream the mic as OVS1 binary frames on this socket (v1.3). */
+  startMicStream?(streamNo: number, frameSamples: number, maxSeconds: number): Promise<void>;
+  stopMicStream?(): void;
+  /** The stream ended by itself: `final` after maxSeconds, or `failed`. */
+  onMicStreamEnd?(handler: (streamNo: number, reason: string) => void): () => void;
 }
 
 /** Browser/React Native WebSocket transport. See the pinning note above. */
@@ -136,6 +145,11 @@ export class ProtocolClient {
 
   /** Send a pre-built client message without registering a reply waiter. */
   sendRaw(message: ClientMessage): void {
+    this.transport.send(encodeMessage(message as unknown as Message));
+  }
+
+  /** Answer a desktop request, such as `mic_stream_request`, with `ack` or `error`. */
+  reply(message: AckMessage | ErrorMessage): void {
     this.transport.send(encodeMessage(message as unknown as Message));
   }
 

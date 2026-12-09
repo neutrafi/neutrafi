@@ -10,10 +10,14 @@ import {
   addPinnedListener,
   closePinnedSocket,
   connectPinnedSocket,
+  isMicStreamAvailable,
   isNativeTransportAvailable,
   sendPinnedSocket,
+  startPinnedMicStream,
+  stopPinnedMicStream,
   type PinnedCloseEvent,
   type PinnedMessageEvent,
+  type PinnedMicStreamEndEvent,
 } from './native'
 
 let nextConnection = 0
@@ -63,10 +67,30 @@ export class PinnedWebSocketTransport implements ClientTransport {
 
   close(): void {
     if (!this.closed) {
+      stopPinnedMicStream(this.id)
       this.closed = true
       closePinnedSocket(this.id)
     }
     for (const unsubscribe of this.unsubscribers.splice(0)) unsubscribe()
+  }
+
+  canStreamMic(): boolean {
+    return isMicStreamAvailable()
+  }
+
+  async startMicStream(streamNo: number, frameSamples: number, maxSeconds: number): Promise<void> {
+    if (this.closed) throw new Error('The local socket is not open.')
+    await startPinnedMicStream(this.id, streamNo, frameSamples, maxSeconds)
+  }
+
+  stopMicStream(): void {
+    stopPinnedMicStream(this.id)
+  }
+
+  onMicStreamEnd(handler: (streamNo: number, reason: string) => void): () => void {
+    return addPinnedListener<PinnedMicStreamEndEvent>('onMicStreamEnd', (event) => {
+      if (event.id === this.id) handler(event.streamNo, event.reason)
+    })
   }
 
   onMessage(handler: (text: string) => void): () => void {

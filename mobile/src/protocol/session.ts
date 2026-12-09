@@ -10,7 +10,7 @@ import { Platform } from 'react-native'
 
 import { TRANSPORT_MODE } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
-import { captureReadyMessage, encodeMessage } from './messages'
+import { captureReadyMessage, encodeMessage, makeMessage } from './messages'
 import {
   MOCK_DESKTOP_NAME,
   MOCK_PAIRING_TOKEN,
@@ -23,6 +23,8 @@ import type {
   ClientMessage,
   Hello,
   Message,
+  MicStreamRequestMessage,
+  MicStreamStop,
   ServerEvent,
   SurveyEndReason,
 } from './types'
@@ -120,6 +122,10 @@ export class NetworkSession implements RemoteSession {
   private sessionToken: string | undefined
   private desktopName = ''
   private readySeq = 0
+  private transport: ClientTransport | null = null
+  private stream: { surveyId: string; streamNo: number } | null = null
+  private streamSeq = 0
+  private streamUnsubscribe: (() => void) | null = null
 
   constructor(
     private readonly transportFactory: TransportFactory = (url, fingerprint) =>
@@ -160,15 +166,22 @@ export class NetworkSession implements RemoteSession {
     const transport = this.transportFactory(websocketUrl(host, port), fingerprint)
     const client = new ProtocolClient(transport, 15_000)
     this.client = client
+    this.transport = transport
     this.unsubscribe = client.onEvent((event) => {
+      if (event.type === 'mic_stream_request') void this.startMicStream(event)
+      else if (event.type === 'mic_stream_stop') this.stopMicStream(event.payload)
       for (const handler of this.handlers) handler(event)
     })
+    this.streamUnsubscribe =
+      transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ?? null
 
     const hello: Hello = {
       clientName: deviceName.slice(0, 64),
       clientVersion: '1.0.0',
       platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other',
-      capabilities: ['control', 'survey_mic'],
+      capabilities: transport.canStreamMic?.()
+        ? ['control', 'survey_mic', 'mic_stream']
+        : ['control', 'survey_mic'],
     }
     const authOk = await client.connect(hello, auth)
     this.host = host
@@ -185,10 +198,15 @@ export class NetworkSession implements RemoteSession {
   }
 
   disconnect(): void {
+    this.transport?.stopMicStream?.()
+    this.stream = null
+    this.streamUnsubscribe?.()
+    this.streamUnsubscribe = null
     this.unsubscribe?.()
     this.unsubscribe = null
     this.client?.close()
     this.client = null
+    this.transport = null
   }
 
   send(message: ClientMessage): void {
@@ -216,6 +234,67 @@ export class NetworkSession implements RemoteSession {
 
   endSurvey(_reason: SurveyEndReason): void {
     // `survey_ended` is a server event; the phone has no leave message in v1.
+  }
+
+  /** Answer the desktop's `mic_stream_request` (v1.3): start streaming, then ack. */
+  private async startMicStream(message: MicStreamRequestMessage): Promise<void> {
+    const client = this.client
+    const transport = this.transport
+    if (!client || !transport) return
+    const request = message.payload
+    try {
+      if (!transport.startMicStream || !transport.canStreamMic?.()) {
+        throw new Error('This build cannot stream the microphone.')
+      }
+      await transport.startMicStream(request.streamNo, request.frameSamples, request.maxSeconds)
+      this.stream = { surveyId: request.surveyId, streamNo: request.streamNo }
+      client.reply(
+        makeMessage(this.nextStreamMessageId(), 'ack', {
+          replyTo: message.id,
+          requestType: 'mic_stream_request',
+          ok: true,
+        }),
+      )
+    } catch (error) {
+      const denied = (error as { code?: unknown }).code === 'permission_denied'
+      client.reply(
+        makeMessage(this.nextStreamMessageId(), 'error', {
+          code: denied ? 'permission_denied' : 'not_available',
+          message: denied
+            ? 'Microphone permission is off on the phone.'
+            : 'The phone could not start streaming the microphone.',
+          retryable: !denied,
+          replyTo: message.id,
+        }),
+      )
+    }
+  }
+
+  private stopMicStream(stop: MicStreamStop): void {
+    if (this.stream?.streamNo !== stop.streamNo) return
+    this.stream = null
+    this.transport?.stopMicStream?.()
+  }
+
+  /** The native stream ended by itself; the final frame already told the desktop. */
+  private micStreamEnded(streamNo: number, reason: string): void {
+    const stream = this.stream
+    if (!stream || stream.streamNo !== streamNo) return
+    this.stream = null
+    if (reason !== 'final') {
+      this.client?.sendRaw(
+        makeMessage(this.nextStreamMessageId(), 'mic_stream_stop', {
+          surveyId: stream.surveyId,
+          streamNo,
+          reason: 'failed',
+        }),
+      )
+    }
+  }
+
+  private nextStreamMessageId(): string {
+    this.streamSeq += 1
+    return `m-stream-${this.streamSeq}`
   }
 
   /** Last known desktop name, for diagnostics and the paired card. */

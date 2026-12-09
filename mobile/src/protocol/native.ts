@@ -78,3 +78,32 @@ export function recordPcmBase64(id: string, durationMs: number): Promise<string>
 export function stopPcmRecording(id: string): void {
   nativeModule?.stopRecording(id)
 }
+
+export interface PinnedMicStreamEndEvent {
+  id: string
+  streamNo: number
+  /** `final` after maxSeconds, or `failed`. */
+  reason: string
+}
+
+/** Whether this build can stream the mic as OVS1 binary frames (protocol v1.3). */
+export function isMicStreamAvailable(): boolean {
+  return typeof nativeModule?.startMicStream === 'function'
+}
+
+/** Stream 48 kHz mono float32 as OVS1 binary frames on socket `id`. */
+export function startPinnedMicStream(
+  id: string,
+  streamNo: number,
+  frameSamples: number,
+  maxSeconds: number,
+): Promise<void> {
+  if (!isMicStreamAvailable()) {
+    return Promise.reject(new Error('Mic streaming is not in this build. Update the app.'))
+  }
+  return nativeModule.startMicStream(id, streamNo, frameSamples, maxSeconds)
+}
+
+export function stopPinnedMicStream(id: string): void {
+  if (isMicStreamAvailable()) nativeModule.stopMicStream(id)
+}
