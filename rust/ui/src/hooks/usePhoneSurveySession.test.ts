@@ -39,6 +39,23 @@ describe('usePhoneSurveySession', () => {
     await waitFor(async () => expect((await api.remoteSurveyStatus()).active).toBe(false))
   })
 
+  it('stops a survey that was still starting when the wizard was left', async () => {
+    const start = api.remoteSurveyStart
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    const spy = vi.spyOn(api, 'remoteSurveyStart').mockImplementation(async (...args) => {
+      const status = await start(...args)
+      await gate
+      return status
+    })
+    const { unmount } = renderHook(() => usePhoneSurveySession(true, false, START, vi.fn()))
+    await waitFor(async () => expect((await api.remoteSurveyStatus()).active).toBe(true))
+    unmount()
+    release()
+    await waitFor(async () => expect((await api.remoteSurveyStatus()).active).toBe(false))
+    spy.mockRestore()
+  })
+
   it('stops the survey when the wizard finishes', async () => {
     const onStatus = vi.fn()
     const { rerender } = renderHook(

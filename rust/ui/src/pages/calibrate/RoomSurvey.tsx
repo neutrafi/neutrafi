@@ -155,14 +155,14 @@ export function RoomSurvey({
     }
   }, [engine, state.analysis, state.busy, state.stepIndex])
 
-  // Phone microphone: the phone survey runs from confirming Setup until the
-  // wizard is finished or left. Its joined state drives `state.phone`, so live
-  // locating and phone captures follow the phone; the pairing sheet opens once
-  // when no phone has joined yet.
+  // Phone microphone: the phone survey runs from Setup, so a paired phone can
+  // confirm it, until the wizard is finished or left. Its joined state drives
+  // `state.phone`, so live locating and phone captures follow the phone; the
+  // pairing sheet opens once, after Setup, when no phone has joined yet.
   const phoneMic = state.draft.setup.micSource === 'phone'
   const pair = state.draft.setup.outputPair ?? 0
   const phoneSessionError = usePhoneSurveySession(
-    phoneMic && state.status === 'active' && state.stepIndex > STEP_INDEX.setup,
+    phoneMic && state.status === 'active',
     state.status === 'finished',
     {
       draftId: state.draft.id,
@@ -171,7 +171,9 @@ export function RoomSurvey({
       outputRoute: [pair, pair + 1],
     },
     (status) => {
-      if (followPhone(engine, status) === 'none-yet' && !phoneAutoRef.current) {
+      const phone = followPhone(engine, status)
+      const pastSetup = engine.getState().stepIndex > STEP_INDEX.setup
+      if (phone === 'none-yet' && pastSetup && !phoneAutoRef.current) {
         phoneAutoRef.current = true
         setPhoneOpen(true)
       }

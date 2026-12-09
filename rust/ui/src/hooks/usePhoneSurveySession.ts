@@ -55,6 +55,7 @@ export function usePhoneSurveySession(
   const startRef = useRef(start)
   const onStatusRef = useRef(onStatus)
   const usedRef = useRef(false)
+  const leftRef = useRef(false)
   useEffect(() => {
     startRef.current = start
     onStatusRef.current = onStatus
@@ -83,6 +84,11 @@ export function usePhoneSurveySession(
         const { name, pointCount, outputRoute, draftId } = startRef.current
         status = await api.remoteSurveyStart(name, pointCount, outputRoute, draftId)
       }
+      if (leftRef.current) {
+        // The wizard was left while the survey was starting.
+        await api.remoteSurveyStop()
+        return
+      }
       usedRef.current = true
       if (cancelled) return
       setError(null)
@@ -105,12 +111,13 @@ export function usePhoneSurveySession(
     void api.remoteSurveyStop().catch(() => undefined)
   }, [finished])
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    leftRef.current = false
+    return () => {
+      leftRef.current = true
       if (usedRef.current) void api.remoteSurveyStop().catch(() => undefined)
-    },
-    [],
-  )
+    }
+  }, [])
 
   return error
 }
