@@ -2443,6 +2443,28 @@ struct SaveRequest {
     /// IRs resolved from the capture store for a measured survey; empty for a
     /// WAV import or simulation, which falls back to the cached seat IR.
     captures: Vec<ResolvedCapture>,
+    /// A refine replaces this existing room profile in place instead of
+    /// creating one, so its name, bindings and saved targets stay.
+    profile_id: Option<String>,
+}
+
+/// The stored room profile a refine replaces, or an error for an unknown id.
+fn replaced_room_profile(store: &ProfileStore, id: &str) -> Result<Profile, RoomCommandError> {
+    let unknown = || {
+        RoomCommandError::new(
+            "room.save.unknown_profile",
+            format!("no room profile with id {id}"),
+        )
+    };
+    let profile = store.get(id).map_err(|error| match error {
+        crate::profile_store::StoreError::NotFound(_)
+        | crate::profile_store::StoreError::InvalidId(_) => unknown(),
+        other => RoomCommandError::new("room.save.profile", other.to_string()),
+    })?;
+    match profile.correction {
+        Correction::Room(_) => Ok(profile),
+        _ => Err(unknown()),
+    }
 }
 
 fn save_room_profile_blocking(
@@ -2450,7 +2472,15 @@ fn save_room_profile_blocking(
     store: ProfileStore,
     request: SaveRequest,
 ) -> Result<RoomSaveResult, RoomCommandError> {
-    let name = request.name.trim().to_string();
+    let replaced = request
+        .profile_id
+        .as_deref()
+        .map(|id| replaced_room_profile(&store, id))
+        .transpose()?;
+    let name = match &replaced {
+        Some(profile) => profile.name.clone(),
+        None => request.name.trim().to_string(),
+    };
     if name.is_empty() {
         return Err(RoomCommandError::new(
             "room.save.invalid",
@@ -2473,7 +2503,10 @@ fn save_room_profile_blocking(
             "this analysis has no impulse response in the session cache; import a WAV or simulate again",
         ));
     }
-    let id = format!("room-{}", slug(&name));
+    let id = match &replaced {
+        Some(profile) => profile.id.clone(),
+        None => format!("room-{}", slug(&name)),
+    };
     let created_at = utc_timestamp(unix_seconds());
     let room_dir = app_data.join("room").join(&id);
     let ir_dir = room_dir.join("ir");
@@ -2542,7 +2575,7 @@ fn save_room_profile_blocking(
     fs::write(&room_profile_path, room_json_bytes)
         .map_err(|error| io_error("write room profile", error))?;
     write_design_input(&room_dir, &request.analysis, &request.design)?;
-    let profile = build_profile_document(
+    let mut profile = build_profile_document(
         &id,
         &name,
         &request.analysis,
@@ -2550,6 +2583,20 @@ fn save_room_profile_blocking(
         &room_sha256,
         created_at,
     );
+    if let Some(previous) = replaced {
+        // Only the measurement changes: keep what the person set on the profile.
+        profile.output = OutputBinding {
+            sample_rate: profile.output.sample_rate,
+            ..previous.output
+        };
+        profile.tone.user_eq = previous.tone.user_eq;
+        profile.extra = previous.extra;
+        if let (Correction::Room(room), Correction::Room(old)) =
+            (&mut profile.correction, previous.correction)
+        {
+            room.saved_targets = old.saved_targets;
+        }
+    }
     let saved = store.save(&profile).map_err(|error| match error {
         crate::profile_store::StoreError::InvalidId(_) => {
             RoomCommandError::new("room.save.invalid", "generated profile id is invalid")
@@ -2664,11 +2711,13 @@ pub async fn room_design(
 /// Persist a room profile + IR sidecar and create/activate the matching
 /// `nf-profile` document.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub async fn room_save_profile(
     name: String,
     analysis: RoomAnalysis,
     design: RoomDesignResult,
     mic: Option<RoomMicInput>,
+    profile_id: Option<String>,
     app: AppHandle,
     store: State<'_, ProfileStore>,
     state: State<'_, AppState>,
@@ -2691,7 +2740,6 @@ pub async fn room_save_profile(
             .resolve(&analysis.survey_id, &handles)
             .map_err(capture_error)?
     };
-    let survey_id = analysis.survey_id.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         save_room_profile_blocking(
             app_data,
@@ -2702,17 +2750,15 @@ pub async fn room_save_profile(
                 design,
                 mic,
                 captures,
+                profile_id,
             },
         )
     })
     .await
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
-    if !survey_id.is_empty() {
-        state
-            .captures
-            .delete_survey(&survey_id)
-            .map_err(|e| RoomCommandError::new("io", e.to_string()))?;
-    }
+    // The captures stay in the store so the survey can be refined later. The
+    // UI releases them with `room_release_survey` when the survey is
+    // discarded, a newer refine replaces it, or the profile is deleted.
     // Apply the new profile's dedicated correction bands immediately, even if
     // the UI has not processed the `profiles-changed` event yet.
     {
@@ -3172,6 +3218,7 @@ mod tests {
                     ),
                 }),
                 captures: Vec::new(),
+                profile_id: None,
             },
         )
         .expect("save");
@@ -3279,6 +3326,7 @@ mod tests {
                 design,
                 mic: None,
                 captures: Vec::new(),
+                profile_id: None,
             },
         )
         .expect("save");
@@ -3301,6 +3349,7 @@ mod tests {
             design,
             mic: None,
             captures: Vec::new(),
+            profile_id: None,
         };
         let first = save_room_profile_blocking(
             temp.path.clone(),
@@ -3313,6 +3362,94 @@ mod tests {
                 .expect("second save");
         assert_eq!(first.profile.id, second.profile.id);
         assert_eq!(store.list().expect("list").profiles.len(), 1);
+    }
+
+    fn save_request(name: &str, profile_id: Option<&str>) -> SaveRequest {
+        let analysis = simulated();
+        let design = design_for(&analysis);
+        SaveRequest {
+            name: name.to_string(),
+            analysis,
+            design,
+            mic: None,
+            captures: Vec::new(),
+            profile_id: profile_id.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn a_refine_replaces_the_room_profile_in_place() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let first =
+            save_room_profile_blocking(temp.path.clone(), store.clone(), save_request("Den", None))
+                .expect("first save");
+        // The person renames the profile, binds it to a device and saves a target.
+        let mut edited = store.get(&first.profile.id).expect("profile");
+        edited.name = "Den speakers".to_string();
+        edited.output.device_uid = "BuiltInSpeakerDevice".to_string();
+        edited.output.platform = "macos".to_string();
+        let Correction::Room(room) = &mut edited.correction else {
+            panic!("expected room correction");
+        };
+        room.saved_targets.push(nf_profile::SavedRoomTarget {
+            name: "Late night".to_string(),
+            target: RoomTargetSpec::default(),
+        });
+        store.save(&edited).expect("save edits");
+
+        let refined = save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            save_request("Ignored name", Some(&first.profile.id)),
+        )
+        .expect("refine save");
+        assert_eq!(refined.profile.id, first.profile.id);
+        let listed = store.list().expect("list");
+        assert_eq!(listed.profiles.len(), 1);
+        assert_eq!(listed.active_id.as_deref(), Some(first.profile.id.as_str()));
+        let stored = store.get(&first.profile.id).expect("profile");
+        assert_eq!(stored.name, "Den speakers");
+        assert_eq!(stored.output.device_uid, "BuiltInSpeakerDevice");
+        let Correction::Room(room) = stored.correction else {
+            panic!("expected room correction");
+        };
+        assert_eq!(room.saved_targets.len(), 1);
+        assert_eq!(room.saved_targets[0].name, "Late night");
+        assert_eq!(room.path, format!("room/{}/profile.json", first.profile.id));
+    }
+
+    #[test]
+    fn a_save_without_a_profile_id_creates_a_profile() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let first =
+            save_room_profile_blocking(temp.path.clone(), store.clone(), save_request("Den", None))
+                .expect("first save");
+        let second = save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            save_request("Studio", None),
+        )
+        .expect("second save");
+        assert_ne!(first.profile.id, second.profile.id);
+        assert_eq!(store.list().expect("list").profiles.len(), 2);
+    }
+
+    #[test]
+    fn a_refine_of_an_unknown_profile_is_refused() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        for id in ["room-missing", "../escape"] {
+            let error = save_room_profile_blocking(
+                temp.path.clone(),
+                store.clone(),
+                save_request("Den", Some(id)),
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "room.save.unknown_profile", "{id}");
+        }
+        assert!(store.list().expect("list").profiles.is_empty());
     }
 
     #[test]
@@ -3340,6 +3477,7 @@ mod tests {
                 design,
                 mic: None,
                 captures: Vec::new(),
+                profile_id: None,
             },
         )
         .unwrap_err();
@@ -3614,6 +3752,7 @@ mod tests {
                 design,
                 mic: None,
                 captures: resolved,
+                profile_id: None,
             },
         )
         .expect("save measured room");
@@ -3866,6 +4005,7 @@ mod tests {
                 design,
                 mic: None,
                 captures: Vec::new(),
+                profile_id: None,
             },
         )
         .expect("save")

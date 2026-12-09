@@ -134,6 +134,8 @@ export interface RoomDesignRequest {
 
 export interface RoomSaveInput {
   name: string
+  /** Refine: replace this existing room profile, keeping its id and name. */
+  profileId?: string
   analysis: RoomAnalysis
   design: RoomDesignResult
   mic?: {
@@ -741,8 +743,7 @@ function dispatchProfilesChanged(): void {
   window.dispatchEvent(new Event('neutrafi:profiles-changed'))
 }
 
-function browserProfile(name: string, input: RoomSaveInput): Profile {
-  const id = `room-${slug(name)}`
+function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(name)}`): Profile {
   const bands = input.design.bands.map((band) => ({
     enabled: true,
     kind: (band.kind ?? 'peaking') as 'peaking' | 'lowShelf' | 'highShelf',
@@ -809,12 +810,28 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
         analysis: input.analysis,
         design: input.design,
         mic: input.mic ?? null,
+        profileId: input.profileId ?? null,
       },
     )
     dispatchProfilesChanged()
     return result
   }
-  const profile = browserProfile(input.name, input)
+  let profile = browserProfile(input.name, input)
+  if (input.profileId) {
+    const replaced = await api.profileGet(input.profileId).catch(() => null)
+    if (replaced?.correction.mode !== 'room') {
+      throw new ApiError({
+        code: 'room.save.unknown_profile',
+        message: `no room profile with id ${input.profileId}`,
+      })
+    }
+    const next = browserProfile(replaced.name, input, replaced.id)
+    profile = {
+      ...next,
+      output: replaced.output,
+      correction: { ...next.correction, savedTargets: replaced.correction.savedTargets },
+    } as Profile
+  }
   const saved = await api.profileSave(profile)
   await api.profileActivate(saved.id)
   dispatchProfilesChanged()
