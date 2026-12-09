@@ -17,12 +17,15 @@ test('guides a live measurement from permission to a measured verification', asy
     'Neutrafi can use the microphone',
   )
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  await expect(page.getByLabel('Output channels')).toHaveValue('0')
-  await expect(page.getByRole('option', { name: '1/2' })).toBeAttached()
+  await page.getByTestId('setup-change').click()
+  const sheet = page.getByTestId('change-setup-sheet')
+  await expect(sheet.getByLabel('Speakers')).toHaveValue('0')
+  await expect(sheet.getByRole('option', { name: 'Outputs 1 and 2' })).toBeAttached()
 
-  await expect(page.getByRole('radiogroup', { name: 'Measurement input device' })).toBeVisible()
+  await expect(sheet.getByRole('radiogroup', { name: 'Measurement microphone' })).toBeVisible()
   // Volt 2 exposes two channels, so the mock capture uses a loopback reference.
-  await page.getByRole('radio', { name: /Volt 2/ }).click()
+  await sheet.getByRole('radio', { name: /Volt 2/ }).click()
+  await sheet.getByRole('button', { name: 'Done' }).click()
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
 

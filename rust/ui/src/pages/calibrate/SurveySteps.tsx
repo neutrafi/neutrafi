@@ -87,6 +87,8 @@ export function primaryAction(
 } {
   const busy = state.busy !== null
   switch (state.stepIndex) {
+    case STEP_INDEX.setup:
+      return { label: 'Confirm', disabled: busy, action: 'next', hint: null }
     case STEP_INDEX.measure: {
       const stop = stopRule(state)
       if (stop.settled || stop.atCap) {
@@ -149,11 +151,7 @@ export function primaryAction(
 export function stepContext(state: SurveyState): string {
   switch (state.stepIndex) {
     case STEP_INDEX.setup:
-      return `${
-        state.draft.micId === 'imported' && state.draft.importedMic
-          ? state.draft.importedMic.model
-          : 'No calibration file'
-      } · ${state.draft.orientation}°`
+      return 'Found automatically'
     case STEP_INDEX.speakers:
       return `${state.draft.anchors.length} reference points`
     case STEP_INDEX.levels:

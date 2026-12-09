@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 test('every survey step has no serious or critical violations', async ({ page }) => {
   await expectNoSeriousViolations(page)
   await startSurvey(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
   await expectNoSeriousViolations(page)
   for (const heading of ['Find your speakers', 'Set your levels', 'Where do you listen?']) {
     await continueTo(page, heading)

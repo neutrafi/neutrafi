@@ -75,16 +75,17 @@ describe('one adaptive survey flow', () => {
     expect(state.stepIndex).toBe(STEP_INDEX.speakers)
   })
 
-  it('groups the steps into Setup, Measure, Review and Apply', () => {
+  it('groups the steps into Setup, Measure, Review and Listen & apply', () => {
     expect(surveyPhases().map((phase) => phase.label)).toEqual([
       'Setup',
       'Measure',
       'Review',
-      'Apply',
+      'Listen & apply',
     ])
     expect(phaseIndexFor(STEP_INDEX.levels)).toBe(0)
     expect(phaseIndexFor(STEP_INDEX.area)).toBe(1)
-    expect(phaseIndexFor(STEP_INDEX.listen)).toBe(2)
+    expect(phaseIndexFor(STEP_INDEX.strength)).toBe(2)
+    expect(phaseIndexFor(STEP_INDEX.listen)).toBe(3)
     expect(phaseIndexFor(STEP_INDEX.apply)).toBe(3)
   })
 

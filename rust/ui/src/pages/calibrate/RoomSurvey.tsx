@@ -5,10 +5,10 @@ import { StepRail } from '@/components/calibrate/StepRail'
 import {
   STEP_INDEX,
   SURVEY_AREAS,
+  SURVEY_STEPS,
   canContinue,
   continueHint,
   loadSavedDraft,
-  stepPath,
   type SurveyDraft,
   type SurveyEngine,
 } from '@/lib/survey'
@@ -177,8 +177,9 @@ export function RoomSurvey({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [cancelOpen])
 
-  const path = stepPath(state.draft)
-  const stepNumber = Math.max(0, path.indexOf(state.stepIndex)) + 1
+  // The counter walks the 10 v2 steps, so a skipped step (Levels on a phone)
+  // keeps its number and the rail agrees with the header.
+  const stepNumber = state.stepIndex + 1
   const heading = stepHeading(state)
   const primary = primaryAction(state, tracking.running && tracking.grille !== null)
   const hint = continueHint(state)
@@ -233,7 +234,7 @@ export function RoomSurvey({
             Draft saved
           </span>
           <span className="nf-meta">
-            Step {stepNumber} of {path.length}
+            Step {stepNumber} of {SURVEY_STEPS.length}
           </span>
         </div>
       </div>
@@ -263,7 +264,7 @@ export function RoomSurvey({
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
-                {state.accepted ? 'Done' : `Step ${stepNumber} of ${path.length}`}
+                {state.accepted ? 'Done' : `Step ${stepNumber} of ${SURVEY_STEPS.length}`}
               </p>
               <h1 className="mt-0.5 font-display text-[22px] font-semibold leading-7 tracking-[-0.02em]">
                 {heading}
@@ -361,7 +362,7 @@ export function RoomSurvey({
               hint ??
               (state.stepIndex === STEP_INDEX.target
                 ? 'Switching targets never measures again.'
-                : 'Draft saved after every point.')}
+                : 'Draft saved after every spot.')}
           </p>
           <Button
             size="sm"

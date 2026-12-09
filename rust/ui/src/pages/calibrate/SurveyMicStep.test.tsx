@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { saveMicLibrary } from '@/lib/micLibrary'
@@ -57,6 +57,8 @@ describe('survey calibration file panel', () => {
 
     const { importMic } = renderMicStep()
 
+    // The pickers moved into the Change setup sheet; the card shows the variant.
+    fireEvent.click(screen.getByTestId('setup-change'))
     const group = screen.getByRole('radiogroup', { name: 'Microphone calibration file' })
     expect(group).toHaveTextContent('Test Mic')
     expect(group).toHaveTextContent('test-mic.txt')

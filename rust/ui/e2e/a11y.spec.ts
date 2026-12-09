@@ -86,7 +86,7 @@ test('calibrate and check surfaces have no serious or critical violations', asyn
   await expectNoSeriousViolations(page)
 
   await startSurvey(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
   await expectNoSeriousViolations(page)
 
   await page.getByRole('button', { name: 'Exit measurement' }).click()

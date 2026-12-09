@@ -12,10 +12,16 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   const phase = (id: string) => page.getByTestId(`survey-phase-${id}`)
   await expect(page.getByTestId('survey-phases')).toBeVisible()
   await expect(page.getByTestId('survey-step-rail')).toBeVisible()
-  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
   await expect(phase('setup')).toHaveAttribute('data-state', 'current')
-  // Setup and microphone are one step now.
-  await expect(page.getByRole('radiogroup', { name: 'Measurement input device' })).toBeVisible()
+  // Setup and microphone are one step now; Change holds the pickers.
+  await page.getByTestId('setup-change').click()
+  await expect(
+    page.getByTestId('change-setup-sheet').getByRole('radiogroup', {
+      name: 'Measurement microphone',
+    }),
+  ).toBeVisible()
+  await page.getByTestId('change-setup-sheet').getByRole('button', { name: 'Cancel' }).click()
 
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
@@ -83,9 +89,12 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
 
 test('a phone microphone skips the level step and opens the pairing sheet', async ({ page }) => {
   await startSurvey(page)
-  await page.getByRole('button', { name: 'My phone' }).click()
+  await page.getByTestId('setup-change').click()
+  const setupSheet = page.getByTestId('change-setup-sheet')
+  await setupSheet.getByRole('radio', { name: /Neutrafi Remote/ }).click()
+  await setupSheet.getByRole('button', { name: 'Done' }).click()
   await expect(page.getByTestId('mic-source-note')).toContainText('pair your phone')
-  await expect(page.getByRole('radiogroup', { name: 'Measurement input device' })).toHaveCount(0)
+  await expect(page.getByTestId('setup-row-microphone')).toContainText('Uncalibrated phone')
   await continueTo(page, 'Find your speakers')
   await page.getByTestId('survey-primary').click()
   // Levels is skipped; the sheet opens where measuring starts.
@@ -120,12 +129,12 @@ test('offers a restart for a draft that cannot resume', async ({ page }) => {
   await expect(restart).toContainText('can’t be resumed')
   await expect(page.getByTestId('hub-draft')).toHaveCount(0)
   await restart.getByRole('button', { name: 'Start over' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
 })
 
 test('the hub leads with one measurement and counts headphone profiles', async ({ page }) => {
   await expect(
-    page.getByTestId('hub-room').getByRole('button', { name: 'Start measurement' }),
+    page.getByTestId('hub-room').getByRole('button', { name: 'Calibrate speakers' }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: /Quick|Detailed/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Try with a demo room' })).toBeVisible()

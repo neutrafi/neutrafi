@@ -1,11 +1,166 @@
-import { Panel, KV, Hint, Segmented, FieldLabel, type StepProps } from './shared'
-import { AlertTriangle, Check } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import {
+  AlertTriangle,
+  Armchair,
+  AudioWaveform,
+  Check,
+  Columns2,
+  Mic,
+  Speaker,
+  Upload,
+} from 'lucide-react'
+import { Panel, Hint, Details, Segmented, type StepProps } from './shared'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { knownMicFromName, rememberMicForDevice, type KnownMic } from '@/lib/deviceHints'
+import * as api from '@/lib/api'
+import { MIC_FILES, type MicSource } from '@/lib/survey'
+import { useMicImport } from './MicStep'
+import { ChangeSetupSheet } from './ChangeSetupSheet'
 
 /* ------------------------------------------------------------------ */
-/* Step 1 — Setup                                                     */
+/* Step 1 — Confirm your setup                                         */
 /* ------------------------------------------------------------------ */
+
+export interface MicRowModel {
+  /** The microphone the setup card names. */
+  name: string
+  /** The toned status line under the name. */
+  detail: string
+  tone: 'live' | 'warn' | null
+  /** Variant body, shown under the status line. */
+  body: string | null
+  /** No calibration file on a device mic: offer the file import or an opt-out. */
+  offersUpload: boolean
+}
+
+/**
+ * The microphone row of the setup card, one variant per mic kind (the board's
+ * "Confirm your setup · Other mics"). `phoneApproved` is the W16 phone-model
+ * compensation flag (nf-room `phone_model`); the shipped table is empty, so
+ * live phones render as uncalibrated until the owner measures models.
+ */
+export function micRow(input: {
+  micSource: MicSource
+  deviceName: string | null
+  knownMic: KnownMic | null
+  /** The calibration file in use, when one is active. */
+  activeFile: { serial: string | null } | null
+  phoneName: string | null
+  phoneApproved: boolean
+}): MicRowModel {
+  const { micSource, deviceName, knownMic, activeFile, phoneName, phoneApproved } = input
+  const name = micSource === 'phone' ? (phoneName ?? 'Your phone') : (deviceName ?? 'No input')
+  if (activeFile) {
+    return {
+      name,
+      detail: activeFile.serial
+        ? `Calibration for serial ${activeFile.serial} found`
+        : 'Calibration file found',
+      tone: 'live',
+      body: null,
+      offersUpload: false,
+    }
+  }
+  if (micSource === 'phone') {
+    return phoneApproved
+      ? {
+          name,
+          detail: 'Approved model · built-in compensation',
+          tone: 'live',
+          body: 'Neutrafi has measured this phone model and corrects for it.',
+          offersUpload: false,
+        }
+      : {
+          name,
+          detail: 'Uncalibrated phone',
+          tone: 'warn',
+          body: 'Correction covers the bass, 20–350 Hz. You can choose full range later.',
+          offersUpload: false,
+        }
+  }
+  return {
+    name,
+    detail: `${
+      knownMic ? 'No calibration file' : 'Unknown mic'
+    } · upload a calibration file or continue uncalibrated`,
+    tone: 'warn',
+    body: 'Without a file the mic is assumed flat.',
+    offersUpload: true,
+  }
+}
+
+/** One setup row: icon well, label, value, a toned detail line, then extras. */
+function SetupRow({
+  icon,
+  label,
+  value,
+  detail,
+  tone = null,
+  testId,
+  children,
+}: {
+  icon: ReactNode
+  label: string
+  value: string
+  detail: string | null
+  tone?: 'live' | 'warn' | null
+  testId?: string
+  children?: ReactNode
+}) {
+  return (
+    <div
+      className="flex items-start gap-3.5 border-b border-[var(--nf-color-border-subtle)] py-3.5 first:pt-0 last:border-b-0 last:pb-0"
+      data-testid={testId}
+    >
+      <span
+        className="nf-well flex h-9 w-9 shrink-0 items-center justify-center !rounded-full"
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11px] text-[var(--nf-color-text-secondary)]">{label}</p>
+        <p className="text-[14.5px] font-semibold leading-5">{value}</p>
+        {detail && (
+          <p
+            className="mt-1 flex items-start gap-1.5 text-[12px] leading-4"
+            style={{
+              color:
+                tone === 'live'
+                  ? 'var(--nf-color-feedback-live)'
+                  : tone === 'warn'
+                    ? 'var(--nf-color-feedback-warning)'
+                    : 'var(--nf-color-text-secondary)',
+            }}
+          >
+            {tone === 'live' && <Check className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />}
+            {tone === 'warn' && (
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+            )}
+            <span>{detail}</span>
+          </p>
+        )}
+        {children}
+      </div>
+    </div>
+  )
+}
+
+const TIMING_COPY: Record<string, { value: string; detail: string }> = {
+  acoustic: {
+    value: 'Automatic (acoustic)',
+    detail: 'Clicks from your speakers keep time. No cable needed.',
+  },
+  loopback: { value: 'Loopback cable', detail: 'The loopback cable keeps time with each capture.' },
+  none: { value: 'None · magnitude only', detail: 'No phase alignment or time-of-flight' },
+}
+
+const NEXT_STEPS: ReadonlyArray<[string, string]> = [
+  ['Find your speakers', 'Hold the mic close to each one.'],
+  ['Set your levels', 'Your usual listening volume.'],
+  ['Measure around your seat', 'Hold still at a few spots.'],
+  ['Choose a target and listen', 'Compare before and after.'],
+]
 
 export function SetupStep({ state, engine }: StepProps) {
   const { draft } = state
@@ -20,158 +175,196 @@ export function SetupStep({ state, engine }: StepProps) {
         ? 'Not requested'
         : 'Unknown'
   const phoneMic = draft.setup.micSource === 'phone'
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <Panel
-        title="Measurement microphone"
-        right={phoneMic ? 'phone' : 'this Mac'}
-        className="lg:col-span-2"
-      >
-        <Segmented
-          label="Measurement microphone"
-          value={draft.setup.micSource ?? 'device'}
-          options={[
-            { value: 'device', label: 'A microphone on this Mac' },
-            { value: 'phone', label: 'My phone' },
-          ]}
-          onChange={(micSource) => engine.setSetup({ micSource })}
-        />
-        <p
-          className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
-          data-testid="mic-source-note"
-        >
-          {phoneMic
-            ? 'You will pair your phone before the first position, and it records each sweep. The microphone panel and the level step are skipped. Phone microphones are not reference grade.'
-            : 'Use a measurement microphone connected to this Mac, such as a UMIK-1 or an audio interface input.'}
-        </p>
-      </Panel>
+  const [changeOpen, setChangeOpen] = useState(false)
+  const [uncalibratedFor, setUncalibratedFor] = useState<string | null>(null)
+  const [phoneName, setPhoneName] = useState<string | null>(null)
+  const micImport = useMicImport(state, engine)
 
-      {!phoneMic && (
-        <Panel title="Microphone access" right={checking ? 'checking' : permissionLabel}>
-          <div className="flex items-start gap-2">
-            {authorized ? (
-              <Check
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-live)]"
-                aria-hidden="true"
-              />
-            ) : (
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
-                aria-hidden="true"
-              />
+  // The phone names itself when it pairs; the label is what the row shows.
+  useEffect(() => {
+    let cancelled = false
+    api
+      .remoteDevicesList()
+      .then(({ devices }) => {
+        if (!cancelled) setPhoneName(devices[0]?.label ?? null)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const selectedDevice = state.inputs.find((device) => device.uid === draft.setup.inputUid) ?? null
+  const imported = draft.importedMic ?? null
+  const importedActive = draft.micId === 'imported' && imported !== null
+  const row = micRow({
+    micSource: draft.setup.micSource ?? 'device',
+    deviceName: selectedDevice?.name ?? draft.setup.input,
+    knownMic: selectedDevice ? knownMicFromName(selectedDevice.name) : null,
+    activeFile: importedActive ? imported : null,
+    phoneName,
+    // The shipped phone-model table is empty (rule R6); W16 fills it in.
+    phoneApproved: false,
+  })
+  const flat = uncalibratedFor !== null && uncalibratedFor === draft.setup.inputUid
+  const flatNote = MIC_FILES[0].note
+  const fileOrientation = importedActive ? (imported?.orientation ?? 0) : 0
+  const mismatch = importedActive && fileOrientation !== draft.orientation
+
+  const timing = TIMING_COPY[draft.setup.timing] ?? TIMING_COPY.none
+  const pair = draft.setup.outputPair ?? 0
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+      <div className="flex flex-col gap-4">
+        <Panel
+          title="Your setup"
+          right={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setChangeOpen(true)}
+              data-testid="setup-change"
+            >
+              Change
+            </Button>
+          }
+        >
+          <SetupRow
+            icon={<Mic className="h-4 w-4" />}
+            label="Microphone"
+            value={row.name}
+            detail={flat ? flatNote : row.detail}
+            tone={flat ? null : row.tone}
+            testId="setup-row-microphone"
+          >
+            {!flat && row.body && (
+              <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+                {row.body}
+              </p>
             )}
-            <div className="min-w-0 flex-1">
-              <p
-                className="text-[12px] font-semibold"
-                data-testid="permission-status"
-                role="status"
-              >
-                {authorized
-                  ? 'Neutrafi can use the microphone.'
-                  : denied
-                    ? 'Microphone access is denied.'
-                    : 'Neutrafi needs microphone access to measure.'}
-              </p>
-              <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                {authorized
-                  ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
-                  : denied
-                    ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
-                    : 'The first sweep asks macOS for permission. Denying it stops the measurement honestly instead of silently skipping the mic.'}
-              </p>
-              <div className="mt-2 flex flex-wrap gap-2">
+            {!flat && row.offersUpload && (
+              <div className="mt-2.5 flex flex-wrap gap-2">
                 <Button
+                  variant="secondary"
                   size="sm"
-                  onClick={() =>
-                    denied ? void engine.loadDevices() : void engine.requestPermission()
-                  }
-                  disabled={checking || authorized}
-                  data-testid="permission-request"
+                  onClick={micImport.openPicker}
+                  disabled={micImport.importing}
+                  data-testid="setup-mic-upload"
                 >
-                  {denied ? 'Check again' : 'Allow microphone'}
+                  <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                  Upload calibration file
                 </Button>
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => void engine.loadDevices()}
-                  disabled={checking}
+                  onClick={() => {
+                    engine.setMic('native', draft.orientation)
+                    if (draft.setup.inputUid) rememberMicForDevice(draft.setup.inputUid, null)
+                    setUncalibratedFor(draft.setup.inputUid)
+                  }}
+                  data-testid="setup-mic-uncalibrated"
                 >
-                  Refresh devices
+                  Continue uncalibrated
                 </Button>
               </div>
-              {state.devicesError && (
-                <p
-                  className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
-                  data-testid="devices-error"
-                  role="alert"
-                >
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-                  {state.devicesError}
-                </p>
-              )}
-            </div>
-          </div>
-        </Panel>
-      )}
-
-      <Panel title="Playback" right={`${draft.setup.sampleRate} Hz`}>
-        <dl className="space-y-1">
-          <KV label="Output" value={draft.setup.output} />
-          <KV label="Device UID" value={draft.setup.outputUid || '—'} />
-          <KV
-            label="Input"
-            value={
-              state.inputs.find((device) => device.uid === draft.setup.inputUid)?.name ??
-              draft.setup.input ??
-              '—'
-            }
-          />
-        </dl>
-        <div className="mt-3">
-          <FieldLabel htmlFor="survey-output-channels">Output channels</FieldLabel>
-          <select
-            id="survey-output-channels"
-            className="nf-select ml-2 h-8 min-w-[100px]"
-            value={draft.setup.outputPair ?? 0}
-            onChange={(event) => engine.setSetup({ outputPair: Number(event.target.value) })}
-          >
-            {Array.from(
-              { length: Math.floor((draft.setup.outputChannels ?? 0) / 2) },
-              (_, index) => (
-                <option key={index} value={index * 2}>
-                  {index * 2 + 1}/{index * 2 + 2}
-                </option>
-              ),
             )}
-          </select>
-        </div>
-        <div className="mt-3">
-          <p className="nf-label text-[11px]">Measurement channels</p>
-          <div className="mt-1">
-            <Segmented
-              label="Measurement channels"
-              value={draft.setup.channelMode}
-              options={[
-                { value: 'stereo', label: 'Left then right' },
-                { value: 'both', label: 'Both together' },
-              ]}
-              onChange={(channelMode) =>
-                engine.setSetup({ channelMode: channelMode as 'stereo' | 'both' })
-              }
-            />
-          </div>
-          <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            {draft.setup.channelMode === 'stereo'
-              ? 'Each position is swept on the left speaker, then the right. Both responses are stored and designed separately.'
-              : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'}
-          </p>
-        </div>
-        {!phoneMic && (
-          <div className="mt-3">
-            <FieldLabel htmlFor="survey-timing">Timing reference</FieldLabel>
+            {importedActive && imported && (
+              <div className="mt-2 space-y-2" data-testid="mic-file-details">
+                <p
+                  className="flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
+                  data-tone="live"
+                  data-testid="survey-mic-imported"
+                >
+                  {imported.model}
+                  {imported.serial ? ` · serial ${imported.serial}` : ''} · {imported.pointCount}{' '}
+                  points · {imported.minHz}–{imported.maxHz} Hz. Saved with this profile.
+                </p>
+                <Segmented
+                  label="Microphone orientation"
+                  value={String(state.draft.orientation) as '0' | '30' | '90'}
+                  options={[
+                    { value: '0', label: '0°' },
+                    { value: '30', label: '30°' },
+                    { value: '90', label: '90°' },
+                  ]}
+                  onChange={(value) => engine.setMic('imported', Number(value) as 0 | 30 | 90)}
+                />
+                <p
+                  className="font-mono text-[11px] leading-4"
+                  style={{
+                    color: mismatch
+                      ? 'var(--nf-color-feedback-warning)'
+                      : 'var(--nf-color-text-secondary)',
+                  }}
+                >
+                  {mismatch
+                    ? `This file says ${fileOrientation}°, you chose ${state.draft.orientation}°.`
+                    : `File says ${fileOrientation}° · capsule at the speaker pair.`}
+                </p>
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  Point the capsule at the centre of the speaker pair.
+                </p>
+              </div>
+            )}
+            <p
+              className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+              data-testid="mic-source-note"
+            >
+              {phoneMic
+                ? 'You will pair your phone before the first position, and it records each sweep. The microphone panel and the level step are skipped. Phone microphones are not reference grade.'
+                : 'Use a measurement microphone connected to this Mac, such as a UMIK-1 or an audio interface input.'}
+            </p>
+            {micImport.importError && (
+              <p
+                className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
+                role="alert"
+              >
+                <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                {micImport.importError}
+              </p>
+            )}
+          </SetupRow>
+
+          <SetupRow
+            icon={<Speaker className="h-4 w-4" />}
+            label="Output"
+            value={draft.setup.output || '—'}
+            detail={`Speakers on outputs ${pair + 1} and ${pair + 2}`}
+            testId="setup-row-output"
+          />
+          <SetupRow
+            icon={<Columns2 className="h-4 w-4" />}
+            label="Channels"
+            value={draft.setup.channelMode === 'stereo' ? 'Left and right' : 'Both together'}
+            detail={
+              draft.setup.channelMode === 'stereo'
+                ? 'Each speaker is measured on its own'
+                : 'One sweep plays through both selected outputs. The summed response is applied to both channels.'
+            }
+            testId="setup-row-channels"
+          />
+          <SetupRow
+            icon={<AudioWaveform className="h-4 w-4" />}
+            label="Timing"
+            value={timing.value}
+            detail={timing.detail}
+            testId="setup-row-timing"
+          />
+        </Panel>
+
+        <Details
+          summary="Advanced · Use a loopback cable for timing"
+          testId="setup-timing-advanced"
+        >
+          <div>
+            <p className="nf-label text-[11px]" id="survey-timing-label">
+              Timing reference
+            </p>
             <div className="mt-1 flex flex-wrap items-center gap-2">
               <select
                 id="survey-timing"
+                aria-labelledby="survey-timing-label"
                 className="nf-select h-8 min-w-[180px]"
                 value={draft.setup.timing}
                 onChange={(event) =>
@@ -229,62 +422,116 @@ export function SetupStep({ state, engine }: StepProps) {
               </Hint>
             )}
           </div>
-        )}
-      </Panel>
+        </Details>
 
-      <Panel title="Before you start" right="4 checks">
-        <ul className="space-y-3">
-          {[
-            ['Interface input is the mic', 'Choose the measurement mic below'],
-            ['Direct monitoring is off', 'No hardware monitoring on the interface'],
-            ['Speakers at normal level', 'Master is locked during sweeps'],
-            ['Room is quiet', 'Noise floor below −55 dBFS'],
-          ].map(([title, detail]) => (
-            <li key={title} className="flex items-start gap-2">
-              <Check
-                className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--nf-color-feedback-live)]"
+        {!phoneMic && (
+          <Panel title="Microphone access" right={checking ? 'checking' : permissionLabel}>
+            <div className="flex items-start gap-2">
+              {authorized ? (
+                <Check
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-live)]"
+                  aria-hidden="true"
+                />
+              ) : (
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
+                  aria-hidden="true"
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p
+                  className="text-[12px] font-semibold"
+                  data-testid="permission-status"
+                  role="status"
+                >
+                  {authorized
+                    ? 'Neutrafi can use the microphone.'
+                    : denied
+                      ? 'Microphone access is denied.'
+                      : 'Neutrafi needs microphone access to measure.'}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                  {authorized
+                    ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
+                    : denied
+                      ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                      : 'The first sweep asks macOS for permission. Denying it stops the measurement honestly instead of silently skipping the mic.'}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      denied ? void engine.loadDevices() : void engine.requestPermission()
+                    }
+                    disabled={checking || authorized}
+                    data-testid="permission-request"
+                  >
+                    {denied ? 'Check again' : 'Allow microphone'}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void engine.loadDevices()}
+                    disabled={checking}
+                  >
+                    Refresh devices
+                  </Button>
+                </div>
+                {state.devicesError && (
+                  <p
+                    className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
+                    data-testid="devices-error"
+                    role="alert"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    {state.devicesError}
+                  </p>
+                )}
+              </div>
+            </div>
+          </Panel>
+        )}
+      </div>
+
+      <Panel title="What happens next" right="4 steps">
+        <ol className="space-y-4">
+          {NEXT_STEPS.map(([title, body], index) => (
+            <li key={title} className="flex items-start gap-3">
+              <span
+                className="nf-step-badge shrink-0"
+                data-state={index === 0 ? 'current' : 'todo'}
                 aria-hidden="true"
-              />
-              <div>
-                <p className="text-[11px] font-medium leading-4">{title}</p>
-                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                  {detail}
+              >
+                {index + 1}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold leading-[18px]">{title}</p>
+                <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                  {body}
                 </p>
               </div>
             </li>
           ))}
-        </ul>
-        <p className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-          Playback pauses when the first sweep starts.
+        </ol>
+        <p className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5 text-[12px] leading-[18px]">
+          <Armchair
+            className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
+            aria-hidden="true"
+          />
+          From Set your levels on, sit at your main seat.
         </p>
       </Panel>
 
-      <Panel title="Profile" right="5 to 15 spots">
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,150px)]">
-          <div>
-            <FieldLabel htmlFor="survey-name">Name</FieldLabel>
-            <Input
-              id="survey-name"
-              className="mt-1"
-              value={draft.name}
-              onChange={(event) => engine.setSetup({ name: event.target.value })}
-            />
-          </div>
-          <div>
-            <FieldLabel htmlFor="survey-seat">Seat</FieldLabel>
-            <select
-              id="survey-seat"
-              className="nf-select mt-1 h-8 w-full"
-              value={draft.seat}
-              onChange={(event) => engine.setSetup({ seat: event.target.value })}
-            >
-              <option>Main seat</option>
-              <option>Sofa</option>
-              <option>Mix position</option>
-            </select>
-          </div>
-        </div>
-      </Panel>
+      {micImport.input}
+      {changeOpen && (
+        <ChangeSetupSheet
+          state={state}
+          engine={engine}
+          micImport={micImport}
+          phoneName={phoneName}
+          onClose={() => setChangeOpen(false)}
+        />
+      )}
     </div>
   )
 }

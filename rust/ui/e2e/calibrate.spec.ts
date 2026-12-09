@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 
 test('completes the mock speaker and room survey end to end', async ({ page }) => {
   await startSurvey(page)
-  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
 
   // The survey hides the tab row; Exit measurement is always available.
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(0)
@@ -51,6 +51,19 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
   await expect(page.getByTestId('hub-room')).toContainText('Verified')
   await expect(page.getByTestId('hub-draft')).toHaveCount(0)
+})
+
+test('shows the v2 window chrome on the setup step', async ({ page }) => {
+  await startSurvey(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm your setup' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Exit measurement' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel measurement' })).toBeVisible()
+  await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
+  await expect(page.getByText('Draft saved after every spot.')).toBeVisible()
+  await expect(page.getByText('Step 1 of 10', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Found automatically')).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toHaveText('Confirm')
+  await expect(page.getByTestId('survey-phase-apply')).toContainText('Listen & apply')
 })
 
 test('opens the phone hand-off sheet from the area step onward', async ({ page }) => {

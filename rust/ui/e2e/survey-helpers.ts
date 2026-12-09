@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 
 /** From the Calibrate hub: start a new measurement. */
 export async function startSurvey(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Start measurement' }).first().click()
+  await page.getByRole('button', { name: 'Calibrate speakers' }).first().click()
   await expect(page.getByTestId('room-survey')).toBeVisible()
 }
 

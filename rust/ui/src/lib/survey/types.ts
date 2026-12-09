@@ -5,7 +5,7 @@ import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
 
 export const SURVEY_STEPS = [
-  { id: 'setup', label: 'Setup', heading: 'Confirm setup' },
+  { id: 'setup', label: 'Setup', heading: 'Confirm your setup' },
   { id: 'speakers', label: 'Speakers', heading: 'Find your speakers' },
   { id: 'levels', label: 'Levels', heading: 'Set your levels' },
   { id: 'area', label: 'Area', heading: 'Where do you listen?' },

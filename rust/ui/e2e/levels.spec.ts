@@ -49,7 +49,10 @@ test('guides a fixed-gain mic: volume, then the test, then the result', async ({
 
 test('asks an interface mic for gain before the test', async ({ page }) => {
   await startSurvey(page)
-  await page.getByRole('radio', { name: /Volt 2/ }).click()
+  await page.getByTestId('setup-change').click()
+  const sheet = page.getByTestId('change-setup-sheet')
+  await sheet.getByRole('radio', { name: /Volt 2/ }).click()
+  await sheet.getByRole('button', { name: 'Done' }).click()
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
 
@@ -94,7 +97,10 @@ test('does not pretend a lowered test level when the mic clipped', async ({ page
 
 test('names one fix per mic kind when the test was too quiet', async ({ page }) => {
   await startSurvey(page)
-  await page.getByRole('radio', { name: /Volt 2/ }).click()
+  await page.getByTestId('setup-change').click()
+  const sheet = page.getByTestId('change-setup-sheet')
+  await sheet.getByRole('radio', { name: /Volt 2/ }).click()
+  await sheet.getByRole('button', { name: 'Done' }).click()
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
   await page.getByRole('button', { name: 'Too quiet' }).click()

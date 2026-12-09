@@ -1,8 +1,74 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetMockBackend } from '@/lib/mock'
+import { saveMicLibrary } from '@/lib/micLibrary'
+import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import { CalibrateHub } from './CalibrateHub'
 import { createDraft, saveRefineRecord, saveRoomProfile } from '@/lib/survey'
+
+function renderHub() {
+  const onNavigate = vi.fn()
+  const onDiscardDraft = vi.fn()
+  render(<CalibrateHub onNavigate={onNavigate} onDiscardDraft={onDiscardDraft} />)
+  return { onNavigate, onDiscardDraft }
+}
+
+beforeEach(() => {
+  resetMockBackend()
+  saveMicLibrary({ mics: [], defaultId: null })
+  window.localStorage.removeItem(MIC_BY_DEVICE_KEY)
+  window.localStorage.removeItem('neutrafi.survey.draft.v1')
+})
+
+describe('Calibrate start', () => {
+  it('leads with the Calibrate speakers card and what you need', async () => {
+    const user = userEvent.setup()
+    const { onNavigate } = renderHub()
+
+    expect(screen.getByRole('heading', { name: /^Calibrate$/ })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Measure your speakers and room. Correction then aims for a target you choose.',
+      ),
+    ).toBeInTheDocument()
+
+    const card = screen.getByTestId('hub-room')
+    expect(screen.getByRole('heading', { name: 'Calibrate speakers' })).toBeInTheDocument()
+    expect(card).toHaveTextContent(
+      'Hold the mic at each speaker, set your level, then measure a few spots around your seat.',
+    )
+    expect(screen.getByText('What you need')).toBeInTheDocument()
+    expect(screen.getByText('A measurement mic, or your phone')).toBeInTheDocument()
+    expect(screen.getByText('Speakers at your usual volume')).toBeInTheDocument()
+    expect(screen.getByText('A quiet room')).toBeInTheDocument()
+    expect(
+      screen.getByText('Your current Correction stays on until you apply a new one.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Calibrate speakers' }))
+    expect(onNavigate).toHaveBeenCalledWith('survey')
+
+    await user.click(screen.getByRole('button', { name: 'Try with a demo room' }))
+    expect(onNavigate).toHaveBeenCalledWith('survey-demo')
+  })
+
+  it('offers phone pairing from the phone card', async () => {
+    const user = userEvent.setup()
+    renderHub()
+
+    const card = screen.getByTestId('hub-phone')
+    expect(screen.getByRole('heading', { name: 'Use your phone as the mic' })).toBeInTheDocument()
+    expect(card).toHaveTextContent('Optional')
+    expect(card).toHaveTextContent(
+      'A USB or interface mic works on its own. With your phone you can also follow each step from your seat.',
+    )
+    expect(card).toHaveTextContent('Local network only. Nothing is uploaded.')
+
+    await user.click(screen.getByRole('button', { name: 'Pair phone' }))
+    expect(await screen.findByTestId('phone-handoff-sheet')).toBeVisible()
+  })
+})
 
 function saveProfile() {
   saveRoomProfile({

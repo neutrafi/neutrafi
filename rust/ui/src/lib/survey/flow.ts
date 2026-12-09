@@ -64,8 +64,8 @@ export function surveyPhases(): SurveyPhase[] {
   return [
     { id: 'setup', label: 'Setup', steps: [s.setup, s.speakers, s.levels] },
     { id: 'measure', label: 'Measure', steps: [s.area, s.measure] },
-    { id: 'review', label: 'Review', steps: [s.results, s.target, s.strength, s.listen] },
-    { id: 'apply', label: 'Apply', steps: [s.apply] },
+    { id: 'review', label: 'Review', steps: [s.results, s.target, s.strength] },
+    { id: 'apply', label: 'Listen & apply', steps: [s.listen, s.apply] },
   ]
 }
 

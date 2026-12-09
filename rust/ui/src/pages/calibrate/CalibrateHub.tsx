@@ -12,8 +12,11 @@ import {
   Pause,
   Plus,
   Speaker,
+  Volume2,
+  Wifi,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PairingSheet } from '@/components/remote/PairingSheet'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
 import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
@@ -87,6 +90,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
   const [draftDismissed, setDraftDismissed] = useState(false)
+  const [pairOpen, setPairOpen] = useState(false)
   const [micDefault, setMicDefault] = useState(() => defaultMic(loadMicLibrary()))
   // The row reports the saved default, so re-read it when the hub revisits.
   useEffect(() => {
@@ -110,7 +114,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const refinable = profile?.profileId ? loadRefineRecord(profile.profileId) !== null : false
 
   const subtitle = !measured
-    ? 'Measure your room, then check the result. It takes about 5 to 12 minutes.'
+    ? 'Measure your speakers and room. Correction then aims for a target you choose.'
     : stale
       ? 'The last check didn’t pass. Re-verify, or measure again.'
       : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
@@ -157,63 +161,71 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
 
           {!measured ? (
             <>
-              <ol aria-label="Room measurement steps" className="flex-1 px-6 pt-4">
-                <li className="relative flex gap-4 pb-5" data-testid="hub-mic">
-                  <span className="nf-step-badge !h-9 !w-9 shrink-0">1</span>
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-[17px] top-10 h-[calc(100%-44px)] w-px bg-[var(--nf-color-border-subtle)]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[14.5px] font-semibold">Microphone</p>
-                      <span className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">
-                        Optional
-                      </span>
-                      <TextButton className="ml-auto" onClick={() => onNavigate('microphones')}>
-                        {micDefault ? 'Change' : 'Add calibration file'}
-                      </TextButton>
-                    </div>
-                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-                      {micLabel ?? 'Without a calibration file, Neutrafi assumes a flat mic.'}
-                    </p>
-                  </div>
-                </li>
-                <li className="relative flex gap-4 pb-5">
-                  <span className="nf-step-badge !h-9 !w-9 shrink-0" data-state="current">
-                    2
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-[17px] top-10 h-[calc(100%-44px)] w-px bg-[var(--nf-color-border-subtle)]"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14.5px] font-semibold">Measure</p>
-                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-                      Play test sweeps from several seats around your listening spot.
-                    </p>
-                  </div>
-                </li>
-                <li className="relative flex gap-4 pb-5">
-                  <span className="nf-step-badge !h-9 !w-9 shrink-0">3</span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[14.5px] font-semibold text-[var(--nf-color-text-secondary)]">
-                      Verify
-                    </p>
-                    <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-                      Check the result from a seat you didn’t measure.
-                    </p>
-                  </div>
-                </li>
-              </ol>
-              <div className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-[var(--nf-color-border-subtle)] px-6 py-4">
+              <div className="px-6 pt-5">
+                <span
+                  className="nf-well flex h-12 w-12 shrink-0 items-center justify-center !rounded-full"
+                  aria-hidden="true"
+                >
+                  <Speaker className="h-5 w-5" />
+                </span>
+                <h2
+                  id="hub-room-title"
+                  className="mt-4 text-[24px] font-semibold leading-8 tracking-[-0.02em]"
+                >
+                  Calibrate speakers
+                </h2>
+                <p className="mt-2 max-w-[560px] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+                  Hold the mic at each speaker, set your level, then measure a few spots around your
+                  seat.
+                </p>
+              </div>
+              <div className="px-6 pt-5">
+                <p className="nf-eyebrow">What you need</p>
+                <ul className="mt-3 space-y-3">
+                  <li className="flex items-center gap-3">
+                    <Mic
+                      className="h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <p className="text-[13px]">A measurement mic, or your phone</p>
+                    <TextButton className="ml-auto" onClick={() => onNavigate('microphones')}>
+                      {micDefault ? 'Change' : 'Add calibration file'}
+                    </TextButton>
+                  </li>
+                  <li className="flex items-center gap-3">
+                    <Volume2
+                      className="h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <p className="text-[13px]">Speakers at your usual volume</p>
+                  </li>
+                  <li className="flex items-center gap-3">
+                    <Armchair
+                      className="h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
+                      aria-hidden="true"
+                    />
+                    <p className="text-[13px]">A quiet room</p>
+                  </li>
+                </ul>
+              </div>
+              <div className="mt-auto px-6 pb-5 pt-6">
                 <Button onClick={() => onNavigate('survey')}>
                   <AudioWaveform className="h-4 w-4" aria-hidden="true" />
-                  Start measurement
+                  Calibrate speakers
                 </Button>
-                <span className="ml-auto text-[12px] text-[var(--nf-color-text-tertiary)]">
-                  5 to 15 spots · about 5 to 12 min
-                </span>
+                <p className="mt-3 text-[12px] leading-[18px] text-[var(--nf-color-text-tertiary)]">
+                  Your current Correction stays on until you apply a new one.
+                </p>
+                <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)]">
+                  No mic yet?
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('survey-demo')}
+                    className="font-semibold text-[var(--nf-accent-ink)] hover:underline"
+                  >
+                    Try with a demo room
+                  </button>
+                </p>
               </div>
             </>
           ) : (
@@ -291,53 +303,31 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         </section>
 
         {!measured ? (
-          <section data-testid="hub-prep" className="nf-card flex flex-col !p-0">
-            <h2 className="px-5 pt-5 text-[15px] font-semibold">Before you start</h2>
-            <ul className="mt-4 space-y-4 px-5">
-              <li className="flex items-center gap-3">
-                <span
-                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
+          <section
+            data-testid="hub-phone"
+            aria-labelledby="hub-phone-title"
+            className="nf-card flex flex-col !p-0"
+          >
+            <div className="flex flex-wrap items-center gap-2 px-5 pt-5">
+              <h2 id="hub-phone-title" className="text-[15px] font-semibold">
+                Use your phone as the mic
+              </h2>
+              <StatePill tone="empty" label="Optional" />
+            </div>
+            <p className="mt-3 px-5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+              A USB or interface mic works on its own. With your phone you can also follow each step
+              from your seat.
+            </p>
+            <div className="mt-auto px-5 pb-5 pt-4">
+              <Button variant="secondary" onClick={() => setPairOpen(true)}>
+                Pair phone
+              </Button>
+              <p className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5 text-[12px] leading-[18px]">
+                <Wifi
+                  className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
                   aria-hidden="true"
-                >
-                  <Mic className="h-3.5 w-3.5" />
-                </span>
-                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
-                  A measurement mic, or your phone as the mic
-                </p>
-              </li>
-              <li className="flex items-center gap-3">
-                <span
-                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
-                  aria-hidden="true"
-                >
-                  <Speaker className="h-3.5 w-3.5" />
-                </span>
-                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
-                  Speakers on, at a comfortable listening level
-                </p>
-              </li>
-              <li className="flex items-center gap-3">
-                <span
-                  className="nf-well flex h-[30px] w-[30px] shrink-0 items-center justify-center !rounded-full"
-                  aria-hidden="true"
-                >
-                  <Armchair className="h-3.5 w-3.5" />
-                </span>
-                <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
-                  A quiet room for up to 12 minutes
-                </p>
-              </li>
-            </ul>
-            <div className="mt-auto border-t border-[var(--nf-color-border-subtle)] px-5 py-4">
-              <p className="flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--nf-color-text-secondary)]">
-                No mic yet?
-                <button
-                  type="button"
-                  onClick={() => onNavigate('survey-demo')}
-                  className="font-semibold text-[var(--nf-accent-ink)] hover:underline"
-                >
-                  Try with a demo room
-                </button>
+                />
+                Local network only. Nothing is uploaded.
               </p>
             </div>
           </section>
@@ -569,6 +559,8 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <Lock className="h-3 w-3" aria-hidden="true" />
         Calibration files stay in Neutrafi’s data folder. Nothing is uploaded.
       </p>
+
+      {pairOpen && <PairingSheet variant="pair" onClose={() => setPairOpen(false)} />}
 
       {discardOpen && (
         <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">
