@@ -9,3 +9,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
+
+### Fixed
+
+- Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.
+- The Monitor Correction plugin no longer applies a speaker profile's target twice.
+- Android phones record measurements from the unprocessed microphone source when the phone offers it.
+- The phone's Calibrate screen shows the real microphone permission instead of "Demo capture".
