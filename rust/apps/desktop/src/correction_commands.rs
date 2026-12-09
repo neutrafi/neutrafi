@@ -513,9 +513,10 @@ impl CorrectionControl {
             _ => [0.0; 2],
         };
         let night_amount = match &profile.correction {
-            nf_profile::Correction::Room(room) => {
-                room.target.map_or(0.0, |target| target.night_amount as f32)
-            }
+            nf_profile::Correction::Room(room) => room
+                .target
+                .as_ref()
+                .map_or(0.0, |target| target.night_amount as f32),
             _ => 0.0,
         };
         let bank = self

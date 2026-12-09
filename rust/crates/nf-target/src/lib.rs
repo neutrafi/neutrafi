@@ -114,6 +114,8 @@ pub enum TargetError {
         min: f64,
         max: f64,
     },
+    #[error("custom curve: {0}")]
+    CustomCurve(#[from] curve_file::CurveFileError),
 }
 
 /// The three user-facing preference sliders.

@@ -1595,6 +1595,79 @@ mod tests {
         assert_eq!(loaded, profile);
     }
 
+    fn custom_target() -> RoomTarget {
+        RoomTarget {
+            custom: Some(
+                nf_target::curve_file::parse_curve_text("20 4\n1000 0\n20000 -6\n").expect("curve"),
+            ),
+            ..RoomTarget::default()
+        }
+    }
+
+    #[test]
+    fn custom_room_targets_round_trip() {
+        let profile = room_profile(
+            Some(custom_target()),
+            vec![SavedRoomTarget {
+                name: "My curve".to_string(),
+                target: custom_target(),
+            }],
+        );
+        profile.validate().expect("valid");
+        let json = profile.to_json().expect("serialize");
+        let value: Value = serde_json::from_str(&json).expect("json value");
+        assert!(value["correction"]["target"]["custom"]["points"].is_array());
+        assert!(value["correction"]["savedTargets"][0]["target"]["custom"].is_object());
+        let loaded = Profile::from_json(&json).expect("load");
+        assert_eq!(loaded, profile);
+
+        let plain = room_profile(Some(RoomTarget::default()), Vec::new());
+        let json = plain.to_json().expect("serialize");
+        assert!(!json.contains("custom"), "{json}");
+    }
+
+    #[test]
+    fn room_targets_saved_before_custom_curves_still_load() {
+        let json = room_profile(None, Vec::new()).to_json().expect("serialize");
+        let mut value: Value = serde_json::from_str(&json).expect("json value");
+        let old_target = serde_json::json!({
+            "preset": "relaxed",
+            "adaptiveSlopeDbPerOct": -0.7,
+            "fineTune": { "bassDb": 0.0, "trebleDb": 0.0 },
+            "nightAmount": 0.0,
+            "dialogue": false
+        });
+        value["correction"]["target"] = old_target.clone();
+        value["correction"]["savedTargets"] =
+            serde_json::json!([{ "name": "Old", "target": old_target }]);
+        let loaded = Profile::from_json(&value.to_string()).expect("load");
+        let Correction::Room(room) = loaded.correction else {
+            panic!("room correction");
+        };
+        assert_eq!(room.target.expect("target").custom, None);
+        assert_eq!(room.saved_targets[0].target.custom, None);
+    }
+
+    #[test]
+    fn invalid_custom_room_targets_are_rejected() {
+        let mut target = custom_target();
+        if let Some(custom) = &mut target.custom {
+            custom.points[1].hz = 10.0;
+        }
+        assert!(matches!(
+            room_profile(Some(target.clone()), Vec::new()).validate(),
+            Err(ProfileError::Target(_))
+        ));
+        let saved = vec![SavedRoomTarget {
+            name: "Bad".to_string(),
+            target,
+        }];
+        assert!(matches!(
+            room_profile(None, saved).validate(),
+            Err(ProfileError::Target(_))
+        ));
+    }
+
     #[test]
     fn saved_room_targets_are_validated() {
         let many: Vec<SavedRoomTarget> = (0..17)

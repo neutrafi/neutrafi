@@ -8,6 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::curve_file::CustomCurve;
 use crate::TargetError;
 
 /// Footnote shown with every card that names a research source.
@@ -142,7 +143,7 @@ impl FineTune {
 }
 
 /// A complete room target: card, adaptive slope, fine-tune and add-ons.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomTarget {
     /// The selected card.
@@ -155,6 +156,10 @@ pub struct RoomTarget {
     pub night_amount: f64,
     /// Dialogue add-on on or off.
     pub dialogue: bool,
+    /// Custom curve drawn in the editor or imported from REW/CSV. When set it
+    /// replaces the card's curve; `preset` stays as the card it was based on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custom: Option<CustomCurve>,
 }
 
 impl Default for RoomTarget {
@@ -165,15 +170,19 @@ impl Default for RoomTarget {
             fine_tune: FineTune::default(),
             night_amount: 0.0,
             dialogue: false,
+            custom: None,
         }
     }
 }
 
 impl RoomTarget {
-    /// Check fine-tune, night strength (finite, 0..=1) and the adaptive slope
-    /// (finite, inside ADAPTIVE_SLOPE_RANGE).
+    /// Check fine-tune, night strength (finite, 0..=1), the adaptive slope
+    /// (finite, inside ADAPTIVE_SLOPE_RANGE) and the custom curve, if any.
     pub fn validate(&self) -> Result<(), TargetError> {
         self.fine_tune.validate()?;
+        if let Some(custom) = &self.custom {
+            custom.validate()?;
+        }
         if !self.night_amount.is_finite() {
             return Err(TargetError::NotFinite {
                 field: "nightAmount",
@@ -209,8 +218,15 @@ impl RoomTarget {
 
     /// Target response in dB at `frequency_hz`, 0 dB at 1 kHz.
     pub fn response_db(&self, frequency_hz: f64) -> f64 {
-        let mut db = preset_db(self.preset, self.adaptive_slope_db_per_oct, frequency_hz)
-            + fine_tune_db(self.fine_tune, frequency_hz);
+        let base = match &self.custom {
+            Some(custom) if frequency_hz.is_finite() && frequency_hz > 0.0 => {
+                // Re-normalised here too: an edited curve may have moved 1 kHz.
+                custom.response_db(frequency_hz) - custom.response_db(1_000.0)
+            }
+            Some(_) => 0.0,
+            None => preset_db(self.preset, self.adaptive_slope_db_per_oct, frequency_hz),
+        };
+        let mut db = base + fine_tune_db(self.fine_tune, frequency_hz);
         if self.night_amount > 0.0 {
             db += self.night_amount * addon_db(RoomAddon::Night, frequency_hz);
         }
@@ -784,6 +800,65 @@ mod tests {
             let actual = target.response_db(f);
             assert_close(actual, expected, 1e-9, &format!("RoomTarget at {f} Hz"));
         }
+    }
+
+    fn custom_curve() -> CustomCurve {
+        crate::curve_file::parse_curve_text("20 4\n1000 0\n20000 -6\n").expect("curve")
+    }
+
+    #[test]
+    fn custom_curve_replaces_the_card_and_keeps_the_add_ons() {
+        let target = RoomTarget {
+            preset: RoomTargetPreset::MovieImpact,
+            fine_tune: FineTune {
+                bass_db: 1.0,
+                treble_db: 0.0,
+            },
+            dialogue: true,
+            custom: Some(custom_curve()),
+            ..RoomTarget::default()
+        };
+        for f in [20.0, 141.0, 1_000.0, 5_000.0, 20_000.0] {
+            let expected = custom_curve().response_db(f)
+                + fine_tune_db(target.fine_tune, f)
+                + addon_db(RoomAddon::Dialogue, f);
+            assert_close(target.response_db(f), expected, 1e-9, &format!("{f} Hz"));
+        }
+        assert_eq!(target.response_db(f64::NAN), 0.0);
+    }
+
+    #[test]
+    fn custom_curve_is_normalised_at_1_khz_after_editing() {
+        let mut curve = custom_curve();
+        for point in &mut curve.points {
+            point.db += 2.0;
+        }
+        let target = RoomTarget {
+            custom: Some(curve),
+            ..RoomTarget::default()
+        };
+        assert_close(target.response_db(1_000.0), 0.0, 1e-9, "1 kHz");
+        assert_close(target.response_db(20.0), 4.0, 1e-9, "20 Hz");
+    }
+
+    #[test]
+    fn custom_curve_is_validated() {
+        let target = RoomTarget {
+            custom: Some(custom_curve()),
+            ..RoomTarget::default()
+        };
+        target.validate().unwrap();
+
+        let mut bad = custom_curve();
+        bad.points[0].db = 99.0;
+        let invalid = RoomTarget {
+            custom: Some(bad),
+            ..RoomTarget::default()
+        };
+        assert!(matches!(
+            invalid.validate(),
+            Err(TargetError::CustomCurve(_))
+        ));
     }
 
     #[test]

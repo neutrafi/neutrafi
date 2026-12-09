@@ -1587,7 +1587,7 @@ fn design_from_input(
     let target_curve = |hz: f64| match &room_target {
         Some(room_target) => RoomTargetSpec {
             night_amount: 0.0,
-            ..*room_target
+            ..room_target.clone()
         }
         .response_db(hz),
         None => room_target_db(&target, hz),
@@ -2264,7 +2264,7 @@ fn build_profile_document(
             sha256: room_sha256.to_string(),
             bands: correction_bands,
             preamp_db: design.preamp_db as f32,
-            target: design.room_target,
+            target: design.room_target.clone(),
             saved_targets: Vec::new(),
         }),
         tone: Tone {
@@ -3195,7 +3195,7 @@ mod tests {
             None,
             false,
             None,
-            Some(room_target),
+            Some(room_target.clone()),
         )
         .expect("design");
         let result = save_room_profile_blocking(
@@ -3711,10 +3711,10 @@ mod tests {
             None,
             false,
             None,
-            Some(room_target),
+            Some(room_target.clone()),
         )
         .expect("design");
-        assert_eq!(result.room_target, Some(room_target));
+        assert_eq!(result.room_target.as_ref(), Some(&room_target));
         for point in &result.target {
             assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
         }
@@ -3823,11 +3823,11 @@ mod tests {
         };
         let started = std::time::Instant::now();
         let (_, design) =
-            redesign_blocking(&temp.path, &result.profile, room_target).expect("redesign");
+            redesign_blocking(&temp.path, &result.profile, room_target.clone()).expect("redesign");
         let elapsed = started.elapsed();
         println!("redesign took {elapsed:?}");
         assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
-        assert_eq!(design.room_target, Some(room_target));
+        assert_eq!(design.room_target.as_ref(), Some(&room_target));
         for point in &design.target {
             assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
         }
@@ -3846,9 +3846,10 @@ mod tests {
             preset: RoomTargetPreset::TightBass,
             ..RoomTargetSpec::default()
         };
-        let (_, preview) = redesign_blocking(&temp.path, &profile, room_target).expect("preview");
-        let saved =
-            apply_target_blocking(&temp.path, &store, &profile.id, room_target).expect("apply");
+        let (_, preview) =
+            redesign_blocking(&temp.path, &profile, room_target.clone()).expect("preview");
+        let saved = apply_target_blocking(&temp.path, &store, &profile.id, room_target.clone())
+            .expect("apply");
         assert_eq!(saved.safety.limiter_ceiling_dbfs, -1.0);
         let Correction::Room(room) = &saved.correction else {
             panic!("expected room correction");
@@ -4023,7 +4024,7 @@ mod tests {
             None,
             false,
             None,
-            Some(room_target),
+            Some(room_target.clone()),
         )
         .expect("design");
         assert_eq!(result.room_target, Some(room_target));
