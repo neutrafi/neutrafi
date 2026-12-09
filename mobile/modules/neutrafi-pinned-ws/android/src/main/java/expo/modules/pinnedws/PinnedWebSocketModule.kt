@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString.Companion.toByteString
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
@@ -34,15 +35,17 @@ import javax.net.ssl.X509TrustManager
  *
  * OkHttp performs the WebSocket upgrade while [PinnedTrustManager] checks the
  * DER leaf certificate SHA-256 against the pairing pin. AudioRecord captures
- * 48 kHz mono float32 for the NFRP capture upload.
+ * 48 kHz mono float32 for the NFRP capture upload, and streams it as binary
+ * `OVS1` frames for the v1.3 mic stream.
  */
 class PinnedWebSocketModule : Module() {
   private val sockets = ConcurrentHashMap<String, PinnedSocket>()
   private val recorders = ConcurrentHashMap<String, FloatRecorder>()
+  private val streamers = ConcurrentHashMap<String, MicStreamer>()
 
   override fun definition() = ModuleDefinition {
     Name("NeutrafiPinnedWs")
-    Events("onMessage", "onClose")
+    Events("onMessage", "onClose", "onMicStreamEnd")
 
     AsyncFunction("connect") { id: String, url: String, fingerprint: String, promise: Promise ->
       if (!Regex("^sha256:[0-9a-f]{64}$").matches(fingerprint.lowercase())) {
@@ -65,6 +68,7 @@ class PinnedWebSocketModule : Module() {
     }
 
     Function("close") { id: String ->
+      streamers.remove(id)?.stop()
       sockets.remove(id)?.close()
     }
 
@@ -98,6 +102,53 @@ class PinnedWebSocketModule : Module() {
 
     Function("stopRecording") { id: String ->
       recorders.remove(id)?.cancel()
+    }
+
+    AsyncFunction("startMicStream") { id: String, streamNo: Int, frameSamples: Int, maxSeconds: Int, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("capture_failed", "The Android context is unavailable.")
+        return@AsyncFunction
+      }
+      if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
+        PackageManager.PERMISSION_GRANTED
+      ) {
+        promise.reject("permission_denied", "Microphone permission was denied.")
+        return@AsyncFunction
+      }
+      if (streamNo !in 1..65_535 || frameSamples !in 480..4_800 || maxSeconds !in 1..900) {
+        promise.reject("invalid_argument", "The mic stream request is out of range.")
+        return@AsyncFunction
+      }
+      val socket = sockets[id]
+      if (socket == null) {
+        promise.reject("not_connected", "The desktop connection is not open.")
+        return@AsyncFunction
+      }
+      streamers.remove(id)?.stop()
+      lateinit var streamer: MicStreamer
+      streamer = MicStreamer(
+        streamNo = streamNo,
+        frameSamples = frameSamples,
+        maxSeconds = maxSeconds,
+        send = { bytes -> socket.sendBytes(bytes) },
+        queuedBytes = { socket.queueSize() },
+        onEnd = { reason ->
+          streamers.remove(id, streamer)
+          sendEvent("onMicStreamEnd", mapOf("id" to id, "streamNo" to streamNo, "reason" to reason))
+        }
+      )
+      try {
+        streamer.start(measurementAudioSource(context))
+        streamers[id] = streamer
+        promise.resolve(null)
+      } catch (error: Exception) {
+        promise.reject("capture_failed", error.message ?: "The microphone could not be opened.")
+      }
+    }
+
+    Function("stopMicStream") { id: String ->
+      streamers.remove(id)?.stop()
     }
   }
 }
@@ -174,6 +225,10 @@ private class PinnedSocket(
   fun send(text: String) {
     socket?.send(text)
   }
+
+  fun sendBytes(bytes: ByteArray): Boolean = socket?.send(bytes.toByteString()) ?: false
+
+  fun queueSize(): Long = socket?.queueSize() ?: 0L
 
   fun close() {
     socket?.close(1000, "closed")
@@ -273,4 +328,130 @@ private class FloatRecorder {
     }
     return Base64.encodeToString(buffer.array(), Base64.NO_WRAP)
   }
+}
+
+/** Drop whole frames while more than about 2 s of audio waits to be sent (§8.6). */
+private const val MAX_QUEUED_BYTES = 48_000L * 4 * 2
+
+/**
+ * Continuous 48 kHz mono float32 capture sent as binary `OVS1` frames
+ * (protocol v1.3 §8.6). `onEnd` reports `final` after maxSeconds or `failed`;
+ * it is not called after [stop].
+ */
+private class MicStreamer(
+  private val streamNo: Int,
+  private val frameSamples: Int,
+  maxSeconds: Int,
+  private val send: (ByteArray) -> Boolean,
+  private val queuedBytes: () -> Long,
+  private val onEnd: (String) -> Unit
+) {
+  private val stopped = AtomicBoolean(false)
+  private val maxSamples = 48_000L * maxSeconds
+
+  @Volatile
+  private var audioRecord: AudioRecord? = null
+
+  @SuppressLint("MissingPermission")
+  fun start(audioSource: Int) {
+    val sampleRate = 48_000
+    val minBuffer = AudioRecord.getMinBufferSize(
+      sampleRate,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_FLOAT
+    )
+    if (minBuffer <= 0) {
+      throw IllegalStateException("The microphone does not support 48 kHz float capture.")
+    }
+    val audio = AudioRecord(
+      audioSource,
+      sampleRate,
+      AudioFormat.CHANNEL_IN_MONO,
+      AudioFormat.ENCODING_PCM_FLOAT,
+      maxOf(minBuffer, sampleRate)
+    )
+    if (audio.state != AudioRecord.STATE_INITIALIZED) {
+      audio.release()
+      throw IllegalStateException("The microphone could not be opened.")
+    }
+    audioRecord = audio
+    audio.startRecording()
+    Thread({ run(audio) }, "nf-mic-stream").start()
+  }
+
+  fun stop() {
+    stopped.set(true)
+    try {
+      audioRecord?.stop()
+    } catch (_: IllegalStateException) {
+      // Already stopped by the stream loop.
+    }
+  }
+
+  private fun run(audio: AudioRecord) {
+    val samples = FloatArray(frameSamples)
+    var firstSample = 0L
+    var reason: String? = null
+    try {
+      while (!stopped.get()) {
+        val wanted = minOf(frameSamples.toLong(), maxSamples - firstSample).toInt()
+        var filled = 0
+        while (filled < wanted && !stopped.get()) {
+          val read = audio.read(samples, filled, wanted - filled, AudioRecord.READ_BLOCKING)
+          if (read < 0) {
+            throw IllegalStateException("AudioRecord failed with code $read.")
+          }
+          filled += read
+        }
+        if (stopped.get()) break
+        val final = firstSample + filled >= maxSamples
+        // The final frame is never dropped, so the desktop sees the end.
+        if (final || queuedBytes() <= MAX_QUEUED_BYTES) {
+          if (!send(micFrame(streamNo, firstSample, samples, filled, final))) {
+            reason = "failed"
+            break
+          }
+        }
+        firstSample += filled
+        if (final) {
+          reason = "final"
+          break
+        }
+      }
+    } catch (_: Exception) {
+      reason = "failed"
+    } finally {
+      try {
+        audio.stop()
+      } catch (_: IllegalStateException) {
+        // Already stopped by stop().
+      }
+      audio.release()
+      audioRecord = null
+    }
+    if (reason != null && !stopped.get()) {
+      onEnd(reason)
+    }
+  }
+}
+
+/** One `OVS1` frame: 32-byte little-endian header, then f32le samples. */
+private fun micFrame(
+  streamNo: Int,
+  firstSample: Long,
+  samples: FloatArray,
+  count: Int,
+  final: Boolean
+): ByteArray {
+  val buffer = ByteBuffer.allocate(32 + count * 4).order(ByteOrder.LITTLE_ENDIAN)
+  buffer.put("OVS1".toByteArray(Charsets.US_ASCII))
+  buffer.putInt(32)
+  buffer.putInt(streamNo)
+  buffer.putInt(if (final) 1 else 0)
+  buffer.putLong(firstSample)
+  buffer.putLong(System.currentTimeMillis())
+  for (index in 0 until count) {
+    buffer.putFloat(samples[index])
+  }
+  return buffer.array()
 }

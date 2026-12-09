@@ -12,15 +12,18 @@ import Security
  *   are accepted only through that pin.
  * - `record` captures 48 kHz mono float32 with AVAudioEngine and returns the
  *   little-endian bytes as base64 for the NFRP `capture_upload` path.
+ * - `startMicStream` streams the same audio as binary `OVS1` frames for the
+ *   v1.3 mic stream; `onMicStreamEnd` reports `final` or `failed`.
  */
 public class PinnedWebSocketModule: Module {
   private var sockets: [String: PinnedSocket] = [:]
   private var recorder: PinnedAudioRecorder?
+  private var streamers: [String: MicStreamer] = [:]
   private let lock = NSLock()
 
   public func definition() -> ModuleDefinition {
     Name("NeutrafiPinnedWs")
-    Events("onMessage", "onClose")
+    Events("onMessage", "onClose", "onMicStreamEnd")
 
     AsyncFunction("connect") { (id: String, url: String, fingerprint: String, promise: Promise) in
       let socket = PinnedSocket(id: id, fingerprint: fingerprint) { [weak self] event, body in
@@ -40,7 +43,9 @@ public class PinnedWebSocketModule: Module {
     Function("close") { (id: String) in
       self.lock.lock()
       let socket = self.sockets.removeValue(forKey: id)
+      let streamer = self.streamers.removeValue(forKey: id)
       self.lock.unlock()
+      streamer?.stop()
       socket?.close()
     }
 
@@ -64,6 +69,46 @@ public class PinnedWebSocketModule: Module {
       self.recorder = nil
       self.lock.unlock()
       recorder?.cancel()
+    }
+
+    AsyncFunction("startMicStream") {
+      (id: String, streamNo: Int, frameSamples: Int, maxSeconds: Int, promise: Promise) in
+      guard (1...65_535).contains(streamNo), (480...4_800).contains(frameSamples),
+            (1...900).contains(maxSeconds) else {
+        promise.reject("invalid_argument", "The mic stream request is out of range.")
+        return
+      }
+      guard let socket = self.socket(id) else {
+        promise.reject("not_connected", "The desktop connection is not open.")
+        return
+      }
+      let streamer = MicStreamer(
+        streamNo: streamNo,
+        frameSamples: frameSamples,
+        maxSeconds: maxSeconds,
+        socket: socket
+      )
+      streamer.onEnd = { [weak self, weak streamer] reason in
+        guard let self else { return }
+        self.lock.lock()
+        if let streamer, self.streamers[id] === streamer {
+          self.streamers.removeValue(forKey: id)
+        }
+        self.lock.unlock()
+        self.sendEvent("onMicStreamEnd", ["id": id, "streamNo": streamNo, "reason": reason])
+      }
+      self.lock.lock()
+      let previous = self.streamers.updateValue(streamer, forKey: id)
+      self.lock.unlock()
+      previous?.stop()
+      streamer.start(promise: promise)
+    }
+
+    Function("stopMicStream") { (id: String) in
+      self.lock.lock()
+      let streamer = self.streamers.removeValue(forKey: id)
+      self.lock.unlock()
+      streamer?.stop()
     }
   }
 
@@ -122,6 +167,17 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
       if error != nil {
         self?.finish(reason: "send failed")
       }
+    }
+  }
+
+  /// Send one binary frame; `completion` reports whether it was handed to the socket.
+  func sendData(_ data: Data, completion: @escaping (Bool) -> Void) {
+    guard let task else {
+      completion(false)
+      return
+    }
+    task.send(.data(data)) { error in
+      completion(error == nil)
     }
   }
 
@@ -393,4 +449,224 @@ private final class PinnedAudioRecorder {
     lock.unlock()
     pending?.reject(code, message)
   }
+}
+
+/// Drop whole frames while more than about 2 s of audio waits to be sent (§8.6).
+private let maxQueuedBytes = 48_000 * 4 * 2
+
+/**
+ * Continuous 48 kHz mono float32 capture sent as binary `OVS1` frames
+ * (protocol v1.3 §8.6). `onEnd` reports `final` after maxSeconds or `failed`;
+ * it is not called after `stop()`.
+ */
+private final class MicStreamer {
+  private let streamNo: Int
+  private let frameSamples: Int
+  private let maxSamples: Int
+  private let socket: PinnedSocket
+  private let targetFormat: AVAudioFormat?
+  private let lock = NSLock()
+  private var engine: AVAudioEngine?
+  private var converter: AVAudioConverter?
+  private var pending: [Float] = []
+  private var firstSample = 0
+  private var queuedBytes = 0
+  private var stopped = false
+  var onEnd: ((String) -> Void)?
+
+  init(streamNo: Int, frameSamples: Int, maxSeconds: Int, socket: PinnedSocket) {
+    self.streamNo = streamNo
+    self.frameSamples = frameSamples
+    self.maxSamples = 48_000 * maxSeconds
+    self.socket = socket
+    self.targetFormat = AVAudioFormat(
+      commonFormat: .pcmFormatFloat32,
+      sampleRate: 48_000,
+      channels: 1,
+      interleaved: false
+    )
+  }
+
+  func start(promise: Promise) {
+    AVAudioSession.sharedInstance().requestRecordPermission { [weak self] granted in
+      guard let self else { return }
+      guard granted else {
+        promise.reject("permission_denied", "Microphone permission was denied.")
+        return
+      }
+      self.lock.lock()
+      let cancelled = self.stopped
+      self.lock.unlock()
+      if cancelled {
+        promise.reject("capture_failed", "The mic stream was stopped before it started.")
+        return
+      }
+      do {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.record, mode: .measurement, options: [])
+        try session.setPreferredSampleRate(48_000)
+        try session.setActive(true)
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let inputFormat = input.outputFormat(forBus: 0)
+        guard let target = self.targetFormat,
+              let converter = AVAudioConverter(from: inputFormat, to: target) else {
+          promise.reject("capture_failed", "Cannot convert the microphone to 48 kHz mono float32.")
+          return
+        }
+        self.lock.lock()
+        self.engine = engine
+        self.converter = converter
+        self.lock.unlock()
+        input.installTap(onBus: 0, bufferSize: 4_096, format: inputFormat) { [weak self] buffer, _ in
+          self?.append(buffer)
+        }
+        engine.prepare()
+        try engine.start()
+        self.lock.lock()
+        let stoppedWhileStarting = self.stopped
+        self.lock.unlock()
+        if stoppedWhileStarting {
+          self.stopEngine()
+        }
+        promise.resolve(nil)
+      } catch {
+        self.stopEngine()
+        promise.reject("capture_failed", "Microphone capture failed: \(error)")
+      }
+    }
+  }
+
+  func stop() {
+    lock.lock()
+    stopped = true
+    lock.unlock()
+    DispatchQueue.main.async { [self] in
+      stopEngine()
+    }
+  }
+
+  private func append(_ buffer: AVAudioPCMBuffer) {
+    guard let values = convert(buffer) else { return }
+    var frames: [Data] = []
+    var ended: String?
+    lock.lock()
+    if stopped {
+      lock.unlock()
+      return
+    }
+    pending.append(contentsOf: values)
+    while !stopped {
+      let count = min(frameSamples, maxSamples - firstSample)
+      if pending.count < count { break }
+      let final = count == maxSamples - firstSample
+      let frame = micFrame(
+        streamNo: streamNo,
+        firstSample: firstSample,
+        samples: pending[0..<count],
+        final: final
+      )
+      pending.removeFirst(count)
+      firstSample += count
+      // The final frame is never dropped, so the desktop sees the end.
+      if final || queuedBytes <= maxQueuedBytes {
+        queuedBytes += frame.count
+        frames.append(frame)
+      }
+      if final {
+        stopped = true
+        ended = "final"
+      }
+    }
+    lock.unlock()
+    for frame in frames {
+      socket.sendData(frame) { [weak self] sent in
+        self?.sent(bytes: frame.count, ok: sent)
+      }
+    }
+    if let ended {
+      DispatchQueue.main.async { [self] in
+        stopEngine()
+      }
+      onEnd?(ended)
+    }
+  }
+
+  private func sent(bytes: Int, ok: Bool) {
+    lock.lock()
+    queuedBytes -= bytes
+    let failed = !ok && !stopped
+    if failed {
+      stopped = true
+    }
+    lock.unlock()
+    if failed {
+      DispatchQueue.main.async { [self] in
+        stopEngine()
+      }
+      onEnd?("failed")
+    }
+  }
+
+  private func convert(_ buffer: AVAudioPCMBuffer) -> [Float]? {
+    lock.lock()
+    let converter = self.converter
+    lock.unlock()
+    guard let target = targetFormat, let converter else { return nil }
+    let ratio = target.sampleRate / buffer.format.sampleRate
+    let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio + 1_024)
+    guard let converted = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else {
+      return nil
+    }
+    var supplied = false
+    var conversionError: NSError?
+    let inputBlock: AVAudioConverterInputBlock = { _, status in
+      if supplied {
+        status.pointee = .noDataNow
+        return nil
+      }
+      supplied = true
+      status.pointee = .haveData
+      return buffer
+    }
+    converter.convert(to: converted, error: &conversionError, withInputFrom: inputBlock)
+    guard conversionError == nil, let channel = converted.floatChannelData?[0] else { return nil }
+    return Array(UnsafeBufferPointer(start: channel, count: Int(converted.frameLength)))
+  }
+
+  private func stopEngine() {
+    lock.lock()
+    let engine = self.engine
+    self.engine = nil
+    self.converter = nil
+    lock.unlock()
+    guard let engine else { return }
+    engine.inputNode.removeTap(onBus: 0)
+    engine.stop()
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+  }
+}
+
+/// One `OVS1` frame: 32-byte little-endian header, then f32le samples.
+private func micFrame(
+  streamNo: Int,
+  firstSample: Int,
+  samples: ArraySlice<Float>,
+  final: Bool
+) -> Data {
+  var data = Data(capacity: 32 + samples.count * 4)
+  data.append(contentsOf: Array("OVS1".utf8))
+  appendLittleEndian(&data, UInt32(32))
+  appendLittleEndian(&data, UInt32(streamNo))
+  appendLittleEndian(&data, UInt32(final ? 1 : 0))
+  appendLittleEndian(&data, UInt64(firstSample))
+  appendLittleEndian(&data, Int64(Date().timeIntervalSince1970 * 1_000))
+  for sample in samples {
+    appendLittleEndian(&data, sample.bitPattern)
+  }
+  return data
+}
+
+private func appendLittleEndian<T: FixedWidthInteger>(_ data: inout Data, _ value: T) {
+  withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
 }
