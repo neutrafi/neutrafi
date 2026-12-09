@@ -43,6 +43,7 @@ pub mod design;
 pub mod fft;
 pub mod image_source;
 pub mod import;
+pub mod loudness;
 pub mod mic;
 pub mod phone_model;
 pub mod scenario;
@@ -68,6 +69,7 @@ pub use image_source::{
 pub use import::{
     import_rew_file, import_wav_ir, parse_rew_text, ImportError, ImportedIr, RewExport,
 };
+pub use loudness::{k_weighting_db, loudness_offset_db, pink_loudness_db, LoudnessError};
 pub use mic::{MicCalibration, MicError, MicPoint, MicPolarity};
 pub use phone_model::{
     shipped_table as shipped_phone_table, PhoneCompensation, PhoneCompensationError,
