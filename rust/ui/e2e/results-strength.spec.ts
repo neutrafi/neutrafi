@@ -21,7 +21,7 @@ test('shows the full results and the strength choices with their copy', async ({
 
   // Results: every graph and the room facts, at the same weight per spot.
   await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
-  await expect(page.getByTestId('results-meta')).toHaveText('5 spots · 5 included')
+  await expect(page.getByText('5 spots · 5 included')).toBeVisible()
   await expect(page.getByText('Response at your spots')).toBeVisible()
   await expect(page.getByText('1/6 octave smoothing')).toBeVisible()
   await expect(page.getByText('Left average')).toBeVisible()

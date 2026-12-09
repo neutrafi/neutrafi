@@ -43,7 +43,7 @@ describe('AnalysisStep', () => {
         <AnalysisStep state={state} engine={engine} />
       </AppearanceProvider>,
     )
-    expect(screen.getByTestId('results-meta')).toHaveTextContent('5 spots · 5 included')
+    expect(screen.getByText('5 of 5 included')).toBeInTheDocument()
     expect(screen.getByText('Response at your spots')).toBeInTheDocument()
     expect(screen.getByText('1/6 octave smoothing')).toBeInTheDocument()
     expect(screen.getByText('Graphs show every spot the same weight.')).toBeInTheDocument()
@@ -67,7 +67,7 @@ describe('AnalysisStep', () => {
       analysis: {
         ...buildAnalysis(draft),
         levelMatchDb: -0.8,
-        delayMatchMs: 0.12,
+        delayMatchMs: -0.12,
       },
     })
     render(
@@ -103,7 +103,7 @@ describe('AnalysisStep', () => {
       </AppearanceProvider>,
     )
     expect(screen.getByText('Spot 2 left out. Average updated.')).toBeInTheDocument()
-    expect(screen.getByTestId('results-meta')).toHaveTextContent('5 spots · 4 included')
+    expect(screen.getByText('4 of 5 included')).toBeInTheDocument()
     expect(screen.getByTestId('spot-row-p1')).toHaveTextContent('Spot 2')
 
     await user.click(screen.getByRole('button', { name: 'Undo' }))

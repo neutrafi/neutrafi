@@ -9,11 +9,11 @@ import { activePoints, capturedPoints } from '@/lib/survey'
 /* Step 7 — Analysis                                                  */
 /* ------------------------------------------------------------------ */
 
-/** "Right 0.12 ms later" from a signed L−R arrival difference. */
+/** "Right 0.12 ms later" from a signed arrival difference, left minus right. */
 function arrivalText(delayMatchMs: number | null | undefined): string {
   if (delayMatchMs == null || !Number.isFinite(delayMatchMs)) return '—'
   if (Math.abs(delayMatchMs) < 0.005) return 'Matched'
-  return `${delayMatchMs > 0 ? 'Right' : 'Left'} ${Math.abs(delayMatchMs).toFixed(2)} ms later`
+  return `${delayMatchMs > 0 ? 'Left' : 'Right'} ${Math.abs(delayMatchMs).toFixed(2)} ms later`
 }
 
 /** "Right +0.8 dB" from a signed L−R level difference. */
@@ -64,9 +64,6 @@ export function AnalysisStep({ state, engine }: StepProps) {
   }
   return (
     <div className="space-y-4">
-      <p className="nf-meta text-right" data-testid="results-meta">
-        {captured.length} spots · {active} included
-      </p>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
         <Panel title="Response at your spots" right="1/6 octave smoothing">
           <ResponseCurve
