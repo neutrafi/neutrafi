@@ -463,7 +463,8 @@ function browserChannelDesign(
     hz: point.hz,
     db: targetAtValues(point.hz, request.target),
   }))
-  const deltas = points.map((point, index) => target[index].db - point.db)
+  const amount = caps.amount ?? 1
+  const deltas = points.map((point, index) => amount * (target[index].db - point.db))
   const candidates = [
     40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
     3150, 4000, 5000, 6300, 8000,

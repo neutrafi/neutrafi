@@ -288,6 +288,8 @@ export interface SurveyRoomCaps {
   nullDepthDb: number
   nullWidthOctaves: number
   maxQ: number
+  /** Share of the measured-to-target difference to correct, 0.1–1 (default 1). */
+  amount?: number
 }
 
 export interface SurveyRoomBand {

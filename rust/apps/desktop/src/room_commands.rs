@@ -252,6 +252,9 @@ pub struct RoomCaps {
     pub null_depth_db: f64,
     pub null_width_octaves: f64,
     pub max_q: f64,
+    /// Share of the measured-to-target difference the design corrects, 0.1–1.
+    #[serde(default = "default_amount")]
+    pub amount: f64,
 }
 
 /// Partial caps from the UI. Every field has the same default as
@@ -275,6 +278,9 @@ pub struct RoomCapsInput {
     pub null_width_octaves: f64,
     #[serde(default = "default_max_q")]
     pub max_q: f64,
+    /// Share of the measured-to-target difference to correct, 0.1–1.
+    #[serde(default = "default_amount")]
+    pub amount: f64,
 }
 
 impl Default for RoomCapsInput {
@@ -288,6 +294,7 @@ impl Default for RoomCapsInput {
             null_depth_db: default_null_depth(),
             null_width_octaves: default_null_width(),
             max_q: default_max_q(),
+            amount: default_amount(),
         }
     }
 }
@@ -316,6 +323,9 @@ fn default_null_width() -> f64 {
 fn default_max_q() -> f64 {
     18.0
 }
+fn default_amount() -> f64 {
+    1.0
+}
 
 impl RoomCapsInput {
     fn resolved(self) -> RoomCaps {
@@ -328,6 +338,7 @@ impl RoomCapsInput {
             null_depth_db: self.null_depth_db,
             null_width_octaves: self.null_width_octaves,
             max_q: self.max_q,
+            amount: self.amount,
         }
     }
 
@@ -356,6 +367,7 @@ impl From<RoomCaps> for RoomCapsInput {
             null_depth_db: caps.null_depth_db,
             null_width_octaves: caps.null_width_octaves,
             max_q: caps.max_q,
+            amount: caps.amount,
         }
     }
 }
@@ -1497,6 +1509,15 @@ fn design_from_input(
         analysis,
     } = input;
     let caps_input = caps.unwrap_or_default();
+    if !caps_input.amount.is_finite() || !(0.1..=1.0).contains(&caps_input.amount) {
+        return Err(RoomCommandError::new(
+            "room.design.caps",
+            format!(
+                "amount must be between 0.1 and 1 (got {})",
+                caps_input.amount
+            ),
+        ));
+    }
     let resolved_caps = caps_input.resolved();
     if points.len() < 8 {
         return Err(RoomCommandError::new(
@@ -1587,6 +1608,7 @@ fn design_from_input(
             &channel_caps,
             "left",
             trim_left,
+            caps_input.amount,
         )?;
         let right_parts = channel_design(
             &frequencies,
@@ -1596,6 +1618,7 @@ fn design_from_input(
             &channel_caps,
             "right",
             trim_right,
+            caps_input.amount,
         )?;
         let preamp_db = left_parts.preamp_db.min(right_parts.preamp_db).min(0.0);
         let mut left_design = left_parts.design;
@@ -1710,6 +1733,7 @@ fn design_from_input(
         &caps_input.to_filter_caps(),
         "both",
         0.0,
+        caps_input.amount,
     )?;
     Ok(RoomDesignResult {
         channel_delay_ms: Default::default(),
@@ -1737,6 +1761,7 @@ struct ChannelDesignParts {
     preamp_db: f64,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn channel_design(
     frequencies: &[f64],
     measured_db: &[f64],
@@ -1745,12 +1770,20 @@ fn channel_design(
     caps: &FilterCaps,
     channel: &str,
     gain_trim_db: f64,
+    amount: f64,
 ) -> Result<ChannelDesignParts, RoomCommandError> {
     let before = deviation_metrics(frequencies, measured_db, target_db).map_err(design_error)?;
+    // A partial correction designs toward a point between measured and target;
+    // curves and deviation are still reported against the real target.
+    let design_target_db: Vec<f64> = measured_db
+        .iter()
+        .zip(target_db.iter())
+        .map(|(measured, target)| measured + amount * (target - measured))
+        .collect();
     let design = design_filter(&nf_room::DesignRequest {
         frequencies_hz: frequencies,
         measured_db,
-        target_db,
+        target_db: &design_target_db,
         sample_rate,
         caps: *caps,
     })
@@ -3734,5 +3767,127 @@ mod tests {
         profile.correction = Correction::None;
         let error = redesign_blocking(&temp.path, &profile, RoomTargetSpec::default()).unwrap_err();
         assert_eq!(error.code, "room.redesign.not_room");
+    }
+
+    fn mode_at_80_hz() -> Vec<RoomPoint> {
+        (0..96)
+            .map(|index| {
+                let hz = 20.0 * 1_000f64.powf(index as f64 / 95.0);
+                let octaves = (hz / 80.0).log2();
+                RoomPoint {
+                    hz,
+                    db: 8.0 * (-(octaves * octaves) / (2.0 * 0.3 * 0.3)).exp(),
+                }
+            })
+            .collect()
+    }
+
+    fn correction_near(design: &RoomDesignResult, hz: f64) -> f64 {
+        design
+            .correction
+            .iter()
+            .min_by(|a, b| (a.hz - hz).abs().total_cmp(&(b.hz - hz).abs()))
+            .expect("points")
+            .db
+    }
+
+    fn flat_target() -> TargetParams {
+        TargetParams {
+            bass_db: 0.0,
+            tilt_db_at_20k: 0.0,
+            treble_db: 0.0,
+        }
+    }
+
+    #[test]
+    fn partial_amount_corrects_part_of_the_difference() {
+        let full = design_blocking(
+            None,
+            Some(mode_at_80_hz()),
+            flat_target(),
+            None,
+            false,
+            None,
+            None,
+        )
+        .expect("full");
+        let half = design_blocking(
+            None,
+            Some(mode_at_80_hz()),
+            flat_target(),
+            Some(RoomCapsInput {
+                amount: 0.5,
+                ..RoomCapsInput::default()
+            }),
+            false,
+            None,
+            None,
+        )
+        .expect("half");
+        assert_eq!(half.caps.amount, 0.5);
+        assert_eq!(full.target, half.target);
+        assert_eq!(full.deviation_before, half.deviation_before);
+        let full_cut = correction_near(&full, 80.0);
+        let half_cut = correction_near(&half, 80.0);
+        assert!(full_cut < -6.0, "full {full_cut}");
+        assert!(half_cut > -5.5 && half_cut < -2.5, "half {half_cut}");
+    }
+
+    #[test]
+    fn default_amount_designs_like_before() {
+        let implicit = design_blocking(
+            None,
+            Some(mode_at_80_hz()),
+            flat_target(),
+            None,
+            false,
+            None,
+            None,
+        )
+        .expect("implicit");
+        let explicit = design_blocking(
+            None,
+            Some(mode_at_80_hz()),
+            flat_target(),
+            Some(RoomCapsInput {
+                amount: 1.0,
+                ..RoomCapsInput::default()
+            }),
+            false,
+            None,
+            None,
+        )
+        .expect("explicit");
+        assert_eq!(implicit.bands, explicit.bands);
+        assert_eq!(implicit.caps.amount, 1.0);
+    }
+
+    #[test]
+    fn amount_out_of_range_is_rejected() {
+        for amount in [0.05, 1.5, f64::NAN] {
+            let error = design_blocking(
+                None,
+                Some(mode_at_80_hz()),
+                flat_target(),
+                Some(RoomCapsInput {
+                    amount,
+                    ..RoomCapsInput::default()
+                }),
+                false,
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "room.design.caps");
+        }
+    }
+
+    #[test]
+    fn old_stored_caps_without_amount_load_as_full() {
+        let caps: RoomCaps = serde_json::from_str(
+            r#"{"maxBoostDb":6,"maxCutDb":12,"maxBands":16,"minHz":20,"maxHz":10000,"nullDepthDb":6,"nullWidthOctaves":0.1667,"maxQ":18}"#,
+        )
+        .expect("caps");
+        assert_eq!(caps.amount, 1.0);
     }
 }
