@@ -1400,6 +1400,14 @@ fn deviation(summary: nf_room::DeviationMetrics) -> RoomDeviation {
     }
 }
 
+/// What the designer works from: a cached analysis or bare magnitude points.
+struct DesignInput {
+    analysis_id: String,
+    sample_rate: u32,
+    points: Vec<RoomPoint>,
+    analysis: Option<RoomAnalysis>,
+}
+
 fn design_blocking(
     analysis_id: Option<String>,
     magnitude: Option<Vec<RoomPoint>>,
@@ -1408,8 +1416,6 @@ fn design_blocking(
     correct_level: bool,
     align_arrival: Option<bool>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
-    let caps_input = caps.unwrap_or_default();
-    let resolved_caps = caps_input.resolved();
     let (analysis_id, sample_rate, points, analysis) = match analysis_id {
         Some(id) => {
             let guard = lock_cache()?;
@@ -1436,6 +1442,35 @@ fn design_blocking(
             (String::new(), DEFAULT_SAMPLE_RATE, points, None)
         }
     };
+    design_from_input(
+        DesignInput {
+            analysis_id,
+            sample_rate,
+            points,
+            analysis,
+        },
+        target,
+        caps,
+        correct_level,
+        align_arrival,
+    )
+}
+
+fn design_from_input(
+    input: DesignInput,
+    target: TargetParams,
+    caps: Option<RoomCapsInput>,
+    correct_level: bool,
+    align_arrival: Option<bool>,
+) -> Result<RoomDesignResult, RoomCommandError> {
+    let DesignInput {
+        analysis_id,
+        sample_rate,
+        points,
+        analysis,
+    } = input;
+    let caps_input = caps.unwrap_or_default();
+    let resolved_caps = caps_input.resolved();
     if points.len() < 8 {
         return Err(RoomCommandError::new(
             "room.design",
