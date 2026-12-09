@@ -22,7 +22,6 @@ import { TargetStep } from './steps/TargetStep'
 import { DesignStep } from './steps/DesignStep'
 import { ListenStep } from './steps/ListenStep'
 import { ApplyStep } from './steps/ApplyStep'
-import { VerifyStep } from './steps/VerifyStep'
 
 export function SurveyStepBody({
   state,
@@ -52,12 +51,7 @@ export function SurveyStepBody({
     case STEP_INDEX.listen:
       return <ListenStep state={state} engine={engine} />
     case STEP_INDEX.apply:
-      return (
-        <div className="space-y-4">
-          <ApplyStep state={state} engine={engine} />
-          {state.verification && <VerifyStep state={state} engine={engine} />}
-        </div>
-      )
+      return <ApplyStep state={state} engine={engine} />
     default:
       return (
         <div className="space-y-4">
@@ -69,6 +63,7 @@ export function SurveyStepBody({
 }
 
 export function stepHeading(state: SurveyState): string {
+  if (state.stepIndex === STEP_INDEX.apply && state.accepted) return 'All set'
   return SURVEY_STEPS[Math.min(Math.max(state.stepIndex, 0), SURVEY_STEPS.length - 1)].heading
 }
 
@@ -76,7 +71,7 @@ export function stepHeading(state: SurveyState): string {
 export function primaryAction(state: SurveyState): {
   label: string
   disabled: boolean
-  action: 'next' | 'capture' | 'finish' | 'save-verify' | 'accept' | 'verify'
+  action: 'next' | 'capture' | 'finish' | 'save-verify' | 'accept' | 'verify' | 'done'
   hint: string | null
 } {
   const busy = state.busy !== null
@@ -98,21 +93,30 @@ export function primaryAction(state: SurveyState): {
         hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,
       }
     }
+    case STEP_INDEX.listen: {
+      const blindRunning = Boolean(state.blindTest && !state.blindTest.done)
+      return {
+        label: 'Apply',
+        disabled: busy || blindRunning,
+        action: 'next',
+        hint: blindRunning ? 'Finish or stop the blind test to apply.' : null,
+      }
+    }
     case STEP_INDEX.apply:
+      // Apply saves and checks on arrival; the button only moves on, or retries.
+      if (state.accepted) return { label: 'Done', disabled: false, action: 'done', hint: null }
+      if (state.verification || busy) {
+        return { label: 'Continue', disabled: busy, action: 'accept', hint: null }
+      }
       if (!state.savedProfile) {
         return {
           label: 'Save and check',
-          disabled: busy || !state.design,
+          disabled: !state.design,
           action: 'save-verify',
           hint: state.design ? null : 'Design the correction first.',
         }
       }
-      return {
-        label: state.verification ? 'Accept & finish' : 'Verify now',
-        disabled: busy,
-        action: state.verification ? 'accept' : 'verify',
-        hint: null,
-      }
+      return { label: 'Verify now', disabled: false, action: 'verify', hint: null }
     default:
       return {
         label: 'Continue',
@@ -151,14 +155,13 @@ export function stepContext(state: SurveyState): string {
       return state.design
         ? `${STRENGTH_PRESETS[state.draft.correction.strength].label} · ${state.design.bands} bands`
         : `${STRENGTH_PRESETS[state.draft.correction.strength].label} · not designed`
-    case STEP_INDEX.listen:
-      return 'Preview only, not saved'
+    case STEP_INDEX.listen: {
+      const blind = state.blindTest
+      if (!blind) return 'Uses whatever is playing'
+      return blind.done ? 'Blind test done' : `Blind test · round ${blind.round} of ${blind.rounds}`
+    }
     case STEP_INDEX.apply:
-      return state.verification
-        ? `Seat · ${state.verification.outcome}`
-        : state.busy === 'verify'
-          ? `Verifying · ${Math.round(state.progress)}%`
-          : `${state.draft.name || 'Studio room'} · ${capturedPoints(state).length} spots`
+      return state.draft.name || 'Studio room'
     default:
       return ''
   }

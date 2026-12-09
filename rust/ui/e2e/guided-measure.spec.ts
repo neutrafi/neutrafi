@@ -58,13 +58,13 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByTestId('design-channels')).toContainText('Right')
   await continueTo(page, 'Listen')
   await continueTo(page, 'Apply')
-  await page.getByTestId('survey-primary').click()
   await expect(page.getByTestId('verification-measured')).toBeVisible()
   await expect(page.getByTestId('verification-channels')).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toContainText(
-    'Correction stayed on during this sweep',
+    'Measured at the seat with the new filter on.',
   )
   await expect(page.getByTestId('verification-outcome')).toContainText(/Verified|Marginal/)
+  await continueTo(page, 'All set')
   await page.getByTestId('survey-primary').click()
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()

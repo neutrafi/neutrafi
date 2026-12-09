@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { previewSettings } from '@/lib/listen'
 import type { SurveyRoomDesign } from '@/lib/survey/types'
-import type { SurveyEngine, SurveyState } from '@/lib/survey'
+import { createInitialState, type SurveyEngine, type SurveyState } from '@/lib/survey'
 import type { CorrectionSettings, CorrectionSnapshot } from '@/types'
 import { ListenStep } from './ListenStep'
 
@@ -41,13 +41,18 @@ function snapshot(settings: CorrectionSettings): CorrectionSnapshot {
   return { settings } as CorrectionSnapshot
 }
 
-const engine = {} as SurveyEngine
+const engine = { setBlindTest: vi.fn() }
 
 function props(roomDesign: SurveyRoomDesign | null): { state: SurveyState; engine: SurveyEngine } {
-  return { state: { design: { room: roomDesign } } as unknown as SurveyState, engine }
+  const state = {
+    ...createInitialState(),
+    design: { room: roomDesign, bands: 12, latencyMs: 2.1, safetyGainDb: -4.5 },
+  } as unknown as SurveyState
+  return { state, engine: engine as unknown as SurveyEngine }
 }
 
 beforeEach(() => {
+  engine.setBlindTest.mockReset()
   vi.mocked(api.getCorrection).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.setCorrection).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.correctionSetBypass).mockResolvedValue(snapshot(keptSettings))
@@ -62,7 +67,7 @@ afterEach(() => {
 describe('ListenStep', () => {
   it('applies the preview settings and then the matched offset on mount', async () => {
     render(<ListenStep {...props(room)} />)
-    expect(await screen.findByText('Levels matched (-1.2 dB)')).toBeInTheDocument()
+    expect(await screen.findByText('Levels matched (−1.2 dB)')).toBeInTheDocument()
     expect(api.setCorrection).toHaveBeenCalledWith(previewSettings(room))
     expect(api.correctionCompareOffsetDb).toHaveBeenCalledWith([100, 200], [60, 58], [59, 56.5])
     expect(api.correctionSetCompareOffset).toHaveBeenCalledWith(-1.2)
@@ -84,7 +89,7 @@ describe('ListenStep', () => {
 
   it('clears the offset and restores the kept settings on unmount', async () => {
     const { unmount } = render(<ListenStep {...props(room)} />)
-    await screen.findByText('Levels matched (-1.2 dB)')
+    await screen.findByText('Levels matched (−1.2 dB)')
     unmount()
     await waitFor(() => {
       expect(api.correctionSetCompareOffset).toHaveBeenLastCalledWith(null)
@@ -93,28 +98,47 @@ describe('ListenStep', () => {
     })
   })
 
-  it('walks 5 blind trials and reveals the verdict', async () => {
+  it('walks 5 blind rounds and reveals each pick', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.9)
     const user = userEvent.setup()
     render(<ListenStep {...props(room)} />)
-    await user.click(await screen.findByRole('button', { name: 'Try a blind test' }))
+    await user.click(await screen.findByRole('button', { name: 'Start blind test' }))
     for (let index = 1; index <= 5; index += 1) {
-      expect(await screen.findByText(`Trial ${index} of 5`)).toBeInTheDocument()
+      expect(await screen.findByText(`Round ${index} of 5`)).toBeInTheDocument()
+      expect(engine.setBlindTest).toHaveBeenLastCalledWith({ round: index, rounds: 5, done: false })
+      // Each round opens on X; both must be heard before picking.
+      expect(screen.getByRole('button', { name: 'X' })).toHaveAttribute('aria-pressed', 'true')
       expect(screen.getByRole('button', { name: 'I prefer X' })).toBeDisabled()
-      await user.click(screen.getByRole('button', { name: 'Play X' }))
-      expect(screen.getByRole('button', { name: 'Play X' })).toHaveAttribute('aria-pressed', 'true')
-      await user.click(screen.getByRole('button', { name: 'Play Y' }))
-      expect(screen.getByRole('button', { name: 'Play Y' })).toHaveAttribute('aria-pressed', 'true')
+      await user.click(screen.getByRole('button', { name: 'Y' }))
+      expect(screen.getByRole('button', { name: 'Y' })).toHaveAttribute('aria-pressed', 'true')
       expect(screen.getByRole('button', { name: 'I prefer X' })).toBeEnabled()
       await user.click(screen.getByRole('button', { name: 'I prefer X' }))
     }
-    expect(
-      await screen.findByText(
-        'You preferred the corrected sound in 5 of 5 trials. The correction is doing its job.',
-      ),
-    ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(await screen.findByText('You preferred After in 5 of 5 rounds')).toBeInTheDocument()
+    expect(screen.getByTestId('blind-rounds')).toHaveTextContent('Round 1You picked XX was After')
+    expect(engine.setBlindTest).toHaveBeenLastCalledWith({ round: 5, rounds: 5, done: true })
+    await user.click(screen.getByRole('button', { name: 'Back to compare' }))
     expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
+    expect(engine.setBlindTest).toHaveBeenLastCalledWith(null)
+  })
+
+  it('stops a blind test part way and goes back to compare', async () => {
+    const user = userEvent.setup()
+    render(<ListenStep {...props(room)} />)
+    await user.click(await screen.findByRole('button', { name: 'Start blind test' }))
+    expect(screen.getByText('How it works')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Stop blind test' }))
+    expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
+    expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false)
+    expect(engine.setBlindTest).toHaveBeenLastCalledWith(null)
+  })
+
+  it('describes the filter that Apply will save', async () => {
+    render(<ListenStep {...props(room)} />)
+    await screen.findByText('Levels matched (−1.2 dB)')
+    expect(screen.getByText('Not saved yet')).toBeInTheDocument()
+    expect(screen.getByText('12')).toBeInTheDocument()
+    expect(screen.getByText('−4.5 dB')).toBeInTheDocument()
   })
 
   it('disables the controls until a room design exists', () => {
@@ -123,7 +147,7 @@ describe('ListenStep', () => {
       screen.getByText('Design the correction in the strength step first.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Before' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Try a blind test' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Start blind test' })).toBeDisabled()
     expect(api.setCorrection).not.toHaveBeenCalled()
   })
 })

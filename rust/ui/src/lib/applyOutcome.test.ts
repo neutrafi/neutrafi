@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPhase, WORSE_RMS_MARGIN_DB } from './applyOutcome'
+import { applyPhase, seatOutcome, WORSE_RMS_MARGIN_DB } from './applyOutcome'
 import {
   buildVerification,
   createMockSurveyEngine,
@@ -75,5 +75,33 @@ describe('applyPhase', () => {
   it('lets the busy state lead while an older result is on screen', () => {
     const verification = buildVerification('pass')
     expect(applyPhase(baseState({ savedProfile, verification, busy: 'verify' }))).toBe('checking')
+  })
+})
+
+describe('seatOutcome', () => {
+  it('words a verified seat with the distance to the target', () => {
+    expect(seatOutcome('verified', { rmsBeforeDb: 4.6, rmsAfterDb: 1.8 })).toMatchObject({
+      pill: 'Verified',
+      title: '1.8 dB from target at your seat',
+    })
+  })
+
+  it('says how much closer a marginal result is', () => {
+    expect(seatOutcome('marginal', { rmsBeforeDb: 3.0, rmsAfterDb: 2.4 })).toMatchObject({
+      pill: 'Marginal',
+      title: 'A small improvement',
+      body: 'At your seat the result is 0.6 dB closer to the target. More spots may help.',
+    })
+    expect(seatOutcome('failed', { rmsBeforeDb: 3.0, rmsAfterDb: 3.2 }).title).toBe(
+      'No clear improvement',
+    )
+  })
+
+  it('says how much further a worse filter is', () => {
+    expect(seatOutcome('worse', { rmsBeforeDb: 2.2, rmsAfterDb: 3.4 })).toMatchObject({
+      pill: 'Fail',
+      title: 'The new filter measured worse',
+      body: 'At your seat it is 1.2 dB further from the target than your previous filter.',
+    })
   })
 })

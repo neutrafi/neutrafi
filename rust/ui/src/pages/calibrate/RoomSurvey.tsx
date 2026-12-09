@@ -169,6 +169,9 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
       case 'verify':
         void engine.verify()
         return
+      case 'done':
+        engine.finish()
+        return
       default:
         engine.next()
     }
@@ -228,7 +231,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
-                Step {stepNumber} of {path.length}
+                {state.accepted ? 'Done' : `Step ${stepNumber} of ${path.length}`}
               </p>
               <h1 className="mt-0.5 font-display text-[22px] font-semibold leading-7 tracking-[-0.02em]">
                 {heading}
@@ -301,7 +304,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
             variant="secondary"
             size="sm"
             onClick={() => engine.back()}
-            disabled={state.stepIndex === 0 || state.busy !== null}
+            disabled={state.stepIndex === 0 || state.busy !== null || state.accepted === true}
           >
             Back
           </Button>

@@ -7,9 +7,12 @@ import {
   getCorrection,
   setCorrection,
 } from '@/lib/api'
+import { Check } from 'lucide-react'
+import { filterRows } from '@/lib/filterSummary'
 import {
   answerTrial,
   blindResult,
+  blindRounds,
   compareGrid,
   createBlindTest,
   previewSettings,
@@ -18,8 +21,9 @@ import {
   type BlindPick,
   type BlindTrial,
 } from '@/lib/listen'
+import { formatTargetDb } from '@/lib/target'
 import type { CorrectionSettings } from '@/types'
-import { Hint, Panel, type StepProps } from './shared'
+import { Hint, KV, Panel, type StepProps } from './shared'
 
 /* ------------------------------------------------------------------ */
 /* Listen — level-matched Before/After on whatever is playing          */
@@ -37,7 +41,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function ListenStep({ state }: StepProps) {
+export function ListenStep({ state, engine }: StepProps) {
   const room = state.design?.room ?? null
   const [offset, setOffset] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -91,7 +95,11 @@ export function ListenStep({ state }: StepProps) {
   }
 
   const startBlind = () => {
-    setBlind({ trials: createBlindTest(), index: 0, playedX: false, playedY: false, playing: null })
+    const trials = createBlindTest()
+    const first = trials[0]
+    // Each round opens on X, so the segment always shows what is playing.
+    if (first) run(correctionSetBypass(sideFor(first, 'x') === 'a'))
+    setBlind({ trials, index: 0, playedX: true, playedY: false, playing: 'x' })
   }
 
   const play = (pick: BlindPick) => {
@@ -111,12 +119,15 @@ export function ListenStep({ state }: StepProps) {
     if (!blind || !blind.playedX || !blind.playedY) return
     const trial = blind.trials[blind.index]
     if (!trial) return
+    const trials = answerTrial(blind.trials, trial.id, answer)
+    const next = trials[blind.index + 1]
+    if (next) run(correctionSetBypass(sideFor(next, 'x') === 'a'))
     setBlind({
-      trials: answerTrial(blind.trials, trial.id, answer),
+      trials,
       index: blind.index + 1,
-      playedX: false,
+      playedX: Boolean(next),
       playedY: false,
-      playing: null,
+      playing: next ? 'x' : null,
     })
   }
 
@@ -126,115 +137,214 @@ export function ListenStep({ state }: StepProps) {
     run(correctionSetBypass(false))
   }
 
+  // The footer's Apply waits for the blind test; primitives keep this from looping.
+  const blindActive = blind !== null
+  const blindTotal = blind?.trials.length ?? 0
+  const blindDone = blindActive && blind.index >= blindTotal
+  const blindRound = blind ? Math.min(blind.index + 1, blindTotal) : 0
+  useEffect(() => {
+    engine.setBlindTest(
+      blindActive ? { round: blindRound, rounds: blindTotal, done: blindDone } : null,
+    )
+  }, [engine, blindActive, blindRound, blindTotal, blindDone])
+  useEffect(() => () => engine.setBlindTest(null), [engine])
+
   const trial = blind ? blind.trials[blind.index] : null
   const matched = offset !== null && (
-    <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-      {`Levels matched (${offset > 0 ? '+' : ''}${offset.toFixed(1)} dB)`}
+    <p className="nf-note mt-3" data-tone="live">
+      <Check aria-hidden="true" />
+      {`Levels matched (${formatTargetDb(offset)} dB)`}
     </p>
   )
-
-  return (
-    <Panel title="Listen">
-      <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-        Play music you know well. Switch between Before and After; both play at the same loudness.
-      </p>
-      {error && (
-        <p role="alert" className="nf-note mt-3" data-tone="danger">
-          {error}
-        </p>
-      )}
-      {blind ? (
-        trial ? (
-          <div className="mt-3">
-            <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
-              Trial {blind.index + 1} of {blind.trials.length}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-pressed={blind.playing === 'x'}
-                onClick={() => play('x')}
-              >
-                Play X
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-pressed={blind.playing === 'y'}
-                onClick={() => play('y')}
-              >
-                Play Y
-              </Button>
-            </div>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                disabled={!blind.playedX || !blind.playedY}
-                onClick={() => prefer('x')}
-              >
-                I prefer X
-              </Button>
-              <Button
-                size="sm"
-                disabled={!blind.playedX || !blind.playedY}
-                onClick={() => prefer('y')}
-              >
-                I prefer Y
-              </Button>
-            </div>
-            {matched}
-          </div>
-        ) : (
-          <div className="mt-3">
-            <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-primary)]">
-              {revealText(blindResult(blind.trials))}
-            </p>
-            <Button size="sm" className="mt-2" onClick={finishBlind}>
-              Done
-            </Button>
-          </div>
-        )
-      ) : (
-        <div className="mt-3">
-          <div className="nf-segmented" role="group" aria-label="Compare">
-            <button
-              type="button"
-              className="nf-segment"
-              aria-pressed={side === 'before'}
-              disabled={!room}
-              onClick={() => chooseSide('before')}
-            >
-              Before
-            </button>
-            <button
-              type="button"
-              className="nf-segment"
-              aria-pressed={side === 'after'}
-              disabled={!room}
-              onClick={() => chooseSide('after')}
-            >
-              After
-            </button>
-          </div>
-          {matched}
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-2"
-            disabled={!room}
-            onClick={startBlind}
-          >
-            Try a blind test
-          </Button>
-        </div>
-      )}
-      {!room && (
-        <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
-          Design the correction in the strength step first.
-        </p>
-      )}
+  const errorNote = error && (
+    <p role="alert" className="nf-note mt-3" data-tone="danger">
+      {error}
+    </p>
+  )
+  const filterPanel = (
+    <Panel title="This filter" right="Not saved yet">
+      <dl>
+        {filterRows(state).map(([label, value]) => (
+          <KV key={label} label={label} value={value} />
+        ))}
+      </dl>
       <Hint>Nothing is saved until you apply.</Hint>
     </Panel>
+  )
+
+  if (blind && trial) {
+    return (
+      <div className={GRID}>
+        <Panel title="Blind test" right={`Round ${blind.index + 1} of ${blind.trials.length}`}>
+          <RoundDots index={blind.index} total={blind.trials.length} />
+          {errorNote}
+          <p className="mt-3 text-[11px] text-[var(--nf-color-text-secondary)]">Listen</p>
+          <div className="nf-segmented mt-1.5" role="group" aria-label="Listen">
+            {(['x', 'y'] as const).map((pick) => (
+              <button
+                key={pick}
+                type="button"
+                className="nf-segment"
+                aria-pressed={blind.playing === pick}
+                onClick={() => play(pick)}
+              >
+                {pick.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {matched}
+          <h3 className="mt-4 text-[13px] font-semibold leading-5">Which do you prefer?</h3>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!blind.playedX || !blind.playedY}
+              onClick={() => prefer('x')}
+            >
+              I prefer X
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!blind.playedX || !blind.playedY}
+              onClick={() => prefer('y')}
+            >
+              I prefer Y
+            </Button>
+          </div>
+          <Button variant="ghost" size="sm" className="mt-4" onClick={finishBlind}>
+            Stop blind test
+          </Button>
+        </Panel>
+        <Panel title="How it works">
+          <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+            X and Y are Before and After in a random order. Listen to both as long as you like, then
+            pick one.
+          </p>
+        </Panel>
+      </div>
+    )
+  }
+
+  if (blind) {
+    const result = blindResult(blind.trials)
+    return (
+      <div className={GRID}>
+        <Panel title="Blind test" right="Done">
+          <p className="font-display text-[28px] font-semibold leading-8 tabular-nums">
+            {result.preferredCorrected} of {result.total}
+            <span className="ml-1.5 text-[12px] font-normal text-[var(--nf-color-text-secondary)]">
+              rounds
+            </span>
+          </p>
+          <p className="mt-1 text-[13px] font-semibold leading-5">{revealText(result)}</p>
+          <table className="mt-3 w-full text-[11px]" data-testid="blind-rounds">
+            <tbody>
+              {blindRounds(blind.trials).map((row) => (
+                <tr
+                  key={row.round}
+                  className="border-b border-[var(--nf-color-border-subtle)] last:border-b-0"
+                >
+                  <th scope="row" className="py-1.5 text-left font-medium">
+                    Round {row.round}
+                  </th>
+                  <td className="py-1.5 text-[var(--nf-color-text-secondary)]">
+                    You picked {row.picked}
+                  </td>
+                  <td className="py-1.5 text-[var(--nf-color-text-secondary)]">
+                    {row.picked} was {row.was}
+                  </td>
+                  <td className="py-1.5 text-right">
+                    <span className="nf-badge" data-tone={row.was === 'After' ? 'live' : undefined}>
+                      {row.was}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Button variant="secondary" size="sm" className="mt-4" onClick={finishBlind}>
+            Back to compare
+          </Button>
+        </Panel>
+        {filterPanel}
+      </div>
+    )
+  }
+
+  return (
+    <div className={GRID}>
+      <Panel title="Compare">
+        <div className="nf-segmented" role="group" aria-label="Compare">
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={side === 'before'}
+            disabled={!room}
+            onClick={() => chooseSide('before')}
+          >
+            Before
+          </button>
+          <button
+            type="button"
+            className="nf-segment"
+            aria-pressed={side === 'after'}
+            disabled={!room}
+            onClick={() => chooseSide('after')}
+          >
+            After
+          </button>
+        </div>
+        {matched}
+        <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+          The louder one is turned down, so you hear the difference, not the volume.
+        </p>
+        {errorNote}
+        {!room && (
+          <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
+            Design the correction in the strength step first.
+          </p>
+        )}
+        <div className="nf-tile mt-4 flex flex-wrap items-center gap-3 px-3.5 py-3">
+          <span
+            aria-hidden="true"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--nf-color-action-ghost-bg-hover)] font-mono text-[11px] font-semibold"
+          >
+            AB
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] font-medium">Blind test</p>
+            <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+              Five rounds. Pick the one you prefer without knowing which is which.
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" disabled={!room} onClick={startBlind}>
+            Start blind test
+          </Button>
+        </div>
+      </Panel>
+      {filterPanel}
+    </div>
+  )
+}
+
+const GRID = 'grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]'
+
+/** Round progress: answered rounds filled, the current one ringed. */
+function RoundDots({ index, total }: { index: number; total: number }) {
+  return (
+    <div className="flex gap-1.5" aria-hidden="true">
+      {Array.from({ length: total }, (_, dot) => (
+        <span
+          key={dot}
+          className="h-1.5 w-1.5 rounded-full"
+          style={{
+            background:
+              dot <= index ? 'var(--nf-color-text-primary)' : 'var(--nf-color-border-subtle)',
+            opacity: dot === index ? 1 : dot < index ? 0.6 : 1,
+          }}
+        />
+      ))}
+    </div>
   )
 }

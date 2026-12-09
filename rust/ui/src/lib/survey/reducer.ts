@@ -3,6 +3,7 @@ import { presetById } from '@/lib/target'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import { SURVEY_STEPS } from './types'
 import type {
+  BlindTestProgress,
   AnalysisResult,
   CaptureSummary,
   CorrectionDesign,
@@ -144,6 +145,8 @@ export type SurveyAction =
   | { type: 'verificationMeasured'; verification: VerificationResult }
   | { type: 'setVerificationOutcome'; outcome: VerificationOutcome }
   | { type: 'acceptVerification' }
+  | { type: 'finishSurvey' }
+  | { type: 'blindTest'; progress: BlindTestProgress | null }
   | { type: 'phoneOpen' }
   | { type: 'phonePaired' }
   | { type: 'phoneFailed' }
@@ -721,12 +724,16 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
       return {
         ...state,
-        status: 'finished',
+        accepted: true,
         verification,
         savedProfile: profile,
         busy: null,
       }
     }
+    case 'finishSurvey':
+      return { ...state, status: 'finished', busy: null }
+    case 'blindTest':
+      return { ...state, blindTest: action.progress }
     case 'phoneOpen':
       return { ...state, phone: 'waiting' }
     case 'phonePaired':

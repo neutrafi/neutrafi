@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   answerTrial,
   blindResult,
+  blindRounds,
   compareGrid,
   createBlindTest,
   previewSettings,
@@ -120,14 +121,29 @@ describe('blind test', () => {
   })
 
   it('reveals the verdict', () => {
-    expect(revealText({ answered: 5, total: 5, preferredCorrected: 5, done: true })).toBe(
-      'You preferred the corrected sound in 5 of 5 trials. The correction is doing its job.',
+    expect(revealText({ answered: 5, total: 5, preferredCorrected: 4, done: true })).toBe(
+      'You preferred After in 4 of 5 rounds',
     )
-    expect(revealText({ answered: 5, total: 5, preferredCorrected: 3, done: true })).toBe(
-      "You preferred the corrected sound in 3 of 5 trials. It's close: a gentler strength may suit you.",
-    )
-    expect(revealText({ answered: 5, total: 5, preferredCorrected: 1, done: true })).toBe(
-      'You preferred the corrected sound in 1 of 5 trials. You preferred the original: try Gentle, or another target.',
-    )
+    expect(revealText({ answered: 3, total: 5, preferredCorrected: 3, done: false })).toBe('')
+  })
+
+  it('lists each answered round with what the pick was', () => {
+    // Round 1: X is the corrected side and X is picked; round 2: X is the original, Y picked.
+    let test: BlindTrial[] = [
+      { id: 't1', x: 'b', answer: null },
+      { id: 't2', x: 'a', answer: null },
+      { id: 't3', x: 'a', answer: null },
+    ]
+    test = answerTrial(test, 't1', 'x')
+    test = answerTrial(test, 't2', 'y')
+    expect(blindRounds(test)).toEqual([
+      { round: 1, picked: 'X', was: 'After' },
+      { round: 2, picked: 'Y', was: 'After' },
+    ])
+    expect(blindRounds(answerTrial(test, 't3', 'x'))[2]).toEqual({
+      round: 3,
+      picked: 'X',
+      was: 'Before',
+    })
   })
 })

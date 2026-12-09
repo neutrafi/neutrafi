@@ -478,6 +478,18 @@ export interface SurveyState {
   levelLive: number | null
   /** Settle measure from the analysis run after the newest spot (Tauri only). */
   convergence?: RoomConvergence | null
+  /** The blind test on the Listen step, while one runs. */
+  blindTest?: BlindTestProgress | null
+  /** Apply: the checked filter is kept and All set shows until Done. */
+  accepted?: boolean
+}
+
+/** How far the Listen step's blind test is; Apply waits until it is done or stopped. */
+export interface BlindTestProgress {
+  /** 1-based round shown to the person; equals `rounds` once done. */
+  round: number
+  rounds: number
+  done: boolean
 }
 
 export interface SurveyEngine {
@@ -522,7 +534,11 @@ export interface SurveyEngine {
   startDemo(): Promise<void>
   verify(): Promise<void>
   setVerificationOutcome(outcome: VerificationOutcome): void
+  /** Keep the checked filter and show All set; the survey stays open until `finish`. */
   acceptVerification(): void
+  /** Close the survey from All set. */
+  finish(): void
+  setBlindTest(progress: BlindTestProgress | null): void
   openPhone(): void
   pairPhone(): void
   failPhone(): void

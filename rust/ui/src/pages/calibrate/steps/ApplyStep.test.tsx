@@ -2,6 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplyStep } from './ApplyStep'
+import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import { readReminderMonths } from '@/lib/reminder'
 import {
@@ -59,7 +60,11 @@ function renderStep(patch: Partial<SurveyState> = {}) {
     stepIndex: STEP_INDEX.apply,
     ...patch,
   }
-  render(<ApplyStep state={state} engine={engine} />)
+  render(
+    <AppearanceProvider>
+      <ApplyStep state={state} engine={engine} />
+    </AppearanceProvider>,
+  )
   return engine
 }
 
@@ -77,66 +82,92 @@ describe('ApplyStep', () => {
     vi.mocked(api.setCorrection).mockReset().mockResolvedValue(correctionSnapshot())
   })
 
-  it('offers no activate or verify toggles and explains the automatic check', () => {
+  it('shows the apply stages and the profile without any toggles', () => {
     renderStep()
-    expect(screen.queryByLabelText('Activate after saving')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Verify after activating')).not.toBeInTheDocument()
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(screen.getByRole('heading', { name: 'Applying' })).toBeInTheDocument()
+    const stages = screen.getByRole('list', { name: 'Apply progress' })
+    expect(stages).toHaveTextContent('Saving')
+    expect(stages).toHaveTextContent('Activating')
+    expect(stages).toHaveTextContent('Verifying at the seat')
     expect(
-      screen.getByText('Saving turns the correction on and checks it at your seat (about 40 s).'),
+      screen.getByText('Hold the mic at your main seat. One sweep plays through the new filter.'),
     ).toBeInTheDocument()
   })
 
-  it('keeps the previous filter when the new one measured worse', async () => {
-    const user = userEvent.setup()
+  it('saves and checks on arrival once a design exists', () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    const saveAndVerify = vi.spyOn(engine, 'saveAndVerify').mockImplementation(() => undefined)
+    const state: SurveyState = {
+      ...engine.getState(),
+      stepIndex: STEP_INDEX.apply,
+      design: {} as SurveyState['design'],
+    }
+    const { rerender } = render(<ApplyStep state={state} engine={engine} />)
+    rerender(<ApplyStep state={{ ...state }} engine={engine} />)
+    expect(saveAndVerify).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the previous filter by default when the new one measured worse', async () => {
     vi.mocked(api.profileList).mockResolvedValue({
       profiles: [],
       activeId: 'room-previous',
     })
     renderStep({ savedProfile, verification: worseVerification })
-    await waitFor(() => expect(api.profileList).toHaveBeenCalled())
 
+    expect(screen.getByText('The new filter measured worse')).toBeInTheDocument()
     expect(
-      screen.getByText('The new filter measured worse than before at your seat.'),
+      screen.getByText(
+        'At your seat it is 0.6 dB further from the target than your previous filter.',
+      ),
     ).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Keep previous filter' }))
-
     await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-previous'))
     expect(api.setCorrection).not.toHaveBeenCalled()
-    expect(await screen.findByRole('heading', { name: 'Done' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Keep previous filter/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
   })
 
   it('turns Correction off when there is no previous filter to keep', async () => {
-    const user = userEvent.setup()
     renderStep({ savedProfile, verification: worseVerification })
-    await waitFor(() => expect(api.profileList).toHaveBeenCalled())
-
-    await user.click(screen.getByRole('button', { name: 'Keep previous filter' }))
-
     await waitFor(() =>
       expect(api.setCorrection).toHaveBeenCalledWith(expect.objectContaining({ enabled: false })),
     )
     expect(api.profileActivate).not.toHaveBeenCalled()
-    expect(await screen.findByRole('heading', { name: 'Done' })).toBeInTheDocument()
   })
 
-  it('moves to the Done card when the new filter is used anyway', async () => {
+  it('activates the new filter when it is chosen anyway', async () => {
     const user = userEvent.setup()
     renderStep({ savedProfile, verification: worseVerification })
 
-    await user.click(screen.getByRole('button', { name: 'Use new filter' }))
+    await user.click(screen.getByRole('radio', { name: 'Use new filter' }))
 
-    expect(await screen.findByRole('heading', { name: 'Done' })).toBeInTheDocument()
-    expect(api.profileActivate).not.toHaveBeenCalled()
-    expect(api.setCorrection).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.profileActivate).toHaveBeenCalledWith('room-new'))
+    expect(screen.getByRole('radio', { name: 'Use new filter' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
   })
 
-  it('shows the Done card with the profile age and persists a reminder choice', async () => {
-    const user = userEvent.setup()
-    renderStep({ savedProfile, verification: buildVerification('pass') })
+  it('reports a verified seat with before and after', () => {
+    const verification = { ...buildVerification('pass'), rmsBeforeDb: 4.6, rmsAfterDb: 1.8 }
+    renderStep({ savedProfile, verification })
+    expect(screen.getByTestId('verification-outcome')).toHaveTextContent('Verified')
+    expect(screen.getByText('from target at your seat')).toBeInTheDocument()
+    expect(screen.getByText('4.6 dB')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'At your seat' })).toBeInTheDocument()
+  })
 
-    expect(screen.getByText('Measured today · Studio room')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Done' })).toBeInTheDocument()
+  it('shows All set with the profile age and persists a reminder choice', async () => {
+    const user = userEvent.setup()
+    renderStep({ savedProfile, verification: buildVerification('pass'), accepted: true })
+
+    expect(screen.getByText('Measured today')).toBeInTheDocument()
+    expect(screen.getByText('Correction on · Preference · Normal')).toBeInTheDocument()
+    expect(
+      screen.getByText('A reminder only. Neutrafi never listens in the background.'),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '6 months' }))
 
     expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')

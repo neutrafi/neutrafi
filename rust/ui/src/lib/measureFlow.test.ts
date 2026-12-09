@@ -509,6 +509,10 @@ describe('live measurement wizard flow', () => {
     expect(state.verification?.curves).toBeDefined()
     expect(canContinue(state)).toBe(false)
     engine.acceptVerification()
+    // All set shows on the Apply step until Done.
+    expect(engine.getState().accepted).toBe(true)
+    expect(engine.getState().status).toBe('active')
+    engine.finish()
     expect(engine.getState().status).toBe('finished')
     engine.dispose()
   })

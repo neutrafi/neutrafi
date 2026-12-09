@@ -26,3 +26,52 @@ export function applyPhase(state: SurveyState): ApplyPhase {
   // Saved but not checked yet: the check is on its way.
   return state.savedProfile ? 'checking' : 'ready'
 }
+
+export interface SeatOutcome {
+  pill: 'Verified' | 'Marginal' | 'Fail'
+  tone: 'live' | 'warning' | 'danger'
+  title: string
+  body: string
+}
+
+/** What the seat check says, in the Apply board's words. */
+export function seatOutcome(
+  phase: 'verified' | 'marginal' | 'failed' | 'worse',
+  result: { rmsBeforeDb: number; rmsAfterDb: number },
+): SeatOutcome {
+  const closer = result.rmsBeforeDb - result.rmsAfterDb
+  switch (phase) {
+    case 'verified':
+      return {
+        pill: 'Verified',
+        tone: 'live',
+        title: `${result.rmsAfterDb.toFixed(1)} dB from target at your seat`,
+        body: 'Measured at the seat with the new filter on.',
+      }
+    case 'worse':
+      return {
+        pill: 'Fail',
+        tone: 'danger',
+        title: 'The new filter measured worse',
+        body: `At your seat it is ${(-closer).toFixed(1)} dB further from the target than your previous filter.`,
+      }
+    default: {
+      const pill = phase === 'marginal' ? 'Marginal' : 'Fail'
+      const tone = phase === 'marginal' ? 'warning' : 'danger'
+      if (closer < 0.05) {
+        return {
+          pill,
+          tone,
+          title: 'No clear improvement',
+          body: 'At your seat the result is about the same as before. More spots may help.',
+        }
+      }
+      return {
+        pill,
+        tone,
+        title: 'A small improvement',
+        body: `At your seat the result is ${closer.toFixed(1)} dB closer to the target. More spots may help.`,
+      }
+    }
+  }
+}

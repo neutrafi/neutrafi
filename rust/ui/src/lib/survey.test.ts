@@ -193,8 +193,11 @@ describe('survey state machine', () => {
     expect(state.stepIndex).toBe(STEP_INDEX.apply)
     expect(state.verification?.outcome).toBe('pass')
     state = surveyReducer(state, { type: 'acceptVerification' })
-    expect(state.status).toBe('finished')
+    expect(state.accepted).toBe(true)
+    expect(state.status).toBe('active')
     expect(state.savedProfile?.rmsDb).toBe(1.4)
+    state = surveyReducer(state, { type: 'finishSurvey' })
+    expect(state.status).toBe('finished')
   })
 
   it('keeps at least three active spots', () => {

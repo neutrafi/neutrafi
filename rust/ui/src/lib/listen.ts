@@ -105,10 +105,29 @@ export function blindResult(test: BlindTrial[]): BlindResult {
   return { answered, total: test.length, preferredCorrected, done: answered === test.length }
 }
 
+/** "You preferred After in 4 of 5 rounds" once every round is answered. */
 export function revealText(result: BlindResult): string {
   if (!result.done) return ''
-  const base = `You preferred the corrected sound in ${result.preferredCorrected} of ${result.total} trials.`
-  if (result.preferredCorrected >= 4) return `${base} The correction is doing its job.`
-  if (result.preferredCorrected >= 2) return `${base} It's close: a gentler strength may suit you.`
-  return `${base} You preferred the original: try Gentle, or another target.`
+  return `You preferred After in ${result.preferredCorrected} of ${result.total} rounds`
+}
+
+export interface BlindRound {
+  round: number
+  picked: 'X' | 'Y'
+  /** What the picked label was, revealed after the last round. */
+  was: 'After' | 'Before'
+}
+
+/** One row per answered round: which label was picked and what it was. */
+export function blindRounds(test: BlindTrial[]): BlindRound[] {
+  const rounds: BlindRound[] = []
+  test.forEach((trial, index) => {
+    if (!trial.answer) return
+    rounds.push({
+      round: index + 1,
+      picked: trial.answer === 'x' ? 'X' : 'Y',
+      was: sideFor(trial, trial.answer) === 'b' ? 'After' : 'Before',
+    })
+  })
+  return rounds
 }

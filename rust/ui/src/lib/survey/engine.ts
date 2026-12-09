@@ -680,6 +680,12 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       captures.clear()
       clearSavedDraft()
     },
+    finish() {
+      commit({ type: 'finishSurvey' })
+    },
+    setBlindTest(progress) {
+      commit({ type: 'blindTest', progress })
+    },
     openPhone() {
       commit({ type: 'phoneOpen' })
     },
