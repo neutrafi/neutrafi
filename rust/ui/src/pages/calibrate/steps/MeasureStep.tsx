@@ -294,7 +294,7 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
                       sub:
                         state.draft.area === 'sofa'
                           ? 'Spots spread across the sofa. Hold still inside each ring.'
-                          : 'Hold still inside it to measure. The phone ticks when you are in.',
+                          : 'Hold still inside it to measure.',
                     }
                   : {
                       tone: 'neutral',

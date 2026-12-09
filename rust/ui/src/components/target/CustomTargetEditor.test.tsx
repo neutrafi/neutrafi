@@ -41,9 +41,6 @@ describe('CustomTargetEditor', () => {
     expect(
       screen.getByText('Drag a point to move it. Double-click the line to add one.'),
     ).toBeInTheDocument()
-    expect(
-      screen.getByText('Saved targets appear in the menu bar and on the phone.'),
-    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Reset to Living-room warm' })).toBeEnabled()
     expect(labels()[2]).toMatch(/^120 Hz, /)
   })

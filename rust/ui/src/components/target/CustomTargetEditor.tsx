@@ -364,9 +364,6 @@ export function CustomTargetEditor({
       </section>
 
       <div className="flex flex-wrap items-center justify-end gap-3">
-        <p className="mr-auto text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Saved targets appear in the menu bar and on the phone.
-        </p>
         {saveError && (
           <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
             {saveError}
