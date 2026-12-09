@@ -345,6 +345,21 @@ impl RoomCapsInput {
     }
 }
 
+impl From<RoomCaps> for RoomCapsInput {
+    fn from(caps: RoomCaps) -> Self {
+        Self {
+            max_boost_db: caps.max_boost_db,
+            max_cut_db: caps.max_cut_db,
+            max_bands: caps.max_bands,
+            min_hz: caps.min_hz,
+            max_hz: caps.max_hz,
+            null_depth_db: caps.null_depth_db,
+            null_width_octaves: caps.null_width_octaves,
+            max_q: caps.max_q,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomDesignBand {
@@ -2126,6 +2141,22 @@ fn write_capture_measurements(
     Ok((measurements, positions))
 }
 
+/// Executable correction bands for the speaker profile, from a design.
+fn profile_bands(design: &RoomDesignResult) -> Vec<ParametricBand> {
+    design
+        .bands
+        .iter()
+        .map(|band| ParametricBand {
+            enabled: true,
+            kind: band.filter_kind(),
+            frequency_hz: band.hz as f32,
+            gain_db: band.gain_db as f32,
+            q: band.q as f32,
+            channel: band.eq_channel(),
+        })
+        .collect()
+}
+
 fn build_profile_document(
     id: &str,
     name: &str,
@@ -2137,18 +2168,7 @@ fn build_profile_document(
     // The room profile remains the source of truth. Its executable bands live
     // on the dedicated Correction stage (`correction.bands`), never in the
     // user's tone EQ, so room correction and the user's tone EQ cannot mix.
-    let correction_bands: Vec<ParametricBand> = design
-        .bands
-        .iter()
-        .map(|band| ParametricBand {
-            enabled: true,
-            kind: band.filter_kind(),
-            frequency_hz: band.hz as f32,
-            gain_db: band.gain_db as f32,
-            q: band.q as f32,
-            channel: band.eq_channel(),
-        })
-        .collect();
+    let correction_bands = profile_bands(design);
     let licence = if analysis.kind == "simulated" {
         "synthetic image-source simulation; no third-party data"
     } else {
@@ -2196,6 +2216,149 @@ fn build_profile_document(
         }],
         extra: Default::default(),
     }
+}
+
+/// Beside each saved room profile: what the designer needs to re-design
+/// toward another room target without measuring again.
+const DESIGN_INPUT_FILE: &str = "design-input.json";
+
+/// Designer input saved with a room profile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredDesignInput {
+    analysis: RoomAnalysis,
+    caps: RoomCaps,
+    correct_level: bool,
+    align_arrival: bool,
+}
+
+fn write_design_input(
+    room_dir: &Path,
+    analysis: &RoomAnalysis,
+    design: &RoomDesignResult,
+) -> Result<(), RoomCommandError> {
+    let stored = StoredDesignInput {
+        analysis: analysis.clone(),
+        caps: design.caps,
+        correct_level: design.correct_level,
+        // A non-zero delay means arrival alignment was on for this design.
+        align_arrival: design.channel_delay_ms.left > 0.0 || design.channel_delay_ms.right > 0.0,
+    };
+    let json = serde_json::to_vec_pretty(&stored)
+        .map_err(|error| RoomCommandError::internal(format!("design input: {error}")))?;
+    fs::write(room_dir.join(DESIGN_INPUT_FILE), json)
+        .map_err(|error| io_error("write design input", error))
+}
+
+fn room_ref_of(profile: &Profile) -> Result<&ProfileRoomRef, RoomCommandError> {
+    match &profile.correction {
+        Correction::Room(room) => Ok(room),
+        _ => Err(RoomCommandError::new(
+            "room.redesign.not_room",
+            format!("profile `{}` has no room correction", profile.id),
+        )),
+    }
+}
+
+fn load_design_input(
+    app_data: &Path,
+    room: &ProfileRoomRef,
+) -> Result<StoredDesignInput, RoomCommandError> {
+    let folder = Path::new(&room.path)
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    let text = match fs::read_to_string(app_data.join(folder).join(DESIGN_INPUT_FILE)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(RoomCommandError::new(
+                "room.redesign.no_input",
+                "this room was saved before target switching; measure it again to switch targets",
+            ))
+        }
+        Err(error) => return Err(io_error("read design input", error)),
+    };
+    serde_json::from_str(&text)
+        .map_err(|error| RoomCommandError::new("room.redesign.input", error.to_string()))
+}
+
+/// Design toward `room_target` from the profile's stored design input.
+fn redesign_blocking(
+    app_data: &Path,
+    profile: &Profile,
+    room_target: RoomTargetSpec,
+) -> Result<(StoredDesignInput, RoomDesignResult), RoomCommandError> {
+    let stored = load_design_input(app_data, room_ref_of(profile)?)?;
+    let design = design_from_input(
+        DesignInput {
+            analysis_id: stored.analysis.analysis_id.clone(),
+            sample_rate: stored.analysis.sample_rate,
+            points: stored.analysis.magnitude.clone(),
+            analysis: Some(stored.analysis.clone()),
+        },
+        profile.tone.target.params.unwrap_or_default(),
+        Some(stored.caps.into()),
+        stored.correct_level,
+        Some(stored.align_arrival),
+        Some(room_target),
+    )?;
+    Ok((stored, design))
+}
+
+/// Re-design toward `room_target`, then rewrite the room profile and save the
+/// speaker profile. Everything the user set on the profile is kept.
+fn apply_target_blocking(
+    app_data: &Path,
+    store: &ProfileStore,
+    profile_id: &str,
+    room_target: RoomTargetSpec,
+) -> Result<Profile, RoomCommandError> {
+    let mut profile = store
+        .get(profile_id)
+        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
+    let (stored, design) = redesign_blocking(app_data, &profile, room_target)?;
+    let room_path = room_ref_of(&profile)?.path.clone();
+    let room_profile_path = app_data.join(&room_path);
+    let existing = RoomProfile::load(&room_profile_path)
+        .map_err(|error| RoomCommandError::new("room.redesign.room_profile", error.to_string()))?;
+    let created_at = existing
+        .created_at
+        .clone()
+        .unwrap_or_else(|| utc_timestamp(unix_seconds()));
+    let rebuilt = build_room_profile(
+        &existing.id,
+        &stored.analysis,
+        &design,
+        existing.measurements,
+        existing.positions,
+        existing.mic,
+        created_at,
+    )?;
+    let room_json = rebuilt
+        .to_json_pretty()
+        .map_err(|error| RoomCommandError::new("room.save.invalid", error.to_string()))?;
+    let room_sha256 = sha256_hex(room_json.as_bytes());
+    if let Correction::Room(room) = &mut profile.correction {
+        room.bands = profile_bands(&design);
+        room.preamp_db = design.preamp_db as f32;
+        room.channel_delay_ms = design.channel_delay_ms;
+        room.target = design.room_target;
+        room.sha256 = room_sha256.clone();
+    }
+    profile.safety.headroom_db = (-design.preamp_db).max(0.0) as f32;
+    for entry in &mut profile.provenance {
+        if entry.source == room_path {
+            entry.sha256 = room_sha256.clone();
+        }
+    }
+    // Validate before writing so a rejected profile leaves both files as they were.
+    profile
+        .validate()
+        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
+    fs::write(&room_profile_path, room_json.as_bytes())
+        .map_err(|error| io_error("write room profile", error))?;
+    store
+        .save(&profile)
+        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))
 }
 
 struct SaveRequest {
@@ -2304,6 +2467,7 @@ fn save_room_profile_blocking(
     let room_profile_path = room_dir.join("profile.json");
     fs::write(&room_profile_path, room_json_bytes)
         .map_err(|error| io_error("write room profile", error))?;
+    write_design_input(&room_dir, &request.analysis, &request.design)?;
     let profile = build_profile_document(
         &id,
         &name,
@@ -2485,6 +2649,66 @@ pub async fn room_save_profile(
         control
             .apply_profile(&saved.profile)
             .map_err(|message| RoomCommandError::new("room.save.correction", message))?;
+    }
+    Ok(saved)
+}
+
+/// Re-design a saved room profile toward another room target from its stored
+/// measurements. Nothing is written; the UI shows the result to compare.
+#[tauri::command]
+pub async fn room_redesign(
+    profile_id: String,
+    room_target: RoomTargetSpec,
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+) -> Result<RoomDesignResult, RoomCommandError> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let profile = store
+            .get(&profile_id)
+            .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
+        redesign_blocking(&app_data, &profile, room_target).map(|(_, design)| design)
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
+/// Re-design toward `room_target`, save the new filters into the room and
+/// speaker profiles, and apply them now when this profile is active.
+#[tauri::command]
+pub async fn room_apply_target(
+    profile_id: String,
+    room_target: RoomTargetSpec,
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
+) -> Result<Profile, RoomCommandError> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
+    let store = store.inner().clone();
+    let worker_store = store.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        apply_target_blocking(&app_data, &worker_store, &profile_id, room_target)
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
+    let active = store
+        .active_id()
+        .map_err(|error| RoomCommandError::new("room.redesign.profile", error.to_string()))?;
+    if active.as_deref() == Some(saved.id.as_str()) {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
+        control
+            .apply_profile(&saved)
+            .map_err(|message| RoomCommandError::new("room.redesign.correction", message))?;
     }
     Ok(saved)
 }
@@ -3404,5 +3628,111 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.code, "room.design.target");
+    }
+
+    fn saved_simulated_room(temp: &TempDir, store: &ProfileStore) -> RoomSaveResult {
+        let analysis = simulated();
+        let design = design_for(&analysis);
+        save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            SaveRequest {
+                name: "Living room".to_string(),
+                analysis,
+                design,
+                mic: None,
+                captures: Vec::new(),
+            },
+        )
+        .expect("save")
+    }
+
+    #[test]
+    fn save_writes_the_design_input() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let result = saved_simulated_room(&temp, &store);
+        let stored = load_design_input(&temp.path, room_ref_of(&result.profile).expect("room"))
+            .expect("design input");
+        assert!(stored.analysis.magnitude.len() >= 8);
+        assert!(!stored.correct_level);
+    }
+
+    #[test]
+    fn redesign_previews_another_target_without_writing() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let result = saved_simulated_room(&temp, &store);
+        let room_json = temp.path.join(&result.room_profile_path);
+        let before = fs::read(&room_json).expect("read room json");
+        let room_target = RoomTargetSpec {
+            preset: RoomTargetPreset::StudioFlat,
+            ..RoomTargetSpec::default()
+        };
+        let started = std::time::Instant::now();
+        let (_, design) =
+            redesign_blocking(&temp.path, &result.profile, room_target).expect("redesign");
+        let elapsed = started.elapsed();
+        println!("redesign took {elapsed:?}");
+        assert!(elapsed < std::time::Duration::from_secs(1), "{elapsed:?}");
+        assert_eq!(design.room_target, Some(room_target));
+        for point in &design.target {
+            assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
+        }
+        assert_eq!(fs::read(&room_json).expect("read room json"), before);
+    }
+
+    #[test]
+    fn apply_target_saves_new_filters_and_keeps_user_settings() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let result = saved_simulated_room(&temp, &store);
+        let mut profile = result.profile.clone();
+        profile.safety.limiter_ceiling_dbfs = -1.0;
+        store.save(&profile).expect("save edit");
+        let room_target = RoomTargetSpec {
+            preset: RoomTargetPreset::TightBass,
+            ..RoomTargetSpec::default()
+        };
+        let (_, preview) = redesign_blocking(&temp.path, &profile, room_target).expect("preview");
+        let saved =
+            apply_target_blocking(&temp.path, &store, &profile.id, room_target).expect("apply");
+        assert_eq!(saved.safety.limiter_ceiling_dbfs, -1.0);
+        let Correction::Room(room) = &saved.correction else {
+            panic!("expected room correction");
+        };
+        assert_eq!(room.target, Some(room_target));
+        assert_eq!(room.bands, profile_bands(&preview));
+        let bytes = fs::read(temp.path.join(&room.path)).expect("read room json");
+        assert_eq!(sha256_hex(&bytes), room.sha256);
+        let room_profile =
+            RoomProfile::from_json(std::str::from_utf8(&bytes).expect("utf8")).expect("room");
+        assert_eq!(room_profile.filter.bands.len(), preview.bands.len());
+        assert_eq!(store.get(&profile.id).expect("reload"), saved);
+    }
+
+    #[test]
+    fn redesign_needs_a_saved_design_input() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let result = saved_simulated_room(&temp, &store);
+        let folder = Path::new(&result.room_profile_path)
+            .parent()
+            .expect("room folder");
+        fs::remove_file(temp.path.join(folder).join(DESIGN_INPUT_FILE)).expect("remove");
+        let error =
+            redesign_blocking(&temp.path, &result.profile, RoomTargetSpec::default()).unwrap_err();
+        assert_eq!(error.code, "room.redesign.no_input");
+    }
+
+    #[test]
+    fn redesign_rejects_profiles_without_room_correction() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let result = saved_simulated_room(&temp, &store);
+        let mut profile = result.profile.clone();
+        profile.correction = Correction::None;
+        let error = redesign_blocking(&temp.path, &profile, RoomTargetSpec::default()).unwrap_err();
+        assert_eq!(error.code, "room.redesign.not_room");
     }
 }

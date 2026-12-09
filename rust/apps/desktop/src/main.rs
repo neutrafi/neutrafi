@@ -764,6 +764,8 @@ fn main() {
             room_commands::room_simulate,
             room_commands::room_design,
             room_commands::room_save_profile,
+            room_commands::room_redesign,
+            room_commands::room_apply_target,
             room_commands::room_mic_import,
             room_commands::room_analyze_captures,
             room_commands::room_release_survey,
