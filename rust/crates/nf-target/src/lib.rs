@@ -38,6 +38,7 @@
 //! The sliders are validated in the ranges used by the UI:
 //! bass −6…+12 dB, tilt −12…+6 dB at 20 kHz, treble −6…+6 dB.
 
+pub mod curve_file;
 pub mod room;
 
 use serde::{Deserialize, Serialize};
