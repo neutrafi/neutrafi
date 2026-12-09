@@ -1,6 +1,6 @@
 # Draft: protocol v1.3, phone remote and mic streaming
 
-**Status:** draft for review at gate G0 of
+**Status:** approved by the owner on 2026-12-09 (DECISIONS row 50). Draft for gate G0 of
 [CALIBRATION_V2_PLAN.md](../../product/CALIBRATION_V2_PLAN.md) (slice F4),
 2026-12-09. Once reviewed, W15 (remote) and C1 (streaming) fold the text into
 [LOCAL_PROTOCOL.md](../LOCAL_PROTOCOL.md), `schema.json`, `examples/`,
@@ -172,8 +172,7 @@ acoustic stillness.
 
 ## 6. Open questions for review
 
-1. Should the level check (W6) stream (`purpose: "level"`) or use short
-   `capture_request` bursts? The draft allows both; streaming gives a live meter.
+1. ~~Should the level check (W6) stream or use short bursts?~~ Decided: stream (`purpose: "level"`), row 50.
 2. `remote_view.data` shapes wait for the D2 phone boards. Freezing them before
    D2 risks rework.
 3. Is one stream per connection enough? Locating and level checks never run at
