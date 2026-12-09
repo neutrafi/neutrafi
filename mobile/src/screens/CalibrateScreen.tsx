@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { useMicrophonePermissions } from 'expo-camera';
 
 import { ResponseChart } from '../components/ResponseChart';
 import { TopDownMap } from '../components/TopDownMap';
@@ -24,6 +25,7 @@ import {
 } from '../components/ui';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
+import { micPermissionLabel } from './micPermission';
 
 /** True minus for negative numbers. */
 const signed = (value: number) => (value < 0 ? `−${-value}` : String(value));
@@ -102,6 +104,7 @@ export function CalibrateScreen() {
     notice,
     clearNotice,
   } = useApp();
+  const [micPermission] = useMicrophonePermissions();
 
   if (phase !== 'ready' || !snapshot) {
     return (
@@ -283,6 +286,7 @@ export function CalibrateScreen() {
   }
 
   // Consent (idle): the desktop has not asked this phone to join yet.
+  const mic = micPermissionLabel(micPermission);
   return (
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -300,7 +304,7 @@ export function CalibrateScreen() {
 
       <Card style={{ gap: 6 }}>
         <Eyebrow>Permissions</Eyebrow>
-        <PermissionRow label="Microphone" value="Demo capture" tone={theme.color.live} />
+        <PermissionRow label="Microphone" value={mic.value} tone={mic.allowed ? theme.color.live : undefined} />
         <Divider />
         <PermissionRow label="Local network" value="Allowed" tone={theme.color.live} />
         <Divider />
