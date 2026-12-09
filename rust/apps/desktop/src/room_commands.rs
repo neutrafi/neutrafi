@@ -47,6 +47,7 @@ use nf_room::{
     RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
     ROOM_PROFILE_SCHEMA_VERSION,
 };
+use nf_target::room::{fit_adaptive_slope, RoomTarget as RoomTargetSpec, RoomTargetPreset};
 use nf_target::{TargetParams, TargetPreset, TargetShape};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -457,6 +458,14 @@ pub struct RoomDesignResult {
     pub channels: Option<RoomChannelDesigns>,
     #[serde(default)]
     pub channel_delay_ms: nf_profile::ChannelDelayMs,
+    /// Room target the bands were designed toward. `None` when the legacy
+    /// `target_params` curve was used. For Room Adaptive it carries the fitted
+    /// slope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_target: Option<RoomTargetSpec>,
+    /// Whether the left/right level trim was designed in.
+    #[serde(default)]
+    pub correct_level: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1415,6 +1424,7 @@ fn design_blocking(
     caps: Option<RoomCapsInput>,
     correct_level: bool,
     align_arrival: Option<bool>,
+    room_target: Option<RoomTargetSpec>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     let (analysis_id, sample_rate, points, analysis) = match analysis_id {
         Some(id) => {
@@ -1453,6 +1463,7 @@ fn design_blocking(
         caps,
         correct_level,
         align_arrival,
+        room_target,
     )
 }
 
@@ -1462,6 +1473,7 @@ fn design_from_input(
     caps: Option<RoomCapsInput>,
     correct_level: bool,
     align_arrival: Option<bool>,
+    room_target: Option<RoomTargetSpec>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     let DesignInput {
         analysis_id,
@@ -1486,6 +1498,24 @@ fn design_from_input(
     target
         .validate()
         .map_err(|error| RoomCommandError::new("room.design.target", error.to_string()))?;
+    let room_target = match room_target {
+        Some(mut room_target) => {
+            room_target
+                .validate()
+                .map_err(|error| RoomCommandError::new("room.design.target", error.to_string()))?;
+            if room_target.preset == RoomTargetPreset::RoomAdaptive {
+                let measured: Vec<(f64, f64)> =
+                    points.iter().map(|point| (point.hz, point.db)).collect();
+                room_target.adaptive_slope_db_per_oct = fit_adaptive_slope(&measured);
+            }
+            Some(room_target)
+        }
+        None => None,
+    };
+    let target_curve = |hz: f64| match &room_target {
+        Some(room_target) => room_target.response_db(hz),
+        None => room_target_db(&target, hz),
+    };
 
     let per_channel = analysis.as_ref().and_then(|summary| {
         let channels = summary.channels.as_ref()?;
@@ -1510,10 +1540,7 @@ fn design_from_input(
                 "left and right magnitudes do not share a frequency grid",
             ));
         }
-        let target_db: Vec<f64> = frequencies
-            .iter()
-            .map(|hz| room_target_db(&target, *hz))
-            .collect();
+        let target_db: Vec<f64> = frequencies.iter().map(|hz| target_curve(*hz)).collect();
         let mut channel_caps = caps_input.to_filter_caps();
         let per_channel_bands =
             (channel_caps.max_bands.min(nf_room::MAX_ROOM_FILTER_BANDS) / 2).max(1);
@@ -1652,15 +1679,14 @@ fn design_from_input(
                 level_match_db: channels.level_match_db,
                 delay_match_ms: channels.delay_match_ms,
             }),
+            room_target,
+            correct_level,
         });
     }
 
     let frequencies: Vec<f64> = points.iter().map(|point| point.hz).collect();
     let measured: Vec<f64> = points.iter().map(|point| point.db).collect();
-    let target_db: Vec<f64> = frequencies
-        .iter()
-        .map(|hz| room_target_db(&target, *hz))
-        .collect();
+    let target_db: Vec<f64> = frequencies.iter().map(|hz| target_curve(*hz)).collect();
     let parts = channel_design(
         &frequencies,
         &measured,
@@ -1686,6 +1712,8 @@ fn design_from_input(
         caps: resolved_caps,
         target_params: target,
         channels: None,
+        room_target,
+        correct_level,
     })
 }
 
@@ -2369,6 +2397,7 @@ pub fn room_release_survey(app: AppHandle, survey_id: String) -> Result<usize, R
 }
 
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
+/// `room_target` picks a room target card; without it the legacy `target` curve is used.
 #[tauri::command]
 pub async fn room_design(
     analysis_id: Option<String>,
@@ -2377,6 +2406,7 @@ pub async fn room_design(
     caps: Option<RoomCapsInput>,
     correct_level: Option<bool>,
     align_arrival: Option<bool>,
+    room_target: Option<RoomTargetSpec>,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         design_blocking(
@@ -2386,6 +2416,7 @@ pub async fn room_design(
             caps,
             correct_level.unwrap_or(false),
             align_arrival,
+            room_target,
         )
     })
     .await
@@ -2529,6 +2560,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         )
         .expect("design")
     }
@@ -2597,8 +2629,8 @@ mod tests {
     #[test]
     fn rejects_unknown_simulation_presets_and_missing_design_inputs() {
         assert!(simulate_analysis("no-such-room").is_err());
-        let error =
-            design_blocking(None, None, TargetParams::default(), None, false, None).unwrap_err();
+        let error = design_blocking(None, None, TargetParams::default(), None, false, None, None)
+            .unwrap_err();
         assert_eq!(error.code, "room.design.no_analysis");
     }
 
@@ -2819,6 +2851,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         )
         .expect("design");
         let error = save_room_profile_blocking(
@@ -2984,6 +3017,7 @@ mod tests {
             None,
             true,
             None,
+            None,
         )
         .expect("per-channel design");
         let delay = channels.delay_match_ms.unwrap();
@@ -3013,6 +3047,7 @@ mod tests {
             None,
             false,
             Some(false),
+            None,
         )
         .unwrap();
         assert_eq!(disabled.channel_delay_ms, Default::default());
@@ -3220,6 +3255,7 @@ mod tests {
             None,
             false,
             None,
+            None,
         )
         .expect("mono design");
         assert!(
@@ -3233,5 +3269,101 @@ mod tests {
     fn timestamps_are_iso_8601_utc() {
         assert_eq!(utc_timestamp(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc_timestamp(1_784_764_800), "2026-07-23T00:00:00Z");
+    }
+
+    fn sloped_points(slope_db_per_oct: f64) -> Vec<RoomPoint> {
+        (0..96)
+            .map(|index| {
+                let hz = 20.0 * 1_000f64.powf(index as f64 / 95.0);
+                RoomPoint {
+                    hz,
+                    db: slope_db_per_oct * (hz / 1_000.0).log2(),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn room_design_uses_the_room_target_curve() {
+        let room_target = RoomTargetSpec {
+            preset: RoomTargetPreset::StudioFlat,
+            ..RoomTargetSpec::default()
+        };
+        let result = design_blocking(
+            None,
+            Some(sloped_points(0.0)),
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            Some(room_target),
+        )
+        .expect("design");
+        assert_eq!(result.room_target, Some(room_target));
+        for point in &result.target {
+            assert!((point.db - room_target.response_db(point.hz)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn room_adaptive_fits_the_slope_from_the_measurement() {
+        let room_target = RoomTargetSpec {
+            preset: RoomTargetPreset::RoomAdaptive,
+            ..RoomTargetSpec::default()
+        };
+        let result = design_blocking(
+            None,
+            Some(sloped_points(-1.0)),
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            Some(room_target),
+        )
+        .expect("design");
+        let used = result.room_target.expect("room target");
+        assert!((used.adaptive_slope_db_per_oct - -1.0).abs() < 1e-6);
+        for point in &result.target {
+            assert!((point.db - used.response_db(point.hz)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn room_design_without_room_target_keeps_the_legacy_curve() {
+        let params = TargetParams::default();
+        let result = design_blocking(
+            None,
+            Some(sloped_points(0.0)),
+            params,
+            None,
+            false,
+            None,
+            None,
+        )
+        .expect("design");
+        assert_eq!(result.room_target, None);
+        assert!(!result.correct_level);
+        for point in &result.target {
+            assert!((point.db - room_target_db(&params, point.hz)).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn invalid_room_target_is_rejected() {
+        let room_target = RoomTargetSpec {
+            night_amount: 2.0,
+            ..RoomTargetSpec::default()
+        };
+        let error = design_blocking(
+            None,
+            Some(sloped_points(0.0)),
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            Some(room_target),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "room.design.target");
     }
 }
