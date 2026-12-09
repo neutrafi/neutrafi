@@ -460,16 +460,20 @@ struct TrackingSession {
     stream_no: u32,
     worker: TrackingWorker,
     server: std::sync::Weak<RemoteServer>,
+    /// The click train; `None` while a survey sweep plays.
     #[cfg(target_os = "macos")]
-    clicks: nf_audio_macos::measurement::ClickTrainPlayer,
+    clicks: Option<nf_audio_macos::measurement::ClickTrainPlayer>,
+    /// Output channels of the left and right speakers, to restart the clicks.
+    #[cfg(target_os = "macos")]
+    channels: [u16; 2],
 }
 
 impl TrackingSession {
     /// Stop the clicks, finish the worker with `reason` and clear the phone's dot.
     fn end(self, reason: &str) {
         #[cfg(target_os = "macos")]
-        if let Err(error) = self.clicks.stop() {
-            eprintln!("click playback ended with an error: {error}");
+        if let Some(clicks) = self.clicks {
+            stop_clicks(clicks);
         }
         self.worker.end(reason);
         if let Some(server) = self.server.upgrade() {
@@ -496,7 +500,15 @@ impl RemoteManager {
         {
             let playback_app = app.clone();
             surveys.set_playback_sink(Arc::new(move |settings| {
-                play_survey_sweep(&playback_app, settings)
+                // The player plays one thing at a time, and clicks would spoil
+                // the capture: pause locating around the sweep.
+                let manager = MANAGER.get();
+                let paused = manager.and_then(|manager| manager.pause_clicks());
+                let report = play_survey_sweep(&playback_app, settings);
+                if let (Some(manager), Some(stream)) = (manager, paused) {
+                    manager.resume_clicks(&playback_app, stream);
+                }
+                report
             }));
         }
         let action_app = app.clone();
@@ -541,10 +553,70 @@ impl RemoteManager {
     /// Stop live locating, if it runs.
     fn stop_tracking(&self) {
         if let Some(session) = self.take_tracking(None) {
-            if let Some(server) = session.server.upgrade() {
-                server.stop_mic_stream(&session.survey_id, session.stream_no);
+            end_tracking(session, "stopped");
+        }
+    }
+
+    /// Stop the clicks for a sweep, keeping the worker, the grille result and
+    /// the phone's mic stream. Returns the paused session's stream.
+    #[cfg(target_os = "macos")]
+    fn pause_clicks(&self) -> Option<(String, u32)> {
+        let (clicks, stream) = {
+            let mut slot = self.tracking.lock().ok()?;
+            let session = slot.as_mut()?;
+            session.worker.pause();
+            (
+                session.clicks.take(),
+                (session.survey_id.clone(), session.stream_no),
+            )
+        };
+        // Stopping joins the click thread; keep it outside the lock.
+        if let Some(clicks) = clicks {
+            stop_clicks(clicks);
+        }
+        Some(stream)
+    }
+
+    /// Restart the clicks after a sweep and resume locating, if the session
+    /// paused for it still runs. Ends the session when the clicks fail.
+    #[cfg(target_os = "macos")]
+    fn resume_clicks(&self, app: &AppHandle, (survey_id, stream_no): (String, u32)) {
+        let paused = |session: &TrackingSession| {
+            session.survey_id == survey_id
+                && session.stream_no == stream_no
+                && session.clicks.is_none()
+        };
+        let Some(channels) = self.tracking.lock().ok().and_then(|slot| {
+            slot.as_ref()
+                .filter(|session| paused(session))
+                .map(|session| session.channels)
+        }) else {
+            return;
+        };
+        let started = start_clicks(app, channels);
+        let Ok(mut slot) = self.tracking.lock() else {
+            return;
+        };
+        match (slot.as_mut().filter(|session| paused(session)), started) {
+            (Some(session), Ok(clicks)) => {
+                session.clicks = Some(clicks);
+                session.worker.resume();
             }
-            session.end("stopped");
+            (Some(_), Err(error)) => {
+                if let Some(session) = slot.take() {
+                    drop(slot);
+                    end_tracking(
+                        session,
+                        &format!("The clicks did not restart: {}", error.message),
+                    );
+                }
+            }
+            // Locating stopped during the sweep.
+            (None, Ok(clicks)) => {
+                drop(slot);
+                stop_clicks(clicks);
+            }
+            (None, Err(_)) => {}
         }
     }
 
@@ -605,6 +677,14 @@ fn play_survey_sweep(
         started_at_ms: result.started_at_unix_ms,
         duration_ms,
     })
+}
+
+/// Stop the phone's mic stream and end `session` with `reason`.
+fn end_tracking(session: TrackingSession, reason: &str) {
+    if let Some(server) = session.server.upgrade() {
+        server.stop_mic_stream(&session.survey_id, session.stream_no);
+    }
+    session.end(reason);
 }
 
 static MANAGER: OnceLock<Arc<RemoteManager>> = OnceLock::new();
@@ -904,7 +984,8 @@ pub fn room_tracking_start(
             stream_no,
             worker,
             server: Arc::downgrade(&server),
-            clicks,
+            clicks: Some(clicks),
+            channels,
         });
         Ok(())
     }
@@ -995,6 +1076,8 @@ fn tracking_sink(app: &AppHandle, server: &Arc<RemoteServer>, survey_id: &str) -
         };
         match notice {
             TrackingNotice::Grille { spacing_m, .. } => *spacing = Some(*spacing_m),
+            // Resuming keeps the grille, and with it the spacing.
+            TrackingNotice::Resumed { .. } => {}
             TrackingNotice::Position(position) => {
                 let update = spacing.and_then(|spacing| {
                     live_tracking::phone_position(&survey_id, spacing, position)
@@ -1006,6 +1089,14 @@ fn tracking_sink(app: &AppHandle, server: &Arc<RemoteServer>, survey_id: &str) -
             _ => *spacing = None,
         }
     })
+}
+
+/// Stop the clicks, logging how playback ended.
+#[cfg(target_os = "macos")]
+fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
+    if let Err(error) = clicks.stop() {
+        eprintln!("click playback ended with an error: {error}");
+    }
 }
 
 /// Loop the click train on the default output, with live processing suspended.

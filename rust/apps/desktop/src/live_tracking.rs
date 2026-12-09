@@ -44,7 +44,8 @@ pub enum TrackingNotice {
     /// without a fix on both sides.
     #[serde(rename_all = "camelCase")]
     Resumed { moved_m: Option<f64> },
-    /// The session is over. `reason` is `stopped` or how the mic stream ended.
+    /// The session is over. `reason` is `stopped`, how the mic stream ended
+    /// or why the clicks did not restart after a sweep.
     #[serde(rename_all = "camelCase")]
     Ended { reason: String },
 }
@@ -88,6 +89,8 @@ pub type NoticeSink = Arc<dyn Fn(&TrackingNotice) + Send + Sync>;
 enum Input {
     Chunk(u64, Vec<f32>),
     Hold(usize),
+    Pause,
+    Resume,
     End(String),
 }
 
@@ -120,6 +123,17 @@ impl TrackingWorker {
         let _ = self.input.send(Input::Hold(speaker));
     }
 
+    /// The clicks stopped: drop mic samples until [`Self::resume`]. The
+    /// grille holds stay.
+    pub fn pause(&self) {
+        let _ = self.input.send(Input::Pause);
+    }
+
+    /// The clicks restarted: locate again from the next chunk on.
+    pub fn resume(&self) {
+        let _ = self.input.send(Input::Resume);
+    }
+
     /// End the session after the samples already pushed, and wait for it.
     pub fn end(mut self, reason: &str) {
         self.finish(reason);
@@ -146,15 +160,27 @@ fn run(setup: TrackingSetup, inputs: mpsc::Receiver<Input>, sink: NoticeSink) {
         setup.speaker_height_m,
         setup.ear_height_m,
     );
+    // A resume anchors at the first chunk after it.
+    let mut resuming = false;
     for input in inputs {
         match input {
             Input::Chunk(start, samples) => {
+                if std::mem::take(&mut resuming) {
+                    if let Some(event) = tracking.resume(start) {
+                        sink(&notice(event));
+                    }
+                }
                 let samples: Vec<f64> = samples.into_iter().map(f64::from).collect();
                 for event in tracking.push(start, &samples) {
                     sink(&notice(event));
                 }
             }
             Input::Hold(speaker) => tracking.start_hold(speaker),
+            Input::Pause => {
+                resuming = false;
+                tracking.pause();
+            }
+            Input::Resume => resuming = true,
             Input::End(reason) => {
                 sink(&TrackingNotice::Ended { reason });
                 return;
@@ -230,7 +256,9 @@ mod tests {
 
     /// The phone stream: held at each grille, then at one seat spot. 50 ppm
     /// drift and 30 dB noise; the stream starts 7 777 samples into playback.
-    fn phone_stream(scenario: &Scenario, seat: Vec3) -> Vec<f32> {
+    /// With `pause` samples, the clicks stop after 35 periods and play 8 more
+    /// periods after the pause.
+    fn phone_stream(scenario: &Scenario, seat: Vec3, pause: usize) -> Vec<f32> {
         let at_grille = |speaker: Speaker| {
             let source = scenario.speaker(speaker);
             Vec3::new(source.x, source.y + GRILLE_DISTANCE_M, source.z)
@@ -238,15 +266,25 @@ mod tests {
         let segments = [
             (at_grille(Speaker::Left), 11),
             (at_grille(Speaker::Right), 12),
-            (seat, 12),
+            (seat, usize::MAX),
         ];
         let schedule = ClickSchedule::new(FS);
-        let channels = schedule.render(&click(ClickBand::B, FS), 35);
+        let click = click(ClickBand::B, FS);
+        let mut channels = schedule.render(&click, 35);
         let period = schedule.period_samples as usize;
+        if pause > 0 {
+            let more = schedule.render(&click, 8);
+            for (samples, more) in channels.iter_mut().zip(more) {
+                samples.resize(35 * period + pause, 0.0);
+                samples.extend(more);
+            }
+        }
         let mut mix = vec![0.0; channels[0].len()];
-        let mut start = 0;
+        let mut start: usize = 0;
         for (mic, periods) in segments {
-            let end = (start + periods * period).min(channels[0].len());
+            let end = start
+                .saturating_add(periods.saturating_mul(period))
+                .min(channels[0].len());
             for (speaker, channel) in [(Speaker::Left, 0), (Speaker::Right, 1)] {
                 let heard = scenario
                     .record(speaker, mic, &channels[channel][start..end], None, 0.0)
@@ -265,7 +303,7 @@ mod tests {
     fn a_session_turns_the_phone_stream_into_grille_and_positions() {
         let scenario = Scenario::living_room();
         let seat = scenario.seat_cluster()[0];
-        let stream = phone_stream(&scenario, seat);
+        let stream = phone_stream(&scenario, seat, 0);
         let left = scenario.speaker(Speaker::Left);
         let notices = Arc::new(Mutex::new(Vec::new()));
         let sink: NoticeSink = {
@@ -336,6 +374,99 @@ mod tests {
         assert!(update.x_m > MAP_SPEAKERS_M[0][0] && update.x_m < MAP_SPEAKERS_M[1][0]);
         assert!(update.y_m > MAP_SPEAKERS_M[0][1]);
         assert!(update.still);
+    }
+
+    #[test]
+    fn a_paused_session_resumes_without_new_holds() {
+        let scenario = Scenario::living_room();
+        let seat = scenario.seat_cluster()[0];
+        let pause = 5 * FS as usize + 3_137;
+        let stream = phone_stream(&scenario, seat, pause);
+        let left = scenario.speaker(Speaker::Left);
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let sink: NoticeSink = {
+            let notices = Arc::clone(&notices);
+            Arc::new(move |notice| notices.lock().unwrap().push(notice.clone()))
+        };
+        let worker = TrackingWorker::start(
+            TrackingSetup {
+                sample_rate: FS,
+                speaker_height_m: left.z,
+                ear_height_m: scenario.seat.z,
+            },
+            sink,
+        )
+        .expect("worker");
+
+        let period = ClickSchedule::new(FS).period_samples;
+        let capture = |playback: f64| (playback * (1.0 + 50e-6)) as usize - 7_777;
+        let pause_at = capture(35.5 * period);
+        let resume_at = capture(35.0 * period + pause as f64 - 0.25 * f64::from(FS));
+        let mut pushed_while_paused = 0;
+        for (index, frame) in stream.chunks(960).enumerate() {
+            let start = index * 960;
+            if start == 960 {
+                worker.hold(0);
+            }
+            if start == (11.5 * period) as usize / 960 * 960 {
+                worker.hold(1);
+            }
+            if start / 960 == pause_at / 960 {
+                worker.pause();
+            }
+            if start / 960 == resume_at / 960 {
+                worker.resume();
+            }
+            if (pause_at..resume_at).contains(&start) {
+                pushed_while_paused += 1;
+            }
+            worker.push(start as u64, frame.to_vec());
+        }
+        worker.end("stopped");
+        assert!(pushed_while_paused > 200);
+
+        let notices = notices.lock().unwrap();
+        let resumed: Vec<usize> = notices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, notice)| {
+                matches!(notice, TrackingNotice::Resumed { .. }).then_some(index)
+            })
+            .collect();
+        let [index] = resumed[..] else {
+            panic!("resumed at {resumed:?}");
+        };
+        let TrackingNotice::Resumed {
+            moved_m: Some(moved_m),
+        } = notices[index]
+        else {
+            panic!("no distance: {:?}", notices[index]);
+        };
+        println!("worker resume: moved {moved_m:.4} m");
+        assert!(moved_m < 0.02, "moved {moved_m}");
+        // Right after the first fix, with no holds since the grille.
+        let TrackingNotice::Position(first) = &notices[index - 1] else {
+            panic!("not after a fix: {:?}", notices[index - 1]);
+        };
+        assert!(first.ranges_m.iter().all(Option::is_some));
+        assert_eq!(
+            notices
+                .iter()
+                .filter(|notice| matches!(notice, TrackingNotice::Held { .. }))
+                .count(),
+            2
+        );
+        assert!(notices[index..]
+            .iter()
+            .any(|notice| matches!(notice, TrackingNotice::Position(p) if p.dot.is_some())));
+        assert_eq!(
+            serde_json::to_value(&notices[index]).expect("json"),
+            serde_json::json!({ "kind": "resumed", "movedM": moved_m })
+        );
+        assert_eq!(
+            serde_json::to_value(TrackingNotice::Resumed { moved_m: None }).expect("json"),
+            serde_json::json!({ "kind": "resumed", "movedM": null })
+        );
     }
 
     #[test]
