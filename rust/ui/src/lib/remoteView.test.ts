@@ -1,0 +1,198 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  STEP_INDEX,
+  createDraft,
+  createInitialState,
+  type SurveyEngine,
+  type SurveyState,
+} from '@/lib/survey'
+import type { RoomCurveInfo } from '@/lib/roomApi'
+import type { RemoteActionNotice } from '@/lib/remoteViewApi'
+import { phoneMapPoint, runRemoteAction, surveyRemoteView } from './remoteView'
+
+function stateAt(step: number, patch: Partial<SurveyState> = {}): SurveyState {
+  return { ...createInitialState(createDraft()), status: 'active', stepIndex: step, ...patch }
+}
+
+/** The state with the first `count` spots captured. */
+function withCaptured(state: SurveyState, count: number): SurveyState {
+  return {
+    ...state,
+    draft: {
+      ...state.draft,
+      points: state.draft.points.map((point, index) => ({ ...point, captured: index < count })),
+    },
+  }
+}
+
+function fakeEngine() {
+  return {
+    next: vi.fn(),
+    setArea: vi.fn(),
+    capturePoint: vi.fn(),
+    skipPoint: vi.fn(),
+    finishEarly: vi.fn(),
+    togglePoint: vi.fn(),
+    setRoomTarget: vi.fn(),
+    setCorrection: vi.fn(),
+    checkLevel: vi.fn(),
+  }
+}
+
+function act(state: SurveyState, action: string, value?: unknown) {
+  const engine = fakeEngine()
+  const notice = { surveyId: 's', action, value } as RemoteActionNotice
+  const taken = runRemoteAction(notice, state, engine as unknown as SurveyEngine, null)
+  return { taken, engine }
+}
+
+const card = (id: string, name: string, group: RoomCurveInfo['group'], pro = false) =>
+  ({ id, name, group, description: `${name} card`, pro }) as RoomCurveInfo
+
+describe('phoneMapPoint', () => {
+  it('puts the seat on the map seat and scales offsets like the live dot', () => {
+    expect(phoneMapPoint(3.0, 2.76)).toEqual({ xM: 3, yM: 2.9 })
+    // 40 cm left with speakers 2 m apart: 3.8 map metres per 2 m across.
+    expect(phoneMapPoint(2.6, 2.76, 2).xM).toBeCloseTo(3.0 - 0.4 * 1.9)
+    // 30 cm forward: 2.2 map metres per 2 m in depth.
+    expect(phoneMapPoint(3.0, 2.46, 2).yM).toBeCloseTo(2.9 - 0.3 * 1.1)
+  })
+})
+
+describe('surveyRemoteView', () => {
+  it('lists the setup to confirm', () => {
+    const view = surveyRemoteView(stateAt(STEP_INDEX.setup), null, null)
+    expect(view?.view).toBe('setup_confirm')
+    expect(view?.actions).toEqual(['confirm_setup'])
+    expect(view?.data.rows).toContainEqual({ label: 'Channels', value: 'Left and right' })
+  })
+
+  it('locks the area once a spot is measured', () => {
+    expect(surveyRemoteView(stateAt(STEP_INDEX.area), null, null)?.actions).toEqual(['choose_area'])
+    const measured = withCaptured(stateAt(STEP_INDEX.area), 1)
+    expect(surveyRemoteView(measured, null, null)?.actions).toEqual([])
+  })
+
+  it('offers tap capture without live locating and Stop here after the minimum', () => {
+    const early = surveyRemoteView(withCaptured(stateAt(STEP_INDEX.measure), 2), null, null)
+    expect(early?.actions).toEqual(['start_capture', 'skip'])
+    expect(early?.data.body).toBe('Live locating is not available with this mic.')
+    expect(early?.data.spots).toEqual({ captured: 2, min: 5, max: 15 })
+    const rings = early?.data.rings as Array<{ state: string }>
+    expect(rings.filter((ring) => ring.state === 'done')).toHaveLength(2)
+    expect(rings.filter((ring) => ring.state === 'next')).toHaveLength(1)
+
+    const enough = surveyRemoteView(withCaptured(stateAt(STEP_INDEX.measure), 5), null, null)
+    expect(enough?.actions).toContain('stop_here')
+  })
+
+  it('shows a paused measure as an error view', () => {
+    const view = surveyRemoteView(
+      stateAt(STEP_INDEX.measure, { error: 'Audient iD14 disconnected.' }),
+      null,
+      null,
+    )
+    expect(view).toMatchObject({ view: 'error', actions: [] })
+    expect(view?.data.title).toBe('Measuring paused')
+  })
+
+  it('draws the target cards from the catalog without Pro or add-on cards', () => {
+    const catalog = [
+      card('livingRoomWarm', 'Living-room warm', 'research'),
+      card('naturalSlope', 'Natural slope', 'research'),
+      card('studioReference', 'Studio reference', 'standards', true),
+      card('night', 'Night', 'addOn'),
+    ]
+    const view = surveyRemoteView(stateAt(STEP_INDEX.target), null, catalog)
+    expect(view?.data.cards).toEqual([
+      {
+        id: 'livingRoomWarm',
+        name: 'Living-room warm',
+        description: 'Living-room warm card',
+        selected: true,
+      },
+      {
+        id: 'naturalSlope',
+        name: 'Natural slope',
+        description: 'Natural slope card',
+        selected: false,
+      },
+    ])
+    expect(view?.data.addons).toEqual({ night: false, dialogue: false })
+  })
+
+  it('notes the bass-only range for a phone without a calibration file', () => {
+    const base = stateAt(STEP_INDEX.strength)
+    const phone = {
+      ...base,
+      draft: { ...base.draft, setup: { ...base.draft.setup, micSource: 'phone' as const } },
+    }
+    expect(surveyRemoteView(phone, null, null)?.data.rangeNote).toBe(
+      'Corrects 20 Hz–350 Hz: the bass, where a phone mic is reliable.',
+    )
+    expect(surveyRemoteView(base, null, null)?.data.rangeNote).toBeUndefined()
+  })
+
+  it('leaves Listen and Apply to their steps', () => {
+    expect(surveyRemoteView(stateAt(STEP_INDEX.listen), null, null)).toBeNull()
+    expect(surveyRemoteView(stateAt(STEP_INDEX.apply), null, null)).toBeNull()
+  })
+})
+
+describe('runRemoteAction', () => {
+  it('chooses the area only before any capture', () => {
+    expect(
+      act(stateAt(STEP_INDEX.area), 'choose_area', { area: 'sofa' }).engine.setArea,
+    ).toHaveBeenCalledWith('sofa')
+    const measured = withCaptured(stateAt(STEP_INDEX.area), 1)
+    expect(act(measured, 'choose_area', { area: 'sofa' }).taken).toBe(false)
+    expect(act(stateAt(STEP_INDEX.area), 'choose_area', { area: 'kitchen' }).taken).toBe(false)
+  })
+
+  it('removes an active spot and never restores one', () => {
+    const state = withCaptured(stateAt(STEP_INDEX.results), 5)
+    const id = state.draft.points[1].id
+    expect(act(state, 'remove_spot', { pointId: id }).engine.togglePoint).toHaveBeenCalledWith(id)
+    const removed = {
+      ...state,
+      draft: {
+        ...state.draft,
+        points: state.draft.points.map((point) =>
+          point.id === id ? { ...point, active: false } : point,
+        ),
+      },
+    }
+    expect(act(removed, 'remove_spot', { pointId: id }).taken).toBe(false)
+  })
+
+  it('clamps fine-tune and validates target ids and add-ons', () => {
+    const state = stateAt(STEP_INDEX.target)
+    const { engine } = act(state, 'fine_tune', { bassDb: 20, trebleDb: -1 })
+    expect(engine.setRoomTarget.mock.calls[0][0].fineTune).toEqual({ bassDb: 6, trebleDb: -1 })
+    expect(act(state, 'pick_target', { targetId: 'nope' }).taken).toBe(false)
+    expect(
+      act(state, 'set_addon', { addon: 'night', enabled: true }).engine.setRoomTarget,
+    ).toHaveBeenCalledWith(expect.objectContaining({ nightAmount: 1 }))
+    expect(act(state, 'set_addon', { addon: 'night' }).taken).toBe(false)
+  })
+
+  it('sets the strength preset and rejects unknown values', () => {
+    const state = stateAt(STEP_INDEX.strength)
+    expect(
+      act(state, 'set_strength', { strength: 'gentle' }).engine.setCorrection,
+    ).toHaveBeenCalledWith(expect.objectContaining({ strength: 'gentle' }))
+    expect(act(state, 'set_strength', { strength: 'max' }).taken).toBe(false)
+  })
+
+  it('stops measuring only once enough spots are in', () => {
+    expect(act(withCaptured(stateAt(STEP_INDEX.measure), 2), 'stop_here').taken).toBe(false)
+    expect(
+      act(withCaptured(stateAt(STEP_INDEX.measure), 5), 'stop_here').engine.finishEarly,
+    ).toHaveBeenCalled()
+  })
+
+  it('leaves the Listen and Apply actions to their steps', () => {
+    expect(act(stateAt(STEP_INDEX.listen), 'ab_select', { side: 'a' }).taken).toBe(false)
+    expect(act(stateAt(STEP_INDEX.apply), 'keep_previous').taken).toBe(false)
+  })
+})

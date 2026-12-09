@@ -25,6 +25,13 @@ import {
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
 import { cn } from '@/lib/utils'
 import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
+import {
+  useClearRemoteViewOnExit,
+  usePublishRemoteView,
+  useRemoteActions,
+} from '@/hooks/useRemoteView'
+import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
+import { remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
 
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo'
@@ -56,6 +63,12 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
       state.stepIndex >= STEP_INDEX.speakers &&
       state.stepIndex <= STEP_INDEX.measure,
   )
+  // The paired phone follows each step; Listen and Apply publish their own view.
+  const remoteOn = remoteFollows(state)
+  const { catalog } = useRoomTargetCatalog()
+  usePublishRemoteView(surveyRemoteView(state, tracking, catalog), remoteOn)
+  useRemoteActions((notice) => void runRemoteAction(notice, state, engine, tracking), remoteOn)
+  useClearRemoteViewOnExit(remoteOn)
   const startedRef = useRef(false)
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)

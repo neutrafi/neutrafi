@@ -1,0 +1,420 @@
+import type { LiveTracking } from '@/hooks/useLiveTracking'
+import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from '@/lib/strength'
+import { rangeText } from '@/lib/filterSummary'
+import {
+  MAX_SPOTS,
+  MIN_SPOTS,
+  STEP_INDEX,
+  capturedPoints,
+  spotProgress,
+  stopRule,
+  strengthCorrection,
+  suggestedPoint,
+  type SurveyArea,
+  type SurveyEngine,
+  type SurveyState,
+} from '@/lib/survey'
+import type { RoomAnalysis, RoomCurveInfo } from '@/lib/roomApi'
+import {
+  addOnActive,
+  isRoomPreset,
+  roomCardGroups,
+  roomPresetName,
+  withAddOn,
+  withFineTune,
+  withRoomPreset,
+} from '@/lib/roomTargets'
+import { isTauri } from '@/lib/api'
+import type { RemoteActionId, RemoteActionNotice, RemoteViewId } from '@/lib/remoteViewApi'
+
+/* ------------------------------------------------------------------ */
+/* What the paired phone shows for each survey step (protocol v1.3)    */
+/* ------------------------------------------------------------------ */
+
+export interface RemoteViewSpec {
+  view: RemoteViewId
+  actions: RemoteActionId[]
+  data: { title: string; body?: string } & Record<string, unknown>
+}
+
+/** Whether the paired phone follows the survey: desktop app, phone mic, survey open. */
+export function remoteFollows(state: SurveyState): boolean {
+  return isTauri && state.draft.setup.micSource === 'phone' && state.status === 'active'
+}
+
+/** The layout's seat spot (SPOT_LAYOUTS) and the phone map's (LOCAL_PROTOCOL §7). */
+const LAYOUT_SEAT = { x: 3.0, y: 2.76 }
+const MAP_SEAT = { x: 3.0, y: 2.9 }
+const MAP_SPACING_M = 3.8
+const MAP_SEAT_DEPTH_M = 2.2
+/** Speaker spacing assumed before the grille measures it. */
+const DEFAULT_SPACING_M = 2.7
+/** Ring radius, in real metres. */
+export const RING_RADIUS_M = 0.08
+
+const round = (value: number) => Math.round(value * 1000) / 1000
+
+/**
+ * A survey spot on the phone map, placed around the map's seat. Layout
+ * offsets from the seat are real metres; they scale as the desktop scales
+ * the live dot: across by the speakers, in depth so one speaker spacing in
+ * front is the map's seat.
+ */
+export function phoneMapPoint(
+  x: number,
+  y: number,
+  spacingM: number = DEFAULT_SPACING_M,
+): { xM: number; yM: number } {
+  return {
+    xM: round(MAP_SEAT.x + ((x - LAYOUT_SEAT.x) * MAP_SPACING_M) / spacingM),
+    yM: round(MAP_SEAT.y + ((y - LAYOUT_SEAT.y) * MAP_SEAT_DEPTH_M) / spacingM),
+  }
+}
+
+const AREA_CHOICES: Array<{ area: SurveyArea; label: string; description: string }> = [
+  {
+    area: 'seat',
+    label: 'Just my seat',
+    description: 'Best for one listener. Spots stay within about 40 cm of your head.',
+  },
+  {
+    area: 'sofa',
+    label: 'Whole sofa',
+    description: 'Best when several people listen. Spots spread across the sofa.',
+  },
+]
+
+const TIMING_LABEL = {
+  loopback: 'Loopback cable',
+  acoustic: 'Automatic (acoustic)',
+  none: 'Off',
+} as const
+
+function plural(count: number, one: string): string {
+  return `${count} ${one}${count === 1 ? '' : 's'}`
+}
+
+function listText(items: string[]): string {
+  if (items.length <= 1) return items.join('')
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
+/**
+ * The phone's view for the current step, or null where the step publishes
+ * its own (Listen and Apply hold their state in the step).
+ */
+export function surveyRemoteView(
+  state: SurveyState,
+  tracking: LiveTracking | null,
+  catalog: RoomCurveInfo[] | null,
+): RemoteViewSpec | null {
+  const draft = state.draft
+  const step = state.stepIndex
+  if (state.error && step === STEP_INDEX.measure) {
+    return {
+      view: 'error',
+      actions: [],
+      data: { title: 'Measuring paused', body: `${state.error} Measured spots are saved.` },
+    }
+  }
+  switch (step) {
+    case STEP_INDEX.setup:
+      return {
+        view: 'setup_confirm',
+        actions: ['confirm_setup'],
+        data: {
+          title: 'Confirm your setup',
+          body: 'Found automatically.',
+          rows: [
+            {
+              label: 'Microphone',
+              value: draft.setup.micSource === 'phone' ? 'This phone' : draft.setup.input,
+            },
+            {
+              label: 'Mic calibration',
+              value: draft.importedMic?.model ?? 'No calibration file',
+              warn: !draft.importedMic,
+            },
+            { label: 'Output', value: draft.setup.output },
+            {
+              label: 'Channels',
+              value: draft.setup.channelMode === 'both' ? 'Both together' : 'Left and right',
+            },
+            { label: 'Timing', value: TIMING_LABEL[draft.setup.timing] },
+          ],
+        },
+      }
+    case STEP_INDEX.speakers: {
+      const held = tracking?.held ?? [false, false]
+      const side = (index: 0 | 1) =>
+        tracking?.grilleFailed
+          ? 'failed'
+          : held[index]
+            ? 'found'
+            : tracking?.running && (index === 0 || held[0])
+              ? 'listening'
+              : 'waiting'
+      const next = !held[0] ? 'left' : !held[1] ? 'right' : null
+      return {
+        view: 'speakers',
+        actions: ['retry'],
+        data: {
+          title: 'Find your speakers',
+          body: tracking?.grilleFailed
+            ? 'No clicks were heard. Turn the speakers up a little and try again.'
+            : next
+              ? `${next === 'right' ? 'Now hold' : 'Hold'} the phone 2–3 cm from the ${next} speaker.`
+              : 'Both speakers found.',
+          speakers: [
+            { side: 'left', state: side(0) },
+            { side: 'right', state: side(1) },
+          ],
+          ...(tracking?.grille ? { spacingM: tracking.grille.spacingM } : {}),
+        },
+      }
+    }
+    case STEP_INDEX.levels: {
+      const level = state.level
+      const tone = level.state === 'good' ? 'good' : level.state === 'clipping' ? 'bad' : 'warn'
+      return {
+        view: 'levels',
+        actions: ['retry'],
+        data: {
+          title: 'Set your levels',
+          prompt: level.title,
+          body: level.state === 'good' ? undefined : level.fix,
+          meter: { levelDb: state.levelLive ?? level.levelDb, tone },
+        },
+      }
+    }
+    case STEP_INDEX.area:
+      return {
+        view: 'area',
+        // The area locks once a spot is measured (positioning rule R2).
+        actions: capturedPoints(state).length === 0 ? ['choose_area'] : [],
+        data: {
+          title: 'Where do you listen?',
+          body: 'Either way, the first spot is your seat.',
+          choices: AREA_CHOICES,
+          selected: draft.area,
+        },
+      }
+    case STEP_INDEX.measure:
+      return measureView(state, tracking)
+    case STEP_INDEX.results: {
+      const analysis = state.analysis
+      const captured = capturedPoints(state)
+      const lines = [plural(captured.length, 'spot') + ' measured']
+      if (analysis?.modes.length) {
+        const modes = analysis.modes.slice(0, 3).map((mode) => String(Math.round(mode.hz)))
+        lines.push(`Room modes at ${listText(modes)} Hz`)
+      }
+      if (analysis) lines.push(`RT60 ${analysis.rt60S.toFixed(2)} s`)
+      const match = analysis?.levelMatchDb
+      if (match !== undefined && match !== null && Math.abs(match) >= 0.05) {
+        lines.push(
+          `${match > 0 ? 'Left' : 'Right'} is ${Math.abs(match).toFixed(1)} dB louder than ${match > 0 ? 'right' : 'left'}`,
+        )
+      }
+      return {
+        view: 'results',
+        actions: ['remove_spot'],
+        data: {
+          title: 'Results',
+          body: 'Open Neutrafi on your Mac for the graphs.',
+          lines,
+          spots: captured.map((point) => ({
+            pointId: point.id,
+            label: `Spot ${point.label}${point.note ? ` · ${point.note.toLowerCase()}` : ''}`,
+            excluded: !point.active,
+          })),
+        },
+      }
+    }
+    case STEP_INDEX.target: {
+      const target = draft.roomTarget
+      // Until the library loads, the phone shows the chosen card alone.
+      const cards = catalog
+        ? roomCardGroups(catalog, false)
+            .flatMap((group) => group.cards)
+            .filter((card) => isRoomPreset(card.id))
+            .map((card) => ({
+              id: card.id,
+              name: card.name,
+              description: card.description,
+              selected: card.id === target.preset,
+            }))
+        : [
+            {
+              id: target.preset,
+              name: roomPresetName(target.preset),
+              description: '',
+              selected: true,
+            },
+          ]
+      return {
+        view: 'target',
+        actions: ['pick_target', 'fine_tune', 'set_addon'],
+        data: {
+          title: 'Choose your target',
+          cards,
+          fineTune: { ...target.fineTune },
+          addons: {
+            night: addOnActive(target, 'night'),
+            dialogue: addOnActive(target, 'dialogue'),
+          },
+        },
+      }
+    }
+    case STEP_INDEX.strength: {
+      const range = micRangeFor(draft)
+      return {
+        view: 'strength',
+        actions: ['set_strength'],
+        data: {
+          title: 'Correction strength',
+          choices: (Object.keys(STRENGTH_PRESETS) as StrengthPreset[]).map((strength) => ({
+            strength,
+            label: STRENGTH_PRESETS[strength].label,
+            description: STRENGTH_PRESETS[strength].description,
+          })),
+          selected: draft.correction.strength,
+          ...(range === 'phoneBass'
+            ? {
+                rangeNote: `Corrects ${rangeText(MIC_RANGE_HZ[range])}: the bass, where a phone mic is reliable.`,
+              }
+            : {}),
+        },
+      }
+    }
+    default:
+      return null
+  }
+}
+
+function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteViewSpec {
+  const stop = stopRule(state)
+  const progress = spotProgress(state)
+  const next = suggestedPoint(state)
+  const live = Boolean(tracking?.running && tracking.grille)
+  const dot = tracking?.position?.dot ?? null
+  const spacingM = tracking?.grille?.spacingM ?? DEFAULT_SPACING_M
+  const rings = state.draft.points
+    .filter((point) => !point.skipped)
+    .map((point) => ({
+      ...phoneMapPoint(point.x, point.y, spacingM),
+      radiusM: round((RING_RADIUS_M * MAP_SPACING_M) / spacingM),
+      state: point.captured ? 'done' : point.id === next?.id ? 'next' : 'todo',
+    }))
+  const room = state.analysis?.room as RoomAnalysis | undefined
+  const settle = state.convergence ?? room?.convergence ?? null
+  const status = stop.settled
+    ? 'Results have settled.'
+    : typeof settle?.changeDb === 'number' && Number.isFinite(settle.changeDb)
+      ? `Results settling: ${settle.changeDb.toFixed(1)} dB change`
+      : live
+        ? dot?.tracking === 'lost' || dot?.tracking === 'searching'
+          ? "Can't hear the clicks — move closer to the seat."
+          : 'Hold still inside the ring to measure.'
+        : 'Go to the glowing ring and hold the mic at ear height.'
+  const actions: RemoteActionId[] = []
+  if (!stop.settled && !stop.atCap && state.busy === null) {
+    if (!live) actions.push('start_capture')
+    if (next) actions.push('skip')
+  }
+  if (stop.canStop && state.busy === null) actions.push('stop_here')
+  return {
+    view: 'measure',
+    actions,
+    data: {
+      title: 'Measure',
+      body: live
+        ? 'Move to a glowing ring. Hold still inside it to measure.'
+        : 'Live locating is not available with this mic.',
+      status,
+      spots: { captured: progress.captured, min: MIN_SPOTS, max: MAX_SPOTS },
+      settled: stop.settled,
+      rings,
+    },
+  }
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {}
+}
+
+/**
+ * Carry out a phone action for the generic steps. Returns false for actions
+ * this step does not take, so a step that owns its view can handle them.
+ */
+export function runRemoteAction(
+  notice: RemoteActionNotice,
+  state: SurveyState,
+  engine: SurveyEngine,
+  tracking: LiveTracking | null,
+): boolean {
+  const value = record(notice.value)
+  switch (notice.action) {
+    case 'confirm_setup':
+      if (state.stepIndex !== STEP_INDEX.setup) return false
+      engine.next()
+      return true
+    case 'retry':
+      if (state.stepIndex === STEP_INDEX.speakers) tracking?.restart()
+      else if (state.stepIndex === STEP_INDEX.levels) void engine.checkLevel()
+      else return false
+      return true
+    case 'choose_area':
+      if (value.area !== 'seat' && value.area !== 'sofa') return false
+      if (capturedPoints(state).length > 0) return false
+      engine.setArea(value.area)
+      return true
+    case 'start_capture':
+      if (state.stepIndex !== STEP_INDEX.measure) return false
+      void engine.capturePoint()
+      return true
+    case 'skip': {
+      const next = suggestedPoint(state)
+      if (state.stepIndex !== STEP_INDEX.measure || !next) return false
+      engine.skipPoint(next.id)
+      return true
+    }
+    case 'stop_here':
+      if (state.stepIndex !== STEP_INDEX.measure || !stopRule(state).canStop) return false
+      engine.finishEarly()
+      return true
+    case 'remove_spot': {
+      // Removal only, as the person chose it; a removed spot stays removed here.
+      const point = state.draft.points.find((candidate) => candidate.id === value.pointId)
+      if (!point?.active) return false
+      engine.togglePoint(point.id)
+      return true
+    }
+    case 'pick_target':
+      if (typeof value.targetId !== 'string' || !isRoomPreset(value.targetId)) return false
+      engine.setRoomTarget(withRoomPreset(state.draft.roomTarget, value.targetId))
+      return true
+    case 'fine_tune': {
+      const { bassDb, trebleDb } = value
+      if (typeof bassDb !== 'number' || typeof trebleDb !== 'number') return false
+      if (!Number.isFinite(bassDb) || !Number.isFinite(trebleDb)) return false
+      // withFineTune clamps to the validated range.
+      engine.setRoomTarget(withFineTune(state.draft.roomTarget, { bassDb, trebleDb }))
+      return true
+    }
+    case 'set_addon': {
+      const { addon, enabled } = value
+      if ((addon !== 'night' && addon !== 'dialogue') || typeof enabled !== 'boolean') return false
+      engine.setRoomTarget(withAddOn(state.draft.roomTarget, addon, enabled))
+      return true
+    }
+    case 'set_strength': {
+      const strength = value.strength
+      if (strength !== 'gentle' && strength !== 'normal' && strength !== 'strong') return false
+      engine.setCorrection(strengthCorrection(strength))
+      return true
+    }
+    default:
+      return false
+  }
+}

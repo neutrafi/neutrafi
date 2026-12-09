@@ -11,6 +11,8 @@ import {
 import { applyPhase, seatOutcome, type ApplyPhase } from '@/lib/applyOutcome'
 import { strengthName, targetName } from '@/lib/filterSummary'
 import { getCorrection, profileActivate, profileList, setCorrection } from '@/lib/api'
+import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
+import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
   REMINDER_CHOICES,
   profileAgeLabel,
@@ -89,6 +91,15 @@ export function ApplyStep({ state, engine }: StepProps) {
     autoKept.current = state.verification
     chooseWorse('keep')
   })
+
+  // The paired phone follows the check; only the worse choice is asked there.
+  const remoteOn = remoteFollows(state)
+  usePublishRemoteView(applyRemoteView(state, phase, worsePick, reminderMonths), remoteOn)
+  useRemoteActions((notice) => {
+    if (phase !== 'worse' || state.accepted) return
+    if (notice.action === 'keep_previous') chooseWorse('keep')
+    else if (notice.action === 'apply') chooseWorse('use')
+  }, remoteOn)
 
   if (state.accepted) {
     return (
@@ -172,6 +183,52 @@ export function ApplyStep({ state, engine }: StepProps) {
       <SeatGraph state={state} />
     </div>
   )
+}
+
+/** The phone's `apply` or `done` view (LOCAL_PROTOCOL §7, copy sheet "Phone"). */
+function applyRemoteView(
+  state: SurveyState,
+  phase: ApplyPhase,
+  worsePick: WorsePick | null,
+  reminderMonths: ReminderMonths,
+): RemoteViewSpec {
+  const name = state.draft.name || 'Studio room'
+  if (state.accepted) {
+    const reminder = reminderMonths ? ` Next reminder in ${reminderLabel(reminderMonths)}.` : ''
+    return {
+      view: 'done',
+      actions: [],
+      data: {
+        title: 'All set',
+        body:
+          worsePick === 'keep'
+            ? `Your previous filter is kept.${reminder}`
+            : `Correction is on for ${name}.${reminder}`,
+      },
+    }
+  }
+  if (phase === 'ready' || phase === 'saving' || phase === 'checking') {
+    return {
+      view: 'apply',
+      actions: [],
+      data: {
+        title: 'Apply',
+        body: 'Hold the phone at your main seat. One sweep plays through the new filter.',
+        status:
+          phase !== 'checking' ? 'saving' : state.busy === 'verify' ? 'verifying' : 'activating',
+      },
+    }
+  }
+  const outcome = seatOutcome(phase, state.verification ?? { rmsBeforeDb: 0, rmsAfterDb: 0 })
+  return {
+    view: 'apply',
+    actions: phase === 'worse' ? ['keep_previous', 'apply'] : [],
+    data: {
+      title: phase === 'verified' ? 'Verified' : outcome.title,
+      body: phase === 'verified' ? `${outcome.title}.` : outcome.body,
+      status: phase,
+    },
+  }
 }
 
 const STAGES = ['Saving', 'Activating', 'Verifying at the seat'] as const

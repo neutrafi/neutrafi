@@ -22,6 +22,8 @@ import {
   type BlindTrial,
 } from '@/lib/listen'
 import { formatTargetDb } from '@/lib/target'
+import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
+import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import type { CorrectionSettings } from '@/types'
 import { Hint, KV, Panel, type StepProps } from './shared'
 
@@ -150,6 +152,50 @@ export function ListenStep({ state, engine }: StepProps) {
   useEffect(() => () => engine.setBlindTest(null), [engine])
 
   const trial = blind ? blind.trials[blind.index] : null
+
+  // The paired phone shows the same compare or blind round.
+  const remoteOn = remoteFollows(state)
+  const remoteView: RemoteViewSpec =
+    blind && trial
+      ? {
+          view: 'listen',
+          actions: ['ab_select', 'blind_answer'],
+          data: {
+            title: 'Blind test',
+            body: 'Which do you prefer?',
+            side: blind.playing === 'y' ? 'b' : 'a',
+            labels: { a: 'X', b: 'Y' },
+            blind: { trialId: trial.id, trial: blind.index + 1, trials: blind.trials.length },
+          },
+        }
+      : {
+          view: 'listen',
+          actions: !room ? [] : blind ? ['apply'] : ['ab_select', 'apply'],
+          data: {
+            title: 'Listen',
+            body: blind
+              ? revealText(blindResult(blind.trials))
+              : offset !== null
+                ? `Levels matched (${formatTargetDb(offset)} dB)`
+                : undefined,
+            side: side === 'before' ? 'a' : 'b',
+            labels: { a: 'Before', b: 'After' },
+          },
+        }
+  usePublishRemoteView(remoteView, remoteOn)
+  useRemoteActions((notice) => {
+    const value = (notice.value ?? {}) as Record<string, unknown>
+    if (notice.action === 'ab_select' && (value.side === 'a' || value.side === 'b')) {
+      if (blind && trial) play(value.side === 'a' ? 'x' : 'y')
+      else if (!blind && room) chooseSide(value.side === 'a' ? 'before' : 'after')
+    } else if (notice.action === 'blind_answer') {
+      if (trial && value.trialId === trial.id && (value.answer === 'x' || value.answer === 'y')) {
+        prefer(value.answer)
+      }
+    } else if (notice.action === 'apply' && room && !(blind && trial) && state.busy === null) {
+      engine.next()
+    }
+  }, remoteOn)
   const matched = offset !== null && (
     <p className="nf-note mt-3" data-tone="live">
       <Check aria-hidden="true" />
