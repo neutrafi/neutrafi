@@ -378,9 +378,133 @@ impl Tracker {
     }
 }
 
+/// Running sums for one group of evenly timed clicks, relative to its first click.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct DriftGroup {
+    origin: (f64, f64),
+    n: f64,
+    st: f64,
+    sa: f64,
+    stt: f64,
+    sta: f64,
+}
+
+/// Estimates how fast the capture clock runs against playback.
+///
+/// Feed it clicks that should arrive evenly timed: a still mic hearing one
+/// speaker, such as the grille step or a still capture spot. Each group keeps
+/// its own offset; only the slope is pooled across groups.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DriftEstimator {
+    groups: Vec<(u32, DriftGroup)>,
+}
+
+impl DriftEstimator {
+    /// An estimator with no clicks.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add one click: when it was scheduled (playback samples) and where it
+    /// arrived (capture samples). Non-finite values are ignored.
+    pub fn add(&mut self, group: u32, scheduled_sample: f64, arrival_sample: f64) {
+        if !scheduled_sample.is_finite() || !arrival_sample.is_finite() {
+            return;
+        }
+        let index = match self.groups.iter().position(|(id, _)| *id == group) {
+            Some(index) => index,
+            None => {
+                self.groups.push((
+                    group,
+                    DriftGroup {
+                        origin: (scheduled_sample, arrival_sample),
+                        ..DriftGroup::default()
+                    },
+                ));
+                self.groups.len() - 1
+            }
+        };
+        let sums = &mut self.groups[index].1;
+        let t = scheduled_sample - sums.origin.0;
+        let a = arrival_sample - sums.origin.1;
+        sums.n += 1.0;
+        sums.st += t;
+        sums.sa += a;
+        sums.stt += t * t;
+        sums.sta += t * a;
+    }
+
+    /// Capture samples per playback sample. `None` until groups with at least
+    /// two clicks hold three clicks in all, or when the estimate is more than
+    /// 1000 ppm from 1.
+    pub fn clock_ratio(&self) -> Option<f64> {
+        let mut sxx = 0.0;
+        let mut sxy = 0.0;
+        let mut points = 0.0;
+        for (_, sums) in &self.groups {
+            if sums.n < 2.0 {
+                continue;
+            }
+            sxx += sums.stt - sums.st * sums.st / sums.n;
+            sxy += sums.sta - sums.st * sums.sa / sums.n;
+            points += sums.n;
+        }
+        if points < 3.0 || sxx <= 0.0 {
+            return None;
+        }
+        let ratio = sxy / sxx;
+        (ratio.is_finite() && (ratio - 1.0).abs() <= 1e-3).then_some(ratio)
+    }
+
+    /// Clock drift in parts per million; positive when the capture clock runs fast.
+    pub fn drift_ppm(&self) -> Option<f64> {
+        self.clock_ratio().map(|ratio| (ratio - 1.0) * 1e6)
+    }
+}
+
+/// Distance in metres from a speaker to the mic for one click, undoing the
+/// clock ratio and that speaker's loop latency (playback samples).
+pub fn click_range_m(
+    scheduled_sample: f64,
+    arrival_sample: f64,
+    clock_ratio: f64,
+    latency_samples: f64,
+    sample_rate: u32,
+) -> f64 {
+    samples_to_metres(
+        arrival_sample / clock_ratio - scheduled_sample - latency_samples,
+        sample_rate,
+    )
+}
+
+/// Loop latency in playback samples from grille clicks `(scheduled, arrival)`,
+/// with the mic `grille_distance_m` in front of the speaker. Uses the median.
+pub fn grille_latency_samples(
+    clicks: &[(f64, f64)],
+    clock_ratio: f64,
+    grille_distance_m: f64,
+    sample_rate: u32,
+) -> Option<f64> {
+    if !clock_ratio.is_finite() || clock_ratio <= 0.0 {
+        return None;
+    }
+    let mut lags: Vec<f64> = clicks
+        .iter()
+        .map(|(scheduled, arrival)| arrival / clock_ratio - scheduled)
+        .filter(|lag| lag.is_finite())
+        .collect();
+    if lags.is_empty() {
+        return None;
+    }
+    lags.sort_by(f64::total_cmp);
+    let travel = grille_distance_m / SPEED_OF_SOUND_M_S * f64::from(sample_rate);
+    Some(lags[lags.len() / 2] - travel)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image_source::add_white_noise;
     use crate::image_source::NoiseSpec;
     use crate::scenario::{Scenario, Speaker};
 
@@ -612,5 +736,121 @@ mod tests {
         let restarted = tracker.update(0.15, fix_at(1.0, 1.0)).expect("state");
         assert_eq!((restarted.x_m, restarted.y_m), (1.0, 1.0));
         assert_eq!(restarted.tracking, TrackingState::Ok);
+    }
+
+    #[test]
+    fn drift_pools_groups_with_their_own_offsets() {
+        let mut drift = DriftEstimator::new();
+        assert!(drift.clock_ratio().is_none());
+        let ratio = 1.0 - 20e-6;
+        for k in 0..5 {
+            let t = 1.0e6 + f64::from(k) * 14_400.0;
+            drift.add(0, t, t * ratio + 500.0);
+            drift.add(7, t + 3.0e7, (t + 3.0e7) * ratio + 9_000.0);
+        }
+        assert!((drift.drift_ppm().expect("ppm") + 20.0).abs() < 1e-6);
+        drift.add(9, 5.0, 5.0);
+        drift.add(1, f64::NAN, 1.0);
+        assert!((drift.drift_ppm().expect("ppm") + 20.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ranges_undo_latency_and_drift() {
+        let fs = 48_000;
+        let ratio = 1.0 + 50e-6;
+        let latency = 1_000.0;
+        let scheduled = 10.0 * 48_000.0;
+        let travel = 2.5 / SPEED_OF_SOUND_M_S * 48_000.0;
+        let arrival = (scheduled + latency + travel) * ratio;
+        assert!((click_range_m(scheduled, arrival, ratio, latency, fs) - 2.5).abs() < 1e-9);
+        let grille_travel = 0.02 / SPEED_OF_SOUND_M_S * 48_000.0;
+        let grille = [
+            (0.0, (latency + grille_travel) * ratio),
+            (14_400.0, (14_400.0 + latency + grille_travel) * ratio),
+        ];
+        let found = grille_latency_samples(&grille, ratio, 0.02, fs).expect("latency");
+        assert!((found - latency).abs() < 1e-6, "{found}");
+        assert!(grille_latency_samples(&[], ratio, 0.02, fs).is_none());
+    }
+
+    #[test]
+    fn grille_then_seat_locates_within_plan_bounds() {
+        let scenario = Scenario::living_room();
+        let fs = scenario.sample_rate;
+        let fs_f = f64::from(fs);
+        let click = click(ClickBand::A, fs);
+        let offset = 4_800usize;
+        let ratio_true = 1.0 + 50e-6;
+        let latency_true = |speaker: Speaker| match speaker {
+            Speaker::Left => 1_234.5,
+            Speaker::Right => 1_246.25,
+        };
+        let render = |speaker: Speaker, mic: crate::image_source::Vec3| {
+            let mut excitation = vec![0.0; offset];
+            excitation.extend_from_slice(&click.in_phase);
+            excitation.extend(vec![0.0; 4_800]);
+            scenario
+                .record(speaker, mic, &excitation, None, 0.0)
+                .expect("record")
+        };
+        let mut seed = 1_000u64;
+        let mut arrival = |clean: &[f64], speaker: Speaker, scheduled: f64| {
+            seed += 1;
+            let noisy = add_white_noise(clean, 30.0, seed).expect("noise");
+            let found = detect_arrival(&noisy, &click, offset..offset + 2_400).expect("arrival");
+            (scheduled + latency_true(speaker) + found.sample - offset as f64) * ratio_true
+        };
+
+        // Grille step: the mic 2 cm in front of each speaker for 3 s.
+        let grille_m = 0.02;
+        let mut drift = DriftEstimator::new();
+        let mut grille_clicks = [Vec::new(), Vec::new()];
+        for (group, speaker) in [Speaker::Left, Speaker::Right].into_iter().enumerate() {
+            let source = scenario.speaker(speaker);
+            let mic = crate::image_source::Vec3::new(source.x, source.y + grille_m, source.z);
+            let clean = render(speaker, mic);
+            for k in 0..10 {
+                let scheduled = (group as f64 * 3.5 + f64::from(k) * 0.3) * fs_f;
+                let observed = arrival(&clean, speaker, scheduled);
+                drift.add(group as u32, scheduled, observed);
+                grille_clicks[group].push((scheduled, observed));
+            }
+        }
+        let ratio = drift.clock_ratio().expect("ratio");
+        let drift_ppm = drift.drift_ppm().expect("ppm");
+        assert!((drift_ppm - 50.0).abs() < 1.0, "drift {drift_ppm}");
+        let latency = [
+            grille_latency_samples(&grille_clicks[0], ratio, grille_m, fs).expect("left"),
+            grille_latency_samples(&grille_clicks[1], ratio, grille_m, fs).expect("right"),
+        ];
+
+        // A minute later at the seat, where uncorrected drift would cost a metre.
+        let geometry = PairGeometry {
+            left: [scenario.left.x, scenario.left.y],
+            right: [scenario.right.x, scenario.right.y],
+            speaker_height_m: scenario.left.z,
+            ear_height_m: scenario.seat.z,
+            listener_side: [scenario.seat.x, scenario.seat.y],
+        };
+        let mut errors_m = Vec::new();
+        for (spot, mic) in scenario.seat_cluster().into_iter().enumerate() {
+            let clean = [render(Speaker::Left, mic), render(Speaker::Right, mic)];
+            for k in 0..4 {
+                let left_at = (60.0 + spot as f64 * 2.0 + f64::from(k) * 0.3) * fs_f;
+                let right_at = left_at + 0.15 * fs_f;
+                let left_observed = arrival(&clean[0], Speaker::Left, left_at);
+                let right_observed = arrival(&clean[1], Speaker::Right, right_at);
+                let left_m = click_range_m(left_at, left_observed, ratio, latency[0], fs);
+                let right_m = click_range_m(right_at, right_observed, ratio, latency[1], fs);
+                let fix = solve_two_ranges(&geometry, left_m, right_m).expect("fix");
+                errors_m.push((fix.x - mic.x).hypot(fix.y - mic.y));
+            }
+        }
+        errors_m.sort_by(f64::total_cmp);
+        let median = errors_m[errors_m.len() / 2];
+        let p95 = errors_m[(errors_m.len() * 95).div_ceil(100) - 1];
+        println!("seat fixes: median {median:.4} m, p95 {p95:.4} m");
+        assert!(median <= 0.05, "median {median}");
+        assert!(p95 <= 0.10, "p95 {p95}");
     }
 }
