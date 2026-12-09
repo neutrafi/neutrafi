@@ -8,7 +8,7 @@ import {
   SeriesLegend,
   type StepProps,
 } from './shared'
-import { Sparkles } from 'lucide-react'
+import { AlertTriangle, Check, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -20,6 +20,11 @@ import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from
 /* ------------------------------------------------------------------ */
 /* Step 9 — Design                                                    */
 /* ------------------------------------------------------------------ */
+
+/** "3" for the caps line, "1.5" when the preset halves a dB. */
+function dbLabel(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
 
 export function DesignStep({ state, engine }: StepProps) {
   const design = state.design
@@ -36,125 +41,136 @@ export function DesignStep({ state, engine }: StepProps) {
     canAlign &&
     (correction.alignArrival ??
       (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
+  const phoneWithoutFile = state.draft.setup.micSource === 'phone' && !state.draft.importedMic
+  const range = MIC_RANGE_HZ[micRangeFor(state.draft)]
+  const micName =
+    state.draft.importedMic?.model ??
+    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
+    state.draft.setup.input ??
+    '—'
+  const micValue =
+    micName === '—'
+      ? '—'
+      : `${micName} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}`
   return (
     <div className="space-y-4">
-      <Panel title="Strength" right={STRENGTH_PRESETS[correction.strength].label}>
-        <Segmented
-          label="Correction strength"
-          value={correction.strength}
-          options={(Object.keys(STRENGTH_PRESETS) as StrengthPreset[]).map((preset) => ({
-            value: preset,
-            label: STRENGTH_PRESETS[preset].label,
-          }))}
-          onChange={(preset) => setCorrection(strengthCorrection(preset))}
-        />
-        <p
-          className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
-          data-testid="strength-description"
-        >
-          {STRENGTH_PRESETS[correction.strength].description} Up to +
-          {STRENGTH_PRESETS[correction.strength].maxBoostDb} dB boost, −
-          {STRENGTH_PRESETS[correction.strength].maxCutDb} dB cut,{' '}
-          {STRENGTH_PRESETS[correction.strength].maxBands} bands.
-        </p>
-        <RangeLine
-          phoneWithoutFile={state.draft.setup.micSource === 'phone' && !state.draft.importedMic}
-          fullRange={correction.fullRange === true}
-          range={MIC_RANGE_HZ[micRangeFor(state.draft)]}
-          onFullRange={(fullRange) => setCorrection({ fullRange })}
-        />
-      </Panel>
+      <div className="grid gap-4 md:grid-cols-3" role="group" aria-label="Correction strength">
+        {(Object.keys(STRENGTH_PRESETS) as StrengthPreset[]).map((preset) => {
+          const values = STRENGTH_PRESETS[preset]
+          const pressed = correction.strength === preset
+          return (
+            <button
+              key={preset}
+              type="button"
+              aria-label={values.label}
+              aria-pressed={pressed}
+              data-testid={`strength-choice-${preset}`}
+              onClick={() => setCorrection(strengthCorrection(preset))}
+              className="nf-tile flex flex-col !rounded-card p-4 text-left"
+            >
+              <span className="flex items-center gap-2">
+                <span className="nf-radio" data-checked={pressed} aria-hidden="true">
+                  {pressed && <Check className="h-2.5 w-2.5" />}
+                </span>
+                <span className="text-[14px] font-semibold">{values.label}</span>
+                {preset === 'normal' && (
+                  <span className="nf-badge !h-5 !px-2 !text-[10.5px] ml-auto">Default</span>
+                )}
+              </span>
+              <span
+                className="mt-2 flex flex-1 flex-col gap-2"
+                data-testid={pressed ? 'strength-description' : undefined}
+              >
+                <span className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                  {values.description}
+                </span>
+                <span className="mt-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                  Up to +{dbLabel(values.maxBoostDb)} dB boost, −{dbLabel(values.maxCutDb)} dB cut
+                </span>
+              </span>
+            </button>
+          )
+        })}
+      </div>
 
-      <Panel
-        title="Predicted"
-        right={
-          design?.room
-            ? `${design.room.bands.length} bands · nf-room`
-            : design
-              ? 'preview only, not saved'
-              : 'not designed yet'
-        }
-      >
-        {design?.room?.channels ? (
-          <div className="grid gap-3 md:grid-cols-2" data-testid="design-channels">
-            {(state.draft.setup.channelMode === 'both'
-              ? ([['Summed', design.room.channels.left]] as const)
-              : ([
-                  ['Left', design.room.channels.left],
-                  ['Right', design.room.channels.right],
-                ] as const)
-            ).map(([label, channel]) => (
-              <div key={label}>
-                <p className="mb-1 flex items-center justify-between font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-                  <span>{label}</span>
-                  <span>
-                    {channel.bands.length} bands
-                    {Math.abs(channel.gainTrimDb) > 1e-9
-                      ? ` · trim ${channel.gainTrimDb.toFixed(1)} dB`
-                      : ''}
-                  </span>
-                </p>
-                <ResponseCurve
-                  measured={channel.measured}
-                  target={channel.target}
-                  response={channel.corrected}
-                  height={180}
-                  showLegend={false}
-                  ariaLabel={`${label} predicted response before and after against the target`}
-                />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <ResponseCurve
-            measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
-            target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
-            response={design?.after ?? []}
-            height={224}
-            showLegend={false}
-            ariaLabel="Predicted before and after response against the target"
-          />
-        )}
-        {state.draft.setup.channelMode === 'both' && (
-          <p>Summed response · correction applies to both channels</p>
-        )}
-        <SeriesLegend
-          items={[
-            { label: 'before', colour: 'var(--nf-color-chart-series-measured)', dashed: true },
-            { label: 'target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
-            { label: 'after', colour: 'var(--nf-color-chart-series-corrected)' },
-          ]}
-        />
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[var(--nf-color-feedback-warning)]">
-            <span
-              className="inline-block h-2.5 w-4 rounded-sm"
-              style={{
-                background:
-                  'repeating-linear-gradient(135deg, var(--nf-color-feedback-warning) 0 1px, transparent 1px 4px)',
-              }}
-              aria-hidden="true"
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
+        <Panel title="Predicted at your seat" right={STRENGTH_PRESETS[correction.strength].label}>
+          {design?.room?.channels ? (
+            <div className="grid gap-3 md:grid-cols-2" data-testid="design-channels">
+              {(state.draft.setup.channelMode === 'both'
+                ? ([['Summed', design.room.channels.left]] as const)
+                : ([
+                    ['Left', design.room.channels.left],
+                    ['Right', design.room.channels.right],
+                  ] as const)
+              ).map(([label, channel]) => (
+                <div key={label}>
+                  <p className="mb-1 flex items-center justify-between font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
+                    <span>{label}</span>
+                    <span>
+                      {channel.bands.length} bands
+                      {Math.abs(channel.gainTrimDb) > 1e-9
+                        ? ` · trim ${channel.gainTrimDb.toFixed(1)} dB`
+                        : ''}
+                    </span>
+                  </p>
+                  <ResponseCurve
+                    measured={channel.measured}
+                    target={channel.target}
+                    response={channel.corrected}
+                    height={180}
+                    showLegend={false}
+                    ariaLabel={`${label} predicted response before and after against the target`}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <ResponseCurve
+              measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
+              target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
+              response={design?.after ?? []}
+              height={224}
+              showLegend={false}
+              ariaLabel="Predicted before and after response against the target"
             />
-            60–90 Hz: uncertain, left uncorrected
-          </span>
-          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-            Abstention zones are hatched, not silently omitted.
-          </span>
-        </div>
-        {busy && (
-          <div className="mt-3">
-            <ProgressBar value={state.progress} label="Design progress" />
-            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              Solving band {Math.max(1, Math.round((state.progress / 100) * 14))} of 14 · previous
-              filter stays active.
-            </p>
+          )}
+          {state.draft.setup.channelMode === 'both' && (
+            <p>Summed response · correction applies to both channels</p>
+          )}
+          <div data-testid="design-legend">
+            <SeriesLegend
+              items={[
+                { label: 'Predicted', colour: 'var(--nf-color-chart-series-corrected)' },
+                { label: 'Target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
+                { label: 'Measured', colour: 'var(--nf-color-chart-series-measured)' },
+              ]}
+            />
           </div>
-        )}
-      </Panel>
+          {busy && (
+            <div className="mt-3">
+              <ProgressBar value={state.progress} label="Design progress" />
+              <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                Solving band {Math.max(1, Math.round((state.progress / 100) * 14))} of 14 · previous
+                filter stays active.
+              </p>
+            </div>
+          )}
+        </Panel>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Advanced" right="optional">
-          <Details summary="Limits, amount and latency" testId="strength-advanced">
+        <Panel title="Correction range">
+          <dl>
+            <KV label="Range" value={rangeText(range)} />
+            <KV label="Mic" value={micValue} />
+          </dl>
+          <RangeLine
+            phoneWithoutFile={phoneWithoutFile}
+            calibrated={state.draft.importedMic != null}
+            fullRange={correction.fullRange === true}
+            range={range}
+            onFullRange={(fullRange) => setCorrection({ fullRange })}
+          />
+          <Details summary="Advanced" testId="strength-advanced">
             <div className="grid grid-cols-3 gap-2">
               {[
                 ['boostLfDb', 'Boost < 200 Hz', 0, 12],
@@ -270,59 +286,59 @@ export function DesignStep({ state, engine }: StepProps) {
             </div>
           </Details>
         </Panel>
-
-        <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
-          <div className="flex items-baseline gap-2">
-            <span className="font-mono text-[24px] font-medium tabular-nums">
-              {design ? design.latencyMs.toFixed(1) : '—'}
-            </span>
-            <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              ms latency
-            </span>
-            <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px]">
-              Minimum phase
-            </span>
-          </div>
-          <dl className="mt-2" data-testid="design-summary">
-            <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
-            <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
-            <KV
-              label="Abstained"
-              value={
-                !design
-                  ? '—'
-                  : design.abstainedHz
-                    ? `${design.abstainedHz[0]}–${design.abstainedHz[1]} Hz`
-                    : 'none'
-              }
-              warn={Boolean(design?.abstainedHz)}
-            />
-            <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
-            <KV
-              label="L/R level match"
-              value={
-                design?.room?.channels?.levelMatchDb != null
-                  ? `${design.room.channels.levelMatchDb >= 0 ? '+' : ''}${design.room.channels.levelMatchDb.toFixed(1)} dB`
-                  : '—'
-              }
-            />
-            <KV
-              label="L/R delay match"
-              value={
-                design?.room?.channels?.delayMatchMs != null
-                  ? `${design.room.channels.delayMatchMs >= 0 ? '+' : ''}${design.room.channels.delayMatchMs.toFixed(2)} ms`
-                  : '—'
-              }
-            />
-          </dl>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => void engine.designCorrection()} disabled={busy}>
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              {busy ? 'Designing…' : design ? 'Redesign' : 'Design correction'}
-            </Button>
-          </div>
-        </Panel>
       </div>
+
+      <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
+        <div className="flex items-baseline gap-2">
+          <span className="font-mono text-[24px] font-medium tabular-nums">
+            {design ? design.latencyMs.toFixed(1) : '—'}
+          </span>
+          <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+            ms latency
+          </span>
+          <span className="ml-auto rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px]">
+            Minimum phase
+          </span>
+        </div>
+        <dl className="mt-2" data-testid="design-summary">
+          <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
+          <KV label="Max boost" value={design ? `+${design.maxBoostDb.toFixed(1)} dB` : '—'} />
+          <KV
+            label="Abstained"
+            value={
+              !design
+                ? '—'
+                : design.abstainedHz
+                  ? `${design.abstainedHz[0]}–${design.abstainedHz[1]} Hz`
+                  : 'none'
+            }
+            warn={Boolean(design?.abstainedHz)}
+          />
+          <KV label="Bands" value={design ? `${design.bands} · IIR` : '—'} />
+          <KV
+            label="L/R level match"
+            value={
+              design?.room?.channels?.levelMatchDb != null
+                ? `${design.room.channels.levelMatchDb >= 0 ? '+' : ''}${design.room.channels.levelMatchDb.toFixed(1)} dB`
+                : '—'
+            }
+          />
+          <KV
+            label="L/R delay match"
+            value={
+              design?.room?.channels?.delayMatchMs != null
+                ? `${design.room.channels.delayMatchMs >= 0 ? '+' : ''}${design.room.channels.delayMatchMs.toFixed(2)} ms`
+                : '—'
+            }
+          />
+        </dl>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Button size="sm" onClick={() => void engine.designCorrection()} disabled={busy}>
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            {busy ? 'Designing…' : design ? 'Redesign' : 'Design correction'}
+          </Button>
+        </div>
+      </Panel>
 
       {design?.room && (
         <div data-testid="design-room">
@@ -414,45 +430,59 @@ export function DesignStep({ state, engine }: StepProps) {
 
 function rangeText({ minHz, maxHz }: { minHz: number; maxHz: number }) {
   const hz = (value: number) => (value >= 1000 ? `${value / 1000} kHz` : `${value} Hz`)
-  return `${hz(minHz)}–${hz(maxHz)}`
+  return maxHz < 1000 ? `${minHz}–${maxHz} Hz` : `${hz(minHz)}–${hz(maxHz)}`
 }
 
 /** The range the correction covers, set by the mic (plan W11). */
 function RangeLine({
   phoneWithoutFile,
+  calibrated,
   fullRange,
   range,
   onFullRange,
 }: {
   phoneWithoutFile: boolean
+  calibrated: boolean
   fullRange: boolean
   range: { minHz: number; maxHz: number }
   onFullRange: (fullRange: boolean) => void
 }) {
   return (
-    <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2">
-      <p className="text-[11px] leading-4" data-testid="strength-range">
-        Corrects {rangeText(range)}
-        {phoneWithoutFile && !fullRange ? ': the bass, where a phone mic is reliable.' : '.'}
+    <>
+      <p
+        className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+        data-testid="strength-range"
+      >
+        {calibrated
+          ? 'Your mic has a calibration file, so correction covers the full range.'
+          : phoneWithoutFile && !fullRange
+            ? 'Phone mic without a calibration file: correction stays in the bass.'
+            : `Corrects ${rangeText(range)}.`}
       </p>
       {phoneWithoutFile && (
-        <label className="mt-1.5 flex cursor-pointer items-start gap-2">
-          <Checkbox
-            checked={fullRange}
-            onCheckedChange={(value) => onFullRange(value === true)}
-            aria-label="Correct the full range"
-          />
-          <span className="text-[11px] leading-4">
-            Correct the full range
-            {fullRange && (
-              <span className="block text-[var(--nf-color-feedback-warning)]">
-                Without a calibration file a phone mic can be several dB off above the bass, so
-                treble filters may make things worse.
-              </span>
-            )}
-          </span>
-        </label>
+        <>
+          <div className="mt-2 flex items-start gap-2">
+            <Checkbox
+              id="design-full-range"
+              checked={fullRange}
+              onCheckedChange={(value) => onFullRange(value === true)}
+            />
+            <label htmlFor="design-full-range" className="text-[11px] leading-4">
+              Use full range
+            </label>
+          </div>
+          <div
+            className="nf-notice mt-2 flex items-start gap-2 px-3 py-2"
+            data-tone="warning"
+            role="note"
+          >
+            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <p className="text-[11px] leading-4">
+              Phone mics vary above 350 Hz. Full range can make the sound worse.
+            </p>
+          </div>
+        </>
       )}
-    </div>
+    </>
   )
 }

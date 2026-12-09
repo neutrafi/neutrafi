@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Panel, KV, Hint, ProgressBar, SeriesLegend, type StepProps } from './shared'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -8,13 +9,47 @@ import { activePoints, capturedPoints } from '@/lib/survey'
 /* Step 7 — Analysis                                                  */
 /* ------------------------------------------------------------------ */
 
+/** "Right 0.12 ms later" from a signed L−R arrival difference. */
+function arrivalText(delayMatchMs: number | null | undefined): string {
+  if (delayMatchMs == null || !Number.isFinite(delayMatchMs)) return '—'
+  if (Math.abs(delayMatchMs) < 0.005) return 'Matched'
+  return `${delayMatchMs > 0 ? 'Right' : 'Left'} ${Math.abs(delayMatchMs).toFixed(2)} ms later`
+}
+
+/** "Right +0.8 dB" from a signed L−R level difference. */
+function levelText(levelMatchDb: number | null | undefined): string {
+  if (levelMatchDb == null || !Number.isFinite(levelMatchDb)) return '—'
+  if (Math.abs(levelMatchDb) < 0.05) return 'Matched'
+  return `${levelMatchDb > 0 ? 'Left' : 'Right'} +${Math.abs(levelMatchDb).toFixed(1)} dB`
+}
+
 export function AnalysisStep({ state, engine }: StepProps) {
   const analysis = state.analysis
   const room = analysis?.room
+  const captured = capturedPoints(state)
   const active = activePoints(state).length
+  /** The spot the person unticked last, for the "left out" notice and Undo. */
+  const [lastExcluded, setLastExcluded] = useState<string | null>(null)
+  const excludedPoint = lastExcluded
+    ? state.draft.points.find((point) => point.id === lastExcluded && !point.active)
+    : null
+  const toggleSpot = (id: string) => {
+    const point = state.draft.points.find((candidate) => candidate.id === id)
+    setLastExcluded(point?.active ? id : null)
+    engine.togglePoint(id)
+  }
+  const micName =
+    state.draft.importedMic?.model ??
+    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
+    state.draft.setup.input ??
+    '—'
+  const micValue =
+    micName === '—'
+      ? '—'
+      : `${micName} · ${state.draft.importedMic ? 'calibrated' : 'uncalibrated'}`
   if (!analysis) {
     return (
-      <Panel title="Analysing points" right={`${capturedPoints(state).length} captured`}>
+      <Panel title="Analysing points" right={`${captured.length} captured`}>
         <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
           Windowing, drift checks and the field model take a few seconds.
         </p>
@@ -28,166 +63,159 @@ export function AnalysisStep({ state, engine }: StepProps) {
     )
   }
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
-      <Panel title="Response" right="1/3 oct smoothing · 20 Hz – 20 kHz">
-        <ResponseCurve
-          measured={analysis.measuredLeft}
-          measuredChannel={state.draft.setup.channelMode === 'both' ? undefined : 'left'}
-          target={analysis.target}
-          response={state.draft.setup.channelMode === 'both' ? [] : analysis.measuredRight}
-          responseChannel="right"
-          height={252}
-          showLegend={false}
-          ariaLabel={
-            state.draft.setup.channelMode === 'both'
-              ? 'Summed response against the target'
-              : 'Measured left and right response against the target'
-          }
-        />
-        <SeriesLegend
-          items={[
-            {
-              label: state.draft.setup.channelMode === 'both' ? 'summed' : 'measured L',
-              colour:
-                state.draft.setup.channelMode === 'both'
-                  ? 'var(--nf-color-chart-series-measured)'
-                  : 'var(--nf-color-chart-series-left)',
-            },
-            { label: 'target', colour: 'var(--nf-color-chart-series-target)', dashed: true },
-            ...(state.draft.setup.channelMode === 'both'
-              ? []
-              : [{ label: 'measured R', colour: 'var(--nf-color-chart-series-right)' }]),
-          ]}
-        />
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--nf-color-border-subtle)] pt-2">
-          <span className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-            Uncertainty {analysis.uncertaintyHighDb.toFixed(1)} dB above 200 Hz · coverage{' '}
-            {Math.round(analysis.coverage * 100)}%
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => engine.addPoints()}>
-            Add points
-          </Button>
-        </div>
-      </Panel>
-
-      <div className="flex flex-col gap-4">
-        <Panel title="Impulse response" right={room ? room.source : 'not measured'}>
-          {room && (
-            <div className="flex h-16 items-end gap-0.5" aria-hidden="true">
-              {Array.from({ length: 40 }, (_, index) => {
-                const tail = Math.exp(-index / 9)
-                const amplitude = (index === 0 ? 1 : 0.55 * tail) * (index % 3 === 0 ? 1 : 0.55)
-                return (
+    <div className="space-y-4">
+      <p className="nf-meta text-right" data-testid="results-meta">
+        {captured.length} spots · {active} included
+      </p>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
+        <Panel title="Response at your spots" right="1/6 octave smoothing">
+          <ResponseCurve
+            measured={analysis.measuredLeft}
+            measuredChannel={state.draft.setup.channelMode === 'both' ? undefined : 'left'}
+            response={state.draft.setup.channelMode === 'both' ? [] : analysis.measuredRight}
+            responseChannel="right"
+            height={252}
+            showLegend={false}
+            ariaLabel={
+              state.draft.setup.channelMode === 'both'
+                ? 'Summed response at your spots'
+                : 'Left and right average response at your spots'
+            }
+          />
+          <SeriesLegend
+            items={
+              state.draft.setup.channelMode === 'both'
+                ? [{ label: 'summed', colour: 'var(--nf-color-chart-series-measured)' }]
+                : [
+                    { label: 'Left average', colour: 'var(--nf-color-chart-series-left)' },
+                    { label: 'Right average', colour: 'var(--nf-color-chart-series-right)' },
+                  ]
+            }
+          />
+          <Hint>Graphs show every spot the same weight.</Hint>
+          <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2">
+            <p className="nf-eyebrow">Room modes</p>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {analysis.modes.length > 0 ? (
+                analysis.modes.map((mode) => (
                   <span
-                    key={index}
-                    className="w-full rounded-full"
-                    style={{
-                      height: `${Math.max(2, amplitude * 100)}%`,
-                      background:
-                        index === 0
-                          ? 'var(--nf-color-chart-series-corrected)'
-                          : 'var(--nf-color-chart-series-measured)',
-                    }}
-                  />
-                )
-              })}
-            </div>
-          )}
-          <dl className="mt-2">
-            <KV
-              label="Direct"
-              value={
-                room?.directDelayMs !== null && room?.directDelayMs !== undefined
-                  ? `${room.directDelayMs.toFixed(2)} ms`
-                  : '—'
-              }
-            />
-            <KV
-              label="Signal vs noise"
-              value={room?.snrDb != null ? `${room.snrDb.toFixed(0)} dB` : '—'}
-            />
-            <KV label="RT60" value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`} />
-          </dl>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {(room?.modes ?? analysis.modes).map((mode) => (
-              <span
-                key={mode.hz}
-                className="nf-badge !h-5 !px-2 !text-[10.5px]"
-                data-tone="warning"
-              >
-                {mode.hz} Hz · {mode.gainDb.toFixed(1)} dB
-              </span>
-            ))}
-          </div>
-          {room && room.rt60Bands.length > 0 && (
-            <div
-              className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2"
-              data-testid="room-analysis"
-            >
-              <p className="nf-eyebrow">RT60 bands</p>
-              <div className="mt-1 flex flex-wrap gap-1.5">
-                {room.rt60Bands.map((band) => (
-                  <span
-                    key={band.centerHz}
-                    className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
+                    key={mode.hz}
+                    className="nf-badge !h-5 !px-2 !text-[10.5px]"
+                    data-tone="warning"
                   >
-                    {band.centerHz} Hz · {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
+                    {mode.hz} Hz · {mode.gainDb >= 0 ? '+' : '−'}
+                    {Math.abs(mode.gainDb).toFixed(1)} dB
                   </span>
-                ))}
-              </div>
-              {room.notes.map((note) => (
-                <p
-                  key={note}
-                  className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
-                >
-                  {note}
-                </p>
-              ))}
+                ))
+              ) : (
+                <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                  —
+                </span>
+              )}
             </div>
-          )}
-          {analysis.overfitRisk && (
-            <Hint warn>
-              Held-out error is higher than training error. Add points before designing.
-            </Hint>
-          )}
+            <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              Peaks are corrected first. Narrow dips are left alone.
+            </p>
+          </div>
         </Panel>
 
-        <Panel title="Points" right={`${analysis.captured} points · ${analysis.excluded} excluded`}>
-          <ul className="space-y-1.5">
-            {state.draft.points
-              .filter((point) => point.captured)
-              .map((point) => (
-                <li key={point.id} className="flex items-center gap-2">
+        <div className="flex flex-col gap-4">
+          <Panel title="Room">
+            <dl>
+              <KV
+                label="RT60 (500 Hz–2 kHz)"
+                value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`}
+              />
+              <KV label="Arrival difference" value={arrivalText(analysis.delayMatchMs)} />
+              <KV label="Level difference" value={levelText(analysis.levelMatchDb)} />
+              <KV label="Mic" value={micValue} />
+            </dl>
+            {room && room.rt60Bands.length > 0 && (
+              <div
+                className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2"
+                data-testid="room-analysis"
+              >
+                <p className="nf-eyebrow">RT60 bands</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {room.rt60Bands.map((band) => (
+                    <span
+                      key={band.centerHz}
+                      className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
+                    >
+                      {band.centerHz} Hz ·{' '}
+                      {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
+                    </span>
+                  ))}
+                </div>
+                {room.notes.map((note) => (
+                  <p
+                    key={note}
+                    className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
+                  >
+                    {note}
+                  </p>
+                ))}
+              </div>
+            )}
+          </Panel>
+
+          <Panel title="Spots" right={`${active} of ${captured.length} included`}>
+            {excludedPoint && (
+              <div className="nf-notice mb-2.5 flex items-center gap-2 px-3 py-2" role="status">
+                <p className="flex-1 text-[11px] leading-4">
+                  Spot {excludedPoint.label} left out. Average updated.
+                </p>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  data-testid="spot-excluded-undo"
+                  onClick={() => toggleSpot(excludedPoint.id)}
+                >
+                  Undo
+                </Button>
+              </div>
+            )}
+            <ul className="space-y-1.5">
+              {captured.map((point, index) => (
+                <li
+                  key={point.id}
+                  className="flex items-center gap-2"
+                  data-testid={`spot-row-${point.id}`}
+                >
                   <Checkbox
                     id={`point-${point.id}`}
                     checked={point.active}
-                    onCheckedChange={() => engine.togglePoint(point.id)}
-                    aria-label={`Include point ${point.label}`}
+                    onCheckedChange={() => toggleSpot(point.id)}
+                    aria-label={`Include spot ${point.label}`}
                   />
                   <label
                     htmlFor={`point-${point.id}`}
                     className="flex-1 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
-                  >
-                    p{point.label} · {point.note ?? 'sample'}
-                  </label>
-                  <span
-                    className="font-mono text-[11px]"
                     style={{
-                      color: point.active
-                        ? 'var(--nf-color-feedback-live)'
-                        : 'var(--nf-color-feedback-warning)',
+                      color: point.active ? undefined : 'var(--nf-color-text-tertiary)',
                     }}
                   >
-                    {point.active ? 'active' : 'excluded'}
-                  </span>
+                    Spot {point.label}
+                    {index === 0 ? ' · seat' : ''}
+                  </label>
                 </li>
               ))}
-          </ul>
-          <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Needs {Math.max(3, active)} active points. Excluding recomputes the average and the
-            coverage map; undo lasts 10 s.
-          </p>
-        </Panel>
+            </ul>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                Unticked spots are left out of the average.
+              </p>
+              <Button variant="ghost" size="sm" onClick={() => engine.addPoints()}>
+                Add points
+              </Button>
+            </div>
+            {analysis.overfitRisk && (
+              <Hint warn>
+                Held-out error is higher than training error. Add points before designing.
+              </Hint>
+            )}
+          </Panel>
+        </div>
       </div>
     </div>
   )

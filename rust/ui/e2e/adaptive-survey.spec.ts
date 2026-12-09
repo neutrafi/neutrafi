@@ -51,7 +51,9 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
     'true',
   )
   await strength.getByRole('button', { name: 'Gentle' }).click()
-  await expect(page.getByTestId('strength-description')).toContainText('8 bands')
+  await expect(page.getByTestId('strength-description')).toContainText(
+    'Up to +1.5 dB boost, −6 dB cut',
+  )
   await expect(page.locator('details[data-testid="strength-advanced"]')).not.toHaveAttribute(
     'open',
     '',
