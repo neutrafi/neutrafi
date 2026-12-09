@@ -1,5 +1,6 @@
 import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from '@/lib/strength'
-import { formatTargetDb, presetById } from '@/lib/target'
+import { roomPresetName } from '@/lib/roomTargets'
+import { formatTargetDb } from '@/lib/target'
 import type { SurveyState } from '@/lib/survey'
 
 /** "20 Hz–10 kHz" */
@@ -9,7 +10,7 @@ export function rangeText({ minHz, maxHz }: { minHz: number; maxHz: number }): s
 }
 
 export function targetName(state: SurveyState): string {
-  return presetById(state.draft.targetPreset).name
+  return roomPresetName(state.draft.roomTarget.preset)
 }
 
 export function strengthName(state: SurveyState): string {

@@ -15,7 +15,7 @@ describe('filterRows', () => {
       } as CorrectionDesign,
     }
     expect(filterRows(state)).toEqual([
-      ['Target', 'Preference'],
+      ['Target', 'Living-room warm'],
       ['Strength', 'Normal'],
       ['Range', '20 Hz–10 kHz'],
       ['Bands', '12'],
