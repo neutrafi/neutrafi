@@ -11,7 +11,7 @@ CI jobs skip themselves while the repository is private and start on their own o
 1. Run `cargo deny check` in `rust/` and fix every failure, so the first public CI run passes.
 2. Settings → Code security: enable private vulnerability reporting (SECURITY.md links to it), secret scanning and push protection.
 3. Settings → Branches: protect `main`. Require a pull request and the CI checks (`test`, `frontend`, `workspace`, `deny`, `plugin IPC`, `mobile`). Allow administrators to bypass if you still push directly.
-4. Settings → General → Social preview: upload `design/brand/logo/banners/github-social-preview-1280x640.png`.
+4. Settings → General → Social preview: upload `docs/assets/social-preview.png`.
 5. Set the repository homepage once the site in `site/` is deployed.
 6. Turn Dependabot version updates on: delete every `open-pull-requests-limit: 0` line in `.github/dependabot.yml`.
 

@@ -1,4 +1,4 @@
-<p align="center"><img src="design/brand/logo/banners/github-readme-header-1280x320.png" alt="Neutrafi: system-wide EQ with room and headphone correction" width="100%"></p>
+<p align="center"><img src="docs/assets/readme-header.png" alt="Neutrafi: system-wide EQ with room and headphone correction" width="100%"></p>
 
 # Neutrafi
 
@@ -36,6 +36,8 @@ cd ui && npm ci && npm run tauri:dev
 [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
 
 [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
+
+Design sources (the FigCraft design file, design tokens, icon set and brand assets) live in the private `neutrafi/neutrafi-design` repository. Maintainers clone it into `design/`, which this repository ignores; paths such as `design/icons/svg/app-mark.svg` in code comments refer to that checkout.
 
 ## License
 
