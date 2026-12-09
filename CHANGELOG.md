@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
 - The profile chip shows how long ago a room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
 - A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the Sound page without measuring again.
+- A custom room target: start from a card, drag or add points, import a REW or CSV house curve and export it as REW text.
 - Listen before applying: a level-matched Before/After compare on whatever is playing, and an optional five-round blind test.
 - During a phone measurement the phone shows each survey step and can answer it: confirm the setup, choose the area, skip or stop, remove spots, pick the target and strength, compare and run the blind test.
 
