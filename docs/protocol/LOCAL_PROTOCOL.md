@@ -645,10 +645,30 @@ Sent when the survey step or its data changes, at most 4 per second (coalesced).
 | `revision` | integer | yes | Increases with every view change. Actions carry it back. |
 | `view` | enum | yes | One of the view ids below. |
 | `actions` | array of action ids | yes | Actions the desktop accepts now. The phone shows only these. |
-| `data` | object | yes | View-specific; shapes are fixed in W15 together with the D2 phone boards. |
+| `data` | object | yes | View-specific, see the table below. |
 
 View ids: `setup_confirm`, `speakers`, `levels`, `area`, `measure`, `results`,
 `target`, `strength`, `listen`, `apply`, `done`, `error`.
+
+The desktop writes every user-facing string, so the phone stays a thin
+renderer. Every `data` object carries `title` (string) and may carry `body`
+(string). Readers ignore fields they do not know. Lengths are in metres on the
+phone's schematic room map, which is 6 × 4 m with the left speaker at
+(1.1, 0.7) and the right at (4.9, 0.7); `position_update` uses the same map.
+
+| View | Extra `data` fields |
+|---|---|
+| `setup_confirm` | `rows`: array of `{ label, value, warn? }` (strings, `warn` boolean) |
+| `speakers` | `speakers`: array of `{ side: "left" \| "right", state: "waiting" \| "listening" \| "found" \| "failed" }`; `spacingM?` number |
+| `levels` | `prompt` string; `meter?` `{ levelDb: number, tone: "good" \| "warn" \| "bad" }` |
+| `area` | `choices`: array of `{ area: "seat" \| "sofa", label, description }`; `selected?` area |
+| `measure` | `status` string; `spots` `{ captured, min, max }` (integers); `settled` boolean; `rings`: array of `{ xM, yM, radiusM, state: "next" \| "todo" \| "done" }` |
+| `results` | `lines`: array of strings; `spots`: array of `{ pointId, label, excluded }` |
+| `target` | `cards`: array of `{ id, name, description, selected }`; `fineTune` `{ bassDb, trebleDb }`; `addons` `{ night, dialogue }` (booleans) |
+| `strength` | `choices`: array of `{ strength: "gentle" \| "normal" \| "strong", label, description }`; `selected` strength; `rangeNote?` string |
+| `listen` | `side`: `"a"` \| `"b"`; `labels` `{ a, b }`; `blind?` `{ trialId, trial, trials }` (`trial` 1-based) |
+| `apply` | `status`: `"saving"` \| `"activating"` \| `"verifying"` \| `"verified"` \| `"marginal"` \| `"failed"` \| `"worse"` |
+| `done`, `error` | none beyond `title` and `body` |
 
 #### `mic_stream_request`
 
