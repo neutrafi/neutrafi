@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { startDetailed } from './survey-helpers'
+import { startSurvey } from './survey-helpers'
 
 test.describe.configure({ timeout: 60_000 })
 
@@ -85,8 +85,8 @@ test('calibrate and check surfaces have no serious or critical violations', asyn
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
   await expectNoSeriousViolations(page)
 
-  await startDetailed(page)
-  await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
+  await startSurvey(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
   await expectNoSeriousViolations(page)
 
   await page.getByRole('button', { name: 'Exit measurement' }).click()

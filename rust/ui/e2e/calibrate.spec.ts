@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { startDetailed } from './survey-helpers'
+import { captureSpots, continueTo, startSurvey } from './survey-helpers'
 
 const SYNTHETIC_PARAMETRIC = `Preamp: -6.0 dB
 Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.700
@@ -13,57 +13,34 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('completes the mock speaker and room survey end to end', async ({ page }) => {
-  await startDetailed(page)
-  await expect(page.getByTestId('room-survey')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
+  await startSurvey(page)
+  await expect(page.getByRole('heading', { level: 1, name: 'Confirm setup' })).toBeVisible()
 
   // The survey hides the tab row; Exit measurement is always available.
   await expect(page.getByRole('tab', { name: 'Home' })).toHaveCount(0)
 
-  await page.getByTestId('survey-primary').click()
-  await expect(page.getByRole('heading', { name: 'Microphone' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Level & noise' })).toBeVisible()
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
   await page.getByRole('button', { name: 'Check level' }).click()
   await expect(page.getByTestId('level-state')).toContainText('Good')
-  await page.getByTestId('survey-primary').click()
 
-  await expect(page.getByRole('heading', { name: 'Reference points' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Sample points' })).toBeVisible()
+  await continueTo(page, 'Where do you listen?')
   await expect(page.getByRole('img', { name: /Top-down room map/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Start capturing' }).click()
 
-  await expect(page.getByRole('heading', { name: 'Measuring' })).toBeVisible()
-  for (let index = 0; index < 3; index += 1) {
-    const capture = page.getByRole('button', { name: 'Capture now' })
-    await expect(capture).toBeEnabled()
-    await capture.click()
-    await expect(page.getByTestId('survey-primary')).toBeVisible()
-    await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  }
-  await expect(page.getByTestId('survey-primary')).toHaveText('Finish with 3 points')
-  await page.getByTestId('survey-primary').click()
+  await continueTo(page, 'Measure')
+  await captureSpots(page, 0, 5)
+  await page.getByTestId('stop-here').click()
 
-  await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible()
+  await continueTo(page, 'Choose your target')
+  await continueTo(page, 'Correction strength')
   await page.getByRole('button', { name: 'Design correction' }).click()
   await expect(page.getByRole('button', { name: 'Redesign' })).toBeVisible()
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
+  await continueTo(page, 'Listen')
+  await continueTo(page, 'Apply')
   await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
   await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
   await page.getByTestId('survey-primary').click()
 
@@ -72,14 +49,12 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByTestId('hub-draft')).toHaveCount(0)
 })
 
-test('opens the phone hand-off sheet from Points onward', async ({ page }) => {
-  await startDetailed(page)
-  await expect(page.getByRole('heading', { name: 'Setup' })).toBeVisible()
-  // Go to Points quickly: Setup → Mic → Level → Anchors → Points.
-  for (let step = 0; step < 4; step += 1) {
-    await page.getByTestId('survey-primary').click()
-  }
-  await expect(page.getByRole('heading', { name: 'Sample points' })).toBeVisible()
+test('opens the phone hand-off sheet from the area step onward', async ({ page }) => {
+  await startSurvey(page)
+  // Setup → Speakers → Levels → Area.
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
+  await continueTo(page, 'Where do you listen?')
   await page.getByRole('button', { name: 'Continue on phone' }).last().click()
   const sheet = page.getByTestId('phone-handoff-sheet')
   await expect(sheet).toBeVisible()
@@ -91,14 +66,13 @@ test('opens the phone hand-off sheet from Points onward', async ({ page }) => {
 })
 
 test('moves the step rail with the keyboard and keeps a cancelled draft', async ({ page }) => {
-  await startDetailed(page)
-  await page.getByTestId('survey-primary').click()
-  await expect(page.getByRole('heading', { name: 'Microphone' })).toBeVisible()
+  await startSurvey(page)
+  await continueTo(page, 'Find your speakers')
 
-  const micStep = page.getByRole('button', { name: /Step 2 of 11: Mic/ })
-  await micStep.focus()
+  const speakersStep = page.getByRole('button', { name: /Step 2 of 10: Speakers/ })
+  await speakersStep.focus()
   await page.keyboard.press('ArrowLeft')
-  await expect(page.getByRole('button', { name: /Step 1 of 11: Setup/ })).toHaveAttribute(
+  await expect(page.getByRole('button', { name: /Step 1 of 10: Setup/ })).toHaveAttribute(
     'aria-current',
     'step',
   )
@@ -156,29 +130,22 @@ test('shows the line-numbered import error in the browser mock', async ({ page }
 
 test('runs the simulated demo room through nf-room and saves it', async ({ page }) => {
   await page.getByRole('button', { name: 'Try with a demo room' }).click()
-  await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
   await expect(page.getByTestId('room-analysis')).toBeVisible()
   await expect(page.getByTestId('room-analysis')).toContainText('RT60 bands')
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { level: 1, name: 'Target' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Design', exact: true })).toBeVisible()
+  await continueTo(page, 'Choose your target')
+  await continueTo(page, 'Correction strength')
   await page.getByRole('button', { name: /Design correction|Redesign/ }).click()
   await expect(page.getByTestId('design-room')).toBeVisible()
   await expect(page.getByTestId('design-bands')).toContainText('Hz')
   await expect(page.getByTestId('design-room')).toContainText('Boost / cut caps')
   await expect(page.getByTestId('design-room')).toContainText('Deviation 100–300 Hz')
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
+  await continueTo(page, 'Listen')
+  await continueTo(page, 'Apply')
   await expect(page.getByText('Demo room (simulated)', { exact: true }).first()).toBeVisible()
   await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
   await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
   await page.getByTestId('survey-primary').click()
 

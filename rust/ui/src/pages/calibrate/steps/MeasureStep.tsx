@@ -5,12 +5,15 @@ import { Button } from '@/components/ui/button'
 import { LevelMeter } from '@/components/calibrate/LevelMeter'
 import { RoomMap } from '@/components/calibrate/RoomMap'
 import {
-  budgetProgress,
+  MAX_SPOTS,
+  MIN_SPOTS,
   capturedPoints,
   channelLabel,
   pointChannelState,
   pointChannelsComplete,
   requiredChannels,
+  spotProgress,
+  stopRule,
   suggestedPoint,
 } from '@/lib/survey'
 
@@ -19,7 +22,8 @@ import {
 /* ------------------------------------------------------------------ */
 
 export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel: () => void }) {
-  const progress = budgetProgress(state)
+  const progress = spotProgress(state)
+  const stop = stopRule(state)
   const captured = capturedPoints(state).length
   const busy = state.busy === 'capture'
   const nextPoint = suggestedPoint(state)
@@ -36,7 +40,7 @@ export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel:
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,0.9fr)]">
       <Panel
         title={busy ? 'Capturing' : 'Ready to capture'}
-        right={nextPoint ? `Point ${captured + 1} of ${progress.budget}` : 'All points captured'}
+        right={nextPoint ? `Spot ${captured + 1} of ${progress.planned}` : 'All spots captured'}
       >
         <div className="flex items-baseline justify-between gap-2">
           <p className="font-mono text-[30px] font-medium tabular-nums">
@@ -107,6 +111,35 @@ export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel:
             </div>
           ))}
         </div>
+        <div
+          className="nf-notice mt-3 flex flex-wrap items-center gap-2 px-3 py-2 text-[11px] leading-4"
+          data-tone={stop.settled || stop.atCap ? 'live' : undefined}
+          data-testid="stop-status"
+          role="status"
+        >
+          <span className="flex-1">
+            {stop.settled
+              ? 'Results have settled. Continue to see them.'
+              : stop.atCap
+                ? stop.canStop
+                  ? `That is all ${MAX_SPOTS} spots. Continue to see the results.`
+                  : `No spots are left to measure. ${MIN_SPOTS} are needed.`
+                : stop.canStop
+                  ? 'More spots make the bass more reliable. You can stop here.'
+                  : `Measure at least ${MIN_SPOTS} spots. ${stop.captured} done.`}
+          </span>
+          {stop.canStop && !stop.settled && !stop.atCap && (
+            <Button
+              variant="secondary"
+              size="xs"
+              onClick={() => engine.finishEarly()}
+              disabled={busy}
+              data-testid="stop-here"
+            >
+              Stop here
+            </Button>
+          )}
+        </div>
         {summary?.accepted && (
           <p
             className="mt-3 flex items-start gap-1.5 nf-notice px-3 py-2 text-[11px] leading-4"
@@ -176,7 +209,7 @@ export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel:
       <div className="flex flex-col gap-4">
         <Panel
           title="This point"
-          right={nextPoint ? `${captured + 1} of ${progress.budget}` : 'done'}
+          right={nextPoint ? `${captured + 1} of ${progress.planned}` : 'done'}
         >
           <RoomMap points={state.draft.points} suggested={nextPoint} compact />
           <dl className="mt-2">
@@ -197,7 +230,7 @@ export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel:
           </p>
         </Panel>
 
-        <Panel title="Positions" right={`${captured} of ${progress.budget} captured`}>
+        <Panel title="Positions" right={`${captured} of ${progress.planned} captured`}>
           <ul className="space-y-1.5" data-testid="position-list">
             {state.draft.points.map((point) => {
               const channels = pointChannelState(state, point)

@@ -1,7 +1,6 @@
 import { Panel, KV, type StepProps } from './shared'
 import { useState } from 'react'
-import { Check, Volume2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Check } from 'lucide-react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { activePoints, capturedPoints } from '@/lib/survey'
 
@@ -89,24 +88,6 @@ export function ApplyStep({ state }: StepProps) {
               Profile saved. Verify to mark it confident.
             </p>
           )}
-        </Panel>
-
-        <Panel title="Compare preview" right="not saved">
-          <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            Level-matched corrected / bypassed.
-          </p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" disabled={!design}>
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Hold to bypass
-            </Button>
-            <span className="self-center rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
-              Preview 60 s
-            </span>
-          </div>
-          <dl className="mt-3">
-            <KV label="Safety gain" value={design ? `${design.safetyGainDb.toFixed(1)} dB` : '—'} />
-          </dl>
         </Panel>
       </div>
     </div>

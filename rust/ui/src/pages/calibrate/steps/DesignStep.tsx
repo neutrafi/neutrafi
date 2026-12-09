@@ -8,21 +8,20 @@ import {
   SeriesLegend,
   type StepProps,
 } from './shared'
-import { useState } from 'react'
-import { Sparkles, Volume2 } from 'lucide-react'
+import { Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { channelDelayFor, mockRoomCurve } from '@/lib/survey'
+import { channelDelayFor, mockRoomCurve, strengthCorrection } from '@/lib/survey'
+import { STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
 
 /* ------------------------------------------------------------------ */
 /* Step 9 — Design                                                    */
 /* ------------------------------------------------------------------ */
 
 export function DesignStep({ state, engine }: StepProps) {
-  const [preview, setPreview] = useState(false)
   const design = state.design
   const busy = state.busy === 'design'
   const correction = state.draft.correction
@@ -39,6 +38,27 @@ export function DesignStep({ state, engine }: StepProps) {
       (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
   return (
     <div className="space-y-4">
+      <Panel title="Strength" right={STRENGTH_PRESETS[correction.strength].label}>
+        <Segmented
+          label="Correction strength"
+          value={correction.strength}
+          options={(Object.keys(STRENGTH_PRESETS) as StrengthPreset[]).map((preset) => ({
+            value: preset,
+            label: STRENGTH_PRESETS[preset].label,
+          }))}
+          onChange={(preset) => setCorrection(strengthCorrection(preset))}
+        />
+        <p
+          className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+          data-testid="strength-description"
+        >
+          {STRENGTH_PRESETS[correction.strength].description} Up to +
+          {STRENGTH_PRESETS[correction.strength].maxBoostDb} dB boost, −
+          {STRENGTH_PRESETS[correction.strength].maxCutDb} dB cut,{' '}
+          {STRENGTH_PRESETS[correction.strength].maxBands} bands.
+        </p>
+      </Panel>
+
       <Panel
         title="Predicted"
         right={
@@ -127,120 +147,122 @@ export function DesignStep({ state, engine }: StepProps) {
       </Panel>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="Limits" right="defaults">
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              ['boostLfDb', 'Boost < 200 Hz', 0, 12],
-              ['boostHfDb', 'Boost > 200 Hz', 0, 9],
-              ['cutDb', 'Cut', -18, 0],
-            ].map(([key, label, min, max]) => (
-              <div key={String(key)}>
-                <FieldLabel htmlFor={`design-${String(key)}`}>{String(label)}</FieldLabel>
-                <div className="mt-1 flex items-center gap-1">
-                  <Input
-                    id={`design-${String(key)}`}
-                    type="number"
-                    min={Number(min)}
-                    max={Number(max)}
-                    step={0.5}
-                    value={correction[key as 'boostLfDb' | 'boostHfDb' | 'cutDb']}
-                    onChange={(event) =>
-                      setCorrection({ [key as string]: Number(event.target.value) })
-                    }
-                    className="h-8 font-mono text-[11px]"
-                  />
-                  <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                    dB
-                  </span>
+        <Panel title="Advanced" right="optional">
+          <Details summary="Limits, amount and latency" testId="strength-advanced">
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                ['boostLfDb', 'Boost < 200 Hz', 0, 12],
+                ['boostHfDb', 'Boost > 200 Hz', 0, 9],
+                ['cutDb', 'Cut', -18, 0],
+              ].map(([key, label, min, max]) => (
+                <div key={String(key)}>
+                  <FieldLabel htmlFor={`design-${String(key)}`}>{String(label)}</FieldLabel>
+                  <div className="mt-1 flex items-center gap-1">
+                    <Input
+                      id={`design-${String(key)}`}
+                      type="number"
+                      min={Number(min)}
+                      max={Number(max)}
+                      step={0.5}
+                      value={correction[key as 'boostLfDb' | 'boostHfDb' | 'cutDb']}
+                      onChange={(event) =>
+                        setCorrection({ [key as string]: Number(event.target.value) })
+                      }
+                      className="h-8 font-mono text-[11px]"
+                    />
+                    <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                      dB
+                    </span>
+                  </div>
                 </div>
+              ))}
+            </div>
+            <div className="mt-3">
+              <div className="flex items-baseline justify-between">
+                <label className="text-[11px] font-medium" htmlFor="design-amount">
+                  Amount
+                </label>
+                <span className="font-mono text-[11px]">{correction.amount}%</span>
               </div>
-            ))}
-          </div>
-          <div className="mt-3">
-            <div className="flex items-baseline justify-between">
-              <label className="text-[11px] font-medium" htmlFor="design-amount">
-                Amount
-              </label>
-              <span className="font-mono text-[11px]">{correction.amount}%</span>
-            </div>
-            <Slider
-              id="design-amount"
-              className="mt-2"
-              min={0}
-              max={100}
-              step={5}
-              value={[correction.amount]}
-              onValueChange={([amount]) => setCorrection({ amount })}
-              thumbLabel="Correction amount"
-            />
-            <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              0% equals bypass but keeps the filter. 100 / 75 / 50 snap.
-            </p>
-          </div>
-          <div className="mt-3 flex items-start gap-2">
-            <Checkbox
-              id="design-match-level"
-              checked={correction.matchLevel}
-              onCheckedChange={(checked) => setCorrection({ matchLevel: checked === true })}
-            />
-            <div>
-              <label htmlFor="design-match-level" className="text-[11px] font-medium">
-                Match L/R level (gain only)
-              </label>
-              <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Cuts the louder channel with one broad gain band.
-              </p>
-            </div>
-          </div>
-          <div className="mt-3 flex items-start gap-2">
-            <Checkbox
-              id="design-align-arrival"
-              checked={alignmentOn}
-              disabled={!canAlign}
-              onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })}
-            />
-            <div>
-              <label htmlFor="design-align-arrival" className="text-[11px] font-medium">
-                Align arrival times
-              </label>
-              <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                {canAlign
-                  ? `Measured L−R ${arrivalDifference.toFixed(2)} ms`
-                  : 'Requires a measured L/R difference of at most 20 ms.'}
-              </p>
-              {canAlign && (
-                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
-              )}
-            </div>
-          </div>
-          <div className="mt-3">
-            <p className="nf-label text-[11px]">Latency</p>
-            <div className="mt-1">
-              <Segmented
-                label="Latency mode"
-                value={correction.latency}
-                options={[
-                  {
-                    value: 'minimum',
-                    label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum',
-                  },
-                  {
-                    value: 'mixed',
-                    label: 'Mixed — planned',
-                    disabled: true,
-                    hint: 'Planned for a later version',
-                  },
-                  {
-                    value: 'linear',
-                    label: 'Linear — planned',
-                    disabled: true,
-                    hint: 'Planned for a later version',
-                  },
-                ]}
-                onChange={(latency) => setCorrection({ latency })}
+              <Slider
+                id="design-amount"
+                className="mt-2"
+                min={0}
+                max={100}
+                step={5}
+                value={[correction.amount]}
+                onValueChange={([amount]) => setCorrection({ amount })}
+                thumbLabel="Correction amount"
               />
+              <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                0% equals bypass but keeps the filter. 100 / 75 / 50 snap.
+              </p>
             </div>
-          </div>
+            <div className="mt-3 flex items-start gap-2">
+              <Checkbox
+                id="design-match-level"
+                checked={correction.matchLevel}
+                onCheckedChange={(checked) => setCorrection({ matchLevel: checked === true })}
+              />
+              <div>
+                <label htmlFor="design-match-level" className="text-[11px] font-medium">
+                  Match L/R level (gain only)
+                </label>
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  Cuts the louder channel with one broad gain band.
+                </p>
+              </div>
+            </div>
+            <div className="mt-3 flex items-start gap-2">
+              <Checkbox
+                id="design-align-arrival"
+                checked={alignmentOn}
+                disabled={!canAlign}
+                onCheckedChange={(checked) => setCorrection({ alignArrival: checked === true })}
+              />
+              <div>
+                <label htmlFor="design-align-arrival" className="text-[11px] font-medium">
+                  Align arrival times
+                </label>
+                <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                  {canAlign
+                    ? `Measured L−R ${arrivalDifference.toFixed(2)} ms`
+                    : 'Requires a measured L/R difference of at most 20 ms.'}
+                </p>
+                {canAlign && (
+                  <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">{`Left ${alignment.left.toFixed(2)} ms · Right ${alignment.right.toFixed(2)} ms`}</p>
+                )}
+              </div>
+            </div>
+            <div className="mt-3">
+              <p className="nf-label text-[11px]">Latency</p>
+              <div className="mt-1">
+                <Segmented
+                  label="Latency mode"
+                  value={correction.latency}
+                  options={[
+                    {
+                      value: 'minimum',
+                      label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum',
+                    },
+                    {
+                      value: 'mixed',
+                      label: 'Mixed — planned',
+                      disabled: true,
+                      hint: 'Planned for a later version',
+                    },
+                    {
+                      value: 'linear',
+                      label: 'Linear — planned',
+                      disabled: true,
+                      hint: 'Planned for a later version',
+                    },
+                  ]}
+                  onChange={(latency) => setCorrection({ latency })}
+                />
+              </div>
+            </div>
+          </Details>
         </Panel>
 
         <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
@@ -292,27 +314,6 @@ export function DesignStep({ state, engine }: StepProps) {
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               {busy ? 'Designing…' : design ? 'Redesign' : 'Design correction'}
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onPointerDown={() => setPreview(true)}
-              onPointerUp={() => setPreview(false)}
-              onPointerLeave={() => setPreview(false)}
-              onKeyDown={(event) => {
-                if (event.key === ' ' || event.key === 'Enter') setPreview(true)
-              }}
-              onKeyUp={() => setPreview(false)}
-              disabled={!design}
-              aria-pressed={preview}
-            >
-              <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Hold to bypass
-            </Button>
-            {preview && (
-              <span className="nf-badge !h-5 !px-2 !text-[10.5px]" data-tone="measuring">
-                Preview only, not saved
-              </span>
-            )}
           </div>
         </Panel>
       </div>

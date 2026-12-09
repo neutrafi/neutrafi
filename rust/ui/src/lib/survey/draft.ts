@@ -1,17 +1,24 @@
 import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
-import { BUDGET_BY_ID } from './types'
+import { DEFAULT_STRENGTH, STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
 import type {
+  CorrectionSettings,
   LevelReading,
   LevelState,
-  SurveyBudgetId,
+  SurveyArea,
   SurveyChannelMode,
   SurveyDraft,
   SurveyPoint,
   SurveySetup,
+  SurveyStepId,
 } from './types'
 
+/** Fewest active spots the analysis and spot exclusion accept. */
 export const MIN_POINTS = 3
+/** Spots measured before "Stop here" is offered (plan §10 settle rule). */
+export const MIN_SPOTS = 5
+/** The survey offers no more spots after this many (plan §10 settle rule). */
+export const MAX_SPOTS = 15
 
 export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
   'too-quiet': {
@@ -64,8 +71,27 @@ function makeId(): string {
   return `survey-${Date.now().toString(36)}`
 }
 
-export function makePoints(budget: SurveyBudgetId): SurveyPoint[] {
-  const positions: Array<[number, number, string]> = [
+/** Spot layouts in room metres; the seat is always first. */
+const SPOT_LAYOUTS: Record<SurveyArea, ReadonlyArray<[number, number, string]>> = {
+  // Seat cluster: every spot within 40 cm of the seat (plan §10).
+  seat: [
+    [3.0, 2.76, 'Seat'],
+    [2.6, 2.76, '40 cm left'],
+    [3.4, 2.76, '40 cm right'],
+    [3.0, 2.46, '30 cm forward'],
+    [3.0, 3.06, '30 cm back'],
+    [2.7, 2.46, 'Front left'],
+    [3.3, 2.46, 'Front right'],
+    [2.7, 3.06, 'Back left'],
+    [3.3, 3.06, 'Back right'],
+    [2.8, 2.76, '20 cm left'],
+    [3.2, 2.76, '20 cm right'],
+    [3.0, 2.61, '15 cm forward'],
+    [3.0, 2.91, '15 cm back'],
+    [3.0, 2.36, '40 cm forward'],
+    [3.0, 3.16, '40 cm back'],
+  ],
+  sofa: [
     [3.0, 2.76, 'Seat centre'],
     [2.05, 2.52, 'Left of seat'],
     [3.92, 2.58, 'Right of seat'],
@@ -81,9 +107,11 @@ export function makePoints(budget: SurveyBudgetId): SurveyPoint[] {
     [3.6, 1.35, 'Front far right'],
     [2.4, 3.9, 'Rear far left'],
     [3.6, 3.9, 'Rear far right'],
-  ]
-  const count = BUDGET_BY_ID[budget].points
-  return positions.slice(0, count).map(([x, y, note], index) => ({
+  ],
+}
+
+export function makePoints(area: SurveyArea): SurveyPoint[] {
+  return SPOT_LAYOUTS[area].slice(0, MAX_SPOTS).map(([x, y, note], index) => ({
     id: `p${index}`,
     label: String(index + 1),
     x,
@@ -96,17 +124,30 @@ export function makePoints(budget: SurveyBudgetId): SurveyPoint[] {
   }))
 }
 
+/** The correction limits a strength preset sets; Advanced can still edit them. */
+export function strengthCorrection(
+  strength: StrengthPreset,
+): Pick<CorrectionSettings, 'strength' | 'boostLfDb' | 'boostHfDb' | 'cutDb' | 'amount'> {
+  const preset = STRENGTH_PRESETS[strength]
+  return {
+    strength,
+    boostLfDb: preset.maxBoostDb,
+    boostHfDb: preset.maxBoostDb,
+    cutDb: -preset.maxCutDb,
+    amount: Math.round(preset.amount * 100),
+  }
+}
+
 export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
   const now = Date.now()
   return {
-    version: 1,
+    version: 2,
     id: makeId(),
     startedAt: now,
     updatedAt: now,
     name: 'Studio room',
     seat: 'Main seat',
-    budget: 'standard',
-    flow: 'detailed',
+    area: 'seat',
     micId: 'native',
     orientation: 0,
     setup: {
@@ -124,15 +165,12 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       timingMessage: 'Reference heard on both channels · 3.1 ms',
     },
     anchors: ['left', 'right'],
-    points: makePoints('standard'),
+    points: makePoints('seat'),
     finishedEarly: false,
     targetPreset: 'preference',
     targetValues: { ...DEFAULT_TARGET_VALUES },
     correction: {
-      boostLfDb: 6,
-      boostHfDb: 3,
-      cutDb: -12,
-      amount: 100,
+      ...strengthCorrection(DEFAULT_STRENGTH),
       latency: 'minimum',
       matchLevel: false,
       alignArrival: null,
@@ -178,7 +216,7 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
     ...base,
     ...draft,
     micId: normalizeMicId(draft.micId),
-    flow: draft.flow === 'quick' ? 'quick' : 'detailed',
+    area: draft.area === 'sofa' ? 'sofa' : 'seat',
     setup: {
       ...base.setup,
       ...savedSetup,
@@ -196,6 +234,56 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
     })),
     targetValues: { ...base.targetValues, ...(draft.targetValues ?? {}) },
     correction: { ...base.correction, ...(draft.correction ?? {}) },
+  }
+}
+
+/** Where each version-1 step continues in the version-2 survey. */
+const V1_STEPS: Record<string, SurveyStepId> = {
+  setup: 'setup',
+  mic: 'setup',
+  level: 'levels',
+  anchors: 'speakers',
+  points: 'area',
+  measure: 'measure',
+  analyze: 'results',
+  target: 'target',
+  design: 'strength',
+  apply: 'apply',
+  verify: 'apply',
+}
+
+/**
+ * Bring a stored draft to version 2, or return null when it cannot resume.
+ * Version-1 spots keep their ids, so their recordings restore as before; they
+ * used the wide layout, which is the sofa area now.
+ */
+export function migrateDraft(raw: unknown): SurveyDraft | null {
+  if (!raw || typeof raw !== 'object') return null
+  const stored = raw as Record<string, unknown>
+  if (typeof stored.id !== 'string' || !Array.isArray(stored.points)) return null
+  if (stored.version === 2)
+    return { ...(stored as unknown as SurveyDraft), micId: normalizeMicId(stored.micId as string) }
+  if (stored.version !== 1) return null
+  let step: SurveyStepId | undefined
+  if (stored.step !== undefined) {
+    step =
+      typeof stored.step === 'string' && Object.hasOwn(V1_STEPS, stored.step)
+        ? V1_STEPS[stored.step]
+        : undefined
+    if (!step) return null
+  }
+  // Quick/Detailed and the point budget are gone; the area replaces them.
+  const rest = { ...stored }
+  delete rest.budget
+  delete rest.flow
+  const correction = (stored.correction ?? {}) as Partial<CorrectionSettings>
+  return {
+    ...(rest as unknown as SurveyDraft),
+    version: 2,
+    area: 'sofa',
+    step,
+    micId: normalizeMicId(stored.micId as string),
+    correction: { strength: DEFAULT_STRENGTH, ...correction } as CorrectionSettings,
   }
 }
 

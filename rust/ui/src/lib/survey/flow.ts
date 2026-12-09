@@ -1,36 +1,26 @@
 import { SURVEY_STEPS } from './types'
-import type { SurveyDraft, SurveyFlow, SurveyState, SurveyStepId } from './types'
+import type { SurveyDraft, SurveyState, SurveyStepId } from './types'
 
 export const STEP_INDEX: Record<SurveyStepId, number> = {
   setup: 0,
-  mic: 1,
-  level: 2,
-  anchors: 3,
-  points: 4,
-  measure: 5,
-  analyze: 6,
-  target: 7,
-  design: 8,
+  speakers: 1,
+  levels: 2,
+  area: 3,
+  measure: 4,
+  results: 5,
+  target: 6,
+  strength: 7,
+  listen: 8,
   apply: 9,
-  verify: 10,
 }
 
-/** Steps Quick mode never shows: the defaults are applied for the person. */
-const QUICK_SKIPPED: ReadonlyArray<number> = [
-  STEP_INDEX.anchors,
-  STEP_INDEX.points,
-  STEP_INDEX.target,
-  STEP_INDEX.design,
-]
 /** Steps that only matter when the microphone is an input on this Mac. */
-const DEVICE_MIC_ONLY: ReadonlyArray<number> = [STEP_INDEX.mic, STEP_INDEX.level]
+const DEVICE_MIC_ONLY: ReadonlyArray<number> = [STEP_INDEX.levels]
 
-/** The step indexes the current flow walks through, in order. */
-export function stepPath(draft: Pick<SurveyDraft, 'flow' | 'setup'>): number[] {
+/** The step indexes the survey walks through, in order. */
+export function stepPath(draft: Pick<SurveyDraft, 'setup'>): number[] {
   return SURVEY_STEPS.map((_, index) => index).filter(
-    (index) =>
-      !(draft.flow === 'quick' && QUICK_SKIPPED.includes(index)) &&
-      !(draft.setup.micSource === 'phone' && DEVICE_MIC_ONLY.includes(index)),
+    (index) => !(draft.setup.micSource === 'phone' && DEVICE_MIC_ONLY.includes(index)),
   )
 }
 
@@ -44,34 +34,44 @@ export function previousStepIndex(state: SurveyState): number {
   return [...path].reverse().find((index) => index < state.stepIndex) ?? state.stepIndex
 }
 
-/** Coarse phases shown in the header. Quick shows four, Detailed five. */
+/**
+ * Where a resumed draft opens. Captures always reopen Measure, so restored
+ * and failed recordings are shown before anything is analysed again.
+ */
+export function resumeStepIndex(draft: SurveyDraft): number {
+  const captured = draft.points.some(
+    (point) =>
+      point.captured ||
+      Boolean(point.restoreError) ||
+      Object.values(point.channels ?? {}).some(Boolean),
+  )
+  if (captured) return STEP_INDEX.measure
+  const saved = draft.step ? STEP_INDEX[draft.step] : undefined
+  return saved !== undefined && saved <= STEP_INDEX.measure && stepPath(draft).includes(saved)
+    ? saved
+    : STEP_INDEX.setup
+}
+
+/** Coarse phases shown in the header. */
 export interface SurveyPhase {
   id: string
   label: string
   steps: number[]
 }
 
-export function surveyPhases(flow: SurveyFlow): SurveyPhase[] {
+export function surveyPhases(): SurveyPhase[] {
   const s = STEP_INDEX
-  return flow === 'quick'
-    ? [
-        { id: 'setup', label: 'Setup', steps: [s.setup, s.mic, s.level] },
-        { id: 'measure', label: 'Measure', steps: [s.measure] },
-        { id: 'review', label: 'Review & apply', steps: [s.analyze, s.apply] },
-        { id: 'verify', label: 'Verify', steps: [s.verify] },
-      ]
-    : [
-        { id: 'setup', label: 'Setup', steps: [s.setup, s.mic, s.level] },
-        { id: 'measure', label: 'Measure', steps: [s.anchors, s.points, s.measure] },
-        { id: 'review', label: 'Review', steps: [s.analyze, s.target, s.design] },
-        { id: 'apply', label: 'Apply', steps: [s.apply] },
-        { id: 'verify', label: 'Verify', steps: [s.verify] },
-      ]
+  return [
+    { id: 'setup', label: 'Setup', steps: [s.setup, s.speakers, s.levels] },
+    { id: 'measure', label: 'Measure', steps: [s.area, s.measure] },
+    { id: 'review', label: 'Review', steps: [s.results, s.target, s.strength, s.listen] },
+    { id: 'apply', label: 'Apply', steps: [s.apply] },
+  ]
 }
 
-export function phaseIndexFor(flow: SurveyFlow, stepIndex: number): number {
+export function phaseIndexFor(stepIndex: number): number {
   return Math.max(
     0,
-    surveyPhases(flow).findIndex((phase) => phase.steps.includes(stepIndex)),
+    surveyPhases().findIndex((phase) => phase.steps.includes(stepIndex)),
   )
 }

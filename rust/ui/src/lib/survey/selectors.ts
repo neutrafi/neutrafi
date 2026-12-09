@@ -1,7 +1,16 @@
 import { MOCK_INPUT_DEVICES, isLiveMeasurementAvailable } from '@/lib/measureApi'
-import { BUDGET_BY_ID, SURVEY_STEPS } from './types'
+import type { RoomAnalysis } from '@/lib/roomApi'
+import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
-import { LEVEL_READINGS, MIN_POINTS, clamp, createDraft, normalizeDraft } from './draft'
+import {
+  LEVEL_READINGS,
+  MAX_SPOTS,
+  MIN_POINTS,
+  MIN_SPOTS,
+  clamp,
+  createDraft,
+  normalizeDraft,
+} from './draft'
 
 export function requiredChannels(state: SurveyState): SurveyChannel[] {
   return state.draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
@@ -110,69 +119,107 @@ export function suggestionCopy(state: SurveyState): { title: string; reason: str
   }
 }
 
-export function budgetProgress(state: SurveyState): {
+/** Captured spots against the planned layout. */
+export function spotProgress(state: SurveyState): {
   captured: number
-  budget: number
+  planned: number
   percent: number
 } {
   const captured = capturedPoints(state).length
-  const budget = BUDGET_BY_ID[state.draft.budget].points
-  return { captured, budget, percent: clamp((captured / budget) * 100, 0, 100) }
+  const planned = Math.min(MAX_SPOTS, state.draft.points.length)
+  return { captured, planned, percent: clamp((captured / planned) * 100, 0, 100) }
+}
+
+/**
+ * When the measure step offers to stop. It only decides when Continue is
+ * offered; positions never weight or select captures (positioning rule R1).
+ */
+export function stopRule(state: SurveyState): {
+  captured: number
+  /** "Stop here" is allowed. */
+  canStop: boolean
+  /** The analysis reports that the average has settled. */
+  settled: boolean
+  /** No more spots are offered. */
+  atCap: boolean
+} {
+  const captured = capturedPoints(state).length
+  const room = state.analysis?.room as RoomAnalysis | undefined
+  const convergence = room?.convergence ?? null
+  const canStop = captured >= MIN_SPOTS
+  return {
+    captured,
+    canStop,
+    settled: canStop && convergence?.settled === true,
+    atCap:
+      captured >= MAX_SPOTS ||
+      convergence?.atCap === true ||
+      (captured > 0 && suggestedPoint(state) === null),
+  }
 }
 
 export function continueHint(state: SurveyState): string | null {
   if (state.busy) return 'Working…'
   switch (currentStep(state).id) {
-    case 'setup': {
-      const phone = state.draft.setup.micSource === 'phone'
-      if (!phone) {
-        if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
-        if (state.permission !== 'authorized') {
-          return 'Allow microphone access before continuing.'
-        }
-        if (state.devicesError) return state.devicesError
-      }
-      if (!state.draft.name.trim()) return 'Name the profile before continuing.'
-      if (!phone && !state.draft.setup.inputUid) return 'Choose a microphone input.'
-      if (!state.draft.setup.outputUid) return 'Choose a playback output.'
-      if ((state.draft.setup.outputChannels ?? 0) < 2)
-        return 'Choose an output with at least two channels.'
-      if (
-        !Number.isInteger(state.draft.setup.outputPair ?? 0) ||
-        (state.draft.setup.outputPair ?? 0) < 0 ||
-        (state.draft.setup.outputPair ?? 0) % 2 !== 0 ||
-        (state.draft.setup.outputPair ?? 0) + 1 >= (state.draft.setup.outputChannels ?? 0)
-      )
-        return 'Choose a valid output channel pair.'
-      if (!phone && !state.draft.setup.timingTested) return 'Test the timing reference first.'
-      return null
-    }
-    case 'mic':
-      if (!state.draft.setup.inputUid) return 'Choose a microphone input.'
-      return state.draft.micId || state.draft.importedMic ? null : 'Choose a microphone file.'
-    case 'level':
+    case 'setup':
+      return setupHint(state) ?? micHint(state)
+    case 'levels':
       return state.level.state === 'good' ? null : 'Get a good level before continuing.'
-    case 'anchors':
+    case 'speakers':
       return state.draft.anchors.length >= 2 ? null : 'At least two reference points are needed.'
-    case 'points':
+    case 'area':
       return null
     case 'measure':
-      return capturedPoints(state).length >= MIN_POINTS ? null : 'At least 3 points are needed.'
-    case 'analyze':
+      return capturedPoints(state).length >= MIN_SPOTS
+        ? null
+        : `Measure at least ${MIN_SPOTS} spots.`
+    case 'results':
       return state.analysis && activePoints(state).length >= MIN_POINTS
         ? null
-        : 'Add at least 3 active points to analyse.'
+        : `Add at least ${MIN_POINTS} active spots to analyse.`
     case 'target':
       return null
-    case 'design':
+    case 'strength':
       return state.design ? null : 'Design the correction first.'
+    case 'listen':
+      return null
     case 'apply':
-      return state.savedProfile ? null : 'Save the profile first.'
-    case 'verify':
+      if (!state.savedProfile) return 'Save the profile first.'
       return state.verification ? null : 'Run verification first.'
     default:
       return null
   }
+}
+
+function setupHint(state: SurveyState): string | null {
+  const phone = state.draft.setup.micSource === 'phone'
+  if (!phone) {
+    if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
+    if (state.permission !== 'authorized') {
+      return 'Allow microphone access before continuing.'
+    }
+    if (state.devicesError) return state.devicesError
+  }
+  if (!state.draft.name.trim()) return 'Name the profile before continuing.'
+  if (!phone && !state.draft.setup.inputUid) return 'Choose a microphone input.'
+  if (!state.draft.setup.outputUid) return 'Choose a playback output.'
+  if ((state.draft.setup.outputChannels ?? 0) < 2)
+    return 'Choose an output with at least two channels.'
+  if (
+    !Number.isInteger(state.draft.setup.outputPair ?? 0) ||
+    (state.draft.setup.outputPair ?? 0) < 0 ||
+    (state.draft.setup.outputPair ?? 0) % 2 !== 0 ||
+    (state.draft.setup.outputPair ?? 0) + 1 >= (state.draft.setup.outputChannels ?? 0)
+  )
+    return 'Choose a valid output channel pair.'
+  if (!phone && !state.draft.setup.timingTested) return 'Test the timing reference first.'
+  return null
+}
+
+/** The microphone panel only shows for a mic on this Mac. */
+function micHint(state: SurveyState): string | null {
+  if (state.draft.setup.micSource === 'phone') return null
+  return state.draft.micId || state.draft.importedMic ? null : 'Choose a microphone file.'
 }
 
 export function canContinue(state: SurveyState): boolean {
@@ -181,11 +228,6 @@ export function canContinue(state: SurveyState): boolean {
 
 export function canGoToStep(state: SurveyState, index: number): boolean {
   return index >= 0 && index <= state.stepIndex && index < SURVEY_STEPS.length
-}
-
-export function isPointsComplete(state: SurveyState): boolean {
-  const { captured, budget } = budgetProgress(state)
-  return captured >= budget
 }
 
 /** Frequencies used by every mock response chart. */

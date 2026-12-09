@@ -2,7 +2,6 @@ import { Panel, KV, Hint, Segmented, FieldLabel, type StepProps } from './shared
 import { AlertTriangle, Check } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { BUDGET_BY_ID, QUICK_POINTS, SURVEY_BUDGETS } from '@/lib/survey'
 
 /* ------------------------------------------------------------------ */
 /* Step 1 — Setup                                                     */
@@ -21,7 +20,6 @@ export function SetupStep({ state, engine }: StepProps) {
         ? 'Not requested'
         : 'Unknown'
   const phoneMic = draft.setup.micSource === 'phone'
-  const quick = draft.flow === 'quick'
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <Panel
@@ -43,7 +41,7 @@ export function SetupStep({ state, engine }: StepProps) {
           data-testid="mic-source-note"
         >
           {phoneMic
-            ? 'You will pair your phone before the first position, and it records each sweep. The microphone and level steps are skipped. Phone microphones are not reference grade.'
+            ? 'You will pair your phone before the first position, and it records each sweep. The microphone panel and the level step are skipped. Phone microphones are not reference grade.'
             : 'Use a measurement microphone connected to this Mac, such as a UMIK-1 or an audio interface input.'}
         </p>
       </Panel>
@@ -237,7 +235,7 @@ export function SetupStep({ state, engine }: StepProps) {
       <Panel title="Before you start" right="4 checks">
         <ul className="space-y-3">
           {[
-            ['Interface input is the mic', 'Choose the measurement mic in the next step'],
+            ['Interface input is the mic', 'Choose the measurement mic below'],
             ['Direct monitoring is off', 'No hardware monitoring on the interface'],
             ['Speakers at normal level', 'Master is locked during sweeps'],
             ['Room is quiet', 'Noise floor below −55 dBFS'],
@@ -261,10 +259,7 @@ export function SetupStep({ state, engine }: StepProps) {
         </p>
       </Panel>
 
-      <Panel
-        title="Measurement"
-        right={`Estimated ${BUDGET_BY_ID[draft.budget].minutes} min · ${BUDGET_BY_ID[draft.budget].points} points`}
-      >
+      <Panel title="Profile" right="5 to 15 spots">
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,150px)]">
           <div>
             <FieldLabel htmlFor="survey-name">Name</FieldLabel>
@@ -289,36 +284,6 @@ export function SetupStep({ state, engine }: StepProps) {
             </select>
           </div>
         </div>
-        {quick ? (
-          <p
-            className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
-            data-testid="quick-setup-summary"
-          >
-            Quick mode measures {QUICK_POINTS} positions: your seat, then a little to the left and
-            right. Everything after that uses defaults.
-          </p>
-        ) : (
-          <div className="mt-3">
-            <p className="nf-label text-[11px]">Detail</p>
-            <div className="mt-1">
-              <Segmented
-                label="Measurement budget"
-                value={draft.budget}
-                options={SURVEY_BUDGETS.filter((budget) => budget.id !== 'express').map(
-                  (budget) => ({
-                    value: budget.id,
-                    label: budget.label,
-                    hint: budget.note,
-                  }),
-                )}
-                onChange={(budget) => engine.setBudget(budget)}
-              />
-            </div>
-            <p className="mt-1.5 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              {BUDGET_BY_ID[draft.budget].note} You can stop after 3 points.
-            </p>
-          </div>
-        )}
       </Panel>
     </div>
   )

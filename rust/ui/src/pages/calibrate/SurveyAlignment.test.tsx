@@ -15,14 +15,14 @@ describe('arrival alignment control', () => {
     const draft = createDraft()
     const state = {
       ...createInitialState(draft),
-      stepIndex: STEP_INDEX.design,
+      stepIndex: STEP_INDEX.strength,
       analysis: { ...buildAnalysis(draft), delayMatchMs: -1.25 },
     }
     const engine = createMockSurveyEngine()
     const setCorrection = vi.spyOn(engine, 'setCorrection')
     render(
       <AppearanceProvider>
-        <SurveyStepBody state={state} engine={engine} onOpenPhone={vi.fn()} onCancel={vi.fn()} />
+        <SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />
       </AppearanceProvider>,
     )
     const toggle = screen.getByRole('checkbox', { name: 'Align arrival times' })

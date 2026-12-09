@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  BUDGET_BY_ID,
+  MAX_SPOTS,
   STEP_INDEX,
   activePoints,
   buildAnalysis,
@@ -8,6 +8,7 @@ import {
   buildVerification,
   canContinue,
   capturedPoints,
+  stopRule,
   channelDelayFor,
   createDraft,
   createInitialState,
@@ -63,29 +64,25 @@ describe('survey state machine', () => {
     expect(canContinue(state)).toBe(true)
   })
 
-  it('gates Level on a good reading and Anchors on two points', () => {
+  it('gates Levels on a good reading and Speakers on two points', () => {
     let state = apply(started(), { type: 'next' }, { type: 'next' })
+    expect(state.stepIndex).toBe(STEP_INDEX.levels)
     state = surveyReducer(state, { type: 'setLevel', level: 'clipping' })
     expect(canContinue(state)).toBe(false)
     state = surveyReducer(state, { type: 'setLevel', level: 'good' })
     expect(canContinue(state)).toBe(true)
 
-    state = apply(started(), { type: 'next' }, { type: 'next' }, { type: 'next' })
+    state = apply(started(), { type: 'next' })
+    expect(state.stepIndex).toBe(STEP_INDEX.speakers)
     state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
     expect(canContinue(state)).toBe(false)
     state = surveyReducer(state, { type: 'toggleAnchor', id: 'right' })
     expect(canContinue(state)).toBe(true)
   })
 
-  it('captures suggested points, changes the suggestion and finishes early at 3', () => {
-    let state = apply(
-      started(),
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-    )
-    expect(state.stepIndex).toBe(STEP_INDEX.points)
+  it('captures suggested spots, changes the suggestion and stops at 5', () => {
+    let state = apply(started(), { type: 'next' }, { type: 'next' }, { type: 'next' })
+    expect(state.stepIndex).toBe(STEP_INDEX.area)
     const first = suggestedPoint(state)
     expect(first?.label).toBe('1')
 
@@ -101,38 +98,73 @@ describe('survey state machine', () => {
     expect(state.lastCapture?.accepted).toBe(true)
     expect(suggestedPoint(state)?.label).toBe('2')
 
-    state = apply(state, { type: 'captureDone' }, { type: 'captureDone' })
-    expect(capturedPoints(state)).toHaveLength(3)
+    state = apply(state, ...Array<SurveyAction>(3).fill({ type: 'captureDone' }))
+    expect(stopRule(state).canStop).toBe(false)
+    expect(surveyReducer(state, { type: 'finishEarly' }).error).toContain('at least 5 spots')
+    expect(surveyReducer(state, { type: 'next' }).stepIndex).toBe(STEP_INDEX.measure)
+
+    state = surveyReducer(state, { type: 'captureDone' })
+    expect(stopRule(state)).toMatchObject({ captured: 5, canStop: true, settled: false })
     state = surveyReducer(state, { type: 'finishEarly' })
-    expect(state.stepIndex).toBe(STEP_INDEX.analyze)
+    expect(state.stepIndex).toBe(STEP_INDEX.results)
     expect(state.busy).toBe('analysis')
     expect(state.draft.finishedEarly).toBe(true)
   })
 
-  it('refuses to finish early below three points', () => {
+  it('offers Continue when the analysis reports settled results, and stops at the cap', () => {
+    let state = apply(
+      started(),
+      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(5).fill({ type: 'captureDone' }),
+    )
+    const analysis = buildAnalysis(state.draft)
+    const room = {
+      convergence: { spots: 5, changeDb: 0.2, settled: true, atCap: false },
+    } as unknown as NonNullable<typeof analysis.room>
+    expect(stopRule({ ...state, analysis: { ...analysis, room } }).settled).toBe(true)
+    // Without convergence data the fallback is min 5 / cap 15.
+    expect(stopRule(state).settled).toBe(false)
+    state = apply(state, ...Array<SurveyAction>(MAX_SPOTS - 5).fill({ type: 'captureDone' }))
+    expect(stopRule(state)).toMatchObject({ captured: MAX_SPOTS, atCap: true })
+    expect(suggestedPoint(state)).toBeNull()
+  })
+
+  it('lays out the seat cluster within 40 cm and the sofa wide', () => {
+    const seat = started()
+    expect(seat.draft.area).toBe('seat')
+    expect(seat.draft.points).toHaveLength(MAX_SPOTS)
+    const [centre] = seat.draft.points
+    for (const point of seat.draft.points) {
+      expect(Math.abs(point.x - centre.x)).toBeLessThanOrEqual(0.4 + 1e-9)
+      expect(Math.abs(point.y - centre.y)).toBeLessThanOrEqual(0.4 + 1e-9)
+    }
+    const sofa = surveyReducer(seat, { type: 'setArea', area: 'sofa' })
+    expect(sofa.draft.area).toBe('sofa')
+    expect(sofa.draft.points).toHaveLength(MAX_SPOTS)
+    expect(
+      Math.max(...sofa.draft.points.map((point) => Math.abs(point.x - centre.x))),
+    ).toBeGreaterThan(1)
+    // Once a spot is measured the layout stays, so recordings keep their spot.
+    const measured = surveyReducer(sofa, { type: 'captureDone' })
+    expect(surveyReducer(measured, { type: 'setArea', area: 'seat' }).draft.area).toBe('sofa')
+  })
+
+  it('refuses to stop below five spots', () => {
     const state = surveyReducer(started(), { type: 'finishEarly' })
-    expect(state.error).toContain('At least 3 points')
+    expect(state.error).toContain('at least 5 spots')
     expect(state.stepIndex).toBe(STEP_INDEX.setup)
   })
 
   it('analyses, designs, saves and verifies end to end', () => {
-    let state = surveyReducer(started(), { type: 'setBudget', budget: 'quick' })
-    expect(state.draft.points).toHaveLength(BUDGET_BY_ID.quick.points)
-    state = apply(
+    let state = apply(
       started(),
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'captureDone' },
-      { type: 'captureDone' },
-      { type: 'captureDone' },
+      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(5).fill({ type: 'captureDone' }),
       { type: 'finishEarly' },
     )
-    expect(state.stepIndex).toBe(STEP_INDEX.analyze)
+    expect(state.stepIndex).toBe(STEP_INDEX.results)
     state = surveyReducer(state, { type: 'analysisDone' })
-    expect(state.analysis?.captured).toBe(3)
+    expect(state.analysis?.captured).toBe(5)
     expect(canContinue(state)).toBe(true)
 
     state = surveyReducer(state, { type: 'next' })
@@ -140,46 +172,42 @@ describe('survey state machine', () => {
     state = surveyReducer(state, { type: 'setTargetPreset', preset: 'flat' })
     expect(state.draft.targetValues.bassDb).toBe(0)
     state = surveyReducer(state, { type: 'next' })
-    expect(state.stepIndex).toBe(STEP_INDEX.design)
+    expect(state.stepIndex).toBe(STEP_INDEX.strength)
+    expect(state.draft.correction.strength).toBe('normal')
     expect(canContinue(state)).toBe(false)
 
     state = surveyReducer(state, { type: 'designDone' })
     expect(state.design?.bands).toBeGreaterThan(0)
     expect(canContinue(state)).toBe(true)
     state = surveyReducer(state, { type: 'next' })
+    expect(state.stepIndex).toBe(STEP_INDEX.listen)
+    state = surveyReducer(state, { type: 'next' })
     expect(state.stepIndex).toBe(STEP_INDEX.apply)
     expect(state.savedProfile).toBeNull()
 
     state = surveyReducer(state, { type: 'saveProfile' })
-    expect(state.savedProfile?.points).toBe(3)
+    expect(state.savedProfile?.points).toBe(5)
     expect(state.savedProfile?.curves?.after.length).toBeGreaterThan(0)
-    expect(canContinue(state)).toBe(true)
-    state = surveyReducer(state, { type: 'next' })
-    expect(state.stepIndex).toBe(STEP_INDEX.verify)
+    expect(canContinue(state)).toBe(false)
     state = surveyReducer(state, { type: 'verifyDone' })
+    expect(state.stepIndex).toBe(STEP_INDEX.apply)
     expect(state.verification?.outcome).toBe('pass')
     state = surveyReducer(state, { type: 'acceptVerification' })
     expect(state.status).toBe('finished')
     expect(state.savedProfile?.rmsDb).toBe(1.4)
   })
 
-  it('keeps at least three active points', () => {
+  it('keeps at least three active spots', () => {
     let state = apply(
       started(),
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'next' },
-      { type: 'captureDone' },
-      { type: 'captureDone' },
-      { type: 'captureDone' },
+      ...Array<SurveyAction>(4).fill({ type: 'next' }),
+      ...Array<SurveyAction>(3).fill({ type: 'captureDone' }),
     )
     expect(activePoints(state)).toHaveLength(3)
     const captured = capturedPoints(state)
     state = surveyReducer(state, { type: 'togglePoint', id: captured[0].id })
     expect(activePoints(state)).toHaveLength(3)
-    expect(state.error).toContain('At least 3 active points')
+    expect(state.error).toContain('At least 3 active spots')
   })
 
   it('keeps the centre point unskippable', () => {
@@ -227,15 +255,15 @@ describe('mock survey engine', () => {
       expect(engine.getState().level.state).toBe('good')
       expect(engine.getState().busy).toBeNull()
 
-      for (let index = 0; index < 4; index += 1) engine.next()
-      expect(engine.getState().stepIndex).toBe(STEP_INDEX.points)
+      for (let index = 0; index < 3; index += 1) engine.next()
+      expect(engine.getState().stepIndex).toBe(STEP_INDEX.area)
       engine.next()
-      for (let point = 0; point < 3; point += 1) {
+      for (let point = 0; point < 5; point += 1) {
         const capture = engine.capturePoint()
         await vi.advanceTimersByTimeAsync(40)
         await capture
       }
-      expect(engine.getState().draft.points.filter((point) => point.captured)).toHaveLength(3)
+      expect(engine.getState().draft.points.filter((point) => point.captured)).toHaveLength(5)
       engine.finishEarly()
       expect(engine.getState().busy).toBe('analysis')
       await vi.advanceTimersByTimeAsync(40)
@@ -244,15 +272,16 @@ describe('mock survey engine', () => {
       engine.next()
       expect(engine.getState().stepIndex).toBe(STEP_INDEX.target)
       engine.next()
-      expect(engine.getState().stepIndex).toBe(STEP_INDEX.design)
+      expect(engine.getState().stepIndex).toBe(STEP_INDEX.strength)
       const design = engine.designCorrection()
       await vi.advanceTimersByTimeAsync(40)
       await design
       engine.next()
+      engine.next()
       expect(engine.getState().stepIndex).toBe(STEP_INDEX.apply)
       engine.saveAndVerify()
       await vi.advanceTimersByTimeAsync(40)
-      expect(engine.getState().stepIndex).toBe(STEP_INDEX.verify)
+      expect(engine.getState().stepIndex).toBe(STEP_INDEX.apply)
       expect(engine.getState().verification?.outcome).toBe('pass')
       engine.dispose()
     } finally {

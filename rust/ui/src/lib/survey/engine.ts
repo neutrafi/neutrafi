@@ -428,12 +428,12 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    startSurvey(flow) {
+    startSurvey() {
       clearTimer()
       void providers?.release?.(state.draft).catch(() => undefined)
       captures.clear()
       clearSavedDraft()
-      commit({ type: 'start', flow })
+      commit({ type: 'start' })
     },
     resumeSurvey() {
       clearTimer()
@@ -552,16 +552,15 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       const before = state.stepIndex
       commit({ type: 'next' })
       if (state.stepIndex === before && state.error) return
-      if (state.stepIndex === STEP_INDEX.analyze && state.busy === 'analysis' && !state.analysis) {
+      if (state.stepIndex === STEP_INDEX.results && state.busy === 'analysis' && !state.analysis) {
         autoAnalyze()
       }
     },
     back() {
       commit({ type: 'back' })
     },
-    setBudget(budget) {
-      captures.clear()
-      commit({ type: 'setBudget', budget })
+    setArea(area) {
+      commit({ type: 'setArea', area })
     },
     setSetup(patch) {
       commit({ type: 'setSetup', patch })
@@ -638,17 +637,16 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       return saveWithProvider()
     },
     saveAndVerify() {
+      // Apply saves, then verifies on the same step.
       if (!providers?.save) {
         commit({ type: 'saveProfile' })
         if (state.savedProfile) saveRoomProfile(state.savedProfile)
-        commit({ type: 'next' })
         void verifyRun()
         return
       }
       return (async () => {
         await saveWithProvider()
         if (!state.savedProfile) return
-        commit({ type: 'next' })
         await verifyRun()
       })()
     },

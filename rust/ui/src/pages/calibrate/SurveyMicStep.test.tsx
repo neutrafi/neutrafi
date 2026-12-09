@@ -26,10 +26,10 @@ const importedMic: ImportedMicInfo = {
 function renderMicStep() {
   const importMic = vi.fn(async () => importedMic)
   const engine = createMockSurveyEngine({ providers: { importMic } })
-  const state = { ...createInitialState(createDraft()), stepIndex: STEP_INDEX.mic }
+  const state = { ...createInitialState(createDraft()), stepIndex: STEP_INDEX.setup }
   render(
     <AppearanceProvider>
-      <SurveyStepBody state={state} engine={engine} onOpenPhone={vi.fn()} onCancel={vi.fn()} />
+      <SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />
     </AppearanceProvider>,
   )
   return { engine, importMic }

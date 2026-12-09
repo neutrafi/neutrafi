@@ -14,7 +14,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { SURVEY_FLOWS, loadSavedDraft } from '@/lib/survey'
+import { hasUnresumableDraft, loadSavedDraft } from '@/lib/survey'
 import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
@@ -23,8 +23,6 @@ import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 export type CalibrateRoute =
   | 'hub'
   | 'survey'
-  | 'survey-detailed'
-  | 'survey-quick'
   | 'survey-resume'
   | 'survey-demo'
   | 'microphones'
@@ -100,6 +98,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const draft = mockDraft()
   const headphones = useHeadphoneProfiles(revision)
   const showDraft = !draftDismissed && (draft.captured > 0 || loadSavedDraft() !== null)
+  const showRestart = !draftDismissed && !showDraft && hasUnresumableDraft()
   const headphoneCount = headphones?.length ?? 0
   const profile = room.profile
   const measured = profile !== null
@@ -107,7 +106,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const curves = profile?.curves ?? null
 
   const subtitle = !measured
-    ? 'Measure your room, then check the result. Detailed takes about 12 minutes.'
+    ? 'Measure your room, then check the result. It takes about 5 to 12 minutes.'
     : stale
       ? 'The last check didn’t pass. Re-verify, or measure again.'
       : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
@@ -204,16 +203,12 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 </li>
               </ol>
               <div className="mt-auto flex flex-wrap items-center gap-2.5 border-t border-[var(--nf-color-border-subtle)] px-6 py-4">
-                <Button onClick={() => onNavigate('survey-detailed')}>
+                <Button onClick={() => onNavigate('survey')}>
                   <AudioWaveform className="h-4 w-4" aria-hidden="true" />
-                  Start detailed measurement
-                </Button>
-                <Button variant="secondary" onClick={() => onNavigate('survey-quick')}>
-                  Quick measurement
+                  Start measurement
                 </Button>
                 <span className="ml-auto text-[12px] text-[var(--nf-color-text-tertiary)]">
-                  Detailed · {SURVEY_FLOWS.detailed.positions} seats · about{' '}
-                  {SURVEY_FLOWS.detailed.minutes} min
+                  5 to 15 spots · about 5 to 12 min
                 </span>
               </div>
             </>
@@ -325,7 +320,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   <Armchair className="h-3.5 w-3.5" />
                 </span>
                 <p className="text-[12.5px] text-[var(--nf-color-text-secondary)]">
-                  A quiet room for about {SURVEY_FLOWS.detailed.minutes} minutes
+                  A quiet room for up to 12 minutes
                 </p>
               </li>
             </ul>
@@ -430,10 +425,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 one.
               </p>
               <div className="mt-auto flex flex-wrap items-center gap-3 pt-4">
-                <Button onClick={() => onNavigate('survey-detailed')}>
-                  Start detailed measurement
-                </Button>
-                <TextButton onClick={() => onNavigate('survey-quick')}>Quick instead</TextButton>
+                <Button onClick={() => onNavigate('survey')}>Start measurement</Button>
               </div>
             </section>
           </div>
@@ -518,7 +510,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               <StatePill tone="draft" label="In progress" />
             </p>
             <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-              {draft.captured} of {draft.budget} points · saved {draft.ageLabel} ·{' '}
+              {draft.captured} of {draft.planned} spots · saved {draft.ageLabel} ·{' '}
               {draft.draft.name}
             </p>
           </div>
@@ -527,6 +519,33 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)}>
             Discard
+          </Button>
+        </section>
+      )}
+
+      {showRestart && (
+        <section
+          aria-labelledby="hub-restart-title"
+          data-testid="hub-draft-restart"
+          className="nf-tile mt-3 flex flex-wrap items-center gap-3 px-5 py-3"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px] font-semibold" id="hub-restart-title">
+              Draft measurement
+            </p>
+            <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+              This draft is from an older version of the measurement and can’t be resumed.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            onClick={() =>
+              void onDiscardDraft()
+                .catch(() => undefined)
+                .then(() => onNavigate('survey'))
+            }
+          >
+            Start over
           </Button>
         </section>
       )}

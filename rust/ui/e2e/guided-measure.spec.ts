@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { startDetailed } from './survey-helpers'
+import { continueTo, startSurvey } from './survey-helpers'
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
@@ -8,13 +8,8 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
 })
 
-async function continueTo(page: import('@playwright/test').Page, heading: string): Promise<void> {
-  await page.getByTestId('survey-primary').click()
-  await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
-}
-
 test('guides a live measurement from permission to a measured verification', async ({ page }) => {
-  await startDetailed(page)
+  await startSurvey(page)
   await expect(page.getByTestId('room-survey')).toBeVisible()
 
   // Permission and device discovery are resolved before Setup can continue.
@@ -25,20 +20,19 @@ test('guides a live measurement from permission to a measured verification', asy
   await expect(page.getByLabel('Output channels')).toHaveValue('0')
   await expect(page.getByRole('option', { name: '1/2' })).toBeAttached()
 
-  await continueTo(page, 'Microphone')
   await expect(page.getByRole('radiogroup', { name: 'Measurement input device' })).toBeVisible()
   // Volt 2 exposes two channels, so the mock capture uses a loopback reference.
   await page.getByRole('radio', { name: /Volt 2/ }).click()
-  await continueTo(page, 'Level & noise')
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
 
   await page.getByTestId('check-level').click()
   await expect(page.getByTestId('level-state')).toContainText('Good')
   await expect(page.getByTestId('level-guidance')).toContainText('Pass')
-  await continueTo(page, 'Reference points')
-  await continueTo(page, 'Sample points')
-  await page.getByRole('button', { name: 'Start capturing' }).click()
+  await continueTo(page, 'Where do you listen?')
+  await continueTo(page, 'Measure')
 
-  for (let point = 1; point <= 3; point += 1) {
+  for (let point = 1; point <= 5; point += 1) {
     const capture = page.getByTestId('capture-now')
     await expect(capture).toBeEnabled()
     await capture.click()
@@ -50,25 +44,21 @@ test('guides a live measurement from permission to a measured verification', asy
   // Every position exposes a per-channel retry.
   await expect(page.getByRole('button', { name: 'Retry point 1 L' })).toBeEnabled()
   await expect(page.getByRole('button', { name: 'Retry point 1 R' })).toBeEnabled()
-  await expect(page.getByTestId('survey-primary')).toHaveText('Finish with 3 points')
-  await page.getByTestId('survey-primary').click()
+  await page.getByTestId('stop-here').click()
 
-  await expect(page.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()
   await expect(page.getByTestId('room-analysis')).toBeVisible()
-  await continueTo(page, 'Target')
-  await continueTo(page, 'Design')
+  await continueTo(page, 'Choose your target')
+  await continueTo(page, 'Correction strength')
 
   await page.getByRole('button', { name: /Design correction|Redesign/ }).click()
   await expect(page.getByTestId('design-room')).toBeVisible()
   await expect(page.getByTestId('design-channels')).toBeVisible()
   await expect(page.getByTestId('design-channels')).toContainText('Left')
   await expect(page.getByTestId('design-channels')).toContainText('Right')
+  await continueTo(page, 'Listen')
+  await continueTo(page, 'Apply')
   await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Apply' })).toBeVisible()
-  await page.getByTestId('survey-primary').click()
-
-  await expect(page.getByRole('heading', { name: 'Verify' })).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toBeVisible()
   await expect(page.getByTestId('verification-channels')).toBeVisible()
   await expect(page.getByTestId('verification-measured')).toContainText(
@@ -82,27 +72,26 @@ test('guides a live measurement from permission to a measured verification', asy
 })
 
 test('resumes a measurement with restored recordings', async ({ page }) => {
-  await startDetailed(page)
-  await continueTo(page, 'Microphone')
-  await continueTo(page, 'Level & noise')
+  await startSurvey(page)
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
   await page.getByTestId('check-level').click()
   await expect(page.getByTestId('level-state')).toContainText('Good')
-  await continueTo(page, 'Reference points')
-  await continueTo(page, 'Sample points')
-  await page.getByRole('button', { name: 'Start capturing' }).click()
+  await continueTo(page, 'Where do you listen?')
+  await continueTo(page, 'Measure')
   await page.getByTestId('capture-now').click()
   await expect(page.getByText('Point 1 R accepted')).toBeVisible()
   await page.reload()
-  await expect(page.getByRole('heading', { name: 'Measuring' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Measure' })).toBeVisible()
   await expect(page.getByTestId('point-p0-left')).toContainText('✓')
   await expect(page.getByTestId('point-p0-right')).toContainText('✓')
   await expect(page.getByText('restored', { exact: true })).toBeVisible()
 })
 
 test('a too-quiet level check explains the fix and blocks the measurement', async ({ page }) => {
-  await startDetailed(page)
-  await continueTo(page, 'Microphone')
-  await continueTo(page, 'Level & noise')
+  await startSurvey(page)
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
 
   await page.getByRole('button', { name: 'Too quiet' }).click()
   await page.getByTestId('check-level').click()
@@ -113,12 +102,11 @@ test('a too-quiet level check explains the fix and blocks the measurement', asyn
 })
 
 test('cancelling a sweep reports it honestly and allows a retry', async ({ page }) => {
-  await startDetailed(page)
-  await continueTo(page, 'Microphone')
-  await continueTo(page, 'Level & noise')
-  await continueTo(page, 'Reference points')
-  await continueTo(page, 'Sample points')
-  await page.getByRole('button', { name: 'Start capturing' }).click()
+  await startSurvey(page)
+  await continueTo(page, 'Find your speakers')
+  await continueTo(page, 'Set your levels')
+  await continueTo(page, 'Where do you listen?')
+  await continueTo(page, 'Measure')
 
   await page.getByTestId('capture-now').click()
   await expect(page.getByTestId('stop-sweep')).toBeEnabled()

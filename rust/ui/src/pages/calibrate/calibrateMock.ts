@@ -24,7 +24,7 @@ export interface HubRoomModel {
 export interface HubDraftModel {
   draft: SurveyDraft
   captured: number
-  budget: number
+  planned: number
   ageLabel: string
 }
 
@@ -45,7 +45,7 @@ export function mockDraft(now = Date.now()): HubDraftModel {
   return {
     draft,
     captured,
-    budget: draft.points.length,
+    planned: draft.points.length,
     ageLabel: formatAge(draft.updatedAt, now),
   }
 }

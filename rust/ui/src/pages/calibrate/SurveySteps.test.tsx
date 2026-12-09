@@ -12,7 +12,7 @@ describe('survey output routing', () => {
       <SurveyStepBody
         state={engine.getState()}
         engine={engine}
-        onOpenPhone={vi.fn()}
+
         onCancel={vi.fn()}
       />,
     )
@@ -24,9 +24,7 @@ describe('survey output routing', () => {
     expect(engine.getState().draft.setup.outputPair).toBe(2)
     engine.setSetup({ channelMode: 'both' })
     const state = { ...engine.getState(), stepIndex: STEP_INDEX.measure }
-    render(
-      <SurveyStepBody state={state} engine={engine} onOpenPhone={vi.fn()} onCancel={vi.fn()} />,
-    )
+    render(<SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />)
     expect(screen.getByTestId('channel-both')).toHaveTextContent('Summed')
     engine.dispose()
   })

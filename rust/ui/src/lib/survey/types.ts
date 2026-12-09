@@ -1,27 +1,26 @@
 import type { ResponsePoint, RoomTarget } from '@/types'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
+import type { StrengthPreset } from '@/lib/strength'
 
 export const SURVEY_STEPS = [
-  { id: 'setup', label: 'Setup', heading: 'Setup' },
-  { id: 'mic', label: 'Mic', heading: 'Microphone' },
-  { id: 'level', label: 'Level', heading: 'Level & noise' },
-  { id: 'anchors', label: 'Anchors', heading: 'Reference points' },
-  { id: 'points', label: 'Points', heading: 'Sample points' },
-  { id: 'measure', label: 'Measure', heading: 'Measuring' },
-  { id: 'analyze', label: 'Analyze', heading: 'Analysis' },
-  { id: 'target', label: 'Target', heading: 'Target' },
-  { id: 'design', label: 'Design', heading: 'Design' },
+  { id: 'setup', label: 'Setup', heading: 'Confirm setup' },
+  { id: 'speakers', label: 'Speakers', heading: 'Find your speakers' },
+  { id: 'levels', label: 'Levels', heading: 'Set your levels' },
+  { id: 'area', label: 'Area', heading: 'Where do you listen?' },
+  { id: 'measure', label: 'Measure', heading: 'Measure' },
+  { id: 'results', label: 'Results', heading: 'Results' },
+  { id: 'target', label: 'Target', heading: 'Choose your target' },
+  { id: 'strength', label: 'Strength', heading: 'Correction strength' },
+  { id: 'listen', label: 'Listen', heading: 'Listen' },
   { id: 'apply', label: 'Apply', heading: 'Apply' },
-  { id: 'verify', label: 'Verify', heading: 'Verify' },
 ] as const
 
 export type SurveyStepId = (typeof SURVEY_STEPS)[number]['id']
 export type SurveyStatus = 'idle' | 'active' | 'finished'
 export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 'verify' | null
-export type SurveyBudgetId = 'express' | 'quick' | 'standard' | 'thorough'
-/** Chosen up front (decision 18): Quick = few positions + defaults, Detailed = every step. */
-export type SurveyFlow = 'quick' | 'detailed'
+/** Where the person listens; it sets the planned spot layout. */
+export type SurveyArea = 'seat' | 'sofa'
 /** Where the measurement microphone is: an input on this Mac or the paired phone. */
 export type MicSource = 'device' | 'phone'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
@@ -31,73 +30,14 @@ export type SurveyChannel = 'left' | 'right' | 'both'
 export type SurveyChannelMode = 'stereo' | 'both'
 export type TimingReference = 'loopback' | 'acoustic' | 'none'
 
-export const SURVEY_BUDGETS: ReadonlyArray<{
-  id: SurveyBudgetId
-  label: string
-  points: number
-  minutes: number
-  note: string
-}> = [
-  {
-    id: 'express',
-    label: 'Quick 3',
-    points: 3,
-    minutes: 3,
-    note: 'Quick 3 is the smallest set the analysis accepts: centre plus left and right.',
+export const SURVEY_AREAS: Record<SurveyArea, { label: string; summary: string }> = {
+  seat: {
+    label: 'Just my seat',
+    summary: 'Your seat and spots within 40 cm of it. Best for one listener.',
   },
-  {
-    id: 'quick',
-    label: 'Light 5',
-    points: 5,
-    minutes: 4,
-    note: 'Light lowers confidence below 200 Hz.',
-  },
-  {
-    id: 'standard',
-    label: 'Standard 9',
-    points: 9,
-    minutes: 8,
-    note: 'Standard balances coverage and time.',
-  },
-  {
-    id: 'thorough',
-    label: 'Thorough 15',
-    points: 15,
-    minutes: 12,
-    note: 'Thorough tightens the field model below 120 Hz.',
-  },
-]
-
-export const BUDGET_BY_ID: Record<SurveyBudgetId, (typeof SURVEY_BUDGETS)[number]> = {
-  express: SURVEY_BUDGETS[0],
-  quick: SURVEY_BUDGETS[1],
-  standard: SURVEY_BUDGETS[2],
-  thorough: SURVEY_BUDGETS[3],
-}
-
-/**
- * Quick mode measures the smallest set the wizard (and the analysis gate,
- * `MIN_POINTS`) accepts. nf-room itself averages whatever positions it is
- * given with no hard minimum; three positions (centre seat plus one either
- * side) is enough to keep a single-position null from dominating the average.
- */
-export const QUICK_POINTS = 3
-
-export const SURVEY_FLOWS: Record<
-  SurveyFlow,
-  { label: string; positions: number; minutes: number; summary: string }
-> = {
-  quick: {
-    label: 'Quick',
-    positions: QUICK_POINTS,
-    minutes: 5,
-    summary: 'Three positions, then one review and one Apply. Defaults for everything else.',
-  },
-  detailed: {
-    label: 'Detailed',
-    positions: 9,
-    minutes: 12,
-    summary: 'Nine positions and every step: anchors, target, design limits and verification.',
+  sofa: {
+    label: 'Whole sofa',
+    summary: 'Your seat, then spots across the sofa and around it. Best for several listeners.',
   },
 }
 
@@ -225,15 +165,16 @@ export interface SurveyPoint {
 }
 
 export interface SurveyDraft {
-  version: 1
+  version: 2
   id: string
   startedAt: number
   updatedAt: number
   name: string
   seat: string
-  budget: SurveyBudgetId
-  /** Quick or Detailed, chosen before the first step. Older drafts are Detailed. */
-  flow: SurveyFlow
+  /** The listening area chosen in the area step; it sets the planned spots. */
+  area: SurveyArea
+  /** The step on screen when the draft was saved; resume starts from it. */
+  step?: SurveyStepId
   micId: string
   orientation: 0 | 30 | 90
   setup: SurveySetup
@@ -248,6 +189,8 @@ export interface SurveyDraft {
 }
 
 export interface CorrectionSettings {
+  /** The preset the limits came from; Advanced edits keep it as the label. */
+  strength: StrengthPreset
   boostLfDb: number
   boostHfDb: number
   cutDb: number
@@ -535,7 +478,7 @@ export interface SurveyState {
 export interface SurveyEngine {
   getState(): SurveyState
   subscribe(listener: (state: SurveyState) => void): () => void
-  startSurvey(flow?: SurveyFlow): void
+  startSurvey(): void
   resumeSurvey(): void
   /** Progressively enhanced on top of the existing engine contract. */
   loadDevices(): Promise<void>
@@ -548,7 +491,7 @@ export interface SurveyEngine {
   goToStep(index: number): void
   next(): void
   back(): void
-  setBudget(budget: SurveyBudgetId): void
+  setArea(area: SurveyArea): void
   setSetup(patch: Partial<SurveySetup> & { name?: string; seat?: string }): void
   setMic(micId: string, orientation: 0 | 30 | 90): void
   setLevelState(state: LevelState): void

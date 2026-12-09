@@ -1,15 +1,15 @@
 import { Check } from 'lucide-react'
-import { phaseIndexFor, surveyPhases, type SurveyFlow } from '@/lib/survey'
+import { phaseIndexFor, surveyPhases } from '@/lib/survey'
 import { cn } from '@/lib/utils'
 
 /**
- * Coarse progress for the survey: four phases in Quick, five in Detailed.
- * It is a status display, not navigation; Detailed keeps the full step rail
- * for jumping back.
+ * Coarse progress for the survey: Setup, Measure, Review and Apply.
+ * It is a status display, not navigation; the step rail below it is for
+ * jumping back.
  */
-export function SurveyPhases({ flow, stepIndex }: { flow: SurveyFlow; stepIndex: number }) {
-  const phases = surveyPhases(flow)
-  const current = phaseIndexFor(flow, stepIndex)
+export function SurveyPhases({ stepIndex }: { stepIndex: number }) {
+  const phases = surveyPhases()
+  const current = phaseIndexFor(stepIndex)
   return (
     <nav aria-label="Measurement phases" data-testid="survey-phases">
       <ol className="flex flex-wrap items-center gap-x-1 gap-y-1">

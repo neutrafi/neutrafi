@@ -12,19 +12,18 @@ import type {
   LevelState,
   PermissionState,
   SavedRoomProfile,
-  SurveyBudgetId,
+  SurveyArea,
   SurveyBusy,
   SurveyCapture,
   SurveyChannel,
   SurveyDraft,
-  SurveyFlow,
   SurveySetup,
   SurveyState,
   VerificationOutcome,
   VerificationResult,
 } from './types'
-import { STEP_INDEX, nextStepIndex, previousStepIndex } from './flow'
-import { LEVEL_READINGS, MIN_POINTS, clamp, createDraft, makePoints } from './draft'
+import { STEP_INDEX, nextStepIndex, previousStepIndex, resumeStepIndex } from './flow'
+import { LEVEL_READINGS, MIN_POINTS, MIN_SPOTS, clamp, createDraft, makePoints } from './draft'
 import {
   activePoints,
   canContinue,
@@ -33,7 +32,6 @@ import {
   channelLabel,
   createInitialState,
   currentStep,
-  isPointsComplete,
   pointChannelDone,
   requiredChannels,
   suggestedPoint,
@@ -77,7 +75,7 @@ function withCurves(profile: SavedRoomProfile, design: CorrectionDesign | null):
 }
 
 export type SurveyAction =
-  | { type: 'start'; flow?: SurveyFlow }
+  | { type: 'start' }
   | { type: 'resume'; draft?: SurveyDraft | null }
   | {
       type: 'restored'
@@ -88,7 +86,7 @@ export type SurveyAction =
   | { type: 'goto'; index: number }
   | { type: 'next' }
   | { type: 'back' }
-  | { type: 'setBudget'; budget: SurveyBudgetId }
+  | { type: 'setArea'; area: SurveyArea }
   | { type: 'setSetup'; patch: Partial<SurveySetup> & { name?: string; seat?: string } }
   | { type: 'setMic'; micId: string; orientation: 0 | 30 | 90 }
   | { type: 'setLevel'; level: LevelState }
@@ -161,6 +159,7 @@ function jumpTo(state: SurveyState, index: number): SurveyState {
   const nextIndex = clamp(index, 0, SURVEY_STEPS.length - 1)
   return {
     ...state,
+    draft: { ...state.draft, step: SURVEY_STEPS[nextIndex].id },
     stepIndex: nextIndex,
     busy: null,
     progress: 0,
@@ -202,32 +201,20 @@ function summaryFor(
 
 export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyState {
   switch (action.type) {
-    case 'start': {
-      const flow = action.flow ?? 'detailed'
-      const budget: SurveyBudgetId = flow === 'quick' ? 'express' : 'standard'
+    case 'start':
       return {
-        ...createInitialState(createDraft({ flow, budget, points: makePoints(budget) })),
+        ...createInitialState(createDraft({ step: 'setup' })),
         status: 'active',
         level: LEVEL_READINGS.good,
       }
-    }
     case 'resume': {
-      const draft = action.draft ?? createDraft()
+      const initial = createInitialState(action.draft ?? createDraft())
+      const stepIndex = resumeStepIndex(initial.draft)
       return {
-        ...createInitialState(draft),
+        ...initial,
         status: 'active',
-        stepIndex: clamp(
-          draft.points.some(
-            (point) =>
-              point.captured ||
-              Boolean(point.restoreError) ||
-              Object.values(point.channels ?? {}).some(Boolean),
-          )
-            ? STEP_INDEX.measure
-            : STEP_INDEX.setup,
-          0,
-          SURVEY_STEPS.length - 1,
-        ),
+        stepIndex,
+        draft: { ...initial.draft, step: SURVEY_STEPS[stepIndex].id },
       }
     }
     case 'restored': {
@@ -283,17 +270,13 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'next': {
       if (!canContinue(state)) return state
       const step = currentStep(state).id
-      if (step === 'verify') return state
-      let nextIndex = nextStepIndex(state)
-      if (step === 'points') {
-        nextIndex = isPointsComplete(state) ? STEP_INDEX.analyze : STEP_INDEX.measure
+      if (step === 'apply') return state
+      if (step === 'measure' && capturedPoints(state).length < MIN_SPOTS) {
+        return { ...state, error: `Measure at least ${MIN_SPOTS} spots.` }
       }
-      if (step === 'measure' && capturedPoints(state).length < MIN_POINTS) {
-        return { ...state, error: 'At least 3 points are needed.' }
-      }
-      if (step === 'measure') nextIndex = STEP_INDEX.analyze
+      const nextIndex = nextStepIndex(state)
       const nextState = jumpTo(state, nextIndex)
-      if (nextIndex === STEP_INDEX.analyze) {
+      if (nextIndex === STEP_INDEX.results) {
         return {
           ...nextState,
           analysis: null,
@@ -305,12 +288,14 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
       return nextState
     }
-    case 'setBudget': {
-      if (state.busy) return state
-      const points = makePoints(action.budget)
+    case 'setArea': {
+      // A new layout would orphan recordings, so the area is fixed once a spot is captured.
+      if (state.busy || capturedPoints(state).length > 0 || state.draft.area === action.area) {
+        return state
+      }
       return withDraft(
         { ...state, analysis: null, design: null, verification: null },
-        { ...state.draft, budget: action.budget, points },
+        { ...state.draft, area: action.area, points: makePoints(action.area) },
       )
     }
     case 'setSetup': {
@@ -578,12 +563,12 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return { ...state, busy: null, progress: 0 }
     case 'finishEarly': {
       const captured = capturedPoints(state).length
-      if (captured < MIN_POINTS) {
-        return { ...state, error: 'At least 3 points are needed before finishing.' }
+      if (captured < MIN_SPOTS) {
+        return { ...state, error: `Measure at least ${MIN_SPOTS} spots before stopping.` }
       }
       return {
-        ...withDraft(state, { ...state.draft, finishedEarly: true }),
-        stepIndex: STEP_INDEX.analyze,
+        ...withDraft(state, { ...state.draft, finishedEarly: true, step: 'results' }),
+        stepIndex: STEP_INDEX.results,
         busy: 'analysis',
         progress: 0,
         analysis: null,
@@ -613,7 +598,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       if (!point) return state
       const active = activePoints(state).length
       if (point.active && active <= MIN_POINTS) {
-        return { ...state, error: 'At least 3 active points are needed.' }
+        return { ...state, error: `At least ${MIN_POINTS} active spots are needed.` }
       }
       const points = state.draft.points.map((candidate) =>
         candidate.id === action.id ? { ...candidate, active: !candidate.active } : candidate,
@@ -631,7 +616,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     }
     case 'addPoints':
       return {
-        ...jumpTo(state, STEP_INDEX.points),
+        ...jumpTo(state, STEP_INDEX.measure),
         analysis: null,
         design: null,
         verification: null,
@@ -649,8 +634,8 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return {
         ...state,
         status: 'active',
-        stepIndex: STEP_INDEX.analyze,
-        draft: { ...action.draft, updatedAt: Date.now() },
+        stepIndex: STEP_INDEX.results,
+        draft: { ...action.draft, step: 'results', updatedAt: Date.now() },
         analysis: action.analysis,
         design: action.design,
         busy: null,

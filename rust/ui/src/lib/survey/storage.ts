@@ -1,4 +1,4 @@
-import { normalizeMicId } from './draft'
+import { migrateDraft } from './draft'
 import type { SavedRoomProfile, SurveyDraft } from './types'
 
 export const DRAFT_STORAGE_KEY = 'neutrafi.survey.draft.v1'
@@ -23,9 +23,21 @@ export function writeJson(key: string, value: unknown): void {
   }
 }
 
+/** The saved draft brought to the current version, or null when none can resume. */
 export function loadSavedDraft(): SurveyDraft | null {
-  const draft = readJson<SurveyDraft>(DRAFT_STORAGE_KEY)
-  return draft?.version === 1 ? { ...draft, micId: normalizeMicId(draft.micId) } : null
+  return migrateDraft(readJson<unknown>(DRAFT_STORAGE_KEY))
+}
+
+/** True when a draft is saved but it is too old to resume; the hub offers a restart. */
+export function hasUnresumableDraft(): boolean {
+  const raw = readJson<unknown>(DRAFT_STORAGE_KEY)
+  return raw !== null && migrateDraft(raw) === null
+}
+
+/** The id of the saved draft, even one that cannot resume, so its recordings can be freed. */
+export function savedDraftId(): string | null {
+  const raw = readJson<{ id?: unknown }>(DRAFT_STORAGE_KEY)
+  return typeof raw?.id === 'string' ? raw.id : null
 }
 
 export function clearSavedDraft(): void {

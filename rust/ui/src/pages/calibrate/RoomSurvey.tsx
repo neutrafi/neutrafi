@@ -4,16 +4,13 @@ import { Button } from '@/components/ui/button'
 import { StepRail } from '@/components/calibrate/StepRail'
 import {
   STEP_INDEX,
-  SURVEY_FLOWS,
+  SURVEY_AREAS,
   canContinue,
-  capturedPoints,
   continueHint,
   loadSavedDraft,
   stepPath,
-  BUDGET_BY_ID,
   type SurveyDraft,
   type SurveyEngine,
-  type SurveyFlow,
 } from '@/lib/survey'
 import * as api from '@/lib/api'
 import { createSurveyEngine } from '@/lib/roomApi'
@@ -25,15 +22,12 @@ import {
   stepContext,
   stepHeading,
 } from '@/pages/calibrate/SurveySteps'
-import { SurveyModeChoice } from '@/pages/calibrate/SurveyModeChoice'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
 import { cn } from '@/lib/utils'
 
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo'
   initialDraft?: SurveyDraft | null
-  /** A flow picked on the hub starts the survey directly, without the choice screen. */
-  initialFlow?: SurveyFlow | null
   onExit: (keepDraft: boolean) => void
   onComplete: () => void
 }
@@ -43,13 +37,7 @@ interface RoomSurveyProps {
  * shell while this is mounted; Back / Continue / Cancel live in a fixed
  * footer and the stepper is keyboard navigable.
  */
-export function RoomSurvey({
-  mode,
-  initialDraft,
-  initialFlow,
-  onExit,
-  onComplete,
-}: RoomSurveyProps) {
+export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurveyProps) {
   const [engine] = useState<SurveyEngine>(() =>
     createSurveyEngine({
       tickMs: 45,
@@ -63,13 +51,6 @@ export function RoomSurvey({
   const [cancelOpen, setCancelOpen] = useState(false)
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
-  // A new measurement starts with the Quick / Detailed choice (decision 18),
-  // unless the hub already picked a flow.
-  const [chosenFlow, setChosenFlow] = useState<SurveyFlow | null>(initialFlow ?? null)
-  const awaitingMode = mode === 'new' && chosenFlow === null
-  const designAttemptRef = useRef<unknown>(null)
-  const reviewedRef = useRef<unknown>(null)
-  const autoFinishRef = useRef(false)
   const phoneAutoRef = useRef(false)
 
   // Resume mode: reattach the saved phone measurement and report whether the paired
@@ -105,12 +86,12 @@ export function RoomSurvey({
   }, [engine, mode])
 
   useEffect(() => {
-    if (startedRef.current || awaitingMode) return
+    if (startedRef.current) return
     startedRef.current = true
     if (mode === 'demo') void engine.startDemo()
     else if (mode === 'resume') engine.resumeSurvey()
     else {
-      engine.startSurvey(chosenFlow ?? 'detailed')
+      engine.startSurvey()
       const url = new URL(window.location.href)
       url.searchParams.set('mode', 'resume')
       window.history.replaceState(window.history.state, '', url)
@@ -118,7 +99,7 @@ export function RoomSurvey({
     // Permission, inputs and the default output come from the live commands
     // in Tauri and from the deterministic mock client in the browser.
     void engine.loadDevices()
-  }, [awaitingMode, chosenFlow, engine, mode])
+  }, [engine, mode])
 
   useEffect(() => () => engine.dispose(), [engine])
 
@@ -129,55 +110,21 @@ export function RoomSurvey({
   }, [onComplete, state.status])
 
   useEffect(() => {
-    if (state.stepIndex === 6 && !state.analysis && state.busy === null) {
+    if (state.stepIndex === STEP_INDEX.results && !state.analysis && state.busy === null) {
       void engine.analyze()
     }
   }, [engine, state.analysis, state.busy, state.stepIndex])
 
-  useEffect(() => {
-    if (state.stepIndex !== 10) return
-    if (state.verification || state.busy !== null) return
-    void engine.verify()
-  }, [engine, state.busy, state.stepIndex, state.verification])
-
-  const flow = state.draft.flow
-  const budgetPoints = BUDGET_BY_ID[state.draft.budget].points
-
-  // Quick mode: the last planned position finishes the measurement by itself.
-  useEffect(() => {
-    if (flow !== 'quick' || state.status !== 'active') return
-    if (state.stepIndex !== STEP_INDEX.measure || state.busy !== null || state.error) return
-    if (autoFinishRef.current || capturedPoints(state).length < budgetPoints) return
-    autoFinishRef.current = true
-    engine.finishEarly()
-  }, [budgetPoints, engine, flow, state])
-
-  // Quick mode: design with the defaults as soon as the analysis is in, then
-  // move to the single review screen.
-  useEffect(() => {
-    if (flow !== 'quick' || state.stepIndex !== STEP_INDEX.analyze || state.busy !== null) return
-    if (state.analysis && !state.design && designAttemptRef.current !== state.analysis) {
-      designAttemptRef.current = state.analysis
-      void engine.designCorrection()
-      return
-    }
-    if (state.design && reviewedRef.current !== state.design) {
-      reviewedRef.current = state.design
-      engine.next()
-    }
-  }, [engine, flow, state.analysis, state.busy, state.design, state.stepIndex])
-
   // Phone microphone: open the pairing sheet once, where capturing starts.
   useEffect(() => {
     if (state.status !== 'active' || state.draft.setup.micSource !== 'phone') return
-    if (phoneAutoRef.current || state.stepIndex < STEP_INDEX.points) return
+    if (phoneAutoRef.current || state.stepIndex < STEP_INDEX.area) return
     phoneAutoRef.current = true
     setPhoneOpen(true)
     engine.openPhone()
   }, [engine, state.draft.setup.micSource, state.status, state.stepIndex])
 
   useEffect(() => {
-    if (awaitingMode) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !cancelOpen) {
         event.preventDefault()
@@ -186,15 +133,14 @@ export function RoomSurvey({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [awaitingMode, cancelOpen])
+  }, [cancelOpen])
 
   const path = stepPath(state.draft)
   const stepNumber = Math.max(0, path.indexOf(state.stepIndex)) + 1
   const heading = stepHeading(state)
   const primary = primaryAction(state)
   const hint = continueHint(state)
-  const phoneEligible =
-    state.stepIndex >= STEP_INDEX.points && state.stepIndex <= STEP_INDEX.measure
+  const phoneEligible = state.stepIndex >= STEP_INDEX.area && state.stepIndex <= STEP_INDEX.measure
 
   const runPrimary = () => {
     switch (primary.action) {
@@ -213,11 +159,6 @@ export function RoomSurvey({
       case 'verify':
         void engine.verify()
         return
-      case 'check-level':
-        void engine.checkLevel().then(() => {
-          if (engine.getState().level.state === 'good') engine.next()
-        })
-        return
       default:
         engine.next()
     }
@@ -228,16 +169,8 @@ export function RoomSurvey({
     setPhoneOpen(false)
   }
 
-  if (awaitingMode) {
-    return <SurveyModeChoice onChoose={setChosenFlow} onBack={() => onExit(true)} />
-  }
-
   return (
-    <div
-      className="flex min-h-[calc(100vh-52px)] flex-col"
-      data-testid="room-survey"
-      data-flow={flow}
-    >
+    <div className="flex min-h-[calc(100vh-52px)] flex-col" data-testid="room-survey">
       <div className="flex flex-wrap items-center gap-3 px-5 pt-3">
         <Button variant="secondary" size="sm" onClick={() => setCancelOpen(true)}>
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -246,7 +179,7 @@ export function RoomSurvey({
         <div className="min-w-0">
           <p className="text-[13px] font-semibold leading-[18px]">Speaker &amp; room measurement</p>
           <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            {state.draft.name} · {state.draft.seat} · {SURVEY_FLOWS[flow].label}
+            {state.draft.name} · {state.draft.seat} · {SURVEY_AREAS[state.draft.area].label}
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
@@ -261,15 +194,13 @@ export function RoomSurvey({
       </div>
 
       <div className="nf-card mx-5 mt-3 space-y-1.5 px-4 py-2.5">
-        <SurveyPhases flow={flow} stepIndex={state.stepIndex} />
-        {flow === 'detailed' && (
-          <StepRail
-            currentIndex={state.stepIndex}
-            maxVisitedIndex={state.stepIndex}
-            onSelect={(index) => engine.goToStep(index)}
-            busy={state.busy !== null}
-          />
-        )}
+        <SurveyPhases stepIndex={state.stepIndex} />
+        <StepRail
+          currentIndex={state.stepIndex}
+          maxVisitedIndex={state.stepIndex}
+          onSelect={(index) => engine.goToStep(index)}
+          busy={state.busy !== null}
+        />
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
@@ -318,15 +249,7 @@ export function RoomSurvey({
             </div>
           )}
 
-          <SurveyStepBody
-            state={state}
-            engine={engine}
-            onOpenPhone={() => {
-              setPhoneOpen(true)
-              engine.openPhone()
-            }}
-            onCancel={() => setCancelOpen(true)}
-          />
+          <SurveyStepBody state={state} engine={engine} onCancel={() => setCancelOpen(true)} />
 
           {phoneEligible && (
             <div className="mt-4 space-y-2">
@@ -387,10 +310,7 @@ export function RoomSurvey({
           <Button
             size="sm"
             onClick={runPrimary}
-            disabled={
-              primary.disabled ||
-              (primary.action === 'next' && state.stepIndex !== 10 && !canContinue(state))
-            }
+            disabled={primary.disabled || (primary.action === 'next' && !canContinue(state))}
             data-testid="survey-primary"
           >
             {primary.label}
