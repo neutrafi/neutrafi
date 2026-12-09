@@ -51,6 +51,7 @@ pub mod scenario;
 pub mod schema;
 pub mod sweep;
 mod text;
+pub mod timing;
 
 pub use analysis::{
     analyze, band_snr, detect_direct, estimate_snr_db, fractional_octave_smoothing,
