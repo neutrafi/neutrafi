@@ -43,6 +43,7 @@ pub mod design;
 pub mod fft;
 pub mod image_source;
 pub mod import;
+pub mod locate;
 pub mod loudness;
 pub mod mic;
 pub mod phone_model;
