@@ -19,8 +19,8 @@ use std::ops::Range;
 use crate::fft;
 use crate::image_source::SPEED_OF_SOUND_M_S;
 use crate::locate::{
-    click_range_m, detect_arrival, solve_two_ranges, Click, DriftEstimator, Fix, PairGeometry,
-    StillnessConfig, StillnessDetector, TrackState, Tracker, TrackerConfig,
+    click, click_range_m, detect_arrival, solve_two_ranges, Click, ClickBand, DriftEstimator, Fix,
+    PairGeometry, StillnessConfig, StillnessDetector, TrackState, Tracker, TrackerConfig,
 };
 
 /// Fraction of a period from a left click to the following right click.
@@ -420,6 +420,191 @@ impl LiveLocator {
     }
 }
 
+/// Click periods each grille hold records.
+pub const HOLD_PERIODS: u32 = 10;
+
+/// What [`LiveTracking`] reports.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrackingEvent {
+    /// The hold at one speaker's grille (0 left, 1 right) has its clicks.
+    Held {
+        /// The speaker held at.
+        speaker: usize,
+    },
+    /// Both holds fitted: live updates follow.
+    Grille {
+        /// Clock, latency and wiring from the holds.
+        grille: GrilleResult,
+        /// Speaker spacing in metres.
+        spacing_m: f64,
+    },
+    /// The holds gave no steady clicks or no spacing; hold both grilles again.
+    GrilleFailed,
+    /// One click period of live locating.
+    Update(LiveUpdate),
+}
+
+/// Capture samples of one grille hold.
+#[derive(Clone, Debug)]
+struct Hold {
+    /// Capture index of `samples[0]`, set by the first chunk after the hold starts.
+    start: Option<u64>,
+    samples: Vec<f64>,
+}
+
+/// The whole locating session on one capture stream: a hold at each grille,
+/// then live updates. Band B clicks on the [`ClickSchedule`] must be playing.
+#[derive(Clone, Debug)]
+pub struct LiveTracking {
+    click: Click,
+    schedule: ClickSchedule,
+    sample_rate: u32,
+    grille_m: f64,
+    speaker_height_m: f64,
+    ear_height_m: f64,
+    holding: Option<(usize, Hold)>,
+    holds: [Option<Hold>; 2],
+    locator: Option<LiveLocator>,
+}
+
+impl LiveTracking {
+    /// A session with no holds yet. `grille_m` is how far in front of each
+    /// grille the mic is held; the heights place the speakers and the ears.
+    pub fn new(sample_rate: u32, grille_m: f64, speaker_height_m: f64, ear_height_m: f64) -> Self {
+        Self {
+            click: click(ClickBand::B, sample_rate),
+            schedule: ClickSchedule::new(sample_rate),
+            sample_rate,
+            grille_m,
+            speaker_height_m,
+            ear_height_m,
+            holding: None,
+            holds: [None, None],
+            locator: None,
+        }
+    }
+
+    /// Record a hold at `speaker`'s grille (0 left, 1 right) from the next
+    /// chunk on. Live updates stop until both grilles are held again; holding
+    /// the left grille also forgets an earlier right hold.
+    pub fn start_hold(&mut self, speaker: usize) {
+        let speaker = speaker.min(1);
+        self.locator = None;
+        if speaker == 0 {
+            self.holds = [None, None];
+        }
+        self.holding = Some((
+            speaker,
+            Hold {
+                start: None,
+                samples: Vec::new(),
+            },
+        ));
+    }
+
+    /// Add capture samples that start at capture index `start`. A gap inside
+    /// a hold is filled with silence.
+    pub fn push(&mut self, start: u64, chunk: &[f64]) -> Vec<TrackingEvent> {
+        if let Some(locator) = &mut self.locator {
+            return locator
+                .push(start, chunk)
+                .into_iter()
+                .map(TrackingEvent::Update)
+                .collect();
+        }
+        let wanted = (f64::from(HOLD_PERIODS) * self.schedule.period_samples).ceil() as usize
+            + self.click.in_phase.len();
+        let Some((speaker, hold)) = &mut self.holding else {
+            return Vec::new();
+        };
+        let hold_start = *hold.start.get_or_insert(start);
+        let end = hold_start + hold.samples.len() as u64;
+        if start + chunk.len() as u64 <= end {
+            return Vec::new();
+        }
+        let gap = start.saturating_sub(end) as usize;
+        hold.samples
+            .resize((hold.samples.len() + gap).min(wanted), 0.0);
+        let skip = end.saturating_sub(start) as usize;
+        let take = (wanted - hold.samples.len()).min(chunk.len() - skip.min(chunk.len()));
+        hold.samples.extend_from_slice(&chunk[skip..skip + take]);
+        if hold.samples.len() < wanted {
+            return Vec::new();
+        }
+        let speaker = *speaker;
+        let hold_end = hold_start + wanted as u64;
+        if let Some((_, hold)) = self.holding.take() {
+            self.holds[speaker] = Some(hold);
+        }
+        let mut events = vec![TrackingEvent::Held { speaker }];
+        if self.holds.iter().all(Option::is_some) {
+            if let [Some(left), Some(right)] = std::mem::take(&mut self.holds) {
+                events.push(self.grille(&left, &right, hold_end));
+            }
+            if let Some(locator) = &mut self.locator {
+                let rest = hold_end.saturating_sub(start) as usize;
+                if let Some(tail) = chunk.get(rest..) {
+                    events.extend(
+                        locator
+                            .push(start.max(hold_end), tail)
+                            .into_iter()
+                            .map(TrackingEvent::Update),
+                    );
+                }
+            }
+        }
+        events
+    }
+
+    /// Fit the grille step and start the live locator at `from_sample`.
+    fn grille(&mut self, left: &Hold, right: &Hold, from_sample: u64) -> TrackingEvent {
+        let arrivals = |hold: &Hold| -> Vec<f64> {
+            let start = hold.start.unwrap_or(0) as f64;
+            loudest_arrivals(&hold.samples, &self.click, &self.schedule)
+                .into_iter()
+                .map(|arrival| arrival + start)
+                .collect()
+        };
+        let fs = self.sample_rate;
+        let Some(grille) = grille_result(
+            &arrivals(left),
+            &arrivals(right),
+            &self.schedule,
+            self.grille_m,
+            fs,
+        ) else {
+            return TrackingEvent::GrilleFailed;
+        };
+        let Some(spacing_m) = grille_spacing_m(
+            &right.samples,
+            right.start.unwrap_or(0) as f64,
+            &self.click,
+            &self.schedule,
+            &grille,
+            self.grille_m,
+            fs,
+        ) else {
+            return TrackingEvent::GrilleFailed;
+        };
+        let geometry = PairGeometry {
+            left: [0.0, 0.0],
+            right: [spacing_m, 0.0],
+            speaker_height_m: self.speaker_height_m,
+            ear_height_m: self.ear_height_m,
+            listener_side: [spacing_m / 2.0, 1.0],
+        };
+        self.locator = Some(LiveLocator::new(
+            self.click.clone(),
+            self.schedule,
+            grille,
+            geometry,
+            fs,
+            from_sample,
+        ));
+        TrackingEvent::Grille { grille, spacing_m }
+    }
+}
+
 /// Start of the direct sound of `click` in `recording`, for click starts in
 /// `search`, and its SNR in dB. [`detect_arrival`] finds the first peak; the
 /// envelope's rise through [`ONSET_FRACTION`] of that peak is then moved by the
@@ -537,7 +722,6 @@ fn circular_phase(values: impl Iterator<Item = f64>, period: f64) -> Option<f64>
 mod tests {
     use super::*;
     use crate::image_source::{add_white_noise, Vec3};
-    use crate::locate::{click, ClickBand};
     use crate::scenario::{apply_clock_drift, Scenario, Speaker};
 
     const FS: u32 = 48_000;
@@ -853,5 +1037,120 @@ mod tests {
             assert!(*still || spot == 3, "never still at spot {spot}");
         }
         assert!(track_error <= 0.10, "track error {track_error}");
+    }
+
+    #[test]
+    fn a_tracking_session_holds_both_grilles_then_follows_the_mic() {
+        let scenario = Scenario::living_room();
+        let at_grille = |speaker: Speaker| {
+            let source = scenario.speaker(speaker);
+            Vec3::new(source.x, source.y + GRILLE_M, source.z)
+        };
+        let spots = scenario.seat_cluster();
+        let mut segments = vec![
+            (at_grille(Speaker::Left), 11),
+            (at_grille(Speaker::Right), 12),
+        ];
+        segments.extend(spots.iter().map(|spot| (*spot, 8)));
+        let stream = stream_along(&segments);
+        let schedule = ClickSchedule::new(FS);
+        let ratio = 1.0 + DRIFT_PPM * 1e-6;
+        let capture =
+            |periods: u64| (periods as f64 * schedule.period_samples * ratio) as usize - LOST;
+
+        let left = scenario.speaker(Speaker::Left);
+        let mut tracking = LiveTracking::new(FS, GRILLE_M, left.z, scenario.seat.z);
+        let mut events = Vec::new();
+        let mut start = 0;
+        while start < stream.len() {
+            let end = (start + 960).min(stream.len());
+            if start == 960 {
+                tracking.start_hold(0);
+            }
+            // The user moves to the right grille, then starts the second hold.
+            if start >= capture(11) && events == [TrackingEvent::Held { speaker: 0 }] {
+                tracking.start_hold(1);
+                events.clear();
+            }
+            let new = tracking.push(start as u64, &stream[start..end]);
+            if start == 0 {
+                assert!(new.is_empty(), "nothing before a hold");
+            }
+            events.extend(new);
+            start = end;
+        }
+
+        assert_eq!(events[0], TrackingEvent::Held { speaker: 1 });
+        let TrackingEvent::Grille { grille, spacing_m } = events[1] else {
+            panic!("no grille: {:?}", events[1]);
+        };
+        assert!((spacing_m - 2.0).abs() <= 0.02, "spacing {spacing_m}");
+        assert!(!grille.swapped);
+
+        let period_s = schedule.period_samples / f64::from(FS);
+        let shift = ((LOST as f64 / ratio + grille.latency_samples[0]) / schedule.period_samples)
+            .round() as u64;
+        let (mut errors_m, mut heard) = (Vec::new(), 0);
+        for event in &events[2..] {
+            let TrackingEvent::Update(update) = event else {
+                panic!("unexpected {event:?}");
+            };
+            let period = (update.time_s / period_s).round() as u64 + shift;
+            // Updates start right after the hold, with the mic still at the grille.
+            if period < 23 {
+                assert!(period >= 21, "period {period}");
+                continue;
+            }
+            let spot = ((period - 23) / 8) as usize;
+            if spot >= spots.len() || (period - 23).is_multiple_of(8) {
+                continue;
+            }
+            heard += 1;
+            if let Some(fix) = update.fix {
+                let truth = spots[spot];
+                errors_m.push((fix.x - (truth.x - left.x)).hypot(fix.y - (truth.y - left.y)));
+            }
+        }
+        errors_m.sort_by(f64::total_cmp);
+        let median = errors_m[errors_m.len() / 2];
+        println!(
+            "tracking: spacing {spacing_m:.4} m, {} fixes of {heard}, median {median:.4} m",
+            errors_m.len()
+        );
+        assert!(
+            errors_m.len() * 10 >= heard * 9,
+            "{} of {heard}",
+            errors_m.len()
+        );
+        assert!(median <= 0.05, "median {median}");
+
+        // Holding the left grille again stops the live updates.
+        tracking.start_hold(0);
+        let tail = capture(23 + 3 * 8);
+        assert!(tracking
+            .push(tail as u64, &stream[tail..tail + 960])
+            .is_empty());
+    }
+
+    #[test]
+    fn holds_without_clicks_fail_the_grille() {
+        let silence = add_white_noise(&vec![0.0; 300_000], 30.0, 5).expect("noise");
+        let mut tracking = LiveTracking::new(FS, GRILLE_M, 1.0, 1.1);
+        let mut events = Vec::new();
+        tracking.start_hold(0);
+        // A one-second gap inside the first hold is filled with silence.
+        events.extend(tracking.push(0, &silence[..48_000]));
+        events.extend(tracking.push(96_000, &silence[96_000..150_000]));
+        tracking.start_hold(1);
+        events.extend(tracking.push(150_000, &silence[150_000..]));
+        assert_eq!(
+            events,
+            [
+                TrackingEvent::Held { speaker: 0 },
+                TrackingEvent::Held { speaker: 1 },
+                TrackingEvent::GrilleFailed
+            ]
+        );
+        assert!(tracking.push(300_000, &silence[..960]).is_empty());
     }
 }
