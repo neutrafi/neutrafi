@@ -233,5 +233,9 @@ describe('MeasureStep without live locating', () => {
     expect(screen.queryByTestId('stop-here')).not.toBeInTheDocument()
     expect(screen.queryByTestId('skip-spot')).not.toBeInTheDocument()
     expect(primaryAction(state)).toMatchObject({ label: 'Continue', action: 'finish' })
+    // With live locating the footer only moves on; without it, it captures.
+    const early = { ...state, convergence: null, analysis: null }
+    expect(primaryAction(early, true)).toMatchObject({ label: 'Continue', action: 'finish' })
+    expect(primaryAction(early, false)).toMatchObject({ label: 'Capture', action: 'capture' })
   })
 })

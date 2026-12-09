@@ -35,7 +35,7 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   await expect(page.getByTestId('stop-note')).toHaveText('Stop here appears after 5 spots.')
   await expect(page.getByTestId('stop-here')).toHaveCount(0)
   await captureSpots(page, 4, 5)
-  await expect(page.getByTestId('survey-primary')).toHaveText('Capture spot')
+  await expect(page.getByTestId('survey-primary')).toHaveText('Capture')
   await page.getByTestId('stop-here').click()
 
   await expect(page.getByRole('heading', { level: 1, name: 'Results' })).toBeVisible()

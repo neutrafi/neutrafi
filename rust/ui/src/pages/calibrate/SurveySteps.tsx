@@ -68,8 +68,15 @@ export function stepHeading(state: SurveyState): string {
   return SURVEY_STEPS[Math.min(Math.max(state.stepIndex, 0), SURVEY_STEPS.length - 1)].heading
 }
 
-/** Footer primary label/behaviour for the current step. */
-export function primaryAction(state: SurveyState): {
+/**
+ * Footer primary label/behaviour for the current step. `live` is true while
+ * live locating runs, when measuring starts by itself and the footer only
+ * moves on.
+ */
+export function primaryAction(
+  state: SurveyState,
+  live = false,
+): {
   label: string
   disabled: boolean
   action: 'next' | 'capture' | 'finish' | 'save-verify' | 'accept' | 'verify' | 'done'
@@ -87,8 +94,16 @@ export function primaryAction(state: SurveyState): {
           hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,
         }
       }
+      if (live) {
+        return {
+          label: 'Continue',
+          disabled: busy || !stop.canStop,
+          action: 'finish',
+          hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,
+        }
+      }
       return {
-        label: 'Capture spot',
+        label: 'Capture',
         disabled: busy,
         action: 'capture',
         hint: stop.canStop ? null : `Measure at least ${MIN_SPOTS} spots.`,

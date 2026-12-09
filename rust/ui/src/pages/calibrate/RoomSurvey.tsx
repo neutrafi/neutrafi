@@ -161,7 +161,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
   const path = stepPath(state.draft)
   const stepNumber = Math.max(0, path.indexOf(state.stepIndex)) + 1
   const heading = stepHeading(state)
-  const primary = primaryAction(state)
+  const primary = primaryAction(state, tracking.running && tracking.grille !== null)
   const hint = continueHint(state)
   const phoneEligible = state.stepIndex >= STEP_INDEX.area && state.stepIndex <= STEP_INDEX.measure
 
