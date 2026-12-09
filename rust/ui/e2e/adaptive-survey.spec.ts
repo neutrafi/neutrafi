@@ -19,8 +19,8 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
 
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
-  await page.getByTestId('check-level').click()
-  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
 
   await continueTo(page, 'Where do you listen?')
   await expect(phase('measure')).toHaveAttribute('data-state', 'current')

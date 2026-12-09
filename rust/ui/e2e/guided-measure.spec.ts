@@ -26,9 +26,12 @@ test('guides a live measurement from permission to a measured verification', asy
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
 
+  // Volt 2 is an interface input, so the mic gain prompt comes before the test.
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'gain')
   await page.getByTestId('check-level').click()
-  await expect(page.getByTestId('level-state')).toContainText('Good')
-  await expect(page.getByTestId('level-guidance')).toContainText('Pass')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
 
@@ -73,8 +76,8 @@ test('resumes a measurement with restored recordings', async ({ page }) => {
   await startSurvey(page)
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
-  await page.getByTestId('check-level').click()
-  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
   await page.getByTestId('capture-now').click()
@@ -91,10 +94,9 @@ test('a too-quiet level check explains the fix and blocks the measurement', asyn
   await continueTo(page, 'Set your levels')
 
   await page.getByRole('button', { name: 'Too quiet' }).click()
-  await page.getByTestId('check-level').click()
-  await expect(page.getByTestId('level-state')).toContainText('Too quiet')
-  await expect(page.getByTestId('level-guidance')).toContainText('Too quiet')
-  await expect(page.getByTestId('level-guidance')).toContainText('raise the interface gain')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'quietFixed')
+  await expect(page.getByTestId('level-result')).toContainText('Turn the speakers up a little')
   await expect(page.getByTestId('survey-primary')).toBeDisabled()
 })
 

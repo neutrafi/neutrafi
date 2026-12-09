@@ -21,8 +21,8 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
 
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
-  await page.getByRole('button', { name: 'Check level' }).click()
-  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
 
   await continueTo(page, 'Where do you listen?')
   await expect(page.getByTestId('survey-area-seat')).toHaveAttribute('aria-pressed', 'true')

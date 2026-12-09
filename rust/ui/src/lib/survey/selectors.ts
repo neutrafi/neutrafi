@@ -1,3 +1,5 @@
+import { afterTest, micGainKind, micSensitivityDb, seatSplDb } from '@/lib/levelPrompts'
+import { loadMicLibrary } from '@/lib/micLibrary'
 import { MOCK_INPUT_DEVICES, isLiveMeasurementAvailable } from '@/lib/measureApi'
 import type { RoomAnalysis } from '@/lib/roomApi'
 import { SURVEY_STEPS } from './types'
@@ -163,8 +165,17 @@ export function continueHint(state: SurveyState): string | null {
   switch (currentStep(state).id) {
     case 'setup':
       return setupHint(state) ?? micHint(state)
-    case 'levels':
-      return state.level.state === 'good' ? null : 'Get a good level before continuing.'
+    case 'levels': {
+      // Continue once the level is accepted: a good result, or the user kept
+      // going on a noisy room, which marks the reading with the canned good
+      // one. A loud seat (over 85 dB SPL) is not accepted until a re-test
+      // comes back comfortable.
+      const splDb = seatSplDb(state.level, micSensitivityDb(state.draft, loadMicLibrary()))
+      const accepted =
+        state.level === LEVEL_READINGS.good ||
+        afterTest(state.level, micGainKind(state.draft, state.inputs), splDb) === 'good'
+      return accepted ? null : 'Get a good level before continuing.'
+    }
     case 'speakers':
       // The grille check confirms speakers into the draft; the phone flow
       // waits for both of them. The manual check keeps the reference-point rule.

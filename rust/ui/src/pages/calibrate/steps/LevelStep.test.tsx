@@ -1,0 +1,315 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { LevelStep } from './LevelStep'
+import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
+import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
+import {
+  LEVEL_READINGS,
+  createDraft,
+  createInitialState,
+  type LevelReading,
+  type LevelState,
+  type SurveyDraft,
+  type SurveyEngine,
+  type SurveyState,
+} from '@/lib/survey'
+
+function reading(patch: Partial<LevelReading> & { state: LevelState }): LevelReading {
+  return {
+    levelDb: -18.2,
+    noiseFloorDb: -64,
+    snrDb: 46,
+    clipping: 'none',
+    driftMs: 0,
+    title: 'Room is quiet enough.',
+    fix: 'Keep the mic where the seat is.',
+    ...patch,
+  }
+}
+
+/** A mic file saved to the library and active on the draft. */
+function calibratedMic(sensitivityDb: number | null) {
+  const library: MicLibrary = {
+    mics: [
+      {
+        id: 'mic-1',
+        model: 'UMIK-1',
+        serial: null,
+        orientation: 90,
+        sensitivityDb,
+        range: '20–20000 Hz',
+        points: 3,
+        fileName: 'umik.txt',
+        calibrationText: '# Sensitivity: -38.0 dB\n20 0\n1000 0\n20000 0\n',
+        addedAt: '2026-01-01',
+      },
+    ],
+    defaultId: 'mic-1',
+  }
+  window.localStorage.setItem(MIC_LIBRARY_KEY, JSON.stringify(library))
+  return {
+    fileName: 'umik.txt',
+    model: 'UMIK-1',
+    serial: null,
+    orientation: 90 as const,
+    pointCount: 3,
+    minHz: 20,
+    maxHz: 20_000,
+  }
+}
+
+function harness({
+  uid = 'mock-umik-1',
+  micSource,
+  importedMic = null,
+  result = reading({ state: 'good' }),
+}: {
+  uid?: string
+  micSource?: 'device' | 'phone'
+  importedMic?: SurveyDraft['importedMic']
+  result?: LevelReading
+} = {}) {
+  const base = createDraft()
+  const draft: SurveyDraft = {
+    ...base,
+    setup: {
+      ...base.setup,
+      input: uid === 'mock-volt-2' ? 'Volt 2' : 'UMIK-1',
+      inputUid: uid,
+      micSource,
+    },
+    micId: importedMic ? 'imported' : 'native',
+    importedMic,
+  }
+  const props: SurveyState = {
+    ...createInitialState(draft),
+    inputs: [...MOCK_INPUT_DEVICES],
+    permission: 'authorized',
+  }
+  const live: SurveyState = { ...props }
+  // The check stays pending until the test lets it finish, so the tests can
+  // see the test-sound prompt while the burst is "playing".
+  let finish!: () => void
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve
+  })
+  const engine = {
+    getState: () => live,
+    subscribe: () => () => {},
+    checkLevel: vi.fn(async () => {
+      await gate
+      live.level = result
+    }),
+    setLevelState: vi.fn((level: LevelState) => {
+      live.level = LEVEL_READINGS[level]
+    }),
+  } as unknown as SurveyEngine
+  render(<LevelStep state={props} engine={engine} />)
+  return { engine, finishCheck: finish }
+}
+
+/** Advance past the prompts and land on the after-test card. */
+async function walkToResult(
+  user: ReturnType<typeof userEvent.setup>,
+  finishCheck: () => void,
+  { interfaceMic = false } = {},
+) {
+  await user.click(screen.getByTestId('level-next'))
+  if (interfaceMic) {
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'gain')
+    await user.click(screen.getByTestId('level-next'))
+  }
+  expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+  expect(screen.getByText('Playing a test sound…')).toBeInTheDocument()
+  finishCheck()
+  await screen.findByTestId('level-result')
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+describe('LevelStep prompts', () => {
+  it('skips the gain prompt for a fixed-gain mic and runs the test', async () => {
+    const user = userEvent.setup()
+    const { engine, finishCheck } = harness()
+    const card = screen.getByTestId('level-prompt')
+    expect(card).toHaveAttribute('data-prompt', 'volume')
+    expect(
+      within(card).getByText('Set your speakers to the volume you usually listen at.'),
+    ).toBeInTheDocument()
+    expect(screen.getByText('Skipped: this mic has fixed gain')).toBeInTheDocument()
+
+    await walkToResult(user, finishCheck)
+    expect(engine.checkLevel).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByText(
+        'Set the mic gain on your interface so the meter stays green while the test plays.',
+      ),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the gain prompt for an interface mic before the test', async () => {
+    const user = userEvent.setup()
+    const { engine, finishCheck } = harness({ uid: 'mock-volt-2' })
+    await user.click(screen.getByTestId('level-next'))
+    const card = screen.getByTestId('level-prompt')
+    expect(card).toHaveAttribute('data-prompt', 'gain')
+    expect(
+      within(card).getByText(
+        'Set the mic gain on your interface so the meter stays green while the test plays.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Interface mics only').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Skipped: this mic has fixed gain')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Play test sound' }))
+    expect(engine.checkLevel).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'gain')
+
+    await user.click(screen.getByTestId('level-next'))
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+    finishCheck()
+    await screen.findByTestId('level-result')
+    expect(engine.checkLevel).toHaveBeenCalledTimes(2)
+  })
+
+  it('treats the paired phone as fixed gain', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({ micSource: 'phone', uid: 'mock-volt-2' })
+    await user.click(screen.getByTestId('level-next'))
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+    expect(screen.getByText('Skipped: this mic has fixed gain')).toBeInTheDocument()
+    finishCheck()
+    await screen.findByTestId('level-result')
+    expect(
+      screen.queryByText(
+        'Set the mic gain on your interface so the meter stays green while the test plays.',
+      ),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('LevelStep result cards', () => {
+  it('shows the seat level for a calibrated mic', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({
+      importedMic: calibratedMic(-38),
+      result: reading({ state: 'good', levelDb: -58 }),
+    })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
+    expect(screen.getByText('74 dB at your seat (comfortable: 70–80 dB)')).toBeInTheDocument()
+    expect(screen.getByText('Your level is good for measuring.')).toBeInTheDocument()
+  })
+
+  it('shows the plain line without a calibration file', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness()
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
+    expect(
+      screen.getByRole('heading', { name: 'Your level is good for measuring.' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/dB at your seat/)).not.toBeInTheDocument()
+  })
+
+  it('warns when the seat is louder than 85 dB SPL', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({
+      importedMic: calibratedMic(-52),
+      result: reading({ state: 'good', levelDb: -58 }),
+    })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'loud')
+    expect(screen.getByText('88 dB at your seat')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'That is louder than 85 dB, which is not safe for long. Turn the speakers down.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('names one fix when a fixed-gain mic clipped', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({
+      result: reading({ state: 'clipping', clipping: '12 samples' }),
+    })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'clipFixed')
+    expect(screen.getByText('Test level lowered')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('names one fix when an interface mic clipped', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({ uid: 'mock-volt-2', result: reading({ state: 'clipping' }) })
+    await walkToResult(user, finishCheck, { interfaceMic: true })
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'clipInterface')
+    expect(screen.getByText('Lower the mic gain')).toBeInTheDocument()
+    expect(
+      screen.getByText('The mic was overloaded. Turn the gain down a little.'),
+    ).toBeInTheDocument()
+  })
+
+  it('tells a fixed-gain mic to turn the speakers up when the test was too quiet', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({ result: reading({ state: 'too-quiet' }) })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'quietFixed')
+    expect(screen.getByText('Turn the speakers up a little')).toBeInTheDocument()
+    expect(screen.getByText('The test was too quiet to measure the bass.')).toBeInTheDocument()
+  })
+
+  it('tells an interface mic to raise the gain when the test was too quiet', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({ uid: 'mock-volt-2', result: reading({ state: 'too-quiet' }) })
+    await walkToResult(user, finishCheck, { interfaceMic: true })
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'quietInterface')
+    expect(screen.getByText('Raise the mic gain')).toBeInTheDocument()
+  })
+
+  it('keeps the noisy card until the user keeps going', async () => {
+    const user = userEvent.setup()
+    const { engine, finishCheck } = harness({ result: reading({ state: 'noisy' }) })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'noisy')
+    expect(screen.getByText('The room is noisy')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Something is noisy (fan, AC, traffic?). Quiet it or keep going with longer sweeps.',
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('level-keep-going'))
+    expect(engine.setLevelState).toHaveBeenCalledWith('good')
+    // The card stays put; Continue is what accepts the level.
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'noisy')
+    expect(screen.getByText('The room is noisy')).toBeInTheDocument()
+  })
+
+  it('fills what the reading provides in the raw meter and marks the rest “—”', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({
+      result: reading({ state: 'good', levelDb: -22.4, noiseFloorDb: -64 }),
+    })
+    await walkToResult(user, finishCheck)
+    await user.click(screen.getByText('Advanced · Raw meter'))
+    const meter = screen.getByTestId('level-raw-meter')
+    expect(meter).toHaveTextContent('Band')
+    expect(meter).toHaveTextContent('RMS (dBFS)')
+    expect(meter).toHaveTextContent('Peak (dBFS)')
+    expect(meter).toHaveTextContent('Noise floor (dBFS)')
+    expect(meter).toHaveTextContent('Full band')
+    expect(meter).toHaveTextContent('-22.4')
+    expect(meter).toHaveTextContent('-64')
+    expect(meter).toHaveTextContent('20–200 Hz')
+    expect(meter).toHaveTextContent('200 Hz–2 kHz')
+    expect(meter).toHaveTextContent('2–20 kHz')
+  })
+})
