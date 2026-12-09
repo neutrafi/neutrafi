@@ -304,11 +304,43 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
   }
 }
 
+/**
+ * The app's one audio session, shared by the recorder and the mic stream.
+ * Deactivating it stops every engine that still runs, so it only goes inactive
+ * when the last user ends: recording a spot must not end live locating.
+ */
+private enum MicSession {
+  private static let lock = NSLock()
+  private static var users = 0
+
+  static func begin() throws {
+    lock.lock()
+    defer { lock.unlock() }
+    let session = AVAudioSession.sharedInstance()
+    if users == 0 {
+      try session.setCategory(.record, mode: .measurement, options: [])
+      try session.setPreferredSampleRate(48_000)
+    }
+    try session.setActive(true)
+    users += 1
+  }
+
+  static func end() {
+    lock.lock()
+    defer { lock.unlock() }
+    users -= 1
+    if users == 0 {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
+  }
+}
+
 private final class PinnedAudioRecorder {
   private let id: String
   private let targetFormat: AVAudioFormat?
   private let lock = NSLock()
   private var engine: AVAudioEngine?
+  private var holdsSession = false
   private var converter: AVAudioConverter?
   private var samples: [Float] = []
   private var promise: Promise?
@@ -339,10 +371,10 @@ private final class PinnedAudioRecorder {
         return
       }
       do {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: [])
-        try session.setPreferredSampleRate(48_000)
-        try session.setActive(true)
+        try MicSession.begin()
+        self.lock.lock()
+        self.holdsSession = true
+        self.lock.unlock()
         let engine = AVAudioEngine()
         self.engine = engine
         let input = engine.inputNode
@@ -360,6 +392,7 @@ private final class PinnedAudioRecorder {
           self?.finish(onFinish: onFinish)
         }
       } catch {
+        self.stopEngine()
         self.reject(code: "capture_failed", message: "Microphone capture failed: \(error)")
         onFinish()
       }
@@ -438,7 +471,13 @@ private final class PinnedAudioRecorder {
     }
     engine = nil
     converter = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    lock.lock()
+    let held = holdsSession
+    holdsSession = false
+    lock.unlock()
+    if held {
+      MicSession.end()
+    }
   }
 
   private func reject(code: String, message: String) {
@@ -467,6 +506,7 @@ private final class MicStreamer {
   private let targetFormat: AVAudioFormat?
   private let lock = NSLock()
   private var engine: AVAudioEngine?
+  private var holdsSession = false
   private var converter: AVAudioConverter?
   private var pending: [Float] = []
   private var firstSample = 0
@@ -502,15 +542,16 @@ private final class MicStreamer {
         return
       }
       do {
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.record, mode: .measurement, options: [])
-        try session.setPreferredSampleRate(48_000)
-        try session.setActive(true)
+        try MicSession.begin()
+        self.lock.lock()
+        self.holdsSession = true
+        self.lock.unlock()
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
         guard let target = self.targetFormat,
               let converter = AVAudioConverter(from: inputFormat, to: target) else {
+          self.stopEngine()
           promise.reject("capture_failed", "Cannot convert the microphone to 48 kHz mono float32.")
           return
         }
@@ -639,11 +680,16 @@ private final class MicStreamer {
     let engine = self.engine
     self.engine = nil
     self.converter = nil
+    let held = holdsSession
+    holdsSession = false
     lock.unlock()
-    guard let engine else { return }
-    engine.inputNode.removeTap(onBus: 0)
-    engine.stop()
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if let engine {
+      engine.inputNode.removeTap(onBus: 0)
+      engine.stop()
+    }
+    if held {
+      MicSession.end()
+    }
   }
 }
 
