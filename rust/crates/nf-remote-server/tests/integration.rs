@@ -14,7 +14,7 @@ use nf_remote_proto::{
 };
 use nf_remote_server::{
     pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
-    RemoteBackend, RemoteServer, RemoteServerConfig, SurveySession,
+    RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
@@ -1311,6 +1311,131 @@ async fn remote_views_reach_the_phone_and_actions_reach_the_backend() {
         other => panic!("expected remote_view, got {other:?}"),
     }
     assert_eq!(backend.stream_events.lock().unwrap().len(), 1);
+}
+
+fn position(survey_id: &str, x_m: f64) -> nf_remote_proto::PositionUpdate {
+    nf_remote_proto::PositionUpdate {
+        survey_id: survey_id.to_string(),
+        x_m,
+        y_m: 1.5,
+        uncertainty_m: 0.2,
+        tracking: nf_remote_proto::Tracking::Ok,
+        still: false,
+        band: Some(nf_remote_proto::LocateBand::B),
+    }
+}
+
+/// Read whatever the server sends for `window`, panicking on `type_name`.
+async fn assert_no_type(socket: &mut Socket, type_name: &str, window: Duration) {
+    let deadline = tokio::time::Instant::now() + window;
+    loop {
+        match tokio::time::timeout_at(deadline, socket.next()).await {
+            Ok(Some(Ok(WsMessage::Text(text)))) => {
+                let message = Message::parse_json(text.as_str()).expect("server message validates");
+                assert_ne!(
+                    message.body.type_name(),
+                    type_name,
+                    "unexpected {type_name}: {message:?}"
+                );
+            }
+            Ok(Some(Ok(_))) => {}
+            Ok(Some(Err(_))) | Ok(None) => return,
+            Err(_) => return,
+        }
+    }
+}
+
+#[tokio::test]
+async fn positions_reach_a_mic_stream_phone() {
+    use nf_remote_proto::Capability;
+    let (server, _backend, _dir) = start_server("position").await;
+    let (mut socket, session) =
+        joined_phone(&server, vec![Capability::Control, Capability::MicStream]).await;
+    assert!(session.contains(&Capability::MicStream));
+
+    server
+        .publish_position(position("srv_test", 1.25))
+        .expect("position");
+    match receive_type(&mut socket, "position_update").await.body {
+        MessageBody::PositionUpdate(update) => {
+            assert_eq!(update.survey_id, "srv_test");
+            assert_eq!(update.x_m, 1.25);
+            assert_eq!(update.y_m, 1.5);
+            assert_eq!(update.uncertainty_m, 0.2);
+            assert_eq!(update.tracking, nf_remote_proto::Tracking::Ok);
+            assert!(!update.still);
+            assert_eq!(update.band, Some(nf_remote_proto::LocateBand::B));
+        }
+        other => panic!("expected position_update, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_position_burst_delivers_few_and_the_newest_wins() {
+    use nf_remote_proto::Capability;
+    let (server, _backend, _dir) = start_server("position-burst").await;
+    let (mut socket, _session) =
+        joined_phone(&server, vec![Capability::Control, Capability::MicStream]).await;
+
+    let newest = 29.0_f64 * 0.1;
+    for index in 0..30 {
+        server
+            .publish_position(position("srv_test", index as f64 * 0.1))
+            .expect("position");
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(300);
+    let mut received = Vec::new();
+    while let Ok(frame) = tokio::time::timeout_at(deadline, socket.next()).await {
+        match frame {
+            Some(Ok(WsMessage::Text(text))) => {
+                let message = Message::parse_json(text.as_str()).expect("server message validates");
+                if let MessageBody::PositionUpdate(update) = message.body {
+                    received.push(update);
+                }
+            }
+            Some(Ok(_)) => {}
+            Some(Err(_)) | None => break,
+        }
+    }
+    assert!(
+        (1..=3).contains(&received.len()),
+        "expected at most 2 to 3 position_update messages, got {received:?}"
+    );
+    assert_eq!(received.last().unwrap().x_m, newest);
+}
+
+#[tokio::test]
+async fn positions_skip_phones_without_mic_stream_or_on_another_survey() {
+    use nf_remote_proto::Capability;
+    let (server, _backend, _dir) = start_server("position-skip").await;
+    let (mut plain, _session) = joined_phone(&server, vec![Capability::Control]).await;
+    server
+        .publish_position(position("srv_test", 1.0))
+        .expect("position");
+    assert_no_type(&mut plain, "position_update", Duration::from_millis(400)).await;
+
+    let (mut other, _session) =
+        joined_phone(&server, vec![Capability::Control, Capability::MicStream]).await;
+    server
+        .publish_position(position("srv_other", 2.0))
+        .expect("position");
+    assert_no_type(&mut other, "position_update", Duration::from_millis(400)).await;
+}
+
+#[tokio::test]
+async fn an_invalid_position_is_rejected() {
+    let (server, _backend, _dir) = start_server("position-invalid").await;
+    let mut nan = position("srv_test", 1.0);
+    nan.x_m = f64::NAN;
+    assert!(matches!(
+        server.publish_position(nan),
+        Err(ServerError::Position(_))
+    ));
+    assert!(matches!(
+        server.publish_position(position("srv_test", -1.0)),
+        Err(ServerError::Position(_))
+    ));
+    server.clear_position();
 }
 
 #[tokio::test]

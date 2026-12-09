@@ -26,9 +26,9 @@ use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureReady,
     CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody,
-    MicFrame, MicStreamRequest, MicStreamStop, MotionState, RemoteAction, RemoteView,
-    SampleEncoding, SetCorrection, SetMute, SetVolume, State, StreamPurpose, SurveyJoin,
-    SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
+    MicFrame, MicStreamRequest, MicStreamStop, MotionState, PositionUpdate, RemoteAction,
+    RemoteView, SampleEncoding, SetCorrection, SetMute, SetVolume, State, StreamPurpose,
+    SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -77,6 +77,8 @@ struct Inner {
     stream_tx: broadcast::Sender<StreamCommand>,
     /// The latest remote view (protocol v1.3), if the desktop shows one.
     remote_view_tx: watch::Sender<Option<RemoteView>>,
+    /// The latest live position (protocol v1.3), while tracking runs.
+    position_tx: watch::Sender<Option<PositionUpdate>>,
     seq: AtomicU64,
     message_seq: AtomicU64,
     survey_connections: AtomicU64,
@@ -172,6 +174,7 @@ impl RemoteServer {
             state_tx,
             stream_tx: broadcast::channel(16).0,
             remote_view_tx: watch::channel(None).0,
+            position_tx: watch::channel(None).0,
             seq: AtomicU64::new(0),
             message_seq: AtomicU64::new(0),
             survey_connections: AtomicU64::new(0),
@@ -366,11 +369,16 @@ impl RemoteServer {
         let mut stream_rx = self.inner.stream_tx.subscribe();
         let mut view_rx = self.inner.remote_view_tx.subscribe();
         let mut view_open = true;
+        let mut position_rx = self.inner.position_tx.subscribe();
+        let mut position_open = true;
         let mut ping =
             tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut stream_check = tokio::time::interval(Duration::from_millis(250));
         stream_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        // Positions pace at 100 ms, so at most 10 live dots a second.
+        let mut position_check = tokio::time::interval(Duration::from_millis(100));
+        position_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut connection = ConnectionState::new();
         let mut last_heard = Instant::now();
 
@@ -448,12 +456,24 @@ impl RemoteServer {
                         view_open = false;
                     }
                 }
+                changed = position_rx.changed(), if position_open => {
+                    if changed.is_ok() {
+                        connection.position_pending = true;
+                    } else {
+                        position_open = false;
+                    }
+                }
                 _ = stream_check.tick() => {
                     if self.check_stream_timeout(&mut websocket, &mut connection).await.is_err() {
                         break;
                     }
                     // The 250 ms tick also paces remote views to at most 4 per second.
                     if self.send_pending_view(&mut websocket, &mut connection, &view_rx).await.is_err() {
+                        break;
+                    }
+                }
+                _ = position_check.tick() => {
+                    if self.send_pending_position(&mut websocket, &mut connection, &position_rx).await.is_err() {
                         break;
                     }
                 }
@@ -639,6 +659,41 @@ impl RemoteServer {
         match view {
             Some(view) if view.survey_id == status.survey_id => {
                 self.send_message(websocket, MessageBody::RemoteView(view))
+                    .await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Send the latest live position if one is waiting and this phone may see
+    /// it. A position is only useful live, so a phone that is not eligible
+    /// simply drops the pending flag.
+    async fn send_pending_position(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        position_rx: &watch::Receiver<Option<PositionUpdate>>,
+    ) -> Result<(), ()> {
+        if !connection.position_pending {
+            return Ok(());
+        }
+        connection.position_pending = false;
+        if !connection.authenticated() {
+            return Ok(());
+        }
+        let Some(status) = connection.joined_status() else {
+            return Ok(());
+        };
+        if !connection
+            .client_capabilities
+            .contains(&Capability::MicStream)
+        {
+            return Ok(());
+        }
+        let position = position_rx.borrow().clone();
+        match position {
+            Some(update) if update.survey_id == status.survey_id => {
+                self.send_message(websocket, MessageBody::PositionUpdate(update))
                     .await
             }
             _ => Ok(()),
@@ -1829,6 +1884,24 @@ impl RemoteServer {
         self.inner.remote_view_tx.send_replace(None);
     }
 
+    /// Send the live locating dot to the phone joined to its survey (protocol
+    /// v1.3). Only phones that offered `mic_stream` see it, at most 10 a
+    /// second; a newer position replaces one not yet sent. Positions guide
+    /// the user only.
+    pub fn publish_position(&self, update: PositionUpdate) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::PositionUpdate(update.clone()))
+            .validate()
+            .map_err(|error| ServerError::Position(error.to_string()))?;
+        self.inner.position_tx.send_replace(Some(update));
+        Ok(())
+    }
+
+    /// Stop sending live positions, for example when tracking stops. Nothing
+    /// is sent to the phone for a clear.
+    pub fn clear_position(&self) {
+        self.inner.position_tx.send_replace(None);
+    }
+
     fn next_seq(&self) -> u64 {
         self.inner.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -2041,6 +2114,8 @@ struct ConnectionState {
     stream: Option<OpenStream>,
     /// A remote view is waiting for the next send slot.
     view_pending: bool,
+    /// A live position is waiting for the next send slot.
+    position_pending: bool,
     uploads: HashMap<(String, String), PendingUpload>,
     upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
     next_sequences: HashMap<(String, String), u64>,
@@ -2059,6 +2134,7 @@ impl ConnectionState {
             client_capabilities: Vec::new(),
             stream: None,
             view_pending: false,
+            position_pending: false,
             uploads: HashMap::new(),
             upload_hashes: HashMap::new(),
             next_sequences: HashMap::new(),
@@ -2269,6 +2345,9 @@ pub enum ServerError {
     /// A remote view the server cannot send.
     #[error("remote view: {0}")]
     RemoteView(String),
+    /// A live position the server cannot send.
+    #[error("position: {0}")]
+    Position(String),
 }
 
 impl std::fmt::Debug for ServerError {
@@ -2283,6 +2362,7 @@ impl std::fmt::Debug for ServerError {
             Self::Auth(code, message) => write!(formatter, "Auth({code:?}, {message})"),
             Self::MicStream(message) => write!(formatter, "MicStream({message})"),
             Self::RemoteView(message) => write!(formatter, "RemoteView({message})"),
+            Self::Position(message) => write!(formatter, "Position({message})"),
         }
     }
 }
