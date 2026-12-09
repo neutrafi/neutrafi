@@ -71,6 +71,26 @@ export function stepHeading(state: SurveyState): string {
   return SURVEY_STEPS[Math.min(Math.max(state.stepIndex, 0), SURVEY_STEPS.length - 1)].heading
 }
 
+/** The footer's informational line, shown in the quiet tone when nothing blocks the step. */
+export function footerNote(state: SurveyState): string {
+  switch (state.stepIndex) {
+    case STEP_INDEX.levels:
+      return 'Stay at your main seat.'
+    case STEP_INDEX.measure:
+      return 'Hold still while it measures.'
+    case STEP_INDEX.results:
+      return 'Graphs show every spot the same weight.'
+    case STEP_INDEX.target:
+      return 'Switching targets never measures again.'
+    case STEP_INDEX.listen:
+      return 'Play some music you know well.'
+    case STEP_INDEX.apply:
+      return state.accepted ? 'Correction is on.' : 'Draft saved after every spot.'
+    default:
+      return 'Draft saved after every spot.'
+  }
+}
+
 /**
  * Footer primary label/behaviour for the current step. `live` is true while
  * live locating runs, when measuring starts by itself and the footer only

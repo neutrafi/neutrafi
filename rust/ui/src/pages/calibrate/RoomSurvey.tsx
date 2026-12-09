@@ -20,6 +20,7 @@ import {
   SurveyStepBody,
   primaryAction,
   stepContext,
+  footerNote,
   stepHeading,
 } from '@/pages/calibrate/SurveySteps'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
@@ -358,11 +359,7 @@ export function RoomSurvey({
                 : 'text-[var(--nf-color-text-tertiary)]',
             )}
           >
-            {primary.hint ??
-              hint ??
-              (state.stepIndex === STEP_INDEX.target
-                ? 'Switching targets never measures again.'
-                : 'Draft saved after every spot.')}
+            {primary.hint ?? hint ?? footerNote(state)}
           </p>
           <Button
             size="sm"

@@ -46,7 +46,6 @@ describe('AnalysisStep', () => {
     expect(screen.getByText('5 of 5 included')).toBeInTheDocument()
     expect(screen.getByText('Response at your spots')).toBeInTheDocument()
     expect(screen.getByText('1/6 octave smoothing')).toBeInTheDocument()
-    expect(screen.getByText('Graphs show every spot the same weight.')).toBeInTheDocument()
     expect(screen.getByText('Room modes')).toBeInTheDocument()
     expect(
       screen.getByText('Peaks are corrected first. Narrow dips are left alone.'),

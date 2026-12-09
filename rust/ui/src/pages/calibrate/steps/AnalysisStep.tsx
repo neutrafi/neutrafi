@@ -89,7 +89,6 @@ export function AnalysisStep({ state, engine }: StepProps) {
                   ]
             }
           />
-          <Hint>Graphs show every spot the same weight.</Hint>
           <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2">
             <p className="nf-eyebrow">Room modes</p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
