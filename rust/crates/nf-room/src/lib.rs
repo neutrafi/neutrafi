@@ -44,6 +44,7 @@ pub mod fft;
 pub mod image_source;
 pub mod import;
 pub mod mic;
+pub mod phone_model;
 pub mod scenario;
 pub mod schema;
 pub mod sweep;
@@ -68,6 +69,10 @@ pub use import::{
     import_rew_file, import_wav_ir, parse_rew_text, ImportError, ImportedIr, RewExport,
 };
 pub use mic::{MicCalibration, MicError, MicPoint, MicPolarity};
+pub use phone_model::{
+    shipped_table as shipped_phone_table, PhoneCompensation, PhoneCompensationError,
+    PhoneCompensationTable, PhoneMicPlan, PhoneResponsePoint,
+};
 pub use schema::{
     RoomChannel, RoomDevice, RoomFilter, RoomFilterBand, RoomFilterKind, RoomMeasurement,
     RoomMicRef, RoomPositionIndex, RoomProfile, RoomProfileError, RoomSidecar, RoomTarget,
