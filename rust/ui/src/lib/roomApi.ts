@@ -1296,7 +1296,8 @@ export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = fa
   return first + ((channel === 'right') !== swapped ? 1 : 0)
 }
 
-async function capturePosition(
+/** Measure one spot: the phone records when it is the mic, else the wired input. */
+export async function capturePosition(
   draft: SurveyDraft,
   point: SurveyPoint,
   channel: SurveyChannel,
@@ -1305,38 +1306,52 @@ async function capturePosition(
   keepLiveProcessing = false,
 ): Promise<SurveyCaptureOutcome> {
   const label = point.note ?? `Point ${point.label}`
-  const done = await measurementClient.capture(
-    {
-      outputUid: draft.setup.outputUid,
-      outputChannel: outputChannelFor(
-        channel,
-        draft.setup.outputPair ?? 0,
-        draft.setup.outputSwapped,
-      ),
-      outputRoute:
-        channel === 'both'
-          ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]
-          : undefined,
-      inputUid: draft.setup.inputUid,
-      inputChannel: 0,
-      loopbackChannel: loopbackChannelFor(draft),
-      sampleRate: draft.setup.sampleRate || 48_000,
-      durationS: 5,
-      levelDbfs: -20,
-      repeats: 1,
-      keepLiveProcessing,
-      capture: {
-        surveyId: draft.id,
+  const pair = draft.setup.outputPair ?? 0
+  const done = await (draft.setup.micSource === 'phone'
+    ? // The phone records; the desktop plays the sweep on the same outputs a wired mic would.
+      api.remoteSurveyCapture({
+        draftId: draft.id,
         pointId: point.id,
-        label,
         channel,
-      },
-    },
-    {
-      onLevel: (level) => onLevel?.(level.rmsDbfs),
-      onProgress: (progress) => onProgress?.(progress.fraction),
-    },
-  )
+        label,
+        outputRoute:
+          channel === 'both'
+            ? [pair, pair + 1]
+            : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
+        keepLiveProcessing,
+      })
+    : measurementClient.capture(
+        {
+          outputUid: draft.setup.outputUid,
+          outputChannel: outputChannelFor(
+            channel,
+            draft.setup.outputPair ?? 0,
+            draft.setup.outputSwapped,
+          ),
+          outputRoute:
+            channel === 'both'
+              ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]
+              : undefined,
+          inputUid: draft.setup.inputUid,
+          inputChannel: 0,
+          loopbackChannel: loopbackChannelFor(draft),
+          sampleRate: draft.setup.sampleRate || 48_000,
+          durationS: 5,
+          levelDbfs: -20,
+          repeats: 1,
+          keepLiveProcessing,
+          capture: {
+            surveyId: draft.id,
+            pointId: point.id,
+            label,
+            channel,
+          },
+        },
+        {
+          onLevel: (level) => onLevel?.(level.rmsDbfs),
+          onProgress: (progress) => onProgress?.(progress.fraction),
+        },
+      ))
   const stored = done.capture
   if (!stored) {
     throw new ApiError({
@@ -1400,7 +1415,7 @@ async function capturePosition(
     driftWarning: stored.driftWarning,
     clipped: done.clipped,
     tooQuiet: done.tooQuiet,
-    bandSnr: weakestBandSnr(done.takes),
+    bandSnr: done.bandSnr ?? weakestBandSnr(done.takes),
     warnings,
   }
   return {
@@ -1412,6 +1427,12 @@ async function capturePosition(
       rt60S: stored.rt60S,
     },
   }
+}
+
+/** Stop the capture in flight on whichever mic is recording it. */
+export async function cancelSurveyCapture(draft: SurveyDraft): Promise<void> {
+  if (draft.setup.micSource === 'phone') await api.remoteSurveyCaptureCancel()
+  else await measurementClient.cancel()
 }
 
 function verificationOutcome(
@@ -1427,7 +1448,7 @@ function rowState(pass: boolean, marginal: boolean): 'pass' | 'marginal' | 'fail
   return pass ? 'pass' : marginal ? 'marginal' : 'fail'
 }
 
-async function verifyPosition(
+export async function verifyPosition(
   draft: SurveyDraft,
   design: CorrectionDesign | null,
 ): Promise<SurveyVerificationOutcome> {
@@ -1615,7 +1636,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     },
     capture: (draft, point, channel, onLevel, onProgress) =>
       capturePosition(draft, point, channel, onLevel, onProgress),
-    cancelCapture: () => measurementClient.cancel(),
+    cancelCapture: (draft) => cancelSurveyCapture(draft),
     restore: (draft) => restoreSurvey(draft.id),
     release: (draft) => deleteSurvey(draft.id),
     verify: (draft, design) => verifyPosition(draft, design),

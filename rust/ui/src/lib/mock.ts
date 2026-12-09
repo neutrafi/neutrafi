@@ -1,6 +1,8 @@
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from './eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from './profiles'
 import { targetResponseDb } from './target'
+import type { PhoneCaptureRequest } from './api'
+import type { MeasureCapture, MeasureDone } from './measureApi'
 import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from './check'
 import {
   FILTER_TYPES,
@@ -51,6 +53,8 @@ let remoteSurvey: RemoteSurveySnapshot | null = null
 /** Draft whose phone link the mock desktop keeps after a survey stops. */
 let mockSavedDraftId: string | null = null
 let mockLinkExpired = false
+/** Bumped by remote_survey_capture_cancel; a phone capture started earlier fails. */
+let mockPhoneCaptureRun = 0
 /** Profile files the preview "wrote" with profile_export, by path. */
 let mockProfileFiles = new Map<string, string>()
 // Browser-preview EQ library (desktop keeps these as JSON files).
@@ -118,6 +122,7 @@ function surveySnapshot(name: string, count: number): RemoteSurveySnapshot {
 function remoteSurveyStatus(): RemoteSurveyStatus {
   return {
     active: remoteSurvey !== null,
+    phoneConnected: remoteSurvey?.phoneJoined ?? false,
     survey: remoteSurvey ? clone(remoteSurvey) : undefined,
     pairing: currentRemotePairing() ?? undefined,
     remote: remoteStatus(),
@@ -222,6 +227,71 @@ export function simulateRemotePhoneRejected(reason: string): void {
 /** Browser-mock only: make the saved phone link look older than thirty days. */
 export function simulateRemoteLinkExpired(expired: boolean): void {
   mockLinkExpired = expired
+}
+
+/** Browser-mock only: the joined phone drops off the network. */
+export function simulateRemotePhoneLeave(): void {
+  if (!remoteSurvey) return
+  remoteSurvey.phoneJoined = false
+  mockPhoneCaptureRun += 1
+}
+
+/**
+ * The phone records one spot for the desktop, as remote_survey_capture does:
+ * a stored capture in the `measure://done` shape, without takes.
+ */
+async function phoneCapture(request: PhoneCaptureRequest): Promise<MeasureDone> {
+  if (!remoteSurvey?.phoneJoined) {
+    mockError(
+      'remote.capture.no_phone',
+      'No phone is connected to this measurement. Open Calibrate on the phone and join.',
+    )
+  }
+  const run = ++mockPhoneCaptureRun
+  await new Promise((resolve) => setTimeout(resolve, 250))
+  if (run !== mockPhoneCaptureRun) {
+    if (!remoteSurvey?.phoneJoined) {
+      mockError('remote.capture.phone_left', 'The phone left before it sent the recording.')
+    }
+    mockError('measure.cancelled', 'Measurement cancelled. Nothing was saved for this spot.')
+  }
+  const levelDb = request.channel === 'right' ? -26.2 : -24.4
+  const capture: MeasureCapture = {
+    handle: `${request.draftId}/${request.pointId}/${request.channel}`,
+    surveyId: request.draftId,
+    pointId: request.pointId,
+    channel: request.channel,
+    label: request.label,
+    sampleRate: 48_000,
+    samples: 21_601,
+    peakDb: levelDb + 10,
+    levelDb,
+    snrDb: 38,
+    rt60S: 0.34,
+    directDelayMs: request.channel === 'right' ? 3.6 : 3.3,
+    clipped: false,
+    driftPpm: 12,
+    driftWarning: null,
+    preview: [20, 50, 100, 200, 500, 1_000, 2_000, 5_000, 10_000, 20_000].map((hz, index) => ({
+      hz,
+      db: Math.sin(index + (request.channel === 'right' ? 1 : 0)) * 4,
+    })),
+  }
+  return {
+    jobId: `phone-${capture.handle}`,
+    sampleRate: 48_000,
+    takes: [],
+    capture,
+    driftPpm: 12,
+    driftSamples: 2.9,
+    driftSpanSeconds: null,
+    noiseFloorDbfs: null,
+    peakDbfs: levelDb + 10,
+    clipped: false,
+    tooQuiet: false,
+    warnings: [],
+    bandSnr: { lowDb: 28, midDb: 34, highDb: 30, passes: true, bassFails: false },
+  }
 }
 
 /** Browser-mock only: a phone joins the active survey. */
@@ -410,6 +480,7 @@ export function resetMockBackend(): void {
   diagnosticsVolume = 0.4
   mockSavedDraftId = null
   mockLinkExpired = false
+  mockPhoneCaptureRun = 0
   mockProfileFiles = new Map()
   mockEqLibrary = []
   mockEqId = 0
@@ -1048,6 +1119,11 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return stopRemoteSurvey() as T
     case 'remote_survey_status':
       return remoteSurveyStatus() as T
+    case 'remote_survey_capture':
+      return (await phoneCapture(args?.request as PhoneCaptureRequest)) as T
+    case 'remote_survey_capture_cancel':
+      mockPhoneCaptureRun += 1
+      return undefined as T
     case 'eq_library_list':
       return clone(mockEqLibrary) as T
     case 'eq_library_save': {

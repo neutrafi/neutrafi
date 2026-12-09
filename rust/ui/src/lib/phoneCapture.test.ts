@@ -1,0 +1,113 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as api from './api'
+import { measurementClient } from './measureApi'
+import { resetMockBackend, simulateRemotePhoneJoin } from './mock'
+import { cancelSurveyCapture, capturePosition, verifyPosition } from './roomApi'
+import { createDraft, type CorrectionDesign, type SurveyDraft } from './survey'
+
+function draftFor(micSource: 'phone' | 'device'): SurveyDraft {
+  const draft = createDraft()
+  return {
+    ...draft,
+    setup: { ...draft.setup, micSource, outputPair: 2, outputSwapped: true },
+  }
+}
+
+async function joinedPhone(): Promise<void> {
+  await api.remoteEnable()
+  await api.remoteSurveyStart('Room', 9, [2, 3], 'draft')
+  simulateRemotePhoneJoin()
+}
+
+describe('capture routing', () => {
+  beforeEach(() => resetMockBackend())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('sends a phone-mic capture to the phone and never to the wired client', async () => {
+    await joinedPhone()
+    const phone = vi.spyOn(api, 'remoteSurveyCapture')
+    const wired = vi.spyOn(measurementClient, 'capture')
+    const draft = draftFor('phone')
+    const point = draft.points[0]
+
+    const outcome = await capturePosition(draft, point, 'left')
+    // The swap moves the left speaker to the pair's second channel.
+    expect(phone).toHaveBeenCalledWith(
+      expect.objectContaining({
+        draftId: draft.id,
+        pointId: point.id,
+        channel: 'left',
+        outputRoute: [3],
+        keepLiveProcessing: false,
+      }),
+    )
+    expect(outcome.capture?.handle).toBe(`${draft.id}/${point.id}/left`)
+    expect(outcome.summary.bandSnr?.lowDb).toBe(28)
+
+    await capturePosition(draft, point, 'both')
+    expect(phone).toHaveBeenLastCalledWith(
+      expect.objectContaining({ channel: 'both', outputRoute: [2, 3] }),
+    )
+    expect(wired).not.toHaveBeenCalled()
+  })
+
+  it('sends a phone-mic verification to the phone with the correction kept on', async () => {
+    await joinedPhone()
+    const phone = vi.spyOn(api, 'remoteSurveyCapture')
+    const wired = vi.spyOn(measurementClient, 'capture')
+    const draft = draftFor('phone')
+    const design = {
+      latencyMs: 0,
+      room: {
+        target: [],
+        deviationBefore: { rms100To300Db: 3, rms200To10kDb: 3 },
+        deviationAfter: { rms100To300Db: 2, rms200To10kDb: 2 },
+      },
+    } as unknown as CorrectionDesign
+
+    // Only the requests matter here; the mock analysis may not fit this design.
+    await verifyPosition(draft, design).catch(() => undefined)
+    expect(phone).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pointId: `${draft.points[0].id}-verify`,
+        keepLiveProcessing: true,
+      }),
+    )
+    expect(wired).not.toHaveBeenCalled()
+  })
+
+  it('fails a phone capture when no phone has joined', async () => {
+    await api.remoteEnable()
+    await api.remoteSurveyStart('Room', 9, [2, 3], 'draft')
+    const draft = draftFor('phone')
+    await expect(capturePosition(draft, draft.points[0], 'left')).rejects.toMatchObject({
+      code: 'remote.capture.no_phone',
+    })
+  })
+
+  it('keeps wired captures on the wired client', async () => {
+    const phone = vi.spyOn(api, 'remoteSurveyCapture')
+    const wired = vi.spyOn(measurementClient, 'capture')
+    const draft = draftFor('device')
+
+    await capturePosition(draft, draft.points[0], 'left')
+    expect(wired).toHaveBeenCalledWith(
+      expect.objectContaining({ outputChannel: 3, keepLiveProcessing: false }),
+      expect.anything(),
+    )
+    expect(phone).not.toHaveBeenCalled()
+  })
+
+  it('cancels on the mic that records', async () => {
+    const phoneCancel = vi.spyOn(api, 'remoteSurveyCaptureCancel')
+    const wiredCancel = vi.spyOn(measurementClient, 'cancel')
+
+    await cancelSurveyCapture(draftFor('phone'))
+    expect(phoneCancel).toHaveBeenCalledTimes(1)
+    expect(wiredCancel).not.toHaveBeenCalled()
+
+    await cancelSurveyCapture(draftFor('device'))
+    expect(wiredCancel).toHaveBeenCalledTimes(1)
+    expect(phoneCancel).toHaveBeenCalledTimes(1)
+  })
+})

@@ -24,6 +24,7 @@ import type {
   UiState,
 } from '../types'
 import { mockInvoke } from './mock'
+import type { MeasureDone } from './measureApi'
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -202,6 +203,24 @@ export const remoteSurveyStop = (): Promise<RemoteSurveyStatus> =>
 
 export const remoteSurveyStatus = (): Promise<RemoteSurveyStatus> =>
   call<RemoteSurveyStatus>('remote_survey_status')
+
+/** One spot the desktop asks the joined phone to record. */
+export interface PhoneCaptureRequest {
+  draftId: string
+  pointId: string
+  channel: 'left' | 'right' | 'both'
+  label: string
+  outputRoute: number[]
+  keepLiveProcessing?: boolean
+}
+
+/** Ask the joined phone for one capture; resolves when its upload is stored. */
+export const remoteSurveyCapture = (request: PhoneCaptureRequest): Promise<MeasureDone> =>
+  call<MeasureDone>('remote_survey_capture', { request })
+
+/** Stop waiting for the phone capture and stop its sweep. */
+export const remoteSurveyCaptureCancel = (): Promise<void> =>
+  call<void>('remote_survey_capture_cancel')
 
 export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }
 

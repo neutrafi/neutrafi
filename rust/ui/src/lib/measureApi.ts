@@ -132,6 +132,8 @@ export interface MeasureDone {
   clipped: boolean
   tooQuiet: boolean
   warnings: MeasureWarning[]
+  /** Per-band SNR of a phone capture, which has no takes. */
+  bandSnr?: MeasureBandSnr | null
 }
 
 export interface MeasureErrorPayload {

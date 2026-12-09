@@ -95,7 +95,7 @@ export interface SurveyProviders {
     onLevel?: (levelDb: number) => void,
     onProgress?: (progress: number) => void,
   ): Promise<SurveyCaptureOutcome>
-  cancelCapture?(): Promise<void>
+  cancelCapture?(draft: SurveyDraft): Promise<void>
   /** Free the desktop-side IRs when the survey is cancelled or completed. */
   release?(draft: SurveyDraft): Promise<void>
   verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
@@ -537,7 +537,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     async cancelCapture() {
       if (state.busy !== 'capture' && state.busy !== 'level' && state.busy !== 'verify') return
       if (providers?.cancelCapture) {
-        await providers.cancelCapture().catch(() => undefined)
+        await providers.cancelCapture(state.draft).catch(() => undefined)
         return
       }
       clearTimer()
@@ -595,7 +595,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     exitSurvey(keepDraft) {
       clearTimer()
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void providers?.cancelCapture?.().catch(() => undefined)
+        void providers?.cancelCapture?.(state.draft).catch(() => undefined)
       }
       const refine = state.refine
       if (refine) {
@@ -785,7 +785,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     dispose() {
       clearTimer()
       if (state.busy === 'capture' || state.busy === 'level' || state.busy === 'verify') {
-        void providers?.cancelCapture?.().catch(() => undefined)
+        void providers?.cancelCapture?.(state.draft).catch(() => undefined)
       }
       listeners.clear()
     },

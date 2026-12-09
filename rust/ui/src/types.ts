@@ -384,6 +384,8 @@ export interface RemoteSurveyResume {
 /** Result of the remote-survey Tauri commands. */
 export interface RemoteSurveyStatus {
   active: boolean
+  /** A phone has joined the survey and can record. */
+  phoneConnected: boolean
   survey?: RemoteSurveySnapshot
   pairing?: RemotePairing
   remote: RemoteStatus
