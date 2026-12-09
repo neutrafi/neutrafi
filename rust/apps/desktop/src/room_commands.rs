@@ -872,19 +872,6 @@ fn build_analysis(
     Ok(summary)
 }
 
-/// Register an IR produced by the remote survey in the same analysis cache the
-/// import/simulation commands use, so the survey result can go straight into
-/// the room designer.
-pub(crate) fn ingest_survey_capture(
-    ir: &[f64],
-    sample_rate: u32,
-    source: String,
-) -> Result<String, String> {
-    build_analysis(ir, sample_rate, "survey", source, true)
-        .map(|analysis| analysis.analysis_id)
-        .map_err(|error| error.message)
-}
-
 fn analyze_rew_text(text: &str, source: String) -> Result<RoomAnalysis, RoomCommandError> {
     let export = parse_rew_text(text).map_err(import_error)?;
     let mut points: Vec<RoomPoint> = export

@@ -9,13 +9,15 @@ use crate::correction_commands::{CorrectionControl, CorrectionSnapshot, CORRECTI
 use crate::profile_store::{ProfileList, ProfileStore, StoreError};
 use crate::volume_control::{self, VolumeChange, VOLUME_EVENT};
 use crate::AppState;
+use neutrafi_desktop::capture_store::CaptureChannel;
 use neutrafi_desktop::capture_store::RestoreFailure;
 use neutrafi_desktop::live_tracking::{
     self, NoticeSink, TrackingNotice, TrackingSetup, TrackingWorker, TRACKING_EVENT,
 };
 use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
-    PlaybackReport, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
+    CaptureAsk, PhoneCaptureDone, PlaybackReport, SurveyError, SurveyEvent, SurveyHub,
+    SurveySnapshot,
 };
 use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
@@ -26,11 +28,13 @@ use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
     PairedDevice, RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Default remote data directory under the app-data folder.
@@ -85,6 +89,8 @@ pub struct RemoteDevices {
 pub struct RemoteSurveyStatus {
     /// Whether a survey is accepting phone captures.
     pub active: bool,
+    /// A phone is joined to the survey right now.
+    pub phone_connected: bool,
     /// Current survey snapshot, when active.
     pub survey: Option<SurveySnapshot>,
     /// Arming details while a pairing window is open.
@@ -138,6 +144,11 @@ impl From<SurveyError> for RemoteError {
             SurveyError::NotActive => "remote.survey.not_active",
             SurveyError::InvalidSweep(_) => "remote.survey.sweep",
             SurveyError::Io(_) | SurveyError::Sidecar(_) => "remote.survey.io",
+            SurveyError::CaptureBusy => "measure.busy",
+            SurveyError::CaptureCancelled => "measure.cancelled",
+            SurveyError::PhoneLeft => "remote.capture.phone_left",
+            SurveyError::CaptureTimeout => "remote.capture.timeout",
+            SurveyError::CaptureFailed(_) | SurveyError::Playback(_) => "remote.capture.failed",
             _ => "remote.survey",
         };
         Self::new(code, error.to_string())
@@ -386,6 +397,10 @@ impl RemoteBackend for DesktopRemoteBackend {
         self.surveys.capture_complete(capture)
     }
 
+    fn phone_left(&self, survey_id: &str) {
+        self.surveys.phone_left(survey_id);
+    }
+
     fn mic_stream_chunk(&self, chunk: MicStreamChunk) {
         if let Some(manager) = MANAGER.get() {
             manager.tracking_chunk(chunk);
@@ -493,18 +508,15 @@ impl RemoteManager {
         surveys.set_capture_sink(Arc::new(move |capture| {
             crate::capture_store::store_phone_capture(&capture_store, capture)
         }));
-        surveys.set_analysis_sink(Arc::new(|ir, sample_rate, source| {
-            crate::room_commands::ingest_survey_capture(ir, sample_rate, source)
-        }));
         #[cfg(target_os = "macos")]
         {
             let playback_app = app.clone();
-            surveys.set_playback_sink(Arc::new(move |settings| {
+            surveys.set_playback_sink(Arc::new(move |settings, keep_live_processing| {
                 // The player plays one thing at a time, and clicks would spoil
                 // the capture: pause locating around the sweep.
                 let manager = MANAGER.get();
                 let paused = manager.and_then(|manager| manager.pause_clicks());
-                let report = play_survey_sweep(&playback_app, settings);
+                let report = play_survey_sweep(&playback_app, settings, keep_live_processing);
                 if let (Some(manager), Some(stream)) = (manager, paused) {
                     manager.resume_clicks(&playback_app, stream);
                 }
@@ -631,15 +643,17 @@ impl RemoteManager {
     }
 }
 
-/// Output-side sweep playback for the desktop hand-off.
+/// Output-side sweep playback for a phone capture.
 ///
-/// Runs on the survey worker thread; the survey session already marked the
-/// position as `playing`. Live correction is suspended through the same hook
-/// the local measurement path uses and restored before this returns.
+/// Runs on the survey worker thread once the phone records. Live correction
+/// is suspended through the same hook the local measurement path uses and
+/// restored before this returns, unless `keep_live_processing` asks a
+/// verification sweep to measure through it.
 #[cfg(target_os = "macos")]
 fn play_survey_sweep(
     app: &AppHandle,
     settings: neutrafi_desktop::survey_session::SweepSettings,
+    keep_live_processing: bool,
 ) -> Result<PlaybackReport, String> {
     use nf_audio_macos::{
         play_sweep, OutputRoute, PlaybackOptions, SweepPlaybackConfig, DEFAULT_PLAYBACK_LEVEL_DBFS,
@@ -647,8 +661,8 @@ fn play_survey_sweep(
     };
 
     let output_uid = nf_audio_macos::default_output_uid().map_err(|error| error.to_string())?;
-    let hook =
-        crate::measure_commands::build_hook(app, true).map_err(|error| error.message.clone())?;
+    let hook = crate::measure_commands::build_hook(app, !keep_live_processing)
+        .map_err(|error| error.message.clone())?;
     let config = SweepPlaybackConfig {
         output_uid,
         output_channel: 0,
@@ -908,6 +922,144 @@ pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteEr
 pub fn remote_survey_status(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     survey_status_for(&manager, &app)
+}
+
+/// How long a phone capture may take from the request to the stored IR: the
+/// recording itself is about 10 s, an older phone waits for a tap.
+const PHONE_CAPTURE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// One capture the survey screen asks the phone for.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneCaptureRequest {
+    /// Wizard draft the recording is stored under.
+    pub draft_id: String,
+    pub point_id: String,
+    /// `left`, `right` or `both`.
+    pub channel: String,
+    pub label: String,
+    /// Output channels carrying the sweep.
+    pub output_route: Vec<u16>,
+    /// Keep the live correction on (the verification sweep).
+    #[serde(default)]
+    pub keep_live_processing: bool,
+}
+
+/// Record one capture on the joined phone and store it like a wired capture.
+///
+/// Sends the phone a single `capture_request`, waits for its upload and
+/// resolves with the same payload as `measure://done`, so the survey screen
+/// maps both microphones the same way. Fails with a clear error when no phone
+/// has joined, the phone leaves, the capture is cancelled or nothing arrives
+/// within [`PHONE_CAPTURE_TIMEOUT`].
+#[tauri::command]
+pub async fn remote_survey_capture(
+    app: AppHandle,
+    request: PhoneCaptureRequest,
+) -> Result<crate::measure_commands::DoneDto, RemoteError> {
+    let manager = manager(&app)?;
+    let server = manager.current().ok_or_else(|| {
+        RemoteError::new(
+            "remote.disabled",
+            "Turn on Remote to measure with the phone.",
+        )
+    })?;
+    if server.joined_phones() == 0 {
+        return Err(no_phone());
+    }
+    let channel = CaptureChannel::parse(&request.channel).ok_or_else(|| {
+        RemoteError::new(
+            "remote.capture.channel",
+            "Pick the left, right or both speakers.",
+        )
+    })?;
+    let (wire, reply) = manager.surveys.request_capture(CaptureAsk {
+        draft_id: request.draft_id,
+        point_id: request.point_id,
+        channel,
+        label: request.label,
+        output_route: request.output_route,
+        keep_live_processing: request.keep_live_processing,
+    })?;
+    if server.request_capture(wire).is_err() {
+        manager.surveys.cancel_capture(SurveyError::PhoneLeft);
+        return Err(no_phone());
+    }
+    let waited =
+        tauri::async_runtime::spawn_blocking(move || reply.recv_timeout(PHONE_CAPTURE_TIMEOUT))
+            .await
+            .map_err(|error| RemoteError::new("remote.capture", error.to_string()))?;
+    match waited {
+        Ok(Ok(done)) => Ok(phone_done(done)),
+        Ok(Err(error)) => Err(error.into()),
+        Err(RecvTimeoutError::Timeout) => {
+            cancel_phone_capture(&manager, SurveyError::CaptureTimeout);
+            Err(SurveyError::CaptureTimeout.into())
+        }
+        Err(RecvTimeoutError::Disconnected) => Err(RemoteError::new(
+            "remote.survey.not_active",
+            "The phone measurement ended before the recording arrived.",
+        )),
+    }
+}
+
+/// Cancel the phone capture the survey screen is waiting for, if any.
+#[tauri::command]
+pub fn remote_survey_capture_cancel(app: AppHandle) -> Result<(), RemoteError> {
+    let manager = manager(&app)?;
+    cancel_phone_capture(&manager, SurveyError::CaptureCancelled);
+    Ok(())
+}
+
+fn no_phone() -> RemoteError {
+    RemoteError::new(
+        "remote.capture.no_phone",
+        "No phone is connected to this measurement. Open Calibrate on the phone and join.",
+    )
+}
+
+/// Stop waiting for the requested capture and tell the phone.
+fn cancel_phone_capture(manager: &RemoteManager, error: SurveyError) {
+    if let Some((survey_id, point_id)) = manager.surveys.cancel_capture(error) {
+        if let Some(server) = manager.current() {
+            server.cancel_capture(&survey_id, &point_id);
+        }
+    }
+}
+
+/// The stored phone capture in the `measure://done` shape.
+fn phone_done(done: PhoneCaptureDone) -> crate::measure_commands::DoneDto {
+    use crate::measure_commands::{BandSnrDto, DoneDto, WarningDto};
+    DoneDto {
+        job_id: format!("phone-{}", done.summary.handle),
+        sample_rate: done.summary.sample_rate,
+        takes: Vec::new(),
+        drift_ppm: done.drift_ppm,
+        drift_samples: done
+            .drift_ms
+            .map(|ms| ms * f64::from(done.summary.sample_rate) / 1_000.0),
+        drift_span_seconds: None,
+        noise_floor_dbfs: None,
+        peak_dbfs: done.peak_dbfs as f32,
+        clipped: done.clipped,
+        too_quiet: done.too_quiet,
+        warnings: done
+            .warning
+            .map(|message| WarningDto {
+                code: "measure.drift".to_string(),
+                message,
+            })
+            .into_iter()
+            .collect(),
+        band_snr: done.band_snr.map(|snr| BandSnrDto {
+            low_db: snr.low_db,
+            mid_db: snr.mid_db,
+            high_db: snr.high_db,
+            passes: snr.passes(),
+            bass_fails: snr.bass_fails(),
+        }),
+        capture: Some(done.summary),
+    }
 }
 
 /// Start live locating for the active phone survey: play the click train on
@@ -1212,6 +1364,9 @@ fn survey_status_for(
     };
     Ok(RemoteSurveyStatus {
         active: manager.surveys.is_active(),
+        phone_connected: manager
+            .current()
+            .is_some_and(|server| server.joined_phones() > 0),
         survey: manager.surveys.snapshot(),
         pairing,
         remote,

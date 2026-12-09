@@ -6,17 +6,22 @@
 //! protocol integration test can drive it over a real loopback TLS/WebSocket
 //! server.
 //!
+//! ## Who decides when to record
+//!
+//! The desktop leads. Joining sends the phone no `capture_request`, and neither
+//! does a finished capture. The survey screen asks for one capture at a time
+//! with [`SurveyHub::request_capture`], naming the spot, the channel and the
+//! output route; the server pushes that single request to the joined phone.
+//!
 //! ## What happens to an uploaded capture
 //!
 //! The phone records the exponential sine sweep in the same 48 kHz mono `f32le`
 //! format as [`docs/protocol/LOCAL_PROTOCOL.md`] §8.3. On the final chunk the
 //! server hands the reassembled samples here. This module deconvolves them with
-//! the same `nf-room` sweep implementation the offline bench uses, analyses the
-//! resulting impulse response, writes it as a mono 32-bit float WAV under
-//! `<app data>/room/<survey>/ir/<point>.wav`, and (when the desktop shell has
-//! installed the sink) registers the IR in the room-analysis cache. That is the
-//! same format [`nf_room::import_wav_ir`] accepts and the room designer
-//! consumes; the phone never needs a desktop-specific capture format.
+//! the same `nf-room` sweep implementation the offline bench uses and stores the
+//! impulse response in the desktop capture store under the wizard draft, the
+//! spot and the real channel, exactly like a wired-mic capture. The waiting
+//! request then resolves with the stored capture's summary.
 //!
 //! ## Events
 //!
@@ -24,23 +29,24 @@
 //! desktop shell maps them to Tauri events for the phone-hand-off UI; the
 //! integration tests record them.
 
-use crate::capture_store::CaptureSummary;
+use crate::capture_store::{CaptureChannel, CaptureSummary};
 use crate::survey_ingest::{estimate_capture_drift, locate_response, CaptureDrift, DRIFT_WARN_PPM};
 use crate::survey_link::{self, LinkError, SurveyLink};
 use nf_remote_proto::{
     CaptureMetrics, CaptureRequest, CaptureResult, ErrorCode, Guidance, GuidanceAction, MapPoint,
     MapSeat, MapSpeaker, PointStatus, PositionGuidance, ResponsePoint, SampleEncoding,
-    SurveyEndReason, SurveyEnded, SurveyMap, SurveyResume, SurveyRole, SurveyStatus, Uncertainty,
+    SurveyEndReason, SurveyMap, SurveyResume, SurveyRole, SurveyStatus, Uncertainty,
     UncertaintyDelta, CAPTURE_SAMPLE_RATE_HZ,
 };
 use nf_remote_server::{BackendError, CaptureOutcome, CapturedPoint, SurveySession};
-use nf_room::{analyze, sweep::Sweep, AnalysisError, MagnitudeSpectrum, SweepError, SweepSpec};
+use nf_room::{
+    analyze, sweep::Sweep, AnalysisError, BandSnr, MagnitudeSpectrum, SweepError, SweepSpec,
+};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -75,15 +81,17 @@ static NEXT_SURVEY: AtomicU64 = AtomicU64::new(1);
 /// A callback the desktop shell uses to publish events.
 pub type SurveyEventSink = Arc<dyn Fn(SurveyEvent) + Send + Sync>;
 
-/// A callback that registers a deconvolved IR with room analysis.
-pub type AnalysisSink = Arc<dyn Fn(&[f64], u32, String) -> Result<String, String> + Send + Sync>;
-
 /// A phone IR ready for durable storage.
 pub struct PhoneCapture<'a> {
+    /// Wizard draft id the recording is stored under.
     pub survey_id: &'a str,
     pub point_id: &'a str,
     pub label: &'a str,
+    /// Speaker the sweep played on.
+    pub channel: CaptureChannel,
     pub samples: &'a [f64],
+    /// The raw recording reached full scale.
+    pub clipped: bool,
     pub sweep: &'a SweepSettings,
     pub drift_ppm: Option<f64>,
     pub warning: Option<String>,
@@ -94,7 +102,8 @@ pub struct PhoneCapture<'a> {
 }
 
 /// Store a phone capture before acknowledging it to the phone.
-pub type PhoneCaptureSink = Arc<dyn Fn(PhoneCapture<'_>) -> Result<(), String> + Send + Sync>;
+pub type PhoneCaptureSink =
+    Arc<dyn Fn(PhoneCapture<'_>) -> Result<CaptureSummary, String> + Send + Sync>;
 
 /// What the output side reports after playing one survey sweep.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -108,11 +117,77 @@ pub struct PlaybackReport {
 }
 
 /// A callback that plays one sweep and blocks until the timeline finishes.
+/// The flag keeps the live correction running (a verification sweep).
 ///
 /// [`SurveyHub`] runs it on a worker thread, so the remote protocol task never
 /// blocks for the sweep duration.
 pub type SweepPlaybackSink =
-    Arc<dyn Fn(SweepSettings) -> Result<PlaybackReport, String> + Send + Sync>;
+    Arc<dyn Fn(SweepSettings, bool) -> Result<PlaybackReport, String> + Send + Sync>;
+
+/// Raw phone samples at or above this count as clipped, as for a wired mic.
+const CLIP_LEVEL: f32 = 0.99;
+/// A recording that never rises above this is too quiet, as for a wired mic.
+const MIN_PEAK_DBFS: f64 = -60.0;
+
+/// One capture the desktop asks the phone for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CaptureAsk {
+    /// Wizard draft the recording is stored under.
+    pub draft_id: String,
+    /// Spot id in the draft.
+    pub point_id: String,
+    /// Speaker the sweep plays on.
+    pub channel: CaptureChannel,
+    /// Label stored with the recording.
+    pub label: String,
+    /// Output channels carrying the sweep.
+    pub output_route: Vec<u16>,
+    /// Keep the live correction running, for the verification sweep.
+    pub keep_live_processing: bool,
+}
+
+/// A phone recording stored for a [`CaptureAsk`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct PhoneCaptureDone {
+    /// The stored capture, handle `draft/spot/channel`.
+    pub summary: CaptureSummary,
+    /// Per-band SNR of the impulse response.
+    pub band_snr: Option<BandSnr>,
+    /// Peak of the raw recording.
+    pub peak_dbfs: f64,
+    /// The raw recording reached full scale.
+    pub clipped: bool,
+    /// The raw recording stayed below [`MIN_PEAK_DBFS`].
+    pub too_quiet: bool,
+    /// Phone/desktop clock drift, when measurable.
+    pub drift_ppm: Option<f64>,
+    /// Drift accumulated over the sweep, in milliseconds.
+    pub drift_ms: Option<f64>,
+    /// Sweep onset relative to the first recorded sample.
+    pub onset_delay_samples: f64,
+    /// Non-fatal quality warning.
+    pub warning: Option<String>,
+}
+
+/// Where the requested capture's outcome arrives.
+pub type CaptureReply = Receiver<Result<PhoneCaptureDone, SurveyError>>;
+
+/// The one capture the desktop is waiting for.
+struct PendingCapture {
+    /// `pointId` on the wire, unique per request.
+    request_id: String,
+    ask: CaptureAsk,
+    sweep: SweepSettings,
+    phase: CapturePhase,
+    reply: SyncSender<Result<PhoneCaptureDone, SurveyError>>,
+}
+
+impl PendingCapture {
+    fn finish(self, outcome: Result<PhoneCaptureDone, SurveyError>) {
+        // The command may have given up waiting already.
+        let _ = self.reply.send(outcome);
+    }
+}
 
 /// Width and height of the phone's schematic room map, in map metres (§8.1).
 pub const MAP_SIZE_M: [f64; 2] = [6.0, 4.0];
@@ -345,39 +420,16 @@ pub enum SurveyEvent {
         /// Total points.
         point_count: u32,
     },
-    /// A position moved to another capture phase (ready, playing, uploading).
-    CapturePhaseChanged {
-        /// Survey id.
-        survey_id: String,
-        /// Point id.
-        point_id: String,
-        /// 1-based point number.
-        point_index: u32,
-        /// Total points.
-        point_count: u32,
-        /// New phase.
-        phase: CapturePhase,
-        /// Desktop host time of playback start, when this is `playing`.
-        playback_start_host_time_ns: Option<u64>,
-    },
-    /// A complete capture was accepted and converted to an IR.
+    /// A requested capture was stored.
     CaptureReceived {
         /// Survey id.
         survey_id: String,
-        /// Point id.
+        /// Spot id in the draft.
         point_id: String,
-        /// 1-based point number.
-        point_index: u32,
-        /// Total points.
-        point_count: u32,
-        /// Acoustic verdict (currently always true once stored).
-        accepted: bool,
+        /// Speaker the sweep played on.
+        channel: CaptureChannel,
         /// Estimated SNR, when available.
         snr_db: Option<f64>,
-        /// Room analysis cache id, when registered.
-        analysis_id: Option<String>,
-        /// App-data-relative WAV path, when written.
-        ir_path: Option<String>,
     },
     /// The survey stopped for any reason.
     SurveyEnded {
@@ -393,7 +445,6 @@ impl SurveyEvent {
     pub fn event_name(&self) -> &'static str {
         match self {
             Self::PhoneJoined { .. } => "remote-survey:phone-joined",
-            Self::CapturePhaseChanged { .. } => "remote-survey:capture-phase",
             Self::CaptureReceived { .. } => "remote-survey:capture-received",
             Self::SurveyEnded { .. } => "remote-survey:ended",
         }
@@ -448,6 +499,21 @@ pub enum SurveyError {
     /// The saved phone link cannot be resumed.
     #[error("{0}")]
     Link(#[from] LinkError),
+    /// The phone is already recording a capture.
+    #[error("the phone is already recording; wait for it to finish")]
+    CaptureBusy,
+    /// The capture was cancelled on the desktop.
+    #[error("Measurement cancelled. Nothing was saved for this spot.")]
+    CaptureCancelled,
+    /// The phone disconnected before its recording arrived.
+    #[error("The phone disconnected before the recording arrived. Reconnect it and measure this spot again.")]
+    PhoneLeft,
+    /// The phone's recording did not arrive in time.
+    #[error("The phone did not send the recording in time. Check that Neutrafi is open on the phone, then measure this spot again.")]
+    CaptureTimeout,
+    /// The phone's recording could not be used.
+    #[error("{0}")]
+    CaptureFailed(String),
     /// Another survey is running, so the saved one cannot be resumed.
     #[error("a room survey is already active; stop it before resuming")]
     ResumeBlocked,
@@ -465,10 +531,12 @@ pub struct ActiveSurvey {
     completed: bool,
     phone_joined: bool,
     event_sink: Option<SurveyEventSink>,
-    analysis_sink: Option<AnalysisSink>,
     capture_sink: Option<PhoneCaptureSink>,
     playback_sink: Option<SweepPlaybackSink>,
-    last_playback_error: Option<String>,
+    /// The capture the desktop asked for and is waiting on.
+    pending: Option<PendingCapture>,
+    /// Number of the next capture request, for unique wire point ids.
+    next_request: u64,
     /// Phone association persisted under the survey's recordings directory.
     link: SurveyLink,
     /// Whether changes are written to disk (live surveys started by the hub).
@@ -518,7 +586,6 @@ impl ActiveSurvey {
         point_count: usize,
         sweep: SweepSettings,
         event_sink: Option<SurveyEventSink>,
-        analysis_sink: Option<AnalysisSink>,
         playback_sink: Option<SweepPlaybackSink>,
     ) -> Result<Self, SurveyError> {
         sweep.validate()?;
@@ -564,10 +631,10 @@ impl ActiveSurvey {
             completed: false,
             phone_joined: false,
             event_sink,
-            analysis_sink,
             capture_sink: None,
             playback_sink,
-            last_playback_error: None,
+            pending: None,
+            next_request: 1,
             link,
             persist_links: false,
             resumed: false,
@@ -760,25 +827,64 @@ impl ActiveSurvey {
         }
     }
 
-    /// Capture request for the current point, when one is ready.
-    pub fn capture_request(&self) -> Option<CaptureRequest> {
+    /// Ask the joined phone for one capture. Returns the wire request and
+    /// where its outcome arrives. One request at a time.
+    pub fn request(
+        &mut self,
+        ask: CaptureAsk,
+    ) -> Result<(CaptureRequest, CaptureReply), SurveyError> {
         if self.completed {
-            return None;
+            return Err(SurveyError::NotActive);
         }
-        let point = self.points.get(self.current)?;
-        if point.captured {
-            return None;
+        if self.pending.is_some() {
+            return Err(SurveyError::CaptureBusy);
         }
-        Some(CaptureRequest {
+        let sweep = SweepSettings {
+            output_route: Some(ask.output_route.clone()),
+            ..self.sweep.clone()
+        };
+        sweep.validate()?;
+        let request_id = format!(
+            "{}.{}.{}",
+            ask.point_id,
+            ask.channel.as_str(),
+            self.next_request
+        );
+        let request = CaptureRequest {
             survey_id: self.survey_id.clone(),
-            point_id: point.id.clone(),
-            duration_ms: self.sweep.capture_duration_ms(),
-            sample_rate_hz: self.sweep.sample_rate_hz,
+            point_id: request_id.clone(),
+            duration_ms: sweep.capture_duration_ms(),
+            sample_rate_hz: sweep.sample_rate_hz,
             channels: 1,
             encoding: SampleEncoding::F32le,
             max_chunk_bytes: CAPTURE_MAX_CHUNK_BYTES,
-            output_route: self.sweep.output_route.clone(),
-        })
+            output_route: sweep.output_route.clone(),
+        };
+        nf_remote_proto::Message::new(
+            "s-check",
+            nf_remote_proto::MessageBody::CaptureRequest(request.clone()),
+        )
+        .validate()
+        .map_err(|error| SurveyError::InvalidSweep(error.to_string()))?;
+        self.next_request += 1;
+        let (reply, outcome) = sync_channel(1);
+        self.pending = Some(PendingCapture {
+            request_id,
+            ask,
+            sweep,
+            phase: CapturePhase::Ready,
+            reply,
+        });
+        Ok((request, outcome))
+    }
+
+    /// Stop waiting for the requested capture with `error`. Returns the wire
+    /// point id of the request that was waiting, if any.
+    pub fn cancel_pending(&mut self, error: SurveyError) -> Option<String> {
+        let pending = self.pending.take()?;
+        let request_id = pending.request_id.clone();
+        pending.finish(Err(error));
+        Some(request_id)
     }
 
     /// Whether `device_id` may take part in this survey right now.
@@ -898,88 +1004,72 @@ impl ActiveSurvey {
                 });
             }
         }
+        // The desktop leads: joining never starts a capture.
         Ok(SurveySession {
             status: self.status(),
             guidance: self.guidance(),
-            capture_request: self.capture_request(),
+            capture_request: None,
         })
     }
 
-    /// The phone has started recording: move the current point to `playing`.
+    /// The phone has started recording the requested capture: play the sweep.
+    /// Returns the sweep and whether the live correction stays on.
     ///
     /// Idempotent while playback/upload is already in flight, so a retried
     /// `capture_ready` does not start a second sweep.
-    pub fn capture_ready(&mut self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
-        if survey_id != self.survey_id || self.completed {
-            return Err(BackendError::survey_not_active());
-        }
-        let Some(index) = self.points.iter().position(|point| point.id == point_id) else {
-            return Err(BackendError::capture_rejected(
-                "That point does not belong to this survey.",
-            ));
-        };
-        if index != self.current || self.points[index].captured {
-            return Err(BackendError::capture_rejected(
-                "That point is not the current capture request.",
-            ));
-        }
-        if matches!(
-            self.points[index].phase,
-            CapturePhase::Playing | CapturePhase::Uploading
-        ) {
-            return Ok(());
-        }
-        self.points[index].phase = CapturePhase::Playing;
-        self.emit_phase(index);
-        Ok(())
-    }
-
-    /// Playback worker result: advance to uploading, or mark the point failed.
-    pub fn playback_finished(
+    fn capture_ready(
         &mut self,
         survey_id: &str,
         point_id: &str,
-        result: Result<PlaybackReport, String>,
-    ) -> Result<(), BackendError> {
-        if survey_id != self.survey_id {
+    ) -> Result<Option<(SweepSettings, bool)>, BackendError> {
+        if survey_id != self.survey_id || self.completed {
             return Err(BackendError::survey_not_active());
         }
-        let Some(index) = self.points.iter().position(|point| point.id == point_id) else {
+        let Some(pending) = self
+            .pending
+            .as_mut()
+            .filter(|pending| pending.request_id == point_id)
+        else {
             return Err(BackendError::capture_rejected(
-                "That point does not belong to this survey.",
+                "The desktop is not waiting for that capture.",
             ));
         };
+        if matches!(
+            pending.phase,
+            CapturePhase::Playing | CapturePhase::Uploading
+        ) {
+            return Ok(None);
+        }
+        pending.phase = CapturePhase::Playing;
+        Ok(Some((
+            pending.sweep.clone(),
+            pending.ask.keep_live_processing,
+        )))
+    }
+
+    /// Playback worker result: wait for the upload, or fail the request.
+    fn playback_finished(&mut self, point_id: &str, result: Result<PlaybackReport, String>) {
+        let matches = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.request_id == point_id);
+        if !matches {
+            return;
+        }
         match result {
-            Ok(report) => {
-                self.points[index].playback_start_host_time_ns = report.start_host_time_ns;
-                self.points[index].phase = CapturePhase::Uploading;
+            Ok(_) => {
+                if let Some(pending) = self.pending.as_mut() {
+                    pending.phase = CapturePhase::Uploading;
+                }
             }
             Err(message) => {
-                self.points[index].phase = CapturePhase::Failed;
-                self.last_playback_error = Some(message);
+                // The recording would hold no sweep, so the upload is not awaited.
+                self.cancel_pending(SurveyError::Playback(message));
             }
         }
-        self.emit_phase(index);
-        Ok(())
     }
 
-    fn emit_phase(&self, index: usize) {
-        let Some(point) = self.points.get(index) else {
-            return;
-        };
-        if let Some(sink) = &self.event_sink {
-            sink(SurveyEvent::CapturePhaseChanged {
-                survey_id: self.survey_id.clone(),
-                point_id: point.id.clone(),
-                point_index: (index + 1) as u32,
-                point_count: self.points.len() as u32,
-                phase: point.phase,
-                playback_start_host_time_ns: point.playback_start_host_time_ns,
-            });
-        }
-    }
-
-    /// Accept a complete, hash-verified phone capture.
+    /// Accept a complete, hash-verified phone capture for the pending request.
     pub fn capture_complete(
         &mut self,
         capture: CapturedPoint,
@@ -987,6 +1077,46 @@ impl ActiveSurvey {
         if capture.survey_id != self.survey_id || self.completed {
             return Err(BackendError::survey_not_active());
         }
+        let pending = match self.pending.take() {
+            Some(pending) if pending.request_id == capture.point_id => pending,
+            other => {
+                self.pending = other;
+                return Err(BackendError::capture_rejected(
+                    "The desktop is not waiting for that capture.",
+                ));
+            }
+        };
+        match self.ingest(&pending, &capture) {
+            Ok((result, done)) => {
+                if let Some(sink) = &self.event_sink {
+                    sink(SurveyEvent::CaptureReceived {
+                        survey_id: self.survey_id.clone(),
+                        point_id: pending.ask.point_id.clone(),
+                        channel: pending.ask.channel,
+                        snr_db: done.summary.snr_db,
+                    });
+                }
+                pending.finish(Ok(done));
+                Ok(CaptureOutcome {
+                    result,
+                    guidance: None,
+                    capture_request: None,
+                    ended: None,
+                })
+            }
+            Err(error) => {
+                pending.finish(Err(SurveyError::CaptureFailed(error.message.clone())));
+                Err(error)
+            }
+        }
+    }
+
+    /// Deconvolve, correct drift and store one recording.
+    fn ingest(
+        &self,
+        pending: &PendingCapture,
+        capture: &CapturedPoint,
+    ) -> Result<(CaptureResult, PhoneCaptureDone), BackendError> {
         if capture.sample_rate_hz != CAPTURE_SAMPLE_RATE_HZ {
             return Err(BackendError::capture_rejected(
                 "The capture must be 48 kHz mono audio.",
@@ -1002,33 +1132,19 @@ impl ActiveSurvey {
                 "The capture contained a non-finite sample.",
             ));
         }
-        let Some(point_index) = self
-            .points
+        let peak = capture
+            .samples
             .iter()
-            .position(|point| point.id == capture.point_id)
-        else {
-            return Err(BackendError::capture_rejected(
-                "That point does not belong to this survey.",
-            ));
-        };
-        if self.points[point_index].captured {
-            return Err(BackendError::capture_rejected(
-                "That point has already been captured.",
-            ));
-        }
-        if point_index != self.current {
-            return Err(BackendError::capture_rejected(
-                "That point is not the current capture request.",
-            ));
-        }
-        let before_radius = (0.25 - 0.02 * self.captured_count() as f64).max(0.08);
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let clipped = peak >= CLIP_LEVEL;
+        let peak_dbfs = 20.0 * f64::from(peak).max(1e-12).log10();
 
         let recording: Vec<f64> = capture
             .samples
             .iter()
             .map(|sample| f64::from(*sample))
             .collect();
-        let sweep = Sweep::new(self.sweep.spec()).map_err(|error| {
+        let sweep = Sweep::new(pending.sweep.spec()).map_err(|error| {
             BackendError::capture_rejected(format!("Sweep setup failed: {error}."))
         })?;
         let deconvolution = sweep.deconvolve(&recording).map_err(|error| {
@@ -1076,7 +1192,7 @@ impl ActiveSurvey {
         };
         let ir = located.ir.clone();
         let drift_ppm = drift.map(|drift| drift.ppm);
-        let drift_ms = drift.map(|drift| drift.drift_ms(self.sweep.duration_s));
+        let drift_ms = drift.map(|drift| drift.drift_ms(pending.sweep.duration_s));
         // A drift the marks corrected no longer costs timing or phase.
         let warning = drift
             .filter(|drift| !drift_corrected && drift.is_high())
@@ -1086,93 +1202,26 @@ impl ActiveSurvey {
                     drift.ppm, DRIFT_WARN_PPM
                 )
             });
-        let accepted_at_ms = unix_ms();
-        if let Some(sink) = &self.capture_sink {
-            sink(PhoneCapture {
-                survey_id: &self.survey_id,
-                point_id: &capture.point_id,
-                label: &self.points[point_index].note,
-                samples: &ir,
-                sweep: &self.sweep,
-                drift_ppm,
-                warning: warning.clone(),
-                upload_sha256: &capture.sha256,
-                captured_at_ms: accepted_at_ms,
-            })
-            .map_err(BackendError::internal)?;
-        }
-        let analysis = analyze(&ir, CAPTURE_SAMPLE_RATE_HZ).ok();
-        let ir_rel = format!("room/{}/ir/{}.wav", self.survey_id, capture.point_id);
-        let ir_abs = self.data_dir.join(&ir_rel);
-        write_float_wav(&ir_abs, &ir, CAPTURE_SAMPLE_RATE_HZ)
-            .map_err(|error| BackendError::internal(error.to_string()))?;
-        let ir_sha256 =
-            sha256_file(&ir_abs).map_err(|error| BackendError::internal(error.to_string()))?;
-        let source = format!(
-            "Phone capture · {} · {}",
-            self.name, self.points[point_index].note
-        );
-        let analysis_id = self
-            .analysis_sink
+        let sink = self
+            .capture_sink
             .as_ref()
-            .and_then(|sink| sink(&ir, CAPTURE_SAMPLE_RATE_HZ, source).ok());
-        let playback_start_host_time_ns = self.points[point_index].playback_start_host_time_ns;
-        let record = CaptureRecord {
-            point_id: capture.point_id.clone(),
-            sample_count: capture.samples.len(),
-            sha256: capture.sha256.clone(),
-            snr_db: analysis.as_ref().and_then(|analysis| analysis.snr_db),
-            direct_delay_samples: analysis
-                .as_ref()
-                .map(|analysis| analysis.direct.delay_samples),
-            onset_delay_samples: Some(located.peak_delay_samples),
+            .ok_or_else(|| BackendError::internal("The desktop cannot store captures."))?;
+        let summary = sink(PhoneCapture {
+            survey_id: &pending.ask.draft_id,
+            point_id: &pending.ask.point_id,
+            label: &pending.ask.label,
+            channel: pending.ask.channel,
+            samples: &ir,
+            clipped,
+            sweep: &pending.sweep,
             drift_ppm,
-            drift_ms,
             warning: warning.clone(),
-            playback_start_host_time_ns,
-            ir_path: Some(ir_rel),
-            ir_sha256: Some(ir_sha256),
-            analysis_id: analysis_id.clone(),
-            captured_at_ms: accepted_at_ms,
-        };
-
-        self.points[point_index].captured = true;
-        self.points[point_index].phase = CapturePhase::Captured;
-        self.points[point_index].capture = Some(record.clone());
-        self.link
-            .mark_captured(&capture.point_id, survey_link::now_ms());
-        if let Err(error) = self.persist_link() {
-            eprintln!(
-                "The phone capture was stored, but the survey link could not be saved: {error}"
-            );
-        }
-        self.current = self
-            .points
-            .iter()
-            .position(|point| !point.captured)
-            .unwrap_or(self.points.len().saturating_sub(1));
-        if self.points.iter().all(|point| point.captured) {
-            self.completed = true;
-        } else {
-            self.points[self.current].phase = CapturePhase::Ready;
-        }
-        self.emit_phase(self.current);
-
-        if let Some(sink) = &self.event_sink {
-            sink(SurveyEvent::CaptureReceived {
-                survey_id: self.survey_id.clone(),
-                point_id: record.point_id.clone(),
-                point_index: (point_index + 1) as u32,
-                point_count: self.points.len() as u32,
-                accepted: true,
-                snr_db: record.snr_db,
-                analysis_id: analysis_id.clone(),
-                ir_path: record.ir_path.clone(),
-            });
-        }
-
-        let after_radius = (before_radius - 0.04).max(0.04);
-        let snr_db = record.snr_db.unwrap_or(40.0).clamp(0.0, 120.0);
+            upload_sha256: &capture.sha256,
+            captured_at_ms: unix_ms(),
+        })
+        .map_err(BackendError::internal)?;
+        let analysis = analyze(&ir, CAPTURE_SAMPLE_RATE_HZ).ok();
+        let radius_m = self.guidance().uncertainty.radius_m;
         let result = CaptureResult {
             survey_id: self.survey_id.clone(),
             point_id: capture.point_id.clone(),
@@ -1180,43 +1229,31 @@ impl ActiveSurvey {
             reason: None,
             warning: warning.clone(),
             metrics: CaptureMetrics {
-                snr_db,
+                snr_db: summary.snr_db.unwrap_or(40.0).clamp(0.0, 120.0),
                 drift_ms: drift_ms.unwrap_or(0.0),
                 drift_ppm,
-                position_uncertainty_m: after_radius,
+                position_uncertainty_m: radius_m,
             },
+            // Positions guide only; a capture never changes them.
             uncertainty: UncertaintyDelta {
-                before_radius_m: before_radius,
-                after_radius_m: after_radius,
-                improved_pct: ((before_radius - after_radius) / before_radius * 100.0)
-                    .clamp(-100.0, 100.0),
+                before_radius_m: radius_m,
+                after_radius_m: radius_m,
+                improved_pct: 0.0,
             },
             response_preview: response_preview(analysis.as_ref().map(|a| &a.magnitude)),
         };
-        let ended = if self.completed {
-            if let Some(sink) = &self.event_sink {
-                sink(SurveyEvent::SurveyEnded {
-                    survey_id: self.survey_id.clone(),
-                    reason: SurveyEndReason::Completed,
-                });
-            }
-            Some(SurveyEnded {
-                survey_id: self.survey_id.clone(),
-                reason: SurveyEndReason::Completed,
-            })
-        } else {
-            None
+        let done = PhoneCaptureDone {
+            band_snr: nf_room::band_snr(&ir, CAPTURE_SAMPLE_RATE_HZ),
+            summary,
+            peak_dbfs,
+            clipped,
+            too_quiet: peak_dbfs < MIN_PEAK_DBFS,
+            drift_ppm,
+            drift_ms,
+            onset_delay_samples: located.peak_delay_samples,
+            warning,
         };
-        Ok(CaptureOutcome {
-            result,
-            guidance: Some(self.guidance()),
-            capture_request: self.capture_request(),
-            ended,
-        })
-    }
-
-    fn captured_count(&self) -> usize {
-        self.points.iter().filter(|point| point.captured).count()
+        Ok((result, done))
     }
 }
 
@@ -1225,7 +1262,6 @@ pub struct SurveyHub {
     data_dir: PathBuf,
     current: Mutex<Option<ActiveSurvey>>,
     event_sink: Mutex<Option<SurveyEventSink>>,
-    analysis_sink: Mutex<Option<AnalysisSink>>,
     capture_sink: Mutex<Option<PhoneCaptureSink>>,
     playback_sink: Mutex<Option<SweepPlaybackSink>>,
 }
@@ -1247,7 +1283,6 @@ impl SurveyHub {
             data_dir: data_dir.into(),
             current: Mutex::new(None),
             event_sink: Mutex::new(None),
-            analysis_sink: Mutex::new(None),
             capture_sink: Mutex::new(None),
             playback_sink: Mutex::new(None),
         })
@@ -1256,13 +1291,6 @@ impl SurveyHub {
     /// Install the shell event sink.
     pub fn set_event_sink(&self, sink: SurveyEventSink) {
         if let Ok(mut slot) = self.event_sink.lock() {
-            *slot = Some(sink);
-        }
-    }
-
-    /// Install the room-analysis sink.
-    pub fn set_analysis_sink(&self, sink: AnalysisSink) {
-        if let Ok(mut slot) = self.analysis_sink.lock() {
             *slot = Some(sink);
         }
     }
@@ -1329,7 +1357,6 @@ impl SurveyHub {
             return Err(SurveyError::AlreadyActive);
         }
         let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
-        let analysis_sink = self.analysis_sink.lock().ok().and_then(|slot| slot.clone());
         let playback_sink = self.playback_sink.lock().ok().and_then(|slot| slot.clone());
         let mut survey = ActiveSurvey::new(
             self.data_dir.clone(),
@@ -1337,7 +1364,6 @@ impl SurveyHub {
             point_count.unwrap_or(DEFAULT_POINT_COUNT),
             sweep,
             event_sink,
-            analysis_sink,
             playback_sink,
         )?;
         survey.capture_sink = self.capture_sink.lock().ok().and_then(|slot| slot.clone());
@@ -1356,6 +1382,7 @@ impl SurveyHub {
         let Some(mut survey) = slot.take() else {
             return Ok(None);
         };
+        survey.cancel_pending(SurveyError::NotActive);
         survey.completed = true;
         let snapshot = survey.snapshot();
         if let Some(sink) = &survey.event_sink {
@@ -1397,7 +1424,6 @@ impl SurveyHub {
         }
         link.check_resumable(survey_link::now_ms(), desktop_pin)?;
         let event_sink = self.event_sink.lock().ok().and_then(|slot| slot.clone());
-        let analysis_sink = self.analysis_sink.lock().ok().and_then(|slot| slot.clone());
         let playback_sink = self.playback_sink.lock().ok().and_then(|slot| slot.clone());
         let mut survey = ActiveSurvey::new(
             self.data_dir.clone(),
@@ -1405,7 +1431,6 @@ impl SurveyHub {
             link.point_count,
             link.sweep.clone(),
             event_sink,
-            analysis_sink,
             playback_sink,
         )?;
         survey.capture_sink = self.capture_sink.lock().ok().and_then(|slot| slot.clone());
@@ -1455,7 +1480,34 @@ impl SurveyHub {
         survey.join(device_id, survey_id, role)
     }
 
-    /// Phone is recording: mark the point playing and start the sweep worker.
+    /// Ask the joined phone for one capture; see [`ActiveSurvey::request`].
+    pub fn request_capture(
+        &self,
+        ask: CaptureAsk,
+    ) -> Result<(CaptureRequest, CaptureReply), SurveyError> {
+        let mut slot = self.current.lock().map_err(|_| SurveyError::Locked)?;
+        slot.as_mut().ok_or(SurveyError::NotActive)?.request(ask)
+    }
+
+    /// Stop waiting for the requested capture with `error`. Returns the survey
+    /// and wire point id of the request that was waiting, if any.
+    pub fn cancel_capture(&self, error: SurveyError) -> Option<(String, String)> {
+        let mut slot = self.current.lock().ok()?;
+        let survey = slot.as_mut()?;
+        let point_id = survey.cancel_pending(error)?;
+        Some((survey.survey_id.clone(), point_id))
+    }
+
+    /// The last joined phone left `survey_id`: its requested capture cannot arrive.
+    pub fn phone_left(&self, survey_id: &str) {
+        if let Ok(mut slot) = self.current.lock() {
+            if let Some(survey) = slot.as_mut().filter(|survey| survey.survey_id == survey_id) {
+                survey.cancel_pending(SurveyError::PhoneLeft);
+            }
+        }
+    }
+
+    /// Phone is recording: start the sweep worker for the requested capture.
     ///
     /// The worker runs on its own thread because a sweep is seconds long and
     /// this call comes from the Tokio connection task.
@@ -1464,45 +1516,42 @@ impl SurveyHub {
         survey_id: &str,
         point_id: &str,
     ) -> Result<(), BackendError> {
-        let (sweep, playback_sink) = {
+        let (started, playback_sink) = {
             let mut slot = self
                 .current
                 .lock()
                 .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
             let survey = slot.as_mut().ok_or_else(BackendError::survey_not_active)?;
-            survey.capture_ready(survey_id, point_id)?;
-            (survey.sweep.clone(), survey.playback_sink.clone())
+            (
+                survey.capture_ready(survey_id, point_id)?,
+                survey.playback_sink.clone(),
+            )
+        };
+        let Some((sweep, keep_live_processing)) = started else {
+            return Ok(());
+        };
+        let hub = Arc::clone(self);
+        let point_id = point_id.to_string();
+        let finish = move |result: Result<PlaybackReport, String>| {
+            if let Ok(mut slot) = hub.current.lock() {
+                if let Some(survey) = slot.as_mut() {
+                    survey.playback_finished(&point_id, result);
+                }
+            }
         };
         let Some(sink) = playback_sink else {
             // No output configured (tests or a non-macOS build): move straight
             // to uploading so the ingest path can still be exercised.
-            let mut slot = self
-                .current
-                .lock()
-                .map_err(|_| BackendError::internal("The room survey state is unavailable."))?;
-            if let Some(survey) = slot.as_mut() {
-                let report = PlaybackReport {
-                    start_host_time_ns: None,
-                    started_at_ms: unix_ms(),
-                    duration_ms: sweep.capture_duration_ms(),
-                };
-                let _ = survey.playback_finished(survey_id, point_id, Ok(report));
-            }
+            finish(Ok(PlaybackReport {
+                start_host_time_ns: None,
+                started_at_ms: unix_ms(),
+                duration_ms: sweep.capture_duration_ms(),
+            }));
             return Ok(());
         };
-        let hub = Arc::clone(self);
-        let survey_id = survey_id.to_string();
-        let point_id = point_id.to_string();
         std::thread::Builder::new()
             .name("nf-survey-sweep".to_string())
-            .spawn(move || {
-                let result = sink(sweep).map_err(|error| error.to_string());
-                if let Ok(mut slot) = hub.current.lock() {
-                    if let Some(survey) = slot.as_mut() {
-                        let _ = survey.playback_finished(&survey_id, &point_id, result);
-                    }
-                }
-            })
+            .spawn(move || finish(sink(sweep, keep_live_processing)))
             .map_err(|error| {
                 BackendError::internal(format!("cannot start sweep playback: {error}"))
             })?;
@@ -1600,34 +1649,6 @@ fn response_preview(spectrum: Option<&MagnitudeSpectrum>) -> Option<Vec<Response
     (!points.is_empty()).then_some(points)
 }
 
-fn write_float_wav(path: &Path, samples: &[f64], sample_rate: u32) -> Result<(), SurveyError> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
-    let mut writer = hound::WavWriter::create(path, spec)
-        .map_err(|error| SurveyError::Sidecar(error.to_string()))?;
-    for sample in samples {
-        writer
-            .write_sample(*sample as f32)
-            .map_err(|error| SurveyError::Sidecar(error.to_string()))?;
-    }
-    writer
-        .finalize()
-        .map_err(|error| SurveyError::Sidecar(error.to_string()))
-}
-
-fn sha256_file(path: &Path) -> Result<String, io::Error> {
-    let bytes = fs::read(path)?;
-    let digest = Sha256::digest(&bytes);
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1649,7 +1670,6 @@ mod tests {
             SweepSettings::default(),
             None,
             None,
-            None,
         )
         .unwrap();
         for index in 0..9 {
@@ -1667,7 +1687,70 @@ mod tests {
         survey.completed = true;
         let guidance = survey.guidance();
         assert_eq!(guidance.guidance.action, GuidanceAction::Done);
-        assert!(survey.capture_request().is_none());
+        assert!(matches!(
+            survey.request(ask("p0", CaptureChannel::Left)),
+            Err(SurveyError::NotActive)
+        ));
+    }
+
+    fn ask(point_id: &str, channel: CaptureChannel) -> CaptureAsk {
+        CaptureAsk {
+            draft_id: "draft-test".to_string(),
+            point_id: point_id.to_string(),
+            channel,
+            label: format!("Spot {point_id}"),
+            output_route: vec![0],
+            keep_live_processing: false,
+        }
+    }
+
+    fn storing(survey: &mut ActiveSurvey, root: &Path) {
+        let store = Arc::new(crate::capture_store::CaptureStore::with_root(root));
+        survey.capture_sink = Some(Arc::new(move |capture| {
+            crate::capture_store::store_phone_capture(&store, capture)
+        }));
+    }
+
+    #[test]
+    fn joining_offers_no_capture_and_requests_go_one_at_a_time() {
+        let root = restart_root("lead");
+        let mut survey =
+            ActiveSurvey::new(&root, "Lead", 3, SweepSettings::default(), None, None).unwrap();
+        let session = survey
+            .join("phone", None, SurveyRole::PhoneMic)
+            .expect("join");
+        assert!(session.capture_request.is_none(), "the desktop leads");
+        let (request, reply) = survey.request(ask("p0", CaptureChannel::Right)).unwrap();
+        assert_eq!(request.point_id, "p0.right.1");
+        assert_eq!(request.output_route, Some(vec![0]));
+        assert!(matches!(
+            survey.request(ask("p1", CaptureChannel::Left)),
+            Err(SurveyError::CaptureBusy)
+        ));
+        assert_eq!(
+            survey.cancel_pending(SurveyError::CaptureCancelled),
+            Some(request.point_id.clone())
+        );
+        assert!(matches!(
+            reply.recv().unwrap(),
+            Err(SurveyError::CaptureCancelled)
+        ));
+        // A cancelled request's late upload is refused.
+        let late = CapturedPoint {
+            survey_id: request.survey_id.clone(),
+            point_id: request.point_id,
+            sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+            samples: vec![0.0; 16],
+            sha256: "0".repeat(64),
+        };
+        assert_eq!(
+            survey.capture_complete(late).unwrap_err().code,
+            ErrorCode::CaptureRejected
+        );
+        // The same spot can be asked for again, under a new wire id.
+        let (again, _) = survey.request(ask("p0", CaptureChannel::Right)).unwrap();
+        assert_eq!(again.point_id, "p0.right.2");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1730,13 +1813,8 @@ mod tests {
             ..SweepSettings::default()
         };
         let mut survey =
-            ActiveSurvey::new(&root, "Phone ingest", 4, settings.clone(), None, None, None)
-                .unwrap();
-        let store = Arc::new(crate::capture_store::CaptureStore::with_root(&root));
-        let phone_store = Arc::clone(&store);
-        survey.capture_sink = Some(Arc::new(move |capture| {
-            crate::capture_store::store_phone_capture(&phone_store, capture)
-        }));
+            ActiveSurvey::new(&root, "Phone ingest", 4, settings.clone(), None, None).unwrap();
+        storing(&mut survey, &root);
         let sweep = Sweep::new(settings.spec()).unwrap();
         // Deterministic pseudo-random latency in 0..800 ms per case, plus the
         // boundary cases; nothing in the ingest path may trust the timestamp.
@@ -1754,7 +1832,9 @@ mod tests {
             (799.9, 140.0),
         ];
         for (case, (latency_ms, drift_ppm)) in cases.into_iter().enumerate() {
-            let request = survey.capture_request().expect("current request");
+            let (request, reply) = survey
+                .request(ask(&format!("p{case}"), CaptureChannel::Left))
+                .unwrap();
             assert_eq!(request.duration_ms, 6_020);
             let recording = simulate_phone_capture(
                 sweep.samples(),
@@ -1772,9 +1852,14 @@ mod tests {
             };
             let outcome = survey.capture_complete(capture).expect("capture accepted");
             assert!(outcome.result.accepted);
-            let restored = crate::capture_store::CaptureStore::with_root(&root)
-                .load_survey(&request.survey_id)
-                .unwrap();
+            assert!(
+                outcome.capture_request.is_none(),
+                "no capture follows on its own"
+            );
+            let done = reply.recv().unwrap().expect("stored capture");
+            assert_eq!(done.summary.handle, format!("draft-test/p{case}/left"));
+            let store = crate::capture_store::CaptureStore::with_root(&root);
+            let restored = store.load_survey("draft-test").unwrap();
             assert_eq!(restored.restored.len(), case + 1);
             assert!(restored.failures.is_empty());
             assert!(
@@ -1787,16 +1872,16 @@ mod tests {
                 let ppm = outcome.result.metrics.drift_ppm.expect("drift ppm");
                 assert!((ppm - drift_ppm).abs() < 30.0, "case {case} drift {ppm}");
             }
-            let snapshot = survey.snapshot();
-            let point = &snapshot.points[case];
-            let record = point.capture.as_ref().expect("capture record");
-            let onset = record.onset_delay_samples.expect("onset delay");
+            let onset = done.onset_delay_samples;
             let expected_onset = latency_ms * 48.0;
             assert!(
                 (onset - expected_onset).abs() < 24.0,
                 "case {case}: onset {onset} expected {expected_onset}"
             );
-            let ir = nf_room::import_wav_ir(root.join(record.ir_path.as_ref().unwrap())).unwrap();
+            let ir = store
+                .resolve("draft-test", std::slice::from_ref(&done.summary.handle))
+                .unwrap()
+                .remove(0);
             let (peak, _) = ir.samples.iter().enumerate().fold(
                 (0_usize, 0.0_f64),
                 |(best, value), (index, sample)| {
@@ -1813,8 +1898,8 @@ mod tests {
                 "case {case}: windowed IR peak {peak} expected {expected_peak}"
             );
         }
-        assert!(survey.completed());
-        let _ = fs::remove_dir_all(root);
+        assert!(!survey.completed(), "only the desktop ends the survey");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1831,11 +1916,14 @@ mod tests {
             ..SweepSettings::default()
         };
         let mut survey =
-            ActiveSurvey::new(&root, "Phone marks", 4, settings.clone(), None, None, None).unwrap();
+            ActiveSurvey::new(&root, "Phone marks", 4, settings.clone(), None, None).unwrap();
+        storing(&mut survey, &root);
         let sweep = Sweep::new(settings.spec()).unwrap();
         let marked = nf_room::timing::marked_sweep(&sweep);
         for (case, drift_ppm) in [140.0, -45.0].into_iter().enumerate() {
-            let request = survey.capture_request().expect("current request");
+            let (request, reply) = survey
+                .request(ask(&format!("p{case}"), CaptureChannel::Both))
+                .unwrap();
             assert_eq!(request.duration_ms, 6_020);
             let latency_ms = 120.0;
             let recording = simulate_phone_capture(
@@ -1863,12 +1951,7 @@ mod tests {
                 outcome.result.warning.is_none(),
                 "corrected drift must not warn"
             );
-            let snapshot = survey.snapshot();
-            let record = snapshot.points[case]
-                .capture
-                .as_ref()
-                .expect("capture record");
-            let onset = record.onset_delay_samples.expect("onset delay");
+            let onset = reply.recv().unwrap().expect("stored").onset_delay_samples;
             // After correction the sweep starts where the playback clock put it.
             let expected = latency_ms * 48.0 / (1.0 + drift_ppm * 1e-6) + marked.sweep_start as f64;
             assert!(
@@ -1876,7 +1959,7 @@ mod tests {
                 "case {case}: onset {onset} expected {expected}"
             );
         }
-        let _ = fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -1889,8 +1972,9 @@ mod tests {
         let hub = SurveyHub::new(&root);
         let played = Arc::new(AtomicUsize::new(0));
         let play_count = Arc::clone(&played);
-        hub.set_playback_sink(Arc::new(move |settings| {
-            assert_eq!(settings.output_route, Some(vec![2, 3]));
+        hub.set_playback_sink(Arc::new(move |settings, keep_live| {
+            assert_eq!(settings.output_route, Some(vec![3]));
+            assert!(keep_live, "a verification sweep keeps the new filter on");
             play_count.fetch_add(1, Ordering::SeqCst);
             Ok(PlaybackReport {
                 start_host_time_ns: Some(42_000_000),
@@ -1909,26 +1993,36 @@ mod tests {
             )
             .unwrap();
         let session = hub.join("phone-test", None, SurveyRole::PhoneMic).unwrap();
-        let request = session.capture_request.expect("capture request");
-        assert_eq!(request.output_route, Some(vec![2, 3]));
+        assert!(session.capture_request.is_none());
+        let (request, _reply) = hub
+            .request_capture(CaptureAsk {
+                output_route: vec![3],
+                keep_live_processing: true,
+                ..ask("p0-verify", CaptureChannel::Right)
+            })
+            .unwrap();
+        assert_eq!(request.output_route, Some(vec![3]));
         hub.capture_ready(&snapshot.survey_id, &request.point_id)
             .unwrap();
-        let mut phase = None;
+        // A retried capture_ready does not play a second sweep.
+        hub.capture_ready(&snapshot.survey_id, &request.point_id)
+            .unwrap();
+        let phase = || {
+            hub.current
+                .lock()
+                .unwrap()
+                .as_ref()
+                .and_then(|survey| survey.pending.as_ref().map(|pending| pending.phase))
+        };
         for _ in 0..200 {
-            let snapshot = hub.snapshot().unwrap();
-            phase = Some(snapshot.points[0].phase);
-            if snapshot.points[0].phase == CapturePhase::Uploading {
-                assert_eq!(
-                    snapshot.points[0].playback_start_host_time_ns,
-                    Some(42_000_000)
-                );
+            if phase() == Some(CapturePhase::Uploading) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(phase, Some(CapturePhase::Uploading));
+        assert_eq!(phase(), Some(CapturePhase::Uploading));
         assert_eq!(played.load(Ordering::SeqCst), 1);
-        let _ = fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     fn restart_root(label: &str) -> std::path::PathBuf {
@@ -2003,16 +2097,15 @@ mod tests {
         assert!(!resumed.points[1].captured);
 
         let session = hub.join("dev_paired", None, SurveyRole::PhoneMic).unwrap();
-        let request = session.capture_request.expect("next position");
-        assert_eq!(
-            request.point_id, "pt_002",
-            "restored positions are not re-requested"
+        assert!(
+            session.capture_request.is_none(),
+            "a rejoin waits for the desktop"
         );
         let snapshot = hub.snapshot().unwrap();
         assert!(snapshot.phone_joined);
         assert_eq!(snapshot.join_rejection, None);
         assert_eq!(snapshot.point_index, 2);
-        let _ = fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2046,7 +2139,7 @@ mod tests {
         );
         assert!(!snapshot.phone_joined);
         assert_eq!(snapshot.survey_id, started.survey_id);
-        let _ = fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2079,23 +2172,6 @@ mod tests {
         assert!(matches!(refused, SurveyError::Link(LinkError::Expired)));
         assert!(refused.to_string().contains("expired"));
         assert!(hub.snapshot().is_none(), "nothing is armed after a refusal");
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn wav_sidecar_is_float_mono_and_importable() {
-        let root = std::env::temp_dir().join(format!(
-            "nf-survey-wav-{}-{}",
-            std::process::id(),
-            unix_ms()
-        ));
-        let path = root.join("ir/test.wav");
-        let samples = vec![0.0_f64, 0.5, -0.25, 0.125];
-        write_float_wav(&path, &samples, 48_000).unwrap();
-        let imported = nf_room::import_wav_ir(&path).unwrap();
-        assert_eq!(imported.sample_rate, 48_000);
-        assert_eq!(imported.samples.len(), 4);
-        assert!((imported.samples[1] - 0.5).abs() < 1e-6);
-        let _ = fs::remove_dir_all(root);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

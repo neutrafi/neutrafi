@@ -786,6 +786,8 @@ fn main() {
             remote_commands::remote_survey_resume,
             remote_commands::remote_survey_stop,
             remote_commands::remote_survey_status,
+            remote_commands::remote_survey_capture,
+            remote_commands::remote_survey_capture_cancel,
             remote_commands::remote_devices_list,
             remote_commands::remote_devices_revoke,
             remote_commands::room_tracking_start,

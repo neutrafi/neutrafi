@@ -1,21 +1,22 @@
 //! End-to-end NFRP survey tests against the real pinned TLS/WebSocket server.
 //!
 //! The fake client below is the same shape as `nf-remote-server`'s integration
-//! harness. It proves the desktop `SurveyHub` answers `survey_not_active`
-//! without a survey, and that a full join → capture upload → deconvolved IR
-//! round trip works over the wire.
+//! harness and plays the phone. It proves the desktop `SurveyHub` answers
+//! `survey_not_active` without a survey, that joining never starts a capture,
+//! and that a desktop request → capture upload → stored IR round trip works
+//! over the wire, one request at a time.
 
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
-use neutrafi_desktop::capture_store::{store_phone_capture, CaptureStore};
+use neutrafi_desktop::capture_store::{store_phone_capture, CaptureChannel, CaptureStore};
 use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
-    PhoneCaptureSink, SurveyError, SurveyEvent, SurveyHub, SweepSettings,
+    CaptureAsk, CaptureReply, PhoneCaptureSink, SurveyError, SurveyEvent, SurveyHub, SweepSettings,
 };
 use nf_remote_proto::{
-    Auth, AuthMethod, AuthOk, Capability, CaptureReady, CaptureUpload, ErrorCode, Hello, Message,
-    MessageBody, Platform, ProfileKind, SetVolume, State, SurveyJoin, SurveyResume, SurveyRole,
-    CAPTURE_SAMPLE_RATE_HZ,
+    Auth, AuthMethod, AuthOk, Capability, CaptureReady, CaptureRequest, CaptureUpload, ErrorCode,
+    Hello, Message, MessageBody, Platform, ProfileKind, SetVolume, State, SurveyJoin, SurveyResume,
+    SurveyRole,
 };
 use nf_remote_server::{
     pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
@@ -132,11 +133,15 @@ impl RemoteBackend for TestBackend {
     fn resume_hint(&self, device_id: &str) -> Option<SurveyResume> {
         self.surveys.resume_hint(device_id)
     }
+
+    fn phone_left(&self, survey_id: &str) {
+        self.surveys.phone_left(survey_id);
+    }
 }
 
 async fn start_server(label: &str) -> (Arc<RemoteServer>, Arc<SurveyHub>, PathBuf) {
     let dir = temp_dir(label);
-    let hub = SurveyHub::new(dir.join("app-data"));
+    let hub = hub_storing_phone_captures(&dir.join("app-data"));
     let backend = Arc::new(TestBackend::new(hub.clone()));
     let mut config = RemoteServerConfig::loopback_for_tests(&dir);
     config.desktop_name = "Studio Mac".to_string();
@@ -266,187 +271,88 @@ fn recording_for(sweep: &SweepSettings) -> Vec<f32> {
     let mut recording = vec![0.0_f32; capture_samples];
     for (index, sample) in generated.iter().enumerate() {
         if lead + index < recording.len() {
-            recording[lead + index] = *sample as f32;
+            // Half scale, like a phone that does not clip.
+            recording[lead + index] = 0.5 * *sample as f32;
         }
     }
     recording
 }
 
-#[test]
-fn survey_hub_writes_the_deconvolved_ir_where_room_analysis_reads_it() {
-    let dir = temp_dir("hub-ir");
-    let hub = SurveyHub::new(dir.join("app-data"));
-    hub.start_with_sweep(Some("Hub room".to_string()), Some(3), survey_sweep())
-        .unwrap();
-    let recording = recording_for(&survey_sweep());
-    let outcome = {
-        let bytes = float_bytes(&recording);
-        let capture = CapturedPoint {
-            survey_id: hub.snapshot().unwrap().survey_id,
-            point_id: "pt_001".to_string(),
-            sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
-            samples: recording,
-            sha256: sha256_hex(&bytes),
-        };
-        hub.capture_complete(capture).unwrap()
-    };
-    assert!(outcome.result.accepted);
-    assert!(outcome.capture_request.is_some());
-    let snapshot = hub.snapshot().unwrap();
-    assert!(snapshot.points[0].captured);
-    let capture = snapshot.captures[0].clone();
-    let ir_path = capture.ir_path.expect("IR sidecar path");
-    let absolute = dir.join("app-data").join(&ir_path);
-    assert!(absolute.exists(), "missing IR at {}", absolute.display());
-    let imported = nf_room::import_wav_ir(&absolute).expect("room analysis can import the IR");
-    assert_eq!(imported.sample_rate, 48_000);
-    assert!(!imported.samples.is_empty());
-    let _ = std::fs::remove_dir_all(dir);
+const DRAFT: &str = "draft-room";
+
+/// What the survey screen asks for: one spot and channel.
+fn ask(point_id: &str, channel: CaptureChannel) -> CaptureAsk {
+    CaptureAsk {
+        draft_id: DRAFT.to_string(),
+        point_id: point_id.to_string(),
+        channel,
+        label: format!("Spot {point_id}"),
+        output_route: vec![if channel == CaptureChannel::Right {
+            1
+        } else {
+            0
+        }],
+        keep_live_processing: false,
+    }
 }
 
-#[tokio::test]
-async fn phone_joins_uploads_and_the_capture_becomes_available() {
-    let (server, hub, dir) = start_server("round-trip").await;
-    let events = Arc::new(Mutex::new(Vec::<SurveyEvent>::new()));
-    hub.set_event_sink({
-        let events = events.clone();
-        Arc::new(move |event| events.lock().unwrap().push(event))
-    });
-    let analysis_sources = Arc::new(Mutex::new(Vec::<String>::new()));
-    hub.set_analysis_sink({
-        let analysis_sources = analysis_sources.clone();
-        Arc::new(move |ir, sample_rate, source| {
-            assert!(!ir.is_empty());
-            assert_eq!(sample_rate, 48_000);
-            analysis_sources.lock().unwrap().push(source);
-            Ok("analysis-survey-test".to_string())
-        })
-    });
-    let snapshot = hub
-        .start_with_sweep(
-            Some("Integration room".to_string()),
-            Some(3),
-            survey_sweep(),
-        )
-        .unwrap();
-    let survey_id = snapshot.survey_id.clone();
+/// Ask the joined phone for one capture, as `remote_survey_capture` does.
+fn desktop_request(
+    hub: &SurveyHub,
+    server: &RemoteServer,
+    point_id: &str,
+    channel: CaptureChannel,
+) -> (CaptureRequest, CaptureReply) {
+    let (request, reply) = hub.request_capture(ask(point_id, channel)).unwrap();
+    server.request_capture(request.clone()).unwrap();
+    (request, reply)
+}
 
-    let mut socket = connect(&server).await;
-    pair_and_authenticate(&server, &mut socket).await;
-
+/// Join `survey_id` as the phone: an ack and guidance, never a capture request.
+async fn join(socket: &mut Socket, survey_id: &str) -> u32 {
     send(
-        &mut socket,
+        socket,
         "c-join",
         MessageBody::SurveyJoin(SurveyJoin {
-            survey_id: Some(survey_id.clone()),
+            survey_id: Some(survey_id.to_string()),
             role: SurveyRole::PhoneMic,
         }),
     )
     .await;
-    assert!(matches!(
-        receive(&mut socket).await.body,
-        MessageBody::Ack(_)
-    ));
-    let guidance = receive_type(&mut socket, "position_guidance").await;
-    match guidance.body {
-        MessageBody::PositionGuidance(guidance) => {
-            assert_eq!(guidance.survey_id, survey_id);
-            assert_eq!(guidance.point_index, 1);
-            assert_eq!(guidance.point_count, 3);
-        }
+    assert!(matches!(receive(socket).await.body, MessageBody::Ack(_)));
+    let guidance = match receive_type(socket, "position_guidance").await.body {
+        MessageBody::PositionGuidance(guidance) => guidance,
         other => panic!("expected guidance, got {other:?}"),
+    };
+    assert_no_capture_request(socket, Duration::from_millis(300)).await;
+    guidance.point_index
+}
+
+/// Fail if a `capture_request` arrives within `window`.
+async fn assert_no_capture_request(socket: &mut Socket, window: Duration) {
+    let deadline = tokio::time::Instant::now() + window;
+    while let Ok(next) = tokio::time::timeout_at(deadline, socket.next()).await {
+        match next.expect("socket closed").expect("frame") {
+            WsMessage::Text(text) => {
+                let message = Message::parse_json(text.as_str()).expect("valid server message");
+                assert_ne!(
+                    message.body.type_name(),
+                    "capture_request",
+                    "the phone must not be asked to record on its own"
+                );
+            }
+            WsMessage::Ping(payload) => socket.send(WsMessage::Pong(payload)).await.unwrap(),
+            _ => {}
+        }
     }
-    let request = receive_type(&mut socket, "capture_request").await;
-    let request = match request.body {
+}
+
+/// The phone's `capture_request`, as the server pushed it.
+async fn requested(socket: &mut Socket) -> CaptureRequest {
+    match receive_type(socket, "capture_request").await.body {
         MessageBody::CaptureRequest(request) => request,
         other => panic!("expected capture_request, got {other:?}"),
-    };
-    assert_eq!(request.sample_rate_hz, 48_000);
-    assert_eq!(request.duration_ms, 6_020);
-    assert_eq!(request.max_chunk_bytes, 65_536);
-
-    // The phone starts recording and reports ready; no output sink is installed
-    // in this harness, so the hub advances to uploading immediately.
-    send(
-        &mut socket,
-        "c-ready",
-        MessageBody::CaptureReady(CaptureReady {
-            survey_id: survey_id.clone(),
-            point_id: request.point_id.clone(),
-            captured_at_ms: Some(1_790_000_000_123),
-        }),
-    )
-    .await;
-    let ready_ack = receive_type(&mut socket, "ack").await;
-    assert!(matches!(ready_ack.body, MessageBody::Ack(_)));
-
-    let recording = recording_for(&survey_sweep());
-    let chunk_samples = 16_000;
-    let chunk_count = recording.len().div_ceil(chunk_samples);
-    for (sequence, chunk) in recording.chunks(chunk_samples).enumerate() {
-        let bytes = float_bytes(chunk);
-        send(
-            &mut socket,
-            &format!("c-up-{sequence}"),
-            MessageBody::CaptureUpload(CaptureUpload {
-                survey_id: survey_id.clone(),
-                point_id: request.point_id.clone(),
-                sequence: sequence as u64,
-                sample_count: chunk.len() as u32,
-                pcm_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
-                sha256: sha256_hex(&bytes),
-                final_chunk: sequence + 1 == chunk_count,
-                captured_at_ms: None,
-            }),
-        )
-        .await;
     }
-    // One ack for the final chunk.
-    let ack = receive_type(&mut socket, "ack").await;
-    assert!(matches!(ack.body, MessageBody::Ack(_)));
-    let result = receive_type(&mut socket, "capture_result").await;
-    match result.body {
-        MessageBody::CaptureResult(result) => {
-            assert!(result.accepted);
-            assert_eq!(result.point_id, "pt_001");
-            assert!(result.metrics.snr_db >= 0.0);
-        }
-        other => panic!("expected capture_result, got {other:?}"),
-    }
-    let next = receive_type(&mut socket, "capture_request").await;
-    match next.body {
-        MessageBody::CaptureRequest(next) => assert_eq!(next.point_id, "pt_002"),
-        other => panic!("expected next capture_request, got {other:?}"),
-    }
-
-    let snapshot = hub.snapshot().expect("survey still active");
-    assert_eq!(
-        snapshot.points[0].status,
-        neutrafi_desktop::survey_session::SurveyPointStatus::Captured
-    );
-    let capture = snapshot.captures.first().expect("capture stored").clone();
-    assert_eq!(capture.analysis_id.as_deref(), Some("analysis-survey-test"));
-    assert_eq!(capture.sha256, sha256_hex(&float_bytes(&recording)));
-    let ir_path = capture.ir_path.clone().expect("IR sidecar");
-    let absolute = dir.join("app-data").join(&ir_path);
-    assert!(absolute.exists());
-    let imported = nf_room::import_wav_ir(&absolute).unwrap();
-    assert_eq!(imported.sample_rate, 48_000);
-    assert!(!imported.samples.is_empty());
-    assert_eq!(analysis_sources.lock().unwrap().len(), 1);
-    {
-        let events = events.lock().unwrap();
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, SurveyEvent::PhoneJoined { .. })));
-        assert!(events
-            .iter()
-            .any(|event| matches!(event, SurveyEvent::CaptureReceived { .. })));
-    }
-
-    let _ = receive_type(&mut socket, "state").await;
-    server.shutdown();
-    let _ = std::fs::remove_dir_all(dir);
 }
 
 async fn upload_recording(socket: &mut Socket, survey_id: &str, point_id: &str, recording: &[f32]) {
@@ -472,84 +378,249 @@ async fn upload_recording(socket: &mut Socket, survey_id: &str, point_id: &str, 
     }
 }
 
-#[tokio::test]
-async fn completing_every_point_emits_survey_ended_and_clears_the_joined_state() {
-    let (server, hub, dir) = start_server("complete").await;
-    let snapshot = hub
-        .start_with_sweep(Some("Completion room".to_string()), Some(3), survey_sweep())
-        .unwrap();
-    let survey_id = snapshot.survey_id.clone();
-    let mut socket = connect(&server).await;
-    pair_and_authenticate(&server, &mut socket).await;
-
+/// Record and upload the requested capture as the phone, and wait for the accepted result.
+async fn record_requested(socket: &mut Socket, request: &CaptureRequest) {
     send(
-        &mut socket,
-        "c-join",
-        MessageBody::SurveyJoin(SurveyJoin {
-            survey_id: Some(survey_id.clone()),
-            role: SurveyRole::PhoneMic,
+        socket,
+        "c-ready",
+        MessageBody::CaptureReady(CaptureReady {
+            survey_id: request.survey_id.clone(),
+            point_id: request.point_id.clone(),
+            captured_at_ms: Some(1_790_000_000_123),
         }),
     )
     .await;
+    // No output sink in this harness: the hub moves straight to uploading.
     assert!(matches!(
-        receive(&mut socket).await.body,
+        receive_type(socket, "ack").await.body,
         MessageBody::Ack(_)
     ));
-    let _ = receive_type(&mut socket, "position_guidance").await;
-    let first = receive_type(&mut socket, "capture_request").await;
-    let mut request = match first.body {
-        MessageBody::CaptureRequest(request) => request,
-        other => panic!("expected capture_request, got {other:?}"),
-    };
     let recording = recording_for(&survey_sweep());
-    for point in 0..3 {
-        upload_recording(&mut socket, &survey_id, &request.point_id, &recording).await;
-        assert!(matches!(
-            receive_type(&mut socket, "ack").await.body,
-            MessageBody::Ack(_)
-        ));
-        let result = receive_type(&mut socket, "capture_result").await;
-        match result.body {
-            MessageBody::CaptureResult(result) => {
-                assert!(result.accepted);
-                assert_eq!(result.point_id, request.point_id);
-            }
-            other => panic!("expected capture_result, got {other:?}"),
+    upload_recording(socket, &request.survey_id, &request.point_id, &recording).await;
+    assert!(matches!(
+        receive_type(socket, "ack").await.body,
+        MessageBody::Ack(_)
+    ));
+    match receive_type(socket, "capture_result").await.body {
+        MessageBody::CaptureResult(result) => {
+            assert!(result.accepted, "{:?}", result.reason);
+            assert_eq!(result.point_id, request.point_id);
+            assert!(result.metrics.snr_db >= 0.0);
         }
-        let guidance = receive_type(&mut socket, "position_guidance").await;
-        if point < 2 {
-            let next = receive_type(&mut socket, "capture_request").await;
-            request = match next.body {
-                MessageBody::CaptureRequest(next) => next,
-                other => panic!("expected capture_request, got {other:?}"),
-            };
-        } else {
-            match guidance.body {
-                MessageBody::PositionGuidance(guidance) => {
-                    assert_eq!(
-                        guidance.guidance.action,
-                        nf_remote_proto::GuidanceAction::Done
-                    );
-                }
-                other => panic!("expected final guidance, got {other:?}"),
-            }
-            let ended = receive_type(&mut socket, "survey_ended").await;
-            match ended.body {
-                MessageBody::SurveyEnded(ended) => {
-                    assert_eq!(ended.reason, nf_remote_proto::SurveyEndReason::Completed);
-                }
-                other => panic!("expected survey_ended, got {other:?}"),
-            }
+        other => panic!("expected capture_result, got {other:?}"),
+    }
+}
+
+/// Wait for the next `capture_request` and record it.
+async fn record_next(socket: &mut Socket) {
+    let request = requested(socket).await;
+    record_requested(socket, &request).await;
+}
+
+#[tokio::test]
+async fn the_desktop_asks_for_each_capture_and_the_upload_resolves_it() {
+    let (server, hub, dir) = start_server("round-trip").await;
+    let events = Arc::new(Mutex::new(Vec::<SurveyEvent>::new()));
+    hub.set_event_sink({
+        let events = events.clone();
+        Arc::new(move |event| events.lock().unwrap().push(event))
+    });
+    let survey_id = hub
+        .start_linked(
+            Some("Integration room".to_string()),
+            Some(3),
+            survey_sweep(),
+            Some(DRAFT.to_string()),
+            None,
+        )
+        .unwrap()
+        .survey_id;
+
+    // A phone with no `remote_actions` (an older app) still joins and records.
+    let mut socket = connect(&server).await;
+    pair_and_authenticate(&server, &mut socket).await;
+    assert_eq!(join(&mut socket, &survey_id).await, 1);
+    assert_eq!(server.joined_phones(), 1);
+
+    // The desktop asks for exactly one capture.
+    let (request, reply) = desktop_request(&hub, &server, "p0", CaptureChannel::Left);
+    let pushed = requested(&mut socket).await;
+    assert_eq!(pushed, request);
+    assert_eq!(pushed.sample_rate_hz, 48_000);
+    assert_eq!(pushed.duration_ms, 6_020);
+    assert_eq!(pushed.max_chunk_bytes, 65_536);
+    assert_eq!(pushed.output_route, Some(vec![0]));
+    assert!(matches!(
+        hub.request_capture(ask("p1", CaptureChannel::Left)),
+        Err(SurveyError::CaptureBusy)
+    ));
+
+    record_requested(&mut socket, &pushed).await;
+    let done = reply
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .expect("stored capture");
+    assert_eq!(done.summary.handle, "draft-room/p0/left");
+    assert_eq!(done.summary.channel, CaptureChannel::Left);
+    assert_eq!(
+        done.summary.upload_sha256.as_deref(),
+        Some(sha256_hex(&float_bytes(&recording_for(&survey_sweep()))).as_str())
+    );
+    assert!(done.summary.snr_db.is_some());
+    assert!(!done.clipped);
+    assert!(!done.too_quiet);
+    assert!(done.band_snr.is_some());
+    // Nothing follows on its own.
+    assert_no_capture_request(&mut socket, Duration::from_millis(300)).await;
+
+    // The same spot again replaces its recording; a spot added later works too.
+    let (again, reply) = desktop_request(&hub, &server, "p0", CaptureChannel::Left);
+    assert_ne!(
+        again.point_id, request.point_id,
+        "every request has its own id"
+    );
+    record_next(&mut socket).await;
+    assert_eq!(
+        reply
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .summary
+            .handle,
+        "draft-room/p0/left"
+    );
+    let (_, reply) = desktop_request(&hub, &server, "p14", CaptureChannel::Right);
+    let right = requested(&mut socket).await;
+    assert_eq!(right.output_route, Some(vec![1]));
+    record_requested(&mut socket, &right).await;
+    assert_eq!(
+        reply
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .summary
+            .handle,
+        "draft-room/p14/right"
+    );
+
+    let stored = CaptureStore::with_root(dir.join("app-data"))
+        .load_survey(DRAFT)
+        .unwrap();
+    let mut handles: Vec<String> = stored.restored.iter().map(|c| c.handle.clone()).collect();
+    handles.sort();
+    assert_eq!(handles, ["draft-room/p0/left", "draft-room/p14/right"]);
+    assert!(
+        !hub.snapshot().unwrap().completed,
+        "only the desktop ends the survey"
+    );
+    {
+        let events = events.lock().unwrap();
+        assert!(events
+            .iter()
+            .any(|event| matches!(event, SurveyEvent::PhoneJoined { .. })));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, SurveyEvent::CaptureReceived { .. }))
+                .count(),
+            3
+        );
+    }
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_phone_that_leaves_fails_the_waiting_capture() {
+    let (server, hub, dir) = start_server("leave").await;
+    let survey_id = hub
+        .start_with_sweep(Some("Leave room".to_string()), Some(3), survey_sweep())
+        .unwrap()
+        .survey_id;
+    assert!(
+        server
+            .request_capture(
+                hub.request_capture(ask("p0", CaptureChannel::Both))
+                    .unwrap()
+                    .0
+            )
+            .is_err(),
+        "no phone has joined yet"
+    );
+    hub.cancel_capture(SurveyError::PhoneLeft);
+
+    let mut socket = connect(&server).await;
+    pair_and_authenticate(&server, &mut socket).await;
+    join(&mut socket, &survey_id).await;
+    let (_, reply) = desktop_request(&hub, &server, "p0", CaptureChannel::Both);
+    let _ = requested(&mut socket).await;
+    drop(socket);
+    let outcome = tokio::task::spawn_blocking(move || reply.recv_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap()
+        .expect("an answer, not a hang");
+    assert!(
+        matches!(outcome, Err(SurveyError::PhoneLeft)),
+        "{outcome:?}"
+    );
+    // The phone can come back and measure the spot again.
+    let mut socket = connect(&server).await;
+    pair_and_authenticate(&server, &mut socket).await;
+    join(&mut socket, &survey_id).await;
+    let (_, reply) = desktop_request(&hub, &server, "p0", CaptureChannel::Both);
+    record_next(&mut socket).await;
+    assert!(reply.recv_timeout(Duration::from_secs(5)).unwrap().is_ok());
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_capture_that_never_arrives_times_out_and_the_phone_is_told() {
+    let (server, hub, dir) = start_server("timeout").await;
+    let survey_id = hub
+        .start_with_sweep(Some("Quiet room".to_string()), Some(3), survey_sweep())
+        .unwrap()
+        .survey_id;
+    let mut socket = connect(&server).await;
+    pair_and_authenticate(&server, &mut socket).await;
+    join(&mut socket, &survey_id).await;
+    let (request, reply) = desktop_request(&hub, &server, "p2", CaptureChannel::Right);
+    let pushed = requested(&mut socket).await;
+
+    // `remote_survey_capture` gives up the same way after its timeout.
+    assert!(reply.recv_timeout(Duration::from_millis(200)).is_err());
+    let cancelled = hub.cancel_capture(SurveyError::CaptureTimeout);
+    assert_eq!(
+        cancelled,
+        Some((survey_id.clone(), request.point_id.clone()))
+    );
+    server.cancel_capture(&survey_id, &request.point_id);
+    assert!(matches!(
+        reply.recv().unwrap(),
+        Err(SurveyError::CaptureTimeout)
+    ));
+    match receive_type(&mut socket, "error").await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::CaptureRejected);
+            assert_eq!(
+                error.details.as_ref().and_then(|d| d["pointId"].as_str()),
+                Some(request.point_id.as_str())
+            );
         }
+        other => panic!("expected capture_rejected, got {other:?}"),
     }
-    let final_state = receive_type(&mut socket, "state").await;
-    match final_state.body {
-        MessageBody::State(state) => assert!(state.survey.is_none()),
-        other => panic!("expected state, got {other:?}"),
+    // A late upload for the abandoned request is refused.
+    upload_recording(
+        &mut socket,
+        &survey_id,
+        &pushed.point_id,
+        &recording_for(&survey_sweep()),
+    )
+    .await;
+    match receive_type(&mut socket, "error").await.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::CaptureRejected),
+        other => panic!("expected capture_rejected, got {other:?}"),
     }
-    let snapshot = hub.snapshot().unwrap();
-    assert!(snapshot.completed);
-    assert_eq!(snapshot.captures.len(), 3);
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -745,59 +816,6 @@ async fn reauthenticate(socket: &mut Socket, pairing_token: &str) -> AuthOk {
     auth_ok
 }
 
-/// Join the survey as the phone on `socket`, and return the position it is asked to record.
-async fn join_and_request(socket: &mut Socket, survey_id: &str) -> (u32, String) {
-    send(
-        socket,
-        "c-join",
-        MessageBody::SurveyJoin(SurveyJoin {
-            survey_id: Some(survey_id.to_string()),
-            role: SurveyRole::PhoneMic,
-        }),
-    )
-    .await;
-    assert!(matches!(receive(socket).await.body, MessageBody::Ack(_)));
-    let guidance = match receive_type(socket, "position_guidance").await.body {
-        MessageBody::PositionGuidance(guidance) => guidance,
-        other => panic!("expected guidance, got {other:?}"),
-    };
-    let request = match receive_type(socket, "capture_request").await.body {
-        MessageBody::CaptureRequest(request) => request,
-        other => panic!("expected capture_request, got {other:?}"),
-    };
-    (guidance.point_index, request.point_id)
-}
-
-/// Record and upload one position as the phone, and wait for the accepted result.
-async fn record_position(socket: &mut Socket, survey_id: &str, point_id: &str) {
-    send(
-        socket,
-        "c-ready",
-        MessageBody::CaptureReady(CaptureReady {
-            survey_id: survey_id.to_string(),
-            point_id: point_id.to_string(),
-            captured_at_ms: Some(1_790_000_000_123),
-        }),
-    )
-    .await;
-    assert!(matches!(
-        receive_type(socket, "ack").await.body,
-        MessageBody::Ack(_)
-    ));
-    upload_recording(socket, survey_id, point_id, &recording_for(&survey_sweep())).await;
-    assert!(matches!(
-        receive_type(socket, "ack").await.body,
-        MessageBody::Ack(_)
-    ));
-    match receive_type(socket, "capture_result").await.body {
-        MessageBody::CaptureResult(result) => {
-            assert!(result.accepted, "{:?}", result.reason);
-            assert_eq!(result.point_id, point_id);
-        }
-        other => panic!("expected capture_result, got {other:?}"),
-    }
-}
-
 /// A hub whose phone recordings are written to `captures` under `app_data`.
 fn hub_storing_phone_captures(app_data: &std::path::Path) -> Arc<SurveyHub> {
     let hub = SurveyHub::new(app_data);
@@ -814,12 +832,12 @@ fn stop(server: &RemoteServer) {
 }
 
 #[tokio::test]
-async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
+async fn a_paired_phone_rejoins_a_resumed_survey_without_a_new_code() {
     let dir = temp_dir("restart");
     let app_data = dir.join("app-data");
     let draft_id = "draft-restart";
 
-    // First run: a linked survey, and the paired phone records position 1.
+    // First run: a linked survey, and the paired phone records one spot.
     let hub = hub_storing_phone_captures(&app_data);
     let server = start_desktop(&dir, hub.clone()).await;
     let pin = server.pin();
@@ -836,9 +854,16 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
     let mut phone = connect(&server).await;
     let paired = pair_phone(&server, &mut phone).await;
     let token = paired.pairing_token.clone().expect("first pairing token");
-    let (index, point) = join_and_request(&mut phone, &survey_id).await;
-    assert_eq!((index, point.as_str()), (1, "pt_001"));
-    record_position(&mut phone, &survey_id, &point).await;
+    join(&mut phone, &survey_id).await;
+    let (request, reply) = hub
+        .request_capture(CaptureAsk {
+            draft_id: draft_id.to_string(),
+            ..ask("p0", CaptureChannel::Left)
+        })
+        .unwrap();
+    server.request_capture(request).unwrap();
+    record_next(&mut phone).await;
+    assert!(reply.recv_timeout(Duration::from_secs(5)).unwrap().is_ok());
     drop(phone);
     stop(&server);
     drop(server);
@@ -857,31 +882,54 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
         .clone()
         .expect("auth_ok carries the resume hint");
     assert_eq!(hint.survey_id, survey_id);
-    assert_eq!(hint.point_index, 2);
     assert_eq!(hint.point_count, 3);
-    assert_eq!(hint.captured_point_ids, vec!["pt_001".to_string()]);
+    assert!(
+        hint.captured_point_ids.is_empty(),
+        "the desktop, not the phone, knows which spots are measured"
+    );
     assert!(
         !hint.active,
         "the survey is not loaded until the wizard resumes it"
     );
 
-    // The wizard resumes the survey the way the desktop command does: link, then
-    // the stored recordings, then re-arming the survey under its original id.
-    let link = survey_link::find_for_draft(&app_data, draft_id).expect("saved link");
+    // The draft keeps the phone recording under its spot and real channel.
     let restored = CaptureStore::with_root(&app_data)
-        .load_survey(&survey_id)
+        .restore_draft(draft_id)
         .unwrap();
     assert_eq!(restored.restored.len(), 1);
+    assert_eq!(restored.restored[0].handle, "draft-restart/p0/left");
     assert_eq!(
         restored.restored[0].upload_sha256.as_deref().map(str::len),
         Some(64)
     );
     assert!(restored.restored[0].captured_at_ms.is_some());
-    hub.resume(link, &restored.restored, &pin).unwrap();
 
-    // The phone continues at position 2. Position 1 is never asked again.
-    let (index, point) = join_and_request(&mut phone, &survey_id).await;
-    assert_eq!((index, point.as_str()), (2, "pt_002"));
+    // The wizard re-arms the survey under its original id, as the desktop command does.
+    let link = survey_link::find_for_draft(&app_data, draft_id).expect("saved link");
+    let legacy = CaptureStore::with_root(&app_data)
+        .load_survey(&survey_id)
+        .unwrap();
+    hub.resume(link, &legacy.restored, &pin).unwrap();
+
+    // The phone rejoins with its pairing token and waits for the desktop.
+    join(&mut phone, &survey_id).await;
+    let (request, reply) = hub
+        .request_capture(CaptureAsk {
+            draft_id: draft_id.to_string(),
+            ..ask("p1", CaptureChannel::Right)
+        })
+        .unwrap();
+    server.request_capture(request).unwrap();
+    record_next(&mut phone).await;
+    assert_eq!(
+        reply
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+            .summary
+            .handle,
+        "draft-restart/p1/right"
+    );
 
     // A reconnect now reports the survey as live.
     drop(phone);
@@ -891,7 +939,6 @@ async fn a_paired_phone_resumes_at_the_next_position_after_a_desktop_restart() {
         .resume
         .expect("hint");
     assert!(live.active);
-    assert_eq!(live.point_index, 2);
 
     // A phone that never joined this survey is refused, with the reason.
     let mut stranger = connect(&server).await;
@@ -946,8 +993,7 @@ async fn an_expired_link_is_not_offered_and_cannot_be_resumed() {
         .await
         .pairing_token
         .expect("first pairing token");
-    let (_, point) = join_and_request(&mut phone, &survey_id).await;
-    record_position(&mut phone, &survey_id, &point).await;
+    join(&mut phone, &survey_id).await;
     drop(phone);
     stop(&server);
     drop(server);

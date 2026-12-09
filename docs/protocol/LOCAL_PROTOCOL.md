@@ -415,7 +415,9 @@ assigns its active survey, if exactly one is running. Joining is refused with
 `survey_not_active` when none is running, and with `permission_denied` when
 the desktop's survey does not accept a phone mic. A successful join is
 `ack`ed and followed by `position_guidance`. The phone must not start
-streaming until it receives `capture_request`.
+streaming until it receives `capture_request`. The desktop leads the survey:
+a join never brings a `capture_request`; the desktop sends one when it wants
+a recording (§8.2).
 
 #### `capture_ready`
 
@@ -604,6 +606,15 @@ required in v1.
 | `maxChunkBytes` | integer | yes | 4096–131072; decoded chunk payload cap (base64 must fit the 256 KiB text frame). |
 | `outputRoute` | integer array | no | Zero-based desktop output channels carrying the same sweep, each 0–1023. If absent, playback uses channel 0. The desktop validates against the selected device. |
 
+The desktop sends `capture_request` only when it asks for a recording, one at
+a time, and never after a join or a `capture_result` on its own. `pointId`
+names the request, not just the spot: measuring the same spot again, or
+another speaker at it, comes with a new `pointId`. Every joined phone receives
+it, with or without `remote_actions`. A phone records it after a tap, or at
+once while the desktop's current `remote_view` is `measure` or `apply`: the
+desktop sends any pending `remote_view` before the `capture_request`, so the
+view the phone holds is the one the request belongs to.
+
 The phone SHOULD show a countdown and record with the platform's low-latency
 capture path. It MUST NOT clip: if the signal clips, the phone MUST stop and
 report `capture_result.accepted: false` style local failure, or wait for
@@ -752,10 +763,12 @@ v1.
 ### 8.2 Capture sequence
 
 1. Phone sends `survey_join`; desktop `ack`s and sends `position_guidance`.
+   No `capture_request` follows the join.
 2. Phone moves to `nextPoint`; desktop sends updated `position_guidance` as
    the estimate improves. The phone may show live `level` when available.
-3. Desktop sends `capture_request` when the point is ready; the phone starts a
-   capture of `durationMs` at 48 kHz mono f32 and sends `capture_ready`.
+3. Desktop sends one `capture_request` when it wants a recording; the phone
+   starts a capture of `durationMs` at 48 kHz mono f32 and sends
+   `capture_ready`.
 4. Desktop acknowledges `capture_ready` and plays the sweep. The phone's
    recording started before playback, so the deconvolved IR is located by peak
    picking, not by the timestamp; the desktop does not need the two clocks to
@@ -766,10 +779,15 @@ v1.
    Per-chunk acks are not required and are discouraged. The `ack` means bytes
    were accepted for decoding, not that the point was accepted acoustically.
 7. Desktop sends `capture_result` with the acoustic verdict, drift estimate and
-   the updated uncertainty; the next `position_guidance` follows.
+   the updated uncertainty. Nothing else follows until the desktop asks for
+   the next recording (step 3).
 8. Rejected point: desktop sends `capture_result.accepted: false` with
-   `reason`; phone offers **Re-do** and waits for a new `capture_request`.
+   `reason`, or an `error`; the phone waits for a new `capture_request`. If
+   the desktop stops waiting (cancel or timeout), it sends an `error` with
+   `capture_rejected` and `details.pointId`; a later upload for that
+   `pointId` is refused.
 9. `survey_ended` ends the flow. The phone MUST stop recording immediately.
+   Only the desktop ends a survey; captures never end it.
 
 If the connection drops during capture, the phone MUST stop recording, discard
 the partial point by default (privacy and determinism), and show "Desktop
@@ -831,7 +849,7 @@ optional `resume` object inside `auth_ok`:
 | `surveyId` | Survey the phone was measuring. |
 | `pointIndex` | 1-based position the desktop asks for next. |
 | `pointCount` | Total positions. |
-| `capturedPointIds` | Points already stored; the phone MUST NOT record them again. |
+| `capturedPointIds` | Points already stored; the phone MUST NOT record them again. A desktop-led survey leaves it empty: the desktop chooses what to record. |
 | `active` | `true` when the desktop has the survey loaded, so `survey_join` succeeds now. |
 
 The field is additive. Phones that ignore it keep working, and desktops omit it
@@ -1071,3 +1089,4 @@ remote support.
 | 1.1 | 2026-11-19 | Additive: `capture_ready` client message, optional `capture_result.warning` and `capture_metrics.driftPpm`. No wire-major change; readers already ignore unknown fields. |
 | 1.2 | 2026-11-20 | Additive: optional `auth_ok.resume` hint (§8.5) for resuming a survey after a desktop restart. |
 | 1.3 | 2026-12-09 | Additive: capabilities `remote_actions`, `mic_stream`, `motion`; messages `remote_view`, `remote_action`, `mic_stream_request`, `mic_stream_stop`, `position_update`, `motion_state`; binary `OVS1` frames (§8.6); error `stale_view`; readers ignore unknown capability names (§5.3). |
+| 1.3 | 2026-12-10 | Timing only, no field change: the desktop leads. `capture_request` is sent once per desktop request and never after `survey_join` or `capture_result`; `pointId` is unique per request; a pending `remote_view` is sent first; a cancelled request is answered with `capture_rejected` (§7.2, §8.2). |

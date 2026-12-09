@@ -1223,11 +1223,12 @@ fn persist(
     Ok(())
 }
 
-/// Persist a deconvolved phone recording using the same store as desktop captures.
+/// Persist a deconvolved phone recording using the same store as desktop
+/// captures, under the draft, spot and channel it was measured for.
 pub fn store_phone_capture(
     store: &CaptureStore,
     capture: crate::survey_session::PhoneCapture<'_>,
-) -> Result<(), String> {
+) -> Result<CaptureSummary, String> {
     let metadata = CaptureMetadata {
         sweep_params: serde_json::to_value(capture.sweep).ok(),
         input_device_id: Some("phone".into()),
@@ -1241,16 +1242,15 @@ pub fn store_phone_capture(
                 survey_id: capture.survey_id.into(),
                 point_id: capture.point_id.into(),
                 label: capture.label.into(),
-                channel: CaptureChannel::Both,
+                channel: capture.channel,
                 sample_rate: capture.sweep.sample_rate_hz,
                 samples: capture.samples.to_vec(),
-                clipped: false,
+                clipped: capture.clipped,
                 drift_ppm: capture.drift_ppm,
                 drift_warning: capture.warning,
             },
             metadata,
         )
-        .map(|_| ())
         .map_err(|error| error.to_string())
 }
 

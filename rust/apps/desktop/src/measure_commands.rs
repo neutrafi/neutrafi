@@ -295,6 +295,9 @@ pub struct DoneDto {
     pub clipped: bool,
     pub too_quiet: bool,
     pub warnings: Vec<WarningDto>,
+    /// Per-band SNR of a phone capture, which has no takes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub band_snr: Option<BandSnrDto>,
 }
 
 /// Small capture payload returned to the UI after a stored measurement.
@@ -791,6 +794,7 @@ fn done_payload(
         clipped: result.diagnostics.clipped,
         too_quiet: result.diagnostics.too_quiet,
         warnings: warning_dtos(&result.warnings),
+        band_snr: None,
     })
 }
 
