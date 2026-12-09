@@ -24,6 +24,7 @@ import {
 } from '@/pages/calibrate/SurveySteps'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
 import { cn } from '@/lib/utils'
+import { LiveTrackingProvider, useLiveTrackingSession } from '@/hooks/useLiveTracking'
 
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo'
@@ -46,6 +47,15 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
+  // Live locating runs from finding the speakers until measuring ends, only
+  // with a paired phone streaming its mic (positions guide only).
+  const tracking = useLiveTrackingSession(
+    api.isTauri &&
+      state.draft.setup.micSource === 'phone' &&
+      state.phone === 'paired' &&
+      state.stepIndex >= STEP_INDEX.speakers &&
+      state.stepIndex <= STEP_INDEX.measure,
+  )
   const startedRef = useRef(false)
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)
@@ -249,7 +259,9 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
             </div>
           )}
 
-          <SurveyStepBody state={state} engine={engine} onCancel={() => setCancelOpen(true)} />
+          <LiveTrackingProvider value={tracking}>
+            <SurveyStepBody state={state} engine={engine} onCancel={() => setCancelOpen(true)} />
+          </LiveTrackingProvider>
 
           {phoneEligible && (
             <div className="mt-4 space-y-2">

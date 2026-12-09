@@ -1,0 +1,132 @@
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  onTracking,
+  trackingHold,
+  trackingStart,
+  trackingStop,
+  type TrackingNotice,
+  type TrackingPosition,
+} from '@/lib/trackingApi'
+
+/** What the survey screens know about live locating (positions guide only). */
+export interface LiveTracking {
+  /** Locating runs: the phone streams its mic and the clicks play. */
+  running: boolean
+  /** Grille holds recorded, 0 left and 1 right. */
+  held: [boolean, boolean]
+  /** Grille result once both holds are in. */
+  grille: { spacingM: number; swapped: boolean } | null
+  /** The grille holds heard no usable clicks. */
+  grilleFailed: boolean
+  /** Newest live position, after the grille. */
+  position: TrackingPosition | null
+  /** Why locating stopped, when it did. */
+  ended: string | null
+  error: string | null
+  /** Record a hold at one speaker's grille. */
+  hold: (speaker: 0 | 1) => void
+  /** Stop and start again from the grille. */
+  restart: () => void
+}
+
+const IDLE: Omit<LiveTracking, 'hold' | 'restart'> = {
+  running: false,
+  held: [false, false],
+  grille: null,
+  grilleFailed: false,
+  position: null,
+  ended: null,
+  error: null,
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+/** Fold one desktop notice into the screen state. */
+export function applyTrackingNotice(
+  state: Omit<LiveTracking, 'hold' | 'restart'>,
+  notice: TrackingNotice,
+): Omit<LiveTracking, 'hold' | 'restart'> {
+  switch (notice.kind) {
+    case 'held': {
+      const held: [boolean, boolean] = [...state.held]
+      if (notice.speaker === 0 || notice.speaker === 1) held[notice.speaker] = true
+      return { ...state, held }
+    }
+    case 'grille':
+      return {
+        ...state,
+        grille: { spacingM: notice.spacingM, swapped: notice.swapped },
+        grilleFailed: false,
+      }
+    case 'grilleFailed':
+      return { ...state, held: [false, false], grille: null, grilleFailed: true }
+    case 'position': {
+      return {
+        ...state,
+        position: { rangesM: notice.rangesM, dot: notice.dot, still: notice.still },
+      }
+    }
+    case 'ended':
+      return { ...state, running: false, ended: notice.reason }
+  }
+}
+
+/**
+ * Live locating for a phone survey, kept while `active` is true. It starts the
+ * clicks and the phone mic stream, and stops them when `active` turns false or
+ * the survey screen closes.
+ */
+export function useLiveTrackingSession(active: boolean): LiveTracking {
+  const [state, setState] = useState(IDLE)
+  const [generation, setGeneration] = useState(0)
+
+  useEffect(() => {
+    if (!active) return
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void (async () => {
+      try {
+        unlisten = await onTracking((notice) => {
+          if (!cancelled) setState((current) => applyTrackingNotice(current, notice))
+        })
+        if (cancelled) return
+        await trackingStart()
+        if (!cancelled) setState({ ...IDLE, running: true })
+      } catch (error) {
+        if (!cancelled) setState({ ...IDLE, error: message(error) })
+      }
+    })()
+    return () => {
+      cancelled = true
+      unlisten?.()
+      setState(IDLE)
+      void trackingStop().catch(() => {})
+    }
+  }, [active, generation])
+
+  const hold = useCallback((speaker: 0 | 1) => {
+    void trackingHold(speaker).catch((error: unknown) =>
+      setState((current) => ({ ...current, error: message(error) })),
+    )
+  }, [])
+  const restart = useCallback(() => setGeneration((value) => value + 1), [])
+
+  return { ...state, hold, restart }
+}
+
+const LiveTrackingContext = createContext<LiveTracking | null>(null)
+
+export function LiveTrackingProvider({
+  value,
+  children,
+}: {
+  value: LiveTracking
+  children: ReactNode
+}) {
+  return <LiveTrackingContext.Provider value={value}>{children}</LiveTrackingContext.Provider>
+}
+
+/** Live locating for the open survey, or null outside one (e.g. in tests). */
+export function useLiveTracking(): LiveTracking | null {
+  return useContext(LiveTrackingContext)
+}
