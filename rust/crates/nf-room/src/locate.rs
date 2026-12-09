@@ -517,7 +517,9 @@ impl Default for StillnessConfig {
     fn default() -> Self {
         Self {
             window_s: 1.0,
-            max_spread_m: 0.01,
+            // Live click ranges jitter by about ±5 mm; the measure step rejects
+            // a capture moved by more than 2 cm.
+            max_spread_m: 0.02,
             min_clicks: 3,
         }
     }

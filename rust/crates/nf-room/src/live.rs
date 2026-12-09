@@ -18,7 +18,10 @@ use std::ops::Range;
 
 use crate::fft;
 use crate::image_source::SPEED_OF_SOUND_M_S;
-use crate::locate::{click_range_m, detect_arrival, Click, DriftEstimator};
+use crate::locate::{
+    click_range_m, detect_arrival, solve_two_ranges, Click, DriftEstimator, Fix, PairGeometry,
+    StillnessConfig, StillnessDetector, TrackState, Tracker, TrackerConfig,
+};
 
 /// Fraction of a period from a left click to the following right click.
 pub const RIGHT_FRACTION: f64 = 0.4;
@@ -29,6 +32,10 @@ pub const MAX_RANGE_M: f64 = 10.0;
 pub const ONSET_FRACTION: f64 = 0.3;
 /// Weakest grille click kept, in dB over the median envelope of its stretch.
 const MIN_GRILLE_SNR_DB: f64 = 20.0;
+/// Weakest live click kept, in dB over the median envelope just before the
+/// earliest arrival. In the simulated living room, noise alone peaks 4 to 9 dB
+/// over that floor and clicks heard across the seat 18 to 35 dB.
+const MIN_LIVE_SNR_DB: f64 = 12.0;
 
 /// When clicks play, on the playback clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -221,6 +228,198 @@ pub fn grille_spacing_m(
     Some(ranges[ranges.len() / 2])
 }
 
+/// One click period of live locating.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiveUpdate {
+    /// Time of the period's left click on the playback clock, in seconds,
+    /// counted from an arbitrary whole period.
+    pub time_s: f64,
+    /// Range to each speaker (0 left, 1 right) in metres, when its click was heard.
+    pub ranges_m: [Option<f64>; 2],
+    /// Position from this period's two ranges alone.
+    pub fix: Option<Fix>,
+    /// The smoothed live dot.
+    pub track: Option<TrackState>,
+    /// The mic has held still for the stillness window (timing only).
+    pub still: bool,
+}
+
+/// Turns the capture stream after the grille step into live positions, one
+/// per click period. Positions only guide the mic (positioning rule R1): nothing
+/// here weights or selects captures.
+#[derive(Clone, Debug)]
+pub struct LiveLocator {
+    click: Click,
+    schedule: ClickSchedule,
+    grille: GrilleResult,
+    geometry: PairGeometry,
+    sample_rate: u32,
+    /// Capture index of `samples[0]`.
+    first_sample: u64,
+    samples: Vec<f64>,
+    next_period: u64,
+    last_time_s: Option<f64>,
+    tracker: Tracker,
+    stillness: StillnessDetector,
+}
+
+impl LiveLocator {
+    /// Locate from capture sample `from_sample` on, in the same capture stream
+    /// the grille step used.
+    pub fn new(
+        click: Click,
+        schedule: ClickSchedule,
+        grille: GrilleResult,
+        geometry: PairGeometry,
+        sample_rate: u32,
+        from_sample: u64,
+    ) -> Self {
+        let mut locator = Self {
+            click,
+            schedule,
+            grille,
+            geometry,
+            sample_rate,
+            first_sample: from_sample,
+            samples: Vec::new(),
+            next_period: 0,
+            last_time_s: None,
+            tracker: Tracker::new(TrackerConfig::default()),
+            stillness: StillnessDetector::new(StillnessConfig::default()),
+        };
+        locator.next_period = locator.first_period_from(from_sample);
+        locator
+    }
+
+    /// Add capture samples that start at capture index `start`, and return an
+    /// update for every period whose clicks are now complete. Samples already
+    /// added are ignored. A gap drops the periods it touches and restarts the
+    /// stillness window.
+    pub fn push(&mut self, start: u64, chunk: &[f64]) -> Vec<LiveUpdate> {
+        let end = self.first_sample + self.samples.len() as u64;
+        if start + chunk.len() as u64 <= end {
+            return Vec::new();
+        }
+        if start > end {
+            self.samples.clear();
+            self.first_sample = start;
+            self.next_period = self.next_period.max(self.first_period_from(start));
+            self.stillness.reset();
+        }
+        let end = self.first_sample + self.samples.len() as u64;
+        let skip = end.saturating_sub(start) as usize;
+        self.samples.extend_from_slice(&chunk[skip..]);
+        let mut updates = Vec::new();
+        while let Some(update) = self.next_update() {
+            updates.push(update);
+        }
+        let keep_from = self
+            .window(self.next_period, 0)
+            .0
+            .min(self.window(self.next_period, 1).0)
+            .saturating_sub(2 * self.click.in_phase.len() as u64);
+        if keep_from > self.first_sample {
+            let drop = ((keep_from - self.first_sample) as usize).min(self.samples.len());
+            self.samples.drain(..drop);
+            self.first_sample += drop as u64;
+        }
+        updates
+    }
+
+    /// Capture range `[from, to)` of click starts for channel `channel` in
+    /// period `k`, for any range up to [`MAX_RANGE_M`], plus one click length.
+    fn window(&self, k: u64, channel: usize) -> (u64, u64) {
+        let earliest = (self.schedule.scheduled(k, channel) + self.grille.latency_samples[channel])
+            * self.grille.clock_ratio;
+        let max_travel = MAX_RANGE_M / SPEED_OF_SOUND_M_S * f64::from(self.sample_rate);
+        let from = earliest.floor().max(0.0) as u64;
+        let to = (earliest + max_travel).ceil().max(0.0) as u64 + self.click.in_phase.len() as u64;
+        (from, to)
+    }
+
+    /// First period whose click windows, lead-in included, both start at or
+    /// after capture index `from`.
+    fn first_period_from(&self, from: u64) -> u64 {
+        let lead = 2 * self.click.in_phase.len() as u64;
+        let latest = self.grille.latency_samples[0].max(self.grille.latency_samples[1]);
+        let mut k = ((from as f64 / self.grille.clock_ratio - latest)
+            / self.schedule.period_samples)
+            .floor()
+            .max(0.0) as u64;
+        while self.window(k, 0).0 < from + lead || self.window(k, 1).0 < from + lead {
+            k += 1;
+        }
+        k
+    }
+
+    /// Range to one speaker in period `k`, if its click is buffered and heard.
+    fn range_m(&self, k: u64, channel: usize) -> Option<f64> {
+        let (from, to) = self.window(k, channel);
+        let len = self.click.in_phase.len();
+        // Two click lengths before the earliest arrival: the first holds only
+        // noise and room tail, for the floor; the second leaves the onset room
+        // for its rise.
+        let lead_from = from.checked_sub(2 * len as u64)?;
+        if lead_from < self.first_sample {
+            return None;
+        }
+        let lead = 2 * len;
+        let start = (lead_from - self.first_sample) as usize;
+        let stop = ((to - self.first_sample) as usize).min(self.samples.len());
+        let recording = self.samples.get(start..stop)?;
+        let last_start = recording.len().checked_sub(len)?;
+        if last_start < lead + 3 {
+            return None;
+        }
+        let (onset, _) = click_onset(recording, &self.click, lead..last_start)?;
+        if live_snr_db(&envelope(recording, &self.click)?, lead - len, lead)? < MIN_LIVE_SNR_DB {
+            return None;
+        }
+        let range = click_range_m(
+            self.schedule.scheduled(k, channel),
+            lead_from as f64 + onset,
+            self.grille.clock_ratio,
+            self.grille.latency_samples[channel],
+            self.sample_rate,
+        );
+        (range.is_finite() && range > 0.0 && range <= MAX_RANGE_M).then_some(range)
+    }
+
+    /// The update for the next period, once both its windows are buffered.
+    fn next_update(&mut self) -> Option<LiveUpdate> {
+        let k = self.next_period;
+        let end = self.first_sample + self.samples.len() as u64;
+        if self.window(k, 0).1 > end || self.window(k, 1).1 > end {
+            return None;
+        }
+        self.next_period += 1;
+        let fs = f64::from(self.sample_rate);
+        let ranges_m = [self.range_m(k, 0), self.range_m(k, 1)];
+        for (channel, range) in ranges_m.iter().enumerate() {
+            if let Some(range) = range {
+                let time_s = self.schedule.scheduled(k, channel) / fs;
+                self.stillness.add(time_s, channel, *range);
+            }
+        }
+        let fix = match ranges_m {
+            [Some(left), Some(right)] => solve_two_ranges(&self.geometry, left, right),
+            _ => None,
+        };
+        let time_s = self.schedule.scheduled(k, 0) / fs;
+        let dt_s = self.last_time_s.map_or(0.0, |last| time_s - last);
+        self.last_time_s = Some(time_s);
+        let track = self.tracker.update(dt_s, fix);
+        Some(LiveUpdate {
+            time_s,
+            ranges_m,
+            fix,
+            track,
+            // Stillness needs this period's clicks heard, not only earlier ones.
+            still: ranges_m.iter().any(Option::is_some) && self.stillness.is_still(),
+        })
+    }
+}
+
 /// Start of the direct sound of `click` in `recording`, for click starts in
 /// `search`, and its SNR in dB. [`detect_arrival`] finds the first peak; the
 /// envelope's rise through [`ONSET_FRACTION`] of that peak is then moved by the
@@ -236,6 +435,20 @@ pub fn click_onset(recording: &[f64], click: &Click, search: Range<usize>) -> Op
     let peak = found.sample.round() as usize;
     let crossing = rise_crossing(&envelope(recording, click)?, peak, max_rise)?;
     Some((crossing + clean_rise, found.snr_db))
+}
+
+/// Highest `envelope` value from index `search_from` on, in dB over the median
+/// of `envelope[..floor_end]`. `None` without a floor.
+fn live_snr_db(envelope: &[f64], floor_end: usize, search_from: usize) -> Option<f64> {
+    let mut floor = envelope.get(..floor_end)?.to_vec();
+    floor.sort_by(f64::total_cmp);
+    let median = *floor.get(floor.len() / 2)?;
+    let peak = envelope
+        .get(search_from..)?
+        .iter()
+        .copied()
+        .fold(0.0, f64::max);
+    (median > 0.0).then(|| 20.0 * (peak / median).log10())
 }
 
 /// Matched-filter envelope: index `k` is a click starting at `recording[k]`.
@@ -330,6 +543,7 @@ mod tests {
     const FS: u32 = 48_000;
     const GRILLE_M: f64 = 0.02;
     const DRIFT_PPM: f64 = 50.0;
+    const LOST: usize = 7_777;
 
     /// Six seconds of clicks: the mic at the left grille for ten periods, then
     /// at the right grille. 50 ppm drift, 30 dB noise, and the first 7 777
@@ -464,5 +678,180 @@ mod tests {
         let halfway: Vec<f64> = steady.iter().map(|a| a + 7_200.0).collect();
         assert!(grille_result(&steady, &halfway, &schedule, GRILLE_M, FS).is_none());
         assert!(grille_result(&steady, &right, &schedule, f64::NAN, FS).is_none());
+    }
+
+    /// Clicks heard along a path: the mic held at each spot for whole periods,
+    /// with 50 ppm drift, 30 dB noise and the first `LOST` samples lost.
+    fn stream_along(segments: &[(Vec3, u64)]) -> Vec<f64> {
+        let scenario = Scenario::living_room();
+        let schedule = ClickSchedule::new(FS);
+        let periods: u64 = segments.iter().map(|(_, count)| count).sum();
+        let channels = schedule.render(&click(ClickBand::B, FS), periods);
+        let period = schedule.period_samples as usize;
+        let mut mix = vec![0.0; channels[0].len() + FS as usize];
+        let mut start = 0;
+        for (index, (mic, count)) in segments.iter().enumerate() {
+            let end = if index + 1 == segments.len() {
+                channels[0].len()
+            } else {
+                start + *count as usize * period
+            };
+            for (speaker, channel) in [
+                (Speaker::Left, &channels[0]),
+                (Speaker::Right, &channels[1]),
+            ] {
+                let heard = scenario
+                    .record(speaker, *mic, &channel[start..end], None, 0.0)
+                    .expect("record");
+                for (n, sample) in heard.iter().enumerate() {
+                    if let Some(slot) = mix.get_mut(start + n) {
+                        *slot += sample;
+                    }
+                }
+            }
+            start = end;
+        }
+        let drifted = apply_clock_drift(&mix, DRIFT_PPM);
+        let noisy = add_white_noise(&drifted, 30.0, 23).expect("noise");
+        noisy[LOST..].to_vec()
+    }
+
+    #[test]
+    fn the_live_locator_follows_the_mic_round_the_seat() {
+        let scenario = Scenario::living_room();
+        let at_grille = |speaker: Speaker| {
+            let source = scenario.speaker(speaker);
+            Vec3::new(source.x, source.y + GRILLE_M, source.z)
+        };
+        let spots = scenario.seat_cluster();
+        let mut segments = vec![
+            (at_grille(Speaker::Left), 10),
+            (at_grille(Speaker::Right), 10),
+        ];
+        segments.extend(spots.iter().map(|spot| (*spot, 8)));
+        let stream = stream_along(&segments);
+
+        // Grille step on the first 20 periods.
+        let schedule = ClickSchedule::new(FS);
+        let click = click(ClickBand::B, FS);
+        let ratio = 1.0 + DRIFT_PPM * 1e-6;
+        let capture =
+            |periods: u64| (periods as f64 * schedule.period_samples * ratio) as usize - LOST;
+        let (split, grille_end) = (capture(10), capture(20));
+        let first = loudest_arrivals(&stream[..split], &click, &schedule);
+        let second: Vec<f64> = loudest_arrivals(&stream[split..grille_end], &click, &schedule)
+            .into_iter()
+            .map(|arrival| arrival + split as f64)
+            .collect();
+        let grille = grille_result(&first, &second, &schedule, GRILLE_M, FS).expect("grille");
+        let spacing = grille_spacing_m(
+            &stream[split..grille_end],
+            split as f64,
+            &click,
+            &schedule,
+            &grille,
+            GRILLE_M,
+            FS,
+        )
+        .expect("spacing");
+        assert!((spacing - 2.0).abs() <= 0.02, "spacing {spacing}");
+
+        // The floor plan from the grille alone: left speaker at the origin.
+        let left = scenario.speaker(Speaker::Left);
+        let geometry = PairGeometry {
+            left: [0.0, 0.0],
+            right: [spacing, 0.0],
+            speaker_height_m: left.z,
+            ear_height_m: scenario.seat.z,
+            listener_side: [spacing / 2.0, 1.0],
+        };
+        let mut locator =
+            LiveLocator::new(click, schedule, grille, geometry, FS, grille_end as u64);
+
+        // 20 ms chunks; one chunk sent twice; half a second lost at the fourth spot.
+        let gap_start = capture(20 + 3 * 8 + 3);
+        let gap = gap_start..gap_start + FS as usize / 2;
+        let mut updates = Vec::new();
+        let mut start = grille_end;
+        while start < stream.len() {
+            let end = (start + 960).min(stream.len());
+            if !gap.contains(&start) {
+                updates.extend(locator.push(start as u64, &stream[start..end]));
+                if start == grille_end + 9_600 {
+                    assert!(locator.push(start as u64, &stream[start..end]).is_empty());
+                }
+            }
+            start = end;
+        }
+
+        // Latency is known only modulo a period; this many whole periods separate
+        // the locator's period count from the playback's.
+        let period_s = schedule.period_samples / f64::from(FS);
+        let shift = ((LOST as f64 / ratio + grille.latency_samples[0]) / schedule.period_samples)
+            .round() as u64;
+        let mut errors_m = Vec::new();
+        let mut heard = 0;
+        let mut last_period = 0;
+        let mut last_heard = None;
+        let mut still_spots = vec![false; spots.len()];
+        for update in &updates {
+            let period = (update.time_s / period_s).round() as u64 + shift;
+            assert!(period >= 20, "period {period}");
+            let spot = ((period - 20) / 8) as usize;
+            if spot >= spots.len() {
+                // The clicks have stopped: nothing heard, so no fix and never still.
+                assert_eq!(update.ranges_m, [None, None], "period {period}");
+                assert!(update.fix.is_none() && !update.still, "period {period}");
+                continue;
+            }
+            last_period = period;
+            last_heard = Some(update);
+            // The stillness window spans most of a second: three periods.
+            let offset = (period - 20) % 8;
+            if update.still {
+                assert!(offset >= 3, "still right after a move at period {period}");
+                still_spots[spot] = true;
+            }
+            if offset == 0 {
+                // The mic just moved: the fix may lag.
+                continue;
+            }
+            heard += 1;
+            if let Some(fix) = update.fix {
+                let truth = spots[spot];
+                errors_m.push((fix.x - (truth.x - left.x)).hypot(fix.y - (truth.y - left.y)));
+            }
+        }
+        errors_m.sort_by(f64::total_cmp);
+        let median = errors_m[errors_m.len() / 2];
+        let p95 = errors_m[(errors_m.len() * 95).div_ceil(100) - 1];
+        let last = last_heard.expect("updates");
+        let last_spot = spots[spots.len() - 1];
+        let track = last.track.expect("track");
+        let track_error =
+            (track.x_m - (last_spot.x - left.x)).hypot(track.y_m - (last_spot.y - left.y));
+        println!(
+            "live: spacing {spacing:.4} m, {} updates, {} fixes of {heard}, median {median:.4} m, p95 {p95:.4} m, final track error {track_error:.4} m, still at {still_spots:?}",
+            updates.len(),
+            errors_m.len(),
+        );
+        let heard_periods = updates
+            .iter()
+            .filter(|update| update.ranges_m.iter().any(Option::is_some))
+            .count();
+        assert!(heard_periods < 56, "the gap must drop periods");
+        assert_eq!(last_period, 20 + 7 * 8 - 1);
+        assert!(
+            errors_m.len() * 10 >= heard * 9,
+            "{} fixes of {heard}",
+            errors_m.len()
+        );
+        assert!(median <= 0.05, "median {median}");
+        assert!(p95 <= 0.10, "p95 {p95}");
+        // The gap at the fourth spot restarts its window too late to finish.
+        for (spot, still) in still_spots.iter().enumerate() {
+            assert!(*still || spot == 3, "never still at spot {spot}");
+        }
+        assert!(track_error <= 0.10, "track error {track_error}");
     }
 }
