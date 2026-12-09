@@ -1,0 +1,12 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-411",
+  "type": "remote_action",
+  "payload": {
+    "surveyId": "srv_room01",
+    "revision": 7,
+    "action": "fine_tune",
+    "value": { "bassDb": 1.5, "trebleDb": -0.5 }
+  }
+}

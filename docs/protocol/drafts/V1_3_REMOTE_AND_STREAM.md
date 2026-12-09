@@ -1,11 +1,6 @@
 # Draft: protocol v1.3, phone remote and mic streaming
 
-**Status:** approved by the owner on 2026-12-09 (DECISIONS row 50). Draft for gate G0 of
-[CALIBRATION_V2_PLAN.md](../../product/CALIBRATION_V2_PLAN.md) (slice F4),
-2026-12-09. Once reviewed, W15 (remote) and C1 (streaming) fold the text into
-[LOCAL_PROTOCOL.md](../LOCAL_PROTOCOL.md), `schema.json`, `examples/`,
-`nf-remote-proto` and `mobile/src/protocol/`. Until then, LOCAL_PROTOCOL.md is
-the only normative text.
+**Status:** approved by the owner on 2026-12-09 (DECISIONS row 50) and folded into [LOCAL_PROTOCOL.md](../LOCAL_PROTOCOL.md) v1.3 on 2026-12-09. LOCAL_PROTOCOL.md is the normative text; this draft is kept for its open questions (§6).
 
 v1.3 is additive on wire major 1, like 1.1 and 1.2. It adds three capabilities:
 

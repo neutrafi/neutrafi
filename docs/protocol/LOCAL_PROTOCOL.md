@@ -255,6 +255,19 @@ semantics bumps it. Version mismatch produces:
 
 The server closes with WebSocket close code `1002` after sending it.
 
+**Capability names (v1.3).**
+
+> Readers MUST ignore capability strings they do not know, in `hello`,
+> `hello_ack` and `auth_ok`. All other enums stay strict.
+
+The effective set for a session is the intersection, reported in
+`auth_ok.capabilities`. A feature is used only when it is in that set.
+
+**Compatibility:** builds made before this change still reject the new names.
+Neutrafi has not shipped a public release, so the rule lands now; the desktop
+and phone must update in the same release. After the first public release, a
+change like this would need a wire-major bump.
+
 ---
 
 ## 6. Handshake
@@ -307,7 +320,7 @@ exists beyond the `auth` result.
 | `clientName` | string | yes | User-visible phone name, 1–64 chars. |
 | `clientVersion` | string | yes | App version, 1–32 chars. |
 | `platform` | `"ios"` \| `"android"` \| `"other"` | yes | |
-| `capabilities` | array of `"control"` \| `"survey_mic"` | yes | What the app can use. May be empty. |
+| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
 
 #### `auth`
 
@@ -441,6 +454,56 @@ total duration, and the final chunk. Duplicate `sequence` numbers are
 idempotent only when the payload hash matches; a mismatching duplicate is
 `invalid_argument`. Full rules in §8.
 
+#### `remote_action`
+
+Since v1.3; only when `remote_actions` is in the session's capabilities.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `revision` | integer | yes | The `remote_view.revision` the user acted on. |
+| `action` | enum | yes | See table. |
+| `value` | object | no | Action-specific, see table. |
+
+| Action | `value` | Effect |
+|---|---|---|
+| `confirm_setup` | — | Accept the detected devices |
+| `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only; positioning rule R2) |
+| `start_capture` | — | Tap-to-capture when automatic capture is off |
+| `retry` | — | Repeat the current capture |
+| `skip` | — | Skip the current spot |
+| `stop_here` | — | End measuring with the spots taken |
+| `remove_spot` | `{ "pointId": string }` | Plain removal chosen by the user; the desktop never proposes it from a position (R2) |
+| `pick_target` | `{ "targetId": string }` | Choose a room target |
+| `fine_tune` | `{ "bassDb": number, "trebleDb": number }` | Target fine-tune |
+| `set_addon` | `{ "addon": "night" \| "dialogue", "enabled": boolean }` | Target add-ons |
+| `set_strength` | `{ "strength": "gentle" \| "normal" \| "strong" }` | Correction strength |
+| `ab_select` | `{ "side": "a" \| "b" }` | Level-matched compare |
+| `blind_answer` | `{ "trialId": string, "answer": "x" \| "y" }` | Blind test |
+| `keep_previous` | — | Keep the previous profile after a worse verification |
+| `apply` | — | Save and activate |
+
+Replies: `ack`, or `error` with `invalid_argument` (unknown action, bad value),
+`not_available` (action not in the current `actions`), or `stale_view` (new
+code: `revision` is older than the current view; retryable; the phone redraws
+from the next `remote_view`). Rate: counts as a control command (§11.2).
+
+#### `mic_stream_stop`
+
+Since v1.3; only when `mic_stream` is in the session's capabilities.
+
+`{ surveyId, streamNo, reason? }`. The sender stops at once; the receiver
+discards later frames for that stream. Also sent server → client (§7.2).
+
+#### `motion_state`
+
+Since v1.3; only when `motion` is in the session's capabilities.
+
+`motion_state` (client → server event, no reply): `{ surveyId, still: boolean }`,
+sent on change and at most 10 per second. "Still" is a threshold on motion
+magnitude over about 1 s (positioning rule R5). The desktop may combine it with
+acoustic stillness.
+
 ### 7.2 Server → client
 
 #### `hello_ack`
@@ -570,6 +633,64 @@ report `capture_result.accepted: false` style local failure, or wait for
 After this the phone stops capture, leaves the survey UI and shows a plain
 message. It does not delete already-stored pairing material.
 
+#### `remote_view`
+
+Since v1.3; only when `remote_actions` is in the session's capabilities.
+
+Sent when the survey step or its data changes, at most 4 per second (coalesced).
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `revision` | integer | yes | Increases with every view change. Actions carry it back. |
+| `view` | enum | yes | One of the view ids below. |
+| `actions` | array of action ids | yes | Actions the desktop accepts now. The phone shows only these. |
+| `data` | object | yes | View-specific; shapes are fixed in W15 together with the D2 phone boards. |
+
+View ids: `setup_confirm`, `speakers`, `levels`, `area`, `measure`, `results`,
+`target`, `strength`, `listen`, `apply`, `done`, `error`.
+
+#### `mic_stream_request`
+
+Since v1.3; only when `mic_stream` is in the session's capabilities.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `streamNo` | integer | yes | 1–65535, unique per connection; tags binary frames. |
+| `purpose` | `"locate"` \| `"level"` | yes | For the phone UI and logs. |
+| `sampleRateHz` | integer | yes | Exactly `48000`. |
+| `encoding` | string | yes | Exactly `"f32le"`, mono. |
+| `frameSamples` | integer | yes | 480–4800 samples per binary frame (10–100 ms). |
+| `maxSeconds` | integer | yes | 1–900. The phone stops by itself after this. |
+
+The phone answers with `ack`, then sends binary frames. It answers `error
+permission_denied` when the mic permission is off.
+
+#### `mic_stream_stop`
+
+Since v1.3; only when `mic_stream` is in the session's capabilities.
+
+Same payload as the client message in §7.1.
+
+#### `position_update`
+
+Since v1.3; only when `mic_stream` is in the session's capabilities.
+
+The live dot (C4), at most 10 per second:
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `surveyId` | string | yes | |
+| `xM`, `yM` | number | yes | Map units of §8.1. |
+| `uncertaintyM` | number | yes | 1-sigma radius. |
+| `tracking` | `"ok"` \| `"searching"` \| `"lost"` | yes | |
+| `still` | boolean | yes | Desktop's stillness decision (acoustic, or from `motion_state`). |
+| `band` | `"a"` \| `"b"` \| `"c"` | no | Locating band in use. |
+
+Positions guide the user only. The desktop never weights or selects captures by
+position (positioning rule R1, R2).
+
 ---
 
 ## 8. Survey flow
@@ -695,6 +816,33 @@ accepted only from a phone that was paired to it; other phones receive
 `permission_denied` with the reason. Links expire 30 days after their last
 change, and a link is refused when the desktop certificate pin has changed.
 
+### 8.6 Mic stream binary frames (v1.3)
+
+Binary frames are allowed only for an open stream. Layout, little-endian:
+
+```text
+offset  size  field
+0       4     magic "OVS1" (ASCII)
+4       4     header length, u32 = 32
+8       4     streamNo, u32
+12      4     flags, u32 (bit 0: final frame; other bits 0)
+16      8     firstSample, u64: index of the first sample since the stream began
+24      8     capturedAtUnixMs, i64: phone clock, diagnostics only
+32      var   f32le samples, frameSamples * 4 bytes (the final frame may be shorter)
+```
+
+- `firstSample` of each frame equals the previous frame's `firstSample` plus
+  its sample count. A jump means the phone dropped audio. The desktop marks a
+  gap and resets tracking. It never stretches audio across a gap.
+- The phone MUST NOT drop audio silently. If its send buffer exceeds 2 s, it
+  drops the oldest whole frames, so the next frame shows a jump.
+- No per-frame hash: TLS already protects integrity.
+- The desktop never uses `capturedAtUnixMs` for timing. Timing comes from the
+  audio itself (clicks, sample counts), as for sweeps.
+- `OVC1` (§8.3) stays reserved and unused.
+
+Sweep captures keep using `capture_request` / `capture_upload`.
+
 ---
 
 ## 9. Command semantics
@@ -738,6 +886,7 @@ Error codes:
 | `capture_rejected` | yes | Desktop refused the capture; see `message`. |
 | `message_too_large` | no | Frame or upload exceeds limits. |
 | `internal` | yes | Unexpected desktop failure; log a correlation id, never secrets. |
+| `stale_view` | yes | `remote_action.revision` is older than the current `remote_view`; the phone redraws from the next `remote_view` (v1.3). |
 
 `*` A client may retry once after `not_authenticated` by re-running `auth`
 with its stored pairing token; otherwise it must re-pair.
@@ -762,6 +911,8 @@ file paths or PCM. `details` may include `retryAfterMs`, `field`, `surveyId` or
 | `clientName` | 64 chars |
 | Token length | 16–512 chars |
 | JSON nesting | 16 |
+| Open mic streams per connection | 1 |
+| Mic stream data rate | 192 kB/s (48 kHz × 4 bytes) |
 
 A text frame over 256 KiB gets `message_too_large` and MAY be followed by a
 close. A capture chunk over `maxChunkBytes` (or one whose base64 envelope would
@@ -779,6 +930,10 @@ exceed 256 KiB) gets `invalid_argument` and the point is rejected.
 | `capture_upload` | 32 chunks/s; chunks ≤ 128 KiB decoded |
 | `survey_join` | 3/min |
 | WebSocket reconnect | 10/min per source address |
+| `remote_view` events | 4/s (coalesced) |
+| `position_update` events | 10/s |
+| `motion_state` events | 10/s |
+| `remote_action` | counts as a control command |
 
 Exceeding a limit yields `rate_limited` with `details.retryAfterMs`; repeated
 abuse MAY close with WebSocket code `1013` (Try Again Later).
@@ -794,6 +949,7 @@ abuse MAY close with WebSocket code `1013` (Try Again Later).
 | Capture chunk gap | 5 s (desktop aborts the point) |
 | Pairing window | 120 s |
 | Session token | 600 s (renewable by pairing token) |
+| Mic stream frame gap | 2 s (desktop stops the stream with `reason: "timeout"`) |
 
 ---
 
@@ -890,3 +1046,4 @@ remote support.
 | 1 | 2026-11-18 | Initial public v1: discovery, pairing, control, survey capture. |
 | 1.1 | 2026-11-19 | Additive: `capture_ready` client message, optional `capture_result.warning` and `capture_metrics.driftPpm`. No wire-major change; readers already ignore unknown fields. |
 | 1.2 | 2026-11-20 | Additive: optional `auth_ok.resume` hint (§8.5) for resuming a survey after a desktop restart. |
+| 1.3 | 2026-12-09 | Additive: capabilities `remote_actions`, `mic_stream`, `motion`; messages `remote_view`, `remote_action`, `mic_stream_request`, `mic_stream_stop`, `position_update`, `motion_state`; binary `OVS1` frames (§8.6); error `stale_view`; readers ignore unknown capability names (§5.3). |

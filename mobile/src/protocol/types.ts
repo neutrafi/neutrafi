@@ -13,7 +13,7 @@ export const CAPTURE_CHANNELS = 1;
 
 export type ProtocolVersion = typeof PROTOCOL_VERSION;
 export type Platform = 'ios' | 'android' | 'other';
-export type Capability = 'control' | 'survey_mic';
+export type Capability = 'control' | 'survey_mic' | 'remote_actions' | 'mic_stream' | 'motion';
 export type AuthMethod = 'pairing_token' | 'pairing_code' | 'session_token';
 export type ProfileKind = 'speaker' | 'headphone' | 'none';
 export type PointStatus = 'pending' | 'current' | 'captured';
@@ -34,7 +34,8 @@ export type ErrorCode =
   | 'survey_not_active'
   | 'capture_rejected'
   | 'message_too_large'
-  | 'internal';
+  | 'internal'
+  | 'stale_view';
 
 export interface Hello {
   clientName: string;
@@ -273,6 +274,97 @@ export interface SurveyEnded {
   reason: SurveyEndReason;
 }
 
+/** v1.3 phone remote: the calibration step the desktop shows. */
+export type RemoteViewId =
+  | 'setup_confirm'
+  | 'speakers'
+  | 'levels'
+  | 'area'
+  | 'measure'
+  | 'results'
+  | 'target'
+  | 'strength'
+  | 'listen'
+  | 'apply'
+  | 'done'
+  | 'error';
+
+/** v1.3 phone remote: an action the phone may send. */
+export type RemoteActionId =
+  | 'confirm_setup'
+  | 'choose_area'
+  | 'start_capture'
+  | 'retry'
+  | 'skip'
+  | 'stop_here'
+  | 'remove_spot'
+  | 'pick_target'
+  | 'fine_tune'
+  | 'set_addon'
+  | 'set_strength'
+  | 'ab_select'
+  | 'blind_answer'
+  | 'keep_previous'
+  | 'apply';
+
+export interface RemoteView {
+  surveyId: string;
+  /** Increases with every view change; actions carry it back. */
+  revision: number;
+  view: RemoteViewId;
+  /** Actions the desktop accepts now; the phone shows only these. */
+  actions: RemoteActionId[];
+  /** View-specific; shapes are fixed with the phone remote screens. */
+  data: Record<string, unknown>;
+}
+
+export interface RemoteAction {
+  surveyId: string;
+  revision: number;
+  action: RemoteActionId;
+  value?: Record<string, unknown>;
+}
+
+export type StreamPurpose = 'locate' | 'level';
+
+export interface MicStreamRequest {
+  surveyId: string;
+  /** 1–65535, tags the binary OVS1 frames. */
+  streamNo: number;
+  purpose: StreamPurpose;
+  sampleRateHz: 48000;
+  encoding: SampleEncoding;
+  /** 480–4800 samples per binary frame. */
+  frameSamples: number;
+  /** 1–900; the phone stops by itself after this. */
+  maxSeconds: number;
+}
+
+export interface MicStreamStop {
+  surveyId: string;
+  streamNo: number;
+  reason?: string;
+}
+
+export type Tracking = 'ok' | 'searching' | 'lost';
+export type LocateBand = 'a' | 'b' | 'c';
+
+export interface PositionUpdate {
+  surveyId: string;
+  xM: number;
+  yM: number;
+  /** 1-sigma radius in metres. */
+  uncertaintyM: number;
+  tracking: Tracking;
+  still: boolean;
+  band?: LocateBand;
+}
+
+export interface MotionState {
+  surveyId: string;
+  still: boolean;
+}
+
 export interface Envelope<T extends string, P> {
   protocol: typeof PROTOCOL_NAME;
   version: ProtocolVersion;
@@ -301,6 +393,12 @@ export type CaptureReadyMessage = Envelope<'capture_ready', CaptureReady>;
 export type CaptureUploadMessage = Envelope<'capture_upload', CaptureUpload>;
 export type CaptureResultMessage = Envelope<'capture_result', CaptureResult>;
 export type SurveyEndedMessage = Envelope<'survey_ended', SurveyEnded>;
+export type RemoteViewMessage = Envelope<'remote_view', RemoteView>;
+export type RemoteActionMessage = Envelope<'remote_action', RemoteAction>;
+export type MicStreamRequestMessage = Envelope<'mic_stream_request', MicStreamRequest>;
+export type MicStreamStopMessage = Envelope<'mic_stream_stop', MicStreamStop>;
+export type PositionUpdateMessage = Envelope<'position_update', PositionUpdate>;
+export type MotionStateMessage = Envelope<'motion_state', MotionState>;
 
 export type Message =
   | HelloMessage
@@ -322,7 +420,13 @@ export type Message =
   | CaptureReadyMessage
   | CaptureUploadMessage
   | CaptureResultMessage
-  | SurveyEndedMessage;
+  | SurveyEndedMessage
+  | RemoteViewMessage
+  | RemoteActionMessage
+  | MicStreamRequestMessage
+  | MicStreamStopMessage
+  | PositionUpdateMessage
+  | MotionStateMessage;
 
 export type MessageType = Message['type'];
 
@@ -340,7 +444,10 @@ export type ClientMessage = Extract<
       | 'switch_profile'
       | 'survey_join'
       | 'capture_ready'
-      | 'capture_upload';
+      | 'capture_upload'
+      | 'remote_action'
+      | 'mic_stream_stop'
+      | 'motion_state';
   }
 >;
 
@@ -356,6 +463,10 @@ export type ServerEvent = Extract<
       | 'position_guidance'
       | 'capture_request'
       | 'capture_result'
-      | 'survey_ended';
+      | 'survey_ended'
+      | 'remote_view'
+      | 'mic_stream_request'
+      | 'mic_stream_stop'
+      | 'position_update';
   }
 >;

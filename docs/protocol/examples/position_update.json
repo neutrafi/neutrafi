@@ -1,0 +1,15 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "s-414",
+  "type": "position_update",
+  "payload": {
+    "surveyId": "srv_room01",
+    "xM": 2.15,
+    "yM": 3.4,
+    "uncertaintyM": 0.04,
+    "tracking": "ok",
+    "still": true,
+    "band": "a"
+  }
+}

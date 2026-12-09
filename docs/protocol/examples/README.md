@@ -33,6 +33,12 @@ Files (one per message type):
 | `capture_upload.json` | phone → desktop | tiny final PCM chunk + SHA-256 |
 | `capture_result.json` | desktop → phone | metrics, uncertainty improvement, preview |
 | `survey_ended.json` | desktop → phone | completed/cancelled/desktop-ended |
+| `remote_view.json` | desktop → phone | current calibration step and the actions the phone may send (v1.3) |
+| `remote_action.json` | phone → desktop | an action from the phone remote (v1.3) |
+| `mic_stream_request.json` | desktop → phone | start a continuous mic stream in binary `OVS1` frames (v1.3) |
+| `mic_stream_stop.json` | either way | stop a mic stream (v1.3) |
+| `position_update.json` | desktop → phone | live mic position for the map (v1.3) |
+| `motion_state.json` | phone → desktop | phone held still or moving (v1.3) |
 
 `capture_upload.json` contains eight float32 samples
 (`0, 0.125, -0.25, 0.5, -0.5, 0, 0.25, -0.125`) encoded as little-endian f32

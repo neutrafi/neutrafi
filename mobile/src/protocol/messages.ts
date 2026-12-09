@@ -10,6 +10,8 @@ import {
   type Message,
   type MessageType,
   type Platform,
+  type RemoteActionId,
+  type RemoteViewId,
   type ServerEvent,
 } from './types';
 
@@ -82,7 +84,7 @@ function optionalRecord(value: unknown, path: string): JsonObject | undefined {
 }
 
 const PLATFORMS: readonly Platform[] = ['ios', 'android', 'other'];
-const CAPABILITIES: readonly Capability[] = ['control', 'survey_mic'];
+const CAPABILITIES: readonly Capability[] = ['control', 'survey_mic', 'remote_actions', 'mic_stream', 'motion'];
 const AUTH_METHODS: readonly AuthMethod[] = ['pairing_token', 'pairing_code', 'session_token'];
 const ERROR_CODES: readonly ErrorCode[] = [
   'unsupported_version',
@@ -97,6 +99,7 @@ const ERROR_CODES: readonly ErrorCode[] = [
   'survey_not_active',
   'capture_rejected',
   'message_too_large',
+  'stale_view',
   'internal',
 ];
 const PROFILE_KINDS = ['speaker', 'headphone', 'none'] as const;
@@ -104,8 +107,16 @@ const POINT_STATUSES = ['pending', 'current', 'captured'] as const;
 const GUIDANCE_ACTIONS = ['move', 'hold', 'wait', 'done'] as const;
 const SURVEY_END_REASONS = ['completed', 'cancelled', 'desktop_ended'] as const;
 
-function validateCapabilities(value: unknown, path: string): void {
-  arrayValue(value, path).forEach((item, index) => enumValue(item, `${path}[${index}]`, CAPABILITIES));
+/**
+ * Capability lists drop names this build does not know (v1.3, §5.3); every
+ * entry must still be a string. All other enums stay strict.
+ */
+function validateCapabilities(owner: JsonObject, path: string): void {
+  const list = arrayValue(owner.capabilities, `${path}.capabilities`);
+  list.forEach((item, index) => {
+    if (typeof item !== 'string') fail(`${path}.capabilities[${index}]`, 'expected a string');
+  });
+  owner.capabilities = list.filter((item): item is Capability => CAPABILITIES.includes(item as Capability));
 }
 
 function validateProfile(value: unknown, path: string): void {
@@ -174,6 +185,70 @@ function validateMap(value: unknown, path: string): void {
   arrayValue(map.points, `${path}.points`).forEach((point, index) => validateMapPoint(point, `${path}.points[${index}]`));
 }
 
+const REMOTE_VIEWS: readonly RemoteViewId[] = [
+  'setup_confirm', 'speakers', 'levels', 'area', 'measure', 'results',
+  'target', 'strength', 'listen', 'apply', 'done', 'error',
+];
+const REMOTE_ACTIONS: readonly RemoteActionId[] = [
+  'confirm_setup', 'choose_area', 'start_capture', 'retry', 'skip', 'stop_here',
+  'remove_spot', 'pick_target', 'fine_tune', 'set_addon', 'set_strength',
+  'ab_select', 'blind_answer', 'keep_previous', 'apply',
+];
+const VALUELESS_ACTIONS: readonly RemoteActionId[] = [
+  'confirm_setup', 'start_capture', 'retry', 'skip', 'stop_here', 'keep_previous', 'apply',
+];
+
+function rangedNumber(value: unknown, path: string, min: number, max: number): number {
+  const n = numberValue(value, path);
+  if (n < min || n > max) fail(path, `expected ${min} to ${max}`);
+  return n;
+}
+
+function rangedInteger(value: unknown, path: string, min: number, max: number): number {
+  const n = integerValue(value, path);
+  if (n < min || n > max) fail(path, `expected ${min} to ${max}`);
+  return n;
+}
+
+function validateRemoteActionValue(action: RemoteActionId, value: unknown, path: string): void {
+  if (VALUELESS_ACTIONS.includes(action)) {
+    if (value !== undefined) fail(path, 'must be absent for this action');
+    return;
+  }
+  const v = record(value, path);
+  switch (action) {
+    case 'choose_area':
+      enumValue(v.area, `${path}.area`, ['seat', 'sofa'] as const);
+      return;
+    case 'remove_spot':
+      stringValue(v.pointId, `${path}.pointId`);
+      return;
+    case 'pick_target':
+      stringValue(v.targetId, `${path}.targetId`);
+      return;
+    case 'fine_tune':
+      rangedNumber(v.bassDb, `${path}.bassDb`, -6, 6);
+      rangedNumber(v.trebleDb, `${path}.trebleDb`, -6, 6);
+      return;
+    case 'set_addon':
+      enumValue(v.addon, `${path}.addon`, ['night', 'dialogue'] as const);
+      booleanValue(v.enabled, `${path}.enabled`);
+      return;
+    case 'set_strength':
+      enumValue(v.strength, `${path}.strength`, ['gentle', 'normal', 'strong'] as const);
+      return;
+    case 'ab_select':
+      enumValue(v.side, `${path}.side`, ['a', 'b'] as const);
+      return;
+    case 'blind_answer':
+      stringValue(v.trialId, `${path}.trialId`);
+      enumValue(v.answer, `${path}.answer`, ['x', 'y'] as const);
+      return;
+    default:
+      return;
+  }
+}
+
 function validatePayload(type: MessageType, payload: unknown): void {
   const path = 'payload';
   switch (type) {
@@ -182,7 +257,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       stringValue(p.clientName, `${path}.clientName`);
       stringValue(p.clientVersion, `${path}.clientVersion`);
       enumValue(p.platform, `${path}.platform`, PLATFORMS);
-      validateCapabilities(p.capabilities, `${path}.capabilities`);
+      validateCapabilities(p, path);
       return;
     }
     case 'hello_ack': {
@@ -193,7 +268,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       arrayValue(p.authMethods, `${path}.authMethods`).forEach((method, index) =>
         enumValue(method, `${path}.authMethods[${index}]`, AUTH_METHODS),
       );
-      validateCapabilities(p.capabilities, `${path}.capabilities`);
+      validateCapabilities(p, path);
       return;
     }
     case 'auth': {
@@ -216,7 +291,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       const desktop = record(p.desktop, `${path}.desktop`);
       stringValue(desktop.name, `${path}.desktop.name`);
       stringValue(desktop.appVersion, `${path}.desktop.appVersion`);
-      validateCapabilities(p.capabilities, `${path}.capabilities`);
+      validateCapabilities(p, path);
       if (p.resume !== undefined) validateSurveyResume(p.resume, `${path}.resume`);
       return;
     }
@@ -372,6 +447,64 @@ function validatePayload(type: MessageType, payload: unknown): void {
       }
       return;
     }
+    case 'remote_view': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      rangedInteger(p.revision, `${path}.revision`, 0, Number.MAX_SAFE_INTEGER);
+      enumValue(p.view, `${path}.view`, REMOTE_VIEWS);
+      const actions = arrayValue(p.actions, `${path}.actions`);
+      if (actions.length > 16) fail(`${path}.actions`, 'expected at most 16 actions');
+      actions.forEach((action, index) => enumValue(action, `${path}.actions[${index}]`, REMOTE_ACTIONS));
+      if (new Set(actions).size !== actions.length) fail(`${path}.actions`, 'expected no repeated action');
+      record(p.data, `${path}.data`);
+      return;
+    }
+    case 'remote_action': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      rangedInteger(p.revision, `${path}.revision`, 0, Number.MAX_SAFE_INTEGER);
+      const action = enumValue(p.action, `${path}.action`, REMOTE_ACTIONS);
+      validateRemoteActionValue(action, p.value, `${path}.value`);
+      return;
+    }
+    case 'mic_stream_request': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      rangedInteger(p.streamNo, `${path}.streamNo`, 1, 65535);
+      enumValue(p.purpose, `${path}.purpose`, ['locate', 'level'] as const);
+      if (p.sampleRateHz !== 48000) fail(`${path}.sampleRateHz`, 'expected 48000');
+      if (p.encoding !== 'f32le') fail(`${path}.encoding`, 'expected f32le');
+      rangedInteger(p.frameSamples, `${path}.frameSamples`, 480, 4800);
+      rangedInteger(p.maxSeconds, `${path}.maxSeconds`, 1, 900);
+      return;
+    }
+    case 'mic_stream_stop': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      rangedInteger(p.streamNo, `${path}.streamNo`, 1, 65535);
+      if (p.reason !== undefined) {
+        const reason = stringValue(p.reason, `${path}.reason`);
+        if (reason.length > 64) fail(`${path}.reason`, 'expected at most 64 characters');
+      }
+      return;
+    }
+    case 'position_update': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      rangedNumber(p.xM, `${path}.xM`, 0, 1000);
+      rangedNumber(p.yM, `${path}.yM`, 0, 1000);
+      rangedNumber(p.uncertaintyM, `${path}.uncertaintyM`, 0, 100);
+      enumValue(p.tracking, `${path}.tracking`, ['ok', 'searching', 'lost'] as const);
+      booleanValue(p.still, `${path}.still`);
+      if (p.band !== undefined) enumValue(p.band, `${path}.band`, ['a', 'b', 'c'] as const);
+      return;
+    }
+    case 'motion_state': {
+      const p = record(payload, path);
+      stringValue(p.surveyId, `${path}.surveyId`);
+      booleanValue(p.still, `${path}.still`);
+      return;
+    }
     case 'survey_ended': {
       const p = record(payload, path);
       stringValue(p.surveyId, `${path}.surveyId`);
@@ -456,6 +589,9 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'survey_join',
   'capture_ready',
   'capture_upload',
+  'remote_action',
+  'mic_stream_stop',
+  'motion_state',
 ];
 
 export function isClientMessage(message: Message): message is ClientMessage {
@@ -463,5 +599,6 @@ export function isClientMessage(message: Message): message is ClientMessage {
 }
 
 export function isServerEvent(message: Message): message is ServerEvent {
-  return !isClientMessage(message);
+  // mic_stream_stop travels both ways (v1.3).
+  return message.type === 'mic_stream_stop' || !isClientMessage(message);
 }

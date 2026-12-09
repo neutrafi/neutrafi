@@ -35,7 +35,10 @@
     "capability": {
       "enum": [
         "control",
-        "survey_mic"
+        "survey_mic",
+        "remote_actions",
+        "mic_stream",
+        "motion"
       ]
     },
     "authMethod": {
@@ -95,7 +98,8 @@
         "survey_not_active",
         "capture_rejected",
         "message_too_large",
-        "internal"
+        "internal",
+        "stale_view"
       ]
     },
     "profileSummary": {
@@ -1152,6 +1156,232 @@
         "reason"
       ]
     },
+    "remoteViewId": {
+      "enum": [
+        "setup_confirm",
+        "speakers",
+        "levels",
+        "area",
+        "measure",
+        "results",
+        "target",
+        "strength",
+        "listen",
+        "apply",
+        "done",
+        "error"
+      ]
+    },
+    "remoteActionId": {
+      "enum": [
+        "confirm_setup",
+        "choose_area",
+        "start_capture",
+        "retry",
+        "skip",
+        "stop_here",
+        "remove_spot",
+        "pick_target",
+        "fine_tune",
+        "set_addon",
+        "set_strength",
+        "ab_select",
+        "blind_answer",
+        "keep_previous",
+        "apply"
+      ]
+    },
+    "remoteView": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "revision",
+        "view",
+        "actions",
+        "data"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "view": {
+          "$ref": "#/$defs/remoteViewId"
+        },
+        "actions": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/remoteActionId"
+          }
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "remoteAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "revision",
+        "action"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "action": {
+          "$ref": "#/$defs/remoteActionId"
+        },
+        "value": {
+          "type": "object"
+        }
+      }
+    },
+    "micStreamRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "streamNo",
+        "purpose",
+        "sampleRateHz",
+        "encoding",
+        "frameSamples",
+        "maxSeconds"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "streamNo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "purpose": {
+          "enum": [
+            "locate",
+            "level"
+          ]
+        },
+        "sampleRateHz": {
+          "const": 48000
+        },
+        "encoding": {
+          "const": "f32le"
+        },
+        "frameSamples": {
+          "type": "integer",
+          "minimum": 480,
+          "maximum": 4800
+        },
+        "maxSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      }
+    },
+    "micStreamStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "streamNo"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "streamNo": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "positionUpdate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "xM",
+        "yM",
+        "uncertaintyM",
+        "tracking",
+        "still"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "xM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "yM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "uncertaintyM": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "tracking": {
+          "enum": [
+            "ok",
+            "searching",
+            "lost"
+          ]
+        },
+        "still": {
+          "type": "boolean"
+        },
+        "band": {
+          "enum": [
+            "a",
+            "b",
+            "c"
+          ]
+        }
+      }
+    },
+    "motionState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "surveyId",
+        "still"
+      ],
+      "properties": {
+        "surveyId": {
+          "$ref": "#/$defs/messageId"
+        },
+        "still": {
+          "type": "boolean"
+        }
+      }
+    },
     "message_hello": {
       "type": "object",
       "additionalProperties": false,
@@ -1712,6 +1942,174 @@
         }
       }
     },
+    "message_remote_view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "remote_view"
+        },
+        "payload": {
+          "$ref": "#/$defs/remoteView"
+        }
+      }
+    },
+    "message_remote_action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "remote_action"
+        },
+        "payload": {
+          "$ref": "#/$defs/remoteAction"
+        }
+      }
+    },
+    "message_mic_stream_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "mic_stream_request"
+        },
+        "payload": {
+          "$ref": "#/$defs/micStreamRequest"
+        }
+      }
+    },
+    "message_mic_stream_stop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "mic_stream_stop"
+        },
+        "payload": {
+          "$ref": "#/$defs/micStreamStop"
+        }
+      }
+    },
+    "message_position_update": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "position_update"
+        },
+        "payload": {
+          "$ref": "#/$defs/positionUpdate"
+        }
+      }
+    },
+    "message_motion_state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "motion_state"
+        },
+        "payload": {
+          "$ref": "#/$defs/motionState"
+        }
+      }
+    },
     "surveyResume": {
       "type": "object",
       "additionalProperties": false,
@@ -1808,6 +2206,24 @@
     },
     {
       "$ref": "#/$defs/message_survey_ended"
+    },
+    {
+      "$ref": "#/$defs/message_remote_view"
+    },
+    {
+      "$ref": "#/$defs/message_remote_action"
+    },
+    {
+      "$ref": "#/$defs/message_mic_stream_request"
+    },
+    {
+      "$ref": "#/$defs/message_mic_stream_stop"
+    },
+    {
+      "$ref": "#/$defs/message_position_update"
+    },
+    {
+      "$ref": "#/$defs/message_motion_state"
     }
   ],
   "$comment": "Neutrafi Remote Protocol v1. Unknown fields must be ignored by readers; schema is strict for the produced fixtures."
