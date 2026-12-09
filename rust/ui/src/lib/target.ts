@@ -209,6 +209,11 @@ export function targetResponsePoints(values: TargetValues = DEFAULT_TARGET_VALUE
   return TARGET_FREQUENCIES.map((hz) => ({ hz, db: targetResponseDb(hz, values) }))
 }
 
+/** Room targets never carry the headphone ear-gain bell. */
+export function roomTargetValues(values: TargetValues): TargetValues {
+  return { ...values, earGainDb: 0 }
+}
+
 export function presetById(id: TargetPresetId): TargetPreset {
   return TARGET_PRESETS.find((preset) => preset.id === id) ?? TARGET_PRESETS[0]
 }

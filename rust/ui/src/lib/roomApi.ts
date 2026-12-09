@@ -16,7 +16,7 @@ import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersisten
 import { measurementClient, type MeasureLevelCheck } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { loadMicLibrary } from './micLibrary'
-import { targetResponseDb, targetResponsePoints } from './target'
+import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
 import {
   createDemoDraft,
   createMockSurveyEngine,
@@ -393,7 +393,7 @@ function targetAtValues(
     bassDb: values.bassDb,
     tiltDb: values.tiltDbAt20k,
     trebleDb: values.trebleDb,
-    earGainDb: 4,
+    earGainDb: 0,
   })
 }
 
@@ -716,7 +716,7 @@ function browserProfile(name: string, input: RoomSaveInput): Profile {
       target: {
         preset: 'preference',
         params: input.design.targetParams,
-        shape: { earGainDb: 4 },
+        shape: { earGainDb: 0 },
       },
       userEq: defaultSettings(),
     },
@@ -860,7 +860,7 @@ function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
   const right = room.channels?.right?.magnitude ?? measured
   const target = measured.map((point) => ({
     hz: point.hz,
-    db: targetResponseDb(point.hz, draft.targetValues),
+    db: targetResponseDb(point.hz, roomTargetValues(draft.targetValues)),
   }))
   const active = draft.points.filter((point) => point.captured && point.active).length
   return {
@@ -1156,7 +1156,9 @@ async function verifyPosition(
   }
   const analysis = await roomAnalyzeCaptures({ surveyId: draft.id, handles, purpose: 'verify' })
   const target =
-    design.room.target.length > 0 ? design.room.target : targetResponsePoints(draft.targetValues)
+    design.room.target.length > 0
+      ? design.room.target
+      : targetResponsePoints(roomTargetValues(draft.targetValues))
   const before = design.room.deviationBefore
   const measured = analysis.magnitude
   const after = curveDeviation(measured, target)

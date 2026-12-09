@@ -46,7 +46,12 @@ import { readTextFile } from '@/lib/micFile'
 import { addMic, defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { setMockLevelScenario } from '@/lib/measureApi'
 import { isTauri } from '@/lib/api'
-import { TARGET_PRESETS, targetResponsePoints, type TargetPresetId } from '@/lib/target'
+import {
+  TARGET_PRESETS,
+  roomTargetValues,
+  targetResponsePoints,
+  type TargetPresetId,
+} from '@/lib/target'
 import { cn } from '@/lib/utils'
 
 /* ------------------------------------------------------------------ */
@@ -1567,7 +1572,7 @@ function AnalysisStep({ state, engine }: StepProps) {
 function TargetStep({ state, engine }: StepProps) {
   const [editing, setEditing] = useState(false)
   const target = useMemo(
-    () => targetResponsePoints(state.draft.targetValues),
+    () => targetResponsePoints(roomTargetValues(state.draft.targetValues)),
     [state.draft.targetValues],
   )
   const measured = mockRoomCurve('average', state.draft.targetValues)

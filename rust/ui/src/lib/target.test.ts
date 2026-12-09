@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { TARGET_PRESETS, presetById, targetResponseDb, targetResponsePoints } from './target'
+import {
+  TARGET_PRESETS,
+  presetById,
+  roomTargetValues,
+  targetResponseDb,
+  targetResponsePoints,
+} from './target'
 
 describe('Preference target', () => {
   it('is exactly 0 dB at 1 kHz', () => {
@@ -56,5 +62,23 @@ describe('Preference target', () => {
       'Gentle tilt',
       'Bass-forward',
     ])
+  })
+})
+
+describe('roomTargetValues', () => {
+  it('keeps the sliders and drops the ear-gain bell', () => {
+    const values = presetById('preference').values
+    const room = roomTargetValues(values)
+    expect(room.bassDb).toBe(values.bassDb)
+    expect(room.tiltDb).toBe(values.tiltDb)
+    expect(room.trebleDb).toBe(values.trebleDb)
+    expect(room.earGainDb).toBe(0)
+  })
+
+  it('sits more than 2 dB below the headphone target at 3 kHz', () => {
+    const values = presetById('preference').values
+    expect(
+      targetResponseDb(3000, values) - targetResponseDb(3000, roomTargetValues(values)),
+    ).toBeGreaterThan(2)
   })
 })

@@ -47,7 +47,7 @@ use nf_room::{
     RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
     ROOM_PROFILE_SCHEMA_VERSION,
 };
-use nf_target::{TargetParams, TargetPreset};
+use nf_target::{TargetParams, TargetPreset, TargetShape};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -1477,7 +1477,7 @@ fn design_blocking(
         }
         let target_db: Vec<f64> = frequencies
             .iter()
-            .map(|hz| nf_target::response_db(&target, *hz))
+            .map(|hz| room_target_db(&target, *hz))
             .collect();
         let mut channel_caps = caps_input.to_filter_caps();
         let per_channel_bands =
@@ -1624,7 +1624,7 @@ fn design_blocking(
     let measured: Vec<f64> = points.iter().map(|point| point.db).collect();
     let target_db: Vec<f64> = frequencies
         .iter()
-        .map(|hz| nf_target::response_db(&target, *hz))
+        .map(|hz| room_target_db(&target, *hz))
         .collect();
     let parts = channel_design(
         &frequencies,
@@ -2113,7 +2113,7 @@ fn build_profile_document(
             target: TargetRef {
                 preset: TargetPreset::Preference,
                 params: Some(design.target_params),
-                shape: None,
+                shape: Some(ROOM_TARGET_SHAPE),
             },
             user_eq: nf_eq::GlobalEq::default(),
         },
@@ -2427,9 +2427,27 @@ pub fn room_mic_import(text: String) -> Result<RoomMicSummary, RoomCommandError>
     mic_summary(&text)
 }
 
+/// Room targets never carry the headphone ear-gain bell.
+const ROOM_TARGET_SHAPE: TargetShape = TargetShape { ear_gain_db: 0.0 };
+
+/// Room target response in dB at one frequency.
+fn room_target_db(target: &TargetParams, frequency_hz: f64) -> f64 {
+    nf_target::response_db_with_shape(target, &ROOM_TARGET_SHAPE, frequency_hz)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn room_target_has_no_ear_gain_bell() {
+        let params = TargetParams::default();
+        let room = room_target_db(&params, 3_000.0);
+        let no_bell =
+            nf_target::response_db_with_shape(&params, &TargetShape { ear_gain_db: 0.0 }, 3_000.0);
+        assert!((room - no_bell).abs() < 1e-9);
+        assert!(nf_target::response_db(&params, 3_000.0) - room > 2.0);
+    }
 
     struct TempDir {
         path: PathBuf,
@@ -2682,6 +2700,16 @@ mod tests {
             "room correction must not be mirrored into the user EQ"
         );
         assert!(result.profile.tone.user_eq.preamp_db.abs() < 1e-6);
+        assert_eq!(
+            result
+                .profile
+                .tone
+                .target
+                .shape
+                .as_ref()
+                .map(|shape| shape.ear_gain_db),
+            Some(0.0)
+        );
         assert!(result.room_profile_path.starts_with("room/"));
         assert!(result.ir_path.ends_with("ir/impulse.wav"));
         assert!(temp.path.join(&result.room_profile_path).exists());
