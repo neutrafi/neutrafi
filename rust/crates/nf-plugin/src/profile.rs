@@ -82,7 +82,7 @@ use crate::correction::parse_correction_json;
 use crate::params::PluginParams;
 use crate::processor::{BankSet, ToneBank};
 use crate::snapshot::{graph_frequencies, EditorSnapshot};
-use crate::target::TargetSettings;
+use crate::target::{TargetMode, TargetSettings};
 
 /// File name of the active-profile pointer inside the profiles directory.
 pub const ACTIVE_FILE: &str = "active.json";
@@ -500,6 +500,13 @@ pub fn load_profile_by_id_with_target(
     }
 
     let selected_target = target.resolved(Some(&profile.tone.target));
+    // Room correction is designed toward the profile's own target, so in
+    // Profile mode the target is already in the correction bank. Adding it
+    // again in the tone stage would count it twice.
+    let selected_target = match (&profile.correction, &target.mode) {
+        (nf_profile::Correction::Room(_), TargetMode::Profile) => None,
+        _ => selected_target,
+    };
     // Room and headphone corrections share the same dedicated stage; the
     // conversion (including graphic/response sampling and per-channel bands)
     // lives in `nf-correction` so the plugin cannot drift from the desktop.
@@ -1964,6 +1971,51 @@ mod tests {
         );
         assert!(!banks.full_chain_bypass);
         assert_eq!(runtime.status().state, ProfileRuntimeState::Loaded);
+    }
+
+    #[test]
+    fn room_profile_in_profile_mode_does_not_apply_the_target_twice() {
+        let temp = TempDir::new();
+        let mut selected = profile("room-target", "Room target");
+        selected.correction = Correction::Room(nf_profile::RoomRef {
+            channel_delay_ms: Default::default(),
+            profile_id: "rm_target".to_string(),
+            path: "room/rm_target/profile.json".to_string(),
+            sha256: "c".repeat(64),
+            bands: vec![
+                nf_eq::ParametricBand {
+                    frequency_hz: 90.0,
+                    gain_db: -4.0,
+                    channel: nf_eq::Channel::Both,
+                    ..parametric_band()
+                },
+                nf_eq::ParametricBand {
+                    frequency_hz: 400.0,
+                    gain_db: 2.0,
+                    channel: nf_eq::Channel::Left,
+                    ..parametric_band()
+                },
+            ],
+            preamp_db: -2.0,
+        });
+        selected.tone.target = TargetRef::from_preset(TargetPreset::Preference);
+        write_profile(temp.path(), &selected);
+
+        let profile_mode = load_profile_by_id(temp.path(), "room-target").expect("room profile");
+        assert!(profile_mode.target.is_none());
+        assert_eq!(profile_mode.tone_eq, profile_mode.tone_eq_without_target);
+
+        let explicit = load_profile_by_id_with_target(
+            temp.path(),
+            "room-target",
+            &TargetSettings {
+                mode: TargetMode::Preference,
+                ..TargetSettings::default()
+            },
+        )
+        .expect("explicit target");
+        assert!(explicit.target.is_some());
+        assert_ne!(explicit.tone_eq, explicit.tone_eq_without_target);
     }
 
     #[test]
