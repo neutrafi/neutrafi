@@ -1096,6 +1096,7 @@ pub fn room_tracking_start(
     speaker_height_m: Option<f64>,
     ear_height_m: Option<f64>,
     swapped: Option<bool>,
+    output_pair: Option<u16>,
 ) -> Result<(), RemoteError> {
     let heights = [
         speaker_height_m.unwrap_or(live_tracking::DEFAULT_SPEAKER_HEIGHT_M),
@@ -1121,7 +1122,13 @@ pub fn room_tracking_start(
         .surveys
         .snapshot()
         .ok_or_else(|| RemoteError::from(SurveyError::NotActive))?;
-    let mut channels = match survey.sweep.output_route.as_deref() {
+    // The person may pick another pair after the phone survey started.
+    let pair = output_pair.map(|first| [first, first.saturating_add(1)]);
+    let route = pair
+        .as_ref()
+        .map(|pair| pair.as_slice())
+        .or(survey.sweep.output_route.as_deref());
+    let mut channels = match route {
         None => [0, 1],
         Some([left, right, ..]) => [*left, *right],
         Some(_) => {

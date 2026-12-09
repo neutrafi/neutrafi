@@ -56,12 +56,14 @@ export async function trackingStart(
   speakerHeightM?: number,
   earHeightM?: number,
   swapped = false,
+  outputPair = 0,
 ): Promise<void> {
   if (!isTauri) return
   await invoke('room_tracking_start', {
     speakerHeightM: speakerHeightM ?? null,
     earHeightM: earHeightM ?? null,
     swapped,
+    outputPair,
   })
 }
 

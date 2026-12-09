@@ -80,9 +80,14 @@ export function applyTrackingNotice(
  * Live locating for a phone survey, kept while `active` is true. It starts the
  * clicks and the phone mic stream, and stops them when `active` turns false or
  * the survey screen closes. `swapped` plays the left clicks on the right
- * output channel and back, after the person swaps the channels.
+ * output channel and back, after the person swaps the channels. `outputPair`
+ * is the first output channel of the speakers.
  */
-export function useLiveTrackingSession(active: boolean, swapped = false): LiveTracking {
+export function useLiveTrackingSession(
+  active: boolean,
+  swapped = false,
+  outputPair = 0,
+): LiveTracking {
   const [state, setState] = useState(IDLE)
   const [generation, setGeneration] = useState(0)
 
@@ -96,7 +101,7 @@ export function useLiveTrackingSession(active: boolean, swapped = false): LiveTr
           if (!cancelled) setState((current) => applyTrackingNotice(current, notice))
         })
         if (cancelled) return
-        await trackingStart(undefined, undefined, swapped)
+        await trackingStart(undefined, undefined, swapped, outputPair)
         if (!cancelled) setState({ ...IDLE, running: true })
       } catch (error) {
         if (!cancelled) setState({ ...IDLE, error: message(error) })
@@ -108,7 +113,7 @@ export function useLiveTrackingSession(active: boolean, swapped = false): LiveTr
       setState(IDLE)
       void trackingStop().catch(() => {})
     }
-  }, [active, generation, swapped])
+  }, [active, generation, outputPair, swapped])
 
   const hold = useCallback((speaker: 0 | 1) => {
     void trackingHold(speaker).catch((error: unknown) =>

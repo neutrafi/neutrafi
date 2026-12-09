@@ -73,7 +73,11 @@ export function RoomSurvey({
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
-  const tracking = useLiveTrackingSession(liveLocating(state), state.draft.setup.outputSwapped)
+  const tracking = useLiveTrackingSession(
+    liveLocating(state),
+    state.draft.setup.outputSwapped,
+    state.draft.setup.outputPair ?? 0,
+  )
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state)
   const { catalog } = useRoomTargetCatalog()
