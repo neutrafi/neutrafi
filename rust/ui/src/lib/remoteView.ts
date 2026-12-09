@@ -244,8 +244,9 @@ export function surveyRemoteView(
     }
     case STEP_INDEX.target: {
       const target = draft.roomTarget
+      const custom = Boolean(target.custom)
       // Until the library loads, the phone shows the chosen card alone.
-      const cards = catalog
+      const library = catalog
         ? roomCardGroups(catalog, false)
             .flatMap((group) => group.cards)
             .filter((card) => isRoomPreset(card.id))
@@ -253,16 +254,28 @@ export function surveyRemoteView(
               id: card.id,
               name: card.name,
               description: card.description,
-              selected: card.id === target.preset,
+              selected: !custom && card.id === target.preset,
             }))
         : [
             {
               id: target.preset,
               name: roomPresetName(target.preset),
               description: '',
-              selected: true,
+              selected: !custom,
             },
           ]
+      // A custom curve is edited on the Mac; the phone shows it as the choice.
+      const cards = custom
+        ? [
+            {
+              id: 'custom',
+              name: 'Custom',
+              description: `Based on ${roomPresetName(target.preset)}`,
+              selected: true,
+            },
+            ...library,
+          ]
+        : library
       return {
         view: 'target',
         actions: ['pick_target', 'fine_tune', 'set_addon'],

@@ -152,6 +152,28 @@ describe('surveyRemoteView', () => {
     expect(view?.data.addons).toEqual({ night: false, dialogue: false })
   })
 
+  it('shows an active custom curve as the chosen card', () => {
+    const base = stateAt(STEP_INDEX.target)
+    const state = {
+      ...base,
+      draft: {
+        ...base.draft,
+        roomTarget: {
+          ...base.draft.roomTarget,
+          custom: { points: [{ hz: 100, db: 1 }] },
+        },
+      },
+    } as SurveyState
+    const cards = surveyRemoteView(state, null, null)?.data.cards as Array<{
+      id: string
+      selected: boolean
+    }>
+    expect(cards.map((card) => [card.id, card.selected])).toEqual([
+      ['custom', true],
+      ['livingRoomWarm', false],
+    ])
+  })
+
   it('notes the bass-only range for a phone without a calibration file', () => {
     const base = stateAt(STEP_INDEX.strength)
     const phone = {
