@@ -198,6 +198,8 @@ export interface CorrectionSettings {
   latency: 'minimum' | 'mixed' | 'linear'
   /** Apply a gain-only trim so the louder channel matches the quieter one. */
   matchLevel: boolean
+  /** Design up to 10 kHz with a phone that has no calibration file (warned). */
+  fullRange?: boolean
   /** Null selects the recommended default from the measured arrival difference. */
   alignArrival: boolean | null
 }

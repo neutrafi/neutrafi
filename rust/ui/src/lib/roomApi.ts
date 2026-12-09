@@ -17,6 +17,7 @@ import { measurementClient, type MeasureLevelCheck } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { loadMicLibrary } from './micLibrary'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
+import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from './strength'
 import {
   createDemoDraft,
   createMockSurveyEngine,
@@ -1038,12 +1039,15 @@ function targetParamsFor(draft: SurveyDraft) {
 
 function capsFor(draft: SurveyDraft): RoomCaps {
   const settings = draft.correction
+  const range = MIC_RANGE_HZ[micRangeFor(draft)]
   return {
     maxBoostDb: Math.max(0, Math.min(6, Math.min(settings.boostLfDb, settings.boostHfDb))),
     maxCutDb: Math.max(0, Math.min(12, Math.abs(settings.cutDb))),
-    maxBands: 16,
-    minHz: 20,
-    maxHz: 10_000,
+    maxBands: STRENGTH_PRESETS[settings.strength].maxBands,
+    // The designer takes a share of 0.1–1; 0% plays as bypass at the stage.
+    amount: Math.max(0.1, Math.min(1, settings.amount / 100)),
+    minHz: range.minHz,
+    maxHz: range.maxHz,
     nullDepthDb: 6,
     nullWidthOctaves: 1 / 6,
     maxQ: 18,

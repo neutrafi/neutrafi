@@ -1,4 +1,4 @@
-import type { SurveyRoomCaps } from '@/lib/survey/types'
+import type { SurveyDraft, SurveyRoomCaps } from '@/lib/survey/types'
 
 /** How strongly the room correction follows the target. */
 export type StrengthPreset = 'gentle' | 'normal' | 'strong'
@@ -66,4 +66,16 @@ export function strengthCaps(preset: StrengthPreset, range: MicRange): SurveyRoo
     nullWidthOctaves: 1 / 6,
     maxQ: 18,
   }
+}
+
+/**
+ * Which range a survey designs over: a phone without a calibration file is
+ * trusted only in the bass region unless the person switched to full range.
+ */
+export function micRangeFor(
+  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
+): MicRange {
+  return draft.setup.micSource === 'phone' && !draft.importedMic && !draft.correction.fullRange
+    ? 'phoneBass'
+    : 'calibrated'
 }

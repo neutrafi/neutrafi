@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_STRENGTH, MIC_RANGE_HZ, STRENGTH_PRESETS, strengthCaps } from './strength'
+import {
+  DEFAULT_STRENGTH,
+  MIC_RANGE_HZ,
+  STRENGTH_PRESETS,
+  micRangeFor,
+  strengthCaps,
+} from './strength'
 
 describe('strength presets', () => {
   it('defaults to normal', () => {
@@ -35,5 +41,21 @@ describe('strength presets', () => {
       expect(preset.label.length).toBeGreaterThan(0)
       expect(preset.description.length).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('micRangeFor', () => {
+  const draft = (micSource: 'device' | 'phone', importedMic: unknown, fullRange?: boolean) =>
+    ({
+      setup: { micSource },
+      importedMic,
+      correction: { fullRange },
+    }) as unknown as Parameters<typeof micRangeFor>[0]
+
+  it('keeps a phone without a file to the bass region unless full range is on', () => {
+    expect(micRangeFor(draft('phone', null))).toBe('phoneBass')
+    expect(micRangeFor(draft('phone', null, true))).toBe('calibrated')
+    expect(micRangeFor(draft('phone', { model: 'x' }))).toBe('calibrated')
+    expect(micRangeFor(draft('device', null))).toBe('calibrated')
   })
 })

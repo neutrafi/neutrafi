@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { channelDelayFor, mockRoomCurve, strengthCorrection } from '@/lib/survey'
-import { STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
+import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from '@/lib/strength'
 
 /* ------------------------------------------------------------------ */
 /* Step 9 — Design                                                    */
@@ -57,6 +57,12 @@ export function DesignStep({ state, engine }: StepProps) {
           {STRENGTH_PRESETS[correction.strength].maxCutDb} dB cut,{' '}
           {STRENGTH_PRESETS[correction.strength].maxBands} bands.
         </p>
+        <RangeLine
+          phoneWithoutFile={state.draft.setup.micSource === 'phone' && !state.draft.importedMic}
+          fullRange={correction.fullRange === true}
+          range={MIC_RANGE_HZ[micRangeFor(state.draft)]}
+          onFullRange={(fullRange) => setCorrection({ fullRange })}
+        />
       </Panel>
 
       <Panel
@@ -401,6 +407,51 @@ export function DesignStep({ state, engine }: StepProps) {
             </div>
           </Panel>
         </div>
+      )}
+    </div>
+  )
+}
+
+function rangeText({ minHz, maxHz }: { minHz: number; maxHz: number }) {
+  const hz = (value: number) => (value >= 1000 ? `${value / 1000} kHz` : `${value} Hz`)
+  return `${hz(minHz)}–${hz(maxHz)}`
+}
+
+/** The range the correction covers, set by the mic (plan W11). */
+function RangeLine({
+  phoneWithoutFile,
+  fullRange,
+  range,
+  onFullRange,
+}: {
+  phoneWithoutFile: boolean
+  fullRange: boolean
+  range: { minHz: number; maxHz: number }
+  onFullRange: (fullRange: boolean) => void
+}) {
+  return (
+    <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2">
+      <p className="text-[11px] leading-4" data-testid="strength-range">
+        Corrects {rangeText(range)}
+        {phoneWithoutFile && !fullRange ? ': the bass, where a phone mic is reliable.' : '.'}
+      </p>
+      {phoneWithoutFile && (
+        <label className="mt-1.5 flex cursor-pointer items-start gap-2">
+          <Checkbox
+            checked={fullRange}
+            onCheckedChange={(value) => onFullRange(value === true)}
+            aria-label="Correct the full range"
+          />
+          <span className="text-[11px] leading-4">
+            Correct the full range
+            {fullRange && (
+              <span className="block text-[var(--nf-color-feedback-warning)]">
+                Without a calibration file a phone mic can be several dB off above the bass, so
+                treble filters may make things worse.
+              </span>
+            )}
+          </span>
+        </label>
       )}
     </div>
   )
