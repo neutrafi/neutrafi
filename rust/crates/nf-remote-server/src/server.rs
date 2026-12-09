@@ -26,9 +26,9 @@ use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureReady,
     CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody,
-    MicFrame, MicStreamRequest, MicStreamStop, MotionState, SampleEncoding, SetCorrection, SetMute,
-    SetVolume, State, StreamPurpose, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
-    PROTOCOL_VERSION,
+    MicFrame, MicStreamRequest, MicStreamStop, MotionState, RemoteAction, RemoteView,
+    SampleEncoding, SetCorrection, SetMute, SetVolume, State, StreamPurpose, SurveyJoin,
+    SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, Notify};
+use tokio::sync::{broadcast, watch, Notify};
 use tokio_rustls::server::TlsStream;
 use tokio_rustls::TlsAcceptor;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
@@ -75,6 +75,8 @@ struct Inner {
     advertised_host: String,
     state_tx: broadcast::Sender<State>,
     stream_tx: broadcast::Sender<StreamCommand>,
+    /// The latest remote view (protocol v1.3), if the desktop shows one.
+    remote_view_tx: watch::Sender<Option<RemoteView>>,
     seq: AtomicU64,
     message_seq: AtomicU64,
     survey_connections: AtomicU64,
@@ -169,6 +171,7 @@ impl RemoteServer {
             advertised_host,
             state_tx,
             stream_tx: broadcast::channel(16).0,
+            remote_view_tx: watch::channel(None).0,
             seq: AtomicU64::new(0),
             message_seq: AtomicU64::new(0),
             survey_connections: AtomicU64::new(0),
@@ -361,6 +364,8 @@ impl RemoteServer {
     ) {
         let mut state_rx = self.inner.state_tx.subscribe();
         let mut stream_rx = self.inner.stream_tx.subscribe();
+        let mut view_rx = self.inner.remote_view_tx.subscribe();
+        let mut view_open = true;
         let mut ping =
             tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -436,8 +441,19 @@ impl RemoteServer {
                         }
                     }
                 }
+                changed = view_rx.changed(), if view_open => {
+                    if changed.is_ok() {
+                        connection.view_pending = true;
+                    } else {
+                        view_open = false;
+                    }
+                }
                 _ = stream_check.tick() => {
                     if self.check_stream_timeout(&mut websocket, &mut connection).await.is_err() {
+                        break;
+                    }
+                    // The 250 ms tick also paces remote views to at most 4 per second.
+                    if self.send_pending_view(&mut websocket, &mut connection, &view_rx).await.is_err() {
                         break;
                     }
                 }
@@ -597,6 +613,93 @@ impl RemoteServer {
             }),
         )
         .await
+    }
+
+    /// Send the latest remote view if one is waiting and this phone may see it.
+    async fn send_pending_view(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        view_rx: &watch::Receiver<Option<RemoteView>>,
+    ) -> Result<(), ()> {
+        if !connection.view_pending {
+            return Ok(());
+        }
+        connection.view_pending = false;
+        let Some(status) = connection.joined_status() else {
+            return Ok(());
+        };
+        if !connection
+            .client_capabilities
+            .contains(&Capability::RemoteActions)
+        {
+            return Ok(());
+        }
+        let view = view_rx.borrow().clone();
+        match view {
+            Some(view) if view.survey_id == status.survey_id => {
+                self.send_message(websocket, MessageBody::RemoteView(view))
+                    .await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A `remote_action` from the phone: check it against the current view,
+    /// then hand it to the backend.
+    async fn handle_remote_action(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        id: &str,
+        request_type: &str,
+        action: RemoteAction,
+    ) -> HandleOutcome {
+        let joined = connection
+            .joined_status()
+            .is_some_and(|status| status.survey_id == action.survey_id);
+        let capable = connection
+            .client_capabilities
+            .contains(&Capability::RemoteActions);
+        let current = self.inner.remote_view_tx.borrow().clone();
+        let result = if !joined || !capable {
+            Err(BackendError::not_available(
+                "Remote actions need a joined survey and the remote_actions capability.",
+            ))
+        } else {
+            match current.filter(|view| view.survey_id == action.survey_id) {
+                None => Err(BackendError::not_available(
+                    "The desktop is not showing a survey step.",
+                )),
+                Some(view) if action.revision < view.revision => Err(BackendError::new(
+                    ErrorCode::StaleView,
+                    "The desktop has moved to a newer step.",
+                    true,
+                )),
+                Some(view) if action.revision > view.revision => Err(BackendError::new(
+                    ErrorCode::InvalidArgument,
+                    "That revision has not been sent.",
+                    false,
+                )),
+                Some(view) if !view.actions.contains(&action.action) => Err(
+                    BackendError::not_available("That action is not available on this step."),
+                ),
+                Some(_) => self.inner.backend.remote_action(
+                    &action.survey_id,
+                    action.action,
+                    action.value.as_ref(),
+                ),
+            }
+        };
+        if result
+            .as_ref()
+            .is_err_and(|error| error.code == ErrorCode::StaleView)
+        {
+            // Redraw the phone from the current view.
+            connection.view_pending = true;
+        }
+        self.apply(websocket, connection, id, request_type, result)
+            .await
     }
 
     async fn handle_text(
@@ -833,6 +936,7 @@ impl RemoteServer {
             capabilities: vec![
                 Capability::Control,
                 Capability::SurveyMic,
+                Capability::RemoteActions,
                 Capability::MicStream,
                 Capability::Motion,
             ],
@@ -1132,6 +1236,10 @@ impl RemoteServer {
                 self.handle_capture_upload(websocket, connection, id, upload)
                     .await
             }
+            MessageBody::RemoteAction(action) => {
+                self.handle_remote_action(websocket, connection, &id, &request_type, action)
+                    .await
+            }
             MessageBody::MotionState(MotionState { survey_id, still }) => {
                 let joined = connection
                     .joined_status()
@@ -1273,6 +1381,8 @@ impl RemoteServer {
         if !was_joined {
             self.inner.survey_connections.fetch_add(1, Ordering::SeqCst);
         }
+        // Show the current remote view, if any, at the next send slot.
+        connection.view_pending = true;
         if self.send_ack(websocket, &id, "survey_join").await.is_err() {
             return HandleOutcome::Close;
         }
@@ -1689,6 +1799,36 @@ impl RemoteServer {
         });
     }
 
+    /// Show `view` on the phone joined to its survey (protocol v1.3). Only
+    /// phones that offered `remote_actions` see it, at most 4 views a second;
+    /// a newer view replaces one not yet sent. For the same survey the
+    /// revision must increase.
+    pub fn publish_remote_view(&self, view: RemoteView) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::RemoteView(view.clone()))
+            .validate()
+            .map_err(|error| ServerError::RemoteView(error.to_string()))?;
+        let stale = self
+            .inner
+            .remote_view_tx
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| {
+                current.survey_id == view.survey_id && view.revision <= current.revision
+            });
+        if stale {
+            return Err(ServerError::RemoteView(
+                "revision must increase".to_string(),
+            ));
+        }
+        self.inner.remote_view_tx.send_replace(Some(view));
+        Ok(())
+    }
+
+    /// Stop showing a remote view, for example when the survey ends.
+    pub fn clear_remote_view(&self) {
+        self.inner.remote_view_tx.send_replace(None);
+    }
+
     fn next_seq(&self) -> u64 {
         self.inner.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -1899,6 +2039,8 @@ struct ConnectionState {
     joined: Option<JoinedSurvey>,
     client_capabilities: Vec<Capability>,
     stream: Option<OpenStream>,
+    /// A remote view is waiting for the next send slot.
+    view_pending: bool,
     uploads: HashMap<(String, String), PendingUpload>,
     upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
     next_sequences: HashMap<(String, String), u64>,
@@ -1916,6 +2058,7 @@ impl ConnectionState {
             joined: None,
             client_capabilities: Vec::new(),
             stream: None,
+            view_pending: false,
             uploads: HashMap::new(),
             upload_hashes: HashMap::new(),
             next_sequences: HashMap::new(),
@@ -1963,6 +2106,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::CaptureUpload(_)
             | MessageBody::MicStreamStop(_)
             | MessageBody::MotionState(_)
+            | MessageBody::RemoteAction(_)
     )
 }
 
@@ -1970,7 +2114,11 @@ fn is_client_body(body: &MessageBody) -> bool {
 /// v1.3 capability the phone offered in `hello`.
 fn session_capabilities(client: &[Capability]) -> Vec<Capability> {
     let mut capabilities = vec![Capability::Control, Capability::SurveyMic];
-    for optional in [Capability::MicStream, Capability::Motion] {
+    for optional in [
+        Capability::RemoteActions,
+        Capability::MicStream,
+        Capability::Motion,
+    ] {
         if client.contains(&optional) {
             capabilities.push(optional);
         }
@@ -2118,6 +2266,9 @@ pub enum ServerError {
     /// A mic stream request the server cannot send.
     #[error("mic stream: {0}")]
     MicStream(String),
+    /// A remote view the server cannot send.
+    #[error("remote view: {0}")]
+    RemoteView(String),
 }
 
 impl std::fmt::Debug for ServerError {
@@ -2131,6 +2282,7 @@ impl std::fmt::Debug for ServerError {
             Self::PairingUnavailable => write!(formatter, "PairingUnavailable"),
             Self::Auth(code, message) => write!(formatter, "Auth({code:?}, {message})"),
             Self::MicStream(message) => write!(formatter, "MicStream({message})"),
+            Self::RemoteView(message) => write!(formatter, "RemoteView({message})"),
         }
     }
 }

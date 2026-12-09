@@ -269,6 +269,19 @@ impl RemoteBackend for TestBackend {
             .unwrap()
             .push(format!("motion:{survey_id}:{still}"));
     }
+
+    fn remote_action(
+        &self,
+        survey_id: &str,
+        action: nf_remote_proto::RemoteActionId,
+        value: Option<&serde_json::Value>,
+    ) -> Result<(), BackendError> {
+        self.stream_events.lock().unwrap().push(format!(
+            "action:{survey_id}:{action:?}:{}",
+            value.map(|value| value.to_string()).unwrap_or_default()
+        ));
+        Ok(())
+    }
 }
 
 fn guidance(survey_id: &str, point_index: u32) -> PositionGuidance {
@@ -1209,4 +1222,120 @@ async fn request_mic_stream_needs_a_joined_phone() {
     assert!(server
         .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
         .is_err());
+}
+
+fn remote_view(
+    revision: u64,
+    view: nf_remote_proto::RemoteViewId,
+    actions: Vec<nf_remote_proto::RemoteActionId>,
+) -> nf_remote_proto::RemoteView {
+    nf_remote_proto::RemoteView {
+        survey_id: "srv_test".to_string(),
+        revision,
+        view,
+        actions,
+        data: serde_json::json!({}),
+    }
+}
+
+fn remote_action(revision: u64, action: nf_remote_proto::RemoteActionId) -> MessageBody {
+    MessageBody::RemoteAction(nf_remote_proto::RemoteAction {
+        survey_id: "srv_test".to_string(),
+        revision,
+        action,
+        value: None,
+    })
+}
+
+#[tokio::test]
+async fn remote_views_reach_the_phone_and_actions_reach_the_backend() {
+    use nf_remote_proto::{Capability, RemoteActionId, RemoteViewId};
+    let (server, backend, _dir) = start_server("remote-actions").await;
+    let (mut socket, session) = joined_phone(
+        &server,
+        vec![Capability::Control, Capability::RemoteActions],
+    )
+    .await;
+    assert!(session.contains(&Capability::RemoteActions));
+
+    server
+        .publish_remote_view(remote_view(
+            1,
+            RemoteViewId::Measure,
+            vec![RemoteActionId::Retry, RemoteActionId::Skip],
+        ))
+        .expect("view 1");
+    match receive_type(&mut socket, "remote_view").await.body {
+        MessageBody::RemoteView(view) => {
+            assert_eq!(view.revision, 1);
+            assert_eq!(view.view, RemoteViewId::Measure);
+        }
+        other => panic!("expected remote_view, got {other:?}"),
+    }
+
+    send(&mut socket, "c-30", remote_action(1, RemoteActionId::Skip)).await;
+    receive_ack(&mut socket, "remote_action").await;
+    assert_eq!(stream_events(&backend, 1).await[0], "action:srv_test:Skip:");
+
+    send(&mut socket, "c-31", remote_action(1, RemoteActionId::Apply)).await;
+    match receive_type(&mut socket, "error").await.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::NotAvailable),
+        other => panic!("expected error, got {other:?}"),
+    }
+
+    server
+        .publish_remote_view(remote_view(
+            2,
+            RemoteViewId::Results,
+            vec![RemoteActionId::Apply],
+        ))
+        .expect("view 2");
+    assert!(server
+        .publish_remote_view(remote_view(2, RemoteViewId::Results, vec![]))
+        .is_err());
+    match receive_type(&mut socket, "remote_view").await.body {
+        MessageBody::RemoteView(view) => assert_eq!(view.revision, 2),
+        other => panic!("expected remote_view, got {other:?}"),
+    }
+    send(&mut socket, "c-32", remote_action(1, RemoteActionId::Skip)).await;
+    match receive_type(&mut socket, "error").await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::StaleView);
+            assert!(error.retryable);
+        }
+        other => panic!("expected error, got {other:?}"),
+    }
+    // A stale action redraws the phone from the current view.
+    match receive_type(&mut socket, "remote_view").await.body {
+        MessageBody::RemoteView(view) => assert_eq!(view.revision, 2),
+        other => panic!("expected remote_view, got {other:?}"),
+    }
+    assert_eq!(backend.stream_events.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_phone_without_remote_actions_sees_no_views() {
+    use nf_remote_proto::{Capability, RemoteActionId, RemoteViewId};
+    let (server, backend, _dir) = start_server("remote-none").await;
+    let (mut socket, session) = joined_phone(&server, vec![Capability::Control]).await;
+    assert!(!session.contains(&Capability::RemoteActions));
+    server
+        .publish_remote_view(remote_view(
+            1,
+            RemoteViewId::Measure,
+            vec![RemoteActionId::Skip],
+        ))
+        .expect("view");
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    send(&mut socket, "c-40", remote_action(1, RemoteActionId::Skip)).await;
+    for _ in 0..12 {
+        let message = receive(&mut socket).await;
+        assert_ne!(message.body.type_name(), "remote_view");
+        if let MessageBody::Error(error) = message.body {
+            assert_eq!(error.code, ErrorCode::NotAvailable);
+            assert!(backend.stream_events.lock().unwrap().is_empty());
+            return;
+        }
+    }
+    panic!("never received the not_available error");
 }

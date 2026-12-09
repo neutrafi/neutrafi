@@ -10,8 +10,8 @@
 //! JSON documents, which is why the desktop backend is synchronous.
 
 use nf_remote_proto::{
-    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, State, SurveyEnded, SurveyResume,
-    SurveyRole, SurveyStatus,
+    CaptureRequest, CaptureResult, ErrorCode, PositionGuidance, RemoteActionId, State, SurveyEnded,
+    SurveyResume, SurveyRole, SurveyStatus,
 };
 use serde_json::Value;
 
@@ -89,6 +89,20 @@ pub trait RemoteBackend: Send + Sync + 'static {
 
     /// The phone says it is held still or moving (`motion` capability).
     fn motion_state(&self, _survey_id: &str, _still: bool) {}
+
+    /// The phone chose `action` on the current remote view (protocol v1.3).
+    /// The server has already checked the survey, the revision and that the
+    /// view offers the action; `value` matches the action's shape.
+    fn remote_action(
+        &self,
+        _survey_id: &str,
+        _action: RemoteActionId,
+        _value: Option<&Value>,
+    ) -> Result<(), BackendError> {
+        Err(BackendError::not_available(
+            "This desktop does not take remote actions yet.",
+        ))
+    }
 }
 
 /// What the server sends after a successful `survey_join`.
