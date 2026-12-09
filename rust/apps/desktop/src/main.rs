@@ -785,6 +785,8 @@ fn main() {
             remote_commands::room_tracking_start,
             remote_commands::room_tracking_hold,
             remote_commands::room_tracking_stop,
+            remote_commands::remote_view_publish,
+            remote_commands::remote_view_clear,
             host_commands::host_app_info,
             host_commands::host_permissions,
             host_commands::host_open_system_settings,

@@ -19,15 +19,17 @@ use neutrafi_desktop::survey_session::{
 };
 use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
-    OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, State as RemoteState,
-    SurveyEndReason, SurveyRole,
+    OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, RemoteActionId, RemoteView,
+    RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole,
 };
 use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
     PairedDevice, RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
 use serde::Serialize;
+use serde_json::Value;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -390,6 +392,23 @@ impl RemoteBackend for DesktopRemoteBackend {
         }
     }
 
+    fn remote_action(
+        &self,
+        survey_id: &str,
+        action: RemoteActionId,
+        value: Option<&Value>,
+    ) -> Result<(), BackendError> {
+        let manager = MANAGER
+            .get()
+            .ok_or_else(|| BackendError::not_available("The survey is not open on the Mac."))?;
+        (manager.on_action)(&RemoteActionNotice {
+            survey_id: survey_id.to_string(),
+            action,
+            value: value.cloned(),
+        });
+        Ok(())
+    }
+
     fn mic_stream_ended(&self, survey_id: &str, stream_no: u32, reason: &str) {
         if let Some(manager) = MANAGER.get() {
             if let Some(session) = manager.take_tracking(Some((survey_id, stream_no))) {
@@ -410,11 +429,28 @@ fn profile_kind(kind: &str) -> ProfileKind {
     }
 }
 
+/// Event the desktop UI receives when the phone picks an action on the
+/// remote view; the survey screen applies it as if clicked on the Mac.
+pub const REMOTE_ACTION_EVENT: &str = "remote://action";
+
+/// Payload of [`REMOTE_ACTION_EVENT`].
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteActionNotice {
+    pub survey_id: String,
+    pub action: RemoteActionId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+}
+
 struct RemoteManager {
     data_dir: PathBuf,
     surveys: Arc<SurveyHub>,
     server: Mutex<Option<Arc<RemoteServer>>>,
     tracking: Mutex<Option<TrackingSession>>,
+    /// Last remote view revision sent; each view must carry a higher one.
+    view_revision: AtomicU64,
+    on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
 }
 
 /// Live locating for the active phone survey: the click train, the phone's
@@ -463,11 +499,16 @@ impl RemoteManager {
                 play_survey_sweep(&playback_app, settings)
             }));
         }
+        let action_app = app.clone();
         Self {
             data_dir,
             surveys,
             server: Mutex::new(None),
             tracking: Mutex::new(None),
+            view_revision: AtomicU64::new(0),
+            on_action: Arc::new(move |notice: &RemoteActionNotice| {
+                let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
+            }),
         }
     }
 
@@ -776,6 +817,9 @@ pub fn remote_survey_resume(
 pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     manager.stop_tracking();
+    if let Some(server) = manager.current() {
+        server.clear_remote_view();
+    }
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
     survey_status_for(&manager, &app)
 }
@@ -900,6 +944,41 @@ pub fn room_tracking_hold(app: AppHandle, speaker: usize) -> Result<(), RemoteEr
 #[tauri::command]
 pub fn room_tracking_stop(app: AppHandle) -> Result<(), RemoteError> {
     manager(&app)?.stop_tracking();
+    Ok(())
+}
+
+/// Show the survey step on the phone (protocol v1.3 `remote_view`). A no-op
+/// while Remote is off or no phone survey is open, so the survey screen can
+/// publish every step without checking.
+#[tauri::command]
+pub fn remote_view_publish(
+    app: AppHandle,
+    view: RemoteViewId,
+    actions: Vec<RemoteActionId>,
+    data: Option<Value>,
+) -> Result<(), RemoteError> {
+    let manager = manager(&app)?;
+    let (Some(server), Some(survey)) = (manager.current(), manager.surveys.snapshot()) else {
+        return Ok(());
+    };
+    let revision = manager.view_revision.fetch_add(1, Ordering::Relaxed) + 1;
+    server
+        .publish_remote_view(RemoteView {
+            survey_id: survey.survey_id,
+            revision,
+            view,
+            actions,
+            data: data.unwrap_or(Value::Object(Default::default())),
+        })
+        .map_err(|error| RemoteError::new("remote.view", error.to_string()))
+}
+
+/// Stop showing a survey step on the phone.
+#[tauri::command]
+pub fn remote_view_clear(app: AppHandle) -> Result<(), RemoteError> {
+    if let Some(server) = manager(&app)?.current() {
+        server.clear_remote_view();
+    }
     Ok(())
 }
 
