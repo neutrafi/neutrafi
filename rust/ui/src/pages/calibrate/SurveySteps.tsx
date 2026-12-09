@@ -55,7 +55,7 @@ export function SurveyStepBody({
       return (
         <div className="space-y-4">
           <ApplyStep state={state} engine={engine} />
-          {state.savedProfile && <VerifyStep state={state} engine={engine} />}
+          {state.verification && <VerifyStep state={state} engine={engine} />}
         </div>
       )
     default:
@@ -101,7 +101,7 @@ export function primaryAction(state: SurveyState): {
     case STEP_INDEX.apply:
       if (!state.savedProfile) {
         return {
-          label: 'Save & verify',
+          label: 'Save and check',
           disabled: busy || !state.design,
           action: 'save-verify',
           hint: state.design ? null : 'Design the correction first.',

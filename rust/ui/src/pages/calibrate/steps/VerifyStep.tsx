@@ -16,33 +16,21 @@ export function VerifyStep({ state, engine }: StepProps) {
     ? result.outcome === 'pass'
       ? {
           color: 'var(--nf-color-feedback-live)',
-          label: 'Verified',
         }
       : result.outcome === 'marginal'
         ? {
             color: 'var(--nf-color-feedback-warning)',
-            label: 'Marginal',
           }
         : {
             color: 'var(--nf-color-feedback-danger)',
-            label: 'Failed',
           }
     : {
         color: 'var(--nf-accent-ink)',
-        label: 'Measuring',
       }
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.4fr)]">
       <Panel title="Result" right={busy ? 'in progress' : 'held-out point'}>
         <div className="flex flex-wrap items-center gap-2">
-          <span
-            className="nf-badge !text-[11px]"
-            style={{ ['--nf-badge-tone' as string]: tone.color }}
-            data-testid="verification-outcome"
-          >
-            <span className="nf-badge-dot" aria-hidden="true" />
-            {tone.label}
-          </span>
           <span className="ml-auto font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             {busy ? `${Math.round(state.progress)}%` : result ? '1 point · measured' : 'not run'}
           </span>

@@ -1,19 +1,78 @@
-import { Panel, KV, type StepProps } from './shared'
-import { useState } from 'react'
-import { Check } from 'lucide-react'
-import { Checkbox } from '@/components/ui/checkbox'
-import { activePoints, capturedPoints } from '@/lib/survey'
+import { Panel, KV, ProgressBar, type StepProps } from './shared'
+import { useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { activePoints, capturedPoints, type VerificationResult } from '@/lib/survey'
+import { applyPhase, type ApplyPhase } from '@/lib/applyOutcome'
+import { getCorrection, profileActivate, profileList, setCorrection } from '@/lib/api'
+import {
+  REMINDER_CHOICES,
+  profileAgeLabel,
+  readReminderMonths,
+  reminderLabel,
+  writeReminderMonths,
+  type ReminderMonths,
+} from '@/lib/reminder'
 
 /* ------------------------------------------------------------------ */
 /* Step 10 — Apply                                                    */
 /* ------------------------------------------------------------------ */
 
+const STATUS_COPY: Record<ApplyPhase, string> = {
+  ready: 'Saving turns the correction on and checks it at your seat (about 40 s).',
+  saving: 'Saving…',
+  checking: 'Checking at your seat…',
+  verified: 'Verified. The correction matches the target at your seat.',
+  marginal: 'Marginal. It helps, but the seat still differs from the target.',
+  failed: 'The check failed at your seat. You can measure again or keep this filter.',
+  worse: 'The new filter measured worse than before at your seat.',
+}
+
 export function ApplyStep({ state }: StepProps) {
   const design = state.design
-  const [activate, setActivate] = useState(true)
-  const [verifyAfter, setVerifyAfter] = useState(true)
+  const phase = applyPhase(state)
+  /** The profile active before this survey saved, for "Keep previous filter". */
+  const previousActiveId = useRef<string | null>(null)
+  /**
+   * The worse choice binds to one verification result, so a re-run check gets
+   * its own verdict and its own choice without resetting anything by hand.
+   */
+  const [worseChoice, setWorseChoice] = useState<{
+    verification: VerificationResult | null
+    pick: 'keep' | 'use'
+  } | null>(null)
+  const [reminderMonths, setReminderMonths] = useState<ReminderMonths>(() => readReminderMonths())
   const micInfo =
     state.draft.micId === 'imported' && state.draft.importedMic ? state.draft.importedMic : null
+
+  useEffect(() => {
+    let cancelled = false
+    void profileList()
+      .then((list) => {
+        if (!cancelled) previousActiveId.current = list.activeId
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // A re-run verification gets its own verdict and its own choice.
+  const worsePick =
+    worseChoice && worseChoice.verification === state.verification ? worseChoice.pick : null
+
+  const keepPreviousFilter = () => {
+    const previousId = previousActiveId.current
+    const savedId = state.savedProfile?.profileId
+    if (previousId && previousId !== savedId) {
+      void profileActivate(previousId).catch(() => undefined)
+    } else {
+      void getCorrection()
+        .then((snapshot) => setCorrection({ ...snapshot.settings, enabled: false }))
+        .catch(() => undefined)
+    }
+    setWorseChoice({ verification: state.verification, pick: 'keep' })
+  }
+
   const rows: Array<[string, string]> = [
     ['Profile', state.draft.name || 'Studio room'],
     ['Output', `${state.draft.setup.output} · 48 kHz`],
@@ -38,6 +97,9 @@ export function ApplyStep({ state }: StepProps) {
     ['Room document', state.savedProfile?.roomPath ?? 'room/<id>/profile.json · IR sidecar'],
     ['Analysis', state.analysis?.room?.analysisId ?? 'simulated / mock'],
   ]
+  const checked =
+    phase === 'verified' || phase === 'marginal' || phase === 'failed' || phase === 'worse'
+  const showDone = phase === 'worse' ? worsePick !== null : checked
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)]">
       <Panel title="Profile" right={state.savedProfile ? 'saved' : 'not saved yet'}>
@@ -52,43 +114,63 @@ export function ApplyStep({ state }: StepProps) {
       </Panel>
 
       <div className="flex flex-col gap-4">
-        <Panel title="After saving" right="1 profile">
-          <label className="flex cursor-pointer items-start gap-2 rounded-field px-1 py-1.5">
-            <Checkbox
-              checked={activate}
-              onCheckedChange={(value) => setActivate(value === true)}
-              aria-label="Activate after saving"
-            />
-            <span>
-              <span className="block text-[11px] font-medium">Activate after saving</span>
-              <span className="block text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                Turns Correction on for {state.draft.setup.output}.
-              </span>
-            </span>
-          </label>
-          <label className="flex cursor-pointer items-start gap-2 rounded-field px-1 py-1.5">
-            <Checkbox
-              checked={verifyAfter}
-              onCheckedChange={(value) => setVerifyAfter(value === true)}
-              aria-label="Verify after activating"
-            />
-            <span>
-              <span className="block text-[11px] font-medium">Verify after activating</span>
-              <span className="block text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-                One held-out point at the seat · about 40 s.
-              </span>
-            </span>
-          </label>
-          <p className="mt-2 border-t border-[var(--nf-color-border-subtle)] pt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            Activation turns Correction on. Volume is unaffected. A 30 ms fade-in avoids a click.
+        <Panel title="Save and check" right="1 profile">
+          <p
+            className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+            data-testid={checked ? 'verification-outcome' : undefined}
+          >
+            {STATUS_COPY[phase]}
           </p>
-          {state.savedProfile && (
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--nf-color-feedback-live)]">
-              <Check className="h-3 w-3" aria-hidden="true" />
-              Profile saved. Verify to mark it confident.
-            </p>
+          {phase === 'checking' && (
+            <div className="mt-3">
+              <ProgressBar value={state.progress} label="Verification progress" />
+            </div>
+          )}
+          {phase === 'worse' && worsePick === null && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button size="sm" onClick={keepPreviousFilter}>
+                Keep previous filter
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setWorseChoice({ verification: state.verification, pick: 'use' })}
+              >
+                Use new filter
+              </Button>
+            </div>
           )}
         </Panel>
+
+        {showDone && (
+          <Panel title="Done">
+            <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+              {`${profileAgeLabel(new Date(), new Date())} · ${state.draft.name}`}
+            </p>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium">Remind me to measure again</span>
+              <div className="nf-segmented" role="group" aria-label="Remind me to measure again">
+                {REMINDER_CHOICES.map((months) => (
+                  <button
+                    key={months}
+                    type="button"
+                    className="nf-segment"
+                    aria-pressed={reminderMonths === months}
+                    onClick={() => {
+                      setReminderMonths(months)
+                      writeReminderMonths(months)
+                    }}
+                  >
+                    {reminderLabel(months)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="mt-2 border-t border-[var(--nf-color-border-subtle)] pt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+              Refine adds spots to this survey later from the profile.
+            </p>
+          </Panel>
+        )}
       </div>
     </div>
   )

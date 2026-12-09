@@ -68,7 +68,7 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
   await continueTo(page, 'Apply')
   await expect(phase('apply')).toHaveAttribute('data-state', 'current')
-  await expect(page.getByTestId('survey-primary')).toHaveText('Save & verify')
+  await expect(page.getByTestId('survey-primary')).toHaveText('Save and check')
   await page.getByTestId('survey-primary').click()
   await expect(page.getByTestId('verification-outcome')).toContainText('Verified')
   await expect(page.getByTestId('survey-primary')).toHaveText('Accept & finish')
