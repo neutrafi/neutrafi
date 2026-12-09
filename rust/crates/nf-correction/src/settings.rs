@@ -304,6 +304,8 @@ mod tests {
             sha256: "a".repeat(64),
             bands: vec![band(80.0, -4.0), band(300.0, 3.0)],
             preamp_db: -3.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         let settings = CorrectionSettings::from_profile(&profile).expect("settings");
         assert_eq!(settings.source, CorrectionSource::Room);
@@ -355,6 +357,8 @@ mod tests {
             sha256: "a".repeat(64),
             bands: vec![band(1_000.0, -2.0)],
             preamp_db: -1.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         let (split, graphic) = CorrectionSettings::from_profile_split(&profile).expect("split");
         assert_eq!(split.bands.len(), 1);

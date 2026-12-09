@@ -2143,6 +2143,8 @@ fn build_profile_document(
             sha256: room_sha256.to_string(),
             bands: correction_bands,
             preamp_db: design.preamp_db as f32,
+            target: None,
+            saved_targets: Vec::new(),
         }),
         tone: Tone {
             target: TargetRef {

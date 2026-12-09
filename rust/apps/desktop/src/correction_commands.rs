@@ -676,6 +676,8 @@ mod tests {
                     },
                 ],
                 preamp_db: -3.0,
+                target: None,
+                saved_targets: Vec::new(),
             }),
             tone: Tone {
                 target: TargetRef::default(),

@@ -114,6 +114,7 @@
 //! so a newer writer's document survives a round-trip through this version.
 
 use nf_eq::{EqError, GlobalEq, ParametricBand};
+use nf_target::room::RoomTarget;
 use nf_target::{TargetError, TargetParams, TargetPreset, TargetShape};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -144,6 +145,10 @@ pub const MAX_RESPONSE_FREQ_HZ: f32 = 24_000.0;
 pub const MAX_PROVENANCE_ENTRIES: usize = 32;
 /// Maximum channels in an output binding.
 pub const MAX_OUTPUT_CHANNELS: usize = 32;
+/// Most named room targets one room correction may store.
+pub const MAX_SAVED_ROOM_TARGETS: usize = 16;
+/// Longest saved room target name, in characters.
+pub const MAX_SAVED_ROOM_TARGET_NAME_CHARS: usize = 64;
 
 /// Errors from profile validation, loading, migration, or saving.
 #[derive(Debug, thiserror::Error)]
@@ -188,6 +193,12 @@ pub enum ProfileError {
     CorrectionPreampOutOfRange(f32),
     #[error("invalid channel delay")]
     InvalidChannelDelay,
+    #[error("a room correction may save at most {MAX_SAVED_ROOM_TARGETS} targets (got {0})")]
+    TooManySavedRoomTargets(usize),
+    #[error("saved room target name must be 1-{MAX_SAVED_ROOM_TARGET_NAME_CHARS} characters (got {0:?})")]
+    InvalidSavedRoomTargetName(String),
+    #[error("saved room target name {0:?} is used twice")]
+    DuplicateSavedRoomTargetName(String),
     #[error("headphone model name must not be empty")]
     EmptyModelName,
     #[error("headphone source must not be empty")]
@@ -499,6 +510,15 @@ pub struct RoomRef {
     /// Designed attenuation (≤ 0) applied by the Correction stage.
     #[serde(default)]
     pub preamp_db: f32,
+    /// Room target the bands were designed toward. `None` for corrections
+    /// designed before room targets existed; those used the legacy Preference
+    /// parameters kept in `tone.target`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<RoomTarget>,
+    /// Targets the user saved by name for this room, to switch without
+    /// measuring again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_targets: Vec<SavedRoomTarget>,
 }
 
 impl RoomRef {
@@ -539,8 +559,38 @@ impl RoomRef {
         {
             return Err(ProfileError::CorrectionPreampOutOfRange(self.preamp_db));
         }
+        if let Some(target) = &self.target {
+            target.validate()?;
+        }
+        if self.saved_targets.len() > MAX_SAVED_ROOM_TARGETS {
+            return Err(ProfileError::TooManySavedRoomTargets(
+                self.saved_targets.len(),
+            ));
+        }
+        let mut names: Vec<&str> = Vec::with_capacity(self.saved_targets.len());
+        for saved in &self.saved_targets {
+            let name = saved.name.trim();
+            if name.is_empty() || name.chars().count() > MAX_SAVED_ROOM_TARGET_NAME_CHARS {
+                return Err(ProfileError::InvalidSavedRoomTargetName(saved.name.clone()));
+            }
+            if names.contains(&name) {
+                return Err(ProfileError::DuplicateSavedRoomTargetName(name.to_string()));
+            }
+            names.push(name);
+            saved.target.validate()?;
+        }
         Ok(())
     }
+}
+
+/// A room target saved under a name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedRoomTarget {
+    /// Name shown in menus, 1–64 characters after trimming.
+    pub name: String,
+    /// The saved target.
+    pub target: RoomTarget,
 }
 
 /// Per-channel alignment delay in milliseconds.
@@ -1353,6 +1403,8 @@ mod tests {
             sha256: "a".repeat(64),
             bands: Vec::new(),
             preamp_db: 0.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         assert!(matches!(
             profile.validate(),
@@ -1366,6 +1418,8 @@ mod tests {
             sha256: "a".repeat(64),
             bands: Vec::new(),
             preamp_db: 0.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         assert!(matches!(
             profile.validate(),
@@ -1379,6 +1433,8 @@ mod tests {
             sha256: "a".repeat(64),
             bands: Vec::new(),
             preamp_db: 0.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         assert!(profile.validate().is_ok());
     }
@@ -1472,6 +1528,8 @@ mod tests {
                 channel: Channel::Both,
             }],
             preamp_db: 0.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         assert!(matches!(
             profile.validate(),
@@ -1484,6 +1542,115 @@ mod tests {
         assert!(matches!(
             profile.validate(),
             Err(ProfileError::CorrectionPreampOutOfRange(1.0))
+        ));
+    }
+
+    fn room_profile(target: Option<RoomTarget>, saved_targets: Vec<SavedRoomTarget>) -> Profile {
+        let mut profile = example_profile();
+        profile.correction = Correction::Room(RoomRef {
+            channel_delay_ms: Default::default(),
+            profile_id: "rm_1".to_string(),
+            path: "room/profile.json".to_string(),
+            sha256: "a".repeat(64),
+            bands: Vec::new(),
+            preamp_db: 0.0,
+            target,
+            saved_targets,
+        });
+        profile
+    }
+
+    #[test]
+    fn room_ref_without_target_loads_and_omits_new_keys() {
+        let profile = room_profile(None, Vec::new());
+        let json = profile.to_json().expect("serialize");
+        assert!(!json.contains("savedTargets"), "{json}");
+        let value: Value = serde_json::from_str(&json).expect("json value");
+        assert!(value["correction"].get("target").is_none());
+        let loaded = Profile::from_json(&json).expect("load");
+        assert_eq!(loaded, profile);
+    }
+
+    #[test]
+    fn room_ref_target_and_saved_targets_round_trip() {
+        let profile = room_profile(
+            Some(RoomTarget::default()),
+            vec![
+                SavedRoomTarget {
+                    name: "Movies".to_string(),
+                    target: RoomTarget::default(),
+                },
+                SavedRoomTarget {
+                    name: "Late night".to_string(),
+                    target: RoomTarget {
+                        night_amount: 1.0,
+                        ..RoomTarget::default()
+                    },
+                },
+            ],
+        );
+        let json = profile.to_json().expect("serialize");
+        assert!(json.contains("savedTargets"), "{json}");
+        let loaded = Profile::from_json(&json).expect("load");
+        assert_eq!(loaded, profile);
+    }
+
+    #[test]
+    fn saved_room_targets_are_validated() {
+        let many: Vec<SavedRoomTarget> = (0..17)
+            .map(|index| SavedRoomTarget {
+                name: format!("T{index}"),
+                target: RoomTarget::default(),
+            })
+            .collect();
+        assert!(matches!(
+            room_profile(None, many).validate(),
+            Err(ProfileError::TooManySavedRoomTargets(17))
+        ));
+
+        let blank = vec![SavedRoomTarget {
+            name: "   ".to_string(),
+            target: RoomTarget::default(),
+        }];
+        assert!(matches!(
+            room_profile(None, blank).validate(),
+            Err(ProfileError::InvalidSavedRoomTargetName(_))
+        ));
+
+        let long = vec![SavedRoomTarget {
+            name: "x".repeat(65),
+            target: RoomTarget::default(),
+        }];
+        assert!(matches!(
+            room_profile(None, long).validate(),
+            Err(ProfileError::InvalidSavedRoomTargetName(_))
+        ));
+
+        let duplicated = vec![
+            SavedRoomTarget {
+                name: "A".to_string(),
+                target: RoomTarget::default(),
+            },
+            SavedRoomTarget {
+                name: " A ".to_string(),
+                target: RoomTarget::default(),
+            },
+        ];
+        assert!(matches!(
+            room_profile(None, duplicated).validate(),
+            Err(ProfileError::DuplicateSavedRoomTargetName(name)) if name == "A"
+        ));
+
+        let out_of_range = RoomTarget {
+            fine_tune: nf_target::room::FineTune {
+                bass_db: 9.0,
+                treble_db: 0.0,
+            },
+            ..RoomTarget::default()
+        };
+        assert!(matches!(
+            room_profile(Some(out_of_range), Vec::new()).validate(),
+            Err(ProfileError::Target(_))
         ));
     }
 

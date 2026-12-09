@@ -102,6 +102,29 @@ export interface HeadphoneCorrection {
   preampDb: number
 }
 
+/** Room target card ids, matching `nf_target::room::RoomTargetPreset`. */
+export type RoomTargetPreset =
+  | 'livingRoomWarm'
+  | 'naturalSlope'
+  | 'roomAdaptive'
+  | 'classicHifi'
+  | 'studioFlat'
+  | 'studioReference'
+  | 'cinemaLarge'
+  | 'cinemaSmall'
+  | 'movieImpact'
+  | 'relaxed'
+  | 'tightBass'
+
+/** A room target, matching `nf_target::room::RoomTarget`. */
+export interface RoomTarget {
+  preset: RoomTargetPreset
+  adaptiveSlopeDbPerOct: number
+  fineTune: { bassDb: number; trebleDb: number }
+  nightAmount: number
+  dialogue: boolean
+}
+
 export type Correction =
   | { mode: 'none' }
   | ({ mode: 'headphone' } & HeadphoneCorrection)
@@ -114,6 +137,10 @@ export type Correction =
       bands?: ParametricBand[]
       preampDb?: number
       channelDelayMs?: { left: number; right: number }
+      /** Room target the bands were designed toward; absent for older profiles. */
+      target?: RoomTarget
+      /** Targets saved by name for this room. */
+      savedTargets?: { name: string; target: RoomTarget }[]
     }
 
 export type CorrectionSource = 'none' | 'room' | 'headphone'

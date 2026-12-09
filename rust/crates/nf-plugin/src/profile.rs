@@ -1751,6 +1751,8 @@ mod tests {
                 },
             ],
             preamp_db: -3.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         let correction = CorrectionSettings::from_profile(&selected).expect("room correction");
         assert_eq!(correction.source, nf_correction::CorrectionSource::Room);
@@ -1954,6 +1956,8 @@ mod tests {
                 },
             ],
             preamp_db: -2.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         write_profile(temp.path(), &selected);
 
@@ -1997,6 +2001,8 @@ mod tests {
                 },
             ],
             preamp_db: -2.0,
+            target: None,
+            saved_targets: Vec::new(),
         });
         selected.tone.target = TargetRef::from_preset(TargetPreset::Preference);
         write_profile(temp.path(), &selected);
