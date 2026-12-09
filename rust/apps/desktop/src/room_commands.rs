@@ -222,6 +222,9 @@ pub struct RoomAnalysis {
     /// Per-channel curves and match metrics for a measured survey.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub channels: Option<RoomChannelAnalysis>,
+    /// Spatial convergence of the running average after the newest capture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub convergence: Option<nf_room::Convergence>,
     /// `wav`, `rew` or `simulated`.
     pub kind: String,
     /// File name or synthetic preset label.
@@ -836,6 +839,7 @@ fn build_analysis(
         survey_id: String::new(),
         captures: Vec::new(),
         channels: None,
+        convergence: None,
         kind: kind.to_string(),
         source,
         sample_rate,
@@ -906,6 +910,7 @@ fn analyze_rew_text(text: &str, source: String) -> Result<RoomAnalysis, RoomComm
         survey_id: String::new(),
         captures: Vec::new(),
         channels: None,
+        convergence: None,
         kind: "rew".to_string(),
         source,
         sample_rate: DEFAULT_SAMPLE_RATE,
@@ -1313,6 +1318,34 @@ fn analyze_captures_blocking(
         positions: position_ids.len(),
     };
     let frequencies: Vec<f64> = curves[0].iter().map(|point| point.hz).collect();
+    // Spatial convergence of the plain dB mean, one curve per spot in the
+    // order spots were first captured. Each speaker is captured separately at
+    // a spot, so its captures are averaged first; a spot is not a capture. A
+    // grid without the 30-300 Hz band simply reports none.
+    let mut spot_order: Vec<&str> = Vec::new();
+    for capture in &resolved {
+        let id = capture.summary.point_id.as_str();
+        if !spot_order.contains(&id) {
+            spot_order.push(id);
+        }
+    }
+    let spot_curves: Vec<Vec<f64>> = spot_order
+        .iter()
+        .map(|&id| {
+            let members: Vec<&Vec<RoomPoint>> = resolved
+                .iter()
+                .zip(&curves)
+                .filter(|(capture, _)| capture.summary.point_id == id)
+                .map(|(_, curve)| curve)
+                .collect();
+            (0..frequencies.len())
+                .map(|k| {
+                    members.iter().map(|curve| curve[k].db).sum::<f64>() / members.len() as f64
+                })
+                .collect()
+        })
+        .collect();
+    let convergence = nf_room::spatial_convergence(&frequencies, &spot_curves).ok();
     let magnitude = match (&left, &right) {
         (Some(left), Some(right)) => frequencies
             .iter()
@@ -1386,6 +1419,7 @@ fn analyze_captures_blocking(
         survey_id: survey_id.to_string(),
         captures: resolved.iter().map(capture_ref).collect(),
         channels: Some(channels),
+        convergence,
         kind: "measured".to_string(),
         source: format!("Measured: {}", labels.join(", ")),
         sample_rate,
@@ -2758,6 +2792,30 @@ pub fn room_mic_import(text: String) -> Result<RoomMicSummary, RoomCommandError>
     mic_summary(&text)
 }
 
+/// Every room target card, add-on and overlay, in display order.
+#[tauri::command]
+pub fn room_target_catalog() -> Vec<nf_target::room::CurveInfo> {
+    nf_target::room::catalog().to_vec()
+}
+
+/// The room target response in dB on 96 log-spaced points from 20 Hz to
+/// 20 kHz, normalized to 0 dB at 1 kHz.
+#[tauri::command]
+pub fn room_target_curve(room_target: RoomTargetSpec) -> Result<Vec<RoomPoint>, RoomCommandError> {
+    room_target
+        .validate()
+        .map_err(|error| RoomCommandError::new("room.target.invalid", error.to_string()))?;
+    Ok((0..96)
+        .map(|index| {
+            let hz = 20.0 * 1_000f64.powf(index as f64 / 95.0);
+            RoomPoint {
+                hz,
+                db: room_target.response_db(hz),
+            }
+        })
+        .collect())
+}
+
 /// Room targets never carry the headphone ear-gain bell.
 const ROOM_TARGET_SHAPE: TargetShape = TargetShape { ear_gain_db: 0.0 };
 
@@ -2778,6 +2836,51 @@ mod tests {
             nf_target::response_db_with_shape(&params, &TargetShape { ear_gain_db: 0.0 }, 3_000.0);
         assert!((room - no_bell).abs() < 1e-9);
         assert!(nf_target::response_db(&params, 3_000.0) - room > 2.0);
+    }
+
+    #[test]
+    fn target_catalog_has_fifteen_entries_and_one_default() {
+        let catalog = room_target_catalog();
+        assert_eq!(catalog.len(), 15);
+        let defaults: Vec<&str> = catalog
+            .iter()
+            .filter(|entry| entry.default)
+            .map(|entry| entry.id)
+            .collect();
+        assert_eq!(defaults, vec!["livingRoomWarm"]);
+    }
+
+    #[test]
+    fn target_curve_covers_20_hz_to_20_khz_in_96_points() {
+        let points = room_target_curve(RoomTargetSpec::default()).expect("default curve");
+        assert_eq!(points.len(), 96);
+        assert!((points.first().expect("first").hz - 20.0).abs() < 1e-9);
+        assert!((points.last().expect("last").hz - 20_000.0).abs() < 1e-6);
+        assert!(points
+            .iter()
+            .all(|point| point.hz.is_finite() && point.db.is_finite()));
+        let near_1k = points
+            .iter()
+            .min_by(|left, right| {
+                (left.hz - 1_000.0)
+                    .abs()
+                    .total_cmp(&(right.hz - 1_000.0).abs())
+            })
+            .expect("point near 1 kHz");
+        assert!(near_1k.db.abs() < 0.3, "near 1 kHz: {}", near_1k.db);
+    }
+
+    #[test]
+    fn target_curve_rejects_an_invalid_fine_tune() {
+        let error = room_target_curve(RoomTargetSpec {
+            fine_tune: nf_target::room::FineTune {
+                bass_db: 99.0,
+                treble_db: 0.0,
+            },
+            ..RoomTargetSpec::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "room.target.invalid");
     }
 
     struct TempDir {
@@ -3273,6 +3376,16 @@ mod tests {
         assert_eq!(analysis.kind, "measured");
         assert_eq!(analysis.survey_id, "survey-a");
         assert_eq!(analysis.captures.len(), 6);
+        // Left and right are captured separately at each spot: three spots.
+        let convergence = analysis.convergence.expect("convergence");
+        assert_eq!(convergence.spots, 3);
+        assert_eq!(
+            Some(convergence.spots),
+            analysis
+                .channels
+                .as_ref()
+                .map(|channels| channels.positions)
+        );
         assert!(analysis.ir_available);
         assert_eq!(analysis.sample_rate, DEFAULT_SAMPLE_RATE);
         assert!(analysis.direct_delay_ms.unwrap() > 0.0);

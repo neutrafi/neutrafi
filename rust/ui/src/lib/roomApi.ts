@@ -8,7 +8,7 @@
  * decorates it with real analysis/design/save hooks in Tauri mode.
  */
 import { invoke } from '@tauri-apps/api/core'
-import type { Profile, ResponsePoint } from '@/types'
+import type { Profile, ResponsePoint, RoomTarget } from '@/types'
 import * as api from './api'
 import { ApiError, isTauri } from './api'
 import { defaultSettings } from './eq'
@@ -48,9 +48,41 @@ import {
 } from './survey'
 
 export type RoomPoint = ResponsePoint
-export type RoomAnalysis = SurveyRoomAnalysis
+
+/** Spatial convergence of the running average after the newest capture. */
+export interface RoomConvergence {
+  /** Number of spots measured (each spot may hold one capture per speaker). */
+  spots: number
+  /** RMS change in dB caused by the newest capture; null below two captures. */
+  changeDb: number | null
+  /** At least five captures and `changeDb` below 0.3 dB. */
+  settled: boolean
+  /** At least fifteen captures. */
+  atCap: boolean
+}
+
+export type RoomAnalysis = SurveyRoomAnalysis & { convergence?: RoomConvergence | null }
 export type RoomDesignResult = SurveyRoomDesign
 export type RoomCaps = SurveyRoomCaps
+
+/** A complete room target, matching `nf_target::room::RoomTarget` (T2). */
+export type RoomTargetSpec = RoomTarget
+
+/** Card group in the target library, matching `nf_target::room::CurveGroup`. */
+export type RoomCurveGroup = 'research' | 'standards' | 'neutrafiMode' | 'addOn' | 'overlay'
+
+/** One room target library card, matching `nf_target::room::CurveInfo`. */
+export interface RoomCurveInfo {
+  id: string
+  name: string
+  group: RoomCurveGroup
+  description: string
+  evidence: string
+  bestFor: string
+  watchOut: string
+  pro: boolean
+  default: boolean
+}
 
 export interface RoomSaveResult {
   profile: Profile
@@ -164,6 +196,7 @@ function browserAnalysis(
     surveyId?: string
     captures?: SurveyRoomCaptureRef[]
     channels?: SurveyRoomChannelAnalysis | null
+    convergence?: RoomConvergence | null
   } = {},
 ): RoomAnalysis {
   const rt60S = options.rt60S ?? 0.31
@@ -175,6 +208,7 @@ function browserAnalysis(
     surveyId: options.surveyId,
     captures: options.captures ?? [],
     channels: options.channels ?? null,
+    convergence: options.convergence,
     kind,
     source,
     sampleRate,
@@ -369,6 +403,17 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
     driftPpm: 2.4,
     driftWarning: null,
   }))
+  // The desktop computes convergence from the real capture curves; the mock
+  // mirrors its shape from the capture count (MIN_SPOTS 5, settle 0.3 dB,
+  // MAX_SPOTS 15 in `nf-room`).
+  const spots = input.handles.length
+  const changeDb = spots < 2 ? null : 1.5 / spots
+  const convergence: RoomConvergence = {
+    spots,
+    changeDb,
+    settled: spots >= 5 && changeDb !== null && changeDb < 0.3,
+    atCap: spots >= 15,
+  }
   const analysis = browserAnalysis(
     'measured',
     `Measured: ${channels.positions} position${channels.positions === 1 ? '' : 's'}`,
@@ -379,6 +424,7 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
       surveyId: input.surveyId,
       captures,
       channels,
+      convergence,
     },
   )
   lastImportedAnalysis = analysis
@@ -768,6 +814,155 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     sha256: 'c'.repeat(64),
     activated: true,
   }
+}
+
+/** Gentle downward tilt with 0 dB at 1 kHz: the browser mock's target curve. */
+function mockTargetTilt(hz: number): number {
+  return -Math.log2(hz / 1000)
+}
+
+const browserTargetCatalog: RoomCurveInfo[] = [
+  {
+    id: 'livingRoomWarm',
+    name: 'Living-room warm',
+    group: 'research',
+    description: 'Based on Harman in-room preference research (Olive, Welti & McMullin, AES 2013).',
+    evidence: 'Blind listening test',
+    bestFor: 'Most music and films at home. The Neutrafi default.',
+    watchOut: 'Listeners in the study differed by up to 17 dB in preferred bass.',
+    pro: false,
+    default: true,
+  },
+  {
+    id: 'studioFlat',
+    name: 'Studio flat',
+    group: 'standards',
+    description: 'Flat in-room response, the near-field studio convention.',
+    evidence: 'Standard practice',
+    bestFor: 'Desk monitors closer than about 1.2 m, and treated rooms.',
+    watchOut: 'In normal rooms listeners rate flat as thin and bright.',
+    pro: false,
+    default: false,
+  },
+  {
+    id: 'night',
+    name: 'Night',
+    group: 'addOn',
+    description: 'Adds bass and a touch of treble as volume drops.',
+    evidence: 'Add-on · dynamic',
+    bestFor: 'Late night and low volume.',
+    watchOut: 'It fades out as you turn up.',
+    pro: false,
+    default: false,
+  },
+]
+
+/** Every room target card, add-on and overlay, in display order. */
+export async function roomTargetCatalog(): Promise<RoomCurveInfo[]> {
+  if (isTauri) {
+    return invokeRoom<RoomCurveInfo[]>('room_target_catalog')
+  }
+  return browserTargetCatalog.map((entry) => ({ ...entry }))
+}
+
+/** The room target response in dB on 96 log-spaced points from 20 Hz to 20 kHz. */
+export async function roomTargetCurve(target: RoomTargetSpec): Promise<RoomPoint[]> {
+  if (isTauri) {
+    return invokeRoom<RoomPoint[]>('room_target_curve', { roomTarget: target })
+  }
+  // Browser mock: a gentle downward tilt with 0 dB at 1 kHz.
+  return Array.from({ length: 96 }, (_, index) => {
+    const hz = 20 * 1000 ** (index / 95)
+    return { hz, db: mockTargetTilt(hz) }
+  })
+}
+
+function browserRedesign(profileId: string, roomTarget: RoomTargetSpec): RoomDesignResult {
+  const measured = mockRoomCurve('average')
+  const target = measured.map((point) => ({ hz: point.hz, db: mockTargetTilt(point.hz) }))
+  const correction = measured.map((point, index) =>
+    Math.max(-12, Math.min(6, target[index].db - point.db)),
+  )
+  const corrected = measured.map((point, index) => ({
+    hz: point.hz,
+    db: point.db + correction[index],
+  }))
+  return {
+    designId: nextId('design'),
+    analysisId: profileId,
+    sampleRate: 48_000,
+    bands: [],
+    preampDb: 0,
+    measured,
+    target,
+    corrected,
+    correction: measured.map((point, index) => ({ hz: point.hz, db: correction[index] })),
+    deviationBefore: deviationFor(
+      measured,
+      measured.map((point) => point.db),
+      target.map((point) => point.db),
+    ),
+    deviationAfter: deviationFor(
+      measured,
+      corrected.map((point) => point.db),
+      target.map((point) => point.db),
+    ),
+    caps: {
+      maxBoostDb: 6,
+      maxCutDb: 12,
+      maxBands: 16,
+      minHz: 20,
+      maxHz: 10_000,
+      nullDepthDb: 6,
+      nullWidthOctaves: 1 / 6,
+      maxQ: 18,
+      amount: 1,
+    },
+    targetParams: { bassDb: 0, tiltDbAt20k: 0, trebleDb: 0 },
+    channels: null,
+    channelDelayMs: { left: 0, right: 0 },
+    roomTarget,
+    correctLevel: false,
+  }
+}
+
+/**
+ * Re-design a saved room profile toward another room target from its stored
+ * measurements. Nothing is written; the UI shows the result to compare.
+ */
+export async function roomRedesign(
+  profileId: string,
+  roomTarget: RoomTargetSpec,
+): Promise<RoomDesignResult> {
+  if (isTauri) {
+    return invokeRoom<RoomDesignResult>('room_redesign', { profileId, roomTarget })
+  }
+  return browserRedesign(profileId, roomTarget)
+}
+
+/**
+ * Re-design toward `roomTarget`, save the new filters into the room and
+ * speaker profiles, and apply them when this profile is active.
+ */
+export async function roomApplyTarget(
+  profileId: string,
+  roomTarget: RoomTargetSpec,
+): Promise<Profile> {
+  if (isTauri) {
+    return invokeRoom<Profile>('room_apply_target', { profileId, roomTarget })
+  }
+  const design = browserRedesign(profileId, roomTarget)
+  const saved = browserProfile('Room', {
+    name: 'Room',
+    analysis: browserAnalysis('simulated', 'Browser mock of a saved room', design.measured, 48_000),
+    design,
+  })
+  if (saved.correction.mode === 'room') {
+    saved.id = profileId
+    saved.correction.profileId = profileId
+    saved.correction.target = roomTarget
+  }
+  return saved
 }
 
 /** Parse a microphone calibration file through nf-room in Tauri mode. */

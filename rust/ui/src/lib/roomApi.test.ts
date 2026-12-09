@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import {
+  roomAnalyzeCaptures,
+  roomApplyTarget,
+  roomRedesign,
+  roomTargetCatalog,
+  roomTargetCurve,
+  type RoomTargetSpec,
+} from './roomApi'
+import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
+
+function handles(count: number): string[] {
+  return Array.from({ length: count }, (_, index) => `survey-a/p${index}/left`)
+}
+
+const defaultTarget: RoomTargetSpec = {
+  preset: 'livingRoomWarm',
+  adaptiveSlopeDbPerOct: -0.7,
+  fineTune: { bassDb: 0, trebleDb: 0 },
+  nightAmount: 0,
+  dialogue: false,
+}
+
+describe('room target browser mocks', () => {
+  it('lists a catalog with exactly one default card', async () => {
+    const catalog = await roomTargetCatalog()
+    expect(catalog.length).toBeGreaterThan(0)
+    expect(catalog.filter((entry) => entry.default).map((entry) => entry.id)).toEqual([
+      'livingRoomWarm',
+    ])
+  })
+
+  it('draws the target as 96 points with 0 dB near 1 kHz', async () => {
+    const curve = await roomTargetCurve(defaultTarget)
+    expect(curve).toHaveLength(96)
+    expect(curve[0].hz).toBeCloseTo(20, 6)
+    expect(curve[95].hz).toBeCloseTo(20_000, 3)
+    expect(curve.every((point) => Number.isFinite(point.hz) && Number.isFinite(point.db))).toBe(
+      true,
+    )
+    const near1k = curve.reduce((best, point) =>
+      Math.abs(point.hz - 1000) < Math.abs(best.hz - 1000) ? point : best,
+    )
+    expect(Math.abs(near1k.db)).toBeLessThan(0.3)
+  })
+})
+
+describe('mock analysis convergence', () => {
+  it('tracks the capture count and settles once the change is below 0.3 dB', async () => {
+    const five = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(5) })
+    expect(five.convergence?.spots).toBe(5)
+    // 1.5 / 5 = 0.3 exactly, so the first settled capture count is 6.
+    expect(five.convergence?.changeDb).toBeCloseTo(0.3, 12)
+
+    const six = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(6) })
+    expect(six.convergence?.settled).toBe(true)
+    expect(six.convergence?.changeDb).toBeLessThan(0.3)
+  })
+
+  it('reports no change below two captures and hits the cap at fifteen', async () => {
+    const one = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(1) })
+    expect(one.convergence?.changeDb).toBeNull()
+    expect(one.convergence?.settled).toBe(false)
+
+    const fifteen = await roomAnalyzeCaptures({ surveyId: 'survey-a', handles: handles(15) })
+    expect(fifteen.convergence?.atCap).toBe(true)
+  })
+})
+
+describe('target redesign browser mocks', () => {
+  it('previews a design and applies it without a desktop shell', async () => {
+    const design = await roomRedesign('room-living-room', defaultTarget)
+    expect(design.roomTarget).toEqual(defaultTarget)
+    expect(design.target).toHaveLength(design.measured.length)
+    expect(design.target.every((point) => Number.isFinite(point.db))).toBe(true)
+
+    const profile = await roomApplyTarget('room-living-room', defaultTarget)
+    expect(profile.id).toBe('room-living-room')
+    expect(profile.correction.mode).toBe('room')
+    if (profile.correction.mode === 'room') {
+      expect(profile.correction.target).toEqual(defaultTarget)
+    }
+  })
+})
+
+describe('tracking browser mocks', () => {
+  it('resolve without effect and subscribe with a no-op unsubscribe', async () => {
+    await expect(trackingStart(1.0, 1.1)).resolves.toBeUndefined()
+    await expect(trackingHold(0)).resolves.toBeUndefined()
+    await expect(trackingHold(1)).resolves.toBeUndefined()
+    await expect(trackingStop()).resolves.toBeUndefined()
+
+    let notices = 0
+    const unsubscribe = await onTracking(() => {
+      notices += 1
+    })
+    unsubscribe()
+    expect(notices).toBe(0)
+  })
+})

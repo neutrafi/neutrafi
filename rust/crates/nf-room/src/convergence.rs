@@ -14,7 +14,8 @@ pub const MIN_SPOTS: usize = 5;
 pub const MAX_SPOTS: usize = 15;
 
 /// Convergence after the newest capture.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Convergence {
     /// Number of captures.
     pub spots: usize,
