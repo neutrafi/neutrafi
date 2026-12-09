@@ -1,5 +1,6 @@
 name: Feature request
-description: Suggest an improvement to monitor control.
+description: Suggest an improvement to Neutrafi.
+labels: [enhancement, needs-triage]
 body:
   - type: textarea
     id: problem

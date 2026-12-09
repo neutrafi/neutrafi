@@ -1,0 +1,61 @@
+name: Bug report
+description: Something in the desktop app, plugin or phone companion does not work as expected.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For dropouts, routing or device problems, use the **Audio or device issue** form instead.
+        For security vulnerabilities, follow SECURITY.md and do not open a public issue.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Desktop app, Monitor Correction plugin (DAW), Phone companion, Command-line tool, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Neutrafi version or commit
+      placeholder: 0.1.0 or a commit hash
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Operating system and version
+      description: For the plugin, also name the DAW and its version. For the phone companion, name the phone model.
+      placeholder: macOS 26.1 (Apple silicon)
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or diagnostics
+      description: Copy diagnostics from Settings. Review device names before sharing; do not attach audio.
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true

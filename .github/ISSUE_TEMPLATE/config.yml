@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/neutrafi/neutrafi/security/advisories/new
+    about: Report vulnerabilities privately. Never open a public issue for them.
+  - name: Question or help
+    url: https://github.com/neutrafi/neutrafi/discussions/categories/q-a
+    about: Ask how to set up or use Neutrafi in Discussions.

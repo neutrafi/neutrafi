@@ -1,0 +1,50 @@
+# Version updates are paused while the repository is private:
+# `open-pull-requests-limit: 0` stops Dependabot from opening pull requests.
+# Delete every `open-pull-requests-limit: 0` line when the repository goes public.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /rust
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /rust/ui
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+    groups:
+      ui:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directory: /mobile
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+    groups:
+      mobile:
+        patterns: ["*"]
+    # Expo pins these to the SDK; upgrade them with `npx expo install --fix`
+    # as part of an Expo SDK upgrade instead.
+    ignore:
+      - dependency-name: "expo"
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: "react"
+      - dependency-name: "react-dom"
+      - dependency-name: "react-native"
+      - dependency-name: "react-native-*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    open-pull-requests-limit: 0
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

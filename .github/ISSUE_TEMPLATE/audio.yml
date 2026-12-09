@@ -1,11 +1,19 @@
 name: Audio or device issue
 description: Report a dropout, crash, routing problem, or device qualification result.
+labels: [bug, area:audio, needs-triage]
 body:
+  - type: input
+    id: version
+    attributes:
+      label: Neutrafi version or commit
+      placeholder: 0.1.0 or a commit hash
+    validations:
+      required: true
   - type: textarea
     id: system
     attributes:
-      label: Mac and audio hardware
-      description: Mac model, macOS version, interface model and driver version.
+      label: Computer and audio hardware
+      description: Computer model, OS and version, CPU architecture, interface model and driver version.
     validations:
       required: true
   - type: textarea
