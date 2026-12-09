@@ -1,0 +1,14 @@
+# Normalize text files to LF in the repository and on checkout, on every OS.
+* text=auto eol=lf
+
+# Binary assets: never diff or convert line endings.
+*.png binary
+*.jpg binary
+*.icns binary
+*.ico binary
+*.woff2 binary
+*.wav binary
+*.figcraft binary
+
+# Vendored upstream code: keep it out of GitHub language stats.
+rust/third_party/** linguist-vendored
