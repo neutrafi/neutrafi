@@ -55,6 +55,15 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod v1_3;
+
+pub use v1_3::{
+    LocateBand, MicFrame, MicStreamRequest, MicStreamStop, MotionState, PositionUpdate,
+    RemoteAction, RemoteActionId, RemoteView, RemoteViewId, StreamPurpose, Tracking,
+    MAX_MIC_FRAME_SAMPLES, MAX_MIC_STREAM_SECONDS, MAX_REMOTE_ACTIONS, MIC_FRAME_HEADER_LEN,
+    MIC_FRAME_MAGIC, MIC_STREAM_SAMPLE_RATE_HZ, MIN_MIC_FRAME_SAMPLES,
+};
+
 /// Value of the `protocol` envelope field.
 pub const PROTOCOL_NAME: &str = "neutrafi.remote";
 /// Current wire schema version.
@@ -107,6 +116,12 @@ pub enum MessageBody {
     CaptureUpload(CaptureUpload),
     CaptureResult(CaptureResult),
     SurveyEnded(SurveyEnded),
+    RemoteView(RemoteView),
+    RemoteAction(RemoteAction),
+    MicStreamRequest(MicStreamRequest),
+    MicStreamStop(MicStreamStop),
+    PositionUpdate(PositionUpdate),
+    MotionState(MotionState),
 }
 
 impl MessageBody {
@@ -133,6 +148,12 @@ impl MessageBody {
             Self::CaptureUpload(_) => "capture_upload",
             Self::CaptureResult(_) => "capture_result",
             Self::SurveyEnded(_) => "survey_ended",
+            Self::RemoteView(_) => "remote_view",
+            Self::RemoteAction(_) => "remote_action",
+            Self::MicStreamRequest(_) => "mic_stream_request",
+            Self::MicStreamStop(_) => "mic_stream_stop",
+            Self::PositionUpdate(_) => "position_update",
+            Self::MotionState(_) => "motion_state",
         }
     }
 }
@@ -196,6 +217,12 @@ impl Message {
             MessageBody::CaptureUpload(upload) => upload.validate(),
             MessageBody::CaptureResult(result) => result.validate(),
             MessageBody::SurveyEnded(ended) => ended.validate(),
+            MessageBody::RemoteView(view) => view.validate(),
+            MessageBody::RemoteAction(action) => action.validate(),
+            MessageBody::MicStreamRequest(request) => request.validate(),
+            MessageBody::MicStreamStop(stop) => stop.validate(),
+            MessageBody::PositionUpdate(update) => update.validate(),
+            MessageBody::MotionState(motion) => motion.validate(),
         }
     }
 }
@@ -217,11 +244,11 @@ pub enum ProtocolError {
     Invalid(String),
 }
 
-fn invalid(field: &str, reason: &str) -> ProtocolError {
+pub(crate) fn invalid(field: &str, reason: &str) -> ProtocolError {
     ProtocolError::Invalid(format!("{field} {reason}"))
 }
 
-fn validate_message_id(id: &str) -> Result<(), ProtocolError> {
+pub(crate) fn validate_message_id(id: &str) -> Result<(), ProtocolError> {
     if id.is_empty() || id.len() > 64 {
         return Err(invalid("id", "must be 1..=64 characters"));
     }
@@ -261,7 +288,12 @@ fn validate_sha256(value: &str) -> Result<(), ProtocolError> {
     Ok(())
 }
 
-fn validate_finite(field: &str, value: f64, min: f64, max: f64) -> Result<(), ProtocolError> {
+pub(crate) fn validate_finite(
+    field: &str,
+    value: f64,
+    min: f64,
+    max: f64,
+) -> Result<(), ProtocolError> {
     if !value.is_finite() || !(min..=max).contains(&value) {
         return Err(invalid(
             field,
@@ -291,6 +323,7 @@ pub struct Hello {
     /// Phone platform.
     pub platform: Platform,
     /// Capabilities the app can use.
+    #[serde(deserialize_with = "known_capabilities")]
     pub capabilities: Vec<Capability>,
 }
 
@@ -319,6 +352,7 @@ pub struct HelloAck {
     /// Auth methods the server accepts.
     pub auth_methods: Vec<AuthMethod>,
     /// Server capabilities.
+    #[serde(deserialize_with = "known_capabilities")]
     pub capabilities: Vec<Capability>,
 }
 
@@ -395,6 +429,7 @@ pub struct AuthOk {
     /// Desktop identity.
     pub desktop: DesktopInfo,
     /// Effective capabilities for this session.
+    #[serde(deserialize_with = "known_capabilities")]
     pub capabilities: Vec<Capability>,
     /// Room survey this phone was measuring, when the desktop can continue it.
     /// Additive: older phones ignore it and the desktop omits it when there is
@@ -1206,6 +1241,25 @@ pub enum Capability {
     Control,
     /// Join a survey as a phone microphone.
     SurveyMic,
+    /// The phone can act as a remote for the desktop calibration flow (v1.3).
+    RemoteActions,
+    /// Continuous phone-mic audio in binary frames (v1.3).
+    MicStream,
+    /// The phone reports when it is held still (v1.3).
+    Motion,
+}
+
+/// Deserialize a capability list, ignoring names this build does not know
+/// (protocol v1.3 §1). Every other enum stays strict.
+fn known_capabilities<'de, D>(deserializer: D) -> Result<Vec<Capability>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let names: Vec<String> = Vec::deserialize(deserializer)?;
+    Ok(names
+        .into_iter()
+        .filter_map(|name| serde_json::from_value(Value::String(name)).ok())
+        .collect())
 }
 
 /// How a client authenticates.
@@ -1317,4 +1371,6 @@ pub enum ErrorCode {
     MessageTooLarge,
     /// Unexpected desktop failure.
     Internal,
+    /// `remote_action.revision` is older than the current view; retryable (v1.3).
+    StaleView,
 }
