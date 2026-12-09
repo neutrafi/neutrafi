@@ -45,7 +45,7 @@ use nf_room::{
 use serde::{Deserialize, Serialize};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -117,12 +117,29 @@ pub struct PlaybackReport {
 }
 
 /// A callback that plays one sweep and blocks until the timeline finishes.
-/// The flag keeps the live correction running (a verification sweep).
+/// The flag keeps the live correction running (a verification sweep). The
+/// sink stops early once the [`SweepStop`] is set.
 ///
 /// [`SurveyHub`] runs it on a worker thread, so the remote protocol task never
-/// blocks for the sweep duration.
+/// blocks for the sweep duration. It never runs two sweeps at once.
 pub type SweepPlaybackSink =
-    Arc<dyn Fn(SweepSettings, bool) -> Result<PlaybackReport, String> + Send + Sync>;
+    Arc<dyn Fn(SweepSettings, bool, SweepStop) -> Result<PlaybackReport, String> + Send + Sync>;
+
+/// Set when the desktop stops waiting for a capture whose sweep may be playing.
+#[derive(Debug, Clone, Default)]
+pub struct SweepStop(Arc<AtomicBool>);
+
+impl SweepStop {
+    /// Ask the playing sweep to stop.
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether the sweep should stop.
+    pub fn is_stopped(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
 
 /// Raw phone samples at or above this count as clipped, as for a wired mic.
 const CLIP_LEVEL: f32 = 0.99;
@@ -180,6 +197,8 @@ struct PendingCapture {
     sweep: SweepSettings,
     phase: CapturePhase,
     reply: SyncSender<Result<PhoneCaptureDone, SurveyError>>,
+    /// Stops this request's sweep if it is still playing.
+    stop: SweepStop,
 }
 
 impl PendingCapture {
@@ -874,14 +893,17 @@ impl ActiveSurvey {
             sweep,
             phase: CapturePhase::Ready,
             reply,
+            stop: SweepStop::default(),
         });
         Ok((request, outcome))
     }
 
-    /// Stop waiting for the requested capture with `error`. Returns the wire
-    /// point id of the request that was waiting, if any.
+    /// Stop waiting for the requested capture with `error`, and stop its
+    /// sweep if one is playing. Returns the wire point id of the request that
+    /// was waiting, if any.
     pub fn cancel_pending(&mut self, error: SurveyError) -> Option<String> {
         let pending = self.pending.take()?;
+        pending.stop.stop();
         let request_id = pending.request_id.clone();
         pending.finish(Err(error));
         Some(request_id)
@@ -1013,7 +1035,8 @@ impl ActiveSurvey {
     }
 
     /// The phone has started recording the requested capture: play the sweep.
-    /// Returns the sweep and whether the live correction stays on.
+    /// Returns the sweep, whether the live correction stays on, and the flag
+    /// that stops it.
     ///
     /// Idempotent while playback/upload is already in flight, so a retried
     /// `capture_ready` does not start a second sweep.
@@ -1021,7 +1044,7 @@ impl ActiveSurvey {
         &mut self,
         survey_id: &str,
         point_id: &str,
-    ) -> Result<Option<(SweepSettings, bool)>, BackendError> {
+    ) -> Result<Option<(SweepSettings, bool, SweepStop)>, BackendError> {
         if survey_id != self.survey_id || self.completed {
             return Err(BackendError::survey_not_active());
         }
@@ -1044,6 +1067,7 @@ impl ActiveSurvey {
         Ok(Some((
             pending.sweep.clone(),
             pending.ask.keep_live_processing,
+            pending.stop.clone(),
         )))
     }
 
@@ -1264,6 +1288,9 @@ pub struct SurveyHub {
     event_sink: Mutex<Option<SurveyEventSink>>,
     capture_sink: Mutex<Option<PhoneCaptureSink>>,
     playback_sink: Mutex<Option<SweepPlaybackSink>>,
+    /// Held while a sweep plays, so a sweep for a new request waits until a
+    /// cancelled one has stopped and restored live processing.
+    sweeping: Arc<Mutex<()>>,
 }
 
 impl std::fmt::Debug for SurveyHub {
@@ -1285,6 +1312,7 @@ impl SurveyHub {
             event_sink: Mutex::new(None),
             capture_sink: Mutex::new(None),
             playback_sink: Mutex::new(None),
+            sweeping: Arc::new(Mutex::new(())),
         })
     }
 
@@ -1527,7 +1555,7 @@ impl SurveyHub {
                 survey.playback_sink.clone(),
             )
         };
-        let Some((sweep, keep_live_processing)) = started else {
+        let Some((sweep, keep_live_processing, stop)) = started else {
             return Ok(());
         };
         let hub = Arc::clone(self);
@@ -1549,9 +1577,18 @@ impl SurveyHub {
             }));
             return Ok(());
         };
+        let sweeping = Arc::clone(&self.sweeping);
         std::thread::Builder::new()
             .name("nf-survey-sweep".to_string())
-            .spawn(move || finish(sink(sweep, keep_live_processing)))
+            .spawn(move || {
+                let _one_at_a_time = sweeping.lock().unwrap_or_else(|poison| poison.into_inner());
+                let result = if stop.is_stopped() {
+                    Err("The desktop cancelled this capture.".to_string())
+                } else {
+                    sink(sweep, keep_live_processing, stop)
+                };
+                finish(result)
+            })
             .map_err(|error| {
                 BackendError::internal(format!("cannot start sweep playback: {error}"))
             })?;
@@ -1972,7 +2009,7 @@ mod tests {
         let hub = SurveyHub::new(&root);
         let played = Arc::new(AtomicUsize::new(0));
         let play_count = Arc::clone(&played);
-        hub.set_playback_sink(Arc::new(move |settings, keep_live| {
+        hub.set_playback_sink(Arc::new(move |settings, keep_live, _stop| {
             assert_eq!(settings.output_route, Some(vec![3]));
             assert!(keep_live, "a verification sweep keeps the new filter on");
             play_count.fetch_add(1, Ordering::SeqCst);
@@ -2022,6 +2059,77 @@ mod tests {
         }
         assert_eq!(phase(), Some(CapturePhase::Uploading));
         assert_eq!(played.load(Ordering::SeqCst), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cancelling_stops_the_playing_sweep_before_the_next_one_starts() {
+        let root = restart_root("cancel-sweep");
+        let hub = SurveyHub::new(&root);
+        // Each sweep runs until it is stopped; the log records start and end.
+        let log = Arc::new(Mutex::new(Vec::<String>::new()));
+        let sink_log = Arc::clone(&log);
+        hub.set_playback_sink(Arc::new(move |settings, _keep_live, stop| {
+            sink_log.lock().unwrap().push("start".to_string());
+            for _ in 0..400 {
+                if stop.is_stopped() {
+                    sink_log.lock().unwrap().push("stopped".to_string());
+                    return Err("cancelled".to_string());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            sink_log.lock().unwrap().push("finished".to_string());
+            Ok(PlaybackReport {
+                start_host_time_ns: None,
+                started_at_ms: unix_ms(),
+                duration_ms: settings.capture_duration_ms(),
+            })
+        }));
+        let snapshot = hub
+            .start_with_sweep(
+                Some("Cancel".to_string()),
+                Some(3),
+                SweepSettings::default(),
+            )
+            .unwrap();
+        hub.join("phone-test", None, SurveyRole::PhoneMic).unwrap();
+        let wait_for = |entries: usize| {
+            for _ in 0..400 {
+                if log.lock().unwrap().len() >= entries {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            log.lock().unwrap().clone()
+        };
+
+        let (first, first_reply) = hub
+            .request_capture(ask("p0", CaptureChannel::Left))
+            .unwrap();
+        hub.capture_ready(&snapshot.survey_id, &first.point_id)
+            .unwrap();
+        assert_eq!(wait_for(1), ["start"]);
+        assert_eq!(
+            hub.cancel_capture(SurveyError::CaptureCancelled),
+            Some((snapshot.survey_id.clone(), first.point_id.clone()))
+        );
+        assert!(matches!(
+            first_reply.recv().unwrap(),
+            Err(SurveyError::CaptureCancelled)
+        ));
+
+        // The next request's sweep starts only after the cancelled one stopped.
+        let (second, _second_reply) = hub
+            .request_capture(ask("p0", CaptureChannel::Left))
+            .unwrap();
+        assert_ne!(second.point_id, first.point_id);
+        hub.capture_ready(&snapshot.survey_id, &second.point_id)
+            .unwrap();
+        assert_eq!(wait_for(3), ["start", "stopped", "start"]);
+
+        // Stopping the survey stops the sweep that is playing.
+        hub.stop(SurveyEndReason::DesktopEnded).unwrap();
+        assert_eq!(wait_for(4), ["start", "stopped", "start", "stopped"]);
         let _ = std::fs::remove_dir_all(root);
     }
 

@@ -31,7 +31,7 @@ use nf_remote_server::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -511,12 +511,13 @@ impl RemoteManager {
         #[cfg(target_os = "macos")]
         {
             let playback_app = app.clone();
-            surveys.set_playback_sink(Arc::new(move |settings, keep_live_processing| {
+            surveys.set_playback_sink(Arc::new(move |settings, keep_live_processing, stop| {
                 // The player plays one thing at a time, and clicks would spoil
                 // the capture: pause locating around the sweep.
                 let manager = MANAGER.get();
                 let paused = manager.and_then(|manager| manager.pause_clicks());
-                let report = play_survey_sweep(&playback_app, settings, keep_live_processing);
+                let report =
+                    play_survey_sweep(&playback_app, settings, keep_live_processing, &stop);
                 if let (Some(manager), Some(stream)) = (manager, paused) {
                     manager.resume_clicks(&playback_app, stream);
                 }
@@ -654,10 +655,11 @@ fn play_survey_sweep(
     app: &AppHandle,
     settings: neutrafi_desktop::survey_session::SweepSettings,
     keep_live_processing: bool,
+    stop: &neutrafi_desktop::survey_session::SweepStop,
 ) -> Result<PlaybackReport, String> {
     use nf_audio_macos::{
-        play_sweep, OutputRoute, PlaybackOptions, SweepPlaybackConfig, DEFAULT_PLAYBACK_LEVEL_DBFS,
-        DEFAULT_PLAYBACK_PRE_ROLL_S,
+        play_sweep, CancelToken, OutputRoute, PlaybackOptions, SweepPlaybackConfig,
+        DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
     };
 
     let output_uid = nf_audio_macos::default_output_uid().map_err(|error| error.to_string())?;
@@ -679,11 +681,34 @@ fn play_survey_sweep(
         tail_s: f64::from(settings.tail_ms) / 1_000.0,
         timing_marks: true,
     };
-    let mut options = PlaybackOptions::new().with_hook(hook);
+    let cancel = CancelToken::new();
+    let mut options = PlaybackOptions::new()
+        .with_hook(hook)
+        .with_cancel(cancel.clone());
     if let Some(route) = settings.output_route {
         options = options.with_output_route(OutputRoute::Channels(route));
     }
-    let result = play_sweep(&config, options).map_err(|error| error.to_string())?;
+    // A cancelled, timed-out or abandoned capture stops its sweep the way the
+    // wired cancel does: playback ends early and restores live processing.
+    let playing = AtomicBool::new(true);
+    let result = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while playing.load(Ordering::SeqCst) {
+                if stop.is_stopped() {
+                    cancel.cancel();
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let result = play_sweep(&config, options);
+        playing.store(false, Ordering::SeqCst);
+        result
+    })
+    .map_err(|error| error.to_string())?;
+    if stop.is_stopped() {
+        return Err("The desktop cancelled this capture.".to_string());
+    }
     let duration_ms =
         (result.total_frames as u64 * 1_000 / u64::from(settings.sample_rate_hz.max(1))) as u32;
     Ok(PlaybackReport {
