@@ -117,22 +117,24 @@ export function MeasureStep({ state, engine, onCancel }: StepProps & { onCancel:
           </p>
         )}
         {warnings.length > 0 && (
-          <ul
-            className="nf-notice mt-2 space-y-1 px-3 py-2"
-            data-tone="warning"
-            data-testid="capture-warnings"
-            role="status"
-          >
-            {warnings.map((warning) => (
-              <li key={warning.code} className="flex items-start gap-1.5 text-[11px] leading-4">
-                <AlertTriangle
-                  className="mt-0.5 h-3 w-3 shrink-0 text-[var(--nf-color-feedback-warning)]"
-                  aria-hidden="true"
-                />
-                {warning.message}
-              </li>
-            ))}
-          </ul>
+          // The live region wraps the list so the items keep their list semantics.
+          <div role="status">
+            <ul
+              className="nf-notice mt-2 space-y-1 px-3 py-2"
+              data-tone="warning"
+              data-testid="capture-warnings"
+            >
+              {warnings.map((warning) => (
+                <li key={warning.code} className="flex items-start gap-1.5 text-[11px] leading-4">
+                  <AlertTriangle
+                    className="mt-0.5 h-3 w-3 shrink-0 text-[var(--nf-color-feedback-warning)]"
+                    aria-hidden="true"
+                  />
+                  {warning.message}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
           <Button
