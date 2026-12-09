@@ -37,6 +37,9 @@ pub struct SweepPlaybackConfig {
     pub pre_roll_s: f64,
     /// Silence after the sweep (the room tail).
     pub tail_s: f64,
+    /// Play a timing mark before and after the sweep (`nf_room::timing`), so a
+    /// phone on its own clock can measure and undo drift.
+    pub timing_marks: bool,
 }
 
 impl Default for SweepPlaybackConfig {
@@ -52,6 +55,7 @@ impl Default for SweepPlaybackConfig {
             level_dbfs: DEFAULT_PLAYBACK_LEVEL_DBFS,
             pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
             tail_s: super::DEFAULT_TAIL_S,
+            timing_marks: false,
         }
     }
 }
@@ -115,16 +119,26 @@ pub struct PlaybackPlan {
     pub pre_roll_frames: usize,
     pub sweep_frames: usize,
     pub tail_frames: usize,
-    /// Level-scaled timeline: pre-roll silence, the sweep, then the tail.
+    /// Level-scaled timeline: pre-roll, the sweep, then the tail. With timing
+    /// marks, the pre-roll ends with the first mark and the tail starts with
+    /// the second.
     pub playback: Vec<f32>,
 }
 
 impl PlaybackPlan {
     fn build(config: &SweepPlaybackConfig, sweep: &Sweep) -> Result<Self, MeasureError> {
         let sample_rate = config.sample_rate;
-        let pre_roll_frames = frames(config.pre_roll_s, sample_rate);
-        let tail_frames = frames(config.tail_s, sample_rate);
+        let marked = config
+            .timing_marks
+            .then(|| nf_room::timing::marked_sweep(sweep));
+        let (excitation, lead_frames): (&[f64], usize) = match &marked {
+            Some(marked) => (&marked.samples, marked.sweep_start),
+            None => (sweep.samples(), 0),
+        };
+        let pre_roll_frames = frames(config.pre_roll_s, sample_rate).saturating_add(lead_frames);
         let sweep_frames = sweep.len();
+        let tail_frames = frames(config.tail_s, sample_rate)
+            .saturating_add(excitation.len() - lead_frames - sweep_frames);
         let total_frames = pre_roll_frames
             .saturating_add(sweep_frames)
             .saturating_add(tail_frames);
@@ -142,8 +156,9 @@ impl PlaybackPlan {
         }
         let amplitude = config.amplitude();
         let mut playback = vec![0.0_f32; total_frames];
-        for (index, sample) in sweep.samples().iter().enumerate() {
-            playback[pre_roll_frames + index] = (*sample as f32) * amplitude;
+        let start = pre_roll_frames - lead_frames;
+        for (index, sample) in excitation.iter().enumerate() {
+            playback[start + index] = (*sample as f32) * amplitude;
         }
         Ok(Self {
             output_uid: config.output_uid.clone(),
@@ -484,6 +499,7 @@ mod tests {
             level_dbfs: -12.0,
             pre_roll_s: 0.05,
             tail_s: 0.05,
+            timing_marks: false,
         }
     }
 
@@ -536,6 +552,25 @@ mod tests {
         assert_eq!(result.total_frames, 14_400);
         assert_eq!(plan_frames.load(Ordering::SeqCst), 14_400);
         assert_eq!(result.start_host_time_ns, Some(123_456_789));
+    }
+
+    #[test]
+    fn timing_marks_surround_the_sweep() {
+        let fake = FakePlayback::default();
+        let config = SweepPlaybackConfig {
+            timing_marks: true,
+            ..config()
+        };
+        let result =
+            play_sweep(&config, PlaybackOptions::new().with_backend(Box::new(fake))).unwrap();
+        // 50 ms pre-roll + first mark and 0.3 s gap; 0.2 s sweep; 2.2 s gap + 20 ms mark + 50 ms tail.
+        assert_eq!(result.pre_roll_frames, 2_400 + 14_400);
+        assert_eq!(result.sweep_frames, 9_600);
+        assert_eq!(result.tail_frames, 105_600 + 960 + 2_400);
+        assert_eq!(
+            result.total_frames,
+            result.pre_roll_frames + result.sweep_frames + result.tail_frames
+        );
     }
 
     #[test]

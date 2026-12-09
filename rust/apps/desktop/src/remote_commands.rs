@@ -467,6 +467,7 @@ fn play_survey_sweep(
         level_dbfs: DEFAULT_PLAYBACK_LEVEL_DBFS,
         pre_roll_s: DEFAULT_PLAYBACK_PRE_ROLL_S,
         tail_s: f64::from(settings.tail_ms) / 1_000.0,
+        timing_marks: true,
     };
     let mut options = PlaybackOptions::new().with_hook(hook);
     if let Some(route) = settings.output_route {

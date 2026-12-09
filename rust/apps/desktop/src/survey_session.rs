@@ -66,6 +66,9 @@ pub const DEFAULT_CAPTURE_TAIL_MS: u32 = 1_000;
 /// desktop actually starting playback. The desktop locates the sweep by peak
 /// picking, so this only has to be generous, not exact.
 pub const DEFAULT_SYNC_MARGIN_MS: u32 = 2_000;
+/// Extra recording for the timing marks around the sweep: the first mark's
+/// lead, the gap before the second mark and the mark itself.
+pub const TIMING_MARKS_MS: u32 = 2_520;
 
 static NEXT_SURVEY: AtomicU64 = AtomicU64::new(1);
 
@@ -174,9 +177,13 @@ impl SweepSettings {
 
     /// Duration the phone records: the sweep, the room tail and an unknown
     /// start-time margin. The start-time margin is why the desktop never trusts
-    /// the phone's first sample as the sweep onset.
+    /// the phone's first sample as the sweep onset. It includes the timing
+    /// marks the desktop plays around the sweep.
     pub fn capture_duration_ms(&self) -> u32 {
-        (self.duration_s * 1_000.0).round() as u32 + self.tail_ms + DEFAULT_SYNC_MARGIN_MS
+        (self.duration_s * 1_000.0).round() as u32
+            + self.tail_ms
+            + DEFAULT_SYNC_MARGIN_MS
+            + TIMING_MARKS_MS
     }
 
     fn spec(&self) -> SweepSpec {
@@ -1021,21 +1028,54 @@ impl ActiveSurvey {
         })?;
         let located = locate_response(deconvolution.aligned(), CAPTURE_SAMPLE_RATE_HZ)
             .map_err(BackendError::capture_rejected)?;
-        let ir = located.ir.clone();
-        let drift = estimate_capture_drift(
+        // Timing marks around the sweep give the phone's clock drift; undo it
+        // and measure again. Without marks, fall back to the sweep estimate.
+        let marked = nf_room::timing::marked_sweep(&sweep);
+        let corrected = nf_room::timing::mark_drift(
             &recording,
-            &sweep,
+            &marked,
             located.peak_delay_samples,
             CAPTURE_SAMPLE_RATE_HZ,
-        );
+        )
+        .and_then(|found| {
+            let resampled = nf_room::timing::undo_clock_drift(&recording, found.ppm)?;
+            let deconvolution = sweep.deconvolve(&resampled).ok()?;
+            let located = locate_response(deconvolution.aligned(), CAPTURE_SAMPLE_RATE_HZ).ok()?;
+            let nominal = (marked.mark_starts[1] - marked.mark_starts[0]) as f64;
+            Some((
+                located,
+                CaptureDrift {
+                    ppm: found.ppm,
+                    measured_span_samples: nominal * found.clock_ratio,
+                    nominal_span_samples: nominal,
+                },
+            ))
+        });
+        let drift_corrected = corrected.is_some();
+        let (located, drift) = match corrected {
+            Some((located, drift)) => (located, Some(drift)),
+            None => {
+                let drift = estimate_capture_drift(
+                    &recording,
+                    &sweep,
+                    located.peak_delay_samples,
+                    CAPTURE_SAMPLE_RATE_HZ,
+                );
+                (located, drift)
+            }
+        };
+        let ir = located.ir.clone();
         let drift_ppm = drift.map(|drift| drift.ppm);
         let drift_ms = drift.map(|drift| drift.drift_ms(self.sweep.duration_s));
-        let warning = drift.filter(CaptureDrift::is_high).map(|drift| {
-            format!(
-                "Clock drift {:.0} ppm is above the {:.0} ppm threshold; timing and phase may be less accurate.",
-                drift.ppm, DRIFT_WARN_PPM
-            )
-        });
+        // A drift the marks corrected no longer costs timing or phase.
+        let warning = drift
+            .filter(|drift| !drift_corrected && drift.is_high())
+            .map(|drift| {
+                format!(
+                    "Clock drift {:.0} ppm is above the {:.0} ppm threshold; timing and phase may be less accurate.",
+                    drift.ppm, DRIFT_WARN_PPM
+                )
+            });
         let accepted_at_ms = unix_ms();
         if let Some(sink) = &self.capture_sink {
             sink(PhoneCapture {
@@ -1587,7 +1627,7 @@ mod tests {
     fn sweep_settings_request_the_protocol_duration() {
         let sweep = SweepSettings::default();
         sweep.validate().unwrap();
-        assert_eq!(sweep.capture_duration_ms(), 7_000);
+        assert_eq!(sweep.capture_duration_ms(), 9_520);
     }
 
     #[test]
@@ -1634,7 +1674,7 @@ mod tests {
     }
 
     fn simulate_phone_capture(
-        sweep: &Sweep,
+        samples: &[f64],
         duration_ms: u32,
         latency_ms: f64,
         drift_ppm: f64,
@@ -1652,7 +1692,6 @@ mod tests {
             (state as f64 / u64::MAX as f64) * 2.0 - 1.0
         };
         let mut recording = vec![0.0_f32; total];
-        let samples = sweep.samples();
         for (index, slot) in recording.iter_mut().enumerate() {
             let position = (index as f64 - latency) / scale;
             let signal = if position >= 0.0 && position < (samples.len() - 1) as f64 {
@@ -1706,9 +1745,9 @@ mod tests {
         ];
         for (case, (latency_ms, drift_ppm)) in cases.into_iter().enumerate() {
             let request = survey.capture_request().expect("current request");
-            assert_eq!(request.duration_ms, 3_500);
+            assert_eq!(request.duration_ms, 6_020);
             let recording = simulate_phone_capture(
-                &sweep,
+                sweep.samples(),
                 request.duration_ms,
                 latency_ms,
                 drift_ppm,
@@ -1765,6 +1804,68 @@ mod tests {
             );
         }
         assert!(survey.completed());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn timing_marks_correct_phone_drift() {
+        let root = std::env::temp_dir().join(format!(
+            "nf-survey-marks-{}-{}",
+            std::process::id(),
+            unix_ms()
+        ));
+        let settings = SweepSettings {
+            duration_s: 1.0,
+            fade_s: 0.005,
+            tail_ms: 500,
+            ..SweepSettings::default()
+        };
+        let mut survey =
+            ActiveSurvey::new(&root, "Phone marks", 4, settings.clone(), None, None, None).unwrap();
+        let sweep = Sweep::new(settings.spec()).unwrap();
+        let marked = nf_room::timing::marked_sweep(&sweep);
+        for (case, drift_ppm) in [140.0, -45.0].into_iter().enumerate() {
+            let request = survey.capture_request().expect("current request");
+            assert_eq!(request.duration_ms, 6_020);
+            let latency_ms = 120.0;
+            let recording = simulate_phone_capture(
+                &marked.samples,
+                request.duration_ms,
+                latency_ms,
+                drift_ppm,
+                0x3a7c + case as u64,
+            );
+            let capture = CapturedPoint {
+                survey_id: request.survey_id.clone(),
+                point_id: request.point_id.clone(),
+                sample_rate_hz: CAPTURE_SAMPLE_RATE_HZ,
+                samples: recording,
+                sha256: "0".repeat(64),
+            };
+            let outcome = survey.capture_complete(capture).expect("capture accepted");
+            assert!(outcome.result.accepted);
+            let ppm = outcome.result.metrics.drift_ppm.expect("drift ppm");
+            assert!(
+                (ppm - drift_ppm).abs() < 2.0,
+                "case {case}: drift {ppm}, expected {drift_ppm}"
+            );
+            assert!(
+                outcome.result.warning.is_none(),
+                "corrected drift must not warn"
+            );
+            let snapshot = survey.snapshot();
+            let record = snapshot.points[case]
+                .capture
+                .as_ref()
+                .expect("capture record");
+            let onset = record.onset_delay_samples.expect("onset delay");
+            // After correction the sweep starts where the playback clock put it.
+            let expected = latency_ms * 48.0 / (1.0 + drift_ppm * 1e-6) + marked.sweep_start as f64;
+            assert!(
+                (onset - expected).abs() < 24.0,
+                "case {case}: onset {onset} expected {expected}"
+            );
+        }
         let _ = fs::remove_dir_all(root);
     }
 

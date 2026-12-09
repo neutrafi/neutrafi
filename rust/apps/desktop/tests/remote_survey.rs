@@ -362,7 +362,7 @@ async fn phone_joins_uploads_and_the_capture_becomes_available() {
         other => panic!("expected capture_request, got {other:?}"),
     };
     assert_eq!(request.sample_rate_hz, 48_000);
-    assert_eq!(request.duration_ms, 3_500);
+    assert_eq!(request.duration_ms, 6_020);
     assert_eq!(request.max_chunk_bytes, 65_536);
 
     // The phone starts recording and reports ready; no output sink is installed
