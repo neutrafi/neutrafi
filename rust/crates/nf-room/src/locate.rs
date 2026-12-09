@@ -134,6 +134,250 @@ pub fn samples_to_metres(samples: f64, sample_rate: u32) -> f64 {
     samples / f64::from(sample_rate) * SPEED_OF_SOUND_M_S
 }
 
+/// Floor-plan geometry of the stereo pair for locating, in metres.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PairGeometry {
+    /// Left speaker on the floor plan (x, y).
+    pub left: [f64; 2],
+    /// Right speaker on the floor plan (x, y).
+    pub right: [f64; 2],
+    /// Height of the speakers' acoustic centres above the floor.
+    pub speaker_height_m: f64,
+    /// Assumed mic height: ear height at the seat.
+    pub ear_height_m: f64,
+    /// Any point on the listener's side of the speaker line.
+    pub listener_side: [f64; 2],
+}
+
+/// A mic position solved from two ranges.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fix {
+    /// Floor-plan x in metres.
+    pub x: f64,
+    /// Floor-plan y in metres.
+    pub y: f64,
+    /// How far the two ranges miss a common point, in metres (0 when they meet).
+    pub residual_m: f64,
+}
+
+/// Largest range mismatch [`solve_two_ranges`] accepts, in metres.
+pub const MAX_RANGE_RESIDUAL_M: f64 = 0.25;
+
+/// Solve the mic position from its distances to the left and right speakers.
+///
+/// Returns `None` for negative or non-finite ranges, speakers closer than
+/// 5 cm, or ranges that miss each other by more than
+/// [`MAX_RANGE_RESIDUAL_M`]. A smaller miss puts the fix on the speaker line.
+pub fn solve_two_ranges(geometry: &PairGeometry, left_m: f64, right_m: f64) -> Option<Fix> {
+    if !left_m.is_finite() || !right_m.is_finite() || left_m < 0.0 || right_m < 0.0 {
+        return None;
+    }
+    let [lx, ly] = geometry.left;
+    let [rx, ry] = geometry.right;
+    let spacing = (rx - lx).hypot(ry - ly);
+    if !spacing.is_finite() || spacing < 0.05 {
+        return None;
+    }
+    let (ux, uy) = ((rx - lx) / spacing, (ry - ly) / spacing);
+    let dz = geometry.speaker_height_m - geometry.ear_height_m;
+    let horizontal = |range: f64| (range * range - dz * dz).max(0.0).sqrt();
+    let (rho_l, rho_r) = (horizontal(left_m), horizontal(right_m));
+    let along = (rho_l * rho_l - rho_r * rho_r + spacing * spacing) / (2.0 * spacing);
+    let h_squared = rho_l * rho_l - along * along;
+    let (h, residual_m) = if h_squared >= 0.0 {
+        (h_squared.sqrt(), 0.0)
+    } else {
+        let gap = (spacing - rho_l - rho_r)
+            .max((rho_l - rho_r).abs() - spacing)
+            .max(0.0);
+        (0.0, gap)
+    };
+    if residual_m > MAX_RANGE_RESIDUAL_M {
+        return None;
+    }
+    let (nx, ny) = (-uy, ux);
+    let [sx, sy] = geometry.listener_side;
+    let sign = if (sx - lx) * nx + (sy - ly) * ny >= 0.0 {
+        1.0
+    } else {
+        -1.0
+    };
+    Some(Fix {
+        x: lx + along * ux + sign * h * nx,
+        y: ly + along * uy + sign * h * ny,
+        residual_m,
+    })
+}
+
+/// Whether the live dot follows the mic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrackingState {
+    /// Recent fixes agree; the dot is reliable.
+    Ok,
+    /// Fixes are missing or rejected; the dot is a guess.
+    Searching,
+    /// No fix for too long; the dot is frozen until the next fix.
+    Lost,
+}
+
+/// Settings for [`Tracker`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackerConfig {
+    /// 1-sigma error of one fix on each axis, in metres.
+    pub fix_sigma_m: f64,
+    /// White-acceleration spectral density in m²/s³: how briskly a hand moves.
+    pub accel_density: f64,
+    /// Fixes further than this many sigmas from the prediction are ignored.
+    pub gate_sigmas: f64,
+    /// After this long without an accepted fix the dot is lost and the next
+    /// fix restarts it.
+    pub lost_after_s: f64,
+    /// The dot is searching while its 1-sigma radius is above this, in metres.
+    pub searching_radius_m: f64,
+}
+
+impl Default for TrackerConfig {
+    fn default() -> Self {
+        Self {
+            fix_sigma_m: 0.03,
+            accel_density: 0.5,
+            gate_sigmas: 4.0,
+            lost_after_s: 1.5,
+            searching_radius_m: 0.15,
+        }
+    }
+}
+
+/// Smoothed position of the live dot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrackState {
+    /// Floor-plan x in metres.
+    pub x_m: f64,
+    /// Floor-plan y in metres.
+    pub y_m: f64,
+    /// 1-sigma radius in metres: sqrt of the summed x and y variances.
+    pub uncertainty_m: f64,
+    /// Tracking state.
+    pub tracking: TrackingState,
+}
+
+/// Constant-velocity Kalman filter on one axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Axis {
+    pos: f64,
+    vel: f64,
+    p00: f64,
+    p01: f64,
+    p11: f64,
+}
+
+impl Axis {
+    fn new(pos: f64, sigma: f64) -> Self {
+        Self {
+            pos,
+            vel: 0.0,
+            p00: sigma * sigma,
+            p01: 0.0,
+            p11: 0.25,
+        }
+    }
+
+    fn predict(&mut self, dt: f64, accel_density: f64) {
+        self.pos += self.vel * dt;
+        let p00 =
+            self.p00 + dt * (2.0 * self.p01 + dt * self.p11) + accel_density * dt.powi(3) / 3.0;
+        let p01 = self.p01 + dt * self.p11 + accel_density * dt * dt / 2.0;
+        let p11 = self.p11 + accel_density * dt;
+        self.p00 = p00;
+        self.p01 = p01;
+        self.p11 = p11;
+    }
+
+    fn update(&mut self, z: f64, r: f64) {
+        let s = self.p00 + r;
+        let k0 = self.p00 / s;
+        let k1 = self.p01 / s;
+        let innovation = z - self.pos;
+        self.pos += k0 * innovation;
+        self.vel += k1 * innovation;
+        let (p00, p01, p11) = (self.p00, self.p01, self.p11);
+        self.p00 = (1.0 - k0) * p00;
+        self.p01 = (1.0 - k0) * p01;
+        self.p11 = p11 - k1 * p01;
+    }
+}
+
+/// Smooths fixes into the live dot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tracker {
+    config: TrackerConfig,
+    axes: Option<[Axis; 2]>,
+    since_fix_s: f64,
+}
+
+impl Tracker {
+    /// A tracker with no position yet.
+    pub fn new(config: TrackerConfig) -> Self {
+        Self {
+            config,
+            axes: None,
+            since_fix_s: 0.0,
+        }
+    }
+
+    /// Advance by `dt_s` seconds and fold in `fix` if there is one. Returns
+    /// `None` until the first fix.
+    pub fn update(&mut self, dt_s: f64, fix: Option<Fix>) -> Option<TrackState> {
+        let dt = if dt_s.is_finite() {
+            dt_s.clamp(0.0, 10.0)
+        } else {
+            0.0
+        };
+        let config = self.config;
+        let r = config.fix_sigma_m * config.fix_sigma_m;
+        self.since_fix_s += dt;
+        let lost = self.since_fix_s > config.lost_after_s;
+        let restart = lost || self.axes.is_none();
+        if let (true, Some(fix)) = (restart, fix) {
+            self.axes = Some([
+                Axis::new(fix.x, config.fix_sigma_m),
+                Axis::new(fix.y, config.fix_sigma_m),
+            ]);
+            self.since_fix_s = 0.0;
+        } else if let (false, Some(axes)) = (lost, self.axes.as_mut()) {
+            for axis in axes.iter_mut() {
+                axis.predict(dt, config.accel_density);
+            }
+            if let Some(fix) = fix {
+                let sx = axes[0].p00 + r;
+                let sy = axes[1].p00 + r;
+                let ix = fix.x - axes[0].pos;
+                let iy = fix.y - axes[1].pos;
+                if (ix * ix / sx + iy * iy / sy).sqrt() <= config.gate_sigmas {
+                    axes[0].update(fix.x, r);
+                    axes[1].update(fix.y, r);
+                    self.since_fix_s = 0.0;
+                }
+            }
+        }
+        let axes = self.axes.as_ref()?;
+        let uncertainty_m = (axes[0].p00 + axes[1].p00).sqrt();
+        let tracking = if self.since_fix_s > config.lost_after_s {
+            TrackingState::Lost
+        } else if uncertainty_m > config.searching_radius_m {
+            TrackingState::Searching
+        } else {
+            TrackingState::Ok
+        };
+        Some(TrackState {
+            x_m: axes[0].pos,
+            y_m: axes[1].pos,
+            uncertainty_m,
+            tracking,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,5 +469,148 @@ mod tests {
         println!("arrival error median {median:.4} m, worst {worst:.4} m");
         assert!(median <= 0.02, "median {median}");
         assert!(worst <= 0.05, "worst {worst}");
+    }
+
+    fn living_geometry(listener_side: [f64; 2]) -> PairGeometry {
+        let scenario = Scenario::living_room();
+        PairGeometry {
+            left: [scenario.left.x, scenario.left.y],
+            right: [scenario.right.x, scenario.right.y],
+            speaker_height_m: scenario.left.z,
+            ear_height_m: scenario.seat.z,
+            listener_side,
+        }
+    }
+
+    fn distance(a: crate::image_source::Vec3, b: crate::image_source::Vec3) -> f64 {
+        ((a.x - b.x).powi(2) + (a.y - b.y).powi(2) + (a.z - b.z).powi(2)).sqrt()
+    }
+
+    /// Deterministic uniform noise in ±amplitude.
+    fn noise_source(mut seed: u64) -> impl FnMut(f64) -> f64 {
+        move |amplitude| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 2.0 * amplitude
+        }
+    }
+
+    #[test]
+    fn exact_ranges_solve_to_the_seat_cluster() {
+        let scenario = Scenario::living_room();
+        let geometry = living_geometry([2.5, 3.0]);
+        for mic in scenario.seat_cluster() {
+            let left = distance(scenario.left, mic);
+            let right = distance(scenario.right, mic);
+            let fix = solve_two_ranges(&geometry, left, right).expect("fix");
+            let error = (fix.x - mic.x).hypot(fix.y - mic.y);
+            // Spots 10 cm above or below ear height cost a few millimetres.
+            assert!(error < 0.01, "error {error} at {mic:?}");
+            assert_eq!(fix.residual_m, 0.0);
+        }
+    }
+
+    #[test]
+    fn the_listener_side_picks_the_mirror_point() {
+        let scenario = Scenario::living_room();
+        let left = distance(scenario.left, scenario.seat);
+        let right = distance(scenario.right, scenario.seat);
+        let fix = solve_two_ranges(&living_geometry([2.5, 0.0]), left, right).expect("fix");
+        assert!((fix.x - 2.5).abs() < 1e-9, "{}", fix.x);
+        assert!((fix.y - (2.0 * 0.7 - 3.1)).abs() < 1e-9, "{}", fix.y);
+    }
+
+    #[test]
+    fn small_range_mismatches_land_on_the_speaker_line() {
+        let mut geometry = living_geometry([2.5, 3.0]);
+        geometry.ear_height_m = geometry.speaker_height_m;
+        let touching = solve_two_ranges(&geometry, 1.0, 1.0).expect("touching");
+        assert!((touching.x - 2.5).abs() < 1e-9 && (touching.y - 0.7).abs() < 1e-9);
+        let short = solve_two_ranges(&geometry, 0.9, 0.9).expect("short");
+        assert!(
+            (short.residual_m - 0.2).abs() < 1e-9,
+            "{}",
+            short.residual_m
+        );
+        assert!((short.y - 0.7).abs() < 1e-9);
+        assert!(solve_two_ranges(&geometry, 0.8, 0.8).is_none());
+    }
+
+    #[test]
+    fn bad_ranges_have_no_fix() {
+        let geometry = living_geometry([2.5, 3.0]);
+        assert!(solve_two_ranges(&geometry, f64::NAN, 2.0).is_none());
+        assert!(solve_two_ranges(&geometry, -1.0, 2.0).is_none());
+        let mut same = geometry;
+        same.right = same.left;
+        assert!(solve_two_ranges(&same, 2.0, 2.0).is_none());
+    }
+
+    fn fix_at(x: f64, y: f64) -> Option<Fix> {
+        Some(Fix {
+            x,
+            y,
+            residual_m: 0.0,
+        })
+    }
+
+    #[test]
+    fn the_tracker_settles_on_a_still_mic() {
+        let mut noise = noise_source(12_345);
+        let mut tracker = Tracker::new(TrackerConfig::default());
+        assert!(tracker.update(0.15, None).is_none());
+        let mut state = None;
+        for _ in 0..40 {
+            state = tracker.update(0.15, fix_at(2.5 + noise(0.03), 3.1 + noise(0.03)));
+        }
+        let state = state.expect("state");
+        let error = (state.x_m - 2.5).hypot(state.y_m - 3.1);
+        assert!(error < 0.025, "error {error}");
+        assert!(state.uncertainty_m < 0.05, "{}", state.uncertainty_m);
+        assert_eq!(state.tracking, TrackingState::Ok);
+    }
+
+    #[test]
+    fn the_tracker_follows_a_walking_mic() {
+        let mut noise = noise_source(777);
+        let mut tracker = Tracker::new(TrackerConfig::default());
+        let mut worst = 0.0_f64;
+        for step in 0..60 {
+            let t = f64::from(step) * 0.15;
+            let (x, y) = (1.0 + 0.3 * t, 3.0);
+            let state = tracker
+                .update(0.15, fix_at(x + noise(0.02), y + noise(0.02)))
+                .expect("state");
+            if t >= 2.0 {
+                worst = worst.max((state.x_m - x).hypot(state.y_m - y));
+                assert_eq!(state.tracking, TrackingState::Ok);
+            }
+        }
+        assert!(worst < 0.05, "worst {worst}");
+    }
+
+    #[test]
+    fn the_tracker_ignores_outliers_then_searches_and_loses() {
+        let mut noise = noise_source(99);
+        let mut tracker = Tracker::new(TrackerConfig::default());
+        for _ in 0..30 {
+            tracker.update(0.15, fix_at(2.5 + noise(0.02), 3.1 + noise(0.02)));
+        }
+        let outlier = tracker.update(0.15, fix_at(3.5, 3.1)).expect("state");
+        assert!((outlier.x_m - 2.5).abs() < 0.05, "{}", outlier.x_m);
+        assert_eq!(outlier.tracking, TrackingState::Ok);
+        let mut state = outlier;
+        for _ in 0..3 {
+            state = tracker.update(0.15, None).expect("state");
+        }
+        assert_eq!(state.tracking, TrackingState::Searching);
+        for _ in 0..7 {
+            state = tracker.update(0.15, None).expect("state");
+        }
+        assert_eq!(state.tracking, TrackingState::Lost);
+        let restarted = tracker.update(0.15, fix_at(1.0, 1.0)).expect("state");
+        assert_eq!((restarted.x_m, restarted.y_m), (1.0, 1.0));
+        assert_eq!(restarted.tracking, TrackingState::Ok);
     }
 }
