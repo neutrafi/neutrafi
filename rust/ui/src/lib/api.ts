@@ -150,6 +150,16 @@ export const setCorrection = (settings: CorrectionSettings): Promise<CorrectionS
 export const correctionSetBypass = (bypassed: boolean): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('correction_set_bypass', { bypassed })
 
+export const correctionSetCompareOffset = (offsetDb: number | null): Promise<CorrectionSnapshot> =>
+  call<CorrectionSnapshot>('correction_set_compare_offset', { offsetDb })
+
+export const correctionCompareOffsetDb = (
+  frequenciesHz: number[],
+  beforeDb: number[],
+  afterDb: number[],
+): Promise<number> =>
+  call<number>('correction_compare_offset_db', { frequenciesHz, beforeDb, afterDb })
+
 export const correctionApplyProfile = (id: string): Promise<CorrectionSnapshot> =>
   call<CorrectionSnapshot>('correction_apply_profile', { id })
 

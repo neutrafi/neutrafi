@@ -157,6 +157,8 @@ export interface CorrectionSettings {
 export interface CorrectionSnapshot {
   settings: CorrectionSettings
   bypassed: boolean
+  /** Listen-step loudness offset in dB matching the two Compare branches; 0 when closed. */
+  compareOffsetDb: number
   /** Total attenuation (<= 0 dB) of the branch currently heard. */
   headroomDb: number
   /** Total attenuation of the corrected branch; each branch has its own. */

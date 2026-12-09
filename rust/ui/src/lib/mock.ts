@@ -297,7 +297,7 @@ function seedRemoteDevices(): RemoteDevice[] {
   ]
 }
 
-function correctionSnapshot(settings: CorrectionSettings): CorrectionSnapshot {
+function correctionSnapshot(settings: CorrectionSettings, compareOffsetDb = 0): CorrectionSnapshot {
   let peakGainDb = 0
   let peakFrequencyHz = 0
   let stageCount = 0
@@ -320,6 +320,7 @@ function correctionSnapshot(settings: CorrectionSettings): CorrectionSnapshot {
   return {
     settings,
     bypassed: false,
+    compareOffsetDb,
     headroomDb,
     activeHeadroomDb: headroomDb,
     bypassHeadroomDb: 0,
@@ -952,16 +953,37 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'set_correction': {
       const next = args?.settings as CorrectionSettings | undefined
       if (!next) mockError('correction.invalid', 'missing correction settings')
-      correction = correctionSnapshot(clone(next))
+      correction = correctionSnapshot(clone(next), correction.compareOffsetDb)
       return clone(correction) as T
     }
     case 'correction_set_bypass': {
       correction = { ...correction, bypassed: Boolean(args?.bypassed) }
       return clone(correction) as T
     }
+    case 'correction_set_compare_offset': {
+      const raw = args?.offsetDb
+      const offsetDb = typeof raw === 'number' ? raw : 0
+      correction = { ...correction, compareOffsetDb: offsetDb }
+      return clone(correction) as T
+    }
+    case 'correction_compare_offset_db': {
+      const frequenciesHz = (args?.frequenciesHz as number[] | undefined) ?? []
+      const beforeDb = (args?.beforeDb as number[] | undefined) ?? []
+      const afterDb = (args?.afterDb as number[] | undefined) ?? []
+      if (frequenciesHz.length !== beforeDb.length || frequenciesHz.length !== afterDb.length) {
+        mockError('correction.compare_offset', 'frequency and response lengths differ')
+      }
+      const mean =
+        beforeDb.reduce((sum, before, index) => sum + (afterDb[index] - before), 0) /
+        beforeDb.length
+      return (Math.round(mean * 10) / 10) as T
+    }
     case 'correction_apply_profile': {
       const profile = findProfile(String(args?.id ?? ''))
-      correction = correctionSnapshot(correctionSettingsFromProfile(profile))
+      correction = correctionSnapshot(
+        correctionSettingsFromProfile(profile),
+        correction.compareOffsetDb,
+      )
       return clone(correction) as T
     }
     case 'target_sample': {

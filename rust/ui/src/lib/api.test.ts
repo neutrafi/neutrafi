@@ -84,3 +84,33 @@ Filter 2: ON PK Fc 3000 Hz Gain 3.0 dB Q 1.200`
     })
   })
 })
+
+describe('correction compare-offset mock', () => {
+  it('stores the offset and clears it with null', async () => {
+    const set = await api.correctionSetCompareOffset(-3)
+    expect(set.compareOffsetDb).toBe(-3)
+
+    const read = await api.getCorrection()
+    expect(read.compareOffsetDb).toBe(-3)
+
+    const cleared = await api.correctionSetCompareOffset(null)
+    expect(cleared.compareOffsetDb).toBe(0)
+  })
+
+  it('reports the mean level difference rounded to 0.1 dB', async () => {
+    const frequencies = [20, 100, 1000, 10000]
+    const before = [0, 0, 0, 0]
+    const after = [-3, -3, -3, -3]
+    await expect(api.correctionCompareOffsetDb(frequencies, before, after)).resolves.toBe(-3)
+
+    await expect(
+      api.correctionCompareOffsetDb(frequencies, before, [0, -1, -2, -3.4]),
+    ).resolves.toBe(-1.6)
+  })
+
+  it('rejects mismatched response lengths', async () => {
+    await expect(api.correctionCompareOffsetDb([20, 100], [0], [0, 0])).rejects.toMatchObject({
+      code: 'correction.compare_offset',
+    })
+  })
+})

@@ -59,6 +59,9 @@ pub struct CorrectionControl {
     /// Applied whole-chain headroom per branch (<= 0 dB each), the values the
     /// audio thread ramps to. Each branch has its own gain (DECISIONS row 21).
     applied_headroom: ChainHeadroom,
+    /// Listen-step loudness offset in dB, folded into one branch gain so the
+    /// corrected and uncorrected sound play at matched loudness. 0 when closed.
+    compare_offset_db: f32,
     /// Control side of the tone hand-off, present while a session is attached.
     tone_producer: Option<Producer<TonePacket>>,
     /// Sequence number of the last published [`TonePacket`].
@@ -106,6 +109,7 @@ impl Default for CorrectionControl {
             tone: GlobalEq::default(),
             auto_headroom: true,
             applied_headroom: ChainHeadroom::default(),
+            compare_offset_db: 0.0,
             tone_producer: None,
             tone_seq: 0,
             live_rate: Arc::new(AtomicU32::new(0)),
@@ -113,6 +117,26 @@ impl Default for CorrectionControl {
             night_amount: 0.0,
             night_volume: 1.0,
         }
+    }
+}
+
+/// Fold the Listen-step compare offset into one branch gain. `offset_db` is
+/// the gain the bypass (uncorrected) branch needs to play as loud as the
+/// active (corrected) one. Both branch gains must stay <= 0 dB, so the louder
+/// branch is turned down instead of boosting the quieter one.
+fn with_compare_offset(headroom: ChainHeadroom, offset_db: f32) -> ChainHeadroom {
+    if offset_db < 0.0 {
+        ChainHeadroom {
+            bypass_db: headroom.bypass_db + offset_db,
+            ..headroom
+        }
+    } else if offset_db > 0.0 {
+        ChainHeadroom {
+            active_db: headroom.active_db - offset_db,
+            ..headroom
+        }
+    } else {
+        headroom
     }
 }
 
@@ -171,6 +195,7 @@ impl CorrectionControl {
         CorrectionSnapshot {
             settings: self.settings.clone(),
             bypassed: self.bypassed.load(Ordering::Relaxed),
+            compare_offset_db: self.compare_offset_db,
             headroom_db: self.reported_headroom_db(self.branch_is_bypass()),
             active_headroom_db: self.reported_headroom_db(false),
             bypass_headroom_db: self.reported_headroom_db(true),
@@ -264,6 +289,7 @@ impl CorrectionControl {
             (Some(engine), true) => chain_headroom(&self.bank, engine),
             _ => ChainHeadroom::default(),
         };
+        let applied = with_compare_offset(applied, self.compare_offset_db);
         self.applied_headroom = applied;
         self.publish_tone(engine, applied);
     }
@@ -458,6 +484,22 @@ impl CorrectionControl {
         self.snapshot()
     }
 
+    /// Set the loudness offset that level-matches the two Compare branches
+    /// while the Listen step is open, or clear it with `None`. The offset is
+    /// folded into one branch gain of the headroom the control publishes.
+    pub fn set_compare_offset(
+        &mut self,
+        offset_db: Option<f32>,
+    ) -> Result<CorrectionSnapshot, String> {
+        let offset_db = offset_db.unwrap_or(0.0);
+        if !offset_db.is_finite() || !(-12.0..=12.0).contains(&offset_db) {
+            return Err("compare offset must be finite and within ±12 dB".to_string());
+        }
+        self.compare_offset_db = offset_db;
+        self.refresh_headroom();
+        Ok(self.snapshot())
+    }
+
     /// Load a profile's correction into the stage. A profile with no
     /// correction disables the stage rather than leaving a stale design.
     pub fn apply_profile(&mut self, profile: &Profile) -> Result<CorrectionSnapshot, String> {
@@ -594,6 +636,9 @@ pub struct TonePacket {
 pub struct CorrectionSnapshot {
     pub settings: CorrectionSettings,
     pub bypassed: bool,
+    /// Listen-step loudness offset in dB, folded into one branch gain so both
+    /// Compare branches play at matched loudness. 0 when the step is closed.
+    pub compare_offset_db: f32,
     /// Total automatic attenuation of the branch currently heard, in dB (<= 0):
     /// the active branch when correction is on and not bypassed, else the bypass
     /// branch. Each is the correction preamp plus that branch's own whole-chain
@@ -670,6 +715,40 @@ pub fn correction_set_bypass(
     };
     emit_correction(&app, &snapshot);
     Ok(snapshot)
+}
+
+/// Set the loudness offset that level-matches the two Compare branches while
+/// the Listen step is open, or clear it with `None`, and republish the stage.
+#[tauri::command]
+pub fn correction_set_compare_offset(
+    offset_db: Option<f32>,
+    state: State<'_, AppState>,
+    app: AppHandle,
+) -> Result<CorrectionSnapshot, String> {
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.set_compare_offset(offset_db)?
+    };
+    emit_correction(&app, &snapshot);
+    Ok(snapshot)
+}
+
+/// Gain in dB to add to the uncorrected "before" response so it plays as loud
+/// as the corrected "after" one, from their pink-noise loudness.
+#[tauri::command]
+pub fn correction_compare_offset_db(
+    frequencies_hz: Vec<f64>,
+    before_db: Vec<f64>,
+    after_db: Vec<f64>,
+) -> Result<f64, String> {
+    if frequencies_hz.len() != before_db.len() || frequencies_hz.len() != after_db.len() {
+        return Err("frequency and response lengths differ".to_string());
+    }
+    nf_room::loudness_offset_db(&frequencies_hz, &before_db, &after_db)
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -891,6 +970,65 @@ mod tests {
         assert!(control.applied_headroom.bypass_db < -6.0);
         assert_eq!(runtime.headroom, control.applied_headroom);
         control.clear_session();
+    }
+
+    #[test]
+    fn compare_offset_turns_down_the_louder_branch() {
+        let mut control = CorrectionControl::default();
+        let mut tone = GlobalEq::default();
+        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_tone(tone);
+        let base = control.applied_headroom;
+
+        // Negative offset: the uncorrected branch is louder, so only its gain drops.
+        control.set_compare_offset(Some(-3.0)).expect("offset");
+        assert_eq!(control.applied_headroom.bypass_db, base.bypass_db - 3.0);
+        assert_eq!(control.applied_headroom.active_db, base.active_db);
+
+        // Positive offset: the corrected branch is louder, so only its gain drops.
+        control.set_compare_offset(Some(2.0)).expect("offset");
+        assert_eq!(control.applied_headroom.active_db, base.active_db - 2.0);
+        assert_eq!(control.applied_headroom.bypass_db, base.bypass_db);
+
+        // None clears the offset and restores both gains.
+        let restored = control.set_compare_offset(None).expect("clear");
+        assert_eq!(control.applied_headroom, base);
+        assert_eq!(restored.compare_offset_db, 0.0);
+    }
+
+    #[test]
+    fn compare_offset_rejects_out_of_range_and_non_finite() {
+        let mut control = CorrectionControl::default();
+        assert!(control.set_compare_offset(Some(13.0)).is_err());
+        assert!(control.set_compare_offset(Some(f32::NAN)).is_err());
+        assert_eq!(control.snapshot().compare_offset_db, 0.0);
+    }
+
+    #[test]
+    fn snapshot_reports_the_compare_offset() {
+        let mut control = CorrectionControl::default();
+        assert_eq!(control.snapshot().compare_offset_db, 0.0);
+        control.set_compare_offset(Some(-3.0)).expect("offset");
+        assert_eq!(control.snapshot().compare_offset_db, -3.0);
+    }
+
+    #[test]
+    fn compare_offset_db_is_the_pink_loudness_difference() {
+        // Log grid 20 Hz-20 kHz. A flat -3 dB "after" plays 3 dB quieter than
+        // a flat "before", so the gain to add to "before" is -3 dB.
+        let frequencies_hz: Vec<f64> = (0..64)
+            .map(|index| 20.0 * 1_000f64.powf(index as f64 / 63.0))
+            .collect();
+        let before_db = vec![0.0; frequencies_hz.len()];
+        let after_db = vec![-3.0; frequencies_hz.len()];
+        let offset =
+            correction_compare_offset_db(frequencies_hz.clone(), before_db.clone(), after_db)
+                .expect("offset");
+        assert!((offset + 3.0).abs() < 0.05, "offset {offset}");
+        assert!(
+            correction_compare_offset_db(frequencies_hz, before_db, vec![-3.0; 2]).is_err(),
+            "mismatched lengths must be rejected"
+        );
     }
 
     fn night_room_profile(night_amount: f64) -> Profile {

@@ -749,6 +749,8 @@ fn main() {
             correction_commands::get_correction,
             correction_commands::set_correction,
             correction_commands::correction_set_bypass,
+            correction_commands::correction_set_compare_offset,
+            correction_commands::correction_compare_offset_db,
             correction_commands::correction_apply_profile,
             check_commands::check_get,
             check_commands::check_set,
