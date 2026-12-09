@@ -18,6 +18,7 @@
 #include <mach/mach_time.h>
 
 extern void nf_measure_render_output(const float *, uint32_t, uint32_t, float *, uint32_t, uint32_t, uint32_t, const uint8_t *);
+extern void nf_measure_render_loop(const float *, const float *, uint32_t, uint32_t, float *, uint32_t, uint32_t, uint32_t, const uint8_t *, uint32_t);
 
 #define NF_MEASURE_UID_MAX 256
 #define NF_MEASURE_NAME_MAX 256
@@ -730,6 +731,9 @@ typedef struct {
     double sample_rate;
     const float *playback;
     uint32_t total_frames;
+    const float *second_playback;
+    uint32_t second_channel;
+    uint32_t looping;
 } NFPlaybackRequest;
 
 static AudioObjectID g_play_device = kAudioObjectUnknown;
@@ -738,6 +742,9 @@ static const float *g_play_playback = NULL;
 static uint32_t g_play_total_frames = 0;
 static uint32_t g_playback_pos = 0;
 static bool g_play_output_route[1024];
+static const float *g_play_second = NULL;
+static uint32_t g_play_second_channel = UINT32_MAX;
+static bool g_play_looping = false;
 static atomic_bool g_play_running = false;
 static atomic_bool g_play_started = false;
 static atomic_ullong g_play_start_host_time = 0;
@@ -756,6 +763,9 @@ static void playback_cleanup(void) {
     g_play_playback = NULL;
     g_play_total_frames = 0;
     g_playback_pos = 0;
+    g_play_second = NULL;
+    g_play_second_channel = UINT32_MAX;
+    g_play_looping = false;
     memset(g_play_output_route, 0, sizeof(g_play_output_route));
     atomic_store(&g_play_started, false);
     atomic_store(&g_play_start_host_time, 0);
@@ -811,14 +821,24 @@ static OSStatus playback_io_proc(AudioObjectID device,
             channels_base += channels;
             continue;
         }
-        nf_measure_render_output(g_play_playback, g_play_total_frames, play_pos, buffer->mData,
-                                 output_frames, channels, channels_base, (const uint8_t *)g_play_output_route);
+        if (g_play_looping) {
+            nf_measure_render_loop(g_play_playback, g_play_second, g_play_total_frames, play_pos,
+                                   buffer->mData, output_frames, channels, channels_base,
+                                   (const uint8_t *)g_play_output_route, g_play_second_channel);
+        } else {
+            nf_measure_render_output(g_play_playback, g_play_total_frames, play_pos, buffer->mData,
+                                     output_frames, channels, channels_base, (const uint8_t *)g_play_output_route);
+        }
         channels_base += channels;
     }
     play_pos += output_frames;
+    if (g_play_looping) {
+        // A loop plays until stopped; total_frames is one period.
+        play_pos %= g_play_total_frames;
+    }
     g_playback_pos = play_pos;
     atomic_fetch_add(&g_play_frames_played, output_frames);
-    if (play_pos >= g_play_total_frames) {
+    if (!g_play_looping && play_pos >= g_play_total_frames) {
         atomic_store(&g_play_running, false);
     }
     return noErr;
@@ -868,6 +888,10 @@ int nf_playback_start(const NFPlaybackRequest *request, char *err, size_t err_le
             }
             route[channel] = true;
         }
+        if (request->second_playback && request->second_channel >= output_channels) {
+            set_error(err, err_len, "second output channel is out of range for device");
+            return -6;
+        }
         set_nominal_rate(output, request->sample_rate);
         if (!wait_for_rate(output, request->sample_rate)) {
             set_error(err, err_len, "output device did not reach the requested rate");
@@ -879,6 +903,9 @@ int nf_playback_start(const NFPlaybackRequest *request, char *err, size_t err_le
         g_play_total_frames = request->total_frames;
         g_playback_pos = 0;
         memcpy(g_play_output_route, route, sizeof(route));
+        g_play_second = request->second_playback;
+        g_play_second_channel = request->second_playback ? request->second_channel : UINT32_MAX;
+        g_play_looping = request->looping != 0;
 
         OSStatus status = AudioDeviceCreateIOProcID(output, playback_io_proc, NULL, &g_play_proc);
         if (status != noErr || !g_play_proc) {

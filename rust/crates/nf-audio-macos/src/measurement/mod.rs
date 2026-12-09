@@ -50,8 +50,9 @@ pub use diagnostics::{
 };
 pub use drift::DriftEstimate as ClockDrift;
 pub use playback::{
-    play_sweep, PlaybackBackend, PlaybackOptions, PlaybackPlan, SweepPlaybackConfig,
-    SweepPlaybackResult, DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
+    play_sweep, start_click_train, ClickTrainConfig, ClickTrainPlayer, PlaybackBackend,
+    PlaybackOptions, PlaybackPlan, SweepPlaybackConfig, SweepPlaybackResult,
+    DEFAULT_CLICK_LEVEL_DBFS, DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
 };
 
 /// Sample rate R1 ships with. Other rates are accepted for bench work.
@@ -149,6 +150,43 @@ fn render_output(
     }
 }
 
+// A looping timeline: `first` on the masked channels, `second` on
+// `second_channel`, silence elsewhere. Each Core Audio buffer can hold a
+// subset of the device's channels.
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn render_loop(
+    first: &[f32],
+    second: &[f32],
+    position: usize,
+    output: &mut [f32],
+    channels: usize,
+    base: usize,
+    mask: &[u8],
+    second_channel: usize,
+) {
+    let period = first.len();
+    for (offset, frame) in output.chunks_exact_mut(channels).enumerate() {
+        let index = if period == 0 {
+            0
+        } else {
+            position.wrapping_add(offset) % period
+        };
+        let sample = first.get(index).copied().unwrap_or(0.0);
+        let other = second.get(index).copied().unwrap_or(0.0);
+        for (channel, value) in frame.iter_mut().enumerate() {
+            let device = base.saturating_add(channel);
+            *value = if device == second_channel {
+                other
+            } else if mask.get(device).copied().unwrap_or(0) != 0 {
+                sample
+            } else {
+                0.0
+            };
+        }
+    }
+}
+
 /// Render one Core Audio output buffer without allocating.
 ///
 /// # Safety
@@ -183,9 +221,59 @@ pub unsafe extern "C" fn nf_measure_render_output(
     );
 }
 
+/// Render one Core Audio output buffer of a looping playback without allocating.
+///
+/// # Safety
+/// `playback` and `second` (which may be null) must hold `total_frames`
+/// samples, output must hold `frames * channels` samples, mask must hold 1024
+/// bytes, and output must not overlap any input.
+#[cfg(target_os = "macos")]
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn nf_measure_render_loop(
+    playback: *const f32,
+    second: *const f32,
+    total_frames: u32,
+    position: u32,
+    output: *mut f32,
+    frames: u32,
+    channels: u32,
+    base: u32,
+    mask: *const u8,
+    second_channel: u32,
+) {
+    if playback.is_null() || output.is_null() || mask.is_null() || channels == 0 {
+        return;
+    }
+    let first = unsafe { std::slice::from_raw_parts(playback, total_frames as usize) };
+    let second: &[f32] = if second.is_null() {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(second, total_frames as usize) }
+    };
+    let output =
+        unsafe { std::slice::from_raw_parts_mut(output, frames as usize * channels as usize) };
+    let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
+    let second_channel = if second.is_empty() {
+        usize::MAX
+    } else {
+        second_channel as usize
+    };
+    render_loop(
+        first,
+        second,
+        position as usize,
+        output,
+        channels as usize,
+        base as usize,
+        mask,
+        second_channel,
+    );
+}
+
 #[cfg(test)]
 mod output_route_tests {
-    use super::{render_output, OutputRoute};
+    use super::{render_loop, render_output, OutputRoute};
 
     #[test]
     fn validates_and_renders_selected_channels() {
@@ -203,6 +291,25 @@ mod output_route_tests {
         let mut output = [9.0; 6];
         render_output(&[0.5, -0.5], 1, &mut output, 2, 2, &[0, 0, 0, 1]);
         assert_eq!(output, [0.0, -0.5, 0.0, 0.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn loop_rendering_wraps_and_puts_the_second_timeline_on_its_channel() {
+        let mut output = [9.0; 8];
+        render_loop(
+            &[1.0, 2.0, 3.0],
+            &[-1.0, -2.0, -3.0],
+            2,
+            &mut output,
+            2,
+            0,
+            &[1, 0],
+            1,
+        );
+        assert_eq!(output, [3.0, -3.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]);
+        let mut empty = [9.0; 4];
+        render_loop(&[], &[], 0, &mut empty, 2, 0, &[1, 0], 1);
+        assert_eq!(empty, [0.0; 4]);
     }
 }
 

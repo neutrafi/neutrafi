@@ -11,6 +11,8 @@
 //! device opens and restored on every exit path.
 
 use super::{frames, CancelToken, HookGuard, LiveTapHook, MeasureError, MAX_CAPTURE_SECONDS};
+use nf_room::live::ClickSchedule;
+use nf_room::locate::{click, ClickBand};
 use nf_room::sweep::{Sweep, SweepSpec};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,6 +21,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 pub const DEFAULT_PLAYBACK_LEVEL_DBFS: f32 = -12.0;
 /// Silence played before the sweep so the phone starts recording first.
 pub const DEFAULT_PLAYBACK_PRE_ROLL_S: f64 = 0.25;
+/// Peak level of the live locating clicks.
+pub const DEFAULT_CLICK_LEVEL_DBFS: f32 = -18.0;
 
 /// Everything needed to play one survey sweep.
 #[derive(Clone, Debug)]
@@ -123,6 +127,12 @@ pub struct PlaybackPlan {
     /// marks, the pre-roll ends with the first mark and the tail starts with
     /// the second.
     pub playback: Vec<f32>,
+    /// A second timeline, as long as `playback`, for one more device channel.
+    pub second_playback: Option<Vec<f32>>,
+    /// Device channel that plays `second_playback`.
+    pub second_channel: u16,
+    /// Repeat the timeline until stopped instead of playing it once.
+    pub looping: bool,
 }
 
 impl PlaybackPlan {
@@ -170,6 +180,9 @@ impl PlaybackPlan {
             sweep_frames,
             tail_frames,
             playback,
+            second_playback: None,
+            second_channel: 0,
+            looping: false,
         })
     }
 
@@ -315,6 +328,139 @@ pub fn play_sweep(
     })
 }
 
+/// A looping two-channel click train for live locating.
+#[derive(Clone, Debug)]
+pub struct ClickTrainConfig {
+    pub output_uid: String,
+    /// Device channel of the left speaker.
+    pub left_channel: u16,
+    /// Device channel of the right speaker.
+    pub right_channel: u16,
+    pub sample_rate: u32,
+    /// Peak level of each click.
+    pub level_dbfs: f32,
+}
+
+impl ClickTrainConfig {
+    fn validate(&self) -> Result<(), MeasureError> {
+        if self.output_uid.trim().is_empty() {
+            return Err(MeasureError::InvalidConfig(
+                "output device UID is empty".to_string(),
+            ));
+        }
+        if self.left_channel == self.right_channel {
+            return Err(MeasureError::InvalidConfig(
+                "left and right click channels must differ".to_string(),
+            ));
+        }
+        if !(8_000..=192_000).contains(&self.sample_rate) {
+            return Err(MeasureError::InvalidConfig(format!(
+                "click sample rate {} Hz is outside 8–192 kHz",
+                self.sample_rate
+            )));
+        }
+        if !self.level_dbfs.is_finite() || !(-60.0..=0.0).contains(&self.level_dbfs) {
+            return Err(MeasureError::InvalidConfig(
+                "click level must be between −60 and 0 dBFS".to_string(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// One loop period of the click schedule with band B clicks: left on the
+/// first timeline, right on the second.
+fn click_train_plan(config: &ClickTrainConfig) -> PlaybackPlan {
+    let schedule = ClickSchedule::new(config.sample_rate);
+    let period = schedule.period_samples as usize;
+    // `click` peaks at 0.5.
+    let gain = 2.0 * 10.0_f32.powf(config.level_dbfs / 20.0);
+    let [left, right] = schedule.render(&click(ClickBand::B, config.sample_rate), 1);
+    let scale = |channel: &[f64]| -> Vec<f32> {
+        channel[..period]
+            .iter()
+            .map(|sample| *sample as f32 * gain)
+            .collect()
+    };
+    PlaybackPlan {
+        output_uid: config.output_uid.clone(),
+        output_channel: u32::from(config.left_channel),
+        output_route: super::OutputRoute::Channel(config.left_channel),
+        sample_rate: config.sample_rate,
+        total_frames: period,
+        pre_roll_frames: 0,
+        sweep_frames: period,
+        tail_frames: 0,
+        playback: scale(&left),
+        second_playback: Some(scale(&right)),
+        second_channel: config.right_channel,
+        looping: true,
+    }
+}
+
+/// A click train playing on a worker thread until [`ClickTrainPlayer::stop`].
+/// Live processing stays suspended while it plays.
+pub struct ClickTrainPlayer {
+    cancel: CancelToken,
+    worker: Option<std::thread::JoinHandle<Result<Option<u64>, MeasureError>>>,
+}
+
+impl ClickTrainPlayer {
+    /// Stop the clicks, restore live processing and report how playback ended.
+    pub fn stop(mut self) -> Result<(), MeasureError> {
+        self.finish()
+    }
+
+    fn finish(&mut self) -> Result<(), MeasureError> {
+        self.cancel.cancel();
+        let Some(worker) = self.worker.take() else {
+            return Ok(());
+        };
+        match worker.join() {
+            Ok(Ok(_)) | Ok(Err(MeasureError::Cancelled)) => Ok(()),
+            Ok(Err(error)) => Err(error),
+            Err(_) => Err(MeasureError::Backend(
+                "click playback thread panicked".to_string(),
+            )),
+        }
+    }
+}
+
+impl Drop for ClickTrainPlayer {
+    fn drop(&mut self) {
+        let _ = self.finish();
+    }
+}
+
+/// Start the looping click train for live locating on a worker thread. The
+/// output route option is ignored: the config names both channels. Device
+/// errors are reported by [`ClickTrainPlayer::stop`].
+pub fn start_click_train(
+    config: &ClickTrainConfig,
+    mut options: PlaybackOptions,
+) -> Result<ClickTrainPlayer, MeasureError> {
+    config.validate()?;
+    let plan = click_train_plan(config);
+    let hook = options.hook.take();
+    let mut backend = options.backend.take().unwrap_or_else(default_backend);
+    let cancel = options.cancel.take().unwrap_or_default();
+    let worker_cancel = cancel.clone();
+    let worker = std::thread::Builder::new()
+        .name("nf-click-train".to_string())
+        .spawn(move || {
+            let mut guard = HookGuard::suspend(hook)?;
+            let outcome = backend.play(&plan, &worker_cancel);
+            backend.stop();
+            guard.restore();
+            outcome
+        })
+        .map_err(|error| MeasureError::Backend(format!("cannot start click playback: {error}")))?;
+    Ok(ClickTrainPlayer {
+        cancel,
+        worker: Some(worker),
+    })
+}
+
 fn unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -332,6 +478,9 @@ struct FfiPlaybackRequest {
     sample_rate: f64,
     playback: *const f32,
     total_frames: u32,
+    second_playback: *const f32,
+    second_channel: u32,
+    looping: u32,
 }
 
 #[cfg(target_os = "macos")]
@@ -373,6 +522,15 @@ impl PlaybackBackend for MacPlaybackBackend {
         self.stop();
         self.output_uid = std::ffi::CString::new(plan.output_uid.as_str())
             .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".to_string()))?;
+        if plan
+            .second_playback
+            .as_ref()
+            .is_some_and(|second| second.len() != plan.total_frames)
+        {
+            return Err(MeasureError::InvalidConfig(
+                "second timeline length differs from the first".to_string(),
+            ));
+        }
         let request = FfiPlaybackRequest {
             output_uid: self.output_uid.as_ptr(),
             output_channel: plan.output_channel,
@@ -381,6 +539,12 @@ impl PlaybackBackend for MacPlaybackBackend {
             sample_rate: f64::from(plan.sample_rate),
             playback: plan.playback.as_ptr(),
             total_frames: plan.total_frames as u32,
+            second_playback: plan
+                .second_playback
+                .as_ref()
+                .map_or(std::ptr::null(), |second| second.as_ptr()),
+            second_channel: u32::from(plan.second_channel),
+            looping: u32::from(plan.looping),
         };
         let mut err = [0_i8; 512];
         let code = unsafe { nf_playback_start(&request, err.as_mut_ptr(), err.len()) };
@@ -412,6 +576,21 @@ impl PlaybackBackend for MacPlaybackBackend {
                 break;
             }
             std::thread::sleep(Duration::from_millis(2));
+        }
+
+        if plan.looping {
+            // A loop plays until it is cancelled; cancelling is the normal stop.
+            while !cancel.is_cancelled() {
+                if !unsafe { nf_playback_is_running() } {
+                    self.stop();
+                    return Err(MeasureError::Backend(
+                        "click playback stopped unexpectedly".to_string(),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            self.stop();
+            return Ok((start_host_time_ns != 0).then_some(start_host_time_ns));
         }
 
         let expected = Duration::from_millis(u64::from(plan.duration_ms()));
@@ -571,6 +750,96 @@ mod tests {
             result.total_frames,
             result.pre_roll_frames + result.sweep_frames + result.tail_frames
         );
+    }
+
+    fn click_config() -> ClickTrainConfig {
+        ClickTrainConfig {
+            output_uid: "output-uid".to_string(),
+            left_channel: 0,
+            right_channel: 1,
+            sample_rate: 48_000,
+            level_dbfs: DEFAULT_CLICK_LEVEL_DBFS,
+        }
+    }
+
+    #[test]
+    fn a_click_train_plan_holds_one_period_of_both_channels() {
+        let plan = click_train_plan(&click_config());
+        let second = plan.second_playback.as_ref().expect("right timeline");
+        assert_eq!(plan.total_frames, 14_400);
+        assert_eq!(plan.playback.len(), 14_400);
+        assert_eq!(second.len(), 14_400);
+        assert!(plan.looping);
+        assert_eq!(plan.second_channel, 1);
+        let peak = |samples: &[f32]| samples.iter().fold(0.0_f32, |max, s| max.max(s.abs()));
+        let level = 10.0_f32.powf(DEFAULT_CLICK_LEVEL_DBFS / 20.0);
+        // Left click at the start of the period, right click 0.4 of a period later.
+        assert!(peak(&plan.playback[..960]) > 0.9 * level);
+        assert!(peak(&plan.playback[..960]) <= level + 1e-6);
+        assert_eq!(peak(&plan.playback[960..]), 0.0);
+        assert_eq!(peak(&second[..5_760]), 0.0);
+        assert!(peak(&second[5_760..6_720]) > 0.9 * level);
+        assert_eq!(peak(&second[6_720..]), 0.0);
+    }
+
+    #[test]
+    fn a_click_train_plays_until_stopped_and_restores_the_hook() {
+        struct LoopUntilCancel {
+            looping: Arc<std::sync::atomic::AtomicBool>,
+        }
+        impl PlaybackBackend for LoopUntilCancel {
+            fn play(
+                &mut self,
+                plan: &PlaybackPlan,
+                cancel: &CancelToken,
+            ) -> Result<Option<u64>, MeasureError> {
+                self.looping.store(plan.looping, Ordering::SeqCst);
+                while !cancel.is_cancelled() {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Ok(Some(7))
+            }
+            fn stop(&mut self) {}
+        }
+        let hook = Arc::new(FakeHook::new());
+        let looping = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let player = start_click_train(
+            &click_config(),
+            PlaybackOptions::new()
+                .with_backend(Box::new(LoopUntilCancel {
+                    looping: Arc::clone(&looping),
+                }))
+                .with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .unwrap();
+        for _ in 0..1_000 {
+            if looping.load(Ordering::SeqCst) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(looping.load(Ordering::SeqCst));
+        assert_eq!(hook.suspend_count(), 1);
+        assert_eq!(hook.restore_count(), 0);
+        player.stop().unwrap();
+        assert_eq!(hook.restore_count(), 1);
+    }
+
+    #[test]
+    fn a_click_train_rejects_one_channel_for_both_speakers() {
+        let hook = Arc::new(FakeHook::new());
+        let config = ClickTrainConfig {
+            right_channel: 0,
+            ..click_config()
+        };
+        let error = start_click_train(
+            &config,
+            PlaybackOptions::new().with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .err()
+        .expect("invalid config");
+        assert!(matches!(error, MeasureError::InvalidConfig(_)));
+        assert_eq!(hook.suspend_count(), 0);
     }
 
     #[test]
