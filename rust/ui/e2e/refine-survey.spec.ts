@@ -32,8 +32,8 @@ test('refines a saved survey into the same room profile', async ({ page }) => {
   await startSurvey(page)
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
-  await page.getByTestId('check-level').click()
-  await expect(page.getByTestId('level-state')).toContainText('Good')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
   // The browser analysis mock settles after six spots.
@@ -56,7 +56,7 @@ test('refines a saved survey into the same room profile', async ({ page }) => {
   await page.getByTestId('capture-now').click()
   await expect(page.getByTestId('settled-notice')).toContainText('Results have settled')
   await continueTo(page, 'Results')
-  await expect(page.getByText('7 spots · 7 active', { exact: true })).toBeVisible()
+  await expect(page.getByText('7 spots · 7 included', { exact: true })).toBeVisible()
   await applyFromResults(page)
   // Refine on All set reopens the refined survey with all seven spots.
   await page.getByTestId('all-set-refine').click()
