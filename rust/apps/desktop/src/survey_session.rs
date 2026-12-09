@@ -114,6 +114,11 @@ pub struct PlaybackReport {
 pub type SweepPlaybackSink =
     Arc<dyn Fn(SweepSettings) -> Result<PlaybackReport, String> + Send + Sync>;
 
+/// Width and height of the phone's schematic room map, in map metres (§8.1).
+pub const MAP_SIZE_M: [f64; 2] = [6.0, 4.0];
+/// Left and right speakers on the phone's map, in map metres.
+pub const MAP_SPEAKERS_M: [[f64; 2]; 2] = [[1.1, 0.7], [4.9, 0.7]];
+
 /// Sweep parameters the phone records and the desktop deconvolves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -722,20 +727,20 @@ impl ActiveSurvey {
                 uncertainty_radius_m: Some(radius_m),
             },
             map: SurveyMap {
-                width_m: 6.0,
-                height_m: 4.0,
+                width_m: MAP_SIZE_M[0],
+                height_m: MAP_SIZE_M[1],
                 speakers: vec![
                     MapSpeaker {
                         id: "spk_l".to_string(),
                         label: "L".to_string(),
-                        x_m: 1.1,
-                        y_m: 0.7,
+                        x_m: MAP_SPEAKERS_M[0][0],
+                        y_m: MAP_SPEAKERS_M[0][1],
                     },
                     MapSpeaker {
                         id: "spk_r".to_string(),
                         label: "R".to_string(),
-                        x_m: 4.9,
-                        y_m: 0.7,
+                        x_m: MAP_SPEAKERS_M[1][0],
+                        y_m: MAP_SPEAKERS_M[1][1],
                     },
                 ],
                 seat: MapSeat { x_m: 3.0, y_m: 2.9 },
