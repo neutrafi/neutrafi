@@ -85,7 +85,7 @@ test('does not pretend a lowered test level when the mic clipped', async ({ page
 
   await walkToResult(page)
   await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'clipFixed')
-  await expect(page.getByTestId('level-result')).toContainText('Test level lowered')
+  await expect(page.getByTestId('level-result')).toContainText('Move the mic back')
   await expect(page.getByTestId('level-result')).toContainText(
     'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
   )

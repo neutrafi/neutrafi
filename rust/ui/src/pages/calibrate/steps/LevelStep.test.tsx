@@ -238,7 +238,7 @@ describe('LevelStep result cards', () => {
     })
     await walkToResult(user, finishCheck)
     expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'clipFixed')
-    expect(screen.getByText('Test level lowered')).toBeInTheDocument()
+    expect(screen.getByText('Move the mic back')).toBeInTheDocument()
     expect(
       screen.getByText(
         'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',

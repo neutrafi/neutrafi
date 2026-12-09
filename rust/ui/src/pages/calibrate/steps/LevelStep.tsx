@@ -3,7 +3,6 @@ import {
   AudioWaveform,
   Check,
   CircleAlert,
-  Info,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -94,10 +93,12 @@ const AFTER: Record<
     tone: 'warning',
   },
   clipFixed: {
-    title: 'Test level lowered',
+    // This mic has no gain knob and the check cannot lower its own level, so
+    // the person moves the mic or turns the speakers down.
+    title: 'Move the mic back',
     body: 'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
-    Icon: Info,
-    tone: 'info',
+    Icon: TriangleAlert,
+    tone: 'warning',
   },
   quietInterface: {
     title: 'Raise the mic gain',
