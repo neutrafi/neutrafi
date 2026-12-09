@@ -2,8 +2,10 @@ package expo.modules.pinnedws
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Base64
@@ -81,7 +83,7 @@ class PinnedWebSocketModule : Module() {
       val recorder = FloatRecorder()
       recorders[id] = recorder
       try {
-        val base64 = recorder.record(durationMs)
+        val base64 = recorder.record(durationMs, measurementAudioSource(context))
         if (recorder.isCancelled()) {
           promise.resolve("")
         } else {
@@ -179,6 +181,22 @@ private class PinnedSocket(
   }
 }
 
+/**
+ * Prefer the unprocessed source: it skips noise suppression and automatic
+ * gain, which would distort a measurement. VOICE_RECOGNITION is the fallback
+ * that most devices also leave unprocessed.
+ */
+private fun measurementAudioSource(context: Context): Int {
+  val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+  val unprocessed =
+    audioManager?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
+  return if (unprocessed == "true") {
+    MediaRecorder.AudioSource.UNPROCESSED
+  } else {
+    MediaRecorder.AudioSource.VOICE_RECOGNITION
+  }
+}
+
 private class FloatRecorder {
   private val cancelled = AtomicBoolean(false)
 
@@ -197,7 +215,7 @@ private class FloatRecorder {
   }
 
   @SuppressLint("MissingPermission")
-  fun record(durationMs: Int): String {
+  fun record(durationMs: Int, audioSource: Int): String {
     val sampleRate = 48_000
     val minBuffer = AudioRecord.getMinBufferSize(
       sampleRate,
@@ -208,7 +226,7 @@ private class FloatRecorder {
       throw IllegalStateException("The microphone does not support 48 kHz float capture.")
     }
     val audio = AudioRecord(
-      MediaRecorder.AudioSource.MIC,
+      audioSource,
       sampleRate,
       AudioFormat.CHANNEL_IN_MONO,
       AudioFormat.ENCODING_PCM_FLOAT,
