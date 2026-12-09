@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Speaker calibration is one flow for everyone instead of Quick or Detailed. You choose "Just my seat" or "Whole sofa", can stop after 5 spots and measure up to 15, and pick a correction strength (Gentle, Normal or Strong). Unfinished surveys from the old flow resume where their step still exists.
 - Room measurements with the phone play a short click before and after each sweep. The desktop uses the clicks to measure and undo the phone's clock drift, and shows no drift warning when the clicks corrected it.
 
 ### Fixed
