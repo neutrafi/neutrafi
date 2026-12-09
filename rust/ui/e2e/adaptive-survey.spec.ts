@@ -64,7 +64,8 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   )
 
   await continueTo(page, 'Listen')
-  await expect(page.getByRole('button', { name: 'Hold to bypass' })).toBeEnabled()
+  // The browser mock designs without nf-room, so the compare stays disabled here.
+  await expect(page.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
   await continueTo(page, 'Apply')
   await expect(phase('apply')).toHaveAttribute('data-state', 'current')
   await expect(page.getByTestId('survey-primary')).toHaveText('Save & verify')
