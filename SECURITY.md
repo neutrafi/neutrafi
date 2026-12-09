@@ -1,9 +1,29 @@
 # Security and privacy
 
+## Reporting a vulnerability
+
+Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go to <https://github.com/neutrafi/neutrafi/security/advisories/new>. If GitHub reporting is unavailable, email akshay@akshayk.dev.
+
+Do not open a public issue, discussion or pull request for a vulnerability. Do not publish exploit details or private logs in public device reports.
+
+Include the affected component (desktop app, plugin, phone companion or local protocol), the version or commit, the platform, and steps to reproduce. A proof of concept helps.
+
+You can expect an acknowledgement within 7 days. We aim to ship a fix or a published advisory within 90 days, and we credit reporters in the advisory unless they ask otherwise.
+
+## Supported versions
+
+Neutrafi is in alpha. Only the latest release and the `main` branch receive security fixes.
+
+## Scope
+
+In scope: the desktop app, the Monitor Correction plugin, the phone companion, and the local pairing and remote protocol (certificate pinning, QR payload, WebSocket transport). Bugs in dependencies belong upstream, but tell us if Neutrafi is exposed through one.
+
+## Privacy
+
 Neutrafi processes playback in volatile memory. The desktop app has no account, analytics, crash uploader or remote configuration, and no audio is uploaded. Profiles and settings are stored locally under the app data directory. Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
 
 The phone companion talks only to a desktop on the local network. Pairing uses a QR payload that carries the desktop certificate fingerprint, and the phone pins that certificate before the WebSocket handshake completes. Microphone capture during room measurement goes phone to desktop only, after explicit consent. See docs/protocol/LOCAL_PROTOCOL.md. The mobile app has no cloud relay or telemetry.
 
-For sensitive vulnerabilities, contact the repository maintainer privately once a public repository and reporting contact have been established. Do not publish exploit details or private logs in public device reports. A formal vulnerability reporting contact must be configured before public release.
+## Hearing safety
 
 Software attenuation and safety limits apply only while Neutrafi is active; set physical amplifier levels appropriately. This is not a hardware hearing-protection system.

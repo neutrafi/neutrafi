@@ -2,6 +2,8 @@
 
 # Neutrafi
 
+[![Rust](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml) [![Mobile](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml) [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+
 Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP, VST3 and AU plugin.
 
 It is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required. See [implementation status](the project status).
@@ -32,6 +34,8 @@ cd ui && npm ci && npm run tauri:dev
 ## Documentation
 
 [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
+
+[Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
 
 ## License
 
