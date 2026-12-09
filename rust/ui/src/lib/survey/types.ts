@@ -1,3 +1,4 @@
+import type { RoomConvergence } from '@/lib/roomApi'
 import type { ResponsePoint, RoomTarget } from '@/types'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
@@ -475,6 +476,8 @@ export interface SurveyState {
   devicesError: string | null
   /** Live input dBFS while a level check or capture runs. */
   levelLive: number | null
+  /** Settle measure from the analysis run after the newest spot (Tauri only). */
+  convergence?: RoomConvergence | null
 }
 
 export interface SurveyEngine {

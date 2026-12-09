@@ -145,7 +145,7 @@ export function stopRule(state: SurveyState): {
 } {
   const captured = capturedPoints(state).length
   const room = state.analysis?.room as RoomAnalysis | undefined
-  const convergence = room?.convergence ?? null
+  const convergence = state.convergence ?? room?.convergence ?? null
   const canStop = captured >= MIN_SPOTS
   return {
     captured,

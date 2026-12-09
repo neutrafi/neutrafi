@@ -126,6 +126,7 @@ export type SurveyAction =
   | { type: 'addPoints' }
   | { type: 'analysisProgress'; progress: number }
   | { type: 'analysisDone'; analysis?: AnalysisResult }
+  | { type: 'convergence'; convergence: SurveyState['convergence'] }
   | { type: 'setTargetPreset'; preset: TargetPresetId }
   | { type: 'setTargetValues'; values: TargetValues }
   | { type: 'setCorrection'; patch: Partial<CorrectionSettings> }
@@ -623,6 +624,8 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
     case 'analysisProgress':
       return { ...state, busy: 'analysis', progress: clamp(action.progress, 0, 100) }
+    case 'convergence':
+      return { ...state, convergence: action.convergence }
     case 'analysisDone':
       return {
         ...state,

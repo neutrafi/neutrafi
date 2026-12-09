@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
+import { buildAnalysis } from '@/lib/survey/curves'
 import {
   STEP_INDEX,
   type SurveyChannel,
   canContinue,
   capturedPoints,
+  stopRule,
+  type AnalysisResult,
   createMockSurveyEngine,
   createDraft,
   type CaptureSummary,
@@ -250,6 +253,33 @@ describe('live measurement wizard flow', () => {
     ])
     expect(state.stepIndex).toBe(STEP_INDEX.measure)
     expect(state.error).toBeNull()
+    engine.dispose()
+  })
+
+  it('analyses after each finished spot so the stop rule can settle', async () => {
+    let analyses = 0
+    const providers: SurveyProviders = {
+      capture: async (_draft, point, channel) => ({
+        capture: captureFor(point, channel),
+        summary: captureSummary(point),
+      }),
+      analyze: async (draft, captures) => {
+        analyses += 1
+        const spots = new Set(captures.map((capture) => capture.pointId)).size
+        return {
+          analysis: {
+            ...buildAnalysis(draft),
+            room: { convergence: { spots, changeDb: 0.1, settled: spots >= 5, atCap: false } },
+          } as unknown as AnalysisResult,
+        }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    baseState(engine)
+    for (let spot = 0; spot < 5; spot += 1) await engine.capturePoint()
+    await vi.waitFor(() => expect(engine.getState().convergence?.spots).toBe(5))
+    expect(analyses).toBe(4)
+    expect(stopRule(engine.getState()).settled).toBe(true)
     engine.dispose()
   })
 

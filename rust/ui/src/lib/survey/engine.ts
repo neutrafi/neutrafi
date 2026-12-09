@@ -28,6 +28,7 @@ import {
 import { createDemoDraft, createDraft } from './draft'
 import {
   canGoToStep,
+  capturedPoints,
   channelLabel,
   createInitialState,
   pointChannelDone,
@@ -202,6 +203,21 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         if (result.design) commit({ type: 'designDone', design: result.design })
       },
     )
+  }
+  /**
+   * Analyse every capture after each finished spot so the measure step can
+   * offer Continue once the average settles. Failures leave the fixed
+   * minimum and cap in charge.
+   */
+  const updateConvergence = async () => {
+    if (!providers?.analyze || capturedPoints(state).length < 2) return
+    try {
+      const result = await providers.analyze(state.draft, Array.from(captures.values()))
+      const room = result.analysis.room as { convergence?: SurveyState['convergence'] } | undefined
+      commit({ type: 'convergence', convergence: room?.convergence ?? null })
+    } catch {
+      // The stop rule falls back to the minimum and cap.
+    }
   }
   const autoAnalyze = () => {
     void analyzeWithProvider()
@@ -385,6 +401,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       const current = state.draft.points.find((candidate) => candidate.id === point.id)
       if (!current || !pointChannelsComplete(state, current)) {
         commit({ type: 'captureSettled', summary: last })
+      } else {
+        void updateConvergence()
       }
     })().catch((error: unknown) => {
       clearTimer()
