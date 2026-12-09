@@ -6,7 +6,9 @@ import {
   roomTargetCatalog,
   roomTargetCurve,
   type RoomTargetSpec,
+  weakestBandSnr,
 } from './roomApi'
+import type { MeasureTake } from './measureApi'
 import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
 
 function handles(count: number): string[] {
@@ -96,5 +98,21 @@ describe('tracking browser mocks', () => {
     })
     unsubscribe()
     expect(notices).toBe(0)
+  })
+})
+
+describe('weakestBandSnr', () => {
+  const take = (lowDb: number | null) =>
+    ({
+      bandSnr:
+        lowDb === null
+          ? null
+          : { lowDb, midDb: 30, highDb: 30, passes: lowDb >= 20, bassFails: lowDb < 20 },
+    }) as MeasureTake
+
+  it('keeps the take with the weakest bass so a noisy spot is measured again', () => {
+    expect(weakestBandSnr([take(26), take(17), take(null)])?.lowDb).toBe(17)
+    expect(weakestBandSnr([take(null)])).toBeNull()
+    expect(weakestBandSnr([])).toBeNull()
   })
 })

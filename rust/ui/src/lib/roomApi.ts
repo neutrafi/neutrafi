@@ -13,7 +13,12 @@ import * as api from './api'
 import { ApiError, isTauri } from './api'
 import { defaultSettings } from './eq'
 import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersistence'
-import { measurementClient, type MeasureLevelCheck } from './measureApi'
+import {
+  measurementClient,
+  type MeasureBandSnr,
+  type MeasureLevelCheck,
+  type MeasureTake,
+} from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { loadMicLibrary } from './micLibrary'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
@@ -1196,6 +1201,15 @@ function loopbackChannelFor(draft: SurveyDraft): number | null {
   return (draft.setup.inputChannels ?? 1) >= 2 ? 1 : null
 }
 
+/** The take with the weakest bass SNR, which decides whether a spot is measured again (W9). */
+export function weakestBandSnr(takes: MeasureTake[]): MeasureBandSnr | null {
+  let weakest: MeasureBandSnr | null = null
+  for (const take of takes) {
+    if (take.bandSnr && (!weakest || take.bandSnr.lowDb < weakest.lowDb)) weakest = take.bandSnr
+  }
+  return weakest
+}
+
 function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): string | null {
   if (done.clipped) {
     return 'The capture clipped, so the impulse response was discarded. Lower the output level and retry this position.'
@@ -1310,6 +1324,7 @@ async function capturePosition(
     driftWarning: stored.driftWarning,
     clipped: done.clipped,
     tooQuiet: done.tooQuiet,
+    bandSnr: weakestBandSnr(done.takes),
     warnings,
   }
   return {
