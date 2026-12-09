@@ -7,6 +7,7 @@ const idle = {
   grille: null,
   grilleFailed: false,
   position: null,
+  lastMoveM: null,
   ended: null,
   error: null,
 }
@@ -32,6 +33,8 @@ describe('applyTrackingNotice', () => {
     let state = applyTrackingNotice(idle, { kind: 'held', speaker: 0 })
     state = applyTrackingNotice(state, { kind: 'grilleFailed' })
     expect(state).toMatchObject({ held: [false, false], grilleFailed: true, grille: null })
+    state = applyTrackingNotice(state, { kind: 'resumed', movedM: 0.031 })
+    expect(state.lastMoveM).toBe(0.031)
     state = applyTrackingNotice(state, { kind: 'ended', reason: 'disconnected' })
     expect(state).toMatchObject({ running: false, ended: 'disconnected' })
   })

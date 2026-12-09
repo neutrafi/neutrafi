@@ -20,6 +20,8 @@ export interface LiveTracking {
   grilleFailed: boolean
   /** Newest live position, after the grille. */
   position: TrackingPosition | null
+  /** How far the mic moved across the newest sweep, once clicks resumed. */
+  lastMoveM: number | null
   /** Why locating stopped, when it did. */
   ended: string | null
   error: string | null
@@ -35,6 +37,7 @@ const IDLE: Omit<LiveTracking, 'hold' | 'restart'> = {
   grille: null,
   grilleFailed: false,
   position: null,
+  lastMoveM: null,
   ended: null,
   error: null,
 }
@@ -68,6 +71,8 @@ export function applyTrackingNotice(
     }
     case 'ended':
       return { ...state, running: false, ended: notice.reason }
+    case 'resumed':
+      return { ...state, lastMoveM: notice.movedM }
   }
 }
 

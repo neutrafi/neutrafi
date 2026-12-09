@@ -40,6 +40,12 @@ export type TrackingNotice =
   | { kind: 'grilleFailed' }
   | ({ kind: 'position' } & TrackingPosition)
   | { kind: 'ended'; reason: string }
+  /**
+   * Clicks resumed after a measurement sweep. `movedM` is how far the dot
+   * moved across the sweep (null without a fix on both sides); a capture
+   * that moved more than 2 cm is measured again.
+   */
+  | { kind: 'resumed'; movedM: number | null }
 
 /**
  * Start live locating for the active phone survey: play the click train on
