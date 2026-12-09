@@ -1548,8 +1548,14 @@ fn design_from_input(
         }
         None => None,
     };
+    // Night follows the listening volume in the live Correction stage, so the
+    // fixed filters are designed without it.
     let target_curve = |hz: f64| match &room_target {
-        Some(room_target) => room_target.response_db(hz),
+        Some(room_target) => RoomTargetSpec {
+            night_amount: 0.0,
+            ..*room_target
+        }
+        .response_db(hz),
         None => room_target_db(&target, hz),
     };
 
@@ -3889,5 +3895,28 @@ mod tests {
         )
         .expect("caps");
         assert_eq!(caps.amount, 1.0);
+    }
+
+    #[test]
+    fn night_is_left_to_the_live_stage() {
+        let room_target = RoomTargetSpec {
+            night_amount: 1.0,
+            ..RoomTargetSpec::default()
+        };
+        let result = design_blocking(
+            None,
+            Some(sloped_points(0.0)),
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            Some(room_target),
+        )
+        .expect("design");
+        assert_eq!(result.room_target, Some(room_target));
+        let without_night = RoomTargetSpec::default();
+        for point in &result.target {
+            assert!((point.db - without_night.response_db(point.hz)).abs() < 1e-9);
+        }
     }
 }
