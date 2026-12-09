@@ -47,6 +47,7 @@ use nf_room::{
     RoomVerification, ShoeboxDimensions, ShoeboxRoom, Vec3, ROOM_PROFILE_KIND,
     ROOM_PROFILE_SCHEMA_VERSION,
 };
+use nf_target::curve_file::{parse_curve_text, CurveFileError, CustomCurve};
 use nf_target::room::{fit_adaptive_slope, RoomTarget as RoomTargetSpec, RoomTargetPreset};
 use nf_target::{TargetParams, TargetPreset, TargetShape};
 use serde::{Deserialize, Serialize};
@@ -2816,6 +2817,26 @@ pub fn room_target_curve(room_target: RoomTargetSpec) -> Result<Vec<RoomPoint>, 
         .collect())
 }
 
+/// Parse a REW house curve or CSV file into a custom room target curve.
+#[tauri::command]
+pub fn room_target_parse_curve(text: String) -> Result<CustomCurve, RoomCommandError> {
+    parse_curve_text(&text).map_err(|error| match error {
+        CurveFileError::Line { line, .. } => {
+            RoomCommandError::line("room.target.curve", line, error.to_string())
+        }
+        error => RoomCommandError::new("room.target.curve", error.to_string()),
+    })
+}
+
+/// A custom room target curve as REW house-curve text.
+#[tauri::command]
+pub fn room_target_export_curve(curve: CustomCurve) -> Result<String, RoomCommandError> {
+    curve
+        .validate()
+        .map_err(|error| RoomCommandError::new("room.target.curve", error.to_string()))?;
+    Ok(curve.to_rew_text())
+}
+
 /// Room targets never carry the headphone ear-gain bell.
 const ROOM_TARGET_SHAPE: TargetShape = TargetShape { ear_gain_db: 0.0 };
 
@@ -2881,6 +2902,57 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(error.code, "room.target.invalid");
+    }
+
+    #[test]
+    fn parse_curve_returns_points_and_export_round_trips() {
+        let curve = room_target_parse_curve("* house\n20 6\n1000 0\n20000 -3\n".to_string())
+            .expect("curve");
+        assert_eq!(curve.points.len(), 3);
+        let text = room_target_export_curve(curve.clone()).expect("export");
+        assert!(text.starts_with('*'));
+        assert_eq!(
+            room_target_parse_curve(text).expect("again").points.len(),
+            3
+        );
+    }
+
+    #[test]
+    fn parse_curve_reports_the_parser_message() {
+        let error =
+            room_target_parse_curve("20 6\n1000 0\nnot a number\n".to_string()).unwrap_err();
+        assert_eq!(error.code, "room.target.curve");
+        assert_eq!(error.line, Some(3));
+        assert!(error.message.contains("line 3"), "{}", error.message);
+        let error = room_target_parse_curve("1000 0\n".to_string()).unwrap_err();
+        assert_eq!(error.code, "room.target.curve");
+        assert!(
+            error.message.contains("at least 2 points"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn export_curve_rejects_an_invalid_curve() {
+        let error = room_target_export_curve(CustomCurve {
+            points: vec![nf_target::curve_file::CurvePoint { hz: 1.0, db: 0.0 }],
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "room.target.curve");
+    }
+
+    #[test]
+    fn target_curve_follows_a_custom_curve() {
+        let custom =
+            room_target_parse_curve("20 4\n1000 0\n20000 -6\n".to_string()).expect("curve");
+        let spec = RoomTargetSpec {
+            custom: Some(custom.clone()),
+            ..RoomTargetSpec::default()
+        };
+        let points = room_target_curve(spec).expect("curve");
+        assert!((points[0].db - 4.0).abs() < 1e-9);
+        assert!((points[95].db + 6.0).abs() < 1e-6);
     }
 
     struct TempDir {

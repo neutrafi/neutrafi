@@ -771,6 +771,8 @@ fn main() {
             room_commands::room_mic_import,
             room_commands::room_target_catalog,
             room_commands::room_target_curve,
+            room_commands::room_target_parse_curve,
+            room_commands::room_target_export_curve,
             room_commands::room_analyze_captures,
             room_commands::room_release_survey,
             capture_restore_survey,
