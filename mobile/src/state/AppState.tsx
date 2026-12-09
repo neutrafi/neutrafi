@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
 import { ensureMicPermission } from '../protocol/audio';
@@ -12,11 +12,15 @@ import type {
   CaptureRequest,
   CaptureResult,
   PositionGuidance,
+  PositionUpdate,
   ProfileSummary,
+  RemoteAction,
+  RemoteView,
   ServerEvent,
   State,
   SurveyResume,
 } from '../protocol/types';
+import { initialRemoteSurvey, remoteSurveyReducer } from './remoteSurvey';
 
 const TOKEN_KEY = 'neutrafi.remote.pairingToken';
 const SESSION_KEY = 'neutrafi.remote.sessionToken';
@@ -47,6 +51,12 @@ interface AppContextValue {
 
   surveyView: SurveyView;
   guidance: PositionGuidance | null;
+  /** Latest `remote_view` for the survey this phone follows (v1.3). */
+  remoteView: RemoteView | null;
+  /** Latest `position_update` dot for that survey (v1.3). */
+  remotePosition: PositionUpdate | null;
+  /** Send a `remote_action` reply for the view on screen (v1.3). */
+  sendRemoteAction: (action: RemoteAction) => void;
   /** Saved survey this phone reconnected to, when the desktop has one. */
   resume: SurveyResume | null;
   /** Copy for the resume banner, or null. */
@@ -93,6 +103,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const [surveyView, setSurveyView] = useState<SurveyView>('idle');
   const [guidance, setGuidance] = useState<PositionGuidance | null>(null);
+  const [remote, dispatchRemote] = useReducer(remoteSurveyReducer, initialRemoteSurvey);
   const [captureRequest, setCaptureRequest] = useState<CaptureRequest | null>(null);
   const [captureResult, setCaptureResult] = useState<CaptureResult | null>(null);
   const [captureProgress, setCaptureProgress] = useState(0);
@@ -160,8 +171,17 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           setSurveyView('ended');
           setCaptureRequest(null);
           setGuidance(null);
+          dispatchRemote({ type: 'leave' });
+          return;
+        case 'remote_view':
+          dispatchRemote({ type: 'view', view: event.payload });
+          return;
+        case 'position_update':
+          dispatchRemote({ type: 'position', position: event.payload });
           return;
         case 'error':
+          // A stale `remote_action` just waits for the next `remote_view`.
+          if (event.payload.code === 'stale_view') return;
           setNotice(event.payload.message);
           if (event.payload.code === 'survey_not_active') {
             setSurveyView('idle');
@@ -293,6 +313,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setGuidance(null);
     setCaptureResult(null);
     setResume(null);
+    dispatchRemote({ type: 'leave' });
   }, [session, setResume]);
 
   const setTab = useCallback((next: Tab) => {
@@ -339,6 +360,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const switchProfile = useCallback(
     (profileId: string) => {
       session.send(makeMessage(nextId('m'), 'switch_profile', { profileId }));
+    },
+    [nextId, session],
+  );
+
+  const sendRemoteAction = useCallback(
+    (action: RemoteAction) => {
+      session.send(makeMessage(nextId('m'), 'remote_action', action));
     },
     [nextId, session],
   );
@@ -473,6 +501,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setGuidance(null);
     setCaptureResult(null);
     setCaptureRequest(null);
+    dispatchRemote({ type: 'leave' });
     setTabState('home');
   }, [clearCaptureTimer]);
 
@@ -494,6 +523,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setSurveyView('idle');
     setGuidance(null);
     setCaptureResult(null);
+    dispatchRemote({ type: 'leave' });
     setTabState('home');
   }, [clearCaptureTimer, session]);
 
@@ -516,6 +546,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     forget,
     surveyView,
     guidance,
+    remoteView: remote.view,
+    remotePosition: remote.position,
+    sendRemoteAction,
     resume,
     resumeText: resumeNotice(resume),
     captureRequest,

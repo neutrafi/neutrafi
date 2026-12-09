@@ -12,25 +12,46 @@ const W = 350;
 const H = 250;
 const PAD = 16;
 
+/** v1.3 measure ring from `remote_view.data.rings`; positions guide only. */
+export interface MapRing {
+  xM: number;
+  yM: number;
+  radiusM: number;
+  state: 'next' | 'todo' | 'done';
+}
+
+/** v1.3 live dot from `position_update`. */
+export interface MapDot {
+  xM: number;
+  yM: number;
+  uncertaintyM: number;
+  tracking?: 'ok' | 'searching' | 'lost';
+  still?: boolean;
+}
+
 export function TopDownMap({
   map,
   current,
   uncertaintyRadiusM = 0.12,
   directionDeg,
   height = 270,
+  rings,
+  dot,
 }: {
   map: SurveyMap;
-  current: MapPoint;
+  current?: MapPoint;
   uncertaintyRadiusM?: number;
   directionDeg?: number;
   height?: number;
+  rings?: MapRing[];
+  dot?: MapDot | null;
 }) {
   const { theme } = useTheme();
   const sx = (x: number) => PAD + (x / Math.max(map.widthM, 0.1)) * (W - PAD * 2);
   const sy = (y: number) => PAD + (y / Math.max(map.heightM, 0.1)) * (H - PAD * 2);
   const scale = Math.min((W - PAD * 2) / Math.max(map.widthM, 0.1), (H - PAD * 2) / Math.max(map.heightM, 0.1));
-  const currentX = sx(current.xM);
-  const currentY = sy(current.yM);
+  const currentX = current ? sx(current.xM) : 0;
+  const currentY = current ? sy(current.yM) : 0;
   const radius = Math.max(8, uncertaintyRadiusM * scale);
   const arrowRad = ((directionDeg ?? 270) * Math.PI) / 180;
   const arrowLength = Math.min(56, radius + 36);
@@ -79,8 +100,37 @@ export function TopDownMap({
           </SvgText>
         </G>
 
+        {rings?.map((ring, index) => {
+          const cx = sx(ring.xM);
+          const cy = sy(ring.yM);
+          const ringRadius = Math.max(10, ring.radiusM * scale);
+          if (ring.state === 'done') {
+            return <Circle key={`ring-${index}`} cx={cx} cy={cy} r={6} fill={accent} />;
+          }
+          if (ring.state === 'next') {
+            return (
+              <G key={`ring-${index}`}>
+                <Circle cx={cx} cy={cy} r={ringRadius} fill={alpha(accent, 0.14)} stroke={accent} strokeWidth={2} />
+                <Circle cx={cx} cy={cy} r={ringRadius + 8} fill="none" stroke={accent} strokeWidth={1} strokeDasharray="3 5" opacity={0.5} />
+              </G>
+            );
+          }
+          return (
+            <Circle
+              key={`ring-${index}`}
+              cx={cx}
+              cy={cy}
+              r={ringRadius}
+              fill="none"
+              stroke={alpha(ink, 0.25)}
+              strokeWidth={1.5}
+              strokeDasharray="4 4"
+            />
+          );
+        })}
+
         {map.points.map((point) => {
-          const isCurrent = point.id === current.id;
+          const isCurrent = current !== undefined && point.id === current.id;
           const captured = point.status === 'captured';
           const cx = sx(point.xM);
           const cy = sy(point.yM);
@@ -116,7 +166,29 @@ export function TopDownMap({
           );
         })}
 
-        {directionDeg !== undefined ? (
+        {dot ? (
+          <G>
+            <Circle
+              cx={sx(dot.xM)}
+              cy={sy(dot.yM)}
+              r={Math.max(6, dot.uncertaintyM * scale)}
+              fill={alpha(dot.tracking === 'ok' || dot.tracking === undefined ? accent : theme.signal.warning, 0.12)}
+              stroke={alpha(dot.tracking === 'ok' || dot.tracking === undefined ? accent : theme.signal.warning, 0.5)}
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            <Circle
+              cx={sx(dot.xM)}
+              cy={sy(dot.yM)}
+              r={7}
+              fill={dot.tracking === 'ok' || dot.tracking === undefined ? accent : theme.signal.warning}
+              stroke={dot.still ? theme.signal.live : 'none'}
+              strokeWidth={3}
+            />
+          </G>
+        ) : null}
+
+        {current !== undefined && directionDeg !== undefined ? (
           <G>
             <Line x1={currentX} y1={currentY} x2={arrowX} y2={arrowY} stroke={alpha(accent, 0.25 * glowK)} strokeWidth={7} strokeLinecap="round" />
             <Line x1={currentX} y1={currentY} x2={arrowX} y2={arrowY} stroke={accent} strokeWidth={2.5} strokeLinecap="round" />

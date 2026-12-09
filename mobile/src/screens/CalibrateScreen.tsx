@@ -26,6 +26,7 @@ import {
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
 import { micPermissionLabel } from './micPermission';
+import { RemoteSurveyScreen } from './RemoteSurveyScreen';
 
 /** True minus for negative numbers. */
 const signed = (value: number) => (value < 0 ? `−${-value}` : String(value));
@@ -88,6 +89,7 @@ export function CalibrateScreen() {
     snapshot,
     surveyView,
     guidance,
+    remoteView,
     captureRequest,
     captureResult,
     captureProgress,
@@ -105,6 +107,12 @@ export function CalibrateScreen() {
     clearNotice,
   } = useApp();
   const [micPermission] = useMicrophonePermissions();
+
+  // While the desktop drives the survey through `remote_view`, the phone is a
+  // thin renderer of that view (LOCAL_PROTOCOL §7).
+  if (remoteView) {
+    return <RemoteSurveyScreen />;
+  }
 
   if (phase !== 'ready' || !snapshot) {
     return (
