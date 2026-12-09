@@ -53,8 +53,8 @@ mod live;
 mod server;
 
 pub use backend::{
-    profile_not_available, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend,
-    SurveySession,
+    profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
+    RemoteBackend, SurveySession,
 };
 pub use config::{
     BindMode, ConfigError, RemoteServerConfig, DEFAULT_PAIRING_WINDOW, DEFAULT_PATH, DEFAULT_PORT,

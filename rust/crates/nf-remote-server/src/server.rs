@@ -11,7 +11,7 @@
 //! `state` snapshot.
 
 use crate::advertise::{AdvertiseError, Advertisement, AdvertisementConfig};
-use crate::backend::{BackendError, CapturedPoint, RemoteBackend};
+use crate::backend::{BackendError, CapturedPoint, MicStreamChunk, RemoteBackend};
 use crate::config::{self, ConfigError, RemoteServerConfig};
 use crate::live::{LiveConnections, LiveGuard, LiveSnapshot};
 use crate::pairing::{PairingManager, PairingTicket, VerifyResult};
@@ -26,14 +26,15 @@ use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureReady,
     CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody,
-    SetCorrection, SetMute, SetVolume, State, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
+    MicFrame, MicStreamRequest, MicStreamStop, MotionState, SampleEncoding, SetCorrection, SetMute,
+    SetVolume, State, StreamPurpose, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile,
     PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::net::{TcpListener, TcpStream};
@@ -57,6 +58,10 @@ const CAPTURE_CHUNKS_PER_SEC: f64 = 32.0;
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 /// A connection with no inbound frame for this long is treated as dropped.
 const IDLE_LIMIT: Duration = Duration::from_secs(90);
+/// Silence on an open mic stream before the desktop stops it (protocol v1.3 §5).
+const MIC_STREAM_GAP_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the desktop waits for the phone to answer a `mic_stream_request`.
+const MIC_STREAM_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Inner {
     config: RemoteServerConfig,
@@ -69,9 +74,11 @@ struct Inner {
     advertisement_error: Mutex<Option<String>>,
     advertised_host: String,
     state_tx: broadcast::Sender<State>,
+    stream_tx: broadcast::Sender<StreamCommand>,
     seq: AtomicU64,
     message_seq: AtomicU64,
     survey_connections: AtomicU64,
+    next_stream_no: AtomicU32,
     shutdown: AtomicBool,
     shutdown_notify: Notify,
     auth_windows: Mutex<HashMap<IpAddr, SlidingWindow>>,
@@ -161,9 +168,11 @@ impl RemoteServer {
             advertisement_error,
             advertised_host,
             state_tx,
+            stream_tx: broadcast::channel(16).0,
             seq: AtomicU64::new(0),
             message_seq: AtomicU64::new(0),
             survey_connections: AtomicU64::new(0),
+            next_stream_no: AtomicU32::new(0),
             shutdown: AtomicBool::new(false),
             shutdown_notify: Notify::new(),
             auth_windows: Mutex::new(HashMap::new()),
@@ -351,9 +360,12 @@ impl RemoteServer {
         peer: SocketAddr,
     ) {
         let mut state_rx = self.inner.state_tx.subscribe();
+        let mut stream_rx = self.inner.stream_tx.subscribe();
         let mut ping =
             tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut stream_check = tokio::time::interval(Duration::from_millis(250));
+        stream_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut connection = ConnectionState::new();
         let mut last_heard = Instant::now();
 
@@ -383,6 +395,11 @@ impl RemoteServer {
                             }
                         }
                         Ok(WsMessage::Close(_)) => break,
+                        Ok(WsMessage::Binary(bytes)) => {
+                            if let Some(problem) = self.handle_binary(&mut connection, &bytes) {
+                                let _ = self.send_error(&mut websocket, None, ErrorCode::InvalidArgument, problem, false, None).await;
+                            }
+                        }
                         Ok(_) => {}
                         Err(WsError::Capacity(_)) => {
                             let _ = self.send_error(
@@ -412,6 +429,18 @@ impl RemoteServer {
                         }
                     }
                 }
+                command = stream_rx.recv() => {
+                    if let Ok(command) = command {
+                        if self.handle_stream_command(&mut websocket, &mut connection, command).await.is_err() {
+                            break;
+                        }
+                    }
+                }
+                _ = stream_check.tick() => {
+                    if self.check_stream_timeout(&mut websocket, &mut connection).await.is_err() {
+                        break;
+                    }
+                }
                 _ = ping.tick() => {
                     if last_heard.elapsed() > IDLE_LIMIT {
                         // A cable pull or a sleeping radio leaves no close frame.
@@ -424,6 +453,13 @@ impl RemoteServer {
             }
         }
 
+        if let Some(stream) = connection.stream.take() {
+            self.inner.backend.mic_stream_ended(
+                &stream.survey_id,
+                stream.stream_no,
+                "disconnected",
+            );
+        }
         if connection.joined.is_some() {
             let previous = self
                 .inner
@@ -438,6 +474,131 @@ impl RemoteServer {
         }
     }
 
+    async fn handle_stream_command(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+        command: StreamCommand,
+    ) -> Result<(), ()> {
+        match command {
+            StreamCommand::Start {
+                survey_id,
+                stream_no,
+                purpose,
+                frame_samples,
+                max_seconds,
+            } => {
+                let joined = connection
+                    .joined_status()
+                    .is_some_and(|status| status.survey_id == survey_id);
+                if !joined {
+                    return Ok(());
+                }
+                if !connection
+                    .client_capabilities
+                    .contains(&Capability::MicStream)
+                {
+                    self.inner
+                        .backend
+                        .mic_stream_ended(&survey_id, stream_no, "unsupported");
+                    return Ok(());
+                }
+                if connection.stream.is_some() {
+                    // One open stream per connection (protocol v1.3 §5).
+                    self.inner
+                        .backend
+                        .mic_stream_ended(&survey_id, stream_no, "refused");
+                    return Ok(());
+                }
+                let request_id = self.next_message_id();
+                connection.stream = Some(OpenStream {
+                    survey_id: survey_id.clone(),
+                    stream_no,
+                    request_id: request_id.clone(),
+                    accepted: false,
+                    requested_at: Instant::now(),
+                    next_sample: 0,
+                    last_frame: Instant::now(),
+                });
+                self.send_message_as(
+                    websocket,
+                    request_id,
+                    MessageBody::MicStreamRequest(MicStreamRequest {
+                        survey_id,
+                        stream_no,
+                        purpose,
+                        sample_rate_hz: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+                        encoding: SampleEncoding::F32le,
+                        frame_samples,
+                        max_seconds,
+                    }),
+                )
+                .await
+            }
+            StreamCommand::Stop {
+                survey_id,
+                stream_no,
+            } => {
+                let matches = connection.stream.as_ref().is_some_and(|stream| {
+                    stream.survey_id == survey_id && stream.stream_no == stream_no
+                });
+                if !matches {
+                    return Ok(());
+                }
+                connection.stream = None;
+                self.inner
+                    .backend
+                    .mic_stream_ended(&survey_id, stream_no, "stopped");
+                self.send_message(
+                    websocket,
+                    MessageBody::MicStreamStop(MicStreamStop {
+                        survey_id,
+                        stream_no,
+                        reason: Some("stopped".to_string()),
+                    }),
+                )
+                .await
+            }
+        }
+    }
+
+    async fn check_stream_timeout(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        connection: &mut ConnectionState,
+    ) -> Result<(), ()> {
+        let Some(stream) = connection.stream.as_ref() else {
+            return Ok(());
+        };
+        if !stream.accepted {
+            if stream.requested_at.elapsed() > MIC_STREAM_ANSWER_TIMEOUT {
+                let stream = connection.stream.take().ok_or(())?;
+                self.inner.backend.mic_stream_ended(
+                    &stream.survey_id,
+                    stream.stream_no,
+                    "no_answer",
+                );
+            }
+            return Ok(());
+        }
+        if stream.last_frame.elapsed() <= MIC_STREAM_GAP_TIMEOUT {
+            return Ok(());
+        }
+        let stream = connection.stream.take().ok_or(())?;
+        self.inner
+            .backend
+            .mic_stream_ended(&stream.survey_id, stream.stream_no, "timeout");
+        self.send_message(
+            websocket,
+            MessageBody::MicStreamStop(MicStreamStop {
+                survey_id: stream.survey_id,
+                stream_no: stream.stream_no,
+                reason: Some("timeout".to_string()),
+            }),
+        )
+        .await
+    }
+
     async fn handle_text(
         &self,
         websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
@@ -449,6 +610,10 @@ impl RemoteServer {
             Ok(message) => message,
             Err(error) => return self.handle_parse_error(websocket, raw, error).await,
         };
+
+        if let Some(outcome) = self.handle_stream_answer(connection, &message.body) {
+            return outcome;
+        }
 
         if !is_client_body(&message.body) {
             let _ = self
@@ -491,6 +656,81 @@ impl RemoteServer {
                     .await
             }
         }
+    }
+
+    /// The phone's `ack` or `error` reply to a pending `mic_stream_request`.
+    fn handle_stream_answer(
+        &self,
+        connection: &mut ConnectionState,
+        body: &MessageBody,
+    ) -> Option<HandleOutcome> {
+        let stream = connection.stream.as_mut()?;
+        if stream.accepted {
+            return None;
+        }
+        match body {
+            MessageBody::Ack(ack) if ack.reply_to == stream.request_id => {
+                stream.accepted = true;
+                stream.last_frame = Instant::now();
+                self.inner
+                    .backend
+                    .mic_stream_started(&stream.survey_id, stream.stream_no);
+                Some(HandleOutcome::Continue)
+            }
+            MessageBody::Error(error)
+                if error.reply_to.as_deref() == Some(stream.request_id.as_str()) =>
+            {
+                let reason = if error.code == ErrorCode::PermissionDenied {
+                    "permission_denied"
+                } else {
+                    "refused"
+                };
+                let stream = connection.stream.take()?;
+                self.inner
+                    .backend
+                    .mic_stream_ended(&stream.survey_id, stream.stream_no, reason);
+                Some(HandleOutcome::Continue)
+            }
+            _ => None,
+        }
+    }
+
+    /// One binary frame from the phone. Returns a user-safe problem to report.
+    fn handle_binary(
+        &self,
+        connection: &mut ConnectionState,
+        bytes: &[u8],
+    ) -> Option<&'static str> {
+        let Some(stream) = connection.stream.as_mut().filter(|stream| stream.accepted) else {
+            return Some("Binary frames need an open mic stream.");
+        };
+        let frame = match MicFrame::decode(bytes) {
+            Ok(frame) => frame,
+            Err(_) => return Some("Malformed mic stream frame."),
+        };
+        if frame.stream_no != stream.stream_no || frame.first_sample < stream.next_sample {
+            // Late frames of a stopped stream, or a frame that goes back in time.
+            return None;
+        }
+        let gap_samples = frame.first_sample - stream.next_sample;
+        stream.next_sample = frame.next_first_sample();
+        stream.last_frame = Instant::now();
+        let final_frame = frame.final_frame;
+        self.inner.backend.mic_stream_chunk(MicStreamChunk {
+            survey_id: stream.survey_id.clone(),
+            stream_no: stream.stream_no,
+            first_sample: frame.first_sample,
+            gap_samples,
+            samples: frame.samples,
+            final_frame,
+        });
+        if final_frame {
+            let stream = connection.stream.take()?;
+            self.inner
+                .backend
+                .mic_stream_ended(&stream.survey_id, stream.stream_no, "final");
+        }
+        None
     }
 
     async fn handle_parse_error(
@@ -558,7 +798,7 @@ impl RemoteServer {
         connection: &mut ConnectionState,
         peer: SocketAddr,
         id: String,
-        _hello: Hello,
+        hello: Hello,
     ) -> HandleOutcome {
         if connection.authenticated() || connection.hello_seen {
             let _ = self
@@ -580,6 +820,7 @@ impl RemoteServer {
             return HandleOutcome::Continue;
         }
         connection.hello_seen = true;
+        connection.client_capabilities = hello.capabilities.clone();
         let ack = HelloAck {
             server_name: self.inner.config.desktop_name.clone(),
             desktop_name: self.inner.config.desktop_name.clone(),
@@ -589,7 +830,12 @@ impl RemoteServer {
                 AuthMethod::PairingCode,
                 AuthMethod::SessionToken,
             ],
-            capabilities: vec![Capability::Control, Capability::SurveyMic],
+            capabilities: vec![
+                Capability::Control,
+                Capability::SurveyMic,
+                Capability::MicStream,
+                Capability::Motion,
+            ],
         };
         if self
             .send_message(websocket, MessageBody::HelloAck(ack))
@@ -773,7 +1019,7 @@ impl RemoteServer {
                 name: self.inner.config.desktop_name.clone(),
                 app_version: self.inner.config.app_version.clone(),
             },
-            capabilities: vec![Capability::Control, Capability::SurveyMic],
+            capabilities: session_capabilities(&connection.client_capabilities),
             resume,
         };
         if self
@@ -885,6 +1131,33 @@ impl RemoteServer {
             MessageBody::CaptureUpload(upload) => {
                 self.handle_capture_upload(websocket, connection, id, upload)
                     .await
+            }
+            MessageBody::MotionState(MotionState { survey_id, still }) => {
+                let joined = connection
+                    .joined_status()
+                    .is_some_and(|status| status.survey_id == survey_id);
+                if joined && connection.client_capabilities.contains(&Capability::Motion) {
+                    self.inner.backend.motion_state(&survey_id, still);
+                }
+                HandleOutcome::Continue
+            }
+            MessageBody::MicStreamStop(MicStreamStop {
+                survey_id,
+                stream_no,
+                reason,
+            }) => {
+                let matches = connection.stream.as_ref().is_some_and(|stream| {
+                    stream.survey_id == survey_id && stream.stream_no == stream_no
+                });
+                if matches {
+                    connection.stream = None;
+                    self.inner.backend.mic_stream_ended(
+                        &survey_id,
+                        stream_no,
+                        reason.as_deref().unwrap_or("stopped_by_phone"),
+                    );
+                }
+                HandleOutcome::Continue
             }
             _ => {
                 let _ = self
@@ -1360,6 +1633,62 @@ impl RemoteServer {
         let _ = self.inner.state_tx.send(state);
     }
 
+    /// Ask the phone measuring `survey_id` to stream its mic (protocol v1.3).
+    /// Returns the stream number. The backend later hears `mic_stream_started`
+    /// or `mic_stream_ended` (for example `unsupported` when the phone did not
+    /// offer `mic_stream`, or `no_answer`).
+    pub fn request_mic_stream(
+        &self,
+        survey_id: &str,
+        purpose: StreamPurpose,
+        frame_samples: u32,
+        max_seconds: u32,
+    ) -> Result<u32, ServerError> {
+        if self.inner.survey_connections.load(Ordering::SeqCst) == 0 {
+            return Err(ServerError::MicStream(
+                "no phone has joined a survey".to_string(),
+            ));
+        }
+        let stream_no = self
+            .inner
+            .next_stream_no
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n % 65_535 + 1))
+            .map(|previous| previous % 65_535 + 1)
+            .unwrap_or(1);
+        let request = Message::new(
+            "s-check",
+            MessageBody::MicStreamRequest(MicStreamRequest {
+                survey_id: survey_id.to_string(),
+                stream_no,
+                purpose,
+                sample_rate_hz: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+                encoding: SampleEncoding::F32le,
+                frame_samples,
+                max_seconds,
+            }),
+        );
+        request
+            .validate()
+            .map_err(|error| ServerError::MicStream(error.to_string()))?;
+        let _ = self.inner.stream_tx.send(StreamCommand::Start {
+            survey_id: survey_id.to_string(),
+            stream_no,
+            purpose,
+            frame_samples,
+            max_seconds,
+        });
+        Ok(stream_no)
+    }
+
+    /// Stop a mic stream the desktop asked for. The backend hears
+    /// `mic_stream_ended` with reason `stopped`.
+    pub fn stop_mic_stream(&self, survey_id: &str, stream_no: u32) {
+        let _ = self.inner.stream_tx.send(StreamCommand::Stop {
+            survey_id: survey_id.to_string(),
+            stream_no,
+        });
+    }
+
     fn next_seq(&self) -> u64 {
         self.inner.seq.fetch_add(1, Ordering::SeqCst) + 1
     }
@@ -1491,17 +1820,27 @@ impl RemoteServer {
         .await
     }
 
-    async fn send_message(
+    async fn send_message_as(
         &self,
         websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        id: String,
         body: MessageBody,
     ) -> Result<(), ()> {
-        let message = Message::new(self.next_message_id(), body);
+        let message = Message::new(id, body);
         let text = message.to_json().map_err(|_| ())?;
         websocket
             .send(WsMessage::Text(text.into()))
             .await
             .map_err(|_| ())
+    }
+
+    async fn send_message(
+        &self,
+        websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
+        body: MessageBody,
+    ) -> Result<(), ()> {
+        self.send_message_as(websocket, self.next_message_id(), body)
+            .await
     }
 }
 
@@ -1509,6 +1848,35 @@ impl RemoteServer {
 enum HandleOutcome {
     Continue,
     Close,
+}
+
+/// Desktop-side mic stream commands, broadcast to every connection; only the
+/// connection joined to the survey acts on them.
+#[derive(Debug, Clone)]
+enum StreamCommand {
+    Start {
+        survey_id: String,
+        stream_no: u32,
+        purpose: StreamPurpose,
+        frame_samples: u32,
+        max_seconds: u32,
+    },
+    Stop {
+        survey_id: String,
+        stream_no: u32,
+    },
+}
+
+/// The one mic stream a connection may have open.
+struct OpenStream {
+    survey_id: String,
+    stream_no: u32,
+    /// Id of the `mic_stream_request` the phone must answer.
+    request_id: String,
+    accepted: bool,
+    requested_at: Instant,
+    next_sample: u64,
+    last_frame: Instant,
 }
 
 struct JoinedSurvey {
@@ -1529,6 +1897,8 @@ struct ConnectionState {
     /// Held from a successful `auth` until this connection state is dropped.
     live: Option<LiveGuard>,
     joined: Option<JoinedSurvey>,
+    client_capabilities: Vec<Capability>,
+    stream: Option<OpenStream>,
     uploads: HashMap<(String, String), PendingUpload>,
     upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
     next_sequences: HashMap<(String, String), u64>,
@@ -1544,6 +1914,8 @@ impl ConnectionState {
             device_id: None,
             live: None,
             joined: None,
+            client_capabilities: Vec::new(),
+            stream: None,
             uploads: HashMap::new(),
             upload_hashes: HashMap::new(),
             next_sequences: HashMap::new(),
@@ -1589,7 +1961,21 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::SurveyJoin(_)
             | MessageBody::CaptureReady(_)
             | MessageBody::CaptureUpload(_)
+            | MessageBody::MicStreamStop(_)
+            | MessageBody::MotionState(_)
     )
+}
+
+/// Effective capabilities: control and survey_mic as before v1.3, plus each
+/// v1.3 capability the phone offered in `hello`.
+fn session_capabilities(client: &[Capability]) -> Vec<Capability> {
+    let mut capabilities = vec![Capability::Control, Capability::SurveyMic];
+    for optional in [Capability::MicStream, Capability::Motion] {
+        if client.contains(&optional) {
+            capabilities.push(optional);
+        }
+    }
+    capabilities
 }
 
 fn is_known_type(value: &str) -> bool {
@@ -1615,6 +2001,12 @@ fn is_known_type(value: &str) -> bool {
             | "capture_upload"
             | "capture_result"
             | "survey_ended"
+            | "remote_view"
+            | "remote_action"
+            | "mic_stream_request"
+            | "mic_stream_stop"
+            | "position_update"
+            | "motion_state"
     )
 }
 
@@ -1723,6 +2115,9 @@ pub enum ServerError {
     /// Internally mapped authentication error.
     #[error("{1}")]
     Auth(ErrorCode, &'static str),
+    /// A mic stream request the server cannot send.
+    #[error("mic stream: {0}")]
+    MicStream(String),
 }
 
 impl std::fmt::Debug for ServerError {
@@ -1735,6 +2130,7 @@ impl std::fmt::Debug for ServerError {
             Self::Advertisement(error) => write!(formatter, "Advertisement({error})"),
             Self::PairingUnavailable => write!(formatter, "PairingUnavailable"),
             Self::Auth(code, message) => write!(formatter, "Auth({code:?}, {message})"),
+            Self::MicStream(message) => write!(formatter, "MicStream({message})"),
         }
     }
 }

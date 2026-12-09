@@ -7,14 +7,14 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     CaptureReady, CaptureRequest, CaptureResult, CaptureUpload, ErrorCode, Guidance,
-    GuidanceAction, MapPoint, MapSeat, MapSpeaker, Message, MessageBody, PointStatus,
-    PositionGuidance, ProfileKind, ProfileSummary, SampleEncoding, SetVolume, State,
+    GuidanceAction, MapPoint, MapSeat, MapSpeaker, Message, MessageBody, MicFrame, PointStatus,
+    PositionGuidance, ProfileKind, ProfileSummary, SampleEncoding, SetVolume, State, StreamPurpose,
     SurveyEndReason, SurveyRole, SurveyStatus, Uncertainty, CAPTURE_SAMPLE_RATE_HZ,
     PROTOCOL_VERSION,
 };
 use nf_remote_server::{
-    pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, RemoteBackend, RemoteServer,
-    RemoteServerConfig, SurveySession,
+    pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
+    RemoteBackend, RemoteServer, RemoteServerConfig, SurveySession,
 };
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
@@ -50,6 +50,7 @@ struct TestBackend {
     calls: Mutex<Vec<String>>,
     captured: Mutex<Option<CapturedPoint>>,
     ready: Mutex<Vec<(String, String)>>,
+    stream_events: Mutex<Vec<String>>,
     survey: bool,
 }
 
@@ -85,6 +86,7 @@ impl TestBackend {
             calls: Mutex::new(Vec::new()),
             captured: Mutex::new(None),
             ready: Mutex::new(Vec::new()),
+            stream_events: Mutex::new(Vec::new()),
             survey: true,
         })
     }
@@ -235,6 +237,38 @@ impl RemoteBackend for TestBackend {
             ended: None,
         })
     }
+
+    fn mic_stream_started(&self, survey_id: &str, stream_no: u32) {
+        self.stream_events
+            .lock()
+            .unwrap()
+            .push(format!("started:{survey_id}:{stream_no}"));
+    }
+
+    fn mic_stream_chunk(&self, chunk: MicStreamChunk) {
+        self.stream_events.lock().unwrap().push(format!(
+            "chunk:{}:{}:{}:{}:{}",
+            chunk.stream_no,
+            chunk.first_sample,
+            chunk.gap_samples,
+            chunk.samples.len(),
+            chunk.final_frame
+        ));
+    }
+
+    fn mic_stream_ended(&self, survey_id: &str, stream_no: u32, reason: &str) {
+        self.stream_events
+            .lock()
+            .unwrap()
+            .push(format!("ended:{survey_id}:{stream_no}:{reason}"));
+    }
+
+    fn motion_state(&self, survey_id: &str, still: bool) {
+        self.stream_events
+            .lock()
+            .unwrap()
+            .push(format!("motion:{survey_id}:{still}"));
+    }
 }
 
 fn guidance(survey_id: &str, point_index: u32) -> PositionGuidance {
@@ -370,6 +404,74 @@ async fn receive_type(socket: &mut Socket, type_name: &str) -> Message {
         }
     }
     panic!("never received {type_name}");
+}
+
+/// Pair, authenticate with `capabilities` and join `srv_test`.
+async fn joined_phone(
+    server: &RemoteServer,
+    capabilities: Vec<nf_remote_proto::Capability>,
+) -> (Socket, Vec<nf_remote_proto::Capability>) {
+    let ticket = server.start_pairing().expect("pairing armed");
+    let mut socket = connect(server, &server.pin())
+        .await
+        .expect("pinned TLS connect");
+    let mut hello = test_hello();
+    hello.capabilities = capabilities;
+    send(&mut socket, "c-1", MessageBody::Hello(hello)).await;
+    assert!(matches!(
+        receive(&mut socket).await.body,
+        MessageBody::HelloAck(_)
+    ));
+    send(
+        &mut socket,
+        "c-2",
+        MessageBody::Auth(nf_remote_proto::Auth {
+            method: nf_remote_proto::AuthMethod::PairingToken,
+            token: Some(ticket.token),
+            code: None,
+            device_name: None,
+        }),
+    )
+    .await;
+    let session = match receive(&mut socket).await.body {
+        MessageBody::AuthOk(ok) => ok.capabilities,
+        other => panic!("expected auth_ok, got {other:?}"),
+    };
+    send(
+        &mut socket,
+        "c-3",
+        MessageBody::SurveyJoin(nf_remote_proto::SurveyJoin {
+            survey_id: Some("srv_test".to_string()),
+            role: SurveyRole::PhoneMic,
+        }),
+    )
+    .await;
+    receive_ack(&mut socket, "survey_join").await;
+    (socket, session)
+}
+
+/// Wait until the backend has `count` stream events and return them.
+async fn stream_events(backend: &TestBackend, count: usize) -> Vec<String> {
+    for _ in 0..400 {
+        let events = backend.stream_events.lock().unwrap().clone();
+        if events.len() >= count {
+            return events;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("stream events: {:?}", backend.stream_events.lock().unwrap());
+}
+
+fn frame(stream_no: u32, first_sample: u64, len: usize, final_frame: bool) -> WsMessage {
+    let bytes = MicFrame {
+        stream_no,
+        final_frame,
+        first_sample,
+        captured_at_unix_ms: 0,
+        samples: vec![0.25; len],
+    }
+    .encode();
+    WsMessage::Binary(bytes.into())
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -921,4 +1023,190 @@ async fn a_desktop_side_change_reaches_an_authenticated_phone() {
     assert!(backend.calls().is_empty(), "no phone command was applied");
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn mic_stream_frames_reach_the_backend_with_gaps_marked() {
+    let (server, backend, _dir) = start_server("mic-stream").await;
+    let (mut socket, session) = joined_phone(
+        &server,
+        vec![
+            nf_remote_proto::Capability::Control,
+            nf_remote_proto::Capability::SurveyMic,
+            nf_remote_proto::Capability::MicStream,
+            nf_remote_proto::Capability::Motion,
+        ],
+    )
+    .await;
+    assert!(session.contains(&nf_remote_proto::Capability::MicStream));
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .expect("request");
+    let request = receive_type(&mut socket, "mic_stream_request").await;
+    match &request.body {
+        MessageBody::MicStreamRequest(body) => {
+            assert_eq!(body.stream_no, stream_no);
+            assert_eq!(body.frame_samples, 480);
+        }
+        other => panic!("expected mic_stream_request, got {other:?}"),
+    }
+    send(
+        &mut socket,
+        "c-10",
+        MessageBody::Ack(nf_remote_proto::Ack {
+            reply_to: request.id.clone(),
+            request_type: "mic_stream_request".to_string(),
+            ok: true,
+        }),
+    )
+    .await;
+    assert_eq!(
+        stream_events(&backend, 1).await[0],
+        format!("started:srv_test:{stream_no}")
+    );
+    socket
+        .send(frame(stream_no, 0, 480, false))
+        .await
+        .expect("send");
+    socket
+        .send(frame(stream_no, 960, 480, false))
+        .await
+        .expect("send");
+    socket
+        .send(frame(stream_no, 1_440, 100, true))
+        .await
+        .expect("send");
+    let events = stream_events(&backend, 5).await;
+    assert_eq!(
+        events[1..5],
+        [
+            format!("chunk:{stream_no}:0:0:480:false"),
+            format!("chunk:{stream_no}:960:480:480:false"),
+            format!("chunk:{stream_no}:1440:0:100:true"),
+            format!("ended:srv_test:{stream_no}:final"),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_silent_mic_stream_times_out() {
+    let (server, backend, _dir) = start_server("mic-timeout").await;
+    let (mut socket, _) = joined_phone(
+        &server,
+        vec![
+            nf_remote_proto::Capability::Control,
+            nf_remote_proto::Capability::MicStream,
+        ],
+    )
+    .await;
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Level, 960, 30)
+        .expect("request");
+    let request = receive_type(&mut socket, "mic_stream_request").await;
+    send(
+        &mut socket,
+        "c-10",
+        MessageBody::Ack(nf_remote_proto::Ack {
+            reply_to: request.id.clone(),
+            request_type: "mic_stream_request".to_string(),
+            ok: true,
+        }),
+    )
+    .await;
+    let stop = receive_type(&mut socket, "mic_stream_stop").await;
+    match stop.body {
+        MessageBody::MicStreamStop(body) => {
+            assert_eq!(body.stream_no, stream_no);
+            assert_eq!(body.reason.as_deref(), Some("timeout"));
+        }
+        other => panic!("expected mic_stream_stop, got {other:?}"),
+    }
+    assert_eq!(
+        stream_events(&backend, 2).await[1],
+        format!("ended:srv_test:{stream_no}:timeout")
+    );
+}
+
+#[tokio::test]
+async fn permission_denied_ends_the_mic_stream() {
+    let (server, backend, _dir) = start_server("mic-denied").await;
+    let (mut socket, _) = joined_phone(
+        &server,
+        vec![
+            nf_remote_proto::Capability::Control,
+            nf_remote_proto::Capability::MicStream,
+        ],
+    )
+    .await;
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .expect("request");
+    let request = receive_type(&mut socket, "mic_stream_request").await;
+    send(
+        &mut socket,
+        "c-10",
+        MessageBody::Error(nf_remote_proto::ErrorPayload {
+            code: ErrorCode::PermissionDenied,
+            message: "Microphone access is off.".to_string(),
+            retryable: false,
+            reply_to: Some(request.id.clone()),
+            details: None,
+        }),
+    )
+    .await;
+    assert_eq!(
+        stream_events(&backend, 1).await[0],
+        format!("ended:srv_test:{stream_no}:permission_denied")
+    );
+}
+
+#[tokio::test]
+async fn a_phone_without_mic_stream_is_never_asked() {
+    let (server, backend, _dir) = start_server("mic-unsupported").await;
+    let (_socket, session) =
+        joined_phone(&server, vec![nf_remote_proto::Capability::Control]).await;
+    assert!(!session.contains(&nf_remote_proto::Capability::MicStream));
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .expect("request");
+    assert_eq!(
+        stream_events(&backend, 1).await[0],
+        format!("ended:srv_test:{stream_no}:unsupported")
+    );
+}
+
+#[tokio::test]
+async fn motion_state_reaches_the_backend_and_stray_frames_are_refused() {
+    let (server, backend, _dir) = start_server("motion").await;
+    let (mut socket, _) = joined_phone(
+        &server,
+        vec![
+            nf_remote_proto::Capability::Control,
+            nf_remote_proto::Capability::Motion,
+        ],
+    )
+    .await;
+    send(
+        &mut socket,
+        "c-20",
+        MessageBody::MotionState(nf_remote_proto::MotionState {
+            survey_id: "srv_test".to_string(),
+            still: true,
+        }),
+    )
+    .await;
+    assert_eq!(stream_events(&backend, 1).await[0], "motion:srv_test:true");
+    socket.send(frame(1, 0, 480, false)).await.expect("send");
+    match receive_type(&mut socket, "error").await.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::InvalidArgument),
+        other => panic!("expected error, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn request_mic_stream_needs_a_joined_phone() {
+    let (server, _backend, _dir) = start_server("mic-nobody").await;
+    assert!(server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .is_err());
 }

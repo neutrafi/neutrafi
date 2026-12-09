@@ -74,6 +74,21 @@ pub trait RemoteBackend: Send + Sync + 'static {
             "This desktop is not accepting survey captures.",
         ))
     }
+
+    /// The phone accepted a `mic_stream_request` and will send frames.
+    fn mic_stream_started(&self, _survey_id: &str, _stream_no: u32) {}
+
+    /// One frame of an open mic stream. Called on the connection task: hand
+    /// the samples to a worker and return at once.
+    fn mic_stream_chunk(&self, _chunk: MicStreamChunk) {}
+
+    /// A mic stream ended. `reason` is `final`, `timeout`, `stopped`,
+    /// `no_answer`, `unsupported`, `permission_denied`, `refused`,
+    /// `disconnected`, or the phone's own `mic_stream_stop` reason.
+    fn mic_stream_ended(&self, _survey_id: &str, _stream_no: u32, _reason: &str) {}
+
+    /// The phone says it is held still or moving (`motion` capability).
+    fn motion_state(&self, _survey_id: &str, _still: bool) {}
 }
 
 /// What the server sends after a successful `survey_join`.
@@ -100,6 +115,21 @@ pub struct CapturedPoint {
     pub samples: Vec<f32>,
     /// Lowercase hex SHA-256 of the concatenated little-endian bytes.
     pub sha256: String,
+}
+
+/// One binary `OVS1` frame of a phone mic stream (protocol v1.3).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MicStreamChunk {
+    pub survey_id: String,
+    pub stream_no: u32,
+    /// Index of the first sample since the stream began.
+    pub first_sample: u64,
+    /// Samples the phone dropped just before this frame; 0 when continuous.
+    pub gap_samples: u64,
+    /// 48 kHz mono samples.
+    pub samples: Vec<f32>,
+    /// The phone's last frame for this stream.
+    pub final_frame: bool,
 }
 
 /// Desktop reaction to a capture.
