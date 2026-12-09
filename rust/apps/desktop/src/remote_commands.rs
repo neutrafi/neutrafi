@@ -10,6 +10,9 @@ use crate::profile_store::{ProfileList, ProfileStore, StoreError};
 use crate::volume_control::{self, VolumeChange, VOLUME_EVENT};
 use crate::AppState;
 use neutrafi_desktop::capture_store::RestoreFailure;
+use neutrafi_desktop::live_tracking::{
+    self, NoticeSink, TrackingNotice, TrackingSetup, TrackingWorker, TRACKING_EVENT,
+};
 use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
     PlaybackReport, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
@@ -20,8 +23,8 @@ use nf_remote_proto::{
     SurveyEndReason, SurveyRole,
 };
 use nf_remote_server::{
-    profile_not_available, BackendError, CaptureOutcome, CapturedPoint, PairedDevice,
-    RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
+    profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
+    PairedDevice, RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -380,6 +383,23 @@ impl RemoteBackend for DesktopRemoteBackend {
     fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
         self.surveys.capture_complete(capture)
     }
+
+    fn mic_stream_chunk(&self, chunk: MicStreamChunk) {
+        if let Some(manager) = MANAGER.get() {
+            manager.tracking_chunk(chunk);
+        }
+    }
+
+    fn mic_stream_ended(&self, survey_id: &str, stream_no: u32, reason: &str) {
+        if let Some(manager) = MANAGER.get() {
+            if let Some(session) = manager.take_tracking(Some((survey_id, stream_no))) {
+                // Joining the worker and the click thread can take a moment;
+                // keep it off the connection task.
+                let reason = reason.to_string();
+                std::thread::spawn(move || session.end(&reason));
+            }
+        }
+    }
 }
 
 fn profile_kind(kind: &str) -> ProfileKind {
@@ -394,6 +414,32 @@ struct RemoteManager {
     data_dir: PathBuf,
     surveys: Arc<SurveyHub>,
     server: Mutex<Option<Arc<RemoteServer>>>,
+    tracking: Mutex<Option<TrackingSession>>,
+}
+
+/// Live locating for the active phone survey: the click train, the phone's
+/// mic stream and the worker that turns it into positions.
+struct TrackingSession {
+    survey_id: String,
+    stream_no: u32,
+    worker: TrackingWorker,
+    server: std::sync::Weak<RemoteServer>,
+    #[cfg(target_os = "macos")]
+    clicks: nf_audio_macos::measurement::ClickTrainPlayer,
+}
+
+impl TrackingSession {
+    /// Stop the clicks, finish the worker with `reason` and clear the phone's dot.
+    fn end(self, reason: &str) {
+        #[cfg(target_os = "macos")]
+        if let Err(error) = self.clicks.stop() {
+            eprintln!("click playback ended with an error: {error}");
+        }
+        self.worker.end(reason);
+        if let Some(server) = self.server.upgrade() {
+            server.clear_position();
+        }
+    }
 }
 
 impl RemoteManager {
@@ -421,6 +467,43 @@ impl RemoteManager {
             data_dir,
             surveys,
             server: Mutex::new(None),
+            tracking: Mutex::new(None),
+        }
+    }
+
+    /// Hand phone mic samples to the tracking session they belong to.
+    fn tracking_chunk(&self, chunk: MicStreamChunk) {
+        if let Ok(slot) = self.tracking.lock() {
+            if let Some(session) = slot.as_ref().filter(|session| {
+                session.survey_id == chunk.survey_id && session.stream_no == chunk.stream_no
+            }) {
+                session.worker.push(chunk.first_sample, chunk.samples);
+            }
+        }
+    }
+
+    /// Take the tracking session, only if it uses `stream` when one is given.
+    fn take_tracking(&self, stream: Option<(&str, u32)>) -> Option<TrackingSession> {
+        let mut slot = self.tracking.lock().ok()?;
+        let matches = slot.as_ref().is_some_and(|session| {
+            stream.is_none_or(|(survey_id, stream_no)| {
+                session.survey_id == survey_id && session.stream_no == stream_no
+            })
+        });
+        if matches {
+            slot.take()
+        } else {
+            None
+        }
+    }
+
+    /// Stop live locating, if it runs.
+    fn stop_tracking(&self) {
+        if let Some(session) = self.take_tracking(None) {
+            if let Some(server) = session.server.upgrade() {
+                server.stop_mic_stream(&session.survey_id, session.stream_no);
+            }
+            session.end("stopped");
         }
     }
 
@@ -567,6 +650,7 @@ pub async fn remote_enable(
 #[tauri::command]
 pub fn remote_disable(app: AppHandle) -> Result<RemoteStatus, RemoteError> {
     let manager = manager(&app)?;
+    manager.stop_tracking();
     if let Some(server) = manager.current() {
         server.shutdown();
         manager.replace(None);
@@ -691,6 +775,7 @@ pub fn remote_survey_resume(
 #[tauri::command]
 pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
+    manager.stop_tracking();
     manager.surveys.stop(SurveyEndReason::DesktopEnded)?;
     survey_status_for(&manager, &app)
 }
@@ -699,6 +784,176 @@ pub fn remote_survey_stop(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteEr
 pub fn remote_survey_status(app: AppHandle) -> Result<RemoteSurveyStatus, RemoteError> {
     let manager = manager(&app)?;
     survey_status_for(&manager, &app)
+}
+
+/// Start live locating for the active phone survey: play the click train on
+/// the survey's two speakers and ask the phone to stream its mic. Progress
+/// arrives as `room://tracking` events; positions only guide the user.
+#[tauri::command]
+pub fn room_tracking_start(
+    app: AppHandle,
+    speaker_height_m: Option<f64>,
+    ear_height_m: Option<f64>,
+) -> Result<(), RemoteError> {
+    let heights = [
+        speaker_height_m.unwrap_or(live_tracking::DEFAULT_SPEAKER_HEIGHT_M),
+        ear_height_m.unwrap_or(live_tracking::DEFAULT_EAR_HEIGHT_M),
+    ];
+    if heights
+        .iter()
+        .any(|height| !height.is_finite() || !(0.2..=3.0).contains(height))
+    {
+        return Err(RemoteError::new(
+            "remote.tracking.height",
+            "Speaker and ear heights must be between 0.2 and 3 m.",
+        ));
+    }
+    let manager = manager(&app)?;
+    let server = manager.current().ok_or_else(|| {
+        RemoteError::new(
+            "remote.disabled",
+            "Turn on Remote before locating the phone.",
+        )
+    })?;
+    let survey = manager
+        .surveys
+        .snapshot()
+        .ok_or_else(|| RemoteError::from(SurveyError::NotActive))?;
+    let channels = match survey.sweep.output_route.as_deref() {
+        None => [0, 1],
+        Some([left, right, ..]) => [*left, *right],
+        Some(_) => {
+            return Err(RemoteError::new(
+                "remote.tracking.channels",
+                "Locating needs two speakers on separate channels.",
+            ))
+        }
+    };
+    manager.stop_tracking();
+    let mut slot = manager
+        .tracking
+        .lock()
+        .map_err(|_| RemoteError::new("remote.tracking", "The tracking state is unavailable."))?;
+    let worker = TrackingWorker::start(
+        TrackingSetup {
+            sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+            speaker_height_m: heights[0],
+            ear_height_m: heights[1],
+        },
+        tracking_sink(&app, &server, &survey.survey_id),
+    )?;
+    let stream_no = server
+        .request_mic_stream(
+            &survey.survey_id,
+            nf_remote_proto::StreamPurpose::Locate,
+            960,
+            nf_remote_proto::MAX_MIC_STREAM_SECONDS,
+        )
+        .map_err(|error| RemoteError::new("remote.tracking.stream", error.to_string()))?;
+    #[cfg(target_os = "macos")]
+    {
+        let clicks = start_clicks(&app, channels).inspect_err(|_| {
+            server.stop_mic_stream(&survey.survey_id, stream_no);
+        })?;
+        *slot = Some(TrackingSession {
+            survey_id: survey.survey_id,
+            stream_no,
+            worker,
+            server: Arc::downgrade(&server),
+            clicks,
+        });
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (channels, worker, &mut slot);
+        server.stop_mic_stream(&survey.survey_id, stream_no);
+        Err(RemoteError::new(
+            "remote.tracking.unsupported",
+            "Locating the phone needs click playback, which this platform lacks.",
+        ))
+    }
+}
+
+/// Record a hold at a speaker's grille: 0 left, 1 right.
+#[tauri::command]
+pub fn room_tracking_hold(app: AppHandle, speaker: usize) -> Result<(), RemoteError> {
+    if speaker > 1 {
+        return Err(RemoteError::new(
+            "remote.tracking.speaker",
+            "Hold the left (0) or right (1) speaker.",
+        ));
+    }
+    let manager = manager(&app)?;
+    let slot = manager
+        .tracking
+        .lock()
+        .map_err(|_| RemoteError::new("remote.tracking", "The tracking state is unavailable."))?;
+    let session = slot
+        .as_ref()
+        .ok_or_else(|| RemoteError::new("remote.tracking.not_active", "Start locating first."))?;
+    session.worker.hold(speaker);
+    Ok(())
+}
+
+/// Stop live locating: the clicks, the mic stream and the phone's dot.
+#[tauri::command]
+pub fn room_tracking_stop(app: AppHandle) -> Result<(), RemoteError> {
+    manager(&app)?.stop_tracking();
+    Ok(())
+}
+
+/// Sends each notice to the desktop UI and each dot to the phone.
+fn tracking_sink(app: &AppHandle, server: &Arc<RemoteServer>, survey_id: &str) -> NoticeSink {
+    let app = app.clone();
+    let server = Arc::downgrade(server);
+    let survey_id = survey_id.to_string();
+    let spacing_m = Mutex::new(None::<f64>);
+    Arc::new(move |notice: &TrackingNotice| {
+        let _ = app.emit(TRACKING_EVENT, notice);
+        let Ok(mut spacing) = spacing_m.lock() else {
+            return;
+        };
+        match notice {
+            TrackingNotice::Grille { spacing_m, .. } => *spacing = Some(*spacing_m),
+            TrackingNotice::Position(position) => {
+                let update = spacing.and_then(|spacing| {
+                    live_tracking::phone_position(&survey_id, spacing, position)
+                });
+                if let (Some(update), Some(server)) = (update, server.upgrade()) {
+                    let _ = server.publish_position(update);
+                }
+            }
+            _ => *spacing = None,
+        }
+    })
+}
+
+/// Loop the click train on the default output, with live processing suspended.
+#[cfg(target_os = "macos")]
+fn start_clicks(
+    app: &AppHandle,
+    [left_channel, right_channel]: [u16; 2],
+) -> Result<nf_audio_macos::measurement::ClickTrainPlayer, RemoteError> {
+    use nf_audio_macos::measurement::{
+        start_click_train, ClickTrainConfig, PlaybackOptions, DEFAULT_CLICK_LEVEL_DBFS,
+    };
+    let clicks_error = |message: String| RemoteError::new("remote.tracking.clicks", message);
+    let output_uid =
+        nf_audio_macos::default_output_uid().map_err(|error| clicks_error(error.to_string()))?;
+    let hook = crate::measure_commands::build_hook(app, true)
+        .map_err(|error| clicks_error(error.message.clone()))?;
+    start_click_train(
+        &ClickTrainConfig {
+            output_uid,
+            left_channel,
+            right_channel,
+            sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+            level_dbfs: DEFAULT_CLICK_LEVEL_DBFS,
+        },
+        PlaybackOptions::new().with_hook(hook),
+    )
+    .map_err(|error| clicks_error(error.to_string()))
 }
 
 #[tauri::command]
