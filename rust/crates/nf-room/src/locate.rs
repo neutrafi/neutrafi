@@ -5,6 +5,7 @@
 //! only guide the user. They never weight or select measurements (claim
 //! positioning rules R1–R4 in `the positioning rules`).
 
+use std::collections::VecDeque;
 use std::ops::Range;
 
 use crate::fft;
@@ -501,6 +502,108 @@ pub fn grille_latency_samples(
     Some(lags[lags.len() / 2] - travel)
 }
 
+/// Settings for [`StillnessDetector`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StillnessConfig {
+    /// How long the ranges must hold steady, in seconds.
+    pub window_s: f64,
+    /// Largest spread (max − min) of one speaker's ranges inside the window, in metres.
+    pub max_spread_m: f64,
+    /// Fewest clicks at least one speaker needs inside the window.
+    pub min_clicks: usize,
+}
+
+impl Default for StillnessConfig {
+    fn default() -> Self {
+        Self {
+            window_s: 1.0,
+            max_spread_m: 0.01,
+            min_clicks: 3,
+        }
+    }
+}
+
+/// Acoustic stillness from click timing only (positioning rule R5): the mic is
+/// still when, over the last window, each speaker's click ranges stay within
+/// a small spread. Positions and motion axes are not used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StillnessDetector {
+    config: StillnessConfig,
+    /// `(time_s, speaker, range_m)`, oldest first, within one window of the newest.
+    clicks: VecDeque<(f64, usize, f64)>,
+}
+
+impl StillnessDetector {
+    /// A detector with no clicks.
+    pub fn new(config: StillnessConfig) -> Self {
+        Self {
+            config,
+            clicks: VecDeque::new(),
+        }
+    }
+
+    /// Add one click range from `speaker`, heard at `time_s`. Non-finite values
+    /// and times before the newest click are ignored.
+    pub fn add(&mut self, time_s: f64, speaker: usize, range_m: f64) {
+        if !time_s.is_finite() || !range_m.is_finite() {
+            return;
+        }
+        if self
+            .clicks
+            .back()
+            .is_some_and(|(last, _, _)| time_s < *last)
+        {
+            return;
+        }
+        self.clicks.push_back((time_s, speaker, range_m));
+        let oldest = time_s - self.config.window_s;
+        while self
+            .clicks
+            .front()
+            .is_some_and(|(time, _, _)| *time < oldest)
+        {
+            self.clicks.pop_front();
+        }
+    }
+
+    /// Forget every click, after a stream gap or when tracking restarts.
+    pub fn reset(&mut self) {
+        self.clicks.clear();
+    }
+
+    /// Whether the mic has been still for the whole window ending at the newest click.
+    pub fn is_still(&self) -> bool {
+        let (Some(first), Some(last)) = (self.clicks.front(), self.clicks.back()) else {
+            return false;
+        };
+        // The kept clicks must span most of the window, so a short burst can't pass.
+        if last.0 - first.0 < 0.8 * self.config.window_s {
+            return false;
+        }
+        let mut speakers: Vec<usize> = self.clicks.iter().map(|(_, speaker, _)| *speaker).collect();
+        speakers.sort_unstable();
+        speakers.dedup();
+        let mut enough_clicks = false;
+        for speaker in speakers {
+            let (count, low, high) = self
+                .clicks
+                .iter()
+                .filter(|(_, from, _)| *from == speaker)
+                .fold(
+                    (0_usize, f64::INFINITY, f64::NEG_INFINITY),
+                    |(n, low, high), (_, _, range)| (n + 1, low.min(*range), high.max(*range)),
+                );
+            if high - low > self.config.max_spread_m {
+                return false;
+            }
+            if count >= self.config.min_clicks {
+                enough_clicks = true;
+            }
+        }
+        enough_clicks
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,5 +955,101 @@ mod tests {
         println!("seat fixes: median {median:.4} m, p95 {p95:.4} m");
         assert!(median <= 0.05, "median {median}");
         assert!(p95 <= 0.10, "p95 {p95}");
+    }
+
+    /// Deterministic jitter in −2..=+2 mm.
+    fn jitter_m(i: usize) -> f64 {
+        ((i * 7) % 5) as f64 * 0.001 - 0.002
+    }
+
+    /// Alternating clicks, 8 per second in all, from `start_s` for `seconds`.
+    fn feed(
+        detector: &mut StillnessDetector,
+        start_s: f64,
+        seconds: f64,
+        range: impl Fn(f64, usize) -> f64,
+    ) {
+        let count = (seconds * 8.0).round() as usize;
+        for i in 0..count {
+            let time = start_s + i as f64 / 8.0;
+            let speaker = i % 2;
+            detector.add(time, speaker, range(time, speaker) + jitter_m(i));
+        }
+    }
+
+    fn steady(_: f64, speaker: usize) -> f64 {
+        if speaker == 0 {
+            2.0
+        } else {
+            2.3
+        }
+    }
+
+    #[test]
+    fn a_still_mic_with_millimetre_jitter_is_still() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        feed(&mut detector, 0.0, 1.25, steady);
+        assert!(detector.is_still());
+    }
+
+    #[test]
+    fn a_slowly_moving_mic_is_not_still() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        // 3 cm/s towards speaker 0 and away from speaker 1.
+        feed(&mut detector, 0.0, 1.5, |time, speaker| {
+            if speaker == 0 {
+                2.0 - 0.03 * time
+            } else {
+                2.3 + 0.03 * time
+            }
+        });
+        assert!(!detector.is_still());
+    }
+
+    #[test]
+    fn stillness_needs_a_full_window() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        feed(&mut detector, 0.0, 0.5, steady);
+        assert!(!detector.is_still());
+        feed(&mut detector, 0.5, 0.75, steady);
+        assert!(detector.is_still());
+    }
+
+    #[test]
+    fn one_speaker_is_enough() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        for i in 0..6 {
+            detector.add(i as f64 * 0.25, 0, 1.8 + jitter_m(i));
+        }
+        assert!(detector.is_still());
+    }
+
+    #[test]
+    fn a_jump_breaks_stillness_until_a_window_passes() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        feed(&mut detector, 0.0, 1.25, steady);
+        assert!(detector.is_still());
+        detector.add(1.25, 0, 2.03);
+        assert!(!detector.is_still());
+        feed(&mut detector, 1.375, 1.25, |_, speaker| {
+            if speaker == 0 {
+                2.03
+            } else {
+                2.27
+            }
+        });
+        assert!(detector.is_still());
+    }
+
+    #[test]
+    fn bad_input_is_ignored_and_reset_clears() {
+        let mut detector = StillnessDetector::new(StillnessConfig::default());
+        feed(&mut detector, 0.0, 1.25, steady);
+        detector.add(f64::NAN, 0, 2.0);
+        detector.add(1.3, 0, f64::INFINITY);
+        detector.add(0.2, 0, 5.0);
+        assert!(detector.is_still());
+        detector.reset();
+        assert!(!detector.is_still());
     }
 }
