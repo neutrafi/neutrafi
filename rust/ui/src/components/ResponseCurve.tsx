@@ -10,6 +10,8 @@ export interface ResponseCurveProps {
   response?: ResponsePoint[]
   target?: ResponsePoint[]
   measured?: ResponsePoint[]
+  /** A second target to compare against, drawn dotted. */
+  compare?: ResponsePoint[]
   headroomLabel?: string
   height?: number
   compact?: boolean
@@ -68,6 +70,7 @@ export function ResponseCurve({
   response = [],
   target = [],
   measured = [],
+  compare = [],
   headroomLabel,
   height = 250,
   compact = false,
@@ -114,6 +117,7 @@ export function ResponseCurve({
         '#5A6270',
       )
       const targetColour = cssVar('--nf-color-chart-series-target', '#8E8E93')
+      const compareColour = cssVar('--nf-color-chart-series-right', '#8E8E93')
       const correctedColour = cssVar(
         responseChannel
           ? `--nf-color-chart-series-${responseChannel}`
@@ -259,6 +263,7 @@ export function ResponseCurve({
       }
 
       drawSeries(measured, measuredColour, 1.5)
+      drawSeries(compare, compareColour, 1.5, [2, 4])
       drawSeries(target, targetColour, 1.5, [6, 5])
       drawSeries(samples, correctedColour, 2.5, [], compact ? 6 : 12)
 
@@ -309,6 +314,7 @@ export function ResponseCurve({
     settings,
     target,
     measured,
+    compare,
     compact,
     bypassed,
     mode,
@@ -357,23 +363,27 @@ export function ResponseCurve({
   )
 }
 
-function LegendItem({
+export function LegendItem({
   colour,
   label,
   dashed = false,
+  dotted = false,
 }: {
   colour: string
   label: string
   dashed?: boolean
+  dotted?: boolean
 }) {
   return (
     <span className="flex items-center gap-1.5 font-mono text-[10px] text-[var(--nf-color-text-tertiary)]">
       <span
         className="inline-block h-[1.5px] w-3.5"
         style={{
-          background: dashed
-            ? `repeating-linear-gradient(to right, ${colour} 0 4px, transparent 4px 6px)`
-            : colour,
+          background: dotted
+            ? `repeating-linear-gradient(to right, ${colour} 0 2px, transparent 2px 4px)`
+            : dashed
+              ? `repeating-linear-gradient(to right, ${colour} 0 4px, transparent 4px 6px)`
+              : colour,
         }}
         aria-hidden="true"
       />

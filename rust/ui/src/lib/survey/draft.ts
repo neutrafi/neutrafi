@@ -1,5 +1,6 @@
 import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
+import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { DEFAULT_STRENGTH, STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
 import type {
   CorrectionSettings,
@@ -169,6 +170,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     finishedEarly: false,
     targetPreset: 'preference',
     targetValues: { ...DEFAULT_TARGET_VALUES },
+    roomTarget: normalizeRoomTarget(),
     correction: {
       ...strengthCorrection(DEFAULT_STRENGTH),
       latency: 'minimum',
@@ -233,6 +235,8 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
       channels: { ...(point.channels ?? {}) },
     })),
     targetValues: { ...base.targetValues, ...(draft.targetValues ?? {}) },
+    // Drafts saved before the target library aim for Living-room warm.
+    roomTarget: normalizeRoomTarget(draft.roomTarget),
     correction: { ...base.correction, ...(draft.correction ?? {}) },
   }
 }

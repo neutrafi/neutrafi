@@ -11,6 +11,7 @@ import {
   type SurveyState,
 } from '@/lib/survey'
 import { STRENGTH_PRESETS } from '@/lib/strength'
+import { roomPresetName } from '@/lib/roomTargets'
 import { SetupStep } from './steps/SetupStep'
 import { MicStep } from './steps/MicStep'
 import { LevelStep } from './steps/LevelStep'
@@ -150,7 +151,7 @@ export function stepContext(state: SurveyState): string {
     case STEP_INDEX.results:
       return `${capturedPoints(state).length} spots · ${activePoints(state).length} active`
     case STEP_INDEX.target:
-      return `${state.draft.targetPreset} · ${state.draft.targetValues.bassDb.toFixed(1)} dB bass`
+      return roomPresetName(state.draft.roomTarget.preset)
     case STEP_INDEX.strength:
       return state.design
         ? `${STRENGTH_PRESETS[state.draft.correction.strength].label} · ${state.design.bands} bands`

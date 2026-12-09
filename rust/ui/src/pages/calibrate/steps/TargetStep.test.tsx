@@ -1,0 +1,143 @@
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useSyncExternalStore } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TargetStep } from './TargetStep'
+import { AppearanceProvider } from '@/components/AppearanceProvider'
+import * as api from '@/lib/api'
+import * as roomApi from '@/lib/roomApi'
+import { createMockSurveyEngine, type SurveyEngine } from '@/lib/survey'
+import { buildRoomTarget } from '@/lib/roomTargets'
+import type { Profile } from '@/types'
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  profileList: vi.fn(),
+  profileGet: vi.fn(),
+}))
+
+vi.mock('@/lib/roomApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/roomApi')>()),
+  roomTargetCatalog: vi.fn(),
+}))
+
+function card(
+  id: string,
+  name: string,
+  group: roomApi.RoomCurveInfo['group'],
+  extra: Partial<roomApi.RoomCurveInfo> = {},
+): roomApi.RoomCurveInfo {
+  return {
+    id,
+    name,
+    group,
+    description: `${name} description`,
+    evidence: '',
+    bestFor: '',
+    watchOut: '',
+    pro: false,
+    default: false,
+    ...extra,
+  }
+}
+
+const catalog = [
+  card('livingRoomWarm', 'Living-room warm', 'research', { default: true }),
+  card('naturalSlope', 'Natural slope', 'research'),
+  card('studioFlat', 'Studio flat', 'standards'),
+  card('cinemaLarge', 'Cinema, large room', 'standards', { pro: true }),
+  card('night', 'Night', 'addOn'),
+  card('dialogue', 'Dialogue', 'addOn'),
+]
+
+function Harness({ engine }: { engine: SurveyEngine }) {
+  const state = useSyncExternalStore(engine.subscribe, engine.getState)
+  return <TargetStep state={state} engine={engine} />
+}
+
+function renderStep() {
+  const engine = createMockSurveyEngine({ persist: false })
+  render(
+    <AppearanceProvider>
+      <Harness engine={engine} />
+    </AppearanceProvider>,
+  )
+  return engine
+}
+
+beforeEach(() => {
+  vi.mocked(roomApi.roomTargetCatalog).mockResolvedValue(catalog)
+  vi.mocked(api.profileList).mockResolvedValue({ activeId: null, profiles: [] } as never)
+})
+
+describe('TargetStep', () => {
+  it('renders the cards from the catalog with Living-room warm chosen by default', async () => {
+    renderStep()
+    const warm = await screen.findByRole('button', { name: /Living-room warm/ })
+    expect(warm).toHaveAttribute('aria-pressed', 'true')
+    expect(within(warm).getByText('Default')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Research' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Standards' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Natural slope/ })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    expect(screen.getByTestId('target-graph-title')).toHaveTextContent('Living-room warm')
+    expect(screen.getByRole('button', { name: /Custom target/ })).toBeDisabled()
+  })
+
+  it('shows Pro cards only with Pro curves on', async () => {
+    renderStep()
+    await screen.findByRole('button', { name: /Living-room warm/ })
+    expect(screen.queryByRole('button', { name: /Cinema, large room/ })).toBeNull()
+    await userEvent.click(screen.getByRole('switch', { name: 'Pro curves' }))
+    expect(screen.getByRole('button', { name: /Cinema, large room/ })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Pro curves add studio, cinema and QA overlay curves. Measuring works the same.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('choosing a card or an add-on updates the draft', async () => {
+    const engine = renderStep()
+    await userEvent.click(await screen.findByRole('button', { name: /Studio flat/ }))
+    expect(engine.getState().draft.roomTarget.preset).toBe('studioFlat')
+    expect(screen.getByRole('button', { name: /Studio flat/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Night' }))
+    expect(engine.getState().draft.roomTarget.nightAmount).toBe(1)
+    expect(screen.getByTestId('target-graph-title')).toHaveTextContent('Your target')
+  })
+
+  it('clamps fine-tune to the validated range', async () => {
+    const engine = renderStep()
+    await screen.findByRole('button', { name: /Living-room warm/ })
+    const bass = screen.getByRole('slider', { name: 'Bass' })
+    expect(bass).toHaveAttribute('aria-valuemax', '6')
+    expect(bass).toHaveAttribute('aria-valuemin', '-6')
+    fireEvent.keyDown(bass, { key: 'End' })
+    expect(engine.getState().draft.roomTarget.fineTune.bassDb).toBe(6)
+    fireEvent.keyDown(bass, { key: 'ArrowRight' })
+    expect(engine.getState().draft.roomTarget.fineTune.bassDb).toBe(6)
+    expect(screen.getByText('+6.0 dB')).toBeInTheDocument()
+  })
+
+  it('lists the active room profile’s saved targets and picks one', async () => {
+    const saved = {
+      name: 'Movie night',
+      target: buildRoomTarget('naturalSlope', { bassDb: 3, trebleDb: 0 }),
+    }
+    vi.mocked(api.profileList).mockResolvedValue({ activeId: 'studio-room', profiles: [] } as never)
+    vi.mocked(api.profileGet).mockResolvedValue({
+      id: 'studio-room',
+      correction: { mode: 'room', savedTargets: [saved] },
+    } as unknown as Profile)
+    const engine = renderStep()
+    await userEvent.click(await screen.findByRole('button', { name: 'Movie night' }))
+    expect(engine.getState().draft.roomTarget).toEqual(saved.target)
+  })
+})

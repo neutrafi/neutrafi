@@ -320,7 +320,11 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
                 : 'text-[var(--nf-color-text-tertiary)]',
             )}
           >
-            {primary.hint ?? hint ?? 'Draft saved after every point.'}
+            {primary.hint ??
+              hint ??
+              (state.stepIndex === STEP_INDEX.target
+                ? 'Switching targets never measures again.'
+                : 'Draft saved after every point.')}
           </p>
           <Button
             size="sm"

@@ -1,6 +1,8 @@
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import { presetById } from '@/lib/target'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
+import { normalizeRoomTarget } from '@/lib/roomTargets'
+import type { RoomTarget } from '@/types'
 import { SURVEY_STEPS } from './types'
 import type {
   BlindTestProgress,
@@ -46,6 +48,7 @@ export function cloneDraft(draft: SurveyDraft): SurveyDraft {
     anchors: [...draft.anchors],
     points: draft.points.map((point) => ({ ...point })),
     targetValues: { ...draft.targetValues },
+    roomTarget: { ...draft.roomTarget, fineTune: { ...draft.roomTarget.fineTune } },
     correction: { ...draft.correction },
   }
 }
@@ -130,6 +133,7 @@ export type SurveyAction =
   | { type: 'convergence'; convergence: SurveyState['convergence'] }
   | { type: 'setTargetPreset'; preset: TargetPresetId }
   | { type: 'setTargetValues'; values: TargetValues }
+  | { type: 'setRoomTarget'; target: RoomTarget }
   | { type: 'setCorrection'; patch: Partial<CorrectionSettings> }
   | { type: 'designProgress'; progress: number }
   | { type: 'designDone'; design?: CorrectionDesign }
@@ -659,6 +663,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return withDraft(
         { ...state, design: null, verification: null },
         { ...state.draft, targetValues: { ...action.values } },
+      )
+    case 'setRoomTarget':
+      return withDraft(
+        { ...state, design: null, verification: null },
+        { ...state.draft, roomTarget: normalizeRoomTarget(action.target) },
       )
     case 'setCorrection':
       return withDraft(

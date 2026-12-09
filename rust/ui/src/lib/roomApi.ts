@@ -122,6 +122,8 @@ export interface RoomDesignRequest {
   /** Apply a gain-only trim to the louder channel (default false). */
   correctLevel?: boolean
   alignArrival?: boolean | null
+  /** Room target library choice; absent designs toward the legacy `target` curve. */
+  roomTarget?: RoomTargetSpec
 }
 
 export interface RoomSaveInput {
@@ -649,6 +651,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
       ),
       caps,
       targetParams: request.target,
+      roomTarget: request.roomTarget ?? null,
       channels: {
         left: {
           channel: 'left',
@@ -697,6 +700,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     deviationAfter: single.deviationAfter,
     caps,
     targetParams: request.target,
+    roomTarget: request.roomTarget ?? null,
     channels: null,
   }
 }
@@ -711,6 +715,7 @@ export async function roomDesign(request: RoomDesignRequest): Promise<RoomDesign
       caps: request.caps ?? null,
       correctLevel: request.correctLevel ?? false,
       alignArrival: request.alignArrival ?? null,
+      roomTarget: request.roomTarget ?? null,
     })
   }
   return browserDesign(request)
@@ -1110,6 +1115,7 @@ async function designForRoom(room: RoomAnalysis, draft: SurveyDraft): Promise<Ro
     caps: capsFor(draft),
     correctLevel: draft.correction.matchLevel,
     alignArrival: draft.correction.alignArrival,
+    roomTarget: draft.roomTarget,
   })
 }
 
