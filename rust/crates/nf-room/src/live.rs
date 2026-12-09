@@ -36,6 +36,10 @@ const MIN_GRILLE_SNR_DB: f64 = 20.0;
 /// earliest arrival. In the simulated living room, noise alone peaks 4 to 9 dB
 /// over that floor and clicks heard across the seat 18 to 35 dB.
 const MIN_LIVE_SNR_DB: f64 = 12.0;
+/// Click periods searched for the new phase after the clicks restart.
+const ACQUIRE_PERIODS: usize = 4;
+/// Largest change in range difference accepted across a pause, in metres.
+const MAX_SHIFT_M: f64 = 1.0;
 
 /// When clicks play, on the playback clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -418,6 +422,108 @@ impl LiveLocator {
             still: ranges_m.iter().any(Option::is_some) && self.stillness.is_still(),
         })
     }
+
+    /// Capture samples [`Self::reanchor`] needs.
+    fn reanchor_len(&self) -> usize {
+        let period = self.schedule.period_samples * self.grille.clock_ratio;
+        let tolerance = MAX_SHIFT_M / SPEED_OF_SOUND_M_S * f64::from(self.sample_rate);
+        ((ACQUIRE_PERIODS + 1) as f64 * period + 2.0 * tolerance).ceil() as usize
+            + 3 * self.click.in_phase.len()
+    }
+
+    /// The grille result for clicks that restarted at an unknown phase, from
+    /// `samples` starting at capture index `start`. Clock, wiring and spacing
+    /// stay; both latencies move by one shift, set so the mic is heard at
+    /// `ranges_m` (the last fix's ranges, or the listener-side midpoint
+    /// without one). `None` until [`ACQUIRE_PERIODS`] click periods give at
+    /// least three steady left/right pairs.
+    fn reanchor(
+        &self,
+        samples: &[f64],
+        start: u64,
+        ranges_m: Option<[f64; 2]>,
+    ) -> Option<GrilleResult> {
+        let fs = f64::from(self.sample_rate);
+        let ratio = self.grille.clock_ratio;
+        let period = self.schedule.period_samples;
+        let captured = period * ratio;
+        let len = self.click.in_phase.len();
+        let latency = self.grille.latency_samples;
+        let ranges = ranges_m.unwrap_or_else(|| {
+            let geometry = &self.geometry;
+            let [x, y] = geometry.listener_side;
+            let dz = geometry.speaker_height_m - geometry.ear_height_m;
+            [geometry.left, geometry.right].map(|[sx, sy]| (x - sx).hypot(y - sy).hypot(dz))
+        });
+        let travel = ranges.map(|range| range / SPEED_OF_SOUND_M_S * fs);
+        let right_offset = self.schedule.scheduled(0, 1);
+        // Capture samples from a left click to the right click of its period.
+        let gap = (right_offset + latency[1] + travel[1] - latency[0] - travel[0]) * ratio;
+        let tolerance = MAX_SHIFT_M / SPEED_OF_SOUND_M_S * fs;
+        let off_gap = |(left, right): &(f64, f64)| (right - left - gap).abs();
+        let mut shifts = Vec::with_capacity(ACQUIRE_PERIODS);
+        for j in 0..ACQUIRE_PERIODS {
+            // The loudest click of each period-long stretch, with a click of lead-in.
+            let from = (j as f64 * captured) as usize;
+            let Some(recording) = samples.get(from..from + captured as usize + 2 * len) else {
+                break;
+            };
+            let Some((onset, snr_db)) =
+                click_onset(recording, &self.click, len..len + captured as usize)
+            else {
+                continue;
+            };
+            if snr_db < MIN_LIVE_SNR_DB {
+                continue;
+            }
+            let heard = from as f64 + onset;
+            // A left click has its right click `gap` later; a right click
+            // has the next left click a period less `gap` later.
+            let as_left = self
+                .onset_near(samples, heard + gap, tolerance)
+                .map(|right| (heard, right));
+            let as_right = self
+                .onset_near(samples, heard + captured - gap, tolerance)
+                .map(|left| (left, heard + captured));
+            let Some((left, right)) = [as_left, as_right]
+                .into_iter()
+                .flatten()
+                .min_by(|a, b| off_gap(a).total_cmp(&off_gap(b)))
+            else {
+                continue;
+            };
+            // The mean of both channels' shifts. A move across the pause that
+            // changes both ranges alike looks like the restart itself, so
+            // only the change in range difference shows.
+            let [left, right] = [left, right].map(|arrival| (start as f64 + arrival) / ratio);
+            let shift =
+                (left - latency[0] - travel[0] + right - right_offset - latency[1] - travel[1])
+                    / 2.0;
+            shifts.push(shift.rem_euclid(period));
+        }
+        let steady = steady_clicks(&shifts, period)?;
+        let shift = circular_phase(steady.iter().map(|(_, shift)| *shift), period)?;
+        Some(GrilleResult {
+            latency_samples: latency.map(|latency| latency + shift),
+            ..self.grille
+        })
+    }
+
+    /// Onset of a click within `tolerance` samples of index `expected` in
+    /// `samples`, if it passes the live SNR gate.
+    fn onset_near(&self, samples: &[f64], expected: f64, tolerance: f64) -> Option<f64> {
+        let len = self.click.in_phase.len();
+        let lead = 2 * len;
+        let first = (expected - tolerance).floor() - lead as f64;
+        if first < 0.0 {
+            return None;
+        }
+        let from = first as usize;
+        let recording = samples.get(from..(expected + tolerance).ceil() as usize + len)?;
+        let (onset, _) = click_onset(recording, &self.click, lead..recording.len() - len)?;
+        (live_snr_db(&envelope(recording, &self.click)?, lead - len, lead)? >= MIN_LIVE_SNR_DB)
+            .then_some(from as f64 + onset)
+    }
 }
 
 /// Click periods each grille hold records.
@@ -442,6 +548,12 @@ pub enum TrackingEvent {
     GrilleFailed,
     /// One click period of live locating.
     Update(LiveUpdate),
+    /// The first fix after the clicks resumed. `moved_m` is how far it lies
+    /// from the last fix before the pause, without a fix before it `None`.
+    Resumed {
+        /// Distance between the two fixes in metres.
+        moved_m: Option<f64>,
+    },
 }
 
 /// Capture samples of one grille hold.
@@ -465,6 +577,14 @@ pub struct LiveTracking {
     holding: Option<(usize, Hold)>,
     holds: [Option<Hold>; 2],
     locator: Option<LiveLocator>,
+    /// The clicks are stopped: chunks are dropped.
+    paused: bool,
+    /// Samples since the clicks resumed, until their new phase is found.
+    reacquiring: Option<Hold>,
+    /// The newest fix and its two ranges.
+    last_fix: Option<(Fix, [f64; 2])>,
+    /// Set by a resume until the first fix after it: the last fix before the pause.
+    moved_from: Option<Option<Fix>>,
 }
 
 impl LiveTracking {
@@ -481,6 +601,10 @@ impl LiveTracking {
             holding: None,
             holds: [None, None],
             locator: None,
+            paused: false,
+            reacquiring: None,
+            last_fix: None,
+            moved_from: None,
         }
     }
 
@@ -490,6 +614,9 @@ impl LiveTracking {
     pub fn start_hold(&mut self, speaker: usize) {
         let speaker = speaker.min(1);
         self.locator = None;
+        self.reacquiring = None;
+        self.last_fix = None;
+        self.moved_from = None;
         if speaker == 0 {
             self.holds = [None, None];
         }
@@ -502,15 +629,50 @@ impl LiveTracking {
         ));
     }
 
+    /// Stop locating while the clicks are stopped, such as during a sweep:
+    /// chunks are dropped until [`Self::resume`]. The grille result stays.
+    pub fn pause(&mut self) {
+        self.paused = true;
+        self.reacquiring = None;
+    }
+
+    /// The clicks restarted at an unknown phase; locate again from capture
+    /// index `from_sample` on without new holds. Returns
+    /// [`TrackingEvent::GrilleFailed`] when a grille hold was cut by the
+    /// pause, as its clicks no longer line up with the next hold.
+    pub fn resume(&mut self, from_sample: u64) -> Option<TrackingEvent> {
+        if !std::mem::replace(&mut self.paused, false) {
+            return None;
+        }
+        if self.locator.is_some() {
+            self.reacquiring = Some(Hold {
+                start: Some(from_sample),
+                samples: Vec::new(),
+            });
+            self.moved_from = Some(self.last_fix.map(|(fix, _)| fix));
+            return None;
+        }
+        if self.holding.is_some() || self.holds.iter().any(Option::is_some) {
+            self.holding = None;
+            self.holds = [None, None];
+            return Some(TrackingEvent::GrilleFailed);
+        }
+        None
+    }
+
     /// Add capture samples that start at capture index `start`. A gap inside
     /// a hold is filled with silence.
     pub fn push(&mut self, start: u64, chunk: &[f64]) -> Vec<TrackingEvent> {
+        if self.paused {
+            return Vec::new();
+        }
+        if self.reacquiring.is_some() {
+            let updates = self.reacquire(start, chunk);
+            return self.live_events(updates);
+        }
         if let Some(locator) = &mut self.locator {
-            return locator
-                .push(start, chunk)
-                .into_iter()
-                .map(TrackingEvent::Update)
-                .collect();
+            let updates = locator.push(start, chunk);
+            return self.live_events(updates);
         }
         let wanted = (f64::from(HOLD_PERIODS) * self.schedule.period_samples).ceil() as usize
             + self.click.in_phase.len();
@@ -544,16 +706,71 @@ impl LiveTracking {
             if let Some(locator) = &mut self.locator {
                 let rest = hold_end.saturating_sub(start) as usize;
                 if let Some(tail) = chunk.get(rest..) {
-                    events.extend(
-                        locator
-                            .push(start.max(hold_end), tail)
-                            .into_iter()
-                            .map(TrackingEvent::Update),
-                    );
+                    let updates = locator.push(start.max(hold_end), tail);
+                    events.extend(self.live_events(updates));
                 }
             }
         }
         events
+    }
+
+    /// Events for live updates, keeping the newest fix and reporting the
+    /// first fix after a resume.
+    fn live_events(&mut self, updates: Vec<LiveUpdate>) -> Vec<TrackingEvent> {
+        let mut events = Vec::with_capacity(updates.len());
+        for update in updates {
+            events.push(TrackingEvent::Update(update));
+            let (Some(fix), [Some(left), Some(right)]) = (update.fix, update.ranges_m) else {
+                continue;
+            };
+            if let Some(before) = self.moved_from.take() {
+                events.push(TrackingEvent::Resumed {
+                    moved_m: before.map(|before| (fix.x - before.x).hypot(fix.y - before.y)),
+                });
+            }
+            self.last_fix = Some((fix, [left, right]));
+        }
+        events
+    }
+
+    /// Buffer samples after a resume until the new click phase is found,
+    /// then locate with it from the start of the buffer. Each failed search
+    /// drops one period, so clicks that start late are still found.
+    fn reacquire(&mut self, start: u64, chunk: &[f64]) -> Vec<LiveUpdate> {
+        let (Some(mut buffer), Some(old)) = (self.reacquiring.take(), self.locator.as_ref()) else {
+            return Vec::new();
+        };
+        let mut first = buffer.start.unwrap_or(start);
+        if start > first + buffer.samples.len() as u64 {
+            buffer.samples.clear();
+            first = start;
+        }
+        let skip = (first + buffer.samples.len() as u64).saturating_sub(start) as usize;
+        buffer
+            .samples
+            .extend_from_slice(chunk.get(skip..).unwrap_or_default());
+        let period = (old.schedule.period_samples * old.grille.clock_ratio).floor() as usize;
+        let ranges = self.last_fix.map(|(_, ranges)| ranges);
+        while buffer.samples.len() >= old.reanchor_len() {
+            if let Some(grille) = old.reanchor(&buffer.samples, first, ranges) {
+                let mut locator = LiveLocator::new(
+                    old.click.clone(),
+                    old.schedule,
+                    grille,
+                    old.geometry,
+                    old.sample_rate,
+                    first,
+                );
+                let updates = locator.push(first, &buffer.samples);
+                self.locator = Some(locator);
+                return updates;
+            }
+            buffer.samples.drain(..period);
+            first += period as u64;
+        }
+        buffer.start = Some(first);
+        self.reacquiring = Some(buffer);
+        Vec::new()
     }
 
     /// Fit the grille step and start the live locator at `from_sample`.
@@ -867,18 +1084,29 @@ mod tests {
     /// Clicks heard along a path: the mic held at each spot for whole periods,
     /// with 50 ppm drift, 30 dB noise and the first `LOST` samples lost.
     fn stream_along(segments: &[(Vec3, u64)]) -> Vec<f64> {
-        let scenario = Scenario::living_room();
         let schedule = ClickSchedule::new(FS);
         let periods: u64 = segments.iter().map(|(_, count)| count).sum();
         let channels = schedule.render(&click(ClickBand::B, FS), periods);
         let period = schedule.period_samples as usize;
+        let spots: Vec<(Vec3, usize)> = segments
+            .iter()
+            .map(|(mic, count)| (*mic, *count as usize * period))
+            .collect();
+        record_along(&channels, &spots)
+    }
+
+    /// `channels` heard with the mic at each spot for its number of playback
+    /// samples, the last spot to the end; then drift, noise and loss as in
+    /// [`stream_along`].
+    fn record_along(channels: &[Vec<f64>; 2], segments: &[(Vec3, usize)]) -> Vec<f64> {
+        let scenario = Scenario::living_room();
         let mut mix = vec![0.0; channels[0].len() + FS as usize];
         let mut start = 0;
         for (index, (mic, count)) in segments.iter().enumerate() {
             let end = if index + 1 == segments.len() {
                 channels[0].len()
             } else {
-                start + *count as usize * period
+                start + count
             };
             for (speaker, channel) in [
                 (Speaker::Left, &channels[0]),
@@ -898,6 +1126,93 @@ mod tests {
         let drifted = apply_clock_drift(&mix, DRIFT_PPM);
         let noisy = add_white_noise(&drifted, 30.0, 23).expect("noise");
         noisy[LOST..].to_vec()
+    }
+
+    /// Fixes before a five-second pause in the clicks, fixes after it and the
+    /// `Resumed` distance. The mic is at the seat until halfway through the
+    /// pause, then at `after`; the clicks restart at another phase.
+    fn across_a_pause(after: Vec3) -> (Vec<Fix>, Vec<Fix>, Option<f64>) {
+        let scenario = Scenario::living_room();
+        let schedule = ClickSchedule::new(FS);
+        let period = schedule.period_samples as usize;
+        let ratio = 1.0 + DRIFT_PPM * 1e-6;
+        let capture = |playback: usize| (playback as f64 * ratio) as usize - LOST;
+        let click = click(ClickBand::B, FS);
+        let (before, gap) = (33, 5 * FS as usize + 3_137);
+        let restart = before * period + gap;
+        let first = schedule.render(&click, before as u64);
+        let second = schedule.render(&click, 12);
+        let channels = [0, 1].map(|channel| {
+            let mut samples = first[channel][..before * period].to_vec();
+            samples.resize(restart, 0.0);
+            samples.extend_from_slice(&second[channel]);
+            samples
+        });
+        let at_grille = |speaker: Speaker| {
+            let source = scenario.speaker(speaker);
+            Vec3::new(source.x, source.y + GRILLE_M, source.z)
+        };
+        let stream = record_along(
+            &channels,
+            &[
+                (at_grille(Speaker::Left), 11 * period),
+                (at_grille(Speaker::Right), 12 * period),
+                (scenario.seat, 10 * period + gap / 2),
+                (after, 0),
+            ],
+        );
+
+        let left = scenario.speaker(Speaker::Left);
+        let mut tracking = LiveTracking::new(FS, GRILLE_M, left.z, scenario.seat.z);
+        let (pause_at, resume_at) = (
+            capture(before * period + FS as usize / 10),
+            capture(restart - FS as usize / 4),
+        );
+        let (mut held, mut paused, mut resumed) = (false, false, false);
+        let (mut fixes_before, mut fixes_after, mut moved) = (Vec::new(), Vec::new(), None);
+        let mut start = 0;
+        while start < stream.len() {
+            let end = (start + 960).min(stream.len());
+            if start == 960 {
+                tracking.start_hold(0);
+            }
+            if start >= capture(11 * period) && !held {
+                tracking.start_hold(1);
+                held = true;
+            }
+            if start >= pause_at && !paused {
+                tracking.pause();
+                paused = true;
+            }
+            let mut events = Vec::new();
+            if start >= resume_at && !resumed {
+                events.extend(tracking.resume(start as u64));
+                resumed = true;
+            }
+            events.extend(tracking.push(start as u64, &stream[start..end]));
+            for event in events {
+                match event {
+                    TrackingEvent::Update(LiveUpdate { fix: Some(fix), .. }) if paused => {
+                        assert!(resumed, "no updates while paused");
+                        fixes_after.push(fix);
+                    }
+                    TrackingEvent::Update(LiveUpdate { fix: Some(fix), .. }) => {
+                        fixes_before.push(fix)
+                    }
+                    TrackingEvent::Resumed { moved_m } => {
+                        assert!(moved.is_none(), "one resume");
+                        assert_eq!(fixes_after.len(), 1, "after the first fix");
+                        moved = Some(moved_m);
+                    }
+                    TrackingEvent::Update(_)
+                    | TrackingEvent::Held { .. }
+                    | TrackingEvent::Grille { .. } => {}
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            start = end;
+        }
+        (fixes_before, fixes_after, moved.expect("resumed"))
     }
 
     #[test]
@@ -1152,5 +1467,69 @@ mod tests {
             ]
         );
         assert!(tracking.push(300_000, &silence[..960]).is_empty());
+    }
+
+    /// Median floor-plan position of `fixes`.
+    fn median_fix(fixes: &[Fix]) -> (f64, f64) {
+        let median = |mut values: Vec<f64>| {
+            values.sort_by(f64::total_cmp);
+            values[values.len() / 2]
+        };
+        (
+            median(fixes.iter().map(|fix| fix.x).collect()),
+            median(fixes.iter().map(|fix| fix.y).collect()),
+        )
+    }
+
+    #[test]
+    fn a_still_mic_stays_put_across_a_pause() {
+        let scenario = Scenario::living_room();
+        let (before, after, moved) = across_a_pause(scenario.seat);
+        // The fixes at the seat: the mic left the grille ten periods before the pause.
+        let before = &before[before.len() - 8..];
+        let (bx, by) = median_fix(before);
+        let (ax, ay) = median_fix(&after);
+        let shift = (ax - bx).hypot(ay - by);
+        let spread = |fixes: &[Fix]| {
+            fixes
+                .iter()
+                .map(|fix| (fix.x - bx).hypot(fix.y - by))
+                .fold(0.0, f64::max)
+        };
+        let moved = moved.expect("moved");
+        println!(
+            "still across a pause: moved {moved:.4} m, median shift {shift:.4} m, {} fixes after, spread {:.4} m before, {:.4} m after",
+            after.len(),
+            spread(before),
+            spread(&after)
+        );
+        assert!(after.len() >= 9, "{} fixes after", after.len());
+        assert!(moved < 0.02, "moved {moved}");
+        assert!(shift <= 0.02, "shift {shift}");
+    }
+
+    #[test]
+    fn a_move_during_the_pause_is_measured() {
+        let scenario = Scenario::living_room();
+        let seat = scenario.seat;
+        let (_, after, moved) = across_a_pause(Vec3::new(seat.x + 0.1, seat.y, seat.z));
+        let moved = moved.expect("moved");
+        println!(
+            "10 cm across a pause: moved {moved:.4} m, {} fixes after",
+            after.len()
+        );
+        assert!((moved - 0.10).abs() <= 0.02, "moved {moved}");
+    }
+
+    #[test]
+    fn a_pause_cuts_a_hold() {
+        let silence = add_white_noise(&vec![0.0; 48_000], 30.0, 5).expect("noise");
+        let mut tracking = LiveTracking::new(FS, GRILLE_M, 1.0, 1.1);
+        assert_eq!(tracking.resume(0), None, "not paused");
+        tracking.start_hold(0);
+        tracking.push(0, &silence[..9_600]);
+        tracking.pause();
+        assert!(tracking.push(9_600, &silence[9_600..]).is_empty());
+        assert_eq!(tracking.resume(48_000), Some(TrackingEvent::GrilleFailed));
     }
 }

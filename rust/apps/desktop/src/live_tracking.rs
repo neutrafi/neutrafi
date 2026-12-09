@@ -39,6 +39,11 @@ pub enum TrackingNotice {
     GrilleFailed,
     /// One click period.
     Position(TrackingPosition),
+    /// Clicks resumed after a measurement sweep. `moved_m` is how far the
+    /// first fix after the sweep lies from the last fix before it, `None`
+    /// without a fix on both sides.
+    #[serde(rename_all = "camelCase")]
+    Resumed { moved_m: Option<f64> },
     /// The session is over. `reason` is `stopped` or how the mic stream ended.
     #[serde(rename_all = "camelCase")]
     Ended { reason: String },
@@ -166,6 +171,7 @@ fn notice(event: TrackingEvent) -> TrackingNotice {
             swapped: grille.swapped,
         },
         TrackingEvent::GrilleFailed => TrackingNotice::GrilleFailed,
+        TrackingEvent::Resumed { moved_m } => TrackingNotice::Resumed { moved_m },
         TrackingEvent::Update(update) => TrackingNotice::Position(TrackingPosition {
             ranges_m: update.ranges_m,
             dot: update.track.map(|track| Dot {
