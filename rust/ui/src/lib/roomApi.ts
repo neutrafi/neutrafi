@@ -405,9 +405,9 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
     driftWarning: null,
   }))
   // The desktop computes convergence from the real capture curves; the mock
-  // mirrors its shape from the capture count (MIN_SPOTS 5, settle 0.3 dB,
-  // MAX_SPOTS 15 in `nf-room`).
-  const spots = input.handles.length
+  // mirrors its shape from the spot count (MIN_SPOTS 5, settle 0.3 dB,
+  // MAX_SPOTS 15 in `nf-room`). Each speaker is captured separately at a spot.
+  const spots = new Set(input.handles.map((handle) => mockHandleParts(handle).pointId)).size
   const changeDb = spots < 2 ? null : 1.5 / spots
   const convergence: RoomConvergence = {
     spots,
