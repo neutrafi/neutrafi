@@ -2171,7 +2171,7 @@ fn build_profile_document(
             sha256: room_sha256.to_string(),
             bands: correction_bands,
             preamp_db: design.preamp_db as f32,
-            target: None,
+            target: design.room_target,
             saved_targets: Vec::new(),
         }),
         tone: Tone {
@@ -2808,8 +2808,47 @@ mod tests {
             panic!("expected room correction");
         };
         assert_eq!(room_ref.sha256.len(), 64);
+        assert_eq!(room_ref.target, None);
         let bytes = fs::read(temp.path.join(&result.room_profile_path)).expect("read room json");
         assert_eq!(sha256_hex(&bytes), room_ref.sha256);
+    }
+
+    #[test]
+    fn saved_profile_records_the_room_target() {
+        let temp = TempDir::new();
+        let store = ProfileStore::new(temp.path.join("profiles"));
+        let analysis = simulated();
+        let room_target = RoomTargetSpec {
+            preset: RoomTargetPreset::CinemaSmall,
+            ..RoomTargetSpec::default()
+        };
+        let design = design_blocking(
+            Some(analysis.analysis_id.clone()),
+            None,
+            TargetParams::default(),
+            None,
+            false,
+            None,
+            Some(room_target),
+        )
+        .expect("design");
+        let result = save_room_profile_blocking(
+            temp.path.clone(),
+            store.clone(),
+            SaveRequest {
+                name: "Cinema".to_string(),
+                analysis,
+                design,
+                mic: None,
+                captures: Vec::new(),
+            },
+        )
+        .expect("save");
+        let Correction::Room(room_ref) = store.get(&result.profile.id).expect("profile").correction
+        else {
+            panic!("expected room correction");
+        };
+        assert_eq!(room_ref.target, Some(room_target));
     }
 
     #[test]

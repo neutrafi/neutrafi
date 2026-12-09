@@ -1,4 +1,4 @@
-import type { ResponsePoint } from '@/types'
+import type { ResponsePoint, RoomTarget } from '@/types'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 
@@ -403,6 +403,10 @@ export interface SurveyRoomDesign {
   targetParams: { bassDb: number; tiltDbAt20k: number; trebleDb: number }
   channels?: SurveyRoomChannelDesigns | null
   channelDelayMs: { left: number; right: number }
+  /** Room target the bands were designed toward; absent for the legacy curve. */
+  roomTarget?: RoomTarget | null
+  /** Whether the left/right level trim was designed in. */
+  correctLevel?: boolean
 }
 
 export interface AnalysisResult {
