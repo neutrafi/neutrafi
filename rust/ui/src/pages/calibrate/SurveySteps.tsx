@@ -172,8 +172,12 @@ export function stepContext(state: SurveyState): string {
   switch (state.stepIndex) {
     case STEP_INDEX.setup:
       return 'Found automatically'
-    case STEP_INDEX.speakers:
-      return `${state.draft.anchors.length} reference points`
+    case STEP_INDEX.speakers: {
+      // The left speaker is found first, so the meta names the one in hand.
+      const anchors = state.draft.anchors
+      if (anchors.includes('left') && anchors.includes('right')) return 'Both found'
+      return anchors.includes('left') ? 'Right speaker' : 'Left speaker'
+    }
     case STEP_INDEX.levels:
       return state.busy === 'level'
         ? `Checking · ${Math.round(state.progress)}%`

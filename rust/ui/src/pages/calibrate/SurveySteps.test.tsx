@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createMockSurveyEngine, STEP_INDEX } from '@/lib/survey'
-import { SurveyStepBody } from './SurveySteps'
+import { SurveyStepBody, footerNote, stepContext } from './SurveySteps'
 
 describe('survey output routing', () => {
   it('offers output pairs from the device and labels the combined capture', () => {
@@ -31,5 +31,25 @@ describe('survey output routing', () => {
     render(<SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />)
     expect(screen.getByTestId('channel-both')).toHaveTextContent('Summed')
     engine.dispose()
+  })
+})
+
+describe('survey step meta', () => {
+  it('names the speaker in hand until both are found', () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    engine.startSurvey()
+    const base = { ...engine.getState(), stepIndex: STEP_INDEX.speakers }
+    const withAnchors = (anchors: string[]) => ({ ...base, draft: { ...base.draft, anchors } })
+    expect(stepContext(withAnchors([]))).toBe('Left speaker')
+    expect(stepContext(withAnchors(['left']))).toBe('Right speaker')
+    expect(stepContext(withAnchors(['left', 'right']))).toBe('Both found')
+  })
+
+  it('gives the apply footer its note once correction is on', () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    engine.startSurvey()
+    const apply = { ...engine.getState(), stepIndex: STEP_INDEX.apply }
+    expect(footerNote(apply)).toBe('Draft saved after every spot.')
+    expect(footerNote({ ...apply, accepted: true })).toBe('Correction is on.')
   })
 })
