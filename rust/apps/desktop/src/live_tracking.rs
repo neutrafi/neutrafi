@@ -14,7 +14,7 @@ use nf_room::live::{LiveTracking, TrackingEvent};
 use nf_room::locate::TrackingState;
 use serde::Serialize;
 
-use crate::survey_session::{MAP_SIZE_M, MAP_SPEAKERS_M};
+use crate::survey_session::{MAP_SEAT_M, MAP_SIZE_M, MAP_SPEAKERS_M};
 
 /// Desktop event that carries every [`TrackingNotice`].
 pub const TRACKING_EVENT: &str = "room://tracking";
@@ -217,7 +217,9 @@ fn notice(event: TrackingEvent) -> TrackingNotice {
 
 /// The phone's `position_update` for `position`, placed on the survey map by
 /// matching the measured speakers, `spacing_m` apart, to the map's speakers.
-/// `None` without a dot.
+/// The map is a schematic with wide-set speakers, so depth has its own scale:
+/// a listener one speaker spacing in front lands on the map's seat, where one
+/// scale for both axes would push every seat off the map. `None` without a dot.
 pub fn phone_position(
     survey_id: &str,
     spacing_m: f64,
@@ -226,12 +228,13 @@ pub fn phone_position(
     let dot = position.dot?;
     let [left, right] = MAP_SPEAKERS_M;
     let scale = (right[0] - left[0]).hypot(right[1] - left[1]) / spacing_m;
-    if !scale.is_finite() || scale <= 0.0 {
+    let depth_scale = (MAP_SEAT_M[1] - left[1]) / spacing_m;
+    if !scale.is_finite() || scale <= 0.0 || !depth_scale.is_finite() {
         return None;
     }
     // The map's speakers sit on one horizontal line with +y towards the seat.
     let x_m = (left[0] + dot.x_m * scale).clamp(0.0, MAP_SIZE_M[0]);
-    let y_m = (left[1] + dot.y_m * scale).clamp(0.0, MAP_SIZE_M[1]);
+    let y_m = (left[1] + dot.y_m * depth_scale).clamp(0.0, MAP_SIZE_M[1]);
     Some(PositionUpdate {
         survey_id: survey_id.to_string(),
         x_m,
@@ -489,6 +492,10 @@ mod tests {
         assert!((on_right.x_m - right[0]).abs() < 1e-9);
         let scale = (right[0] - left[0]) / spacing;
         assert!((on_right.uncertainty_m - 0.05 * scale).abs() < 1e-9);
+        // One spacing in front of the speakers' midpoint is the map's seat.
+        let seat = phone_position("srv_1", spacing, &at(spacing / 2.0, spacing)).expect("seat");
+        assert!((seat.x_m - MAP_SEAT_M[0]).abs() < 1e-9);
+        assert!((seat.y_m - MAP_SEAT_M[1]).abs() < 1e-9);
         assert_eq!(on_right.tracking, Tracking::Searching);
         // Positions off the map are kept on its edge.
         let far = phone_position("srv_1", spacing, &at(-5.0, 9.0)).expect("far");

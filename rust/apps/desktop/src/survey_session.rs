@@ -118,6 +118,8 @@ pub type SweepPlaybackSink =
 pub const MAP_SIZE_M: [f64; 2] = [6.0, 4.0];
 /// Left and right speakers on the phone's map, in map metres.
 pub const MAP_SPEAKERS_M: [[f64; 2]; 2] = [[1.1, 0.7], [4.9, 0.7]];
+/// The listening seat on the phone's map, in map metres.
+pub const MAP_SEAT_M: [f64; 2] = [3.0, 2.9];
 
 /// Sweep parameters the phone records and the desktop deconvolves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -743,7 +745,10 @@ impl ActiveSurvey {
                         y_m: MAP_SPEAKERS_M[1][1],
                     },
                 ],
-                seat: MapSeat { x_m: 3.0, y_m: 2.9 },
+                seat: MapSeat {
+                    x_m: MAP_SEAT_M[0],
+                    y_m: MAP_SEAT_M[1],
+                },
                 points: map_points,
             },
             uncertainty: Uncertainty {

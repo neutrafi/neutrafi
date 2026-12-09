@@ -655,6 +655,10 @@ renderer. Every `data` object carries `title` (string) and may carry `body`
 (string). Readers ignore fields they do not know. Lengths are in metres on the
 phone's schematic room map, which is 6 × 4 m with the left speaker at
 (1.1, 0.7) and the right at (4.9, 0.7); `position_update` uses the same map.
+The map is a schematic, not to scale: across, the real speakers match the
+map's speakers; in depth, a listener one speaker spacing in front of them
+lands on the map's seat at (3.0, 2.9). Rings and the dot use the same
+placement.
 
 | View | Extra `data` fields |
 |---|---|
