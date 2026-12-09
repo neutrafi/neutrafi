@@ -90,6 +90,10 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// The phone says it is held still or moving (`motion` capability).
     fn motion_state(&self, _survey_id: &str, _still: bool) {}
 
+    /// The last phone joined to `survey_id` disconnected, so a capture the
+    /// desktop asked it for will not arrive.
+    fn phone_left(&self, _survey_id: &str) {}
+
     /// The phone chose `action` on the current remote view (protocol v1.3).
     /// The server has already checked the survey, the revision and that the
     /// view offers the action; `value` matches the action's shape.

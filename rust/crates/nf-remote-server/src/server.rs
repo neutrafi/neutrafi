@@ -25,10 +25,10 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     Ack, Auth, AuthMethod, AuthOk, BypassHold, BypassRelease, Capability, CaptureReady,
-    CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message, MessageBody,
-    MicFrame, MicStreamRequest, MicStreamStop, MotionState, PositionUpdate, RemoteAction,
-    RemoteView, SampleEncoding, SetCorrection, SetMute, SetVolume, State, StreamPurpose,
-    SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
+    CaptureRequest, CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message,
+    MessageBody, MicFrame, MicStreamRequest, MicStreamStop, MotionState, PositionUpdate,
+    RemoteAction, RemoteView, SampleEncoding, SetCorrection, SetMute, SetVolume, State,
+    StreamPurpose, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -74,7 +74,7 @@ struct Inner {
     advertisement_error: Mutex<Option<String>>,
     advertised_host: String,
     state_tx: broadcast::Sender<State>,
-    stream_tx: broadcast::Sender<StreamCommand>,
+    stream_tx: broadcast::Sender<PhoneCommand>,
     /// The latest remote view (protocol v1.3), if the desktop shows one.
     remote_view_tx: watch::Sender<Option<RemoteView>>,
     /// The latest live position (protocol v1.3), while tracking runs.
@@ -444,7 +444,7 @@ impl RemoteServer {
                 }
                 command = stream_rx.recv() => {
                     if let Ok(command) = command {
-                        if self.handle_stream_command(&mut websocket, &mut connection, command).await.is_err() {
+                        if self.handle_phone_command(&mut websocket, &mut connection, &view_rx, command).await.is_err() {
                             break;
                         }
                     }
@@ -496,7 +496,7 @@ impl RemoteServer {
                 "disconnected",
             );
         }
-        if connection.joined.is_some() {
+        if let Some(joined) = connection.joined.take() {
             let previous = self
                 .inner
                 .survey_connections
@@ -506,18 +506,62 @@ impl RemoteServer {
                 .unwrap_or(0);
             if previous <= 1 {
                 self.update_advertisement(self.inner.pairing.is_armed(), false);
+                // The last joined phone left: a capture it was asked for cannot arrive.
+                self.inner.backend.phone_left(&joined.status.survey_id);
             }
         }
     }
 
-    async fn handle_stream_command(
+    async fn handle_phone_command(
         &self,
         websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
         connection: &mut ConnectionState,
-        command: StreamCommand,
+        view_rx: &watch::Receiver<Option<RemoteView>>,
+        command: PhoneCommand,
     ) -> Result<(), ()> {
         match command {
-            StreamCommand::Start {
+            PhoneCommand::Capture(request) => {
+                let Some(joined) = connection
+                    .joined
+                    .as_mut()
+                    .filter(|joined| joined.status.survey_id == request.survey_id)
+                else {
+                    return Ok(());
+                };
+                // Upload checks follow the request this phone was given.
+                joined.max_chunk_bytes = request.max_chunk_bytes;
+                joined.duration_ms = request.duration_ms;
+                // The phone sees the desktop's current step before the request,
+                // so it knows the desktop leads this capture.
+                if view_rx.has_changed().unwrap_or(false) {
+                    connection.view_pending = true;
+                }
+                self.send_pending_view(websocket, connection, view_rx)
+                    .await?;
+                self.send_message(websocket, MessageBody::CaptureRequest(request))
+                    .await
+            }
+            PhoneCommand::CancelCapture {
+                survey_id,
+                point_id,
+            } => {
+                let joined = connection
+                    .joined_status()
+                    .is_some_and(|status| status.survey_id == survey_id);
+                if !joined {
+                    return Ok(());
+                }
+                self.send_error(
+                    websocket,
+                    None,
+                    ErrorCode::CaptureRejected,
+                    "The desktop cancelled this capture.",
+                    true,
+                    Some(json!({ "surveyId": survey_id, "pointId": point_id })),
+                )
+                .await
+            }
+            PhoneCommand::Start {
                 survey_id,
                 stream_no,
                 purpose,
@@ -571,7 +615,7 @@ impl RemoteServer {
                 )
                 .await
             }
-            StreamCommand::Stop {
+            PhoneCommand::Stop {
                 survey_id,
                 stream_no,
             } => {
@@ -1835,7 +1879,7 @@ impl RemoteServer {
         request
             .validate()
             .map_err(|error| ServerError::MicStream(error.to_string()))?;
-        let _ = self.inner.stream_tx.send(StreamCommand::Start {
+        let _ = self.inner.stream_tx.send(PhoneCommand::Start {
             survey_id: survey_id.to_string(),
             stream_no,
             purpose,
@@ -1848,9 +1892,44 @@ impl RemoteServer {
     /// Stop a mic stream the desktop asked for. The backend hears
     /// `mic_stream_ended` with reason `stopped`.
     pub fn stop_mic_stream(&self, survey_id: &str, stream_no: u32) {
-        let _ = self.inner.stream_tx.send(StreamCommand::Stop {
+        let _ = self.inner.stream_tx.send(PhoneCommand::Stop {
             survey_id: survey_id.to_string(),
             stream_no,
+        });
+    }
+
+    /// Phone connections joined to a survey right now.
+    pub fn joined_phones(&self) -> u64 {
+        self.inner.survey_connections.load(Ordering::SeqCst)
+    }
+
+    /// Ask the phone joined to `request.survey_id` to record one capture.
+    ///
+    /// The desktop leads the survey: a phone never gets a `capture_request`
+    /// it did not ask for. Every phone, with or without `remote_actions`,
+    /// receives it, so an older phone can still tap to record.
+    pub fn request_capture(&self, request: CaptureRequest) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::CaptureRequest(request.clone()))
+            .validate()
+            .map_err(|error| ServerError::Capture(error.to_string()))?;
+        if self.joined_phones() == 0 {
+            return Err(ServerError::Capture(
+                "no phone has joined the survey".to_string(),
+            ));
+        }
+        self.inner
+            .stream_tx
+            .send(PhoneCommand::Capture(request))
+            .map(|_| ())
+            .map_err(|_| ServerError::Capture("no phone is connected".to_string()))
+    }
+
+    /// Tell the joined phone the desktop no longer wants `point_id`
+    /// (`error` with `capture_rejected`, §7.2).
+    pub fn cancel_capture(&self, survey_id: &str, point_id: &str) {
+        let _ = self.inner.stream_tx.send(PhoneCommand::CancelCapture {
+            survey_id: survey_id.to_string(),
+            point_id: point_id.to_string(),
         });
     }
 
@@ -2063,10 +2142,17 @@ enum HandleOutcome {
     Close,
 }
 
-/// Desktop-side mic stream commands, broadcast to every connection; only the
-/// connection joined to the survey acts on them.
+/// Desktop-side commands for the phone, broadcast to every connection; only
+/// the connection joined to the survey acts on them.
 #[derive(Debug, Clone)]
-enum StreamCommand {
+enum PhoneCommand {
+    /// Record one capture (`capture_request`).
+    Capture(CaptureRequest),
+    /// Stop a requested capture.
+    CancelCapture {
+        survey_id: String,
+        point_id: String,
+    },
     Start {
         survey_id: String,
         stream_no: u32,
@@ -2348,6 +2434,9 @@ pub enum ServerError {
     /// A live position the server cannot send.
     #[error("position: {0}")]
     Position(String),
+    /// A capture request the server cannot send.
+    #[error("capture: {0}")]
+    Capture(String),
 }
 
 impl std::fmt::Debug for ServerError {
@@ -2363,6 +2452,7 @@ impl std::fmt::Debug for ServerError {
             Self::MicStream(message) => write!(formatter, "MicStream({message})"),
             Self::RemoteView(message) => write!(formatter, "RemoteView({message})"),
             Self::Position(message) => write!(formatter, "Position({message})"),
+            Self::Capture(message) => write!(formatter, "Capture({message})"),
         }
     }
 }
