@@ -52,11 +52,16 @@ export type TrackingNotice =
  * the survey's two speakers and ask the phone to stream its mic. Heights are
  * in metres; without them the desktop defaults (1.0 / 1.1 m) are used.
  */
-export async function trackingStart(speakerHeightM?: number, earHeightM?: number): Promise<void> {
+export async function trackingStart(
+  speakerHeightM?: number,
+  earHeightM?: number,
+  swapped = false,
+): Promise<void> {
   if (!isTauri) return
   await invoke('room_tracking_start', {
     speakerHeightM: speakerHeightM ?? null,
     earHeightM: earHeightM ?? null,
+    swapped,
   })
 }
 

@@ -1272,8 +1272,10 @@ function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): str
   return null
 }
 
-function outputChannelFor(channel: SurveyChannel, first = 0): number {
-  return first + (channel === 'right' ? 1 : 0)
+/** The output channel for a speaker; `swapped` follows the person's channel swap. */
+export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = false): number {
+  if (channel === 'both') return first
+  return first + ((channel === 'right') !== swapped ? 1 : 0)
 }
 
 async function capturePosition(
@@ -1288,7 +1290,11 @@ async function capturePosition(
   const done = await measurementClient.capture(
     {
       outputUid: draft.setup.outputUid,
-      outputChannel: outputChannelFor(channel, draft.setup.outputPair ?? 0),
+      outputChannel: outputChannelFor(
+        channel,
+        draft.setup.outputPair ?? 0,
+        draft.setup.outputSwapped,
+      ),
       outputRoute:
         channel === 'both'
           ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]

@@ -918,6 +918,7 @@ pub fn room_tracking_start(
     app: AppHandle,
     speaker_height_m: Option<f64>,
     ear_height_m: Option<f64>,
+    swapped: Option<bool>,
 ) -> Result<(), RemoteError> {
     let heights = [
         speaker_height_m.unwrap_or(live_tracking::DEFAULT_SPEAKER_HEIGHT_M),
@@ -943,7 +944,7 @@ pub fn room_tracking_start(
         .surveys
         .snapshot()
         .ok_or_else(|| RemoteError::from(SurveyError::NotActive))?;
-    let channels = match survey.sweep.output_route.as_deref() {
+    let mut channels = match survey.sweep.output_route.as_deref() {
         None => [0, 1],
         Some([left, right, ..]) => [*left, *right],
         Some(_) => {
@@ -953,6 +954,10 @@ pub fn room_tracking_start(
             ))
         }
     };
+    // The person swapped the channels after the grille found them reversed.
+    if swapped == Some(true) {
+        channels.swap(0, 1);
+    }
     manager.stop_tracking();
     let mut slot = manager
         .tracking

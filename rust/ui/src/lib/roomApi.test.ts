@@ -6,6 +6,7 @@ import {
   roomTargetCatalog,
   roomTargetCurve,
   type RoomTargetSpec,
+  outputChannelFor,
   weakestBandSnr,
 } from './roomApi'
 import type { MeasureTake } from './measureApi'
@@ -114,5 +115,15 @@ describe('weakestBandSnr', () => {
     expect(weakestBandSnr([take(26), take(17), take(null)])?.lowDb).toBe(17)
     expect(weakestBandSnr([take(null)])).toBeNull()
     expect(weakestBandSnr([])).toBeNull()
+  })
+})
+
+describe('outputChannelFor', () => {
+  it('follows the channel swap for single speakers only', () => {
+    expect(outputChannelFor('left', 2)).toBe(2)
+    expect(outputChannelFor('right', 2)).toBe(3)
+    expect(outputChannelFor('left', 2, true)).toBe(3)
+    expect(outputChannelFor('right', 2, true)).toBe(2)
+    expect(outputChannelFor('both', 2, true)).toBe(2)
   })
 })

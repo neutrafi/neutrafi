@@ -62,6 +62,7 @@ export function RoomSurvey({ mode, initialDraft, onExit, onComplete }: RoomSurve
       state.phone === 'paired' &&
       state.stepIndex >= STEP_INDEX.speakers &&
       state.stepIndex <= STEP_INDEX.measure,
+    state.draft.setup.outputSwapped,
   )
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state)
