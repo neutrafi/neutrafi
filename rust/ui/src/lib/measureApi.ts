@@ -62,6 +62,17 @@ export interface MeasureLevel {
   clipped: boolean
 }
 
+/** Per-band signal-to-noise ratio of one take, in dB. */
+export interface MeasureBandSnr {
+  lowDb: number
+  midDb: number
+  highDb: number
+  /** Every band meets 20 / 15 / 10 dB. */
+  passes: boolean
+  /** The 30–300 Hz band falls short. */
+  bassFails: boolean
+}
+
 export interface MeasureTake {
   index: number
   directDelaySamples: number
@@ -75,6 +86,8 @@ export interface MeasureTake {
   t20S: number | null
   t30S: number | null
   snrDb: number | null
+  /** Absent from mocks and older builds. */
+  bandSnr?: MeasureBandSnr | null
   loopbackDelaySamples: number | null
   magnitude: Array<{ hz: number; db: number }>
 }

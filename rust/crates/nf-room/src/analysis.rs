@@ -658,6 +658,77 @@ pub fn estimate_snr_db(ir: &[f64], sample_rate: u32, direct_index: usize) -> Opt
     Some(10.0 * (peak_power / median).log10())
 }
 
+/// Signal-to-noise ratio of an impulse response in the three capture-check bands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BandSnr {
+    /// 30–300 Hz, in dB.
+    pub low_db: f64,
+    /// 300 Hz–4 kHz, in dB.
+    pub mid_db: f64,
+    /// 4–16 kHz, or up to 0.45 × the sample rate when that is lower, in dB.
+    pub high_db: f64,
+}
+
+/// Minimum band SNR of a usable capture: low, mid and high band, in dB.
+pub const BAND_SNR_MIN_DB: [f64; 3] = [20.0, 15.0, 10.0];
+
+impl BandSnr {
+    /// Every band meets [`BAND_SNR_MIN_DB`].
+    pub fn passes(&self) -> bool {
+        self.low_db >= BAND_SNR_MIN_DB[0]
+            && self.mid_db >= BAND_SNR_MIN_DB[1]
+            && self.high_db >= BAND_SNR_MIN_DB[2]
+    }
+
+    /// The bass band falls short, so a longer or extra sweep would help.
+    pub fn bass_fails(&self) -> bool {
+        self.low_db < BAND_SNR_MIN_DB[0]
+    }
+}
+
+/// Band SNR of an impulse response: the band energy of its first half second
+/// against the same length at its end, where only noise remains.
+///
+/// Windows are 0.5 s, shortened to a quarter of the IR for short IRs. Returns
+/// `None` for a non-finite IR, a window under 1024 samples, a sample rate too
+/// low for the high band, or a silent start. Values are capped at 120 dB.
+pub fn band_snr(ir: &[f64], sample_rate: u32) -> Option<BandSnr> {
+    if !(8_000..=384_000).contains(&sample_rate) || ir.iter().any(|sample| !sample.is_finite()) {
+        return None;
+    }
+    let window = ((0.5 * f64::from(sample_rate)) as usize).min(ir.len() / 4);
+    if window < 1_024 {
+        return None;
+    }
+    let fft_size = fft::next_power_of_two(window);
+    let signal = fft::spectrum(&ir[..window], fft_size).ok()?;
+    let noise = fft::spectrum(&ir[ir.len() - window..], fft_size).ok()?;
+    let bin_hz = f64::from(sample_rate) / fft_size as f64;
+    let band = |low_hz: f64, high_hz: f64| -> Option<f64> {
+        let first = (low_hz / bin_hz).ceil() as usize;
+        let last = ((high_hz / bin_hz).floor() as usize).min(signal.len() - 1);
+        if last < first {
+            return None;
+        }
+        let signal_energy: f64 = signal[first..=last].iter().map(|bin| bin.norm_sqr()).sum();
+        let noise_energy: f64 = noise[first..=last].iter().map(|bin| bin.norm_sqr()).sum();
+        if signal_energy <= 0.0 {
+            return None;
+        }
+        Some(if noise_energy <= 0.0 {
+            120.0
+        } else {
+            (10.0 * (signal_energy / noise_energy).log10()).min(120.0)
+        })
+    };
+    let high_top = 16_000.0_f64.min(0.45 * f64::from(sample_rate));
+    Some(BandSnr {
+        low_db: band(30.0, 300.0)?,
+        mid_db: band(300.0, 4_000.0)?,
+        high_db: band(4_000.0, high_top)?,
+    })
+}
+
 /// Combined analysis for the bench and UI preview.
 #[derive(Clone, Debug)]
 pub struct IrAnalysis {
@@ -865,5 +936,52 @@ mod tests {
         assert!(fractional_octave_smoothing(&[], &[], 3.0)
             .unwrap()
             .is_empty());
+    }
+
+    fn delta_ir() -> Vec<f64> {
+        let mut ir = vec![0.0; 96_000];
+        ir[480] = 1.0;
+        ir
+    }
+
+    #[test]
+    fn band_snr_is_capped_for_a_clean_ir() {
+        let snr = band_snr(&delta_ir(), 48_000).expect("snr");
+        assert_eq!((snr.low_db, snr.mid_db, snr.high_db), (120.0, 120.0, 120.0));
+        assert!(snr.passes());
+    }
+
+    #[test]
+    fn band_snr_follows_white_noise() {
+        // Noise 10.9 dB below the IR's RMS puts about 17 dB in every band.
+        let ir = crate::image_source::add_white_noise(&delta_ir(), 10.9, 7).expect("noise");
+        let snr = band_snr(&ir, 48_000).expect("snr");
+        assert!(snr.low_db > 15.0 && snr.low_db < 19.5, "low {}", snr.low_db);
+        assert!((snr.mid_db - 17.0).abs() < 1.0, "mid {}", snr.mid_db);
+        assert!((snr.high_db - 17.0).abs() < 1.0, "high {}", snr.high_db);
+        assert!(snr.bass_fails());
+        assert!(!snr.passes());
+    }
+
+    #[test]
+    fn mains_hum_fails_only_the_bass() {
+        let mut ir = delta_ir();
+        for (n, sample) in ir.iter_mut().enumerate() {
+            *sample += 0.01 * (2.0 * std::f64::consts::PI * 50.0 * n as f64 / 48_000.0).sin();
+        }
+        let snr = band_snr(&ir, 48_000).expect("snr");
+        assert!(snr.low_db < 3.0, "low {}", snr.low_db);
+        assert!(snr.mid_db >= 15.0, "mid {}", snr.mid_db);
+        assert!(snr.high_db >= 10.0, "high {}", snr.high_db);
+        assert!(snr.bass_fails());
+    }
+
+    #[test]
+    fn band_snr_rejects_short_or_broken_irs() {
+        assert!(band_snr(&vec![1.0; 2_000], 48_000).is_none());
+        let mut ir = delta_ir();
+        ir[10] = f64::NAN;
+        assert!(band_snr(&ir, 48_000).is_none());
+        assert!(band_snr(&delta_ir(), 1_000).is_none());
     }
 }

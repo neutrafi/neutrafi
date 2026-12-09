@@ -241,6 +241,18 @@ pub struct SpectrumPointDto {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BandSnrDto {
+    pub low_db: f64,
+    pub mid_db: f64,
+    pub high_db: f64,
+    /// Every band meets the capture thresholds (20, 15 and 10 dB).
+    pub passes: bool,
+    /// The 30–300 Hz band falls short.
+    pub bass_fails: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TakeDto {
     pub index: u16,
     pub direct_delay_samples: f64,
@@ -254,6 +266,8 @@ pub struct TakeDto {
     pub t20_s: Option<f64>,
     pub t30_s: Option<f64>,
     pub snr_db: Option<f64>,
+    /// Per-band SNR of the take's IR; `None` when the IR is too short.
+    pub band_snr: Option<BandSnrDto>,
     pub loopback_delay_samples: Option<f64>,
     pub magnitude: Vec<SpectrumPointDto>,
 }
@@ -714,6 +728,17 @@ fn pump_events(
     clear_active(&job_id);
 }
 
+fn band_snr_dto(ir: &[f32], sample_rate: u32) -> Option<BandSnrDto> {
+    let ir: Vec<f64> = ir.iter().map(|sample| f64::from(*sample)).collect();
+    nf_room::band_snr(&ir, sample_rate).map(|snr| BandSnrDto {
+        low_db: snr.low_db,
+        mid_db: snr.mid_db,
+        high_db: snr.high_db,
+        passes: snr.passes(),
+        bass_fails: snr.bass_fails(),
+    })
+}
+
 #[cfg(target_os = "macos")]
 fn done_payload(
     job_id: &str,
@@ -723,6 +748,7 @@ fn done_payload(
     metadata: crate::capture_store::CaptureMetadata,
 ) -> Result<DoneDto, CommandError> {
     let stored = store_capture(&result, capture_target, captures, metadata)?;
+    let sample_rate = result.sample_rate;
     let takes = result
         .takes
         .into_iter()
@@ -739,6 +765,7 @@ fn done_payload(
             t20_s: take.analysis.t20_s,
             t30_s: take.analysis.t30_s,
             snr_db: take.analysis.snr_db,
+            band_snr: band_snr_dto(&take.ir, sample_rate),
             loopback_delay_samples: take.loopback_delay_samples,
             magnitude: take
                 .analysis
@@ -980,5 +1007,14 @@ mod tests {
         .expect("config");
         assert_eq!(config.sample_rate, 44_100);
         assert!((config.level_dbfs + 18.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn band_snr_dto_reports_a_clean_take() {
+        let mut ir = vec![0.0_f32; 96_000];
+        ir[480] = 1.0;
+        let dto = super::band_snr_dto(&ir, 48_000).expect("band snr");
+        assert!(dto.passes && !dto.bass_fails);
+        assert!(super::band_snr_dto(&ir[..2_000], 48_000).is_none());
     }
 }
