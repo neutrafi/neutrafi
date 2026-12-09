@@ -34,11 +34,11 @@ export type TimingReference = 'loopback' | 'acoustic' | 'none'
 export const SURVEY_AREAS: Record<SurveyArea, { label: string; summary: string }> = {
   seat: {
     label: 'Just my seat',
-    summary: 'Your seat and spots within 40 cm of it. Best for one listener.',
+    summary: 'Best for one listener. Spots stay within about 40 cm of your head.',
   },
   sofa: {
     label: 'Whole sofa',
-    summary: 'Your seat, then spots across the sofa and around it. Best for several listeners.',
+    summary: 'Best when several people listen. Spots spread across the sofa.',
   },
 }
 

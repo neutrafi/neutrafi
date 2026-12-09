@@ -25,7 +25,8 @@ test('completes the mock speaker and room survey end to end', async ({ page }) =
   await expect(page.getByTestId('level-state')).toContainText('Good')
 
   await continueTo(page, 'Where do you listen?')
-  await expect(page.getByRole('img', { name: /Top-down room map/ })).toBeVisible()
+  await expect(page.getByTestId('survey-area-seat')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Either way, the first spot is your seat.')).toBeVisible()
 
   await continueTo(page, 'Measure')
   await captureSpots(page, 0, 5)
