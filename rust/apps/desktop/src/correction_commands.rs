@@ -82,6 +82,10 @@ pub struct CorrectionControl {
     /// Temporary Check-tab override, published to the stage after Tone. It
     /// shares the session's lifetime and is never saved.
     pub(crate) check: CheckControl,
+    /// Night strength 0..=1 from the active room profile's target.
+    night_amount: f32,
+    /// Last known listening volume 0..=1, which scales the Night add-on.
+    night_volume: f32,
 }
 
 impl Default for CorrectionControl {
@@ -106,6 +110,8 @@ impl Default for CorrectionControl {
             tone_seq: 0,
             live_rate: Arc::new(AtomicU32::new(0)),
             check: CheckControl::default(),
+            night_amount: 0.0,
+            night_volume: 1.0,
         }
     }
 }
@@ -229,8 +235,8 @@ impl CorrectionControl {
             return;
         }
         self.sample_rate = live;
-        if let Ok(bank) = CorrectionBank::from_settings(live, &self.settings)
-            .map_err(|e| e.to_string())
+        if let Ok(bank) = self
+            .compile_bank(live, &self.settings, self.night_amount)
             .and_then(|b| {
                 b.with_channel_delay_ms(self.delay_ms)
                     .map_err(str::to_string)
@@ -348,6 +354,49 @@ impl CorrectionControl {
         }
     }
 
+    /// Compile `settings` with the Night shelves for a room correction.
+    fn compile_bank(
+        &self,
+        sample_rate: u32,
+        settings: &CorrectionSettings,
+        night_amount: f32,
+    ) -> Result<CorrectionBank, String> {
+        let night = if settings.source == nf_correction::CorrectionSource::Room {
+            nf_correction::night_bands(night_amount, self.night_volume)
+        } else {
+            None
+        };
+        CorrectionBank::from_settings_with_night(sample_rate, settings, night)
+            .map_err(|error| error.to_string())
+    }
+
+    /// Follow the listening volume for the Night add-on. Rebuilds and publishes
+    /// the bank only when Night is on and its strength step changes.
+    pub fn set_night_volume(&mut self, level: f32) {
+        let before = nf_correction::night_strength(self.night_volume);
+        self.night_volume = if level.is_finite() {
+            level.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let after = nf_correction::night_strength(self.night_volume);
+        if self.night_amount <= 0.0 || (after - before).abs() < 1e-6 {
+            return;
+        }
+        self.sync_live_rate();
+        let rebuilt = self
+            .compile_bank(self.sample_rate, &self.settings, self.night_amount)
+            .and_then(|bank| {
+                bank.with_channel_delay_ms(self.delay_ms)
+                    .map_err(str::to_string)
+            });
+        if let Ok(bank) = rebuilt {
+            self.bank = bank;
+            self.publish();
+            self.refresh_headroom();
+        }
+    }
+
     /// Validate and publish new settings.
     ///
     /// If the audio session is running, the new bank is handed to the audio
@@ -363,8 +412,8 @@ impl CorrectionControl {
         } else {
             [0.0; 2]
         };
-        let bank = CorrectionBank::from_settings(self.sample_rate, &settings)
-            .map_err(|error| error.to_string())?
+        let bank = self
+            .compile_bank(self.sample_rate, &settings, self.night_amount)?
             .with_channel_delay_ms(delay)
             .map_err(str::to_string)?;
         self.delay_ms = delay;
@@ -415,14 +464,24 @@ impl CorrectionControl {
         self.sync_live_rate();
         let settings =
             CorrectionSettings::from_profile(profile).map_err(|error| error.to_string())?;
-        let bank = CorrectionBank::from_profile(self.sample_rate, profile)
-            .map_err(|error| error.to_string())?;
-        self.delay_ms = match &profile.correction {
+        let delay_ms = match &profile.correction {
             nf_profile::Correction::Room(room) => {
                 [room.channel_delay_ms.left, room.channel_delay_ms.right]
             }
             _ => [0.0; 2],
         };
+        let night_amount = match &profile.correction {
+            nf_profile::Correction::Room(room) => {
+                room.target.map_or(0.0, |target| target.night_amount as f32)
+            }
+            _ => 0.0,
+        };
+        let bank = self
+            .compile_bank(self.sample_rate, &settings, night_amount)?
+            .with_channel_delay_ms(delay_ms)
+            .map_err(str::to_string)?;
+        self.delay_ms = delay_ms;
+        self.night_amount = night_amount;
         self.settings = settings;
         self.bank = bank;
         self.auto_headroom = profile.safety.auto_gain;
@@ -438,8 +497,8 @@ impl CorrectionControl {
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         self.live_rate.store(0, Ordering::Release);
-        let bank = CorrectionBank::from_settings(sample_rate, &self.settings)
-            .map_err(|error| error.to_string())?
+        let bank = self
+            .compile_bank(sample_rate, &self.settings, self.night_amount)?
             .with_channel_delay_ms(self.delay_ms)
             .map_err(str::to_string)?;
         self.bank = bank;
@@ -832,5 +891,57 @@ mod tests {
         assert!(control.applied_headroom.bypass_db < -6.0);
         assert_eq!(runtime.headroom, control.applied_headroom);
         control.clear_session();
+    }
+
+    fn night_room_profile(night_amount: f64) -> Profile {
+        let mut profile = room_profile("Night");
+        if let Correction::Room(room) = &mut profile.correction {
+            room.target = Some(nf_target::room::RoomTarget {
+                night_amount,
+                ..nf_target::room::RoomTarget::default()
+            });
+        }
+        profile
+    }
+
+    #[test]
+    fn night_follows_the_listening_volume() {
+        let mut control = CorrectionControl::default();
+        control
+            .apply_profile(&night_room_profile(1.0))
+            .expect("apply");
+        let loud_stages = control.bank.stage_count();
+        let loud_bass = control.bank.filter_response_db(30.0);
+        control.set_night_volume(0.1);
+        assert_eq!(control.bank.stage_count(), loud_stages + 2);
+        let quiet_bass = control.bank.filter_response_db(30.0);
+        assert!(quiet_bass - loud_bass > 4.0, "{loud_bass} -> {quiet_bass}");
+        control.set_night_volume(1.0);
+        assert_eq!(control.bank.stage_count(), loud_stages);
+    }
+
+    #[test]
+    fn night_off_ignores_the_volume() {
+        let mut control = CorrectionControl::default();
+        control
+            .apply_profile(&night_room_profile(0.0))
+            .expect("apply");
+        let before = control.bank.build_id();
+        control.set_night_volume(0.1);
+        assert_eq!(control.bank.build_id(), before);
+    }
+
+    #[test]
+    fn night_applies_at_the_current_volume_when_a_profile_loads() {
+        let mut control = CorrectionControl::default();
+        control.set_night_volume(0.1);
+        control
+            .apply_profile(&night_room_profile(1.0))
+            .expect("apply");
+        let with_night = control.bank.stage_count();
+        control
+            .apply_profile(&room_profile("Plain"))
+            .expect("apply");
+        assert_eq!(control.bank.stage_count() + 2, with_night);
     }
 }

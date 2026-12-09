@@ -9,8 +9,8 @@ use nf_eq::{BiquadCoeffs, Channel, FilterKind, GRAPHIC_BAND_COUNT, GRAPHIC_FREQU
 use nf_profile::Profile;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Upper bound on compiled biquad stages per channel.
-pub const MAX_CORRECTION_STAGES: usize = MAX_CORRECTION_BANDS;
+/// Upper bound on compiled biquad stages per channel: the designed bands plus the Night shelves.
+pub const MAX_CORRECTION_STAGES: usize = MAX_CORRECTION_BANDS + crate::night::NIGHT_STAGES;
 
 /// One compiled biquad in a correction cascade.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,7 +66,7 @@ impl CorrectionBank {
         sample_rate: u32,
         settings: &CorrectionSettings,
     ) -> Result<Self, CorrectionError> {
-        Self::build(sample_rate, settings, [0.0; GRAPHIC_BAND_COUNT])
+        Self::build(sample_rate, settings, [0.0; GRAPHIC_BAND_COUNT], None)
     }
 
     /// Compile a validated correction whose ISO-centre graphic gains are
@@ -83,13 +83,24 @@ impl CorrectionBank {
         settings: &CorrectionSettings,
         graphic_db: [f32; GRAPHIC_BAND_COUNT],
     ) -> Result<Self, CorrectionError> {
-        Self::build(sample_rate, settings, graphic_db)
+        Self::build(sample_rate, settings, graphic_db, None)
+    }
+
+    /// Like [`from_settings`](Self::from_settings), plus the Night shelves
+    /// from [`crate::night_bands`] after the designed bands. Control-thread only.
+    pub fn from_settings_with_night(
+        sample_rate: u32,
+        settings: &CorrectionSettings,
+        night: Option<[nf_eq::ParametricBand; crate::night::NIGHT_STAGES]>,
+    ) -> Result<Self, CorrectionError> {
+        Self::build(sample_rate, settings, [0.0; GRAPHIC_BAND_COUNT], night)
     }
 
     fn build(
         sample_rate: u32,
         settings: &CorrectionSettings,
         graphic_db: [f32; GRAPHIC_BAND_COUNT],
+        night: Option<[nf_eq::ParametricBand; crate::night::NIGHT_STAGES]>,
     ) -> Result<Self, CorrectionError> {
         if !(MIN_SAMPLE_RATE..=MAX_SAMPLE_RATE).contains(&sample_rate) {
             return Err(CorrectionError::InvalidSampleRate(sample_rate));
@@ -114,6 +125,24 @@ impl CorrectionBank {
                 continue;
             }
             if band.kind.uses_gain() && band.gain_db.abs() < 0.0001 {
+                continue;
+            }
+            debug_assert!(stage_count < MAX_CORRECTION_STAGES);
+            stages[stage_count] = Stage {
+                coeffs: BiquadCoeffs::new(
+                    band.kind,
+                    sample_rate as f32,
+                    band.frequency_hz,
+                    band.gain_db,
+                    band.q,
+                ),
+                channel: band.channel,
+            };
+            stage_count += 1;
+        }
+
+        for band in night.iter().flatten() {
+            if band.gain_db.abs() < 0.0001 {
                 continue;
             }
             debug_assert!(stage_count < MAX_CORRECTION_STAGES);
@@ -506,5 +535,24 @@ mod tests {
             ..CorrectionSettings::default()
         };
         assert!(CorrectionBank::from_settings(48_000, &settings).is_err());
+    }
+
+    #[test]
+    fn night_shelves_join_the_cascade_and_the_headroom() {
+        let settings = CorrectionSettings {
+            enabled: true,
+            source: CorrectionSource::Room,
+            bands: Vec::new(),
+            preamp_db: 0.0,
+        };
+        let night = crate::night_bands(1.0, 0.1);
+        let bank =
+            CorrectionBank::from_settings_with_night(48_000, &settings, night).expect("bank");
+        assert_eq!(bank.stage_count(), 2);
+        assert!((bank.filter_response_db(30.0) - 5.0).abs() < 0.5);
+        assert!(bank.peak_gain_db() > 4.5);
+        let quiet =
+            CorrectionBank::from_settings_with_night(48_000, &settings, None).expect("bank");
+        assert_eq!(quiet.stage_count(), 0);
     }
 }
