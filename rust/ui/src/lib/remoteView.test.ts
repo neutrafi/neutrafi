@@ -86,6 +86,12 @@ describe('surveyRemoteView', () => {
     expect(enough?.actions).toContain('stop_here')
   })
 
+  it('asks to hold still while a spot is measured', () => {
+    const view = surveyRemoteView(stateAt(STEP_INDEX.measure, { busy: 'capture' }), null, null)
+    expect(view?.data.status).toBe('Hold still…')
+    expect(view?.actions).toEqual([])
+  })
+
   it('shows a paused measure as an error view', () => {
     const view = surveyRemoteView(
       stateAt(STEP_INDEX.measure, { error: 'Audient iD14 disconnected.' }),

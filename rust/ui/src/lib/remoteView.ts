@@ -308,15 +308,18 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
     }))
   const room = state.analysis?.room as RoomAnalysis | undefined
   const settle = state.convergence ?? room?.convergence ?? null
-  const status = stop.settled
-    ? 'Results have settled.'
-    : typeof settle?.changeDb === 'number' && Number.isFinite(settle.changeDb)
-      ? `Results settling: ${settle.changeDb.toFixed(1)} dB change`
-      : live
-        ? dot?.tracking === 'lost' || dot?.tracking === 'searching'
-          ? "Can't hear the clicks — move closer to the seat."
-          : 'Hold still inside the ring to measure.'
-        : 'Go to the glowing ring and hold the mic at ear height.'
+  const status =
+    state.busy === 'capture'
+      ? 'Hold still…'
+      : stop.settled
+        ? 'Results have settled.'
+        : typeof settle?.changeDb === 'number' && Number.isFinite(settle.changeDb)
+          ? `Results settling: ${settle.changeDb.toFixed(1)} dB change`
+          : live
+            ? dot?.tracking === 'lost' || dot?.tracking === 'searching'
+              ? "Can't hear the clicks — move closer to the seat."
+              : 'Hold still inside the ring to measure.'
+            : 'Go to the glowing ring and hold the mic at ear height.'
   const actions: RemoteActionId[] = []
   if (!stop.settled && !stop.atCap && state.busy === null) {
     if (!live) actions.push('start_capture')
