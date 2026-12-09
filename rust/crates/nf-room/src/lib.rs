@@ -43,6 +43,7 @@ pub mod fft;
 pub mod image_source;
 pub mod import;
 pub mod mic;
+pub mod scenario;
 pub mod schema;
 pub mod sweep;
 mod text;
