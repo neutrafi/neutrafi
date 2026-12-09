@@ -12,7 +12,7 @@ export function barFill(level: number, muted: boolean): number {
   return Math.max(0, Math.min(1, level))
 }
 
-/** Speaker waves for a 0–1 level: none at 0, then one to three (design icons volume-0…3). */
+/** Speaker waves for a 0–1 level: none at 0, then one to three (the arcs of design icon volume-3). */
 export function speakerWaves(level: number): number {
   if (!(level > 0)) return 0
   if (level < 0.34) return 1
@@ -20,15 +20,20 @@ export function speakerWaves(level: number): number {
   return 3
 }
 
+// Geometry from design/icons/src/volume-3.svg and mute.svg. The filled style
+// is reproduced directly: the cone is solid with its 1.75 outline, waves and
+// the cross are 2 px round lines.
+const CONE =
+  'M3.5 10 a1 1 0 0 1 1-1 H7 l4.1-3.5 a.9.9 0 0 1 1.4.7 v11.6 a.9.9 0 0 1-1.4.7 L7 15 H4.5 a1 1 0 0 1-1-1 Z'
 const WAVES = [
-  'M13.5 9.5 C15 10.7 15 13.3 13.5 14.5',
-  'M16 7.5 C18.5 9.3 18.5 14.7 16 16.5',
-  'M18.5 5.5 C22 8.5 22 15.5 18.5 18.5',
+  'M14.5 10 a2.8 2.8 0 0 1 0 4',
+  'M16.6 7.75 a6 6 0 0 1 0 8.5',
+  'M18.7 5.75 a8.8 8.8 0 0 1 0 12.5',
 ]
 
 /**
- * The design's volume and mute glyphs (design/icons/svg), 20 px with a 2 px
- * stroke, cropped to the 20-unit live area as the design renders them.
+ * The design's volume and mute glyphs (design/icons), 20 px, cropped to the
+ * 20-unit live area as the design renders them.
  */
 function SpeakerIcon({ level, muted }: { level: number; muted: boolean }) {
   const waves = speakerWaves(level)
@@ -46,9 +51,9 @@ function SpeakerIcon({ level, muted }: { level: number; muted: boolean }) {
       data-testid="osd-icon"
       data-waves={muted ? 'muted' : waves}
     >
-      <path d="M3 9.5 H6.5 L11 5.5 V18.5 L6.5 14.5 H3 Z" />
+      <path d={CONE} fill="currentColor" strokeWidth={1.75} />
       {muted ? (
-        <path d="M14 9.5 L19 14.5 M19 9.5 L14 14.5" />
+        <path d="M16 9.75 L20.5 14.25 M20.5 9.75 L16 14.25" />
       ) : (
         WAVES.slice(0, waves).map((d) => <path key={d} d={d} />)
       )}
