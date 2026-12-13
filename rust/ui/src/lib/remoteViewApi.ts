@@ -25,6 +25,7 @@ export type RemoteActionId =
   | 'retry'
   | 'skip'
   | 'stop_here'
+  | 'continue'
   | 'remove_spot'
   | 'pick_target'
   | 'fine_tune'

@@ -312,15 +312,17 @@ describe('remote survey screens', () => {
           selected: 'normal',
           rangeNote: 'This phone is not in the comparison list.',
         },
-        ['set_strength'],
+        ['set_strength', 'continue'],
       ),
     );
     expect(screen.texts).toContain('Gentle');
     expect(screen.texts).toContain('Strong');
     expect(screen.texts).toContain('This phone is not in the comparison list.');
     screen.press('Strong');
+    screen.press('Continue');
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'set_strength', value: { strength: 'strong' } },
+      { surveyId: 'srv_1', revision: 4, action: 'continue' },
     ]);
   });
 

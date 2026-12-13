@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the Sound page without measuring again.
 - A custom room target: start from a card, drag or add points, import a REW or CSV house curve and export it as REW text.
 - Listen before applying: a level-matched Before/After compare on whatever is playing, and an optional five-round blind test.
-- During a phone measurement the phone shows each survey step and can answer it: confirm the setup, choose the area, skip or stop, remove spots, pick the target and strength, compare and run the blind test.
+- During a phone measurement the phone shows each survey step and can answer it: confirm the setup, choose the area, skip or stop, remove spots, pick the target and strength and continue past them, compare and run the blind test.
 - Find your speakers by holding the mic at each speaker's grille. The desktop places both speakers from the clicks, and Swap channels plays each speaker's sound on the right side.
 - With live locating, a spot is measured by itself once the mic holds still inside the next ring. A spot that moved, clipped or had noisy bass is measured once more, then you choose Retry or Skip.
 - Refine a saved room measurement: add spots later from All set or the Calibrate hub without repeating setup or finding the speakers. The same room profile is updated.

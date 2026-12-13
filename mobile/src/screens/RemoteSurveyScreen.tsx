@@ -30,6 +30,7 @@ import {
   blindAnswer,
   chooseArea,
   confirmSetup,
+  continueStep,
   fineTune,
   keepPrevious,
   pickTarget,
@@ -255,6 +256,9 @@ function ActionButtons({
   }
   if (offers('stop_here')) {
     buttons.push({ key: 'stop_here', label: 'Stop here', variant: 'secondary', run: () => onAction(stopHere(ref)) });
+  }
+  if (offers('continue')) {
+    buttons.push({ key: 'continue', label: 'Continue', variant: 'primary', run: () => onAction(continueStep(ref)) });
   }
   return (
     <>

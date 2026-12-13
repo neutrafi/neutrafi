@@ -237,6 +237,20 @@ describe('runRemoteAction', () => {
     expect(act(state, 'set_strength', { strength: 'max' }).taken).toBe(false)
   })
 
+  it('moves on from target and strength only', () => {
+    expect(act(stateAt(STEP_INDEX.target), 'continue').engine.next).toHaveBeenCalled()
+    const designed = stateAt(STEP_INDEX.strength, { design: {} as SurveyState['design'] })
+    expect(act(designed, 'continue').engine.next).toHaveBeenCalled()
+    expect(surveyRemoteView(designed, null, null)?.actions).toContain('continue')
+    // Strength moves on only once the correction is designed, as on the Mac.
+    expect(act(stateAt(STEP_INDEX.strength), 'continue').taken).toBe(false)
+    expect(surveyRemoteView(stateAt(STEP_INDEX.strength), null, null)?.actions).toEqual([
+      'set_strength',
+    ])
+    expect(act(stateAt(STEP_INDEX.measure), 'continue').taken).toBe(false)
+    expect(act(stateAt(STEP_INDEX.target, { busy: 'design' }), 'continue').taken).toBe(false)
+  })
+
   it('stops measuring only once enough spots are in', () => {
     expect(act(withCaptured(stateAt(STEP_INDEX.measure), 2), 'stop_here').taken).toBe(false)
     expect(

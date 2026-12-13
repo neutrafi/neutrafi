@@ -24,6 +24,7 @@ export type PlainRemoteActionId =
   | 'retry'
   | 'skip'
   | 'stop_here'
+  | 'continue'
   | 'keep_previous'
   | 'apply';
 
@@ -59,6 +60,11 @@ export function skip(view: RemoteViewRef): RemoteAction {
 /** End measuring with the spots taken. */
 export function stopHere(view: RemoteViewRef): RemoteAction {
   return base(view, 'stop_here');
+}
+
+/** Move on from `target` or `strength`, like Continue on the Mac. */
+export function continueStep(view: RemoteViewRef): RemoteAction {
+  return base(view, 'continue');
 }
 
 /** Plain removal chosen by the user; never proposed from a position (R2). */

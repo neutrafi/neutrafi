@@ -190,12 +190,12 @@ const REMOTE_VIEWS: readonly RemoteViewId[] = [
   'target', 'strength', 'listen', 'apply', 'done', 'error',
 ];
 const REMOTE_ACTIONS: readonly RemoteActionId[] = [
-  'confirm_setup', 'choose_area', 'start_capture', 'retry', 'skip', 'stop_here',
+  'confirm_setup', 'choose_area', 'start_capture', 'retry', 'skip', 'stop_here', 'continue',
   'remove_spot', 'pick_target', 'fine_tune', 'set_addon', 'set_strength',
   'ab_select', 'blind_answer', 'keep_previous', 'apply',
 ];
 const VALUELESS_ACTIONS: readonly RemoteActionId[] = [
-  'confirm_setup', 'start_capture', 'retry', 'skip', 'stop_here', 'keep_previous', 'apply',
+  'confirm_setup', 'start_capture', 'retry', 'skip', 'stop_here', 'continue', 'keep_previous', 'apply',
 ];
 
 function rangedNumber(value: unknown, path: string, min: number, max: number): number {

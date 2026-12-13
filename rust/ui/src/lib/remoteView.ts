@@ -5,6 +5,7 @@ import {
   MAX_SPOTS,
   MIN_SPOTS,
   STEP_INDEX,
+  canContinue,
   capturedPoints,
   spotProgress,
   stopRule,
@@ -292,7 +293,7 @@ export function surveyRemoteView(
         : library
       return {
         view: 'target',
-        actions: ['pick_target', 'fine_tune', 'set_addon'],
+        actions: ['pick_target', 'fine_tune', 'set_addon', ...continueAction(state)],
         data: {
           title: 'Choose your target',
           cards,
@@ -308,7 +309,7 @@ export function surveyRemoteView(
       const range = micRangeFor(draft)
       return {
         view: 'strength',
-        actions: ['set_strength'],
+        actions: ['set_strength', ...continueAction(state)],
         data: {
           title: 'Correction strength',
           choices: (Object.keys(STRENGTH_PRESETS) as StrengthPreset[]).map((strength) => ({
@@ -328,6 +329,11 @@ export function surveyRemoteView(
     default:
       return null
   }
+}
+
+/** Continue, when the Mac's Continue would move on now. */
+function continueAction(state: SurveyState): RemoteActionId[] {
+  return state.busy === null && canContinue(state) ? ['continue'] : []
 }
 
 function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteViewSpec {
@@ -434,6 +440,14 @@ export function runRemoteAction(
     case 'stop_here':
       if (state.stepIndex !== STEP_INDEX.measure || !stopRule(state).canStop) return false
       engine.finishEarly()
+      return true
+    case 'continue':
+      // Target and strength move on like the Mac's Continue; other steps have their own.
+      if (state.stepIndex !== STEP_INDEX.target && state.stepIndex !== STEP_INDEX.strength) {
+        return false
+      }
+      if (continueAction(state).length === 0) return false
+      engine.next()
       return true
     case 'remove_spot': {
       // Removal only, as the person chose it; a removed spot stays removed here.

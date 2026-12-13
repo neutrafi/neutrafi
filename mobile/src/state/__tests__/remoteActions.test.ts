@@ -6,6 +6,7 @@ import {
   blindAnswer,
   chooseArea,
   confirmSetup,
+  continueStep,
   fineTune,
   keepPrevious,
   pickTarget,
@@ -29,13 +30,14 @@ function expectValid(action: RemoteAction): RemoteAction {
 }
 
 describe('remote_action payload builders', () => {
-  test('confirm_setup, start_capture, retry, skip, stop_here, keep_previous and apply carry no value', () => {
+  test('confirm_setup, start_capture, retry, skip, stop_here, continue, keep_previous and apply carry no value', () => {
     for (const action of [
       confirmSetup(view),
       startCapture(view),
       retry(view),
       skip(view),
       stopHere(view),
+      continueStep(view),
       keepPrevious(view),
       apply(view),
     ]) {

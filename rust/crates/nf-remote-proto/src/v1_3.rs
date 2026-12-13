@@ -50,6 +50,8 @@ pub enum RemoteActionId {
     Retry,
     Skip,
     StopHere,
+    /// Move on from `target` or `strength`, like Continue on the Mac.
+    Continue,
     RemoveSpot,
     PickTarget,
     FineTune,
@@ -121,6 +123,7 @@ impl RemoteAction {
                 | RemoteActionId::Retry
                 | RemoteActionId::Skip
                 | RemoteActionId::StopHere
+                | RemoteActionId::Continue
                 | RemoteActionId::KeepPrevious
                 | RemoteActionId::Apply
         );
