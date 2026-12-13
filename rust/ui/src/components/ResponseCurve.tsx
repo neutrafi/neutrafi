@@ -12,6 +12,10 @@ export interface ResponseCurveProps {
   measured?: ResponsePoint[]
   /** A second target to compare against, drawn dotted. */
   compare?: ResponsePoint[]
+  /** Each measured spot, drawn thin and faint under the averages. */
+  spots?: ReadonlyArray<ResponsePoint[]>
+  /** The spread across spots, filled between `low` and `high`. */
+  band?: { low: ResponsePoint[]; high: ResponsePoint[] } | null
   headroomLabel?: string
   height?: number
   compact?: boolean
@@ -71,6 +75,8 @@ export function ResponseCurve({
   target = [],
   measured = [],
   compare = [],
+  spots,
+  band,
   headroomLabel,
   height = 250,
   compact = false,
@@ -124,6 +130,7 @@ export function ResponseCurve({
           : '--nf-color-chart-series-corrected',
         '#8E8E93',
       )
+      const spotColour = cssVar('--nf-color-text-primary', mode === 'dark' ? '#F2F3F7' : '#1C1D23')
       const surface = cssVar('--nf-color-surface-base', mode === 'dark' ? '#1C1D23' : '#F2F3F7')
 
       ctx.fillStyle = chart
@@ -262,6 +269,27 @@ export function ResponseCurve({
         ctx.restore()
       }
 
+      if (band && band.low.length > 1 && band.high.length > 1) {
+        ctx.save()
+        ctx.beginPath()
+        band.high.forEach((point, index) => {
+          if (index === 0) ctx.moveTo(x(point.hz), y(clamp(point.db)))
+          else ctx.lineTo(x(point.hz), y(clamp(point.db)))
+        })
+        for (const point of [...band.low].reverse()) ctx.lineTo(x(point.hz), y(clamp(point.db)))
+        ctx.closePath()
+        ctx.globalAlpha = mode === 'dark' ? 0.16 : 0.13
+        ctx.fillStyle = spotColour
+        ctx.fill()
+        ctx.restore()
+      }
+      if (spots && spots.length > 0) {
+        ctx.save()
+        ctx.globalAlpha = 0.22
+        for (const spot of spots) drawSeries(spot, spotColour, 0.8)
+        ctx.restore()
+      }
+
       drawSeries(measured, measuredColour, 1.5)
       drawSeries(compare, compareColour, 1.5, [2, 4])
       drawSeries(target, targetColour, 1.5, [6, 5])
@@ -315,6 +343,8 @@ export function ResponseCurve({
     target,
     measured,
     compare,
+    spots,
+    band,
     compact,
     bypassed,
     mode,

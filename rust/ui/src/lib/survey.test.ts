@@ -15,6 +15,8 @@ import {
   createInitialState,
   createMockSurveyEngine,
   mockRoomCurve,
+  mockSpotCurves,
+  spotSpread,
   suggestedPoint,
   surveyReducer,
   type SurveyAction,
@@ -239,6 +241,29 @@ describe('survey mock data', () => {
       buildVerification('pass').rmsAfterDb,
     )
     expect(buildVerification('fail').rows[0].state).toBe('fail')
+  })
+
+  it('spreads one standard deviation either side of the mean across spots', () => {
+    const flat = (db: number) => [
+      { hz: 100, db },
+      { hz: 1000, db: 0 },
+    ]
+    const spread = spotSpread([flat(-2), flat(2)])
+    expect(spread?.low).toEqual([
+      { hz: 100, db: -2 },
+      { hz: 1000, db: 0 },
+    ])
+    expect(spread?.high[0]).toEqual({ hz: 100, db: 2 })
+    expect(spotSpread([flat(1)])).toBeNull()
+  })
+
+  it('draws one mock curve per captured spot', () => {
+    const draft = createDraft()
+    const spots = mockSpotCurves(['p0', 'p1'])
+    expect(spots.map((spot) => spot.pointId)).toEqual(['p0', 'p1'])
+    expect(spots[0].magnitude).toHaveLength(mockRoomCurve('average').length)
+    expect(spots[0].magnitude).not.toEqual(spots[1].magnitude)
+    expect(buildAnalysis(draft).spots).toHaveLength(capturedPoints({ draft } as SurveyState).length)
   })
 
   it('exposes a room curve for every chart series', () => {

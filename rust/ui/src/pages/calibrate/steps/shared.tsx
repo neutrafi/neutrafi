@@ -170,14 +170,16 @@ export function Details({
 export function SeriesLegend({
   items,
 }: {
-  items: ReadonlyArray<{ label: string; colour: string; dashed?: boolean }>
+  items: ReadonlyArray<{ label: string; colour: string; dashed?: boolean; band?: boolean }>
 }) {
   return (
     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
       {items.map((item) => (
         <span key={item.label} className="inline-flex items-center gap-1">
           <span
-            className="inline-block h-[1.5px] w-3.5"
+            className={
+              item.band ? 'inline-block h-2.5 w-4 rounded-[2px]' : 'inline-block h-[1.5px] w-3.5'
+            }
             style={{
               background: item.dashed
                 ? `repeating-linear-gradient(to right, ${item.colour} 0 3px, transparent 3px 5px)`

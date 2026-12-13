@@ -191,6 +191,20 @@ pub struct RoomChannelSummary {
     pub rt60_s: Option<f64>,
     /// Number of positions that contributed to this channel.
     pub points: usize,
+    /// 1/6-octave magnitude at each position, so the results graph can
+    /// show the spread across spots.
+    #[serde(default)]
+    pub spots: Vec<RoomSpotCurve>,
+}
+
+/// One position's 1/6-octave magnitude for a channel.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSpotCurve {
+    /// Survey position id.
+    pub point_id: String,
+    /// Magnitude averaged over repeat captures at this position.
+    pub magnitude: Vec<RoomPoint>,
 }
 
 /// Both measured channels plus their match metrics.
@@ -1154,6 +1168,20 @@ fn channel_summary(
         .collect();
     points.sort_unstable();
     points.dedup();
+    let spots = points
+        .iter()
+        .filter_map(|id| {
+            let at_spot: Vec<&Vec<RoomPoint>> = indices
+                .iter()
+                .filter(|index| resolved[**index].summary.point_id == *id)
+                .map(|index| &curves[*index])
+                .collect();
+            Some(RoomSpotCurve {
+                point_id: (*id).to_string(),
+                magnitude: average_curves(&at_spot)?,
+            })
+        })
+        .collect();
     let first = &resolved[indices[0]].summary;
     Some(RoomChannelSummary {
         channel: channel.to_string(),
@@ -1163,6 +1191,7 @@ fn channel_summary(
         snr_db: first.snr_db,
         rt60_s: first.rt60_s,
         points: points.len(),
+        spots,
     })
 }
 
@@ -3598,6 +3627,11 @@ mod tests {
         let right = channels.right.as_ref().expect("right");
         assert_eq!(left.points, 3);
         assert_eq!(right.points, 3);
+        assert_eq!(left.spots.len(), 3);
+        assert!(left
+            .spots
+            .iter()
+            .all(|spot| spot.magnitude.len() == left.magnitude.len()));
         assert!(left.magnitude.len() >= 100);
         assert_eq!(left.magnitude.len(), right.magnitude.len());
         let difference = left

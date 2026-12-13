@@ -8,6 +8,7 @@ import {
   type RoomTargetSpec,
   outputChannelFor,
   weakestBandSnr,
+  mergeSpotChannels,
 } from './roomApi'
 import type { MeasureTake } from './measureApi'
 import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
@@ -23,6 +24,25 @@ const defaultTarget: RoomTargetSpec = {
   nightAmount: 0,
   dialogue: false,
 }
+
+describe('mergeSpotChannels', () => {
+  it('averages left and right at each spot and keeps one-sided spots', () => {
+    const curve = (db: number) => [{ hz: 100, db }]
+    expect(
+      mergeSpotChannels(
+        [
+          { pointId: 'p0', magnitude: curve(-2) },
+          { pointId: 'p1', magnitude: curve(1) },
+        ],
+        [{ pointId: 'p0', magnitude: curve(4) }],
+      ),
+    ).toEqual([
+      { pointId: 'p0', magnitude: curve(1) },
+      { pointId: 'p1', magnitude: curve(1) },
+    ])
+    expect(mergeSpotChannels(undefined, undefined)).toEqual([])
+  })
+})
 
 describe('room target browser mocks', () => {
   it('lists a catalog with exactly one default card', async () => {

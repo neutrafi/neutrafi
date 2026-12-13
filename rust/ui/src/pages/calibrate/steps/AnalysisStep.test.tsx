@@ -60,6 +60,17 @@ describe('AnalysisStep', () => {
     expect(screen.getByText('Unticked spots are left out of the average.')).toBeInTheDocument()
   })
 
+  it('shows each spot and the spread across spots', () => {
+    const { state, engine } = analysisState()
+    render(
+      <AppearanceProvider>
+        <AnalysisStep state={state} engine={engine} />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByText('Each spot')).toBeInTheDocument()
+    expect(screen.getByText('Spread across spots')).toBeInTheDocument()
+  })
+
   it('reads the arrival and level differences from the analysis', () => {
     const draft = draftWithSpots()
     const { state, engine } = analysisState({

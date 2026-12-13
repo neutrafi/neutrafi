@@ -30,6 +30,7 @@ import {
   createMockSurveyEngine,
   curveDeviation,
   mockRoomCurve,
+  mockSpotCurves,
   type AnalysisResult,
   type CaptureSummary,
   type CorrectionDesign,
@@ -50,6 +51,7 @@ import {
   type SurveyRoomCaptureRef,
   type SurveyRoomChannelAnalysis,
   type SurveyRoomChannelSummary,
+  type SurveySpotCurve,
   channelDelayFor,
   type SurveyRoomDesign,
   type SurveyVerificationOutcome,
@@ -333,6 +335,7 @@ function mockChannelSummary(
   const curve = mockRoomCurve(
     verify ? 'after' : channel === 'left' ? 'measured-left' : 'measured-right',
   )
+  const pointIds = [...new Set(handles.map((handle) => mockHandleParts(handle).pointId))]
   return {
     channel,
     magnitude: curve,
@@ -340,7 +343,8 @@ function mockChannelSummary(
     directDelayMs: channel === 'left' ? 3.2 : 3.4,
     snrDb: 44,
     rt60S: 0.32,
-    points: Math.max(1, new Set(handles.map((handle) => mockHandleParts(handle).pointId)).size),
+    points: Math.max(1, pointIds.length),
+    spots: mockSpotCurves(pointIds),
   }
 }
 
@@ -1139,6 +1143,24 @@ function capsFor(draft: SurveyDraft): RoomCaps {
   }
 }
 
+/** Each spot's curve with left and right averaged, matched by position. */
+export function mergeSpotChannels(
+  left: SurveySpotCurve[] = [],
+  right: SurveySpotCurve[] = [],
+): SurveySpotCurve[] {
+  const byId = new Map<string, ResponsePoint[][]>()
+  for (const spot of [...left, ...right]) {
+    byId.set(spot.pointId, [...(byId.get(spot.pointId) ?? []), spot.magnitude])
+  }
+  return [...byId].map(([pointId, curves]) => ({
+    pointId,
+    magnitude: curves[0].map((point, index) => ({
+      hz: point.hz,
+      db: curves.reduce((sum, curve) => sum + (curve[index]?.db ?? point.db), 0) / curves.length,
+    })),
+  }))
+}
+
 function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
   const measured = room.magnitude.map((point) => ({ hz: point.hz, db: point.db }))
   const left = room.channels?.left?.magnitude ?? measured
@@ -1158,6 +1180,7 @@ function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
     modes: room.modes.map((mode) => ({ hz: mode.hz, gainDb: mode.gainDb, q: mode.q })),
     measuredLeft: left,
     measuredRight: right,
+    spots: mergeSpotChannels(room.channels?.left?.spots, room.channels?.right?.spots),
     average: measured,
     target,
     overfitRisk: active < 3,

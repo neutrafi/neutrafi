@@ -7,6 +7,7 @@ import type {
   CorrectionDesign,
   SurveyDraft,
   SurveyRoomDeviation,
+  SurveySpotCurve,
   VerificationOutcome,
   VerificationResult,
 } from './types'
@@ -57,6 +58,45 @@ export function mockRoomCurve(
   })
 }
 
+/** Deterministic per-spot curves around the measured average, wider in the bass. */
+export function mockSpotCurves(
+  pointIds: ReadonlyArray<string>,
+  values: TargetValues = DEFAULT_TARGET_VALUES,
+): SurveySpotCurve[] {
+  const average = mockRoomCurve('average', values)
+  return pointIds.map((pointId, spot) => ({
+    pointId,
+    magnitude: average.map(({ hz, db }) => {
+      const log = Math.log2(hz)
+      const spread = 1.1 + 2.4 * Math.exp(-((log - Math.log2(80)) ** 2) / 0.9)
+      return {
+        hz,
+        db: clamp(db + 0.8 * spread * Math.sin(spot * 1.7 + log * (1 + spot * 0.13)), -17, 17),
+      }
+    }),
+  }))
+}
+
+/** Mean ± one standard deviation across spot curves sharing one frequency grid. */
+export function spotSpread(
+  spots: ReadonlyArray<ReadonlyArray<ResponsePoint>>,
+): { low: ResponsePoint[]; high: ResponsePoint[] } | null {
+  if (spots.length < 2) return null
+  const grid = spots[0]
+  const stats = grid.map((point, index) => {
+    const values = spots.map((curve) => curve[index]?.db ?? point.db)
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+    const sd = Math.sqrt(
+      values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length,
+    )
+    return { hz: point.hz, mean, sd }
+  })
+  return {
+    low: stats.map(({ hz, mean, sd }) => ({ hz, db: mean - sd })),
+    high: stats.map(({ hz, mean, sd }) => ({ hz, db: mean + sd })),
+  }
+}
+
 export function buildAnalysis(draft: SurveyDraft): AnalysisResult {
   const captured = draft.points.filter((point) => point.captured)
   const active = captured.filter((point) => point.active)
@@ -77,6 +117,10 @@ export function buildAnalysis(draft: SurveyDraft): AnalysisResult {
     ],
     measuredLeft: mockRoomCurve('measured-left', draft.targetValues),
     measuredRight: mockRoomCurve('measured-right', draft.targetValues),
+    spots: mockSpotCurves(
+      captured.map((point) => point.id),
+      draft.targetValues,
+    ),
     average: mockRoomCurve('average', draft.targetValues),
     target: mockRoomCurve('target', draft.targetValues),
     overfitRisk: active.length < 4,

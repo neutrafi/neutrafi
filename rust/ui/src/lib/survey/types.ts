@@ -295,6 +295,14 @@ export interface SurveyRoomChannelSummary {
   snrDb: number | null
   rt60S: number | null
   points: number
+  /** Each position's curve; absent from analyses made before it existed. */
+  spots?: SurveySpotCurve[]
+}
+
+/** One survey position's 1/6-octave magnitude. */
+export interface SurveySpotCurve {
+  pointId: string
+  magnitude: ResponsePoint[]
 }
 
 export interface SurveyRoomChannelAnalysis {
@@ -391,6 +399,8 @@ export interface AnalysisResult {
   modes: SoundingMode[]
   measuredLeft: ResponsePoint[]
   measuredRight: ResponsePoint[]
+  /** Each spot's curve, left and right averaged, for the spread on the results graph. */
+  spots?: SurveySpotCurve[]
   average: ResponsePoint[]
   target: ResponsePoint[]
   overfitRisk: boolean

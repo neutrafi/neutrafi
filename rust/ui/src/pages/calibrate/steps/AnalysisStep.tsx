@@ -3,7 +3,10 @@ import { Panel, KV, Hint, ProgressBar, SeriesLegend, type StepProps } from './sh
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { activePoints, capturedPoints } from '@/lib/survey'
+import { activePoints, capturedPoints, spotSpread } from '@/lib/survey'
+
+const SPOT_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 40%, transparent)'
+const SPREAD_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 15%, transparent)'
 
 /* ------------------------------------------------------------------ */
 /* Step 7 — Analysis                                                  */
@@ -38,6 +41,11 @@ export function AnalysisStep({ state, engine }: StepProps) {
     setLastExcluded(point?.active ? id : null)
     engine.togglePoint(id)
   }
+  const activeIds = new Set(activePoints(state).map((point) => point.id))
+  const spotCurves = (analysis?.spots ?? [])
+    .filter((spot) => activeIds.has(spot.pointId))
+    .map((spot) => spot.magnitude)
+  const spread = spotSpread(spotCurves)
   const micName =
     state.draft.importedMic?.model ??
     state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
@@ -71,6 +79,8 @@ export function AnalysisStep({ state, engine }: StepProps) {
             measuredChannel={state.draft.setup.channelMode === 'both' ? undefined : 'left'}
             response={state.draft.setup.channelMode === 'both' ? [] : analysis.measuredRight}
             responseChannel="right"
+            spots={spotCurves}
+            band={spread}
             height={252}
             showLegend={false}
             ariaLabel={
@@ -80,14 +90,18 @@ export function AnalysisStep({ state, engine }: StepProps) {
             }
           />
           <SeriesLegend
-            items={
-              state.draft.setup.channelMode === 'both'
+            items={[
+              ...(state.draft.setup.channelMode === 'both'
                 ? [{ label: 'summed', colour: 'var(--nf-color-chart-series-measured)' }]
                 : [
                     { label: 'Left average', colour: 'var(--nf-color-chart-series-left)' },
                     { label: 'Right average', colour: 'var(--nf-color-chart-series-right)' },
-                  ]
-            }
+                  ]),
+              ...(spotCurves.length > 0 ? [{ label: 'Each spot', colour: SPOT_COLOUR }] : []),
+              ...(spread
+                ? [{ label: 'Spread across spots', colour: SPREAD_COLOUR, band: true }]
+                : []),
+            ]}
           />
           <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-2">
             <p className="nf-eyebrow">Room modes</p>
