@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createMockSurveyEngine, STEP_INDEX } from '@/lib/survey'
-import { SurveyStepBody, footerNote, stepContext } from './SurveySteps'
+import { SurveyStepBody, filterApplied, footerNote, stepContext } from './SurveySteps'
 
 describe('survey output routing', () => {
   it('offers output pairs from the device and labels the combined capture', () => {
@@ -51,5 +51,14 @@ describe('survey step meta', () => {
     const apply = { ...engine.getState(), stepIndex: STEP_INDEX.apply }
     expect(footerNote(apply)).toBe('Draft saved after every spot.')
     expect(footerNote({ ...apply, accepted: true })).toBe('Correction is on.')
+  })
+
+  it('treats the filter as applied once it is verified', () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    engine.startSurvey()
+    const apply = { ...engine.getState(), stepIndex: STEP_INDEX.apply }
+    expect(filterApplied(apply)).toBe(false)
+    expect(filterApplied({ ...apply, accepted: true })).toBe(true)
+    expect(filterApplied({ ...apply, stepIndex: STEP_INDEX.listen, accepted: true })).toBe(false)
   })
 })

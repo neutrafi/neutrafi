@@ -21,6 +21,7 @@ import {
   primaryAction,
   stepContext,
   footerNote,
+  filterApplied,
   stepHeading,
 } from '@/pages/calibrate/SurveySteps'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
@@ -374,9 +375,11 @@ export function RoomSurvey({
           >
             Back
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>
-            Cancel measurement
-          </Button>
+          {!filterApplied(state) && (
+            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>
+              Cancel measurement
+            </Button>
+          )}
           <p
             className={cn(
               'mx-2 hidden min-w-0 flex-1 text-[11px] leading-4 sm:block',

@@ -76,6 +76,11 @@ export function stepHeading(state: SurveyState): string {
 }
 
 /** The footer's informational line, shown in the quiet tone when nothing blocks the step. */
+/** The new filter is on once Apply has verified it; nothing is left to cancel. */
+export function filterApplied(state: SurveyState): boolean {
+  return state.stepIndex === STEP_INDEX.apply && Boolean(state.accepted || state.verification)
+}
+
 export function footerNote(state: SurveyState): string {
   switch (state.stepIndex) {
     case STEP_INDEX.levels:
@@ -89,7 +94,7 @@ export function footerNote(state: SurveyState): string {
     case STEP_INDEX.listen:
       return 'Play some music you know well.'
     case STEP_INDEX.apply:
-      return state.accepted ? 'Correction is on.' : 'Draft saved after every spot.'
+      return filterApplied(state) ? 'Correction is on.' : 'Draft saved after every spot.'
     default:
       return 'Draft saved after every spot.'
   }
