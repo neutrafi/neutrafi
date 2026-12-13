@@ -3,6 +3,7 @@ import {
   AudioWaveform,
   Check,
   CircleAlert,
+  Info,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -78,9 +79,9 @@ const PROMPTS: Record<
 
 /**
  * The after-test card copy. A null title means the card names a measured
- * level instead. The level check command takes no test level, so the app
- * cannot lower the burst for a fixed-gain mic: that card's body says what to
- * move rather than claiming a quieter test.
+ * level instead. A fixed-gain mic that clips gets a quieter test sound (and
+ * quieter sweeps) by itself; only at the quietest test level does the card ask
+ * the person to move the mic or turn the speakers down.
  */
 const AFTER: Record<
   AfterTestCase,
@@ -92,9 +93,15 @@ const AFTER: Record<
     Icon: TriangleAlert,
     tone: 'warning',
   },
+  clipLowered: {
+    title: 'Test level lowered',
+    body: 'The mic was overloaded, so the test now plays quieter.',
+    Icon: Info,
+    tone: 'info',
+  },
   clipFixed: {
-    // This mic has no gain knob and the check cannot lower its own level, so
-    // the person moves the mic or turns the speakers down.
+    // The test is already at its quietest, so the person moves the mic or
+    // turns the speakers down.
     title: 'Move the mic back',
     body: 'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
     Icon: TriangleAlert,
@@ -168,7 +175,7 @@ export function LevelStep({ state, engine }: StepProps) {
     }
     const done = next.level
     const splDb = seatSplDb(done, sensitivity)
-    setResult({ id: afterTest(done, kind, splDb), reading: done, splDb })
+    setResult({ id: afterTest(done, kind, splDb, next.levelLowered), reading: done, splDb })
     setPrompt('result')
   }
   const startTest = () => {

@@ -64,11 +64,14 @@ function harness({
   micSource,
   importedMic = null,
   result = reading({ state: 'good' }),
+  lowered = false,
 }: {
   uid?: string
   micSource?: 'device' | 'phone'
   importedMic?: SurveyDraft['importedMic']
   result?: LevelReading
+  /** The engine lowered the test level after this check. */
+  lowered?: boolean
 } = {}) {
   const base = createDraft()
   const draft: SurveyDraft = {
@@ -100,6 +103,7 @@ function harness({
     checkLevel: vi.fn(async () => {
       await gate
       live.level = result
+      live.levelLowered = lowered
     }),
     setLevelState: vi.fn((level: LevelState) => {
       live.level = LEVEL_READINGS[level]
@@ -231,7 +235,21 @@ describe('LevelStep result cards', () => {
     ).toBeInTheDocument()
   })
 
-  it('names one fix when a fixed-gain mic clipped', async () => {
+  it('says the test plays quieter when a fixed-gain mic clipped', async () => {
+    const user = userEvent.setup()
+    const { finishCheck } = harness({
+      result: reading({ state: 'clipping', clipping: '12 samples' }),
+      lowered: true,
+    })
+    await walkToResult(user, finishCheck)
+    expect(screen.getByTestId('level-result')).toHaveAttribute('data-case', 'clipLowered')
+    expect(screen.getByText('Test level lowered')).toBeInTheDocument()
+    expect(
+      screen.getByText('The mic was overloaded, so the test now plays quieter.'),
+    ).toBeInTheDocument()
+  })
+
+  it('names one fix when a fixed-gain mic clipped at the quietest test', async () => {
     const user = userEvent.setup()
     const { finishCheck } = harness({
       result: reading({ state: 'clipping', clipping: '12 samples' }),

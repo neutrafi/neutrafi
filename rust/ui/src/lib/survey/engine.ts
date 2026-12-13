@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
 import { measureErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
 import type { MeasureInputDevice } from '@/lib/measureApi'
 import type {
@@ -310,7 +311,14 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     return runMeasured(
       'level',
       () => providers.levelCheck!(state.draft, (levelDb) => commit({ type: 'liveLevel', levelDb })),
-      (reading) => commit({ type: 'levelReading', reading }),
+      (reading) => {
+        commit({ type: 'levelReading', reading })
+        // A fixed-gain mic has no knob to turn down, so the test plays quieter instead.
+        if (readingClipped(reading) && micGainKind(state.draft, state.inputs) === 'fixed') {
+          const lower = lowerTestLevel(testLevelDbfs(state.draft))
+          if (lower !== null) commit({ type: 'lowerTestLevel', levelDbfs: lower })
+        }
+      },
     )
   }
   const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`

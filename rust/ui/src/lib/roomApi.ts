@@ -22,6 +22,7 @@ import {
 } from './measureApi'
 import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
 import { loadMicLibrary } from './micLibrary'
+import { testLevelDbfs } from './levelPrompts'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
 import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from './strength'
 import {
@@ -1337,7 +1338,7 @@ export async function capturePosition(
           loopbackChannel: loopbackChannelFor(draft),
           sampleRate: draft.setup.sampleRate || 48_000,
           durationS: 5,
-          levelDbfs: -20,
+          levelDbfs: testLevelDbfs(draft),
           repeats: 1,
           keepLiveProcessing,
           capture: {
@@ -1627,7 +1628,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
           outputChannel: outputChannelFor('left', draft.setup.outputPair ?? 0),
           inputUid: draft.setup.inputUid,
           sampleRate: draft.setup.sampleRate || 48_000,
-          levelDbfs: -20,
+          levelDbfs: testLevelDbfs(draft),
           burstS: 2,
         },
         { onLevel: (level) => onLevel?.(level.rmsDbfs) },

@@ -90,6 +90,11 @@ export interface SurveySetup {
   timingMessage: string
   /** `phone` skips the Mac microphone and level steps; defaults to `device`. */
   micSource?: MicSource
+  /**
+   * Level of the test sound and of every sweep, in dBFS; -20 when absent.
+   * It drops when a fixed-gain mic clips during the level check.
+   */
+  testLevelDbfs?: number
 }
 
 export type PermissionState = 'unknown' | 'notDetermined' | 'restricted' | 'denied' | 'authorized'
@@ -495,6 +500,8 @@ export interface SurveyState {
   devicesError: string | null
   /** Live input dBFS while a level check or capture runs. */
   levelLive: number | null
+  /** The newest level check clipped a fixed-gain mic, so the test level was lowered. */
+  levelLowered?: boolean
   /** Settle measure from the analysis run after the newest spot (Tauri only). */
   convergence?: RoomConvergence | null
   /** The blind test on the Listen step, while one runs. */

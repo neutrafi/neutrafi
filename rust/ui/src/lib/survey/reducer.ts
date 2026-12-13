@@ -103,6 +103,7 @@ export type SurveyAction =
   | { type: 'setMic'; micId: string; orientation: 0 | 30 | 90 }
   | { type: 'setLevel'; level: LevelState }
   | { type: 'levelReading'; reading: LevelReading }
+  | { type: 'lowerTestLevel'; levelDbfs: number }
   | { type: 'levelDone' }
   | { type: 'liveLevel'; levelDb: number | null }
   | { type: 'devicesLoading' }
@@ -388,6 +389,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return {
         ...state,
         level: action.reading,
+        levelLowered: false,
         levelLive: null,
         busy: null,
         progress: 100,
@@ -395,6 +397,14 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
     case 'liveLevel':
       return { ...state, levelLive: action.levelDb }
+    case 'lowerTestLevel':
+      return {
+        ...withDraft(state, {
+          ...state.draft,
+          setup: { ...state.draft.setup, testLevelDbfs: action.levelDbfs },
+        }),
+        levelLowered: true,
+      }
     case 'devicesLoading':
       return { ...state, devicesBusy: true, devicesError: null }
     case 'devicesLoaded': {

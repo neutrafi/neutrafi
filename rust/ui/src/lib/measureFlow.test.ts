@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import { buildAnalysis } from '@/lib/survey/curves'
+import { testLevelDbfs } from '@/lib/levelPrompts'
 import {
   STEP_INDEX,
   type SurveyChannel,
@@ -212,6 +213,25 @@ describe('live measurement wizard flow', () => {
     state = engine.getState()
     expect(state.level.state).toBe('good')
     expect(canContinue(state)).toBe(true)
+    engine.dispose()
+  })
+
+  it('plays the test quieter after a fixed-gain mic clips, down to a floor', async () => {
+    const levels: number[] = []
+    const providers: SurveyProviders = {
+      levelCheck: async (draft) => {
+        levels.push(testLevelDbfs(draft))
+        return { ...GOOD_LEVEL, state: 'clipping', clipping: '12 samples' }
+      },
+    }
+    const engine = createMockSurveyEngine({ persist: false, providers })
+    engine.startSurvey()
+    for (let check = 0; check < 4; check += 1) await engine.checkLevel()
+    // -20, then 6 dB quieter each time, never below -32 dBFS.
+    expect(levels).toEqual([-20, -26, -32, -32])
+    expect(engine.getState().draft.setup.testLevelDbfs).toBe(-32)
+    // At the floor nothing is lowered, so the card asks to move the mic.
+    expect(engine.getState().levelLowered).toBe(false)
     engine.dispose()
   })
 

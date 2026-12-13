@@ -114,6 +114,8 @@ describe('afterTest', () => {
   it('names one fix per mic kind when the mic clipped', () => {
     expect(afterTest(reading({ state: 'clipping' }), 'interface', null)).toBe('clipInterface')
     expect(afterTest(reading({ state: 'clipping' }), 'fixed', null)).toBe('clipFixed')
+    expect(afterTest(reading({ state: 'clipping' }), 'fixed', null, true)).toBe('clipLowered')
+    expect(afterTest(reading({ state: 'clipping' }), 'interface', null, true)).toBe('clipInterface')
   })
 
   it('trusts the clipping count even when the state reads good', () => {

@@ -25,7 +25,32 @@ export type LevelPromptId = 'volume' | 'gain' | 'test'
 
 /** The after-test card shown once the level check has a result. */
 export type AfterTestCase =
-  'clipInterface' | 'clipFixed' | 'quietInterface' | 'quietFixed' | 'noisy' | 'loud' | 'good'
+  | 'clipInterface'
+  | 'clipLowered'
+  | 'clipFixed'
+  | 'quietInterface'
+  | 'quietFixed'
+  | 'noisy'
+  | 'loud'
+  | 'good'
+
+/** Test sound and sweep level before anything clipped. */
+export const TEST_LEVEL_DBFS = -20
+/** How far one clipped check lowers the test level. */
+export const TEST_LEVEL_STEP_DB = 6
+/** Quietest test level; below it the bass would drown in room noise. */
+export const TEST_LEVEL_FLOOR_DBFS = -32
+
+/** The level the test sound and every sweep play at, in dBFS. */
+export function testLevelDbfs(draft: Pick<SurveyDraft, 'setup'>): number {
+  return draft.setup.testLevelDbfs ?? TEST_LEVEL_DBFS
+}
+
+/** The next quieter test level, or null when it is already at the floor. */
+export function lowerTestLevel(levelDbfs: number): number | null {
+  if (levelDbfs <= TEST_LEVEL_FLOOR_DBFS) return null
+  return Math.max(TEST_LEVEL_FLOOR_DBFS, levelDbfs - TEST_LEVEL_STEP_DB)
+}
 
 export function micGainKind(
   draft: Pick<SurveyDraft, 'setup'>,
@@ -50,9 +75,11 @@ export function afterTest(
   reading: LevelReading,
   kind: MicGainKind,
   splDb: number | null,
+  lowered = false,
 ): AfterTestCase {
-  if (reading.state === 'clipping' || reading.clipping !== 'none') {
-    return kind === 'interface' ? 'clipInterface' : 'clipFixed'
+  if (readingClipped(reading)) {
+    if (kind === 'interface') return 'clipInterface'
+    return lowered ? 'clipLowered' : 'clipFixed'
   }
   if (reading.state === 'too-quiet') {
     return kind === 'interface' ? 'quietInterface' : 'quietFixed'
@@ -60,6 +87,10 @@ export function afterTest(
   if (reading.state === 'noisy') return 'noisy'
   if (splDb !== null && splDb > 85) return 'loud'
   return 'good'
+}
+
+export function readingClipped(reading: LevelReading): boolean {
+  return reading.state === 'clipping' || reading.clipping !== 'none'
 }
 
 /**
