@@ -21,6 +21,7 @@ import {
   micGainKind,
   micSensitivityDb,
   seatSplDb,
+  testLevelDbfs,
   type AfterTestCase,
   type LevelPromptId,
 } from '@/lib/levelPrompts'
@@ -201,7 +202,11 @@ export function LevelStep({ state, engine }: StepProps) {
       sub: kind === 'interface' ? 'Interface mics only' : 'Skipped: this mic has fixed gain',
       skipped: kind !== 'interface',
     },
-    { label: 'Test sound', sub: 'Fixed level, about −20 dBFS', skipped: false },
+    {
+      label: 'Test sound',
+      sub: `Fixed level, about −${Math.abs(testLevelDbfs(state.draft))} dBFS`,
+      skipped: false,
+    },
   ]
 
   return (
