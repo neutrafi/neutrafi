@@ -556,6 +556,10 @@ function TargetView({
     const item = asRecord(entry);
     return { id: asString(item.id), name: asString(item.name), description: asString(item.description), selected: asBoolean(item.selected) };
   });
+  const saved = asArray(data.saved).map((entry) => {
+    const item = asRecord(entry);
+    return { id: asString(item.id), name: asString(item.name), selected: asBoolean(item.selected) };
+  });
   const fine = asRecord(data.fineTune);
   const bassDb = asNumber(fine.bassDb);
   const trebleDb = asNumber(fine.trebleDb);
@@ -658,6 +662,37 @@ function TargetView({
           {addonChip('dialogue', 'Dialogue')}
         </View>
       </Card>
+      {saved.length > 0 ? (
+        <View style={{ gap: 8 }}>
+          <Eyebrow>Saved targets</Eyebrow>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {saved.map((target) => (
+              <Pressable
+                key={target.id}
+                accessibilityRole="button"
+                accessibilityLabel={target.name}
+                accessibilityState={{ selected: target.selected }}
+                disabled={!view.actions.includes('pick_target')}
+                onPress={() => onAction(pickTarget(ref, target.id))}
+                style={({ pressed }) => [
+                  target.selected ? accentPill(theme, 999) : glass(theme.glass.control, 999),
+                  { paddingHorizontal: 14, paddingVertical: 8, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <Text
+                  style={{
+                    color: target.selected ? theme.color.onAccent : theme.color.ink,
+                    fontSize: 14,
+                    fontWeight: '600',
+                  }}
+                >
+                  {target.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
     </>
   );
 }

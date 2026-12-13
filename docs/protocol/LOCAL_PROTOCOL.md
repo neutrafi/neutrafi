@@ -477,7 +477,7 @@ Since v1.3; only when `remote_actions` is in the session's capabilities.
 | `stop_here` | — | End measuring with the spots taken |
 | `continue` | — | Move on from `target` or `strength`, as Continue does on the desktop; offered only when the desktop would move on |
 | `remove_spot` | `{ "pointId": string }` | Plain removal chosen by the user; the desktop never proposes it from a position (R2) |
-| `pick_target` | `{ "targetId": string }` | Choose a room target |
+| `pick_target` | `{ "targetId": string }` | Choose a room target: a card id, or a saved target's `saved:<n>` id |
 | `fine_tune` | `{ "bassDb": number, "trebleDb": number }` | Target fine-tune |
 | `set_addon` | `{ "addon": "night" \| "dialogue", "enabled": boolean }` | Target add-ons |
 | `set_strength` | `{ "strength": "gentle" \| "normal" \| "strong" }` | Correction strength |
@@ -680,7 +680,7 @@ placement.
 | `area` | `choices`: array of `{ area: "seat" \| "sofa", label, description }`; `selected?` area |
 | `measure` | `status` string; `spots` `{ captured, min, max }` (integers); `settled` boolean; `rings`: array of `{ xM, yM, radiusM, state: "next" \| "todo" \| "done" }` |
 | `results` | `lines`: array of strings; `spots`: array of `{ pointId, label, excluded }` |
-| `target` | `cards`: array of `{ id, name, description, selected }`; `fineTune` `{ bassDb, trebleDb }`; `addons` `{ night, dialogue }` (booleans) |
+| `target` | `cards`: array of `{ id, name, description, selected }`; `fineTune` `{ bassDb, trebleDb }`; `addons` `{ night, dialogue }` (booleans); `saved`: array of `{ id, name, selected }`, the room's saved targets, empty when it has none |
 | `strength` | `choices`: array of `{ strength: "gentle" \| "normal" \| "strong", label, description }`; `selected` strength; `rangeNote?` string |
 | `listen` | `side`: `"a"` \| `"b"`; `labels` `{ a, b }`; `blind?` `{ trialId, trial, trials }` (`trial` 1-based) |
 | `apply` | `status`: `"saving"` \| `"activating"` \| `"verifying"` \| `"verified"` \| `"marginal"` \| `"failed"` \| `"worse"` |

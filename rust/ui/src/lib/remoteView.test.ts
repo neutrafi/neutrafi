@@ -7,6 +7,7 @@ import {
   type SurveyState,
 } from '@/lib/survey'
 import type { RoomCurveInfo } from '@/lib/roomApi'
+import type { SavedRoomTarget } from '@/lib/roomTargets'
 import type { RemoteActionNotice } from '@/lib/remoteViewApi'
 import { phoneMapFromPair, phoneMapPoint, runRemoteAction, surveyRemoteView } from './remoteView'
 
@@ -39,10 +40,10 @@ function fakeEngine() {
   }
 }
 
-function act(state: SurveyState, action: string, value?: unknown) {
+function act(state: SurveyState, action: string, value?: unknown, saved: SavedRoomTarget[] = []) {
   const engine = fakeEngine()
   const notice = { surveyId: 's', action, value } as RemoteActionNotice
-  const taken = runRemoteAction(notice, state, engine as unknown as SurveyEngine, null)
+  const taken = runRemoteAction(notice, state, engine as unknown as SurveyEngine, null, saved)
   return { taken, engine }
 }
 
@@ -152,6 +153,18 @@ describe('surveyRemoteView', () => {
     expect(view?.data.addons).toEqual({ night: false, dialogue: false })
   })
 
+  it('lists the saved targets and marks the one in use', () => {
+    const state = stateAt(STEP_INDEX.target)
+    const saved: SavedRoomTarget[] = [
+      { name: 'Movie night', target: { ...state.draft.roomTarget, dialogue: true } },
+      { name: 'Late evening', target: state.draft.roomTarget },
+    ]
+    expect(surveyRemoteView(state, null, null, saved)?.data.saved).toEqual([
+      { id: 'saved:0', name: 'Movie night', selected: false },
+      { id: 'saved:1', name: 'Late evening', selected: true },
+    ])
+  })
+
   it('shows an active custom curve as the chosen card', () => {
     const base = stateAt(STEP_INDEX.target)
     const state = {
@@ -223,6 +236,12 @@ describe('runRemoteAction', () => {
     const { engine } = act(state, 'fine_tune', { bassDb: 20, trebleDb: -1 })
     expect(engine.setRoomTarget.mock.calls[0][0].fineTune).toEqual({ bassDb: 6, trebleDb: -1 })
     expect(act(state, 'pick_target', { targetId: 'nope' }).taken).toBe(false)
+    const movie = { ...state.draft.roomTarget, dialogue: true }
+    expect(
+      act(state, 'pick_target', { targetId: 'saved:0' }, [{ name: 'Movie night', target: movie }])
+        .engine.setRoomTarget,
+    ).toHaveBeenCalledWith(movie)
+    expect(act(state, 'pick_target', { targetId: 'saved:1' }).taken).toBe(false)
     expect(
       act(state, 'set_addon', { addon: 'night', enabled: true }).engine.setRoomTarget,
     ).toHaveBeenCalledWith(expect.objectContaining({ nightAmount: 1 }))

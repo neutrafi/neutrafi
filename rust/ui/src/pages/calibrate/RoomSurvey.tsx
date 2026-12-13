@@ -34,6 +34,7 @@ import {
   useRemoteActions,
 } from '@/hooks/useRemoteView'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
+import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
 import { liveLocating, remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
 
 interface RoomSurveyProps {
@@ -82,8 +83,12 @@ export function RoomSurvey({
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state)
   const { catalog } = useRoomTargetCatalog()
-  usePublishRemoteView(surveyRemoteView(state, tracking, catalog), remoteOn)
-  useRemoteActions((notice) => void runRemoteAction(notice, state, engine, tracking), remoteOn)
+  const savedTargets = useActiveSavedTargets()
+  usePublishRemoteView(surveyRemoteView(state, tracking, catalog, savedTargets), remoteOn)
+  useRemoteActions(
+    (notice) => void runRemoteAction(notice, state, engine, tracking, savedTargets),
+    remoteOn,
+  )
   useClearRemoteViewOnExit(remoteOn)
   const startedRef = useRef(false)
   const completedRef = useRef(false)

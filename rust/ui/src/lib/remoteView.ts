@@ -21,9 +21,11 @@ import {
   isRoomPreset,
   roomCardGroups,
   roomPresetName,
+  sameRoomTarget,
   withAddOn,
   withFineTune,
   withRoomPreset,
+  type SavedRoomTarget,
 } from '@/lib/roomTargets'
 import { isTauri } from '@/lib/api'
 import { RING_RADIUS_M, ringCentres } from '@/lib/autoCapture'
@@ -133,6 +135,7 @@ export function surveyRemoteView(
   state: SurveyState,
   tracking: LiveTracking | null,
   catalog: RoomCurveInfo[] | null,
+  saved: readonly SavedRoomTarget[] = [],
 ): RemoteViewSpec | null {
   const draft = state.draft
   const step = state.stepIndex
@@ -302,6 +305,12 @@ export function surveyRemoteView(
             night: addOnActive(target, 'night'),
             dialogue: addOnActive(target, 'dialogue'),
           },
+          // Ids are positions: names may hold characters a protocol id cannot.
+          saved: saved.map((entry, index) => ({
+            id: `saved:${index}`,
+            name: entry.name,
+            selected: sameRoomTarget(entry.target, target),
+          })),
         },
       }
     }
@@ -410,6 +419,7 @@ export function runRemoteAction(
   state: SurveyState,
   engine: SurveyEngine,
   tracking: LiveTracking | null,
+  saved: readonly SavedRoomTarget[] = [],
 ): boolean {
   const value = record(notice.value)
   switch (notice.action) {
@@ -456,10 +466,20 @@ export function runRemoteAction(
       engine.togglePoint(point.id)
       return true
     }
-    case 'pick_target':
-      if (typeof value.targetId !== 'string' || !isRoomPreset(value.targetId)) return false
-      engine.setRoomTarget(withRoomPreset(state.draft.roomTarget, value.targetId))
+    case 'pick_target': {
+      const targetId = value.targetId
+      if (typeof targetId !== 'string') return false
+      const savedTarget = /^saved:\d+$/.test(targetId)
+        ? saved[Number(targetId.slice(6))]
+        : undefined
+      if (savedTarget) {
+        engine.setRoomTarget(savedTarget.target)
+        return true
+      }
+      if (!isRoomPreset(targetId)) return false
+      engine.setRoomTarget(withRoomPreset(state.draft.roomTarget, targetId))
       return true
+    }
     case 'fine_tune': {
       const { bassDb, trebleDb } = value
       if (typeof bassDb !== 'number' || typeof trebleDb !== 'number') return false

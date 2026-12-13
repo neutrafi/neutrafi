@@ -67,7 +67,7 @@ View ids: `setup_confirm`, `speakers`, `levels`, `area`, `measure`, `results`,
 | `stop_here` | — | End measuring with the spots taken |
 | `continue` | — | Move on from `target` or `strength`, as Continue does on the desktop; offered only when the desktop would move on |
 | `remove_spot` | `{ "pointId": string }` | Plain removal chosen by the user; the desktop never proposes it from a position (R2) |
-| `pick_target` | `{ "targetId": string }` | Choose a room target |
+| `pick_target` | `{ "targetId": string }` | Choose a room target: a card id, or a saved target's `saved:<n>` id |
 | `fine_tune` | `{ "bassDb": number, "trebleDb": number }` | Target fine-tune |
 | `set_addon` | `{ "addon": "night" \| "dialogue", "enabled": boolean }` | Target add-ons |
 | `set_strength` | `{ "strength": "gentle" \| "normal" \| "strong" }` | Correction strength |

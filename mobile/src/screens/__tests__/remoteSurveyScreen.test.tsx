@@ -266,11 +266,23 @@ describe('remote survey screens', () => {
           ],
           fineTune: { bassDb: 1, trebleDb: 0 },
           addons: { night: true, dialogue: false },
+          saved: [
+            { id: 'saved:0', name: 'Movie night', selected: false },
+            { id: 'saved:1', name: 'Late evening', selected: false },
+          ],
         },
         ['pick_target', 'fine_tune', 'set_addon'],
       ),
     );
     expect(screen.texts).toContain('Living-room warm');
+    expect(screen.texts).toContain('Saved targets');
+    screen.press('Late evening');
+    expect(screen.sent).toContainEqual({
+      surveyId: 'srv_1',
+      revision: 4,
+      action: 'pick_target',
+      value: { targetId: 'saved:1' },
+    });
     expect(screen.texts).toContain('+1.0 dB');
     expect(screen.texts).toContain('0.0 dB');
     expect(screen.texts).toContain('Night');
