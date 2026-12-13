@@ -100,7 +100,7 @@ describe('MeasureStep with live locating', () => {
     expect(screen.getByTestId('measure-status')).toHaveTextContent('Move to a glowing ring.')
     rerender(<Harness engine={engine} live={tracking({ x: SPOT_2.x + 0.03, y: SPOT_2.y })} />)
     expect(screen.getByTestId('hold-still')).toHaveTextContent('Measuring starts in a moment.')
-    expect(screen.getByTestId('measure-status')).toHaveTextContent('You are inside the ring.')
+    expect(screen.getByTestId('measure-status')).toHaveTextContent('You are inside the ring')
     expect(capture).not.toHaveBeenCalled()
   })
 
@@ -170,7 +170,8 @@ describe('MeasureStep with live locating', () => {
       <Harness engine={engine} live={tracking(SPOT_2, { still: true })} />,
     )
     await waitFor(() => expect(capture).toHaveBeenCalledTimes(1))
-    expect(screen.getByTestId('measure-status')).toHaveTextContent('Measuring spot 2…')
+    expect(screen.getByTestId('measure-status')).toHaveTextContent('You are inside the ring')
+    expect(screen.getByText('Measuring spot 2…')).toBeInTheDocument()
 
     // The mic moved 5 cm across the sweep: the spot is measured again at once.
     rerender(<Harness engine={engine} live={tracking(SPOT_2, { still: true, lastMoveM: 0.05 })} />)
@@ -228,6 +229,7 @@ describe('MeasureStep without live locating', () => {
     }
     render(<MeasureStep state={state} engine={engine} onCancel={() => undefined} />)
     expect(screen.getByTestId('settled-notice')).toHaveTextContent('Results have settled')
+    expect(screen.getByTestId('measure-status')).toHaveTextContent('7 spots measured')
     expect(screen.getByTestId('settle-line')).toHaveTextContent('Settled: 0.2 dB change')
     expect(screen.getByTestId('spots-measured')).toHaveTextContent('7')
     expect(screen.queryByTestId('stop-here')).not.toBeInTheDocument()
@@ -237,5 +239,24 @@ describe('MeasureStep without live locating', () => {
     const early = { ...state, convergence: null, analysis: null }
     expect(primaryAction(early, true)).toMatchObject({ label: 'Continue', action: 'finish' })
     expect(primaryAction(early, false)).toMatchObject({ label: 'Capture', action: 'capture' })
+  })
+
+  it('offers only Reconnect when the phone mic leaves', async () => {
+    const engine = measuringEngine()
+    const base = engine.getState()
+    const state: SurveyState = {
+      ...base,
+      phone: 'failed',
+      draft: { ...base.draft, setup: { ...base.draft.setup, micSource: 'phone' } },
+    }
+    const pair = vi.fn()
+    render(
+      <MeasureStep state={state} engine={engine} onCancel={() => undefined} onPairPhone={pair} />,
+    )
+    const card = screen.getByTestId('phone-disconnected')
+    expect(card).toHaveTextContent('The phone is your mic, so measuring is paused.')
+    expect(screen.queryByText('Continue on Mac')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
+    expect(pair).toHaveBeenCalledTimes(1)
   })
 })

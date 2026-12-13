@@ -311,6 +311,7 @@ export function RoomSurvey({
               engine={engine}
               onCancel={() => setCancelOpen(true)}
               onRefine={onRefine}
+              onPairPhone={() => setPhoneOpen(true)}
             />
           </LiveTrackingProvider>
 

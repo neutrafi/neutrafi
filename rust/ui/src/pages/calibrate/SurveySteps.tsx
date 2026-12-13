@@ -29,11 +29,13 @@ export function SurveyStepBody({
   engine,
   onCancel,
   onRefine,
+  onPairPhone,
 }: {
   state: SurveyState
   engine: SurveyEngine
   onCancel: () => void
   onRefine?: () => void
+  onPairPhone?: () => void
 }) {
   switch (state.stepIndex) {
     case STEP_INDEX.speakers:
@@ -45,7 +47,9 @@ export function SurveyStepBody({
     case STEP_INDEX.area:
       return <AreaStep state={state} engine={engine} />
     case STEP_INDEX.measure:
-      return <MeasureStep state={state} engine={engine} onCancel={onCancel} />
+      return (
+        <MeasureStep state={state} engine={engine} onCancel={onCancel} onPairPhone={onPairPhone} />
+      )
     case STEP_INDEX.results:
       return <AnalysisStep state={state} engine={engine} />
     case STEP_INDEX.target:

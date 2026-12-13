@@ -121,7 +121,11 @@ function StateCard({
 /* Measure — rings, the live dot and the settle measure (board 2)      */
 /* ------------------------------------------------------------------ */
 
-export function MeasureStep({ state, engine }: StepProps & { onCancel: () => void }) {
+export function MeasureStep({
+  state,
+  engine,
+  onPairPhone,
+}: StepProps & { onCancel: () => void; onPairPhone?: () => void }) {
   const tracking = useLiveTracking()
   const stop = stopRule(state)
   const captured = capturedPoints(state).length
@@ -252,14 +256,22 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
   const refineSub = state.refine
     ? `Your ${state.refine.kept} spots are kept. Add as many as you like.`
     : null
+  // The status line says where the mic is; the Spots card says what is measuring.
+  const inRing = {
+    tone: 'live',
+    title: 'You are inside the ring',
+    sub: 'Keep the mic at ear height.',
+  } as const
   const status: { tone: Tone; title: string; sub: string } = sweeping
-    ? {
-        tone: 'spin',
-        title: `Measuring spot ${spot}…`,
-        sub: 'Keep still until both speakers finish.',
-      }
+    ? guided
+      ? inRing
+      : { tone: 'neutral', title: `You are at spot ${spot}`, sub: 'Keep the mic at ear height.' }
     : stop.settled
-      ? { tone: 'live', title: 'Results have settled', sub: 'Continue to see your results.' }
+      ? {
+          tone: 'live',
+          title: `${captured} spots measured`,
+          sub: 'You can stop here. Continue to see your results.',
+        }
       : stop.atCap
         ? stop.canStop
           ? {
@@ -279,7 +291,7 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
               sub: 'The dot comes back when the mic hears both speakers.',
             }
           : holding
-            ? { tone: 'live', title: 'Hold still…', sub: 'You are inside the ring.' }
+            ? inRing
             : guided && seatRing
               ? {
                   tone: 'neutral',
@@ -499,16 +511,22 @@ export function MeasureStep({ state, engine }: StepProps & { onCancel: () => voi
       {phoneGone && (
         <StateCard
           testId="phone-disconnected"
-          tone="warning"
+          tone={phoneDropped ? 'danger' : 'warning'}
           icon={<Smartphone className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          title="Phone disconnected"
+          title={phoneDropped ? 'Phone disconnected' : 'Live locating stopped'}
           body={
             phoneDropped
-              ? 'Measured spots are saved. Open Calibrate on the phone to rejoin; measuring continues when it is back.'
-              : 'Measured spots are saved. Keep going here on your Mac, or reconnect the phone.'
+              ? 'The phone is your mic, so measuring is paused. Open Neutrafi Remote to reconnect. Measured spots are saved.'
+              : 'The phone is still your mic. Keep going here on your Mac with numbered spots, or reconnect. Measured spots are saved.'
           }
         >
-          {phoneDropped ? null : (
+          {phoneDropped ? (
+            onPairPhone && (
+              <Button size="sm" onClick={onPairPhone}>
+                Reconnect
+              </Button>
+            )
+          ) : (
             <>
               <Button size="sm" onClick={() => setOnMac(true)}>
                 Continue on Mac
