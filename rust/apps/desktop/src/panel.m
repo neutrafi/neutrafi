@@ -30,7 +30,11 @@ void nf_panel_convert(void *window, bool takes_keys) {
     w.styleMask |= NSWindowStyleMaskNonactivatingPanel;
     ((NSPanel *)w).floatingPanel = YES;
     w.level = NSStatusWindowLevel;
-    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+    // MoveToActiveSpace, not CanJoinAllSpaces: a long-running app's sticky
+    // window can end up pinned to one Space (seen on macOS 27) and then never
+    // shows on other desktops or full-screen apps. Moving to the active Space
+    // on every order-in heals that.
+    w.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace |
                            NSWindowCollectionBehaviorFullScreenAuxiliary |
                            NSWindowCollectionBehaviorStationary |
                            NSWindowCollectionBehaviorIgnoresCycle;

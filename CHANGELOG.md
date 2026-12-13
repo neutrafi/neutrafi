@@ -33,3 +33,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Monitor Correction plugin no longer applies a speaker profile's target twice.
 - Android phones record measurements from the unprocessed microphone source when the phone offers it.
 - The phone's Calibrate screen shows the real microphone permission instead of "Demo capture".
+- On macOS the volume OSD and the menu bar popover show on whichever desktop or full-screen app is active, also after Neutrafi has run for a long time.

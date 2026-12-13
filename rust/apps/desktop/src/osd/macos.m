@@ -1,14 +1,10 @@
-// Make the OSD window a non-activating overlay. Main thread only.
+// Make the OSD window a non-activating overlay. Main thread only. Level and
+// Spaces come from nf_panel_convert (panel.m), which runs first.
 
 #import <AppKit/AppKit.h>
 
 void nf_osd_configure(void *window) {
     NSWindow *w = (__bridge NSWindow *)window;
-    w.level = NSStatusWindowLevel;
-    w.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                           NSWindowCollectionBehaviorFullScreenAuxiliary |
-                           NSWindowCollectionBehaviorStationary |
-                           NSWindowCollectionBehaviorIgnoresCycle;
     w.ignoresMouseEvents = YES;
     w.hasShadow = NO;
     w.opaque = NO;
