@@ -11,6 +11,7 @@ import {
   Mic,
   Pause,
   Plus,
+  QrCode,
   Speaker,
   Volume2,
   Wifi,
@@ -319,9 +320,15 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               from your seat.
             </p>
             <div className="mt-auto px-5 pb-5 pt-4">
-              <Button variant="secondary" onClick={() => setPairOpen(true)}>
-                Pair phone
-              </Button>
+              {/* Pairing turns Remote on, so the code shows only after the person asks. */}
+              {pairOpen ? (
+                <PairingSheet variant="pair" inline onClose={() => setPairOpen(false)} />
+              ) : (
+                <Button variant="secondary" onClick={() => setPairOpen(true)}>
+                  <QrCode className="h-4 w-4" aria-hidden="true" />
+                  Pair phone
+                </Button>
+              )}
               <p className="nf-notice mt-4 flex items-start gap-2.5 px-3.5 py-2.5 text-[12px] leading-[18px]">
                 <Wifi
                   className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-text-secondary)]"
@@ -559,8 +566,6 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
         <Lock className="h-3 w-3" aria-hidden="true" />
         Calibration files stay in Neutrafi’s data folder. Nothing is uploaded.
       </p>
-
-      {pairOpen && <PairingSheet variant="pair" onClose={() => setPairOpen(false)} />}
 
       {discardOpen && (
         <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">

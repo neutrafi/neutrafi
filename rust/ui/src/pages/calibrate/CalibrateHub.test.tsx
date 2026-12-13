@@ -65,8 +65,15 @@ describe('Calibrate start', () => {
     )
     expect(card).toHaveTextContent('Local network only. Nothing is uploaded.')
 
+    // The code shows in the card, not in a sheet, once the person asks for it.
+    expect(screen.queryByTestId('phone-pairing-inline')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Pair phone' }))
-    expect(await screen.findByTestId('phone-handoff-sheet')).toBeVisible()
+    const inline = await screen.findByTestId('phone-pairing-inline')
+    expect(inline).toHaveTextContent('Scan with Neutrafi Remote')
+    expect(await screen.findByText(/Expires in/)).toBeInTheDocument()
+    expect(screen.queryByTestId('phone-handoff-sheet')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+    expect(screen.getByRole('button', { name: 'Pair phone' })).toBeInTheDocument()
   })
 })
 

@@ -23,6 +23,8 @@ export interface PairingSheetProps {
   outputRoute?: [number, number]
   /** Wizard draft this measurement belongs to, so a restart can resume it. */
   draftId?: string
+  /** Draw the QR and code in place, inside a card, instead of a modal sheet. */
+  inline?: boolean
   onClose: () => void
 }
 
@@ -59,6 +61,7 @@ export function PairingSheet({
   pointCount = 9,
   outputRoute,
   draftId,
+  inline = false,
   onClose,
 }: PairingSheetProps) {
   const surveyMode = variant === 'survey'
@@ -117,10 +120,11 @@ export function PairingSheet({
   }, [start])
 
   useEffect(() => {
+    if (inline) return
     previousFocus.current = document.activeElement as HTMLElement | null
     dialogRef.current?.querySelector<HTMLElement>('button')?.focus()
     return () => previousFocus.current?.focus()
-  }, [])
+  }, [inline])
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -157,6 +161,7 @@ export function PairingSheet({
   }, [pairing])
 
   useEffect(() => {
+    if (inline) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
@@ -180,7 +185,7 @@ export function PairingSheet({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [close])
+  }, [close, inline])
 
   const survey = status?.survey
   const remaining = pairing ? Math.ceil((pairing.expiresAtMs - now) / 1_000) : 0
@@ -259,6 +264,104 @@ export function PairingSheet({
     await refresh().catch((refreshError) => setError(errorMessage(refreshError)))
   }
 
+  const errorNotice = error ? (
+    <div
+      role="alert"
+      data-tone="warning"
+      className="nf-notice mt-3 flex items-start gap-2.5 px-3.5 py-2.5"
+      data-testid="phone-handoff-error"
+    >
+      <CircleAlert
+        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--nf-color-feedback-warning)]"
+        aria-hidden="true"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="text-[12px] leading-[18px]">{error}</p>
+        <button
+          type="button"
+          className="mt-1 text-[12px] font-semibold text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
+          onClick={() => void start()}
+        >
+          Retry
+        </button>
+      </div>
+    </div>
+  ) : null
+  const qrBox = (
+    <div className="relative shrink-0 self-start rounded-panel border border-[var(--nf-glass-rim)] bg-white p-2.5 shadow-[var(--nf-shadow-1)]">
+      <div
+        className={cn(
+          'flex items-center justify-center',
+          inline ? 'h-[120px] w-[120px]' : 'h-[156px] w-[156px]',
+        )}
+        data-testid="phone-handoff-qr"
+        aria-label="Phone pairing QR code"
+      >
+        {qr?.uri === activePairing?.uri && qr?.svg ? (
+          <div
+            className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
+            // Generated locally from this desktop's pairing URI.
+            dangerouslySetInnerHTML={{ __html: qr.svg }}
+          />
+        ) : qr?.uri === activePairing?.uri && qr?.failed ? (
+          <span className="px-3 text-center font-mono text-[11px] text-black/70">
+            QR unavailable. Enter the code.
+          </span>
+        ) : (
+          <span className="font-mono text-[11px] text-black/60">Rendering QR…</span>
+        )}
+      </div>
+    </div>
+  )
+
+  if (inline) {
+    return (
+      <div data-testid="phone-pairing-inline" className="space-y-3">
+        {errorNotice}
+        <div className="flex items-start gap-4">
+          {qrBox}
+          <div className="min-w-0 flex-1">
+            <p className="text-[12.5px] font-semibold leading-[17px]">Scan with Neutrafi Remote</p>
+            <p className="mt-2 text-[11.5px] text-[var(--nf-color-text-secondary)]">
+              or enter this code
+            </p>
+            <p
+              className="font-mono text-[26px] font-semibold leading-8 tabular-nums"
+              data-testid="phone-handoff-code"
+            >
+              {activePairing ? formatCode(activePairing.code) : '— — —'}
+            </p>
+            <p
+              className="text-[11px] text-[var(--nf-color-text-secondary)]"
+              aria-live="polite"
+              data-testid="phone-handoff-countdown"
+            >
+              {activePairing
+                ? `Expires in ${formatRemaining(remaining)}`
+                : 'Arming a new pairing code…'}
+            </p>
+          </div>
+        </div>
+        <p className="flex items-center gap-2 text-[12px]" role="status">
+          <StatusIcon
+            className={cn('h-3.5 w-3.5 shrink-0', connection.spin && 'animate-spin')}
+            style={{ color: connection.color }}
+            aria-hidden="true"
+          />
+          <span data-testid="phone-handoff-connection">{connection.title}</span>
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" size="sm" onClick={() => close()}>
+            Done
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void newCode()} disabled={busy}>
+            New code
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">
       <div
@@ -300,53 +403,10 @@ export function PairingSheet({
           </button>
         </div>
 
-        {error ? (
-          <div
-            role="alert"
-            data-tone="warning"
-            className="nf-notice mt-3 flex items-start gap-2.5 px-3.5 py-2.5"
-            data-testid="phone-handoff-error"
-          >
-            <CircleAlert
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--nf-color-feedback-warning)]"
-              aria-hidden="true"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-[12px] leading-[18px]">{error}</p>
-              <button
-                type="button"
-                className="mt-1 text-[12px] font-semibold text-[var(--nf-accent-ink)] underline-offset-2 hover:underline"
-                onClick={() => void start()}
-              >
-                Retry
-              </button>
-            </div>
-          </div>
-        ) : null}
+        {errorNotice}
 
         <div className="mt-4 flex flex-col gap-4 sm:flex-row">
-          <div className="relative shrink-0 self-start rounded-panel border border-[var(--nf-glass-rim)] bg-white p-2.5 shadow-[var(--nf-shadow-1)]">
-            <div
-              className="flex h-[156px] w-[156px] items-center justify-center"
-              data-testid="phone-handoff-qr"
-              aria-label="Phone pairing QR code"
-            >
-              {qr?.uri === activePairing?.uri && qr?.svg ? (
-                <div
-                  className="h-full w-full [&>svg]:h-full [&>svg]:w-full"
-                  // Generated locally from this desktop's pairing URI.
-                  dangerouslySetInnerHTML={{ __html: qr.svg }}
-                />
-              ) : qr?.uri === activePairing?.uri && qr?.failed ? (
-                <span className="px-3 text-center font-mono text-[11px] text-black/70">
-                  QR unavailable. Enter the code.
-                </span>
-              ) : (
-                <span className="font-mono text-[11px] text-black/60">Rendering QR…</span>
-              )}
-            </div>
-          </div>
-
+          {qrBox}
           <div className="min-w-0 flex-1">
             <p className="nf-eyebrow">Pairing code</p>
             <p
