@@ -5,7 +5,7 @@
  * view's fields and one button per action id in `actions`, and answers with
  * `remote_action` carrying the view's revision.
  */
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { MapDot, MapRing, TopDownMap } from '../components/TopDownMap';
@@ -44,6 +44,7 @@ import {
   type RemoteViewRef,
 } from '../state/remoteActions';
 import { useApp } from '../state/AppState';
+import { insideNextRing, shouldTick, tick } from '../state/ringTick';
 import { useTheme } from '../theme/ThemeProvider';
 import type {
   PositionUpdate,
@@ -422,9 +423,11 @@ function AreaView({
 function MeasureView({
   data,
   position,
+  recording,
 }: {
   data: Record<string, unknown>;
   position: PositionUpdate | null;
+  recording: boolean;
 }) {
   const { theme } = useTheme();
   const status = asString(data.status);
@@ -451,6 +454,12 @@ function MeasureView({
         still: position.still,
       }
     : null;
+  const inside = insideNextRing(dot, rings);
+  const wasInside = useRef(false);
+  useEffect(() => {
+    if (shouldTick(wasInside.current, inside, recording)) tick();
+    wasInside.current = inside;
+  }, [inside, recording]);
   return (
     <>
       <TopDownMap map={SCHEMATIC_MAP} rings={rings} dot={dot} height={236} />
@@ -841,10 +850,13 @@ export function RemoteSurveyView({
   view,
   position,
   onAction,
+  recording = false,
 }: {
   view: RemoteView;
   position: PositionUpdate | null;
   onAction: (action: RemoteAction) => void;
+  /** The phone is recording a sweep; nothing may tick or buzz. */
+  recording?: boolean;
 }) {
   const data = asRecord(view.data);
   const title = asString(data.title);
@@ -887,7 +899,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <MeasureView data={data} position={position} />
+          <MeasureView data={data} position={position} recording={recording} />
         </>
       );
       break;
@@ -950,7 +962,14 @@ export function RemoteSurveyView({
 
 /** The calibration tab while the desktop drives a survey through `remote_view`. */
 export function RemoteSurveyScreen() {
-  const { remoteView, remotePosition, sendRemoteAction } = useApp();
+  const { remoteView, remotePosition, sendRemoteAction, surveyView } = useApp();
   if (!remoteView) return null;
-  return <RemoteSurveyView view={remoteView} position={remotePosition} onAction={sendRemoteAction} />;
+  return (
+    <RemoteSurveyView
+      view={remoteView}
+      position={remotePosition}
+      onAction={sendRemoteAction}
+      recording={surveyView === 'capturing'}
+    />
+  );
 }

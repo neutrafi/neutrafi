@@ -311,7 +311,7 @@ export function MeasureStep({
                       sub:
                         state.draft.area === 'sofa'
                           ? 'Spots spread across the sofa. Hold still inside each ring.'
-                          : 'Hold still inside it to measure.',
+                          : 'Hold still inside it to measure. The phone ticks when you are in.',
                     }
                   : {
                       tone: 'neutral',
