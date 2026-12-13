@@ -80,18 +80,33 @@ test('accepts a noisy room only through Keep going', async ({ page }) => {
   await continueTo(page, 'Where do you listen?')
 })
 
-test('does not pretend a lowered test level when the mic clipped', async ({ page }) => {
+test('lowers the test level for a clipping fixed-gain mic, then asks to move it', async ({
+  page,
+}) => {
   await startSurvey(page)
   await continueTo(page, 'Find your speakers')
   await continueTo(page, 'Set your levels')
   await page.getByRole('button', { name: 'Clipping' }).click()
 
+  const result = page.getByTestId('level-result')
   await walkToResult(page)
-  await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'clipFixed')
-  await expect(page.getByTestId('level-result')).toContainText('Move the mic back')
-  await expect(page.getByTestId('level-result')).toContainText(
+  await expect(result).toHaveAttribute('data-case', 'clipLowered')
+  await expect(result).toContainText('Test level lowered')
+  await expect(page.getByText('Fixed level, about −26 dBFS')).toBeVisible()
+  await expect(page.getByTestId('survey-primary')).toBeDisabled()
+
+  await page.getByTestId('level-test-again').click()
+  await expect(page.getByText('Fixed level, about −32 dBFS')).toBeVisible()
+  await expect(result).toHaveAttribute('data-case', 'clipLowered')
+
+  // −32 dBFS is the floor, so only moving the mic can fix the clip.
+  await page.getByTestId('level-test-again').click()
+  await expect(result).toHaveAttribute('data-case', 'clipFixed')
+  await expect(result).toContainText('Move the mic back')
+  await expect(result).toContainText(
     'The mic was overloaded. Move it a little further from the speaker or turn the speakers down.',
   )
+  await expect(page.getByText('Fixed level, about −32 dBFS')).toBeVisible()
   await expect(page.getByTestId('survey-primary')).toBeDisabled()
 })
 
