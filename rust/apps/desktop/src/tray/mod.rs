@@ -221,6 +221,10 @@ async fn gather(app: &AppHandle) -> TrayState {
             .collect();
         state.active_profile = list.active_id;
     }
+    if let Some((targets, active)) = saved_targets(app, state.active_profile.clone()).await {
+        state.targets = targets;
+        state.active_target = active;
+    }
 
     {
         let app_state = app.state::<AppState>();
@@ -452,6 +456,14 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
             });
         }
+        Action::Target(index) => {
+            let (app, index) = (app.clone(), index.to_string());
+            tauri::async_runtime::spawn(async move {
+                if let Err(message) = apply_saved_target(&app, index).await {
+                    report(&app, "Couldn't switch target.", &message);
+                }
+            });
+        }
         Action::Output(id) => {
             let (app, id) = (app.clone(), id.to_string());
             output_change(app, "Couldn't switch output.", move |app| async move {
@@ -585,6 +597,78 @@ fn spawn_processing(app: &AppHandle, on: bool) {
                 }
             });
     });
+}
+
+/// The active room profile's saved targets as menu choices, and the one its
+/// correction is designed toward.
+async fn saved_targets(
+    app: &AppHandle,
+    active: Option<String>,
+) -> Option<(Vec<Choice>, Option<String>)> {
+    let store = app.state::<ProfileStore>().inner().clone();
+    let profile = tauri::async_runtime::spawn_blocking(move || store.get(&active?).ok())
+        .await
+        .ok()??;
+    let nf_profile::Correction::Room(room) = profile.correction else {
+        return None;
+    };
+    let targets = room
+        .saved_targets
+        .iter()
+        .enumerate()
+        .map(|(index, saved)| Choice {
+            id: index.to_string(),
+            name: saved.name.clone(),
+        })
+        .collect();
+    let active = room.target.as_ref().and_then(|target| {
+        room.saved_targets
+            .iter()
+            .position(|saved| &saved.target == target)
+            .map(|index| index.to_string())
+    });
+    Some((targets, active))
+}
+
+/// Redesign the active room correction toward a saved target from the same
+/// measurement, as the Sound page does, and load it into the Correction stage.
+async fn apply_saved_target(app: &AppHandle, index: String) -> Result<(), String> {
+    let store = app.state::<ProfileStore>().inner().clone();
+    let (profile_id, target) = tauri::async_runtime::spawn_blocking(move || {
+        let id = store
+            .active_id()
+            .map_err(|error| error.to_string())?
+            .ok_or("No profile is active.")?;
+        let profile = store.get(&id).map_err(|error| error.to_string())?;
+        let nf_profile::Correction::Room(room) = profile.correction else {
+            return Err("The active profile has no room correction.".to_string());
+        };
+        let target = index
+            .parse::<usize>()
+            .ok()
+            .and_then(|index| room.saved_targets.get(index))
+            .ok_or("That saved target no longer exists.")?
+            .target
+            .clone();
+        Ok::<_, String>((id, target))
+    })
+    .await
+    .map_err(|error| format!("profile worker failed: {error}"))??;
+    crate::room_commands::room_apply_target(
+        profile_id,
+        target,
+        app.clone(),
+        app.state(),
+        app.state(),
+    )
+    .await
+    .map_err(|error| error.message().to_string())?;
+    if let Ok(control) = app.state::<AppState>().correction.lock() {
+        emit_correction(app, &control.snapshot());
+    }
+    let _ = app.emit(PROFILE_EVENT, ());
+    refresh(app);
+    Ok(())
 }
 
 /// HOM-01: activate the profile and load it into the Correction stage through

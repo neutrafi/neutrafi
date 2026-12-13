@@ -5,7 +5,8 @@
 //! running app, and the tray only rebuilds the native menu when the snapshot
 //! changes.
 
-/// Menu item ids. Profile and output items carry their id after the prefix.
+/// Menu item ids. Profile, saved target and output items carry their id after
+/// the prefix.
 pub mod ids {
     pub const OPEN: &str = "open";
     pub const MUTE: &str = "mute";
@@ -18,6 +19,7 @@ pub mod ids {
     pub const VOLUME_KEYS: &str = "volume_keys";
     pub const VOLUME_KEYS_ALLOW: &str = "volume_keys_allow";
     pub const PROFILE_PREFIX: &str = "profile:";
+    pub const TARGET_PREFIX: &str = "target:";
     pub const OUTPUT_PREFIX: &str = "output:";
 }
 
@@ -42,6 +44,10 @@ pub enum Mute {
 pub struct TrayState {
     pub profiles: Vec<Choice>,
     pub active_profile: Option<String>,
+    /// Saved targets of the active room profile; the id is the list position.
+    pub targets: Vec<Choice>,
+    /// The saved target the room correction is designed toward, if any.
+    pub active_target: Option<String>,
     pub outputs: Vec<Choice>,
     pub active_output: Option<String>,
     /// False when the output list could not be read (unsupported platform or
@@ -226,6 +232,19 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         items: choices(ids::PROFILE_PREFIX, &state.profiles, &state.active_profile),
     });
 
+    // Only a room profile with saved targets has something to switch to.
+    if !state.targets.is_empty() {
+        let target_label = match state.active_name(&state.targets, &state.active_target) {
+            Some(name) => format!("Target: {name}"),
+            None => "Target".to_string(),
+        };
+        entries.push(Entry::Submenu {
+            label: target_label,
+            enabled: true,
+            items: choices(ids::TARGET_PREFIX, &state.targets, &state.active_target),
+        });
+    }
+
     let output_label = if state.output_missing() {
         "Output: missing".to_string()
     } else {
@@ -298,6 +317,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
 pub enum Action<'a> {
     Open,
     Profile(&'a str),
+    Target(&'a str),
     Output(&'a str),
     Mute,
     Correction,
@@ -313,6 +333,9 @@ pub enum Action<'a> {
 pub fn parse_action(id: &str) -> Option<Action<'_>> {
     if let Some(profile) = id.strip_prefix(ids::PROFILE_PREFIX) {
         return Some(Action::Profile(profile));
+    }
+    if let Some(target) = id.strip_prefix(ids::TARGET_PREFIX) {
+        return Some(Action::Target(target));
     }
     if let Some(output) = id.strip_prefix(ids::OUTPUT_PREFIX) {
         return Some(Action::Output(output));
@@ -347,6 +370,8 @@ mod tests {
         TrayState {
             profiles: vec![choice("flat", "Flat"), choice("studio", "Studio room")],
             active_profile: Some("studio".to_string()),
+            targets: Vec::new(),
+            active_target: None,
             outputs: vec![
                 choice("builtin", "Built-in Speakers"),
                 choice("usb", "USB DAC"),
@@ -399,6 +424,26 @@ mod tests {
             })
             .collect();
         assert_eq!(labels, ["Profile: Studio room", "Output: USB DAC"]);
+    }
+
+    #[test]
+    fn menu_lists_saved_targets_only_when_the_room_has_some() {
+        let mut state = live_state();
+        let has_target_menu = |entries: &[Entry]| {
+            entries.iter().any(
+                |entry| matches!(entry, Entry::Submenu { label, .. } if label.starts_with("Target")),
+            )
+        };
+        assert!(!has_target_menu(&menu_entries(&state)));
+        state.targets = vec![choice("0", "Movie night"), choice("1", "Late evening")];
+        state.active_target = Some("1".to_string());
+        let entries = menu_entries(&state);
+        assert!(entries.iter().any(
+            |entry| matches!(entry, Entry::Submenu { label, .. } if label == "Target: Late evening")
+        ));
+        assert!(checked(&entries, "target:1"));
+        assert!(!checked(&entries, "target:0"));
+        assert_eq!(parse_action("target:0"), Some(Action::Target("0")));
     }
 
     #[test]

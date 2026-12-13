@@ -86,6 +86,11 @@ pub struct RoomCommandError {
 }
 
 impl RoomCommandError {
+    /// The human-readable message, for callers outside the command layer.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
@@ -2846,6 +2851,8 @@ pub async fn room_apply_target(
             .apply_profile(&saved)
             .map_err(|message| RoomCommandError::new("room.redesign.correction", message))?;
     }
+    // The menu bar ticks the saved target the correction now uses.
+    crate::tray::refresh(&app);
     Ok(saved)
 }
 
