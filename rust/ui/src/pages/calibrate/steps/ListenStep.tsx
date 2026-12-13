@@ -22,9 +22,18 @@ import {
   type BlindTrial,
 } from '@/lib/listen'
 import { formatTargetDb } from '@/lib/target'
+import {
+  buildRoomTarget,
+  comparePreset,
+  isPersonalised,
+  roomCardGroups,
+  roomPresetName,
+  sameRoomTarget,
+} from '@/lib/roomTargets'
+import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
-import type { CorrectionSettings } from '@/types'
+import type { CorrectionSettings, RoomTarget } from '@/types'
 import { Hint, KV, Panel, type StepProps } from './shared'
 
 /* ------------------------------------------------------------------ */
@@ -49,6 +58,32 @@ export function ListenStep({ state, engine }: StepProps) {
   const [error, setError] = useState<string | null>(null)
   const [side, setSide] = useState<'before' | 'after'>('after')
   const [blind, setBlind] = useState<BlindState | null>(null)
+  const { catalog } = useRoomTargetCatalog()
+  // The target from the Target step stays on offer after switching to the other one.
+  const [chosen] = useState(state.draft.roomTarget)
+  const cardName = (preset: RoomTarget['preset']) =>
+    catalog?.find((card) => card.id === preset)?.name ?? roomPresetName(preset)
+  const otherPreset = catalog
+    ? comparePreset(
+        roomCardGroups(catalog, true).flatMap((group) => group.cards),
+        chosen,
+        state.draft.compareTarget,
+      )
+    : null
+  const targetChoices: Array<{ label: string; target: RoomTarget }> = otherPreset
+    ? [
+        {
+          label: chosen.custom
+            ? 'Custom'
+            : isPersonalised(chosen)
+              ? 'Your target'
+              : cardName(chosen.preset),
+          target: chosen,
+        },
+        { label: cardName(otherPreset), target: buildRoomTarget(otherPreset) },
+      ]
+    : []
+  const redesigning = state.busy === 'design'
 
   useEffect(() => {
     if (!room) return
@@ -94,6 +129,14 @@ export function ListenStep({ state, engine }: StepProps) {
   const chooseSide = (next: 'before' | 'after') => {
     setSide(next)
     run(correctionSetBypass(next === 'before'))
+  }
+
+  // A new target redesigns from the same measurement; the preview reloads with the design.
+  const switchTarget = (next: RoomTarget) => {
+    if (state.busy !== null || sameRoomTarget(next, state.draft.roomTarget)) return
+    setSide('after')
+    engine.setRoomTarget(next)
+    void engine.designCorrection()
   }
 
   const startBlind = () => {
@@ -346,10 +389,34 @@ export function ListenStep({ state, engine }: StepProps) {
           The louder one is turned down, so you hear the difference, not the volume.
         </p>
         {errorNote}
-        {!room && (
+        {!room && !redesigning && (
           <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
             Design the correction in the strength step first.
           </p>
+        )}
+        {targetChoices.length > 0 && (
+          <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
+            <p className="nf-eyebrow">Compare targets</p>
+            <div className="nf-segmented mt-1.5" role="group" aria-label="Compare targets">
+              {targetChoices.map((choice) => (
+                <button
+                  key={choice.label}
+                  type="button"
+                  className="nf-segment"
+                  aria-pressed={sameRoomTarget(choice.target, state.draft.roomTarget)}
+                  disabled={state.busy !== null}
+                  onClick={() => switchTarget(choice.target)}
+                >
+                  {choice.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+              {redesigning
+                ? 'Redesigning the filter…'
+                : 'Switching targets redesigns the filter from your measurement. It does not measure again.'}
+            </p>
+          </div>
         )}
         <div className="nf-tile mt-4 flex flex-wrap items-center gap-3 px-3.5 py-3">
           <span

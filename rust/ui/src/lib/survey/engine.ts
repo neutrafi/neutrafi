@@ -703,6 +703,9 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     setRoomTarget(target) {
       commit({ type: 'setRoomTarget', target })
     },
+    setCompareTarget(choice) {
+      commit({ type: 'setCompareTarget', choice })
+    },
     setCorrection(patch) {
       commit({ type: 'setCorrection', patch })
     },

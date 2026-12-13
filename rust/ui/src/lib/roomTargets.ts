@@ -190,6 +190,26 @@ export function sameRoomTarget(a: RoomTarget, b: RoomTarget): boolean {
 
 export type SavedRoomTarget = { name: string; target: RoomTarget }
 
+/** The "Compare with" choice that turns comparing off. */
+export const NO_COMPARE = 'none'
+
+/**
+ * The card compared with `target`: the chosen one, none, or by default the
+ * first other card that is not a Pro curve, so the default never depends on
+ * the Pro switch.
+ */
+export function comparePreset(
+  cards: readonly RoomCurveInfo[],
+  target: RoomTarget,
+  choice: string | null | undefined,
+): RoomTargetPreset | null {
+  if (choice === NO_COMPARE) return null
+  const options = cards.filter((card) => isRoomPreset(card.id) && card.id !== target.preset)
+  const card =
+    options.find((option) => option.id === choice) ?? options.find((option) => !option.pro)
+  return card && isRoomPreset(card.id) ? card.id : null
+}
+
 /**
  * `list` with `target` saved as `name`. The same name (after trimming)
  * replaces that entry; a new name past the limit is refused.

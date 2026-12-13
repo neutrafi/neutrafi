@@ -6,6 +6,7 @@ import {
   addOnActive,
   buildRoomTarget,
   clampFineTune,
+  comparePreset,
   defaultRoomPreset,
   isPersonalised,
   normalizeRoomTarget,
@@ -197,5 +198,24 @@ describe('custom curves on room targets', () => {
     )
     const saved = saveRoomTargetAs([], 'Mine', target)
     expect(saved.ok && saved.list[0].target.custom).toEqual(custom)
+  })
+})
+
+describe('comparePreset', () => {
+  const cards = [
+    card('livingRoomWarm', 'research'),
+    card('naturalSlope', 'research'),
+    card('classicHifi', 'research'),
+  ]
+  const target = buildRoomTarget('livingRoomWarm')
+
+  it('defaults to the first other card and follows a choice or none', () => {
+    expect(comparePreset(cards, target, undefined)).toBe('naturalSlope')
+    expect(comparePreset(cards, target, 'classicHifi')).toBe('classicHifi')
+    expect(comparePreset(cards, target, 'livingRoomWarm')).toBe('naturalSlope')
+    expect(comparePreset(cards, target, 'none')).toBeNull()
+    const withPro = [card('studioFlat', 'standards', true), ...cards]
+    expect(comparePreset(withPro, target, undefined)).toBe('naturalSlope')
+    expect(comparePreset(withPro, target, 'studioFlat')).toBe('studioFlat')
   })
 })

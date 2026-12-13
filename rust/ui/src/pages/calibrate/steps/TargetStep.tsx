@@ -42,6 +42,8 @@ export function TargetStep({ state, engine }: StepProps) {
       measured={measured}
       savedTargets={savedTargets}
       onCustom={() => setEditing(true)}
+      compareChoice={state.draft.compareTarget}
+      onCompareChoice={(choice) => engine.setCompareTarget(choice)}
     />
   )
 }

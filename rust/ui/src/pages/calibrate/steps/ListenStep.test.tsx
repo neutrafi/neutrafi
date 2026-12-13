@@ -41,7 +41,11 @@ function snapshot(settings: CorrectionSettings): CorrectionSnapshot {
   return { settings } as CorrectionSnapshot
 }
 
-const engine = { setBlindTest: vi.fn() }
+const engine = {
+  setBlindTest: vi.fn(),
+  setRoomTarget: vi.fn(),
+  designCorrection: vi.fn().mockResolvedValue(undefined),
+}
 
 function props(roomDesign: SurveyRoomDesign | null): { state: SurveyState; engine: SurveyEngine } {
   const state = {
@@ -53,6 +57,8 @@ function props(roomDesign: SurveyRoomDesign | null): { state: SurveyState; engin
 
 beforeEach(() => {
   engine.setBlindTest.mockReset()
+  engine.setRoomTarget.mockReset()
+  engine.designCorrection.mockClear()
   vi.mocked(api.getCorrection).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.setCorrection).mockResolvedValue(snapshot(keptSettings))
   vi.mocked(api.correctionSetBypass).mockResolvedValue(snapshot(keptSettings))
@@ -85,6 +91,28 @@ describe('ListenStep', () => {
     await user.click(screen.getByRole('button', { name: 'After' }))
     expect(api.correctionSetBypass).toHaveBeenLastCalledWith(false)
     expect(screen.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('compares the chosen target with the other one by redesigning', async () => {
+    const user = userEvent.setup()
+    render(<ListenStep {...props(room)} />)
+    const group = await screen.findByRole('group', { name: 'Compare targets' })
+    expect(group).toHaveTextContent('Living-room warm')
+    expect(screen.getByRole('button', { name: 'Living-room warm' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(
+      screen.getByText(
+        'Switching targets redesigns the filter from your measurement. It does not measure again.',
+      ),
+    ).toBeInTheDocument()
+    // The browser catalog's other card is Studio flat.
+    await user.click(screen.getByRole('button', { name: 'Studio flat' }))
+    expect(engine.setRoomTarget).toHaveBeenCalledWith(
+      expect.objectContaining({ preset: 'studioFlat' }),
+    )
+    expect(engine.designCorrection).toHaveBeenCalled()
   })
 
   it('clears the offset and restores the kept settings on unmount', async () => {

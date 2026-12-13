@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The profile chip shows how long ago a room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
 - A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the Sound page without measuring again. Saved targets are also in the menu bar's Target submenu and on the phone's target step.
 - A custom room target: start from a card, drag or add points, import a REW or CSV house curve and export it as REW text.
-- Listen before applying: a level-matched Before/After compare on whatever is playing, and an optional five-round blind test.
+- Listen before applying: a level-matched Before/After compare on whatever is playing, a switch between your target and the one you compared it with, and an optional five-round blind test.
 - During a phone measurement the phone shows each survey step and can answer it: confirm the setup, choose the area, skip or stop, remove spots, pick the target and strength and continue past them, compare and run the blind test.
 - Find your speakers by holding the mic at each speaker's grille. The desktop places both speakers from the clicks, and Swap channels plays each speaker's sound on the right side.
 - With live locating, a spot is measured by itself once the mic holds still inside the next ring, and the phone ticks when it enters the ring. A spot that moved, clipped or had noisy bass is measured once more, then you choose Retry or Skip.

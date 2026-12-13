@@ -272,6 +272,15 @@ describe('survey mock data', () => {
   })
 })
 
+describe('compare target', () => {
+  it('keeps the design when only the compared card changes', () => {
+    const state = { ...started(), design: buildDesign(createDraft(), buildAnalysis(createDraft())) }
+    const next = surveyReducer(state, { type: 'setCompareTarget', choice: 'none' })
+    expect(next.draft.compareTarget).toBe('none')
+    expect(next.design).toBe(state.design)
+  })
+})
+
 describe('output channel swap', () => {
   it('swaps the survey left/right output channels and swaps back', () => {
     let state = started()

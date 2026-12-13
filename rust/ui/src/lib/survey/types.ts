@@ -208,6 +208,8 @@ export interface SurveyDraft {
   targetValues: TargetValues
   /** Room target card, fine-tune and add-ons the design aims for. */
   roomTarget: RoomTarget
+  /** "Compare with" on Target and Listen: a card id or `none`; absent picks the first other card. */
+  compareTarget?: string
   correction: CorrectionSettings
   /** Calibration file imported during the survey through `room_mic_import`. */
   importedMic?: ImportedMicInfo | null
@@ -587,6 +589,7 @@ export interface SurveyEngine {
   setTargetPreset(preset: TargetPresetId): void
   setTargetValues(values: TargetValues): void
   setRoomTarget(target: RoomTarget): void
+  setCompareTarget(choice: string): void
   setCorrection(patch: Partial<CorrectionSettings>): void
   designCorrection(): Promise<void>
   togglePreview(active?: boolean): void

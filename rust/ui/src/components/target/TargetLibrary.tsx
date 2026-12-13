@@ -29,12 +29,12 @@ import {
   withAddOn,
   withFineTune,
   withRoomPreset,
+  comparePreset,
+  NO_COMPARE,
   type SavedRoomTarget,
 } from '@/lib/roomTargets'
-import type { ResponsePoint, RoomTarget, RoomTargetPreset } from '@/types'
+import type { ResponsePoint, RoomTarget } from '@/types'
 import { useRoomTargetCurve } from './useRoomTargetCatalog'
-
-const NO_COMPARE = 'none'
 
 export interface TargetLibraryProps {
   catalog: RoomCurveInfo[] | null
@@ -49,6 +49,9 @@ export interface TargetLibraryProps {
   onSaveAs?: (name: string) => Promise<void>
   /** Open the Custom target editor; absent disables the button. */
   onCustom?: () => void
+  /** "Compare with", when the caller keeps it (the survey carries it to Listen). */
+  compareChoice?: string
+  onCompareChoice?: (choice: string) => void
 }
 
 function formatDb(value: number): string {
@@ -67,9 +70,13 @@ export function TargetLibrary({
   savedTargets = [],
   onSaveAs,
   onCustom,
+  compareChoice: keptChoice,
+  onCompareChoice,
 }: TargetLibraryProps) {
   const [pro, setPro] = useState(false)
-  const [compareChoice, setCompareChoice] = useState<string | null>(null)
+  const [localChoice, setLocalChoice] = useState<string | null>(null)
+  const compareChoice = onCompareChoice ? keptChoice : localChoice
+  const setCompareChoice = onCompareChoice ?? setLocalChoice
   const ids = useId()
 
   const groups = useMemo(() => roomCardGroups(catalog ?? [], pro), [catalog, pro])
@@ -77,12 +84,7 @@ export function TargetLibrary({
   const presetCards = groups.flatMap((group) => group.cards).filter((card) => isRoomPreset(card.id))
   const compareOptions = presetCards.filter((card) => card.id !== target.preset)
   // Until the person picks, compare with the first other card (the board's Natural slope).
-  const compareCard =
-    compareChoice === NO_COMPARE
-      ? undefined
-      : (compareOptions.find((card) => card.id === compareChoice) ?? compareOptions[0])
-  const compare: RoomTargetPreset | null =
-    compareCard && isRoomPreset(compareCard.id) ? compareCard.id : null
+  const compare = comparePreset(presetCards, target, compareChoice)
 
   const targetCurve = useRoomTargetCurve(target)
   const compareCurve = useRoomTargetCurve(compare ? buildRoomTarget(compare) : null)
