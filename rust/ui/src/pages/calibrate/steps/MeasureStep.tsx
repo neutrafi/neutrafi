@@ -311,7 +311,9 @@ export function MeasureStep({
                       sub:
                         state.draft.area === 'sofa'
                           ? 'Spots spread across the sofa. Hold still inside each ring.'
-                          : 'Hold still inside it to measure. The phone ticks when you are in.',
+                          : state.draft.setup.micSource === 'phone'
+                            ? 'Hold still inside it to measure. The phone ticks when you are in.'
+                            : 'Hold still inside it to measure.',
                     }
                   : {
                       tone: 'neutral',
@@ -517,7 +519,9 @@ export function MeasureStep({
           body={
             phoneDropped
               ? 'The phone is your mic, so measuring is paused. Open Neutrafi Remote to reconnect. Measured spots are saved.'
-              : 'The phone is still your mic. Keep going here on your Mac with numbered spots, or reconnect. Measured spots are saved.'
+              : state.draft.setup.micSource === 'phone'
+                ? 'The phone is still your mic. Keep going here on your Mac with numbered spots, or reconnect. Measured spots are saved.'
+                : 'Keep going with numbered spots, or restart locating. Measured spots are saved.'
           }
         >
           {phoneDropped ? (

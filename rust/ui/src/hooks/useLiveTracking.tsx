@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   onTracking,
   trackingHold,
@@ -6,6 +14,7 @@ import {
   trackingStop,
   type TrackingNotice,
   type TrackingPosition,
+  type WiredMic,
 } from '@/lib/trackingApi'
 
 /** What the survey screens know about live locating (positions guide only). */
@@ -77,19 +86,29 @@ export function applyTrackingNotice(
 }
 
 /**
- * Live locating for a phone survey, kept while `active` is true. It starts the
- * clicks and the phone mic stream, and stops them when `active` turns false or
- * the survey screen closes. `swapped` plays the left clicks on the right
- * output channel and back, after the person swaps the channels. `outputPair`
- * is the first output channel of the speakers.
+ * Live locating for a survey, kept while `active` is true. It starts the
+ * clicks and the mic stream, and stops them when `active` turns false or
+ * the survey screen closes. `wired` streams a wired mic on this Mac instead
+ * of the phone's. `swapped` plays the left clicks on the right output
+ * channel and back, after the person swaps the channels. `outputPair` is the
+ * first output channel of the speakers.
  */
 export function useLiveTrackingSession(
   active: boolean,
   swapped = false,
   outputPair = 0,
+  wired: WiredMic | null = null,
 ): LiveTracking {
   const [state, setState] = useState(IDLE)
   const [generation, setGeneration] = useState(0)
+  // A string key, so a new object with the same mic does not restart locating.
+  const wiredKey = wired
+    ? `${wired.outputUid}|${wired.inputUid}|${wired.inputChannel}|${wired.sampleRate}`
+    : ''
+  const wiredRef = useRef(wired)
+  useEffect(() => {
+    wiredRef.current = wired
+  })
 
   useEffect(() => {
     if (!active) return
@@ -101,7 +120,7 @@ export function useLiveTrackingSession(
           if (!cancelled) setState((current) => applyTrackingNotice(current, notice))
         })
         if (cancelled) return
-        await trackingStart(undefined, undefined, swapped, outputPair)
+        await trackingStart(undefined, undefined, swapped, outputPair, wiredRef.current)
         // A start after a reconnect reports the kept grille before it returns.
         if (!cancelled) setState((current) => ({ ...current, running: true }))
       } catch (error) {
@@ -114,7 +133,7 @@ export function useLiveTrackingSession(
       setState(IDLE)
       void trackingStop().catch(() => {})
     }
-  }, [active, generation, outputPair, swapped])
+  }, [active, generation, outputPair, swapped, wiredKey])
 
   const hold = useCallback((speaker: 0 | 1) => {
     void trackingHold(speaker).catch((error: unknown) =>

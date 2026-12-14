@@ -35,7 +35,13 @@ import {
 } from '@/hooks/useRemoteView'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
-import { liveLocating, remoteFollows, runRemoteAction, surveyRemoteView } from '@/lib/remoteView'
+import {
+  liveLocating,
+  remoteFollows,
+  runRemoteAction,
+  surveyRemoteView,
+  wiredMic,
+} from '@/lib/remoteView'
 
 interface RoomSurveyProps {
   mode: 'new' | 'resume' | 'demo' | 'refine'
@@ -79,6 +85,7 @@ export function RoomSurvey({
     liveLocating(state),
     state.draft.setup.outputSwapped,
     state.draft.setup.outputPair ?? 0,
+    wiredMic(state),
   )
   // The paired phone follows each step; Listen and Apply publish their own view.
   const remoteOn = remoteFollows(state)

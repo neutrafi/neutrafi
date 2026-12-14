@@ -47,9 +47,18 @@ export type TrackingNotice =
    */
   | { kind: 'resumed'; movedM: number | null }
 
+/** A wired mic on this Mac that streams for live locating. */
+export interface WiredMic {
+  outputUid: string
+  inputUid: string
+  inputChannel: number
+  sampleRate: number
+}
+
 /**
  * Start live locating for the active phone survey: play the click train on
- * the survey's two speakers and ask the phone to stream its mic. Heights are
+ * the survey's two speakers and ask the phone to stream its mic. With `wired`
+ * it starts locating with that wired mic on this Mac instead. Heights are
  * in metres; without them the desktop defaults (1.0 / 1.1 m) are used.
  */
 export async function trackingStart(
@@ -57,8 +66,21 @@ export async function trackingStart(
   earHeightM?: number,
   swapped = false,
   outputPair = 0,
+  wired: WiredMic | null = null,
 ): Promise<void> {
   if (!isTauri) return
+  if (wired) {
+    await invoke('room_tracking_start_wired', {
+      request: {
+        ...wired,
+        speakerHeightM: speakerHeightM ?? null,
+        earHeightM: earHeightM ?? null,
+        swapped,
+        outputPair,
+      },
+    })
+    return
+  }
   await invoke('room_tracking_start', {
     speakerHeightM: speakerHeightM ?? null,
     earHeightM: earHeightM ?? null,

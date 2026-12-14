@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
 import { resetMockBackend, simulateRemotePhoneJoin, simulateRemotePhoneLeave } from '@/lib/mock'
-import { liveLocating } from '@/lib/remoteView'
+import { liveLocating, wiredMic } from '@/lib/remoteView'
 import { createMockSurveyEngine, STEP_INDEX } from '@/lib/survey'
 import type { RemoteSurveyStatus } from '@/types'
 import { followPhone, usePhoneSurveySession } from './usePhoneSurveySession'
@@ -97,6 +97,29 @@ describe('followPhone', () => {
 
     expect(followPhone(engine, { phoneConnected: true })).toBe('joined')
     expect(liveLocating(onSpeakers(), true)).toBe(true)
+  })
+
+  it('turns live locating on for a wired mic on this Mac', () => {
+    const engine = createMockSurveyEngine()
+    engine.startSurvey()
+    const state = engine.getState()
+    const setup = {
+      ...state.draft.setup,
+      micSource: 'device' as const,
+      inputUid: 'umik',
+      outputUid: 'out',
+    }
+    const wired = { ...state, stepIndex: STEP_INDEX.speakers, draft: { ...state.draft, setup } }
+    expect(liveLocating(wired, true)).toBe(true)
+    expect(wiredMic(wired)).toEqual({
+      outputUid: 'out',
+      inputUid: 'umik',
+      inputChannel: 0,
+      sampleRate: setup.sampleRate || 48_000,
+    })
+    const noInput = { ...wired, draft: { ...wired.draft, setup: { ...setup, inputUid: '' } } }
+    expect(liveLocating(noInput, true)).toBe(false)
+    expect(wiredMic(noInput)).toBeNull()
   })
 
   it('reports a phone that drops in the browser mock', async () => {

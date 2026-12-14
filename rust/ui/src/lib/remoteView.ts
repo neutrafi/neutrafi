@@ -28,6 +28,7 @@ import {
   type SavedRoomTarget,
 } from '@/lib/roomTargets'
 import { isTauri } from '@/lib/api'
+import type { WiredMic } from './trackingApi'
 import { RING_RADIUS_M, ringCentres } from '@/lib/autoCapture'
 import type { RemoteActionId, RemoteActionNotice, RemoteViewId } from '@/lib/remoteViewApi'
 
@@ -47,17 +48,33 @@ export function remoteFollows(state: SurveyState): boolean {
 }
 
 /**
- * Live locating runs from finding the speakers until measuring ends, only with
- * a joined phone streaming its mic (positions guide only).
+ * Live locating runs from finding the speakers until measuring ends, with a
+ * joined phone streaming its mic or a wired mic on this Mac (positions guide only).
  */
 export function liveLocating(state: SurveyState, tauri = isTauri): boolean {
+  const setup = state.draft.setup
+  const micReady =
+    setup.micSource === 'phone'
+      ? state.phone === 'paired'
+      : Boolean(setup.inputUid && setup.outputUid)
   return (
     tauri &&
-    state.draft.setup.micSource === 'phone' &&
-    state.phone === 'paired' &&
+    micReady &&
     state.stepIndex >= STEP_INDEX.speakers &&
     state.stepIndex <= STEP_INDEX.measure
   )
+}
+
+/** The wired mic live locating streams, or null for a phone mic. */
+export function wiredMic(state: SurveyState): WiredMic | null {
+  const setup = state.draft.setup
+  if (setup.micSource === 'phone' || !setup.inputUid || !setup.outputUid) return null
+  return {
+    outputUid: setup.outputUid,
+    inputUid: setup.inputUid,
+    inputChannel: 0,
+    sampleRate: setup.sampleRate || 48_000,
+  }
 }
 
 /** The layout's seat spot (SPOT_LAYOUTS) and the phone map's (LOCAL_PROTOCOL §7). */
