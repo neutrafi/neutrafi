@@ -4,6 +4,7 @@ import type { StepProps } from './shared'
 import { guessSetup } from '@/lib/deviceHints'
 import { readTextFile } from '@/lib/micFile'
 import { addMic, defaultMic, loadMicLibrary, type MicLibrary } from '@/lib/micLibrary'
+import { isPhoneCalibration } from '@/lib/phoneCalibration'
 
 /* ------------------------------------------------------------------ */
 /* Microphone calibration files                                        */
@@ -93,17 +94,29 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
   // Opening the step with no file selected starts from the file the device
   // hints match (remembered or the only saved one), else the user's default.
   useEffect(() => {
-    if (autoImported.current || state.draft.micId !== 'native') return
+    if (
+      autoImported.current ||
+      state.draft.micId !== 'native' ||
+      state.draft.setup.micSource === 'phone'
+    )
+      return
     const selected = state.inputs.filter((device) => device.uid === state.draft.setup.inputUid)
     const fallback =
       guessSetup(selected.length ? selected : state.inputs, library).savedMic ?? defaultMic(library)
-    if (!fallback) return
+    if (!fallback || isPhoneCalibration(fallback.calibrationText)) return
     const timer = window.setTimeout(() => {
       autoImported.current = true
       void importText(fallback.calibrationText, fallback.fileName)
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [importText, library, state.draft.micId, state.draft.setup.inputUid, state.inputs])
+  }, [
+    importText,
+    library,
+    state.draft.micId,
+    state.draft.setup.inputUid,
+    state.draft.setup.micSource,
+    state.inputs,
+  ])
 
   return {
     importing,

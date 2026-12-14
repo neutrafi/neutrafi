@@ -90,6 +90,34 @@ describe('Change setup', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('drops the calibration file when the phone becomes the mic', () => {
+    const base = sheetState()
+    const imported = {
+      ...base,
+      draft: {
+        ...base.draft,
+        micId: 'imported' as const,
+        importedMic: {
+          fileName: 'umik.txt',
+          model: 'UMIK-1',
+          serial: null,
+          orientation: 0 as const,
+          pointCount: 3,
+          minHz: 20,
+          maxHz: 20000,
+        },
+      },
+    }
+    const { engine } = renderSheet(imported)
+    const setMic = vi.spyOn(engine, 'setMic')
+
+    fireEvent.click(screen.getByRole('radio', { name: /Studio iPhone/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+
+    expect(engine.getState().draft.setup.micSource).toBe('phone')
+    expect(setMic).toHaveBeenCalledWith('native', imported.draft.orientation)
+  })
+
   it('discards the picks on Cancel', () => {
     const { engine, onClose } = renderSheet()
 

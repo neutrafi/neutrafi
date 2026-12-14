@@ -88,7 +88,10 @@ export function ChangeSetupSheet({
       name,
       seat,
     })
-    if (micChoice === 'native') {
+    // A calibration file belongs to one mic, so switching to or from the phone drops it.
+    if (micSource !== (draft.setup.micSource ?? 'device') && micChoice === null) {
+      if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
+    } else if (micChoice === 'native') {
       if (draft.micId !== 'native') engine.setMic('native', draft.orientation)
       rememberMicForDevice(inputUid, null)
     } else if (micChoice && micChoice.saved.fileName !== (imported?.fileName ?? null)) {

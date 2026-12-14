@@ -8,6 +8,7 @@ import {
   createMockSurveyEngine,
   STEP_INDEX,
   type ImportedMicInfo,
+  type SurveyState,
 } from '@/lib/survey'
 import { SurveyStepBody } from './SurveySteps'
 
@@ -69,5 +70,45 @@ describe('survey calibration file panel', () => {
 
     // The saved default is imported once when the step opens.
     await waitFor(() => expect(importMic).toHaveBeenCalledWith(CALIBRATION_TEXT, 'test-mic.txt'))
+  })
+
+  it('does not load a wired mic file into a phone survey', async () => {
+    saveMicLibrary({
+      mics: [
+        {
+          id: 'Test Mic-1',
+          model: 'Test Mic',
+          serial: '42',
+          orientation: 0,
+          sensitivityDb: null,
+          range: '20 Hz – 20 kHz',
+          points: 3,
+          fileName: 'test-mic.txt',
+          calibrationText: CALIBRATION_TEXT,
+          addedAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      defaultId: 'Test Mic-1',
+    })
+
+    const importMic = vi.fn(async () => importedMic)
+    const engine = createMockSurveyEngine({ providers: { importMic } })
+    const base = createInitialState(createDraft())
+    const state: SurveyState = {
+      ...base,
+      stepIndex: STEP_INDEX.setup,
+      draft: {
+        ...base.draft,
+        setup: { ...base.draft.setup, micSource: 'phone' },
+      },
+    }
+    render(
+      <AppearanceProvider>
+        <SurveyStepBody state={state} engine={engine} onCancel={vi.fn()} />
+      </AppearanceProvider>,
+    )
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(importMic).not.toHaveBeenCalled()
   })
 })
