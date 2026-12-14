@@ -769,6 +769,7 @@ fn main() {
             room_commands::room_redesign,
             room_commands::room_apply_target,
             room_commands::room_mic_import,
+            room_commands::room_phone_transfer,
             room_commands::room_target_catalog,
             room_commands::room_target_curve,
             room_commands::room_target_parse_curve,

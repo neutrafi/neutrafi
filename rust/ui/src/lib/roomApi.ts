@@ -1093,6 +1093,32 @@ export async function roomMicImport(text: string): Promise<RoomMicSummary> {
   }
 }
 
+/** A phone mic calibration computed against a calibrated reference mic. */
+export interface PhoneTransferResult {
+  fileText: string
+  points: Array<{ hz: number; db: number }>
+  spreadDb: number
+  repeatDb: number
+  takes: number
+}
+
+/** Calibrate a phone mic from take pairs stored in one survey (desktop only). */
+export async function roomPhoneTransfer(request: {
+  surveyId: string
+  referenceHandles: string[]
+  phoneHandles: string[]
+  referenceMicText?: string | null
+  phoneName: string
+}): Promise<PhoneTransferResult> {
+  if (!isTauri) {
+    throw new ApiError({
+      code: 'room.phone_transfer.desktop',
+      message: 'Calibrating a phone needs the desktop app.',
+    })
+  }
+  return invokeRoom<PhoneTransferResult>('room_phone_transfer', { request })
+}
+
 /** Adapt a `room_mic_import` summary to the existing MicrophonePage shape. */
 export function micCalibrationFromSummary(
   summary: RoomMicSummary,

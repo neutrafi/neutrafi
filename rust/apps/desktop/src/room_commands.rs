@@ -2673,6 +2673,131 @@ pub async fn room_simulate(preset: String) -> Result<RoomAnalysis, RoomCommandEr
         .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
 }
 
+/// `room_phone_transfer` input: take pairs recorded in one survey.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneTransferRequest {
+    pub survey_id: String,
+    /// Reference (wired) mic recordings, in take order.
+    pub reference_handles: Vec<String>,
+    /// Phone recordings at the same spots, in the same order.
+    pub phone_handles: Vec<String>,
+    /// Calibration file of the reference mic; absent treats it as flat.
+    #[serde(default)]
+    pub reference_mic_text: Option<String>,
+    /// Name written into the file, such as the phone's model.
+    pub phone_name: String,
+}
+
+/// The phone's calibration file and how consistent the takes were.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneTransferResult {
+    /// Mic calibration file text for this phone.
+    pub file_text: String,
+    /// Phone response, 0 dB at 1 kHz.
+    pub points: Vec<RoomPoint>,
+    pub spread_db: f64,
+    pub repeat_db: f64,
+    pub takes: usize,
+}
+
+/// Compute a phone mic calibration from stored take pairs.
+fn phone_transfer_blocking(
+    store: &CaptureStore,
+    request: &PhoneTransferRequest,
+) -> Result<PhoneTransferResult, RoomCommandError> {
+    if request.reference_handles.len() != request.phone_handles.len() {
+        return Err(RoomCommandError::new(
+            "room.phone_transfer.pairs",
+            "every reference recording needs a phone recording",
+        ));
+    }
+    let phone_name = request.phone_name.trim();
+    // The name becomes a header line of the mic file, so one line only.
+    if phone_name.is_empty()
+        || phone_name.chars().count() > 80
+        || phone_name.chars().any(char::is_control)
+    {
+        return Err(RoomCommandError::new(
+            "room.phone_transfer.name",
+            "name the phone in 1 to 80 characters",
+        ));
+    }
+    let reference_mic = request
+        .reference_mic_text
+        .as_deref()
+        .map(MicCalibration::parse)
+        .transpose()
+        .map_err(mic_error)?;
+    let references = store
+        .resolve(&request.survey_id, &request.reference_handles)
+        .map_err(capture_error)?;
+    let phones = store
+        .resolve(&request.survey_id, &request.phone_handles)
+        .map_err(capture_error)?;
+    let rate = |captures: &[ResolvedCapture]| -> Result<u32, RoomCommandError> {
+        let first = captures
+            .first()
+            .map(|capture| capture.summary.sample_rate)
+            .unwrap_or(0);
+        if captures
+            .iter()
+            .any(|capture| capture.summary.sample_rate != first)
+        {
+            return Err(RoomCommandError::new(
+                "room.phone_transfer.sample_rate",
+                "recordings of one mic must share a sample rate",
+            ));
+        }
+        Ok(first)
+    };
+    let reference_rate = rate(&references)?;
+    let phone_rate = rate(&phones)?;
+    let takes: Vec<nf_room::phone_transfer::TransferTake<'_>> = references
+        .iter()
+        .zip(&phones)
+        .map(|(reference, phone)| nf_room::phone_transfer::TransferTake {
+            reference_ir: &reference.samples,
+            phone_ir: &phone.samples,
+        })
+        .collect();
+    let transfer = nf_room::phone_transfer::phone_transfer(
+        &takes,
+        reference_rate,
+        phone_rate,
+        reference_mic.as_ref(),
+    )
+    .map_err(|error| RoomCommandError::new("room.phone_transfer", error.to_string()))?;
+    Ok(PhoneTransferResult {
+        file_text: nf_room::phone_transfer::phone_mic_file_text(phone_name, &transfer),
+        points: transfer
+            .points
+            .iter()
+            .map(|&(hz, db)| RoomPoint { hz, db })
+            .collect(),
+        spread_db: transfer.spread_db,
+        repeat_db: transfer.repeat_db,
+        takes: transfer.takes,
+    })
+}
+
+/// Calibrate a phone mic against a calibrated reference mic from take pairs
+/// recorded at the same spots. The file is for this one phone; nothing is
+/// shared or looked up (positioning rule R6).
+#[tauri::command]
+pub async fn room_phone_transfer(
+    app: AppHandle,
+    request: PhoneTransferRequest,
+) -> Result<PhoneTransferResult, RoomCommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        phone_transfer_blocking(&state.captures, &request)
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
 /// Analyse the impulse responses captured at each listening position.
 ///
 /// The UI passes opaque handles from the desktop capture store; no IR crosses
@@ -3600,6 +3725,97 @@ mod tests {
             ));
         }
         (store, handles)
+    }
+
+    /// One impulse-response capture shaped like the phone transfer tests need:
+    /// 8192 samples, `1.0` at index 200, 48 kHz.
+    fn insert_impulse_capture(
+        store: &CaptureStore,
+        survey: &str,
+        point: &str,
+        label: &str,
+        channel: CaptureChannel,
+    ) -> String {
+        let mut samples = vec![0.0; 8192];
+        samples[200] = 1.0;
+        store
+            .insert(crate::capture_store::NewCapture {
+                survey_id: survey.to_string(),
+                point_id: point.to_string(),
+                label: label.to_string(),
+                channel,
+                sample_rate: 48_000,
+                samples,
+                clipped: false,
+                drift_ppm: Some(1.5),
+                drift_warning: None,
+            })
+            .expect("insert capture")
+            .handle
+    }
+
+    #[test]
+    fn phone_transfer_reads_take_pairs_from_the_store() {
+        let store = CaptureStore::new();
+        let reference = [
+            insert_impulse_capture(&store, "s1", "ref-1", "Ref 1", CaptureChannel::Left),
+            insert_impulse_capture(&store, "s1", "ref-2", "Ref 2", CaptureChannel::Left),
+        ];
+        let phone = [
+            insert_impulse_capture(&store, "s1", "phone-1", "Phone 1", CaptureChannel::Left),
+            insert_impulse_capture(&store, "s1", "phone-2", "Phone 2", CaptureChannel::Left),
+        ];
+        let request = PhoneTransferRequest {
+            survey_id: "s1".to_string(),
+            reference_handles: reference.to_vec(),
+            phone_handles: phone.to_vec(),
+            reference_mic_text: None,
+            phone_name: "Test phone".to_string(),
+        };
+        let result = phone_transfer_blocking(&store, &request).expect("transfer");
+        assert_eq!(result.takes, 2);
+        assert!(result.file_text.contains("* Phone: Test phone"));
+        assert!(result.points.iter().all(|point| point.db.abs() < 0.2));
+        assert!(result.spread_db < 0.05);
+    }
+
+    #[test]
+    fn phone_transfer_needs_matching_pairs() {
+        let store = CaptureStore::new();
+        let reference = [
+            insert_impulse_capture(&store, "s1", "ref-1", "Ref 1", CaptureChannel::Left),
+            insert_impulse_capture(&store, "s1", "ref-2", "Ref 2", CaptureChannel::Left),
+        ];
+        let phone = [insert_impulse_capture(
+            &store,
+            "s1",
+            "phone-1",
+            "Phone 1",
+            CaptureChannel::Left,
+        )];
+        let request = PhoneTransferRequest {
+            survey_id: "s1".to_string(),
+            reference_handles: reference.to_vec(),
+            phone_handles: phone.to_vec(),
+            reference_mic_text: None,
+            phone_name: "Test phone".to_string(),
+        };
+        let error = phone_transfer_blocking(&store, &request).expect_err("pairs must match");
+        assert!(format!("{error:?}").contains("room.phone_transfer.pairs"));
+    }
+
+    #[test]
+    fn phone_transfer_refuses_a_name_that_breaks_the_file() {
+        let store = CaptureStore::new();
+        let request = PhoneTransferRequest {
+            survey_id: "s1".to_string(),
+            reference_handles: Vec::new(),
+            phone_handles: Vec::new(),
+            reference_mic_text: None,
+            phone_name: "Pixel\n* Sens Factor = 0".to_string(),
+        };
+        let error = phone_transfer_blocking(&store, &request).expect_err("newline in name");
+        assert!(format!("{error:?}").contains("room.phone_transfer.name"));
     }
 
     #[test]
