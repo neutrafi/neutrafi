@@ -450,6 +450,15 @@ pub enum SurveyEvent {
         /// Estimated SNR, when available.
         snr_db: Option<f64>,
     },
+    /// The phone is recording and the sweep for a requested capture started.
+    SweepStarted {
+        /// Survey id.
+        survey_id: String,
+        /// Spot id in the draft.
+        point_id: String,
+        /// Expected recording length in milliseconds.
+        duration_ms: u32,
+    },
     /// The survey stopped for any reason.
     SurveyEnded {
         /// Survey id.
@@ -465,6 +474,7 @@ impl SurveyEvent {
         match self {
             Self::PhoneJoined { .. } => "remote-survey:phone-joined",
             Self::CaptureReceived { .. } => "remote-survey:capture-received",
+            Self::SweepStarted { .. } => "remote-survey:sweep-started",
             Self::SurveyEnded { .. } => "remote-survey:ended",
         }
     }
@@ -1064,6 +1074,13 @@ impl ActiveSurvey {
             return Ok(None);
         }
         pending.phase = CapturePhase::Playing;
+        if let Some(sink) = &self.event_sink {
+            sink(SurveyEvent::SweepStarted {
+                survey_id: self.survey_id.clone(),
+                point_id: pending.ask.point_id.clone(),
+                duration_ms: pending.sweep.capture_duration_ms(),
+            });
+        }
         Ok(Some((
             pending.sweep.clone(),
             pending.ask.keep_live_processing,
@@ -1801,6 +1818,20 @@ mod tests {
         assert_eq!(value["type"], "phoneJoined");
         assert_eq!(value["surveyId"], "srv_test");
         assert_eq!(value["pointCount"], 9);
+    }
+
+    #[test]
+    fn sweep_started_serializes_for_the_tauri_ui() {
+        let event = SurveyEvent::SweepStarted {
+            survey_id: "srv_test".to_string(),
+            point_id: "p0".to_string(),
+            duration_ms: 6_020,
+        };
+        assert_eq!(event.event_name(), "remote-survey:sweep-started");
+        let value = serde_json::to_value(&event).unwrap();
+        assert_eq!(value["type"], "sweepStarted");
+        assert_eq!(value["pointId"], "p0");
+        assert_eq!(value["durationMs"], 6_020);
     }
 
     fn simulate_phone_capture(

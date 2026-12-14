@@ -525,6 +525,13 @@ async fn the_desktop_asks_for_each_capture_and_the_upload_resolves_it() {
                 .count(),
             3
         );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| matches!(event, SurveyEvent::SweepStarted { .. }))
+                .count(),
+            3
+        );
     }
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);

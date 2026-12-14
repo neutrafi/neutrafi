@@ -14,6 +14,7 @@ import { ApiError, isTauri } from './api'
 import { interpolateDb, isValidCustomCurve } from './customCurve'
 import { defaultSettings } from './eq'
 import { deleteSurvey, restoreSurvey, saveMockCapture } from './capturePersistence'
+import { followPhoneSweep } from './phoneSweep'
 import {
   measurementClient,
   type MeasureBandSnr,
@@ -1343,6 +1344,19 @@ export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = fa
   return first + ((channel === 'right') !== swapped ? 1 : 0)
 }
 
+/** The phone records; progress follows the desktop's sweep. */
+async function phoneCapture(
+  request: Parameters<typeof api.remoteSurveyCapture>[0],
+  onProgress?: (progress: number) => void,
+): Promise<Awaited<ReturnType<typeof api.remoteSurveyCapture>>> {
+  const stop = onProgress ? await followPhoneSweep(request.pointId, onProgress) : null
+  try {
+    return await api.remoteSurveyCapture(request)
+  } finally {
+    stop?.()
+  }
+}
+
 /** Measure one spot: the phone records when it is the mic, else the wired input. */
 export async function capturePosition(
   draft: SurveyDraft,
@@ -1356,17 +1370,20 @@ export async function capturePosition(
   const pair = draft.setup.outputPair ?? 0
   const done = await (draft.setup.micSource === 'phone'
     ? // The phone records; the desktop plays the sweep on the same outputs a wired mic would.
-      api.remoteSurveyCapture({
-        draftId: draft.id,
-        pointId: point.id,
-        channel,
-        label,
-        outputRoute:
-          channel === 'both'
-            ? [pair, pair + 1]
-            : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
-        keepLiveProcessing,
-      })
+      phoneCapture(
+        {
+          draftId: draft.id,
+          pointId: point.id,
+          channel,
+          label,
+          outputRoute:
+            channel === 'both'
+              ? [pair, pair + 1]
+              : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
+          keepLiveProcessing,
+        },
+        onProgress,
+      )
     : measurementClient.capture(
         {
           outputUid: draft.setup.outputUid,
