@@ -238,6 +238,7 @@ export function normalizeDraft(draft: SurveyDraft): SurveyDraft {
     // Drafts saved before the target library aim for Living-room warm.
     roomTarget: normalizeRoomTarget(draft.roomTarget),
     correction: { ...base.correction, ...(draft.correction ?? {}) },
+    seatAnchor: validSeatAnchor(draft.seatAnchor),
   }
 }
 
@@ -292,3 +293,15 @@ export function migrateDraft(raw: unknown): SurveyDraft | null {
 }
 
 /** Channels that must be captured at every position for the current setup. */
+
+/** A stored seat anchor, or null when it is missing or not two finite numbers. */
+function validSeatAnchor(anchor: unknown): { xM: number; yM: number } | null {
+  if (typeof anchor !== 'object' || anchor === null) return null
+  const { xM, yM } = anchor as { xM?: unknown; yM?: unknown }
+  return typeof xM === 'number' &&
+    Number.isFinite(xM) &&
+    typeof yM === 'number' &&
+    Number.isFinite(yM)
+    ? { xM, yM }
+    : null
+}

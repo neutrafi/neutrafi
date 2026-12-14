@@ -99,6 +99,14 @@ describe('one adaptive survey flow', () => {
     expect(resumed.stepIndex).toBe(STEP_INDEX.measure)
     expect(resumed.draft.points.filter((point) => point.captured)).toHaveLength(1)
   })
+
+  it('keeps the seat anchor in the draft and restores it on resume', () => {
+    const next = apply(start(), { type: 'seatAnchor', anchor: { xM: 1.25, yM: -0.5 } })
+    expect(next.seatAnchor).toEqual({ xM: 1.25, yM: -0.5 })
+    expect(next.draft.seatAnchor).toEqual({ xM: 1.25, yM: -0.5 })
+    expect(resume(next.draft).seatAnchor).toEqual({ xM: 1.25, yM: -0.5 })
+    expect(resume({ ...next.draft, seatAnchor: { xM: 'x', yM: 2 } }).seatAnchor).toBeNull()
+  })
 })
 
 describe('draft version 2 migration', () => {

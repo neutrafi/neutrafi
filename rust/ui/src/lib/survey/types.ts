@@ -210,6 +210,8 @@ export interface SurveyDraft {
   roomTarget: RoomTarget
   /** "Compare with" on Target and Listen: a card id or `none`; absent picks the first other card. */
   compareTarget?: string
+  /** Copy of the survey's seat anchor, so a resumed draft places the rings the same way. */
+  seatAnchor?: { xM: number; yM: number } | null
   correction: CorrectionSettings
   /** Calibration file imported during the survey through `room_mic_import`. */
   importedMic?: ImportedMicInfo | null

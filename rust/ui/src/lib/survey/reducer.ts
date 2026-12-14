@@ -257,6 +257,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         ...initial,
         status: 'active',
         stepIndex,
+        seatAnchor: initial.draft.seatAnchor ?? null,
         draft: { ...initial.draft, step: SURVEY_STEPS[stepIndex].id },
       }
     }
@@ -722,7 +723,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       return { ...state, convergence: latest, convergenceHistory: history }
     }
     case 'seatAnchor':
-      return { ...state, seatAnchor: action.anchor }
+      // The draft keeps a copy so a resumed survey draws the rings at the same place.
+      return withDraft(
+        { ...state, seatAnchor: action.anchor },
+        { ...state.draft, seatAnchor: action.anchor },
+      )
     case 'rejectCapture': {
       const target = state.draft.points.find((point) => point.id === action.id)
       if (!target) return state
