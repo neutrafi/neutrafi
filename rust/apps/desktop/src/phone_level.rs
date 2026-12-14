@@ -19,6 +19,43 @@ pub struct PhoneLevel {
     pub clipped: bool,
 }
 
+/// Collects phone stream samples for a level check. Off until started.
+#[derive(Default)]
+pub struct LevelTap(std::sync::Mutex<Option<Vec<f32>>>);
+
+impl LevelTap {
+    /// Start collecting, dropping anything collected before.
+    pub fn start(&self) {
+        if let Ok(mut slot) = self.0.lock() {
+            *slot = Some(Vec::new());
+        }
+    }
+    /// Add samples while collecting; ignored otherwise.
+    pub fn push(&self, samples: &[f32]) {
+        if let Ok(mut slot) = self.0.lock() {
+            if let Some(buffer) = slot.as_mut() {
+                buffer.extend_from_slice(samples);
+            }
+        }
+    }
+    /// Return what was collected and keep collecting from empty.
+    pub fn take(&self) -> Vec<f32> {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.as_mut().map(std::mem::take))
+            .unwrap_or_default()
+    }
+    /// Return what was collected and stop collecting.
+    pub fn stop(&self) -> Vec<f32> {
+        self.0
+            .lock()
+            .ok()
+            .and_then(|mut slot| slot.take())
+            .unwrap_or_default()
+    }
+}
+
 /// Level in dBFS of a linear amplitude, floored at -120.
 pub fn amplitude_dbfs(amplitude: f32) -> f32 {
     if amplitude <= 1.0e-6 {
@@ -140,5 +177,19 @@ mod tests {
     fn silence_reads_the_floor() {
         let level = reading(&[0.0; 100], &[0.0; 100], 50).unwrap();
         assert_eq!(level.rms_dbfs, -120.0);
+    }
+
+    #[test]
+    fn level_tap_collects_only_while_started() {
+        let tap = LevelTap::default();
+        tap.push(&[0.5]);
+        assert!(tap.stop().is_empty(), "push before start is ignored");
+        tap.start();
+        tap.push(&[1.0, 2.0]);
+        assert_eq!(tap.take(), vec![1.0, 2.0]);
+        tap.push(&[3.0]);
+        assert_eq!(tap.stop(), vec![3.0]);
+        tap.push(&[4.0]);
+        assert!(tap.stop().is_empty(), "push after stop is ignored");
     }
 }

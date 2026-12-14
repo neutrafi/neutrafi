@@ -793,6 +793,7 @@ fn main() {
             remote_commands::remote_devices_revoke,
             remote_commands::room_tracking_start,
             remote_commands::room_tracking_hold,
+            remote_commands::room_phone_level_check,
             remote_commands::room_tracking_stop,
             remote_commands::remote_view_publish,
             remote_commands::remote_view_clear,

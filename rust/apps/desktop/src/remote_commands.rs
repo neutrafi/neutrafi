@@ -485,6 +485,8 @@ struct RemoteManager {
     kept_tracking: Mutex<Option<(String, [u16; 2], KeptTracking)>>,
     /// Last remote view revision sent; each view must carry a higher one.
     view_revision: AtomicU64,
+    /// Phone samples for a level check; off unless one runs.
+    level_tap: neutrafi_desktop::phone_level::LevelTap,
     on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
 }
 
@@ -565,6 +567,7 @@ impl RemoteManager {
             tracking: Mutex::new(None),
             kept_tracking: Mutex::new(None),
             view_revision: AtomicU64::new(0),
+            level_tap: Default::default(),
             on_action: Arc::new(move |notice: &RemoteActionNotice| {
                 let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
             }),
@@ -577,6 +580,7 @@ impl RemoteManager {
             if let Some(session) = slot.as_ref().filter(|session| {
                 session.survey_id == chunk.survey_id && session.stream_no == chunk.stream_no
             }) {
+                self.level_tap.push(&chunk.samples);
                 session.worker.push(chunk.first_sample, chunk.samples);
             }
         }
@@ -1264,6 +1268,114 @@ pub fn room_tracking_hold(app: AppHandle, speaker: usize) -> Result<(), RemoteEr
 pub fn room_tracking_stop(app: AppHandle) -> Result<(), RemoteError> {
     manager(&app)?.stop_tracking();
     Ok(())
+}
+
+/// `room_phone_level_check` input.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneLevelRequest {
+    /// Output channel for the burst; the default output's first when absent.
+    pub output_channel: Option<u16>,
+    /// Burst RMS level, dBFS.
+    pub level_dbfs: f32,
+    /// Output sample rate for the burst.
+    pub sample_rate: u32,
+}
+
+/// What the phone heard, in the shape of the wired level check.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneLevelDto {
+    pub rms_dbfs: f32,
+    pub peak_dbfs: f32,
+    pub noise_floor_dbfs: Option<f32>,
+    pub snr_db: Option<f32>,
+    pub clipped: bool,
+}
+
+/// Check the level with the phone's mic stream. Needs live locating, whose
+/// stream it borrows; the clicks pause around the burst.
+#[tauri::command]
+pub async fn room_phone_level_check(
+    app: AppHandle,
+    request: PhoneLevelRequest,
+) -> Result<PhoneLevelDto, RemoteError> {
+    #[cfg(target_os = "macos")]
+    {
+        tauri::async_runtime::spawn_blocking(move || phone_level_check_blocking(&app, &request))
+            .await
+            .map_err(|error| {
+                RemoteError::new("remote.level", format!("level worker failed: {error}"))
+            })?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, request);
+        Err(RemoteError::new(
+            "remote.level.unsupported",
+            "Checking the level with the phone needs macOS.",
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn phone_level_check_blocking(
+    app: &AppHandle,
+    request: &PhoneLevelRequest,
+) -> Result<PhoneLevelDto, RemoteError> {
+    use neutrafi_desktop::phone_level;
+    use nf_audio_macos::{play_noise_burst, NoiseBurstConfig, OutputRoute, PlaybackOptions};
+    let manager = manager(app)?;
+    let stream = manager.pause_clicks().ok_or_else(|| {
+        RemoteError::new(
+            "remote.level.no_stream",
+            "Live locating must run to check the level with the phone.",
+        )
+    })?;
+    let result = (|| {
+        // Let the last click die away before the noise floor.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        manager.level_tap.start();
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let noise = manager.level_tap.take();
+        let output_uid = nf_audio_macos::default_output_uid()
+            .map_err(|error| RemoteError::new("remote.level.output", error.to_string()))?;
+        let hook = crate::measure_commands::build_hook(app, true)
+            .map_err(|error| RemoteError::new("remote.level.output", error.message.clone()))?;
+        let mut options = PlaybackOptions::new().with_hook(hook);
+        if let Some(channel) = request.output_channel {
+            options = options.with_output_route(OutputRoute::Channels(vec![channel]));
+        }
+        play_noise_burst(
+            &NoiseBurstConfig {
+                output_uid,
+                sample_rate: request.sample_rate,
+                level_dbfs: request.level_dbfs,
+                burst_s: 2.0,
+                pad_s: 0.25,
+            },
+            options,
+        )
+        .map_err(|error| RemoteError::new("remote.level.play", error.to_string()))?;
+        // The stream arrives late over the network.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        let heard = manager.level_tap.take();
+        phone_level::reading(&noise, &heard, phone_level::SAMPLE_RATE_HZ * 3 / 2).ok_or_else(|| {
+            RemoteError::new(
+                "remote.level.no_burst",
+                "The phone did not hear the test sound.",
+            )
+        })
+    })();
+    manager.level_tap.stop();
+    manager.resume_clicks(app, stream);
+    result.map(|level| PhoneLevelDto {
+        rms_dbfs: level.rms_dbfs,
+        peak_dbfs: level.peak_dbfs,
+        noise_floor_dbfs: level.noise_floor_dbfs,
+        snr_db: level.snr_db,
+        clipped: level.clipped,
+    })
 }
 
 /// Show the survey step on the phone (protocol v1.3 `remote_view`). A no-op
