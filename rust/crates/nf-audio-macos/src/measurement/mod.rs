@@ -22,6 +22,7 @@
 
 mod diagnostics;
 mod drift;
+mod live_input;
 mod playback;
 mod ring;
 
@@ -49,6 +50,7 @@ pub use diagnostics::{
     MAX_NOISE_FLOOR_DBFS as NOISY_ROOM_THRESHOLD_DBFS, MIN_DIRECT_DBFS,
 };
 pub use drift::DriftEstimate as ClockDrift;
+pub use live_input::{start_live_input, LiveInput, LiveInputConfig, LiveInputSink};
 pub use playback::{
     play_noise_burst, play_sweep, start_click_train, ClickTrainConfig, ClickTrainPlayer,
     NoiseBurstConfig, PlaybackBackend, PlaybackOptions, PlaybackPlan, SweepPlaybackConfig,
