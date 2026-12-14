@@ -700,8 +700,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     setTargetValues(values) {
       commit({ type: 'setTargetValues', values })
     },
-    setRoomTarget(target) {
-      commit({ type: 'setRoomTarget', target })
+    setRoomTarget(target, customName) {
+      commit({ type: 'setRoomTarget', target, customName })
     },
     setCompareTarget(choice) {
       commit({ type: 'setCompareTarget', choice })

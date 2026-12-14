@@ -212,6 +212,8 @@ export interface SurveyDraft {
   compareTarget?: string
   /** Copy of the survey's seat anchor, so a resumed draft places the rings the same way. */
   seatAnchor?: { xM: number; yM: number } | null
+  /** Name given to a custom target in the survey; saving adds it to the room's saved targets. */
+  customTargetName?: string
   correction: CorrectionSettings
   /** Calibration file imported during the survey through `room_mic_import`. */
   importedMic?: ImportedMicInfo | null
@@ -590,7 +592,8 @@ export interface SurveyEngine {
   analyze(): Promise<void>
   setTargetPreset(preset: TargetPresetId): void
   setTargetValues(values: TargetValues): void
-  setRoomTarget(target: RoomTarget): void
+  /** `customName` is the name the custom target editor saved it under; other targets clear it. */
+  setRoomTarget(target: RoomTarget, customName?: string): void
   setCompareTarget(choice: string): void
   setCorrection(patch: Partial<CorrectionSettings>): void
   designCorrection(): Promise<void>

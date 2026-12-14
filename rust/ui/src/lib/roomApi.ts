@@ -24,6 +24,7 @@ import { parseMicCalibration, type MicCalibration, type MicOrientation } from '.
 import { loadMicLibrary } from './micLibrary'
 import { testLevelDbfs } from './levelPrompts'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
+import { saveRoomTargetAs } from './roomTargets'
 import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from './strength'
 import {
   createDemoDraft,
@@ -1222,6 +1223,28 @@ async function designForRoom(room: RoomAnalysis, draft: SurveyDraft): Promise<Ro
   })
 }
 
+/**
+ * A custom target named in the survey joins the saved room profile's saved
+ * targets. It never fails the save: on any problem the profile is returned as is.
+ */
+export async function keepSurveyCustomTarget(
+  profile: Profile,
+  draft: SurveyDraft,
+): Promise<Profile> {
+  const name = draft.customTargetName?.trim()
+  if (!name || !draft.roomTarget.custom || profile.correction.mode !== 'room') return profile
+  const result = saveRoomTargetAs(profile.correction.savedTargets ?? [], name, draft.roomTarget)
+  if (!result.ok) return profile
+  try {
+    return await api.profileSave({
+      ...profile,
+      correction: { ...profile.correction, savedTargets: result.list },
+    })
+  } catch {
+    return profile
+  }
+}
+
 function savedFromResult(
   result: RoomSaveResult,
   draft: SurveyDraft,
@@ -1706,7 +1729,8 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
         design: design.room,
         mic: micFor(draft, importedMicText),
       })
-      return savedFromResult(result, draft, analysis, design)
+      const profile = await keepSurveyCustomTarget(result.profile, draft)
+      return savedFromResult({ ...result, profile }, draft, analysis, design)
     },
   }
   return createMockSurveyEngine({ ...options, providers })

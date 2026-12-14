@@ -151,7 +151,7 @@ export type SurveyAction =
   | { type: 'convergence'; convergence: SurveyState['convergence'] }
   | { type: 'setTargetPreset'; preset: TargetPresetId }
   | { type: 'setTargetValues'; values: TargetValues }
-  | { type: 'setRoomTarget'; target: RoomTarget }
+  | { type: 'setRoomTarget'; target: RoomTarget; customName?: string }
   | { type: 'setCompareTarget'; choice: string }
   | { type: 'setCorrection'; patch: Partial<CorrectionSettings> }
   | { type: 'designProgress'; progress: number }
@@ -782,7 +782,11 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'setRoomTarget':
       return withDraft(
         { ...state, design: null, verification: null },
-        { ...state.draft, roomTarget: normalizeRoomTarget(action.target) },
+        {
+          ...state.draft,
+          roomTarget: normalizeRoomTarget(action.target),
+          customTargetName: action.customName?.trim() || undefined,
+        },
       )
     case 'setCompareTarget':
       // Only what is compared changes; the design stays.

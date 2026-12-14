@@ -24,9 +24,10 @@ export function TargetStep({ state, engine }: StepProps) {
         baseName={
           catalog?.find((card) => card.id === target.preset)?.name ?? roomPresetName(target.preset)
         }
-        // The room profile does not exist yet, so saving picks the target for this design.
-        onSave={async (_name, custom) => {
-          engine.setRoomTarget(custom)
+        // The room profile does not exist yet: the survey keeps the name and adds
+        // the target to the room's saved targets when it saves the profile.
+        onSave={async (name, custom) => {
+          engine.setRoomTarget(custom, name)
           setEditing(false)
         }}
         onCancel={() => setEditing(false)}
