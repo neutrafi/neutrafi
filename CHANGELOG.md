@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Find your speakers by holding the mic at each speaker's grille. The desktop places both speakers from the clicks, and Swap channels plays each speaker's sound on the right side.
 - With live locating, a spot is measured by itself once the mic holds still inside the next ring, and the phone ticks when it enters the ring. A spot that moved, clipped or had noisy bass is measured once more, then you choose Retry or Skip.
 - Refine a saved room measurement: add spots later from All set or the Calibrate hub without repeating setup or finding the speakers. The same room profile is updated.
+- Calibrate a phone's microphone against your measurement mic from Setup: three pairs of recordings at one spot make a calibration file, saved under the phone's name, so correction with that phone can cover the full range.
+- Set your levels works with the phone as the mic: the phone hears the test sound through its live locating stream.
+- Live locating works with a wired measurement mic on the Mac too, not only with the phone.
+- The desktop and the phone show how far a phone recording has got.
 
 ### Changed
 
@@ -34,3 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Android phones record measurements from the unprocessed microphone source when the phone offers it.
 - The phone's Calibrate screen shows the real microphone permission instead of "Demo capture".
 - On macOS the volume OSD and the menu bar popover show on whichever desktop or full-screen app is active, also after Neutrafi has run for a long time.
+- A custom target named during the survey is kept in the room profile's saved targets.
+- A resumed survey draws the measuring rings around the seat that was measured, not at their default positions.
+- After the phone reconnects, live locating keeps the speakers it found and does not ask for the grille holds again.
+- A phone survey no longer picks up the default measurement mic's calibration file.
