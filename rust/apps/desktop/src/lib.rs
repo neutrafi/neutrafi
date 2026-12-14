@@ -5,6 +5,7 @@
 //! server against an active survey without starting a GUI or an audio device.
 
 pub mod live_tracking;
+pub mod phone_level;
 pub mod survey_ingest;
 pub mod survey_link;
 pub mod survey_session;

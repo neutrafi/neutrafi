@@ -37,12 +37,13 @@ pub use app_taps::{AppControls, AppLevel};
 pub use group::{group_playing, GroupDestination, GroupError, GroupSession};
 pub use measurement::{
     default_output_uid, level_check, level_check_with, list_input_devices, output_channel_count,
-    permission_status, play_sweep, request_permission, AnalysisSummary, CancelToken, CapturePlan,
-    CaptureSink, InputDevice, LevelCheckConfig, LevelCheckResult, LiveTapHook, MeasureConfig,
-    MeasureError, MeasureStage, MeasureWarning, MeasurementResult, MeasurementSession, OutputRoute,
-    PermissionStatus, PlaybackBackend, PlaybackOptions, PlaybackPlan, SessionControl, SessionEvent,
-    SessionOptions, SpectrumPoint, SweepPlaybackConfig, SweepPlaybackResult, TakeResult,
-    TransportType, DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
+    permission_status, play_noise_burst, play_sweep, request_permission, AnalysisSummary,
+    CancelToken, CapturePlan, CaptureSink, InputDevice, LevelCheckConfig, LevelCheckResult,
+    LiveTapHook, MeasureConfig, MeasureError, MeasureStage, MeasureWarning, MeasurementResult,
+    MeasurementSession, NoiseBurstConfig, OutputRoute, PermissionStatus, PlaybackBackend,
+    PlaybackOptions, PlaybackPlan, SessionControl, SessionEvent, SessionOptions, SpectrumPoint,
+    SweepPlaybackConfig, SweepPlaybackResult, TakeResult, TransportType,
+    DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
 };
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};

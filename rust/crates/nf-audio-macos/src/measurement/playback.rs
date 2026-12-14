@@ -328,6 +328,91 @@ pub fn play_sweep(
     })
 }
 
+/// A pink-noise burst for the phone level check: silence, the burst, silence.
+#[derive(Clone, Debug)]
+pub struct NoiseBurstConfig {
+    /// Core Audio UID of the playback device.
+    pub output_uid: String,
+    pub sample_rate: u32,
+    /// RMS level of the burst relative to full scale.
+    pub level_dbfs: f32,
+    pub burst_s: f64,
+    /// Silence before and after the burst.
+    pub pad_s: f64,
+}
+
+/// Play [`NoiseBurstConfig`] once on the output route in `options`
+/// (channel 0 when none). Blocks for its length, suspending and restoring the
+/// live tap like [`play_sweep`].
+pub fn play_noise_burst(
+    config: &NoiseBurstConfig,
+    mut options: PlaybackOptions,
+) -> Result<(), MeasureError> {
+    if !config.level_dbfs.is_finite() || !(-60.0..=0.0).contains(&config.level_dbfs) {
+        return Err(MeasureError::InvalidConfig(
+            "level must be between -60 and 0 dBFS".to_string(),
+        ));
+    }
+    if !config.burst_s.is_finite() || !(0.25..=10.0).contains(&config.burst_s) {
+        return Err(MeasureError::InvalidConfig(
+            "burst must be between 0.25 and 10 s".to_string(),
+        ));
+    }
+    if !config.pad_s.is_finite() || !(0.0..=2.0).contains(&config.pad_s) {
+        return Err(MeasureError::InvalidConfig(
+            "padding must be between 0 and 2 s".to_string(),
+        ));
+    }
+    if !(8_000..=384_000).contains(&config.sample_rate) {
+        return Err(MeasureError::InvalidConfig(format!(
+            "sample rate {} is outside 8000-384000 Hz",
+            config.sample_rate
+        )));
+    }
+    let pad = frames(config.pad_s, config.sample_rate);
+    let burst = frames(config.burst_s, config.sample_rate);
+    let noise = super::pink_noise(burst, config.sample_rate, 0x5eed);
+    // Same scaling as the wired level check: RMS at `level_dbfs`.
+    let rms = (noise
+        .iter()
+        .map(|s| f64::from(*s) * f64::from(*s))
+        .sum::<f64>()
+        / burst.max(1) as f64)
+        .sqrt();
+    let gain = f64::from(10.0_f32.powf(config.level_dbfs / 20.0)) / rms.max(1.0e-9);
+    let total_frames = pad + burst + pad;
+    let mut playback = vec![0.0_f32; total_frames];
+    for (index, sample) in noise.iter().enumerate() {
+        playback[pad + index] = (f64::from(*sample) * gain) as f32;
+    }
+    let mut plan = PlaybackPlan {
+        output_uid: config.output_uid.clone(),
+        output_channel: 0,
+        output_route: super::OutputRoute::Channel(0),
+        sample_rate: config.sample_rate,
+        total_frames,
+        pre_roll_frames: pad,
+        sweep_frames: burst,
+        tail_frames: pad,
+        playback,
+        second_playback: None,
+        second_channel: 0,
+        looping: false,
+    };
+    if let Some(route) = options.route.take() {
+        route.validate(1024)?;
+        plan.output_route = route;
+    }
+    let hook = options.hook.take();
+    let mut backend = options.backend.take().unwrap_or_else(default_backend);
+    let mut guard = HookGuard::suspend(hook)?;
+    let cancel = options.cancel.take().unwrap_or_default();
+    let outcome = backend.play(&plan, &cancel);
+    backend.stop();
+    guard.restore();
+    outcome.map(|_| ())
+}
+
 /// A looping two-channel click train for live locating.
 #[derive(Clone, Debug)]
 pub struct ClickTrainConfig {
@@ -731,6 +816,47 @@ mod tests {
         assert_eq!(result.total_frames, 14_400);
         assert_eq!(plan_frames.load(Ordering::SeqCst), 14_400);
         assert_eq!(result.start_host_time_ns, Some(123_456_789));
+    }
+
+    #[test]
+    fn a_noise_burst_is_padded_and_restores_the_hook() {
+        let hook = Arc::new(FakeHook::new());
+        let plan_frames = Arc::new(AtomicUsize::new(0));
+        let fake = FakePlayback {
+            plans: Arc::clone(&plan_frames),
+            ..FakePlayback::default()
+        };
+        play_noise_burst(
+            &NoiseBurstConfig {
+                output_uid: "output-uid".to_string(),
+                sample_rate: 48_000,
+                level_dbfs: -20.0,
+                burst_s: 0.5,
+                pad_s: 0.25,
+            },
+            PlaybackOptions::new()
+                .with_backend(Box::new(fake))
+                .with_hook(Arc::clone(&hook) as Arc<dyn LiveTapHook>),
+        )
+        .unwrap();
+        assert_eq!(hook.suspend_count(), 1);
+        assert_eq!(hook.restore_count(), 1);
+        assert_eq!(plan_frames.load(Ordering::SeqCst), 48_000);
+    }
+
+    #[test]
+    fn a_noise_burst_rejects_a_bad_level() {
+        let result = play_noise_burst(
+            &NoiseBurstConfig {
+                output_uid: "output-uid".to_string(),
+                sample_rate: 48_000,
+                level_dbfs: 3.0,
+                burst_s: 0.5,
+                pad_s: 0.25,
+            },
+            PlaybackOptions::new().with_backend(Box::new(FakePlayback::default())),
+        );
+        assert!(result.is_err());
     }
 
     #[test]

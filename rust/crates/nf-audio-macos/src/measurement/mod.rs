@@ -50,9 +50,10 @@ pub use diagnostics::{
 };
 pub use drift::DriftEstimate as ClockDrift;
 pub use playback::{
-    play_sweep, start_click_train, ClickTrainConfig, ClickTrainPlayer, PlaybackBackend,
-    PlaybackOptions, PlaybackPlan, SweepPlaybackConfig, SweepPlaybackResult,
-    DEFAULT_CLICK_LEVEL_DBFS, DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
+    play_noise_burst, play_sweep, start_click_train, ClickTrainConfig, ClickTrainPlayer,
+    NoiseBurstConfig, PlaybackBackend, PlaybackOptions, PlaybackPlan, SweepPlaybackConfig,
+    SweepPlaybackResult, DEFAULT_CLICK_LEVEL_DBFS, DEFAULT_PLAYBACK_LEVEL_DBFS,
+    DEFAULT_PLAYBACK_PRE_ROLL_S,
 };
 
 /// Sample rate R1 ships with. Other rates are accepted for bench work.
