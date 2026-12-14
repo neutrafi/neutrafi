@@ -28,7 +28,7 @@ function flatten(node: TestNode, out: Tree): void {
   for (const child of node.children) flatten(child, out);
 }
 
-function renderView(view: RemoteView, position?: PositionUpdate) {
+function renderView(view: RemoteView, position?: PositionUpdate, captureProgress?: number) {
   const root: Root = createRoot();
   const sent: RemoteAction[] = [];
   act(() => {
@@ -39,6 +39,8 @@ function renderView(view: RemoteView, position?: PositionUpdate) {
         onAction={(action) => {
           sent.push(action);
         }}
+        recording={captureProgress !== undefined}
+        captureProgress={captureProgress}
       />,
     );
   });
@@ -182,6 +184,12 @@ describe('remote survey screens', () => {
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'choose_area', value: { area: 'sofa' } },
     ]);
+  });
+
+  test('measure shows how far the recording is while the phone records', () => {
+    const view = viewOf('measure', { title: 'Measure', status: 'Hold still…', spots: { captured: 2, max: 15 }, rings: [] }, []);
+    expect(renderView(view, undefined, 42).texts).toContain('Recording · 42 %');
+    expect(renderView(view).texts.some((text) => text.startsWith('Recording'))).toBe(false);
   });
 
   test('measure draws the map, status, spots counter and the offered buttons', () => {

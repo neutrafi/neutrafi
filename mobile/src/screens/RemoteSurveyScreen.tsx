@@ -17,6 +17,7 @@ import {
   Dot,
   Eyebrow,
   Meta,
+  Meter,
   Screen,
   StatusBadge,
   Title,
@@ -424,10 +425,12 @@ function MeasureView({
   data,
   position,
   recording,
+  captureProgress,
 }: {
   data: Record<string, unknown>;
   position: PositionUpdate | null;
   recording: boolean;
+  captureProgress: number;
 }) {
   const { theme } = useTheme();
   const status = asString(data.status);
@@ -474,6 +477,12 @@ function MeasureView({
             <Text style={{ color: theme.signal.live, fontSize: 12, fontWeight: '600' }}>Settled</Text>
           ) : null}
         </View>
+        {recording ? (
+          <View style={{ gap: 6 }}>
+            <Meter value={captureProgress / 100} accent height={8} />
+            <Meta>{`Recording · ${Math.round(captureProgress)} %`}</Meta>
+          </View>
+        ) : null}
       </Card>
     </>
   );
@@ -886,12 +895,15 @@ export function RemoteSurveyView({
   position,
   onAction,
   recording = false,
+  captureProgress = 0,
 }: {
   view: RemoteView;
   position: PositionUpdate | null;
   onAction: (action: RemoteAction) => void;
   /** The phone is recording a sweep; nothing may tick or buzz. */
   recording?: boolean;
+  /** How far the recording is, 0–100. */
+  captureProgress?: number;
 }) {
   const data = asRecord(view.data);
   const title = asString(data.title);
@@ -934,7 +946,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <MeasureView data={data} position={position} recording={recording} />
+          <MeasureView data={data} position={position} recording={recording} captureProgress={captureProgress} />
         </>
       );
       break;
@@ -997,7 +1009,7 @@ export function RemoteSurveyView({
 
 /** The calibration tab while the desktop drives a survey through `remote_view`. */
 export function RemoteSurveyScreen() {
-  const { remoteView, remotePosition, sendRemoteAction, surveyView } = useApp();
+  const { remoteView, remotePosition, sendRemoteAction, surveyView, captureProgress } = useApp();
   if (!remoteView) return null;
   return (
     <RemoteSurveyView
@@ -1005,6 +1017,7 @@ export function RemoteSurveyScreen() {
       position={remotePosition}
       onAction={sendRemoteAction}
       recording={surveyView === 'capturing'}
+      captureProgress={captureProgress}
     />
   );
 }
