@@ -391,6 +391,7 @@ pub async fn measure_level_check(
     #[cfg(target_os = "macos")]
     {
         tauri::async_runtime::spawn_blocking(move || {
+            let _pause = crate::wired_tracking::pause_for_sweep(&app);
             let config = request.into_config()?;
             let hook = build_hook(&app, true)?;
             level_check_with(
@@ -468,6 +469,8 @@ pub async fn measure_start(
                 ));
             }
         }
+        // Wired live locating: the clicks stop for the sweep and restart after it.
+        let pause = crate::wired_tracking::pause_for_sweep(&app);
         let hook = build_hook(&app, !keep_processing)?;
         let mut active = ACTIVE_JOB
             .lock()
@@ -492,7 +495,10 @@ pub async fn measure_start(
         let pump_id = job_id.clone();
         std::thread::Builder::new()
             .name("nf-measure-events".to_string())
-            .spawn(move || pump_events(app, pump_id, session, capture_target, capture_metadata))
+            .spawn(move || {
+                let _pause = pause;
+                pump_events(app, pump_id, session, capture_target, capture_metadata)
+            })
             .map_err(|error| {
                 clear_active(&job_id);
                 CommandError::internal(format!("cannot start measurement event pump: {error}"))

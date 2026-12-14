@@ -19,6 +19,7 @@ mod remote_commands;
 mod room_commands;
 mod tray;
 mod volume_control;
+mod wired_tracking;
 
 use correction_commands::CorrectionControl;
 use nf_apo::{export, parse};
@@ -675,6 +676,7 @@ fn main() {
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
             app.manage(store.clone());
+            app.manage(wired_tracking::WiredTracking::default());
             app.manage(eq_library_commands::EqLibraryStore::new(
                 app.path().app_data_dir()?.join("eq-library"),
             ));
@@ -795,6 +797,7 @@ fn main() {
             remote_commands::room_tracking_hold,
             remote_commands::room_phone_level_check,
             remote_commands::room_tracking_stop,
+            wired_tracking::room_tracking_start_wired,
             remote_commands::remote_view_publish,
             remote_commands::remote_view_clear,
             host_commands::host_app_info,

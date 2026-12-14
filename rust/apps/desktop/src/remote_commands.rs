@@ -109,7 +109,7 @@ pub struct RemoteError {
 }
 
 impl RemoteError {
-    fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self {
             code: code.into(),
             message: message.into(),
@@ -655,7 +655,7 @@ impl RemoteManager {
         }) else {
             return;
         };
-        let started = start_clicks(app, channels);
+        let started = start_clicks(app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ);
         let Ok(mut slot) = self.tracking.lock() else {
             return;
         };
@@ -1218,9 +1218,10 @@ pub fn room_tracking_start(
         .map_err(|error| RemoteError::new("remote.tracking.stream", error.to_string()))?;
     #[cfg(target_os = "macos")]
     {
-        let clicks = start_clicks(&app, channels).inspect_err(|_| {
-            server.stop_mic_stream(&survey.survey_id, stream_no);
-        })?;
+        let clicks = start_clicks(&app, channels, nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ)
+            .inspect_err(|_| {
+                server.stop_mic_stream(&survey.survey_id, stream_no);
+            })?;
         *slot = Some(TrackingSession {
             survey_id: survey.survey_id,
             stream_no,
@@ -1251,6 +1252,10 @@ pub fn room_tracking_hold(app: AppHandle, speaker: usize) -> Result<(), RemoteEr
             "Hold the left (0) or right (1) speaker.",
         ));
     }
+    // A wired mic's session takes the hold when one runs.
+    if crate::wired_tracking::hold(&app, speaker) {
+        return Ok(());
+    }
     let manager = manager(&app)?;
     let slot = manager
         .tracking
@@ -1266,6 +1271,7 @@ pub fn room_tracking_hold(app: AppHandle, speaker: usize) -> Result<(), RemoteEr
 /// Stop live locating: the clicks, the mic stream and the phone's dot.
 #[tauri::command]
 pub fn room_tracking_stop(app: AppHandle) -> Result<(), RemoteError> {
+    crate::wired_tracking::stop(&app);
     manager(&app)?.stop_tracking();
     Ok(())
 }
@@ -1443,7 +1449,7 @@ fn tracking_sink(app: &AppHandle, server: &Arc<RemoteServer>, survey_id: &str) -
 
 /// Stop the clicks, logging how playback ended.
 #[cfg(target_os = "macos")]
-fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
+pub(crate) fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
     if let Err(error) = clicks.stop() {
         eprintln!("click playback ended with an error: {error}");
     }
@@ -1451,9 +1457,10 @@ fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
 
 /// Loop the click train on the default output, with live processing suspended.
 #[cfg(target_os = "macos")]
-fn start_clicks(
+pub(crate) fn start_clicks(
     app: &AppHandle,
     [left_channel, right_channel]: [u16; 2],
+    sample_rate: u32,
 ) -> Result<nf_audio_macos::measurement::ClickTrainPlayer, RemoteError> {
     use nf_audio_macos::measurement::{
         start_click_train, ClickTrainConfig, PlaybackOptions, DEFAULT_CLICK_LEVEL_DBFS,
@@ -1468,7 +1475,7 @@ fn start_clicks(
             output_uid,
             left_channel,
             right_channel,
-            sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+            sample_rate,
             level_dbfs: DEFAULT_CLICK_LEVEL_DBFS,
         },
         PlaybackOptions::new().with_hook(hook),

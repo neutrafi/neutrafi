@@ -171,6 +171,15 @@ impl TrackingWorker {
         let _ = self.input.send(Input::Chunk(first_sample, samples));
     }
 
+    /// A sink that pushes chunks from another thread, such as a wired input's
+    /// drain thread. Chunks sent after the session ended are dropped.
+    pub fn chunk_sender(&self) -> impl FnMut(u64, Vec<f32>) + Send + 'static {
+        let input = self.input.clone();
+        move |first_sample, samples| {
+            let _ = input.send(Input::Chunk(first_sample, samples));
+        }
+    }
+
     /// Record a hold at `speaker`'s grille (0 left, 1 right) from the next chunk.
     pub fn hold(&self, speaker: usize) {
         let _ = self.input.send(Input::Hold(speaker));
@@ -701,6 +710,32 @@ mod tests {
             worker.push(index as u64 * 960, frame.to_vec());
         }
         assert!(worker.end_keeping("disconnected").is_none());
+    }
+
+    #[test]
+    fn chunk_sender_feeds_the_worker() {
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let sink: NoticeSink = {
+            let notices = Arc::clone(&notices);
+            Arc::new(move |notice| notices.lock().unwrap().push(notice.clone()))
+        };
+        let worker = TrackingWorker::start(
+            TrackingSetup {
+                sample_rate: FS,
+                speaker_height_m: 1.0,
+                ear_height_m: 1.1,
+            },
+            sink,
+        )
+        .expect("worker");
+        let mut send = worker.chunk_sender();
+        send(0, vec![0.0; 960]);
+        worker.end("done");
+
+        let notices = notices.lock().unwrap();
+        assert!(notices.contains(&TrackingNotice::Ended {
+            reason: "done".to_string()
+        }));
     }
 
     #[test]
