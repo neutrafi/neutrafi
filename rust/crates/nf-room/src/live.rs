@@ -636,6 +636,12 @@ impl LiveTracking {
         self.reacquiring = None;
     }
 
+    /// Whether both grille holds fitted, so live locating can run (also while
+    /// it re-anchors after a pause).
+    pub fn has_grille(&self) -> bool {
+        self.locator.is_some()
+    }
+
     /// The clicks restarted at an unknown phase; locate again from capture
     /// index `from_sample` on without new holds. Returns
     /// [`TrackingEvent::GrilleFailed`] when a grille hold was cut by the

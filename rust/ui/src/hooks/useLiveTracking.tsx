@@ -102,7 +102,8 @@ export function useLiveTrackingSession(
         })
         if (cancelled) return
         await trackingStart(undefined, undefined, swapped, outputPair)
-        if (!cancelled) setState({ ...IDLE, running: true })
+        // A start after a reconnect reports the kept grille before it returns.
+        if (!cancelled) setState((current) => ({ ...current, running: true }))
       } catch (error) {
         if (!cancelled) setState({ ...IDLE, error: message(error) })
       }

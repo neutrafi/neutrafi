@@ -12,7 +12,7 @@ use crate::AppState;
 use neutrafi_desktop::capture_store::CaptureChannel;
 use neutrafi_desktop::capture_store::RestoreFailure;
 use neutrafi_desktop::live_tracking::{
-    self, NoticeSink, TrackingNotice, TrackingSetup, TrackingWorker, TRACKING_EVENT,
+    self, KeptTracking, NoticeSink, TrackingNotice, TrackingSetup, TrackingWorker, TRACKING_EVENT,
 };
 use neutrafi_desktop::survey_link::{self, LinkError};
 use neutrafi_desktop::survey_session::{
@@ -430,7 +430,23 @@ impl RemoteBackend for DesktopRemoteBackend {
                 // Joining the worker and the click thread can take a moment;
                 // keep it off the connection task.
                 let reason = reason.to_string();
-                std::thread::spawn(move || session.end(&reason));
+                let manager = Arc::clone(manager);
+                std::thread::spawn(move || {
+                    #[cfg(target_os = "macos")]
+                    {
+                        let key = (session.survey_id.clone(), session.channels);
+                        if let Some(kept) = session.end_keeping(&reason) {
+                            if let Ok(mut slot) = manager.kept_tracking.lock() {
+                                *slot = Some((key.0, key.1, kept));
+                            }
+                        }
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = &manager;
+                        session.end(&reason);
+                    }
+                });
             }
         }
     }
@@ -463,6 +479,10 @@ struct RemoteManager {
     surveys: Arc<SurveyHub>,
     server: Mutex<Option<Arc<RemoteServer>>>,
     tracking: Mutex<Option<TrackingSession>>,
+    /// Locating kept when the phone's mic stream ended: survey id, speaker
+    /// channels and state. The next start for the same survey and channels
+    /// carries on without a new speaker check.
+    kept_tracking: Mutex<Option<(String, [u16; 2], KeptTracking)>>,
     /// Last remote view revision sent; each view must carry a higher one.
     view_revision: AtomicU64,
     on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
@@ -494,6 +514,19 @@ impl TrackingSession {
         if let Some(server) = self.server.upgrade() {
             server.clear_position();
         }
+    }
+
+    /// Like [`Self::end`], returning the locating state when the grille was found.
+    fn end_keeping(self, reason: &str) -> Option<KeptTracking> {
+        #[cfg(target_os = "macos")]
+        if let Some(clicks) = self.clicks {
+            stop_clicks(clicks);
+        }
+        let kept = self.worker.end_keeping(reason);
+        if let Some(server) = self.server.upgrade() {
+            server.clear_position();
+        }
+        kept
     }
 }
 
@@ -530,6 +563,7 @@ impl RemoteManager {
             surveys,
             server: Mutex::new(None),
             tracking: Mutex::new(None),
+            kept_tracking: Mutex::new(None),
             view_revision: AtomicU64::new(0),
             on_action: Arc::new(move |notice: &RemoteActionNotice| {
                 let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
@@ -560,6 +594,17 @@ impl RemoteManager {
             slot.take()
         } else {
             None
+        }
+    }
+
+    /// Take the kept locating state if it belongs to `survey_id` and `channels`.
+    fn take_kept(&self, survey_id: &str, channels: [u16; 2]) -> Option<KeptTracking> {
+        let mut slot = self.kept_tracking.lock().ok()?;
+        match slot.take() {
+            Some((id, kept_channels, kept)) if id == survey_id && kept_channels == channels => {
+                Some(kept)
+            }
+            _ => None,
         }
     }
 
@@ -1142,19 +1187,23 @@ pub fn room_tracking_start(
     if swapped == Some(true) {
         channels.swap(0, 1);
     }
+    let kept = manager.take_kept(&survey.survey_id, channels);
     manager.stop_tracking();
     let mut slot = manager
         .tracking
         .lock()
         .map_err(|_| RemoteError::new("remote.tracking", "The tracking state is unavailable."))?;
-    let worker = TrackingWorker::start(
-        TrackingSetup {
-            sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
-            speaker_height_m: heights[0],
-            ear_height_m: heights[1],
-        },
-        tracking_sink(&app, &server, &survey.survey_id),
-    )?;
+    let setup = TrackingSetup {
+        sample_rate: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+        speaker_height_m: heights[0],
+        ear_height_m: heights[1],
+    };
+    let sink = tracking_sink(&app, &server, &survey.survey_id);
+    // After a reconnect the kept grille carries on: no new speaker check.
+    let worker = match kept {
+        Some(kept) => TrackingWorker::start_kept(setup, sink, kept)?,
+        None => TrackingWorker::start(setup, sink)?,
+    };
     let stream_no = server
         .request_mic_stream(
             &survey.survey_id,

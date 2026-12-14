@@ -83,6 +83,23 @@ pub struct TrackingSetup {
     pub ear_height_m: f64,
 }
 
+/// A session's locating state kept after its mic stream ended, so a new
+/// stream can carry on without new grille holds.
+pub struct KeptTracking {
+    tracking: LiveTracking,
+    /// First stream sample after the last chunk the session saw.
+    next_sample: u64,
+    spacing_m: f64,
+    swapped: bool,
+}
+
+impl KeptTracking {
+    /// Speaker spacing from the kept grille, in metres.
+    pub fn spacing_m(&self) -> f64 {
+        self.spacing_m
+    }
+}
+
 /// Receives every notice on the worker thread.
 pub type NoticeSink = Arc<dyn Fn(&TrackingNotice) + Send + Sync>;
 
@@ -97,16 +114,52 @@ enum Input {
 /// One tracking session on its own thread. Dropping it ends the session.
 pub struct TrackingWorker {
     input: mpsc::Sender<Input>,
-    thread: Option<JoinHandle<()>>,
+    thread: Option<JoinHandle<Option<KeptTracking>>>,
 }
 
 impl TrackingWorker {
     /// Start a session with no holds yet.
     pub fn start(setup: TrackingSetup, sink: NoticeSink) -> std::io::Result<Self> {
+        let tracking = LiveTracking::new(
+            setup.sample_rate,
+            GRILLE_DISTANCE_M,
+            setup.speaker_height_m,
+            setup.ear_height_m,
+        );
+        Self::spawn(move |inputs| run(tracking, Carry::default(), inputs, sink))
+    }
+
+    /// Start from `kept`, as after a pause: no new holds. The new stream's
+    /// samples are numbered on after the kept ones, one second later, and
+    /// the grille is reported again first.
+    pub fn start_kept(
+        setup: TrackingSetup,
+        sink: NoticeSink,
+        kept: KeptTracking,
+    ) -> std::io::Result<Self> {
+        Self::spawn(move |inputs| {
+            sink(&TrackingNotice::Grille {
+                spacing_m: kept.spacing_m,
+                swapped: kept.swapped,
+            });
+            let mut tracking = kept.tracking;
+            tracking.pause();
+            let carry = Carry {
+                offset: kept.next_sample + u64::from(setup.sample_rate),
+                resuming: true,
+                grille: Some((kept.spacing_m, kept.swapped)),
+            };
+            run(tracking, carry, inputs, sink)
+        })
+    }
+
+    fn spawn(
+        body: impl FnOnce(mpsc::Receiver<Input>) -> Option<KeptTracking> + Send + 'static,
+    ) -> std::io::Result<Self> {
         let (input, inputs) = mpsc::channel();
         let thread = std::thread::Builder::new()
             .name("nf-live-tracking".to_string())
-            .spawn(move || run(setup, inputs, sink))?;
+            .spawn(move || body(inputs))?;
         Ok(Self {
             input,
             thread: Some(thread),
@@ -139,6 +192,16 @@ impl TrackingWorker {
         self.finish(reason);
     }
 
+    /// End the session like [`Self::end`] and return its locating state when
+    /// the grille was found, so a later stream can carry on.
+    pub fn end_keeping(mut self, reason: &str) -> Option<KeptTracking> {
+        let _ = self.input.send(Input::End(reason.to_string()));
+        self.thread
+            .take()
+            .and_then(|thread| thread.join().ok())
+            .flatten()
+    }
+
     fn finish(&mut self, reason: &str) {
         let _ = self.input.send(Input::End(reason.to_string()));
         if let Some(thread) = self.thread.take() {
@@ -153,18 +216,35 @@ impl Drop for TrackingWorker {
     }
 }
 
-fn run(setup: TrackingSetup, inputs: mpsc::Receiver<Input>, sink: NoticeSink) {
-    let mut tracking = LiveTracking::new(
-        setup.sample_rate,
-        GRILLE_DISTANCE_M,
-        setup.speaker_height_m,
-        setup.ear_height_m,
-    );
+/// What a run carries over from a kept session.
+#[derive(Default)]
+struct Carry {
+    /// Added to every chunk's first sample.
+    offset: u64,
+    /// Re-anchor at the first chunk.
+    resuming: bool,
+    /// Spacing and wiring of the grille found so far.
+    grille: Option<(f64, bool)>,
+}
+
+fn run(
+    mut tracking: LiveTracking,
+    carry: Carry,
+    inputs: mpsc::Receiver<Input>,
+    sink: NoticeSink,
+) -> Option<KeptTracking> {
     // A resume anchors at the first chunk after it.
-    let mut resuming = false;
+    let Carry {
+        offset,
+        mut resuming,
+        mut grille,
+    } = carry;
+    let mut next_sample = offset;
     for input in inputs {
         match input {
             Input::Chunk(start, samples) => {
+                let start = start + offset;
+                next_sample = next_sample.max(start + samples.len() as u64);
                 if std::mem::take(&mut resuming) {
                     if let Some(event) = tracking.resume(start) {
                         sink(&notice(event));
@@ -172,10 +252,23 @@ fn run(setup: TrackingSetup, inputs: mpsc::Receiver<Input>, sink: NoticeSink) {
                 }
                 let samples: Vec<f64> = samples.into_iter().map(f64::from).collect();
                 for event in tracking.push(start, &samples) {
+                    match event {
+                        TrackingEvent::Grille {
+                            grille: found,
+                            spacing_m,
+                        } => {
+                            grille = Some((spacing_m, found.swapped));
+                        }
+                        TrackingEvent::GrilleFailed => grille = None,
+                        _ => {}
+                    }
                     sink(&notice(event));
                 }
             }
-            Input::Hold(speaker) => tracking.start_hold(speaker),
+            Input::Hold(speaker) => {
+                grille = None;
+                tracking.start_hold(speaker);
+            }
             Input::Pause => {
                 resuming = false;
                 tracking.pause();
@@ -183,10 +276,26 @@ fn run(setup: TrackingSetup, inputs: mpsc::Receiver<Input>, sink: NoticeSink) {
             Input::Resume => resuming = true,
             Input::End(reason) => {
                 sink(&TrackingNotice::Ended { reason });
-                return;
+                return kept(tracking, next_sample, grille);
             }
         }
     }
+    kept(tracking, next_sample, grille)
+}
+
+/// The kept state, only when live locating had its grille.
+fn kept(
+    tracking: LiveTracking,
+    next_sample: u64,
+    grille: Option<(f64, bool)>,
+) -> Option<KeptTracking> {
+    let (spacing_m, swapped) = grille?;
+    tracking.has_grille().then_some(KeptTracking {
+        tracking,
+        next_sample,
+        spacing_m,
+        swapped,
+    })
 }
 
 fn notice(event: TrackingEvent) -> TrackingNotice {
@@ -470,6 +579,128 @@ mod tests {
             serde_json::to_value(TrackingNotice::Resumed { moved_m: None }).expect("json"),
             serde_json::json!({ "kind": "resumed", "movedM": null })
         );
+    }
+
+    #[test]
+    fn a_kept_session_carries_on_a_new_stream_without_holds() {
+        let scenario = Scenario::living_room();
+        let seat = scenario.seat_cluster()[0];
+        let pause = 5 * FS as usize + 3_137;
+        let stream = phone_stream(&scenario, seat, pause);
+        let left = scenario.speaker(Speaker::Left);
+        let setup = TrackingSetup {
+            sample_rate: FS,
+            speaker_height_m: left.z,
+            ear_height_m: scenario.seat.z,
+        };
+        let notices_a = Arc::new(Mutex::new(Vec::new()));
+        let sink_a: NoticeSink = {
+            let notices = Arc::clone(&notices_a);
+            Arc::new(move |notice| notices.lock().unwrap().push(notice.clone()))
+        };
+        let worker_a = TrackingWorker::start(setup, sink_a).expect("worker a");
+
+        let period = ClickSchedule::new(FS).period_samples;
+        let capture = |playback: f64| (playback * (1.0 + 50e-6)) as usize - 7_777;
+        let pause_at = capture(35.5 * period);
+        for (index, frame) in stream.chunks(960).enumerate() {
+            let start = index * 960;
+            if start >= pause_at {
+                break;
+            }
+            if start == 960 {
+                worker_a.hold(0);
+            }
+            if start == (11.5 * period) as usize / 960 * 960 {
+                worker_a.hold(1);
+            }
+            worker_a.push(start as u64, frame.to_vec());
+        }
+        let kept = worker_a.end_keeping("disconnected").expect("kept");
+        let kept_spacing = kept.spacing_m();
+        assert!((kept_spacing - 2.0).abs() <= 0.02, "spacing {kept_spacing}");
+
+        let notices_b = Arc::new(Mutex::new(Vec::new()));
+        let sink_b: NoticeSink = {
+            let notices = Arc::clone(&notices_b);
+            Arc::new(move |notice| notices.lock().unwrap().push(notice.clone()))
+        };
+        let worker_b = TrackingWorker::start_kept(setup, sink_b, kept).expect("worker b");
+
+        let resume_at = capture(35.0 * period + pause as f64 - 0.25 * f64::from(FS));
+        let mut first_b = None;
+        for (index, frame) in stream.chunks(960).enumerate() {
+            let start = index * 960;
+            if start < resume_at {
+                continue;
+            }
+            let first = *first_b.get_or_insert(start);
+            worker_b.push((start - first) as u64, frame.to_vec());
+        }
+        worker_b.end("stopped");
+
+        let notices = notices_b.lock().unwrap();
+        let TrackingNotice::Grille { spacing_m, swapped } = notices[0] else {
+            panic!("first is not a grille: {:?}", notices[0]);
+        };
+        assert!((spacing_m - 2.0).abs() <= 0.02, "spacing {spacing_m}");
+        assert!(!swapped);
+        assert!(
+            !notices
+                .iter()
+                .any(|notice| matches!(notice, TrackingNotice::Held { .. })),
+            "holds again: {notices:?}"
+        );
+        let resumed: Vec<usize> = notices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, notice)| {
+                matches!(notice, TrackingNotice::Resumed { .. }).then_some(index)
+            })
+            .collect();
+        let [index] = resumed[..] else {
+            panic!("resumed at {resumed:?}");
+        };
+        let TrackingNotice::Resumed {
+            moved_m: Some(moved_m),
+        } = notices[index]
+        else {
+            panic!("no distance: {:?}", notices[index]);
+        };
+        println!("kept session: moved {moved_m:.4} m");
+        assert!(moved_m < 0.02, "moved {moved_m}");
+        assert!(
+            notices[index..]
+                .iter()
+                .any(|notice| matches!(notice, TrackingNotice::Position(p) if p.dot.is_some())),
+            "no dot after the resume"
+        );
+    }
+
+    #[test]
+    fn a_session_without_a_grille_keeps_nothing() {
+        let scenario = Scenario::living_room();
+        let seat = scenario.seat_cluster()[0];
+        let stream = phone_stream(&scenario, seat, 0);
+        let left = scenario.speaker(Speaker::Left);
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let sink: NoticeSink = {
+            let notices = Arc::clone(&notices);
+            Arc::new(move |notice| notices.lock().unwrap().push(notice.clone()))
+        };
+        let worker = TrackingWorker::start(
+            TrackingSetup {
+                sample_rate: FS,
+                speaker_height_m: left.z,
+                ear_height_m: scenario.seat.z,
+            },
+            sink,
+        )
+        .expect("worker");
+        for (index, frame) in stream.chunks(960).enumerate().take(10) {
+            worker.push(index as u64 * 960, frame.to_vec());
+        }
+        assert!(worker.end_keeping("disconnected").is_none());
     }
 
     #[test]
