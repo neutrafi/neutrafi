@@ -16,6 +16,7 @@ import * as api from '@/lib/api'
 import { MIC_FILES, type MicSource } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
+import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
 /* ------------------------------------------------------------------ */
 /* Step 1 — Confirm your setup                                         */
@@ -424,6 +425,14 @@ export function SetupStep({ state, engine }: StepProps) {
           </div>
         </Details>
 
+        {phoneMic && api.isTauri && (
+          <PhoneCalibrationPanel
+            state={state}
+            phoneName={phoneName}
+            library={micImport.library}
+            importText={micImport.importText}
+          />
+        )}
         {!phoneMic && (
           <Panel title="Microphone access" right={checking ? 'checking' : permissionLabel}>
             <div className="flex items-start gap-2">
