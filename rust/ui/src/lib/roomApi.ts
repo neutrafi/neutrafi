@@ -1189,7 +1189,7 @@ export function mergeSpotChannels(
   }))
 }
 
-function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
+export function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisResult {
   const measured = room.magnitude.map((point) => ({ hz: point.hz, db: point.db }))
   const left = room.channels?.left?.magnitude ?? measured
   const right = room.channels?.right?.magnitude ?? measured

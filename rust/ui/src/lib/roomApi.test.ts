@@ -9,9 +9,11 @@ import {
   outputChannelFor,
   weakestBandSnr,
   mergeSpotChannels,
+  adaptAnalysis,
 } from './roomApi'
 import type { MeasureTake } from './measureApi'
 import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
+import { createDraft } from '@/lib/survey'
 
 function handles(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `survey-a/p${index}/left`)
@@ -145,5 +147,26 @@ describe('outputChannelFor', () => {
     expect(outputChannelFor('left', 2, true)).toBe(3)
     expect(outputChannelFor('right', 2, true)).toBe(2)
     expect(outputChannelFor('both', 2, true)).toBe(2)
+  })
+})
+
+describe('spatial average (positioning rule R1, R2)', () => {
+  it('ignores where the spots are', async () => {
+    const room = await roomAnalyzeCaptures({
+      surveyId: 'survey-r1',
+      handles: ['a', 'b', 'c', 'd', 'e'],
+    })
+    const draft = createDraft()
+    const moved = {
+      ...draft,
+      points: draft.points
+        .map((point, index) => ({ ...point, x: point.x + index * 0.37, y: 5 - point.y }))
+        .reverse(),
+    }
+    const before = adaptAnalysis(room, draft)
+    const after = adaptAnalysis(room, moved)
+    expect(after.average).toStrictEqual(before.average)
+    expect(after.measuredLeft).toStrictEqual(before.measuredLeft)
+    expect(after.measuredRight).toStrictEqual(before.measuredRight)
   })
 })
