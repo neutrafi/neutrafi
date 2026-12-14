@@ -87,7 +87,7 @@ test('walks the one survey flow from setup to apply', async ({ page }) => {
   await expect(page.getByTestId('hub-room')).toContainText('Verified')
 })
 
-test('a phone microphone skips the level step and opens the pairing sheet', async ({ page }) => {
+test('a phone microphone opens the pairing sheet and checks its level', async ({ page }) => {
   await startSurvey(page)
   await page.getByTestId('setup-change').click()
   const setupSheet = page.getByTestId('change-setup-sheet')
@@ -104,7 +104,13 @@ test('a phone microphone skips the level step and opens the pairing sheet', asyn
   await expect(sheet).toHaveCount(0)
   await expect(page.getByTestId('phone-mic-status')).toContainText('Waiting for your phone')
   await page.getByTestId('survey-primary').click()
-  // Levels is skipped.
+  // A phone mic checks its level too.
+  await expect(page.getByRole('heading', { level: 1, name: 'Set your levels' })).toBeVisible()
+  await expect(page.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'volume')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+  await expect(page.getByTestId('level-result')).toBeVisible()
+  await page.getByTestId('survey-primary').click()
   await expect(page.getByRole('heading', { level: 1, name: 'Where do you listen?' })).toBeVisible()
   await expect(sheet).toHaveCount(0)
 })

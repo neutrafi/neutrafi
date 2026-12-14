@@ -193,6 +193,40 @@ describe('LevelStep prompts', () => {
       ),
     ).not.toBeInTheDocument()
   })
+
+  it('offers to go on without a check when the phone cannot stream', async () => {
+    const user = userEvent.setup()
+    const base = createDraft()
+    const draft: SurveyDraft = {
+      ...base,
+      setup: { ...base.setup, input: 'UMIK-1', inputUid: 'mock-umik-1', micSource: 'phone' },
+      micId: 'native',
+      importedMic: null,
+    }
+    const state: SurveyState = {
+      ...createInitialState(draft),
+      inputs: [...MOCK_INPUT_DEVICES],
+      permission: 'authorized',
+    }
+    const engine = {
+      getState: () => ({ ...state, error: 'no stream' }),
+      subscribe: () => () => {},
+      checkLevel: vi.fn().mockResolvedValue(undefined),
+      setLevelState: vi.fn(),
+    } as unknown as SurveyEngine
+    render(<LevelStep state={state} engine={engine} />)
+
+    await user.click(screen.getByTestId('level-next'))
+    expect(screen.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+    expect(await screen.findByTestId('level-skip-phone')).toBeInTheDocument()
+    expect(screen.getByText('Continue without a level check')).toBeInTheDocument()
+    expect(
+      screen.getByText('The phone checks the level only while live locating runs.'),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByTestId('level-skip-phone'))
+    expect(engine.setLevelState).toHaveBeenCalledWith('good')
+  })
 })
 
 describe('LevelStep result cards', () => {

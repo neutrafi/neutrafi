@@ -14,8 +14,8 @@ export const STEP_INDEX: Record<SurveyStepId, number> = {
   apply: 9,
 }
 
-/** Steps that only matter when the microphone is an input on this Mac. */
-const DEVICE_MIC_ONLY: ReadonlyArray<number> = [STEP_INDEX.levels]
+/** Steps that only matter when the microphone is an input on this Mac (none: a phone checks its level through its stream). */
+const DEVICE_MIC_ONLY: ReadonlyArray<number> = []
 
 /** The step indexes the survey walks through, in order. */
 export function stepPath(draft: Pick<SurveyDraft, 'setup'>): number[] {

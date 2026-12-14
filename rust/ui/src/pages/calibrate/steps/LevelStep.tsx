@@ -309,6 +309,20 @@ export function LevelStep({ state, engine }: StepProps) {
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                         Test again
                       </Button>
+                      {state.draft.setup.micSource === 'phone' && (
+                        <>
+                          <Hint>The phone checks the level only while live locating runs.</Hint>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="mt-2"
+                            onClick={() => engine.setLevelState('good')}
+                            data-testid="level-skip-phone"
+                          >
+                            Continue without a level check
+                          </Button>
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

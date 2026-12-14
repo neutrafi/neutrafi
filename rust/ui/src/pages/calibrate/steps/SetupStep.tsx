@@ -312,7 +312,7 @@ export function SetupStep({ state, engine }: StepProps) {
               data-testid="mic-source-note"
             >
               {phoneMic
-                ? 'You will pair your phone before the first position, and it records each sweep. The microphone panel and the level step are skipped. Phone microphones are not reference grade.'
+                ? 'You will pair your phone before the first position, and it records each sweep. The level check uses its live stream. Phone microphones are not reference grade.'
                 : 'Use a measurement microphone connected to this Mac, such as a UMIK-1 or an audio interface input.'}
             </p>
             {micImport.importError && (

@@ -1297,6 +1297,15 @@ function savedFromResult(
   }
 }
 
+/** The level check through the phone's mic stream (desktop only; needs live locating). */
+export async function roomPhoneLevelCheck(request: {
+  outputChannel: number | null
+  levelDbfs: number
+  sampleRate: number
+}): Promise<MeasureLevelCheck> {
+  return invoke<MeasureLevelCheck>('room_phone_level_check', { request })
+}
+
 function levelReadingFrom(check: MeasureLevelCheck): LevelReading {
   const noiseFloorDb = check.noiseFloorDbfs ?? -70
   const snrDb = check.snrDb ?? Math.max(0, check.rmsDbfs - noiseFloorDb)
@@ -1711,6 +1720,16 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
     requestPermission: () => measurementClient.requestPermission(),
     defaultOutput: () => measurementClient.defaultOutput(),
     async levelCheck(draft, onLevel) {
+      // A phone mic is checked through its stream; the browser preview keeps the mock below.
+      if (draft.setup.micSource === 'phone' && isTauri) {
+        return levelReadingFrom(
+          await roomPhoneLevelCheck({
+            outputChannel: outputChannelFor('left', draft.setup.outputPair ?? 0),
+            levelDbfs: testLevelDbfs(draft),
+            sampleRate: draft.setup.sampleRate || 48_000,
+          }),
+        )
+      }
       const check = await measurementClient.levelCheck(
         {
           outputUid: draft.setup.outputUid,

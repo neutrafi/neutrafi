@@ -27,7 +27,12 @@ test('a phone-mic survey walks setup, speakers, area and measure to results', as
   await expect(phone).toHaveAttribute('data-state', 'paired')
   await expect(phone).toContainText('Phone connected')
 
-  // Levels is skipped for a phone mic.
+  // A phone mic checks its level too.
+  await continueTo(page, 'Set your levels')
+  await expect(page.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'volume')
+  await page.getByTestId('level-next').click()
+  await expect(page.getByTestId('level-prompt')).toHaveAttribute('data-prompt', 'test')
+  await expect(page.getByTestId('level-result')).toBeVisible()
   await continueTo(page, 'Where do you listen?')
   await continueTo(page, 'Measure')
   await expect(phone).toHaveAttribute('data-state', 'paired')

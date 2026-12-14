@@ -65,12 +65,12 @@ describe('one adaptive survey flow', () => {
     expect(state.draft.points).toHaveLength(15)
   })
 
-  it('skips Levels for a phone microphone, both ways', () => {
+  it('keeps Levels for a phone microphone', () => {
     let state = start()
     state = apply(state, { type: 'setSetup', patch: { micSource: 'phone' } })
-    expect(stepPath(state.draft)).not.toContain(STEP_INDEX.levels)
+    expect(stepPath(state.draft)).toContain(STEP_INDEX.levels)
     state = apply(state, { type: 'next' }, { type: 'next' })
-    expect(state.stepIndex).toBe(STEP_INDEX.area)
+    expect(state.stepIndex).toBe(STEP_INDEX.levels)
     state = surveyReducer(state, { type: 'back' })
     expect(state.stepIndex).toBe(STEP_INDEX.speakers)
   })
