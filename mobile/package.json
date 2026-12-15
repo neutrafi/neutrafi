@@ -21,6 +21,7 @@
     "ajv-formats": "^3.0.1",
     "jest": "^30.5.2",
     "jest-expo": "^58.0.15",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -30,7 +31,8 @@
     "web": "expo start --web",
     "test": "jest --no-watchman",
     "test:watch": "jest --watch",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "patch-package"
   },
   "private": true,
   "description": "Neutrafi Remote companion (MIT/Apache-2.0) for the local-network protocol",
