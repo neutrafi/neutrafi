@@ -2,7 +2,7 @@
 
 Expo / React Native companion for the Neutrafi desktop, built as a **separate
 MIT/Apache-2.0 client** of the documented
-[Neutrafi Remote Protocol v1](../../docs/protocol/LOCAL_PROTOCOL.md). It links
+[Neutrafi Remote Protocol v1](../docs/protocol/LOCAL_PROTOCOL.md). It links
 no GPL DSP code and is App Store compatible. The desktop stays AGPL-3.0-only.
 
 The app is a local-network remote, not a streaming client: no desktop audio is
@@ -18,7 +18,7 @@ account, cloud relay or telemetry.
 | `src/screens/HomeScreen.tsx` | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles |
 | `src/screens/CalibrateScreen.tsx` | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result |
 | `src/screens/SettingsScreen.tsx` | About, licence, protocol version, privacy |
-| `src/components/` | Daylight Studio UI primitives, knob, map, chart, tab bar |
+| `src/components/` | Liquid Glass UI primitives, knob, map, chart, tab bar |
 | `src/protocol/types.ts` | Typed messages mirroring `docs/protocol/schema.json` |
 | `src/protocol/messages.ts` | Parse/encode + shape validation |
 | `src/protocol/client.ts` | Typed WebSocket client + transport seam |
@@ -28,12 +28,11 @@ account, cloud relay or telemetry.
 | `src/protocol/mockServer.ts` | In-process desktop: handshake, control, nine-point survey |
 | `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests |
 | `modules/neutrafi-pinned-ws/` | Local Expo module: Swift/Kotlin pinned TLS + PCM capture |
-| `src/theme/` | Direction B Daylight Studio tokens (light + dark, system) |
+| `src/theme/` | Liquid Glass mobile tokens (light + dark, system) |
 
-Screens are the S-MOB-* frames from `the interface spec` §9 and the
-`110-mobile` design page: 390 × 844 reference, 44 pt targets, bottom tabs
-**Home / Calibrate / Settings**, no AR. The phone follows its own light/dark
-setting.
+Screens follow the `110-mobile` design page in the private design repository:
+390 × 844 reference, 44 pt targets, bottom tabs **Home / Calibrate / Settings**,
+no AR. The phone follows its own light/dark setting.
 
 ## Run
 

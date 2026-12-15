@@ -86,7 +86,7 @@ test('Plugin card lists formats and warns about double correction', async ({ pag
   await expect(page.getByTestId('plugin-format-VST3')).toContainText('Installed')
   await expect(page.getByTestId('plugin-format-AU')).toContainText('Not installed')
 
-  // Correction is on in the preview, so the BRIEF conflict warning shows.
+  // Correction is on in the preview, so the double-correction warning shows.
   const warning = page.getByTestId('plugin-conflict')
   await expect(warning).toBeVisible()
   await expect(warning).toContainText('applied twice')

@@ -10,7 +10,7 @@
 //! The plugin deliberately does **not** implement [`Vst3Plugin`] and does not
 //! call `nih_export_vst3!`. nih-plug's native VST3 wrapper depends on
 //! `vst3-sys` (GPL-3.0) and would add a second, separately tested VST3 surface.
-//! Per `the licence policy` §C the shipping path is:
+//! The shipping path is:
 //!
 //! ```text
 //! nf-plugin (CLAP, nih-plug ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)

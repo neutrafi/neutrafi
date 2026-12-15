@@ -98,9 +98,8 @@
 //!
 //! * `schemaVersion` must be `1`; `kind` must be `neutrafi.profile`.
 //! * Sample rate is 8 kHz…384 kHz. `channelMap` has 1…32 unique labels.
-//! * Correction gains are capped at **+6 dB boost** and **−12 dB cut**, per
-//!   `the integration notes` §1/§5. The user EQ keeps the existing
-//!   ±24 dB limits; correction is never allowed to reuse them.
+//! * Correction gains are capped at **+6 dB boost** and **−12 dB cut**. The user
+//!   EQ keeps the existing ±24 dB limits; correction is never allowed to reuse them.
 //! * Headphone corrections carry a 64-character SHA-256 of the original file.
 //!   Parametric corrections use 1…16 [`ParametricBand`]s; graphic/response
 //!   corrections use 2…1024 strictly increasing points and never extrapolate

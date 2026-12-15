@@ -1,8 +1,7 @@
 //! Room (speaker) target curves.
 //!
 //! Neutrafi's own parametric shapes, normalised to 0 dB at 1 kHz. No published
-//! curve points are copied (the licence policy §A). The values
-//! the shapes give are listed in the target notes §3.
+//! curve points are copied.
 //! Separate from the headphone Preference target in the crate root: room
 //! targets never carry the ear-gain bell.
 

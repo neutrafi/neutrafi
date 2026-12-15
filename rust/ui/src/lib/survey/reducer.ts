@@ -264,7 +264,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'refine': {
       const initial = createInitialState(action.draft)
       // Spots skipped last time can be measured now. Kept spots, and which of
-      // them are averaged, stay exactly as saved (positioning rule R1, R2).
+      // them are averaged, stay exactly as saved.
       const points = initial.draft.points.map((point) =>
         point.captured ? point : { ...point, skipped: false },
       )

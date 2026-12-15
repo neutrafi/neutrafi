@@ -2,9 +2,8 @@
 //!
 //! This is deliberately a **separate** document from the `nf-profile` crate's `Profile` document:
 //! profiles reference room data by id/path/hash, while a room profile owns the
-//! measurements, target, filter and verification. The shape follows
-//! `the integration notes` §5 and is versioned so a newer file is
-//! rejected rather than silently reinterpreted.
+//! measurements, target, filter and verification. The document is versioned so a
+//! newer file is rejected rather than silently reinterpreted.
 //!
 //! IRs, microphone files and other sidecars are referenced by a relative path
 //! plus SHA-256. Audio blobs never live in JSON, and absolute/escaping paths are
@@ -647,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn json_round_trip_matches_the_integration_plan_shape() {
+    fn json_round_trip_matches_the_profile_shape() {
         let profile = synthetic_profile();
         let json = profile.to_json_pretty().unwrap();
         assert!(json.contains("\"schemaVersion\": 1"));

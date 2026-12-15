@@ -1,11 +1,11 @@
 //! Phone mic calibration against a calibrated reference mic (transfer
-//! calibration, `the microphone calibration notes` Strategy C).
+//! calibration).
 //!
 //! The person records the same sweep with the reference mic and then with the
 //! phone at the same spot, a few times. The room is common to both, so the
 //! difference of the two responses is the phone mic's own response. The result
 //! is written as an ordinary mic calibration file for that one phone; nothing
-//! here builds or serves a database of phones (positioning rule R6).
+//! here builds or serves a database of phones.
 
 use crate::analysis::{
     detect_direct, fractional_octave_smoothing, frequency_dependent_window, log_frequencies,

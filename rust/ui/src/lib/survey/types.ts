@@ -161,7 +161,7 @@ export interface CaptureSummary {
   warnings?: SurveyWarning[]
 }
 
-/** Why a finished capture is measured again. Never where the mic was (positioning rule R2). */
+/** Why a finished capture is measured again. Never where the mic was. */
 export type CaptureProblem = 'moved' | 'clipped' | 'noisy'
 
 /** The spot whose capture was rejected, and how many times in a row. */
@@ -530,7 +530,7 @@ export interface SurveyState {
   retry?: CaptureRetry | null
   /**
    * The live dot when the seat was measured, grille-pair frame in metres. It
-   * places the rings only and never reaches the analysis (positioning rule R1).
+   * places the rings only and never reaches the analysis.
    */
   seatAnchor?: { xM: number; yM: number } | null
   /**

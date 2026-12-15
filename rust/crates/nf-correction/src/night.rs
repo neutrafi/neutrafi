@@ -4,11 +4,11 @@
 
 use nf_eq::{Channel, FilterKind, ParametricBand};
 
-/// Bass shelf gain at full Night strength, in dB (plan §10).
+/// Bass shelf gain at full Night strength, in dB.
 pub const NIGHT_BASS_DB: f32 = 5.0;
 /// Bass shelf corner in Hz, matching the room target library.
 pub const NIGHT_BASS_HZ: f32 = 150.0;
-/// Treble shelf gain at full Night strength, in dB (plan §10).
+/// Treble shelf gain at full Night strength, in dB.
 pub const NIGHT_TREBLE_DB: f32 = 1.5;
 /// Treble shelf corner in Hz, matching the room target library.
 pub const NIGHT_TREBLE_HZ: f32 = 8_000.0;

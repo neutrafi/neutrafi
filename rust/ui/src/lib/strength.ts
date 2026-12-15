@@ -17,7 +17,7 @@ export interface StrengthValues {
   amount: number
 }
 
-/** Strength presets (plan §10). */
+/** Strength presets. */
 export const STRENGTH_PRESETS: Record<StrengthPreset, StrengthValues> = {
   gentle: {
     label: 'Gentle',
@@ -45,7 +45,7 @@ export const STRENGTH_PRESETS: Record<StrengthPreset, StrengthValues> = {
   },
 }
 
-/** Design range per mic kind (plan §10). */
+/** Design range per mic kind. */
 export const MIC_RANGE_HZ: Record<MicRange, { minHz: number; maxHz: number }> = {
   calibrated: { minHz: 20, maxHz: 10_000 },
   phoneBass: { minHz: 20, maxHz: 350 },

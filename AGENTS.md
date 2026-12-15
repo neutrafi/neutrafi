@@ -5,8 +5,9 @@ Instructions for coding agents working in this repository. CONTRIBUTING.md is th
 ## Orientation
 
 - ARCHITECTURE.md: crate map, signal path, and the desktop, plugin and phone designs.
-- the glossary: product terms. Use these names in code, UI text and commit messages.
-- project notes: recorded decisions. Read the matching ADR before changing a design it covers.
+- rust/ui/DESIGN.md: interface system, components and UI conventions.
+- site/content/docs/guide/glossary.mdx: product terms. Use these names in code, UI text and commit messages.
+- docs/protocol/: local remote protocol and plugin IPC specifications.
 - REALTIME_AUDIO.md: read before editing any audio callback, IOProc, plugin `process()` or DSP code.
 
 ## Repository boundaries

@@ -1,6 +1,6 @@
 //! Microphone-calibration parsing and canonical application.
 //!
-//! The canonical rule from `the microphone calibration notes` is:
+//! The canonical rules are:
 //!
 //! * a REW/UMIK-style file stores the microphone's **actual response**;
 //! * Neutrafi stores that response and computes

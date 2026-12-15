@@ -2,7 +2,7 @@
 //! phone's mic stream into grille results and live positions while the
 //! speakers play the click train.
 //!
-//! Positions only guide the user (positioning rule R1, R2): nothing here weights,
+//! Positions only guide the user: nothing here weights,
 //! selects or starts captures.
 
 use std::sync::mpsc;

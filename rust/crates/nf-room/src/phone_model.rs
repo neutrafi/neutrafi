@@ -1,18 +1,17 @@
 //! Phone model compensation (scaffold).
 //!
 //! A phone used as the measurement mic is compensated by a table entry measured
-//! against a calibrated mic at the same position. The shipped table is empty:
-//! rule R6 of `the positioning rules` keeps the approved-phone
-//! database out until counsel has reviewed it. Without an approved entry a phone
-//! is limited to the bass region.
+//! against a calibrated mic at the same position. The shipped table is empty;
+//! no approved-phone database is bundled. Without an approved entry a phone is
+//! limited to the bass region.
 
 use serde::{Deserialize, Serialize};
 
 /// Version of the compensation table format.
 pub const PHONE_COMPENSATION_SCHEMA_VERSION: u32 = 1;
-/// Range for a phone without an approved compensation entry (plan §10).
+/// Range for a phone without an approved compensation entry.
 pub const UNCALIBRATED_PHONE_RANGE_HZ: (f64, f64) = (20.0, 350.0);
-/// Range for a calibrated mic or an approved phone (plan §10).
+/// Range for a calibrated mic or an approved phone.
 pub const CALIBRATED_RANGE_HZ: (f64, f64) = (20.0, 10_000.0);
 /// Most points one entry may hold.
 pub const MAX_PHONE_COMPENSATION_POINTS: usize = 1024;
@@ -175,7 +174,7 @@ impl PhoneCompensationTable {
     }
 }
 
-/// The table built into the app. Empty until counsel has reviewed it (rule R6).
+/// The compensation table built into the app. Currently empty.
 pub fn shipped_table() -> PhoneCompensationTable {
     PhoneCompensationTable::empty()
 }
@@ -228,7 +227,7 @@ mod tests {
     }
 
     #[test]
-    fn shipped_table_is_empty_until_counsel_review() {
+    fn shipped_table_is_empty() {
         let shipped = shipped_table();
         assert!(shipped.entries.is_empty());
         assert!(shipped.validate().is_ok());

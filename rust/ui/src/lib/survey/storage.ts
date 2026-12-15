@@ -64,7 +64,7 @@ export function wasDraftCleared(): boolean {
 /** A finished survey kept so Refine can add spots to the profile it saved. */
 export interface RefineRecord {
   draft: SurveyDraft
-  /** Where the seat was measured; it places the rings only (positioning rule R1). */
+  /** Where the seat was measured; it places the rings only. */
   seatAnchor?: { xM: number; yM: number } | null
 }
 

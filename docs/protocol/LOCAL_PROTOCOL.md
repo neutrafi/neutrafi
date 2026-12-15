@@ -470,7 +470,7 @@ Since v1.3; only when `remote_actions` is in the session's capabilities.
 | Action | `value` | Effect |
 |---|---|---|
 | `confirm_setup` | — | Accept the detected devices |
-| `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only; positioning rule R2) |
+| `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only) |
 | `start_capture` | — | Tap-to-capture when automatic capture is off |
 | `retry` | — | Repeat the current capture |
 | `skip` | — | Skip the current spot |
@@ -504,7 +504,7 @@ Since v1.3; only when `motion` is in the session's capabilities.
 
 `motion_state` (client → server event, no reply): `{ surveyId, still: boolean }`,
 sent on change and at most 10 per second. "Still" is a threshold on motion
-magnitude over about 1 s (positioning rule R5). The desktop may combine it with
+magnitude over about 1 s. The desktop may combine it with
 acoustic stillness.
 
 ### 7.2 Server → client
@@ -725,7 +725,7 @@ The live dot (C4), at most 10 per second:
 | `band` | `"a"` \| `"b"` \| `"c"` | no | Locating band in use. |
 
 Positions guide the user only. The desktop never weights or selects captures by
-position (positioning rule R1, R2).
+position.
 
 ---
 
@@ -835,8 +835,7 @@ Phone microphones are not reference-grade. The app MUST show the
 "Phone mics are not reference-grade" warning before the first capture and
 keep the note visible on the position screen. Phone captures may be used for
 relative position and quick checks; users who keep a correction should use a
-calibrated mic. This is product copy from `the interface spec` §9, not a
-protocol guarantee.
+calibrated mic. This is product copy, not a protocol guarantee.
 
 ### 8.5 Resuming a survey after a restart
 

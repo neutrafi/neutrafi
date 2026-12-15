@@ -129,5 +129,4 @@ The fix posts `Task::RescanParamValues` after a successful `set_state_inner`.
    `Cargo.toml` and `LICENSE` into this directory.
 2. Remove `[workspace]` and the `[profile.*]` sections from `Cargo.toml`.
 3. Re-apply the two edits above (or rebase the upstream PR).
-4. Run `cargo test -p nf-plugin`, both validator suites, and update this file
-   and `PATCHES.md`.
+4. Run `cargo test -p nf-plugin`, both validator suites, and update this file.

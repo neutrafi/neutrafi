@@ -76,8 +76,7 @@ function isTextTarget(target: EventTarget | null): boolean {
 
 /**
  * Correction is persistent; bypass is a temporary listening state that latches
- * after a 600 ms hold. A bypass NEVER turns Correction off (DECISIONS.md #4 and
- * interface spec §0.5).
+ * after a 600 ms hold. A bypass NEVER turns Correction off.
  *
  * `onBypassChange` publishes the hold-to-bypass state to the dedicated
  * Correction stage. It does not touch the user EQ or the global EQ switch.

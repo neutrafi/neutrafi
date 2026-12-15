@@ -150,7 +150,7 @@ describe('outputChannelFor', () => {
   })
 })
 
-describe('spatial average (positioning rule R1, R2)', () => {
+describe('spatial average', () => {
   it('ignores where the spots are', async () => {
     const room = await roomAnalyzeCaptures({
       surveyId: 'survey-r1',

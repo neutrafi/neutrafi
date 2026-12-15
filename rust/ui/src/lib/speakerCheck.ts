@@ -1,7 +1,7 @@
 /**
  * Pure state helpers for "Find your speakers" (the grille hold). The phases
  * only describe what the person sees; positions guide the user and never
- * weight or select captures (positioning rule R1–R6).
+ * weight or select captures.
  */
 
 /** Where the grille check is, or `manual` without live locating. */

@@ -1,8 +1,7 @@
 //! Spatial convergence of the running average, used to stop measuring when
 //! more spots would not change the correction.
 //!
-//! The average is a plain mean of dB values with no position input
-//! (the positioning rules, rule R1).
+//! The average is a plain mean of dB values with no position input.
 
 /// Band whose change decides convergence, in Hz (inclusive).
 pub const CONVERGENCE_BAND_HZ: (f64, f64) = (30.0, 300.0);

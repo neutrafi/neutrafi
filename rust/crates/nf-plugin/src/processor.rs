@@ -39,7 +39,7 @@ pub const MAX_SAMPLE_RATE: u32 = 384_000;
 /// Automatic headroom gains for the three played branches, in dB (<= 0).
 ///
 /// Each branch is headroomed against its own composite response, so each is
-/// level-safe on its own and as loud as it can safely be (DECISIONS row 21).
+/// level-safe on its own and as loud as it can safely be.
 /// Switching or holding Compare may therefore change the level. The values are
 /// zero when automatic headroom is off.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -2208,7 +2208,7 @@ mod tests {
         }
     }
 
-    /// DECISIONS row 21: each wet branch has its own headroom, so the corrected
+    /// Each wet branch has its own headroom, so the corrected
     /// sound is as loud as it can safely be. In the room-correction case with a
     /// strong target the active branch must keep its natural level (it sat at about
     /// -8.9 dBFS while it shared the bypass branch's deeper cut), and every

@@ -94,8 +94,7 @@ can be revoked in System Settings → Privacy & Security → Microphone.
   The live tap is stopped rather than paused, so restoration rebuilds the
   aggregate (~100 ms of silence) after a measurement.
 - `measurement.m` is intentionally a small C/ObjC shim; the plan is to move it
-  to `objc2-core-audio` once the DSP/UI slice is stable. No Swift sources are
-  touched by measurement.
+  to `objc2-core-audio` once the DSP/UI slice is stable.
 - A quiet pre-roll and a strong direct sound are required for trustworthy
   phase/SNR. The result reports `measure.too_quiet`, `measure.noisy_room`,
   `measure.clipped` and drift warnings instead of silently accepting them.

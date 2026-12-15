@@ -1,8 +1,7 @@
 // macOS Core Audio backend.
 //
 // The Objective-C shim owns the Core Foundation objects and property calls;
-// this file only converts its plain-C records into the crate model. No Swift
-// code is called or copied.
+// this file only converts its plain-C records into the crate model.
 
 use crate::service::{DeviceBackend, DeviceMonitor};
 use crate::types::{

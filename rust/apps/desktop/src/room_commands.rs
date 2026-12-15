@@ -2784,7 +2784,7 @@ fn phone_transfer_blocking(
 
 /// Calibrate a phone mic against a calibrated reference mic from take pairs
 /// recorded at the same spots. The file is for this one phone; nothing is
-/// shared or looked up (positioning rule R6).
+/// shared or looked up.
 #[tauri::command]
 pub async fn room_phone_transfer(
     app: AppHandle,

@@ -204,7 +204,7 @@ export function SetupStep({ state, engine }: StepProps) {
     knownMic: selectedDevice ? knownMicFromName(selectedDevice.name) : null,
     activeFile: importedActive ? imported : null,
     phoneName,
-    // The shipped phone-model table is empty (rule R6); W16 fills it in.
+    // The shipped phone-model table is empty; no approved model is listed.
     phoneApproved: false,
   })
   const flat = uncalibratedFor !== null && uncalibratedFor === draft.setup.inputUid

@@ -4,7 +4,7 @@
 //! correction bank's own preamp only covers its cascade, so a boost in the tone
 //! stage (target, user EQ) can still overshoot 0 dBFS. This module measures the
 //! composite peak of both played branches, with the same search the plugin uses
-//! ([`nf_eq::headroom`]), and gives each branch its own gain (DECISIONS row 21):
+//! ([`nf_eq::headroom`]), and gives each branch its own gain:
 //!
 //! * **active**: correction preamp, correction cascade, then the tone stage;
 //! * **bypass**: correction preamp, then the tone stage (the cascade is skipped).

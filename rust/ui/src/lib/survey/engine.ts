@@ -564,7 +564,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     async rejectCapture(id, reason) {
       if (state.busy) return
-      // Nothing recorded at a rejected spot reaches the analysis (positioning rule R4).
+      // Nothing recorded at a rejected spot reaches the analysis.
       for (const channel of requiredChannels(state)) captures.delete(captureKey(id, channel))
       commit({ type: 'rejectCapture', id, reason })
       void updateConvergence()

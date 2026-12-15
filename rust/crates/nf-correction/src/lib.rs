@@ -15,7 +15,7 @@
 //! ## A/B level matching
 //!
 //! Bypass is a listening check, not a second mix. When the stage is bypassed
-//! (hold-to-bypass, `DECISIONS.md` #4) or switched off, the stage still applies
+//! (hold-to-bypass) or switched off, the stage still applies
 //! its own preamp/headroom gain but skips the filter cascade. That keeps the
 //! corrected and bypassed paths at the same loudness, so an A/B comparison is
 //! about the correction and not about a level jump. The user EQ and target

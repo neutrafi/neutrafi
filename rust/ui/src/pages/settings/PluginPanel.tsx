@@ -7,7 +7,7 @@ import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 const FORMATS = ['AU', 'VST3', 'CLAP'] as const
 
-/** BRIEF §1a: systemwide correction plus an installed plugin may correct twice. */
+/** Systemwide correction plus an installed plugin may correct twice. */
 export function hasPluginConflict(systemwideOn: boolean, status: PluginStatus | null): boolean {
   return systemwideOn && (status?.installed.length ?? 0) > 0
 }

@@ -6,7 +6,7 @@
 
 Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP, VST3 and AU plugin.
 
-It is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required. See [implementation status](the project status).
+It is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required.
 
 ## What is included
 
@@ -18,8 +18,6 @@ It is an alpha. Public-release qualification, multi-device hardware testing, and
 - **Phone companion** (Expo / React Native) that talks to the desktop over the local network with a pinned-TLS pairing flow, under the [Neutrafi Remote Protocol](docs/protocol/LOCAL_PROTOCOL.md) (`mobile/`).
 
 The live system-audio path currently uses a macOS Core Audio tap (`nf-audio-macos`). The desktop app has no account, telemetry or cloud dependency, and audio is processed in memory.
-
-The earlier native Swift macOS app was removed on 2026-11-29. Features that only it had, such as global hotkeys, media keys, USB monitor volume and Shortcuts actions, are tracked as a port backlog in [the port backlog](the port backlog).
 
 ## Build
 

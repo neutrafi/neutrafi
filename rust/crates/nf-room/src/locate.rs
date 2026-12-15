@@ -2,8 +2,7 @@
 //!
 //! The desktop plays short band-limited clicks from each speaker; the arrival
 //! time of each click gives the distance to that speaker. Positions found here
-//! only guide the user. They never weight or select measurements (claim
-//! positioning rules R1–R4 in `the positioning rules`).
+//! only guide the user. They never weight or select measurements.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -525,7 +524,7 @@ impl Default for StillnessConfig {
     }
 }
 
-/// Acoustic stillness from click timing only (positioning rule R5): the mic is
+/// Acoustic stillness from click timing only: the mic is
 /// still when, over the last window, each speaker's click ranges stay within
 /// a small spread. Positions and motion axes are not used.
 #[derive(Clone, Debug, PartialEq)]

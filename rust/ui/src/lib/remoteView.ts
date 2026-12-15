@@ -236,7 +236,7 @@ export function surveyRemoteView(
     case STEP_INDEX.area:
       return {
         view: 'area',
-        // The area locks once a spot is measured (positioning rule R2).
+        // The area locks once a spot is measured.
         actions: capturedPoints(state).length === 0 ? ['choose_area'] : [],
         data: {
           title: 'Where do you listen?',

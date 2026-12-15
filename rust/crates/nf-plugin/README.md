@@ -6,9 +6,7 @@ and RBJ coefficients from [`nf-eq`](../nf-eq/src/lib.rs).
 
 The public product name is **Neutrafi Monitor Correction**. It intentionally
 contains no "VST": VST3 is a descriptive format name only, and no VST logo is
-used. AAX and JUCE are out of scope for v1
-([`product brief`](../../../the product brief) §1a,
-[`licence policy`](../../../the licence policy) §C).
+used. AAX and JUCE are out of scope for v1.
 
 ## Formats
 
@@ -20,9 +18,8 @@ used. AAX and JUCE are out of scope for v1
 | AAX / AUv3 / standalone | — | Out of v1 scope |
 
 nih-plug's **native VST3 export is deliberately disabled**. That exporter links
-`vst3-sys` (GPL-3.0) and would duplicate the wrapper path. The shipping stack is
-the one in [`licence policy`](../../../the licence policy)
-§C.4: nih-plug (ISC) → CLAP → clap-wrapper (MIT) → VST3 SDK ≥ 3.8.0 (MIT) and
+`vst3-sys` (GPL-3.0) and would duplicate the wrapper path. The shipping stack
+is: nih-plug (ISC) → CLAP → clap-wrapper (MIT) → VST3 SDK ≥ 3.8.0 (MIT) and
 AudioUnitSDK (Apache-2.0). `nih_plug` is therefore declared with
 `default-features = false` in `Cargo.toml`.
 
@@ -116,10 +113,10 @@ bypass-wet branches each get their own gain, measured on the control thread and
 ramped over 10 ms. The two wet gains are applied to their own branch before the
 Compare crossfade, so each fades with its branch and the crossfade never
 exceeds either branch's safe peak. Because the corrected sound is headroomed as
-little as it safely can be, holding Compare may change the level (DECISIONS
-row 21). The gain is clamped to −48 dB. It is controlled by the
-profile's `safety.autoGain` (default on); off restores the pre-headroom output
-level. Only the correction stage's own preamp remains when it is off.
+little as it safely can be, holding Compare may change the level. The gain is
+clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
+on); off restores the pre-headroom output level. Only the correction stage's
+own preamp remains when it is off.
 | `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently fall back to zero-latency |
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
@@ -200,7 +197,7 @@ A bare `nf-eq::GlobalEq` JSON object is also accepted for hand-edited/imported
 files. Invalid JSON, an unknown `kind`/`schemaVersion`, or an invalid filter set
 is rejected off the audio thread; the plugin keeps the last good correction
 rather than publishing a partially valid bank. v1 ships **no built-in headphone
-profiles** (import-only per BRIEF §1a).
+profiles** (import-only).
 
 The profile selection (`storedCorrection`, `followActiveDesktop`, or `fixed`
 plus an optional profile id) is persisted as a second, size-capped JSON document
@@ -271,7 +268,7 @@ It does not reject the profile; rejecting would make a 48 kHz desktop profile
 unusable in a 44.1 kHz session.
 
 **Double correction.** The product decision is to warn and offer **Disable
-systemwide**, never to bypass the plugin silently (BRIEF §1a, DECISIONS #16).
+systemwide**, never to bypass the plugin silently.
 The desktop pointer may grow a `systemwide` (or `systemwideActive`) boolean and
 an `outputDeviceUid`. The plugin sets `ProfileStatus::systemwide_correction`
 whenever that boolean is true. CLAP exposes no host output-device identity, so
@@ -420,10 +417,8 @@ in `rust/Cargo.toml`:
 
 The exact diff, provenance, omitted upstream crates (~1.1 MiB vendored of a
 6.7 MiB checkout) and the update procedure are in
-[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md);
-the proposed upstream change is drafted in
-[`PATCHES.md`](../../third_party/nih-plug/PATCHES.md). This crate also
-keeps its own defense-in-depth caps: `correction.rs` rejects correction JSON
+[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
+This crate also keeps its own defense-in-depth caps: `correction.rs` rejects correction JSON
 above 64 KiB and `profile.rs` rejects profile selection JSON above 4 KiB and
 profile documents above 1 MiB before parsing.
 

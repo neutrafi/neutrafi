@@ -7,7 +7,7 @@ export type ReminderMonths = 0 | 1 | 3 | 6
 /** Choices offered in Settings, in display order. */
 export const REMINDER_CHOICES: readonly ReminderMonths[] = [0, 1, 3, 6]
 
-/** Default reminder period (plan §10). */
+/** Default reminder period. */
 export const DEFAULT_REMINDER_MONTHS: ReminderMonths = 3
 
 const DAY_MS = 24 * 60 * 60 * 1000

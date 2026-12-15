@@ -134,7 +134,7 @@ export function spotProgress(state: SurveyState): {
 
 /**
  * When the measure step offers to stop. It only decides when Continue is
- * offered; positions never weight or select captures (positioning rule R1).
+ * offered; positions never weight or select captures.
  */
 export function stopRule(state: SurveyState): {
   captured: number

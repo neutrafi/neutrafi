@@ -6,7 +6,7 @@
 This protocol is the local control channel between the Neutrafi desktop app
 (GPL-3.0) and the Neutrafi Monitor Correction plugin. It exists so the
 plugin's double-correction banner can offer a working **Disable systemwide**
-action instead of instruction-only text (product brief §1a, decision 15/16).
+action instead of instruction-only text.
 
 It is deliberately tiny: status and one action. It never carries audio, profile
 files, measurement data, plugin state, or commands that enable processing.

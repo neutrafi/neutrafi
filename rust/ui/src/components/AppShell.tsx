@@ -29,7 +29,7 @@ interface AppShellProps {
 
 const SIGNAL_STAGES = ['Apps', 'Correction', 'Tone', 'Safety', 'Output']
 
-/** Map any legacy status word onto the shared glossary (the glossary). */
+/** Map legacy status words onto the shared status vocabulary. */
 function normalizeStatus(label: string): string {
   if (label === 'Corrected' || label === 'Live' || label === 'Processing') return 'Correction on'
   if (label === 'Preview') return 'Correction off'

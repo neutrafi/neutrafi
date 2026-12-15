@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite frontend for the Tauri global EQ, styled with
 **Tailwind CSS** and **shadcn/ui** primitives (Button, Slider, Switch, Select,
-Input, Checkbox, Textarea). IBM Plex Sans and IBM Plex Mono are self-hosted.
+Input, Checkbox, Textarea). Inter, Inter Tight and JetBrains Mono are self-hosted.
 
 ```sh
 npm install

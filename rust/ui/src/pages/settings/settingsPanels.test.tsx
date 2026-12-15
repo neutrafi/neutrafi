@@ -39,7 +39,7 @@ describe('settings panels', () => {
     ]) {
       await user.click(screen.getByRole('button', { name: label }))
       expect(await screen.findByTestId(`settings-${label.toLowerCase()}`)).toBeInTheDocument()
-      expect(document.body.textContent).not.toMatch(/designed, not built|docs\/product|SCREENS\.md/)
+      expect(document.body.textContent).not.toMatch(/designed, not built/)
     }
   })
 

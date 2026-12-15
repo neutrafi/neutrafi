@@ -43,8 +43,8 @@ int nf_media_keys_create(nf_media_key_handler handler) {
     if (g_tap) return -2;
     g_handler = handler;
     CGEventMask mask = CGEventMaskBit(kSystemDefined);
-    // HID level first: the Swift app found that a session-level tap still let
-    // macOS change the volume and show its own HUD. Session level is the fallback.
+    // HID level first: a session-level tap still lets macOS change the volume and
+    // show its own HUD. Session level is the fallback.
     CFMachPortRef tap = CGEventTapCreate(kCGHIDEventTap, kCGHeadInsertEventTap,
                                          kCGEventTapOptionDefault, mask, nf_tap_callback, NULL);
     if (!tap) {

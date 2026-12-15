@@ -6,7 +6,7 @@
 //! unknown time. While the mic is held at each speaker's grille, the loud
 //! clicks give the clock ratio, each channel's loop latency and whether the
 //! cables are swapped; the other speaker's quiet clicks give the spacing.
-//! Grille latency is used only inside the locator (positioning rule R3).
+//! Grille latency is used only inside the locator.
 //!
 //! Use [`crate::locate::ClickBand::B`] clicks and [`click_onset`] timing. In
 //! the synthetic living room, the wider envelope of band A lets the reflection
@@ -249,7 +249,7 @@ pub struct LiveUpdate {
 }
 
 /// Turns the capture stream after the grille step into live positions, one
-/// per click period. Positions only guide the mic (positioning rule R1): nothing
+/// per click period. Positions only guide the mic: nothing
 /// here weights or selects captures.
 #[derive(Clone, Debug)]
 pub struct LiveLocator {

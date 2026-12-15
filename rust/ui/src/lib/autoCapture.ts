@@ -2,7 +2,7 @@
  * Auto capture for the measure step (plan C7). Live locating only guides the
  * mic: these helpers decide when a sweep starts and whether a finished one is
  * measured again because the mic moved, never which captures are averaged or
- * how they are weighted (positioning rule R1, R2, R4).
+ * how they are weighted.
  */
 import type { CaptureProblem, CaptureSummary, SurveyPoint } from '@/lib/survey'
 import type { TrackingState } from '@/lib/trackingApi'

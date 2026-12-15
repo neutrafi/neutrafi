@@ -190,7 +190,7 @@ function liveEngine(draft?: SurveyDraft) {
   return { engine, analyze, capture }
 }
 
-describe('positions never feed the analysis (positioning rule R1, R2)', () => {
+describe('positions never feed the analysis', () => {
   it('passes the same captures whether or not tracking positions picked the moment', async () => {
     const tapped = liveEngine()
     await tapped.engine.capturePoint()

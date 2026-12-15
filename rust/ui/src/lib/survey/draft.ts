@@ -16,9 +16,9 @@ import type {
 
 /** Fewest active spots the analysis and spot exclusion accept. */
 export const MIN_POINTS = 3
-/** Spots measured before "Stop here" is offered (plan §10 settle rule). */
+/** Spots measured before "Stop here" is offered. */
 export const MIN_SPOTS = 5
-/** The survey offers no more spots after this many (plan §10 settle rule). */
+/** The survey offers no more spots after this many. */
 export const MAX_SPOTS = 15
 
 export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
@@ -74,7 +74,7 @@ function makeId(): string {
 
 /** Spot layouts in room metres; the seat is always first. */
 const SPOT_LAYOUTS: Record<SurveyArea, ReadonlyArray<[number, number, string]>> = {
-  // Seat cluster: every spot within 40 cm of the seat (plan §10).
+  // Seat cluster: every spot within 40 cm of the seat.
   seat: [
     [3.0, 2.76, 'Seat'],
     [2.6, 2.76, '40 cm left'],

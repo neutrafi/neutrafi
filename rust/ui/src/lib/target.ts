@@ -1,7 +1,7 @@
 /**
  * Original Neutrafi "Preference" target curve.
  *
- * Coefficients (the licence policy §A.7):
+ * Coefficients:
  *   Bass   low shelf  105 Hz  Q 0.70  default +6 dB
  *   Tilt   1 kHz-anchored high shelf, default −6 dB at 20 kHz; the stage is
  *          faded in above 1 kHz so it never lifts the bass shelf

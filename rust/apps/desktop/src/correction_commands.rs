@@ -57,7 +57,7 @@ pub struct CorrectionControl {
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
     auto_headroom: bool,
     /// Applied whole-chain headroom per branch (<= 0 dB each), the values the
-    /// audio thread ramps to. Each branch has its own gain (DECISIONS row 21).
+    /// audio thread ramps to. Each branch has its own gain.
     applied_headroom: ChainHeadroom,
     /// Listen-step loudness offset in dB, folded into one branch gain so the
     /// corrected and uncorrected sound play at matched loudness. 0 when closed.

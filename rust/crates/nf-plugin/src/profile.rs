@@ -33,7 +33,7 @@
 //! The plugin sets [`ProfileStatus::systemwide_correction`] when
 //! `systemwide`/`systemwideActive` is `true`, so a future editor can show the
 //! product-mandated "Systemwide correction is also active" warning with a
-//! **Disable systemwide** action (BRIEF §1a, DECISIONS #16). CLAP exposes no
+//! **Disable systemwide** action. CLAP exposes no
 //! host output-device identity, so the plugin cannot prove that the systemwide
 //! correction targets the *same* output. The flag is therefore deliberately
 //! conservative: any active systemwide correction raises it, even if it is

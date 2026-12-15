@@ -225,10 +225,9 @@ arbitrary points is interpolated onto the 10 ISO bands; it is an approximation,
 not bit-identical to Equalizer APO's arbitrary-band engine.
 
 Frontend tooling: React 19, TypeScript, Vite, Tailwind CSS, shadcn/ui, ESLint,
-Prettier, Vitest, Testing Library, Playwright and the Tauri CLI. IBM Plex Sans
-and IBM Plex Mono are self-hosted. `npm run build` writes
-`ui/dist`, which is embedded by the Tauri build.
-
+Prettier, Vitest, Testing Library, Playwright and the Tauri CLI. Inter, Inter
+Tight and JetBrains Mono are self-hosted. `npm run build` writes `ui/dist`,
+which is embedded by the Tauri build.
 
 The full local gate is `rust/scripts/test-all.sh` (Rust, TypeScript, component,
 Playwright and Tauri build). Install the browser once with

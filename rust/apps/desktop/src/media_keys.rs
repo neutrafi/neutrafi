@@ -65,7 +65,7 @@ pub fn decode(data1: i64) -> Option<KeyEvent> {
     })
 }
 
-/// Hold and repeat state, ported from the Swift app.
+/// Hold and repeat state for media keys.
 #[derive(Default)]
 struct Keys {
     held: Option<Key>,

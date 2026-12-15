@@ -1,11 +1,11 @@
 # Hardware qualification
 
-Detected devices are untested until the following checks have passed on the exact hardware and OS combination. No vendor model is pre-approved. Earlier results below were gathered with the removed Swift app and must be repeated against the Rust desktop app before they count.
+Detected devices are untested until the following checks have passed on the exact hardware and OS combination. No vendor model is pre-approved.
 
 | Device category | Playback/pairs | DAW bypass | Format/buffer changes | Unplug/wake | Status |
 |---|---|---|---|---|---|
-| Built-in output | Earlier live callback pass (Swift app) | Pending | Pending | Pending | Physical output unverified with the Rust app |
-| USB class-compliant DAC | Earlier iD14 live callback pass (Swift app) | Pending | Pending | Pending | No writable Core Audio master on observed original iD14; physical output/loopback unverified |
+| Built-in output | Pending | Pending | Pending | Pending | Untested |
+| USB class-compliant DAC | Pending | Pending | Pending | Pending | Untested; no writable Core Audio master on observed original iD14 |
 | Audient / Focusrite / MOTU / SSL / UA Volt | iD14 original MKI only; no family inference | Pending | Pending | Pending | Other models and revisions untested |
 | HDMI / DisplayPort | Pending | Pending | Pending | Pending | Untested |
 | Thunderbolt interface | Pending | Pending | Pending | Pending | Untested |

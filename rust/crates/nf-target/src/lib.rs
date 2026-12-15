@@ -2,8 +2,7 @@
 //!
 //! This crate deliberately contains no published Harman, AutoEq or third-party
 //! curve points. The curve is generated at runtime from Neutrafi's own
-//! parametric stages, following the product decision in
-//! `the licence policy` §A:
+//! parametric stages:
 //!
 //! | Stage | Filter | Frequency | Q | Default |
 //! |---|---|---:|---:|---:|
@@ -33,7 +32,7 @@
 //! for preference research; one target cannot be lab-accurate across 711, 5128
 //! and KEMAR rigs. UI copy must call the result "preference, not lab-accurate".
 //! The magnitude is configurable through [`TargetShape`] for future rig-specific
-//! baselines; the default matches the product brief.
+//! baselines; the default values are listed above.
 //!
 //! The sliders are validated in the ranges used by the UI:
 //! bass −6…+12 dB, tilt −12…+6 dB at 20 kHz, treble −6…+6 dB.

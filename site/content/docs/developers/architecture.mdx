@@ -41,6 +41,4 @@ Tauri commands return `{ code, message, line? }` errors. Profiles persist under 
 
 ## Live macOS audio path
 
-One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows and Linux graph engine is a planned backend, not implemented. Planning documents live in `project notes`.
-
-Features that existed only in the removed Swift app (media keys, hotkeys, USB monitor volume, per-app volume, recording and spectrum, route groups, Shortcuts) are listed as a port backlog in [the port backlog](https://github.com/neutrafi/neutrafi/blob/main/the port backlog).
+One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows and Linux graph engine is a planned backend, not implemented.

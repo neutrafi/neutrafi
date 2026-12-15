@@ -1,6 +1,6 @@
 # Releasing
 
-Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, check the project status, confirm the final bundle ID, name and licence, and supply the signing identities and notarization profile for each platform. Do not add certificates or credentials to git.
+Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, confirm the final bundle ID, name and licence, and supply the signing identities and notarization profile for each platform. Do not add certificates or credentials to git.
 
 For each release, move the `Unreleased` entries in CHANGELOG.md under a new version heading, then tag the commit `vX.Y.Z`.
 

@@ -1,6 +1,6 @@
 # Draft: protocol v1.3, phone remote and mic streaming
 
-**Status:** approved by the owner on 2026-12-09 (DECISIONS row 50) and folded into [LOCAL_PROTOCOL.md](../LOCAL_PROTOCOL.md) v1.3 on 2026-12-09. LOCAL_PROTOCOL.md is the normative text; this draft is kept for its open questions (§6).
+**Status:** approved on 2026-12-09 and folded into [LOCAL_PROTOCOL.md](../LOCAL_PROTOCOL.md) v1.3 on 2026-12-09. LOCAL_PROTOCOL.md is the normative text; this draft is kept for its open questions (§6).
 
 v1.3 is additive on wire major 1, like 1.1 and 1.2. It adds three capabilities:
 
@@ -60,7 +60,7 @@ View ids: `setup_confirm`, `speakers`, `levels`, `area`, `measure`, `results`,
 | Action | `value` | Effect |
 |---|---|---|
 | `confirm_setup` | — | Accept the detected devices |
-| `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only; positioning rule R2) |
+| `choose_area` | `{ "area": "seat" \| "sofa" }` | Where the mic is guided (before capture only) |
 | `start_capture` | — | Tap-to-capture when automatic capture is off |
 | `retry` | — | Repeat the current capture |
 | `skip` | — | Skip the current spot |
@@ -145,13 +145,13 @@ The live dot (C4), at most 10 per second:
 | `band` | `"a"` \| `"b"` \| `"c"` | no | Locating band in use. |
 
 Positions guide the user only. The desktop never weights or selects captures by
-position (positioning rule R1, R2).
+position.
 
 ## 4. Motion (`motion`)
 
 `motion_state` (client → server event, no reply): `{ surveyId, still: boolean }`,
 sent on change and at most 10 per second. "Still" is a threshold on motion
-magnitude over about 1 s (positioning rule R5). The desktop may combine it with
+magnitude over about 1 s. The desktop may combine it with
 acoustic stillness.
 
 ## 5. Limits added

@@ -1,6 +1,6 @@
 //! User-initiated headphone-correction import.
 //!
-//! Neutrafi v1 ships **no** bundled headphone profiles (BRIEF §1a). The user
+//! Neutrafi v1 ships **no** bundled headphone profiles. The user
 //! supplies a file they obtained themselves; this crate parses it, records the
 //! exact bytes' SHA-256, and produces an [`nf_profile::HeadphoneCorrection`].
 //!

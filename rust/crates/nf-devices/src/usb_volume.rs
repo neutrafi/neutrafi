@@ -64,8 +64,8 @@ pub trait Transport {
 // Level mapping
 // ---------------------------------------------------------------------------
 
-/// Shared perceptual taper for every dB-scaled control, matching the old
-/// Swift Audient slider (`-128 + 128 * sqrt(position)`):
+/// Shared perceptual taper for every dB-scaled control
+/// (`-128 + 128 * sqrt(position)`):
 /// `dB = min_db * (1 - sqrt(level))`. Level 0 is `min_db`, level 1 is 0 dB;
 /// nothing ever maps above 0 dB.
 pub fn level_to_db(level: f32, min_db: f64) -> f64 {
@@ -1242,11 +1242,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn taper_matches_the_swift_slider_and_never_exceeds_0_db() {
+    fn taper_matches_the_reference_slider_and_never_exceeds_0_db() {
         assert_eq!(level_to_db(0.0, -128.0), -128.0);
         assert_eq!(level_to_db(1.0, -128.0), 0.0);
         assert_eq!(level_to_db(4.0, -128.0), 0.0);
-        // Swift: -128 + 128 * sqrt(0.25) = -64.
+        // -128 + 128 * sqrt(0.25) = -64.
         assert!((level_to_db(0.25, -128.0) + 64.0).abs() < 1e-9);
         assert!((level_to_db(0.5, -96.0) + 28.118).abs() < 0.001);
         assert_eq!(db_to_level(-128.0, -128.0), 0.0);

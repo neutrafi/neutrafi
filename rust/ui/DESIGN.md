@@ -6,10 +6,10 @@ design file (`design/Neutrafi.figcraft`, built from `design/figcraft/pages`).
 
 **Surface:** one top-tab application shell. There is no sidebar. The shell is
 `Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
-strip under the tabs reports `Apps › Correction › Tone › Safety › Output`. The
-title bar carries the app mark, profile chip, correction status and the
-settings gear. `⌘1…7` / `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex
-ARIA tablist.
+strip under the tabs reports the active signal path
+(`Apps › Correction › Tone › Safety › Output`). The title bar carries the app
+mark, profile chip, correction status and the settings gear. `⌘1…7` /
+`Ctrl+1…7` switch tabs; the tablist is a roving-tabindex ARIA tablist.
 
 **Modes.** Light and dark are authored peers and follow
 `prefers-color-scheme` when the preference is `system`. The preference is stored
@@ -21,7 +21,9 @@ value used by CSS. Every token lives in [`src/styles.css`](src/styles.css);
 lit rims, a specular line and layered shadows (see the header of
 `src/styles.css`). With a native material behind the window (macOS vibrancy,
 Windows 11 Mica) the window is translucent; under
-`prefers-reduced-transparency` it is solid.
+`prefers-reduced-transparency` it is solid. Settings › Appearance › Transparency
+sets the window-glass amount, and a native checkerboard keeps the browser mock
+readable.
 
 **Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts).
 Seven presets match `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`:
@@ -41,9 +43,10 @@ not interpolated.
 **Density.** Comfortable is the default; Compact shrinks `--nf-space-page`,
 control heights and row heights without changing type roles, radii or layout.
 
-**Type.** The system UI font (SF Pro) on macOS; Inter (text) and Inter Tight
-(display), bundled, on Windows and Linux. Numbers use tabular figures. Sizes
-come from the `--nf-type-*` roles in `src/styles.css`.
+**Type.** The system UI font (SF Pro) on macOS; Inter (text), Inter Tight
+(display) and JetBrains Mono (brand) are bundled for Windows and Linux. Numbers
+use tabular figures. Sizes come from the `--nf-type-*` roles in
+`src/styles.css`.
 
 **Colour.** Glass surfaces and one highlight for the active state. Data-viz
 colours are fixed (`--nf-color-chart-series-*`) and never follow the accent,
@@ -52,46 +55,56 @@ measuring, red is danger. Status badges always include text.
 
 **Components.**
 
-- `AppShell` + `TabBar` — title bar, top tabs, signal strip, skip link.
-- `ProfileChip` — the active profile from `profile_list`, with a seeded
-  Studio room and Flat on a fresh install; imported headphone profiles are
-  added through Calibrate. The browser mock keeps the same in-memory list.
-- `StatusBadge` — live/bypassed/danger text badges.
-- `VolumeKnob` — SVG arc, ticks, pointer, editable numeric readout; arrows ±1,
-  PageUp/Down ±5, Home/End, digit typing; `role="slider"` with
-  `aria-valuenow`/`aria-valuetext` and a circular focus ring.
-- `CorrectionControls` — persistent Correction switch plus momentary
-  hold-to-bypass. **Bypass never turns Correction off**; a 600 ms hold latches
-  and the status badge reads `Bypassed`. `Space` is the global bypass key.
-- `ResponseCurve` — token-aware canvas chart (measured, target, corrected) with
-  log frequency, fixed series colours, legend and bypass/off overlays.
-- `HeadroomMeter` / `StereoMeter` — numeric and role="meter" readouts.
-- `SettingsPage` — Appearance is implemented; General, Shortcuts, HUD,
-  Permissions, Privacy, Diagnostics and About are stubs that point at the
-  design. Apps and Outputs remain clean placeholder pages.
-- `CalibratePage` — hub with done/partly/empty/stale states and the full-window
-  11-step room survey (mock `SurveyEngine`), microphone library and text-file
-  parser, IR/REW import, verification hub, and the `/calibrate/headphones`
-  route. That route is the real import flow: file picker, model name,
-  line-numbered import errors, imported-correction preview and **Save as
-  profile** (written to the profile store and selected in the profile chip).
-  The target page sends slider values to `target_sample` and saves them to the
-  active profile's `tone.target`.
-- `CheckPage` — overview, Translation Check with up to four device cards and
-  level-matched cycling, and Compare with temporary mono, L/R solo, reference
-  level and a local report preview.
-- `/popover` (or `?view=popover`) renders the 360×520 dense console with the
-  knob, stereo meter, correction/bypass, safety, bass/tilt, mini spectrum,
-  next-step strip and signal mini-row. It uses mock data for later use as the
-  menu-bar window.
+- `AppShell` + `TabBar` — title bar, top tabs, signal strip, skip link and
+  immersive mode for the full-window survey.
+- `ProfileChip` + `ProfileManagerSheet` — the active profile from `profile_list`,
+  a seeded Studio room and Flat on a fresh install, and create, rename, delete
+  and switch actions. The browser mock keeps the same in-memory list.
+- `StatusBadge`, `VolumeKnob`, `CorrectionControls`, `Meters`, `ResponseCurve`
+  and `EqGraph` — status text, the master volume arc, persistent Correction
+  with hold-to-bypass, input/output/headroom meters, and token-aware response
+  charts. Bypass never turns Correction off; a 600 ms hold latches it and
+  `Space` is the global bypass key.
+- `HomePage` — current output and volume, correction controls, active profile,
+  setup checklist, room measurement summary, re-measure reminder and recent
+  profile cards.
+- `SoundPage` — the `User EQ` / `Target` views. User EQ hosts the interactive
+  graph, band inspector, graphic and parametric controls, preamp, APO import /
+  export and the EQ library. Target hosts the room target cards, compare
+  overlay, fine-tune controls, custom target editor with REW/CSV import and
+  export, and saved targets.
+- `CalibrateHub` + `CalibratePage` — hub with done, partly, empty, stale and
+  draft states; full-window adaptive room survey (`RoomSurvey` and
+  `pages/calibrate/steps/*`): Setup, Speakers, Levels, Area, Measure, Results,
+  Target, Strength, Listen and Apply in four phases. It supports phone pairing
+  and follow-along, wired-mic and phone live locating, auto-capture, refine,
+  saved drafts, the microphone library, headphone import, IR/REW import and
+  Verify. The survey is keyboard navigable and uses `SurveyPhases` for coarse
+  progress.
+- `CheckPage` — overview, Translation Check with up to four device cards,
+  level-matched cycling and user-file transfer curves, and Compare with
+  temporary mono, L/R solo, reference level and a local report preview.
+- `AppsPage` — per-app attenuation and mute, ducking controls and DAW
+  exclusions, with platform capability notes.
+- `OutputsPage` — Devices, Routes & Compare and experimental Groups views with
+  device rows, route editing, sample-rate dialogs and group cards.
+- `SettingsPage` — Appearance, General, Shortcuts, HUD, Remote devices, Plugin,
+  Permissions, Privacy, Diagnostics and About panels, including the hardware
+  check; all sections are implemented.
+- `OnboardingHost`, `OnboardingWizard`, `HomeSetupChecklist` — first-run setup
+  and the resumable Home checklist.
+- `/popover` (or `?view=popover`) renders the 360×520 tray console (360×560 on
+  Windows) with live output, profile, correction, safety, spectrum and
+  next-step state. `OsdView` renders the volume OSD.
 
-**Persistence.** Appearance is stored under
-`neutrafi.appearance.v1`; localStorage access is guarded with try/catch so a
-disabled store never breaks the app. Profiles live in the Tauri app data
-directory (`profiles/<id>.json` plus `active.json`); the browser mock keeps the
-same documents in memory so preview mode remains interactive.
+**Persistence.** Appearance is stored under `neutrafi.appearance.v1`;
+onboarding under `neutrafi.onboarding.v1`; survey drafts, recordings and
+refine records use the guarded local-storage helpers. Profiles live in the
+Tauri app data directory (`profiles/<id>.json` plus `active.json`); the browser
+mock keeps the same documents in memory so preview mode remains interactive.
+Every storage access is guarded with try/catch.
 
-**Verification.** `npm run typecheck`, `npm run lint`, `npm run format:check`,
-`npm test` (80 unit tests), `npm run build`, `npm run test:e2e` (26 Playwright
-flows, including axe serious/critical checks on Home, Settings, Calibrate and
-Check).
+**Verification.** Run `npm run typecheck`, `npm run lint`, `npm run
+format:check`, `npm test`, `npm run build` and `npm run test:e2e` in `rust/ui`.
+The Playwright suite includes axe serious/critical checks on the shell and
+survey flows, and the same commands run in CI.

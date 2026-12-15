@@ -5,7 +5,7 @@
 #
 #   CLAP (nih-plug, ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)
 #
-# That is the stack required by the licence policy §C.4.
+# That is the stack used by the wrapper build.
 # nih-plug's own VST3 exporter is deliberately not used: it links vst3-sys
 # (GPL-3.0) and would duplicate the wrapper path.
 #
@@ -80,7 +80,7 @@ target_add_vst3_wrapper(
     OUTPUT_NAME "${CLAP_WRAPPER_OUTPUT_NAME}"
     BUNDLE_IDENTIFIER "com.neutrafi.monitor-correction.vst3"
     BUNDLE_VERSION "${CLAP_WRAPPER_BUNDLE_VERSION}"
-    # Stable random TUID (new for Neutrafi; never reuse the old Neutrafi id)
+    # Stable random TUID (new for Neutrafi; never reuse a legacy id)
     # so sessions survive wrapper rebuilds.
     SINGLE_PLUGIN_TUID "5c5a931807ae36c78b2c9f1a2a7fa12e"
     # Embed the CLAP in Contents/PlugIns so the wrapper is self-contained on

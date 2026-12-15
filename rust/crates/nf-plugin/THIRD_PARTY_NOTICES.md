@@ -1,8 +1,8 @@
 # Third-party notices — Neutrafi Monitor Correction
 
 The plugin is part of Neutrafi and is licensed **AGPL-3.0-only** (see the
-repository's [LICENSE](../../../LICENSE)). It is built with the stack agreed in
-[`the licence policy`](../../../the licence policy) §C:
+repository's [LICENSE](../../../LICENSE)). It is built with this permissively
+licensed stack:
 
 | Component | Version pinned here | Licence | How it is used |
 |---|---|---|---|
@@ -34,9 +34,7 @@ load requests a host parameter rescan. The exact diff, provenance and update
 procedure are in
 [`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
 All other vendored files are unchanged; the upstream ISC licence text is
-reproduced below and in `rust/third_party/nih-plug/LICENSE`. A proposed
-upstream change is drafted in
-[`PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
+reproduced below and in `rust/third_party/nih-plug/LICENSE`.
 
 ## ISC — nih-plug
 

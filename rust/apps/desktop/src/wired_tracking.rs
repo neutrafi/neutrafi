@@ -1,7 +1,7 @@
 //! Live locating with a wired mic. The mic streams through the measurement
 //! engine into the same tracking worker the phone uses, while the click train
 //! plays on the survey's speakers. Positions only guide the person; nothing
-//! here weights or selects captures (the positioning rules).
+//! here weights or selects captures.
 
 use crate::remote_commands::RemoteError;
 use neutrafi_desktop::live_tracking::{
