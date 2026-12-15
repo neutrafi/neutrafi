@@ -34,8 +34,6 @@ jobs:
           workspaces: rust
       - name: Test plugin IPC and correction crates
         working-directory: rust
-        # nf-plugin's Windows named-pipe transport tests only run on Windows;
-        # on macOS they compile to nothing.
         run: cargo test -p nf-plugin -p nf-correction -p nf-eq
       - uses: actions/setup-node@v4
         with:
