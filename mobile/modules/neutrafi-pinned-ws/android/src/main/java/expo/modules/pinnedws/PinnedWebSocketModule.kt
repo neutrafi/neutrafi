@@ -49,7 +49,7 @@ class PinnedWebSocketModule : Module() {
 
     AsyncFunction("connect") { id: String, url: String, fingerprint: String, promise: Promise ->
       if (!Regex("^sha256:[0-9a-f]{64}$").matches(fingerprint.lowercase())) {
-        promise.reject("invalid_argument", "The certificate pin must be sha256:<64 lowercase hex>.")
+        promise.reject("invalid_argument", "The certificate pin must be sha256:<64 lowercase hex>.", null)
         return@AsyncFunction
       }
       sockets.remove(id)?.close()
@@ -75,13 +75,13 @@ class PinnedWebSocketModule : Module() {
     AsyncFunction("record") { id: String, durationMs: Int, promise: Promise ->
       val context = appContext.reactContext
       if (context == null) {
-        promise.reject("capture_failed", "The Android context is unavailable.")
+        promise.reject("capture_failed", "The Android context is unavailable.", null)
         return@AsyncFunction
       }
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
         PackageManager.PERMISSION_GRANTED
       ) {
-        promise.reject("permission_denied", "Microphone permission was denied.")
+        promise.reject("permission_denied", "Microphone permission was denied.", null)
         return@AsyncFunction
       }
       val recorder = FloatRecorder()
@@ -94,7 +94,7 @@ class PinnedWebSocketModule : Module() {
           promise.resolve(base64)
         }
       } catch (error: Exception) {
-        promise.reject("capture_failed", error.message ?: "Microphone capture failed.")
+        promise.reject("capture_failed", error.message ?: "Microphone capture failed.", null)
       } finally {
         recorders.remove(id)
       }
@@ -107,22 +107,22 @@ class PinnedWebSocketModule : Module() {
     AsyncFunction("startMicStream") { id: String, streamNo: Int, frameSamples: Int, maxSeconds: Int, promise: Promise ->
       val context = appContext.reactContext
       if (context == null) {
-        promise.reject("capture_failed", "The Android context is unavailable.")
+        promise.reject("capture_failed", "The Android context is unavailable.", null)
         return@AsyncFunction
       }
       if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
         PackageManager.PERMISSION_GRANTED
       ) {
-        promise.reject("permission_denied", "Microphone permission was denied.")
+        promise.reject("permission_denied", "Microphone permission was denied.", null)
         return@AsyncFunction
       }
       if (streamNo !in 1..65_535 || frameSamples !in 480..4_800 || maxSeconds !in 1..900) {
-        promise.reject("invalid_argument", "The mic stream request is out of range.")
+        promise.reject("invalid_argument", "The mic stream request is out of range.", null)
         return@AsyncFunction
       }
       val socket = sockets[id]
       if (socket == null) {
-        promise.reject("not_connected", "The desktop connection is not open.")
+        promise.reject("not_connected", "The desktop connection is not open.", null)
         return@AsyncFunction
       }
       streamers.remove(id)?.stop()
@@ -143,7 +143,7 @@ class PinnedWebSocketModule : Module() {
         streamers[id] = streamer
         promise.resolve(null)
       } catch (error: Exception) {
-        promise.reject("capture_failed", error.message ?: "The microphone could not be opened.")
+        promise.reject("capture_failed", error.message ?: "The microphone could not be opened.", null)
       }
     }
 
@@ -210,7 +210,7 @@ private class PinnedSocket(
 
         override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
           if (!opened.get()) {
-            promise.reject("connection_failed", error.message ?: "The desktop did not accept TLS.")
+            promise.reject("connection_failed", error.message ?: "The desktop did not accept TLS.", null)
           }
           onClose(error.message ?: "closed")
         }
