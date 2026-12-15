@@ -5,7 +5,7 @@
 #
 # Types:  feat fix docs style refactor perf test build ci chore revert
 # Scopes: audio eq room calibrate correction devices plugin ui tray desktop
-#         macos mobile protocol profiles cli deps github
+#         macos mobile protocol profiles cli deps github site
 #
 # Body (optional, after one blank line): what changed and why.
 # Wrap at 72 columns.

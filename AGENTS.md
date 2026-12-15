@@ -24,11 +24,19 @@ Run the checks for every area you changed. The work is done when all of them pas
 - Rust, in `rust/`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Desktop UI, in `rust/ui`: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`. Add `npm run test:e2e` when a user flow changes.
 - Phone app, in `mobile/`: `npm run typecheck`, `npm test`.
+- Website, in `site/`: `npm run typecheck`, `npm run build`.
 - Dependencies, in `rust/`: `cargo deny check`.
 
 Run `npm run build` in `rust/ui` before workspace clippy or build: the desktop crate embeds `rust/ui/dist`. `rust/scripts/test-all.sh` runs the Rust and UI checks in one go.
 
 Claim device compatibility, latency or audio quality only from a measurement on named hardware, as DEVICE_COMPATIBILITY.md describes. Otherwise say the change is not verified on hardware.
+
+## Website and docs
+
+- `site/` is the Next.js and Fumadocs website. FigCraft pages 60 (landing) and 61 (docs) in `design/` are its design source; change them first when the layout changes.
+- Show every UI flow a guide page explains with a clip of the real UI: add `rust/ui/clips/<name>.clip.ts`, zoom in with `zoomTo` on each control the reader must find, run `npm run clips` in `rust/ui`, and embed `<Clip name="<name>" caption="…" />`. Re-record a clip in the same change that alters its flow.
+- Show a concept that has no UI flow with a motion graphic, such as `<SignalFlow active="…" />`.
+- Write each guide task as `<Steps>`, and wrap on-screen labels in `<Ui>`, copied verbatim from `rust/ui/src`.
 
 ## Commits
 
