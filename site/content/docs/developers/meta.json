@@ -1,0 +1,12 @@
+{
+  "title": "Developers",
+  "root": true,
+  "pages": [
+    "index",
+    "building",
+    "architecture",
+    "remote-protocol",
+    "hardware-compatibility",
+    "contributing"
+  ]
+}

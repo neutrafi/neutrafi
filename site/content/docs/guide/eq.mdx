@@ -1,0 +1,144 @@
+---
+title: EQ
+description: Shape your tone with the graphic EQ, parametric bands and preamp on top of Correction.
+---
+
+EQ is your own tone shaping on top of Correction. The desktop app and the plugin share the same engine and coefficients.
+
+<Clip name="eq-graphic" caption="On the EQ tab, choose Graphic, raise the 1k Hz fader and press Auto to set the preamp headroom." />
+
+<SignalFlow active="tone" />
+
+## Shape with the graphic EQ
+
+<Steps>
+
+<Step>
+
+**Open the EQ tab.** Open the <Ui>EQ</Ui> tab.
+
+</Step>
+
+<Step>
+
+**Choose Graphic.** Select <Ui>Graphic</Ui>.
+
+</Step>
+
+<Step>
+
+**Move the ten faders.** Adjust each band in the <Ui>Graphic EQ</Ui>.
+
+</Step>
+
+<Step>
+
+**Set the preamp.** Press <Ui>Auto</Ui> to apply the suggested headroom.
+
+</Step>
+
+</Steps>
+
+## Shape with parametric bands
+
+<Clip name="eq-parametric" caption="On the EQ tab, choose Parametric, press Add band and drag the band node to change its frequency and gain." />
+
+<Steps>
+
+<Step>
+
+**Choose Parametric.** Select <Ui>Parametric</Ui>.
+
+</Step>
+
+<Step>
+
+**Add a band.** Press <Ui>Add band</Ui> or double-click the graph.
+
+</Step>
+
+<Step>
+
+**Select the band.** Click a node on the graph or a band card.
+
+</Step>
+
+<Step>
+
+**Adjust the band.** Drag the node or edit <Ui>Frequency</Ui>, <Ui>Gain</Ui> and <Ui>Q</Ui>. Choose <Ui>Both channels</Ui>, <Ui>Left</Ui> or <Ui>Right</Ui> for routing.
+
+</Step>
+
+<Step>
+
+**Keep or remove the band.** Use <Ui>Enabled</Ui> to keep a band on or off. Press <Ui>Remove band</Ui> to delete it.
+
+</Step>
+
+<Step>
+
+**Save the EQ.** Press <Ui>Save</Ui>.
+
+</Step>
+
+</Steps>
+
+## Import and export Equalizer APO text
+
+<Steps>
+
+<Step>
+
+**Choose Text.** Select <Ui>Text</Ui>.
+
+</Step>
+
+<Step>
+
+**Apply or export a configuration.** Paste lines into <Ui>Equalizer APO configuration</Ui> and press <Ui>Apply APO</Ui>. Or press <Ui>Export</Ui>.
+
+</Step>
+
+</Steps>
+
+<Callout type="warn" title="Headroom">
+A hard ±1.0 safety clip prevents invalid output. The UI offers suggested headroom of `-max boost`. Use it before you rely on the clip.
+</Callout>
+
+## Details
+
+EQ uses RBJ biquads and the Equalizer APO IIR vocabulary. The desktop app and the plugin share the same engine and coefficients.
+
+### Bands and preamp
+
+- A 10-band graphic EQ at 31, 62, 125, 250, 500, 1k, 2k, 4k, 8k and 16k Hz, with Q 1.0.
+- Up to 16 parametric bands.
+- Parametric bands support Both, Left and Right routing, and Q from 0.1 to 18.
+- Preamp is applied before the EQ bands.
+- User EQ limits are ±24 dB.
+- Coefficients are rebuilt per sample rate.
+- A hard ±1.0 safety clip prevents invalid output. The UI offers suggested headroom of `-max boost`. Use it before you rely on the clip.
+
+### Equalizer APO import and export subset
+
+Supported lines:
+
+```text
+Preamp: -6.0 dB
+GraphicEQ: 31 0; 62 1.5; ...; 16000 0.5
+Filter: ON PK Fc 1000 Hz Gain -3.0 dB Q 1.0
+Filter: ON LS Fc 100 Hz Gain 3.0 dB Q 0.707
+Filter: ON HS Fc 10000 Hz Gain -2.0 dB Q 0.707
+Filter: ON LP Fc 20000 Hz Q 0.707
+Filter: ON HP Fc 30 Hz Q 0.707
+Filter: ON NO Fc 60 Hz Q 5
+Filter: ON BP Fc 1000 Hz Q 2
+Filter: ON AP Fc 1000 Hz Q 0.7
+Channel: L | R | L R | Both
+```
+
+`Filter` types are `PK` (peaking), `LS` and `HS` (shelves), `LP` and `HP` (passes), `NO` (notch), `BP` (band-pass) and `AP` (all-pass).
+
+`GraphicEQ` accepts arbitrary points and interpolates them onto the 10 ISO bands. This is an approximation, not bit-identical to Equalizer APO's arbitrary-band engine.
+
+Unsupported Equalizer APO features are rejected, not silently ignored. These are Convolution, VST, Delay, Copy and Includes.

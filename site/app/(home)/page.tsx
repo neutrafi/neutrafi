@@ -1,0 +1,569 @@
+import Link from 'next/link';
+import { Header } from '@/components/landing/header';
+import { LandingMotion } from '@/components/landing/motion';
+import { Icon } from '@/components/icon';
+import { targetCards, alsoTargets } from '@/lib/targets';
+import { illustrationPaths } from '@/lib/illustration';
+import { getChangelogEntries, CHANGELOG_URL } from '@/lib/changelog';
+import faqData from '@/content/faq.json';
+import './landing.css';
+
+const bars = ['40%', '62%', '80%', '55%', '48%', '66%', '72%', '58%', '44%', '36%'];
+
+type FaqItem = { q: string; a: string };
+
+const faq = faqData as FaqItem[];
+
+const targetAxis = {
+  x: [24, 80, 104, 160, 184, 239.5],
+  y: 45,
+};
+
+const howAxis = [28, 93, 187, 252];
+
+const featureCards = [
+  {
+    className: 'card glass w3',
+    viz: 'bars',
+    icon: 'eq-parametric' as const,
+    title: 'System-wide EQ',
+    text: 'A 10-band graphic EQ or up to 16 parametric bands, with a preamp. Imports and exports an Equalizer APO subset.',
+  },
+  {
+    className: 'card glass w3',
+    viz: 'knob',
+    icon: 'room' as const,
+    title: 'Room correction',
+    text: 'Sine-sweep measurement, impulse-response analysis and an IIR Correction designer. Verify it with one more measurement.',
+  },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'headphones' as const,
+    title: 'Headphone correction',
+    text: 'Import AutoEQ-style or CSV files you supply. No headphone profiles are bundled.',
+  },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'app-window' as const,
+    title: 'Monitor Correction',
+    text: 'Your Profile inside the DAW, as a CLAP plugin with VST3 and AU wrappers.',
+  },
+  {
+    className: 'card glass w2',
+    viz: null,
+    icon: 'mobile' as const,
+    title: 'Phone as mic',
+    text: 'The iOS and Android companion pairs over your local network with pinned TLS.',
+  },
+];
+
+function HowAxes() {
+  return (
+    <>
+      {howAxis.map((x) => (
+        <line key={x} className="gl" x1={x} y1="0" x2={x} y2="110" />
+      ))}
+      <line className="gl" x1="0" y1="55.0" x2="280" y2="55.0" />
+    </>
+  );
+}
+
+export default function HomePage() {
+  const changelogEntries = getChangelogEntries();
+
+  return (
+    <div className="landing">
+      <Header />
+
+      <section className="hero wrap">
+        <span className="chip glass mono">
+          <b>ALPHA</b> Open source · macOS 14.2+
+        </span>
+        <h1>One Correction for everything you play.</h1>
+        <p className="lede">
+          A system-wide EQ with room and headphone correction. Measure with your phone. Hear it in
+          every app and in your DAW.
+        </p>
+        <div className="ctas">
+          <Link className="btn primary" href="/docs">
+            Get started
+          </Link>
+          <a className="btn glass" href="https://github.com/neutrafi/neutrafi">
+            View on GitHub
+          </a>
+        </div>
+      </section>
+
+      <div className="stage">
+        <img
+          className="win only-dark"
+          src="/landing/window-dark.webp"
+          alt="Neutrafi main window: Correction for Studio room, master volume 88%"
+          width={1180}
+          height={820}
+        />
+        <img
+          className="win only-light"
+          src="/landing/window-light.webp"
+          alt="Neutrafi main window: Correction for Studio room, master volume 88%"
+          width={1180}
+          height={820}
+        />
+        <img
+          className="pop only-dark"
+          src="/landing/popover-dark.webp"
+          alt="Neutrafi menu-bar popover"
+          width={360}
+          height={520}
+          loading="lazy"
+        />
+        <img
+          className="pop only-light"
+          src="/landing/popover-light.webp"
+          alt="Neutrafi menu-bar popover"
+          width={360}
+          height={520}
+          loading="lazy"
+        />
+      </div>
+      <div className="wrap">
+        <div className="path glass" aria-label="Signal path">
+          <span>Apps</span>
+          <i>›</i>
+          <span>Correction</span>
+          <i>›</i>
+          <span>Tone</span>
+          <i>›</i>
+          <span>Safety</span>
+          <i>›</i>
+          <span>Output</span>
+        </div>
+      </div>
+
+      <section className="sect wrap rise" id="features">
+        <div className="head">
+          <p className="kicker mono">FEATURES</p>
+          <h2>Everything on one signal path.</h2>
+          <p>Each feature lives on exactly one stage, so you always know what changes your sound.</p>
+        </div>
+        <div className="bento">
+          {featureCards.map((card) => (
+            <div key={card.title} className={card.className}>
+              {card.viz === 'bars' ? (
+                <div className="viz">
+                  <div className="bars">
+                    {bars.map((height) => (
+                      <b key={height} style={{ height }} />
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {card.viz === 'knob' ? (
+                <div className="viz">
+                  <div className="knob" />
+                </div>
+              ) : null}
+              <div className="ic glass">
+                <Icon name={card.icon} />
+              </div>
+              <h3>{card.title}</h3>
+              <p>{card.text}</p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="how">
+        <div className="head">
+          <p className="kicker mono">HOW ROOM CORRECTION WORKS</p>
+          <h2>Measure, correct, verify.</h2>
+        </div>
+        <div className="howA">
+          <div className="card glass">
+            <span className="n">01 · MEASURE</span>
+            <svg viewBox="0 0 280 110" aria-hidden="true">
+              <HowAxes />
+              <path className="chirp" d={illustrationPaths.chirp} />
+            </svg>
+            <h3>Measure</h3>
+            <p>
+              Your phone becomes the mic. Sine sweeps play while you move between spots, and each
+              spot is captured when you hold still.
+            </p>
+          </div>
+          <div className="card glass">
+            <span className="n">02 · CORRECT</span>
+            <svg viewBox="0 0 280 110" aria-hidden="true">
+              <HowAxes />
+              <path className="meas" d={illustrationPaths.measured} />
+              <path className="corr" d={illustrationPaths.correction} />
+            </svg>
+            <h3>Correct</h3>
+            <p>
+              Neutrafi reads the impulse response and designs a Correction toward your Target,
+              within safe boost and cut limits.
+            </p>
+          </div>
+          <div className="card glass">
+            <span className="n">03 · VERIFY</span>
+            <svg viewBox="0 0 280 110" aria-hidden="true">
+              <HowAxes />
+              <path className="meas" d={illustrationPaths.measured} />
+              <path className="tgt" d={illustrationPaths.target} />
+              <path className="res" d={illustrationPaths.corrected} />
+            </svg>
+            <h3>Verify</h3>
+            <p>
+              Measure once more with Correction on. Hold <span className="kbd">B</span> to bypass
+              and hear the difference.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="targets">
+        <div className="head">
+          <p className="kicker mono">TARGETS</p>
+          <h2>Choose the sound you correct toward.</h2>
+          <p>
+            Cards from listening research and studio standards, each with its source, plus a few of
+            Neutrafi’s own. Compare two on whatever is playing before you apply.
+          </p>
+        </div>
+        <div className="tgrid">
+          {targetCards.map((card) => (
+            <div
+              key={card.name}
+              className={`tcard glass${card.selected ? ' on' : ''}${card.own ? ' own' : ''}`}
+            >
+              <svg className="g" viewBox="0 0 240 90" aria-hidden="true">
+                {targetAxis.x.map((x) => (
+                  <line key={x} className="gl" x1={x} y1="0" x2={x} y2="90" />
+                ))}
+                <line className="gl z" x1="0" y1={targetAxis.y} x2="240" y2={targetAxis.y} />
+                <path className="c" d={card.path} />
+              </svg>
+              <h3>{card.name}</h3>
+              <p>{card.description}</p>
+              <div className="src mono">{card.source}</div>
+            </div>
+          ))}
+        </div>
+        <div className="also">
+          <span className="l">Also</span>
+          {alsoTargets.map((target) => (
+            <span key={target} className="pillchip glass">
+              {target}
+            </span>
+          ))}
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="plugin">
+        <div className="head">
+          <p className="kicker mono">PLUGIN + PHONE</p>
+          <h2>Your Profile goes where you work.</h2>
+        </div>
+        <div className="duo">
+          <div className="panel glass">
+            <p className="kicker mono">MONITOR CORRECTION</p>
+            <h3>The same Correction inside your DAW.</h3>
+            <p className="d">
+              The plugin loads your desktop Profile, so mixes go through the room you measured.
+            </p>
+            <ul className="ticks">
+              <li>CLAP, with VST3 and AU wrappers on macOS</li>
+              <li>Strength, output trim, mono and L/R solo</li>
+              <li>Warns when system-wide Correction is also on</li>
+            </ul>
+            <img
+              className="plug"
+              src="/landing/plugin.webp"
+              alt="Neutrafi Monitor Correction plugin editor"
+              width={1520}
+              height={960}
+              loading="lazy"
+            />
+          </div>
+          <div className="panel glass">
+            <p className="kicker mono">PHONE COMPANION</p>
+            <h3>Your phone is the mic and the remote.</h3>
+            <p className="d">
+              Pair by QR code over your local network. The phone shows each measurement step, so you
+              can answer it from your seat.
+            </p>
+            <img
+              className="phone2 only-dark"
+              src="/landing/phone-target-dark.webp"
+              alt="Phone app: Choose your target"
+              width={780}
+              height={1280}
+              loading="lazy"
+            />
+            <img
+              className="phone2 only-light"
+              src="/landing/phone-target-light.webp"
+              alt="Phone app: Choose your target"
+              width={780}
+              height={1280}
+              loading="lazy"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="privacy">
+        <div className="head">
+          <p className="kicker mono">PRIVACY</p>
+          <h2>Local by design.</h2>
+        </div>
+        <div className="privA">
+          <div className="dia glass">
+            <svg
+              viewBox="0 0 640 300"
+              role="img"
+              aria-label="Network diagram: Mac and Phone connect with pinned TLS on your local network. Cloud is not used."
+            >
+              <rect
+                x="20"
+                y="30"
+                width="420"
+                height="240"
+                rx="28"
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity=".3"
+                strokeDasharray="6 6"
+              />
+              <text className="s" x="230" y="60">
+                YOUR LOCAL NETWORK
+              </text>
+              <rect x="60" y="110" width="150" height="110" rx="22" className="nd" />
+              <text x="135" y="160">
+                Mac
+              </text>
+              <text className="s" x="135" y="184">
+                desktop app
+              </text>
+              <rect x="290" y="110" width="110" height="110" rx="22" className="nd" />
+              <text x="345" y="160">
+                Phone
+              </text>
+              <text className="s" x="345" y="184">
+                mic + remote
+              </text>
+              <line x1="210" y1="165" x2="290" y2="165" stroke="#30D158" strokeWidth="2.5" />
+              <circle
+                cx="250"
+                cy="165"
+                r="15"
+                className="lkc"
+                stroke="#30D158"
+                strokeWidth="2"
+              />
+              <path
+                d="M245 165v-3a5 5 0 0 1 10 0v3m-12 0h14v9h-14z"
+                fill="none"
+                stroke="#30D158"
+                strokeWidth="1.6"
+              />
+              <text className="s" x="250" y="250">
+                pinned TLS
+              </text>
+              <rect
+                x="490"
+                y="120"
+                width="120"
+                height="90"
+                rx="45"
+                fill="none"
+                className="cl"
+                strokeDasharray="4 5"
+              />
+              <text x="550" y="162" className="dim">
+                Cloud
+              </text>
+              <text className="s" x="550" y="184">
+                not used
+              </text>
+              <line
+                x1="440"
+                y1="165"
+                x2="490"
+                y2="165"
+                className="cl"
+                strokeDasharray="3 5"
+              />
+              <path
+                d="M458 156l14 18m0-18-14 18"
+                stroke="#FF6961"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+            </svg>
+          </div>
+          <div className="st">
+            <div className="glass">
+              <b>No account</b>
+              <span>Nothing to sign up for.</span>
+            </div>
+            <div className="glass">
+              <b>No telemetry</b>
+              <span>No analytics and no crash uploader.</span>
+            </div>
+            <div className="glass">
+              <b>Audio stays in memory</b>
+              <span>It is processed on your Mac and never uploaded.</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="status">
+        <div className="head">
+          <p className="kicker mono">STATUS + OPEN SOURCE</p>
+          <h2>An honest alpha, built in the open.</h2>
+        </div>
+        <div className="statA">
+          <div className="glass">
+            <h3>
+              <span className="state ok">Built</span>
+              <em>4</em>
+            </h3>
+            <div className="it glass">
+              Desktop app<span>macOS 14.2+, Core Audio tap</span>
+            </div>
+            <div className="it glass">
+              Monitor Correction plugin<span>CLAP; VST3 and AU on macOS</span>
+            </div>
+            <div className="it glass">
+              Phone companion<span>iOS and Android</span>
+            </div>
+            <div className="it glass">
+              Room measurement and Verify<span>phone or wired mic</span>
+            </div>
+          </div>
+          <div className="glass">
+            <h3>
+              <span className="state wait">Being verified</span>
+              <em>3</em>
+            </h3>
+            <div className="it glass">
+              Audio hardware<span>no device qualified yet</span>
+            </div>
+            <div className="it glass">
+              Plugin in real DAWs<span>not verified on hardware</span>
+            </div>
+            <div className="it glass">
+              Phone mics<span>not verified on real phones</span>
+            </div>
+          </div>
+          <div className="glass">
+            <h3>
+              <span className="state no">Not yet</span>
+              <em>2</em>
+            </h3>
+            <div className="it glass">
+              Windows and Linux<span>no system-audio path yet</span>
+            </div>
+            <div className="it glass">
+              Installers<span>no signed or notarized builds</span>
+            </div>
+          </div>
+        </div>
+        <div className="licbar glass">
+          <span className="mono">AGPL-3.0-only</span>
+          <small>desktop app, engine, plugin</small>
+          <span className="mono">MIT OR Apache-2.0</span>
+          <small>phone app, protocol crate</small>
+          <a className="btn primary" href="https://github.com/neutrafi/neutrafi">
+            View on GitHub
+          </a>
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="changelog">
+        <div className="head">
+          <p className="kicker mono">WHAT’S NEW</p>
+          <h2>Changelog</h2>
+        </div>
+        <div className="clA">
+          <span className="node" />
+          <div className="rel">
+            <h3>Unreleased</h3>
+            <span className="badge glass mono" style={{ color: 'var(--text2)' }}>
+              alpha
+            </span>
+            <a href={CHANGELOG_URL}>Full changelog ↗</a>
+          </div>
+          {changelogEntries.map((entry, index) => (
+            <div className="ent glass" key={`${entry.kind}-${index}`}>
+              <span
+                className={`badge ${entry.kind === 'ADDED' ? 'add' : entry.kind === 'CHANGED' ? 'chg' : 'fix'}`}
+              >
+                {entry.kind}
+              </span>
+              <span>{entry.text}</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="sect wrap rise" id="faq">
+        <div className="faqA">
+          <div className="lh">
+            <p className="kicker mono">FAQ</p>
+            <h2>Questions, answered.</h2>
+            <p>The short version. The docs have the details.</p>
+            <div className="help glass">
+              <b>Still stuck?</b>
+              <Link href="/docs/guide/troubleshooting">Troubleshooting</Link>
+              <a href="https://github.com/neutrafi/neutrafi/discussions">Ask in Discussions</a>
+              <a href="https://github.com/neutrafi/neutrafi/issues/new/choose">Report a bug</a>
+            </div>
+          </div>
+          <div className="faq">
+            {faq.map((item, index) => (
+              <details key={item.q} className="glass" open={index === 0}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="closing wrap rise">
+        <h2>Try the alpha.</h2>
+        <p>Build it from source on macOS 14.2 or later.</p>
+        <div className="ctas">
+          <Link className="btn primary" href="/docs">
+            Get started
+          </Link>
+          <a className="btn glass" href="https://github.com/neutrafi/neutrafi">
+            View on GitHub
+          </a>
+        </div>
+      </section>
+
+      <footer>
+        <div className="wrap">
+          <p>
+            © 2026 Neutrafi contributors · AGPL-3.0-only · The phone companion and{' '}
+            <span className="mono">nf-remote-proto</span> are MIT OR Apache-2.0.
+          </p>
+          <nav>
+            <Link href="/docs">Docs</Link>
+            <a href="https://github.com/neutrafi/neutrafi">GitHub</a>
+            <a href="https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md">Security</a>
+            <a href="https://github.com/neutrafi/neutrafi/blob/main/CONTRIBUTING.md">Contributing</a>
+          </nav>
+        </div>
+      </footer>
+
+      <LandingMotion />
+    </div>
+  );
+}

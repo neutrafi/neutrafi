@@ -1,0 +1,18 @@
+{
+  "title": "Guide",
+  "root": true,
+  "pages": [
+    "index",
+    "install",
+    "measure-your-room",
+    "headphones",
+    "eq",
+    "profiles",
+    "plugin",
+    "phone",
+    "privacy",
+    "---Help---",
+    "troubleshooting",
+    "glossary"
+  ]
+}

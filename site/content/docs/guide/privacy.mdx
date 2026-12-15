@@ -1,0 +1,147 @@
+---
+title: Privacy
+description: Learn how Neutrafi handles accounts, telemetry, audio and local network data.
+---
+
+Neutrafi has no account, no analytics, no crash uploader and no remote configuration. Audio is processed in volatile memory, and no audio is uploaded.
+
+<Callout type="warn" title="Hearing safety">
+Software attenuation and safety limits apply only while Neutrafi is active. Set physical amplifier levels appropriately. This is not a hardware hearing-protection system.
+</Callout>
+
+## Keep your data local
+
+<Steps>
+
+<Step>
+
+**Use Neutrafi without an account.** Profiles and settings are stored locally under the app data directory.
+
+</Step>
+
+<Step>
+
+**Review diagnostics before sharing.** Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
+
+</Step>
+
+<Step>
+
+**Keep audio in memory.** The system-audio path uses a macOS Core Audio tap. Audio stays in memory unless you explicitly start optional local recording.
+
+</Step>
+
+<Step>
+
+**Keep phone audio on the local network.** The phone companion talks only to a desktop on the local network. Microphone capture during room measurement goes phone to desktop only, after explicit consent.
+
+</Step>
+
+<Step>
+
+**Keep playback on your Mac.** The phone never receives the desktop playback stream. Captured audio is used only for the room measurement and is not uploaded.
+
+</Step>
+
+<Step>
+
+**Check the no-cloud rule.** The desktop app has no cloud relay or telemetry. The phone app has no cloud relay or telemetry either.
+
+</Step>
+
+</Steps>
+
+## Keep the phone on the local network only
+
+<Steps>
+
+<Step>
+
+**Pair on the local network.** The phone uses WebSocket over TLS on the local network.
+
+</Step>
+
+<Step>
+
+**Check the certificate pin.** Pairing uses a QR payload that carries the desktop certificate fingerprint. The phone pins that certificate before the handshake completes.
+
+</Step>
+
+<Step>
+
+**Forget a pairing.** <Ui>Forget</Ui> removes the pairing on both sides and the saved pin.
+
+</Step>
+
+</Steps>
+
+## Report a security issue
+
+<Steps>
+
+<Step>
+
+**Report privately through GitHub.** Open the repository's <Ui>Security</Ui> tab and choose <Ui>Report a vulnerability</Ui>, or use the [GitHub security advisory form](https://github.com/neutrafi/neutrafi/security/advisories/new). If GitHub reporting is unavailable, email [akshay@akshayk.dev](mailto:akshay@akshayk.dev).
+
+</Step>
+
+<Step>
+
+**Keep details private.** Do not open a public issue, discussion or pull request for a vulnerability. Do not publish exploit details or private logs in public device reports.
+
+</Step>
+
+<Step>
+
+**Include useful details.** Include the affected component, version or commit, platform and steps to reproduce.
+
+</Step>
+
+<Step>
+
+**Expect a timeline.** You can expect an acknowledgement within 7 days. We aim to ship a fix or a published advisory within 90 days.
+
+</Step>
+
+<Step>
+
+**Check supported versions.** Only the latest release and the `main` branch receive security fixes.
+
+</Step>
+
+</Steps>
+
+## Details
+
+### Local data
+
+- Profiles and settings are stored locally under the app data directory.
+- Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
+- The desktop app has no cloud relay or telemetry.
+- The phone app has no cloud relay or telemetry either.
+
+From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) and [README.md](https://github.com/neutrafi/neutrafi/blob/main/README.md).
+
+### Audio and microphone
+
+- The system-audio path uses a macOS Core Audio tap.
+- Audio stays in memory unless you explicitly start optional local recording.
+- The phone companion talks only to a desktop on the local network.
+- Microphone capture during room measurement goes phone to desktop only, after explicit consent.
+- The phone never receives the desktop playback stream.
+- Captured audio is used only for the room measurement and is not uploaded.
+
+### Local network only
+
+- The phone uses WebSocket over TLS on the local network.
+- Pairing uses a QR payload that carries the desktop certificate fingerprint.
+- The phone pins that certificate before the handshake completes.
+- Forget removes the pairing on both sides and the saved pin.
+
+### Reporting a security issue
+
+- Report vulnerabilities privately through GitHub. Open the repository's <Ui>Security</Ui> tab and choose <Ui>Report a vulnerability</Ui>, or use the [GitHub security advisory form](https://github.com/neutrafi/neutrafi/security/advisories/new). If GitHub reporting is unavailable, email [akshay@akshayk.dev](mailto:akshay@akshayk.dev).
+- Do not open a public issue, discussion or pull request for a vulnerability. Do not publish exploit details or private logs in public device reports.
+- Include the affected component, version or commit, platform and steps to reproduce.
+- You can expect an acknowledgement within 7 days. We aim to ship a fix or a published advisory within 90 days.
+- Only the latest release and the `main` branch receive security fixes.

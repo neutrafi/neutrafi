@@ -1,0 +1,38 @@
+---
+title: Get started
+description: Learn what Neutrafi does and how the desktop app, phone companion and DAW plugin fit together.
+---
+
+Neutrafi is an open-source, system-wide equalizer with room and headphone correction. The desktop app applies one Correction to everything you play.
+
+<SignalFlow />
+
+<Clip name="home-bypass" caption="On Home, press and hold Hold to bypass to hear the original sound. The status shows Bypassed while Correction stays on, then returns to Correction on." />
+
+<Callout type="warn" title="Alpha software">
+Neutrafi is an alpha. Public-release qualification, multi-device hardware testing, signed builds and notarized builds are still required. Hardware compatibility, latency and audio quality are not verified.
+</Callout>
+
+## Main tasks
+
+<Cards>
+  <Card title="Install" href="/docs/guide/install">Build Neutrafi from source on macOS.</Card>
+  <Card title="Measure your room" href="/docs/guide/measure-your-room">Capture your room, choose a Target and Verify the result.</Card>
+  <Card title="Headphone correction" href="/docs/guide/headphones">Import a headphone correction file you supply.</Card>
+  <Card title="EQ" href="/docs/guide/eq">Use the graphic EQ, parametric bands and preamp.</Card>
+  <Card title="Profiles and Targets" href="/docs/guide/profiles">Save a Profile and choose a Target.</Card>
+  <Card title="Monitor Correction plugin" href="/docs/guide/plugin">Load the same Correction in a DAW.</Card>
+  <Card title="Phone companion" href="/docs/guide/phone">Pair your phone over the local network.</Card>
+  <Card title="Privacy" href="/docs/guide/privacy">Learn how Neutrafi handles audio and data.</Card>
+</Cards>
+
+## Details
+
+Neutrafi has three ways to use the same Correction. The desktop app applies one Correction to everything you play. Your phone can act as the measurement microphone for room correction. The same Correction is also available inside a DAW as a plugin.
+
+Neutrafi uses one signal path: Apps → Correction → Tone → Safety → Output.
+
+- Apps send sound into the Correction stage.
+- The Tone stage adds the Target and your EQ.
+- The Safety stage adds headroom and limiting.
+- The Output sends the result to your device.

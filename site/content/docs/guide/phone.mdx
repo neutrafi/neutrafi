@@ -1,0 +1,165 @@
+---
+title: Phone companion
+description: Pair the iOS or Android app over your local network as a remote and measurement microphone.
+---
+
+Neutrafi Remote is an Expo and React Native phone app for iOS and Android. Pair it over your local network to control Neutrafi and to use the phone as a measurement microphone.
+
+<Clip name="phone-pair" caption="In Settings → Remote devices, turn on Enable Remote and press Pair a phone. The sheet shows a QR code, a six-digit code and its countdown." />
+
+<Callout type="warn" title="Alpha software">
+The phone as microphone is not verified on real phones. The native pinned-TLS path, microphone permission and 48 kHz capture are unit-tested with fakes, not exercised on hardware.
+</Callout>
+
+## Before you start
+
+- Install the Neutrafi Remote app on an iPhone or Android phone.
+- Connect the phone and the desktop to the same local network.
+
+## Pair over the local network
+
+<Steps>
+
+<Step>
+
+**Turn Remote on.** On the desktop, open <Ui>Settings</Ui> and <Ui>Remote devices</Ui>. Turn on <Ui>Enable Remote</Ui>.
+
+</Step>
+
+<Step>
+
+**Arm pairing.** Press <Ui>Pair a phone</Ui>. The desktop shows a QR code and a 6-digit code while pairing is armed.
+
+</Step>
+
+<Step>
+
+**Scan or enter the code.** Scan the QR code on the phone, or enter the 6-digit code. Pairing is explicit.
+
+</Step>
+
+<Step>
+
+**Enter details by hand if needed.** Manual entry also needs the pin shown under <Ui>Settings</Ui> → <Ui>Remote devices</Ui> on the desktop.
+
+</Step>
+
+<Step>
+
+**Try the demo without a desktop.** The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits.
+
+</Step>
+
+<Step>
+
+**Forget a pairing.** Press <Ui>Forget</Ui> on the desktop or on the phone. This removes the pairing on both sides and the saved pin.
+
+</Step>
+
+</Steps>
+
+<Callout type="info" title="Local network paths">
+mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
+</Callout>
+
+## Use the phone as a remote and microphone
+
+<Steps>
+
+<Step>
+
+**Control the desktop.** Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom.
+
+</Step>
+
+<Step>
+
+**Follow a measurement.** Follow each measurement step from the phone, from Setup to Apply, when the desktop supports remote actions. The desktop app is the source of truth. The phone shows state from the desktop.
+
+</Step>
+
+<Step>
+
+**Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only.
+
+</Step>
+
+</Steps>
+
+## Use a development build with a real desktop
+
+<Steps>
+
+<Step>
+
+**Start from the mock default.** The default `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` never opens a socket and never asks for the microphone. To talk to a real desktop, use a development build.
+
+</Step>
+
+<Step>
+
+**Generate the native projects and run the app.**
+
+```sh
+cd mobile
+npx expo prebuild --clean                  # generates ios/ and android/ once
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:ios
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:android
+```
+
+</Step>
+
+<Step>
+
+**Scan the QR code if you can.** Camera QR scanning needs a physical device or a development build. The manual code path is always available.
+
+</Step>
+
+</Steps>
+
+## Details
+
+### What it is used for
+
+- Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom.
+- Act as the measurement microphone when the desktop measures your room.
+- Follow each measurement step from the phone, from Setup to Apply, when the desktop supports remote actions.
+- Capture audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only.
+
+Neutrafi Remote is a local-network remote, not a streaming client. The phone receives no desktop audio and never processes it. The desktop app is the source of truth. The phone shows state from the desktop.
+
+### Pairing
+
+- Pairing is explicit. The desktop shows a QR code and a 6-digit code while pairing is armed.
+- You can scan the QR code or enter the 6-digit code.
+- Manual entry also needs the pin shown under <Ui>Settings</Ui> → <Ui>Remote devices</Ui> on the desktop.
+- The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits.
+- mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
+
+### Pinned TLS
+
+- The QR payload carries `fp=sha256:<64 hex>` for the desktop leaf certificate.
+- The phone computes SHA-256 over the DER-encoded leaf certificate. It compares it in constant time before the WebSocket handshake can complete.
+- A mismatch rejects with `pin_mismatch` and requires pairing again.
+- The phone stores its pairing token in the platform secure store: Keychain on iOS, Keystore-backed storage on Android.
+
+### Development build
+
+- The default `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` never opens a socket and never asks for the microphone.
+- To talk to a real desktop, use a development build:
+
+```sh
+cd mobile
+npx expo prebuild --clean                  # generates ios/ and android/ once
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:ios
+EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:android
+```
+
+- Camera QR scanning needs a physical device or a development build. The manual code path is always available.
+
+### Licence
+
+- The phone companion is licensed MIT OR Apache-2.0. It links no GPL DSP code.
+- The desktop stays AGPL-3.0-only.
+
+Read the [Remote protocol](/docs/developers/remote-protocol) for message details.

@@ -1,0 +1,21 @@
+---
+title: Developers
+description: Find the build steps, architecture, protocol and contribution rules for Neutrafi.
+---
+
+Neutrafi is a Rust workspace under `rust/` with a Tauri desktop shell, a React UI, a DAW plugin and a separate phone companion under `mobile/`.
+
+## Licences
+
+- Most of the repository is licensed AGPL-3.0-only.
+- `rust/crates/nf-remote-proto` and `mobile/` are licensed MIT OR Apache-2.0.
+
+Keep AGPL code out of the permissive parts.
+
+<Cards>
+  <Card title="Building" href="/docs/developers/building">Build the desktop app, plugin and phone companion.</Card>
+  <Card title="Architecture" href="/docs/developers/architecture">Read the crate map, desktop shell, phone and plugin design.</Card>
+  <Card title="Remote protocol" href="/docs/developers/remote-protocol">Read the Neutrafi Remote Protocol v1 specification.</Card>
+  <Card title="Hardware compatibility" href="/docs/developers/hardware-compatibility">Read the hardware qualification checks and current status.</Card>
+  <Card title="Contributing" href="/docs/developers/contributing">Follow the contribution, pull request and licensing rules.</Card>
+</Cards>

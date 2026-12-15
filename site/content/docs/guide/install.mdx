@@ -1,0 +1,105 @@
+---
+title: Install
+description: Build Neutrafi from source on macOS and run the desktop app.
+---
+
+There are no signed or notarized builds yet. You must build Neutrafi from source.
+
+<Callout type="warn" title="Alpha software">
+Neutrafi is an alpha. Public-release qualification and multi-device hardware testing are still required. This build is not verified on hardware.
+</Callout>
+
+## Before you start
+
+- A current stable Rust toolchain.
+- Node 22+ and npm.
+- The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools.
+- If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+
+These requirements come from [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md).
+
+## Build Neutrafi
+
+<Steps>
+
+<Step>
+
+**Open the repository root.** Run the build commands from the repository root.
+
+</Step>
+
+<Step>
+
+**Test and lint the Rust workspace.**
+
+```sh
+cd rust
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+```
+
+</Step>
+
+<Step>
+
+**Build the desktop UI.** Stay in `rust` for the UI commands.
+
+```sh
+cd ui
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+</Step>
+
+<Step>
+
+**Run or bundle the desktop app.** Use the first command for development. Use the second command for a bundled app.
+
+```sh
+npm run tauri:dev        # desktop app in development
+npm run tauri:build      # bundled desktop app
+```
+
+</Step>
+
+<Step>
+
+**Run the full local gate.** `rust/scripts/test-all.sh` runs format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`.
+
+</Step>
+
+<Step>
+
+**Try the browser UI.** `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
+
+</Step>
+
+</Steps>
+
+## Allow System Audio Recording
+
+<Steps>
+
+<Step>
+
+**Start the system-audio path.** Starting the system-audio path on macOS asks for System Audio Recording permission.
+
+</Step>
+
+<Step>
+
+**Expect the prompt again after a rebuild.** A development build is not Developer ID signed and not notarized. macOS may ask again for permission after a rebuild.
+
+</Step>
+
+</Steps>
+
+<Callout type="warn" title="Listening level">
+Set your physical amplifier level appropriately. Software attenuation and safety limits apply only while Neutrafi is active. Neutrafi is not a hardware hearing-protection system.
+</Callout>
+
+## Details
+
+- The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`.
+- For the plugin, phone companion and full build details, read [Building](/docs/developers/building).

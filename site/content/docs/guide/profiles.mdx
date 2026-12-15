@@ -1,0 +1,147 @@
+---
+title: Profiles and Targets
+description: Switch Profiles and choose or fine-tune Targets for your room or headphones.
+---
+
+A Profile is the saved bundle for one setup: a speaker and room, or a headphone. Switching Profile is one action.
+
+<Clip name="profile-switch" caption="Open the Profile chip on Home and switch Profiles. Flat shows Correction off; Studio room shows Correction on." />
+
+## Switch a Profile
+
+<Steps>
+
+<Step>
+
+**Open the Profile menu.** On <Ui>Home</Ui>, click the Profile chip in the header.
+
+</Step>
+
+<Step>
+
+**Pick a Profile.** Choose a saved Profile from the <Ui>Profiles</Ui> menu. The Correction control shows Correction on, Correction off or Bypassed for the new Profile.
+
+</Step>
+
+<Step>
+
+**Manage Profiles.** Choose <Ui>Manage profiles…</Ui> to rename, duplicate, export or delete a Profile.
+
+</Step>
+
+</Steps>
+
+## Choose and fine-tune a Target
+
+<Steps>
+
+<Step>
+
+**Open the Target view.** On the <Ui>EQ</Ui> tab, press <Ui>Target</Ui>.
+
+</Step>
+
+<Step>
+
+**Pick a Target.** Choose a Target card. Use <Ui>Compare with</Ui> to overlay another card, and adjust <Ui>Bass</Ui> and <Ui>Treble</Ui>.
+
+</Step>
+
+<Step>
+
+**Add a Target add-on.** On a room Target, add <Ui>Night</Ui> or <Ui>Dialogue</Ui>.
+
+</Step>
+
+<Step>
+
+**Turn on Pro curves.** Use <Ui>Pro curves</Ui> to show studio, cinema and QA overlay cards.
+
+</Step>
+
+<Step>
+
+**Save a named Target.** Press <Ui>Save as…</Ui>, name the Target and press <Ui>Save target</Ui>. You can save named Targets per Profile.
+
+</Step>
+
+</Steps>
+
+## Create a custom room Target
+
+<Steps>
+
+<Step>
+
+**Open the editor.** Press <Ui>Custom target</Ui>. Start from any card.
+
+</Step>
+
+<Step>
+
+**Shape the curve.** Drag points, or double-click the line to add a point. You can also press <Ui>Import REW or CSV</Ui> for a house curve.
+
+</Step>
+
+<Step>
+
+**Name and save.** Enter a name and press <Ui>Save target</Ui>. You can export the curve as REW text.
+
+</Step>
+
+</Steps>
+
+<Callout type="info" title="Target switching">
+You can switch a room Target later on the Sound page without measuring again. Saved targets also appear in the menu bar's Target submenu and on the phone's target step.
+</Callout>
+
+## Details
+
+### What a Profile contains
+
+From [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README.md):
+
+- `output` binding.
+- `correction`: none, headphone or a room reference.
+- `tone`: the Target and your EQ.
+- `safety` settings.
+- `latencyMode`.
+- `provenance`.
+
+### Storage and limits
+
+- A Profile is versioned JSON with `schemaVersion: 1`. Newer versions are rejected, not reinterpreted.
+- Room data is a relative path plus SHA-256. Profiles never store absolute paths or audio blobs.
+- Correction gains are capped at +6 dB boost and −12 dB cut.
+- Unknown top-level fields are preserved on save.
+- Profiles persist under the app data directory as `profiles/<id>.json` plus `active.json`.
+
+### The Preference Target
+
+The Preference Target is Neutrafi's own parametric curve. It has:
+
+- A 105 Hz low shelf, default +6 dB.
+- A 1 kHz-anchored tilt that acts only above 1 kHz, default −6 dB at 20 kHz.
+- A 10 kHz treble shelf, default 0 dB.
+- A broad 3 kHz ear-gain stage, default +4 dB. Its magnitude is configurable and its acoustic validation is pending.
+
+The complete curve is 0 dB at 1 kHz. The curve contains no published Harman or AutoEQ curve points. Slider ranges are bass −6 to +12 dB, tilt −12 to +6 dB and treble −6 to +6 dB.
+
+Targets named for this curve are <Ui>Preference</Ui>, <Ui>Flat</Ui>, <Ui>Gentle tilt</Ui> and <Ui>Bass-forward</Ui>.
+
+### Room Targets
+
+The room Target library is built in the Rust app. It includes:
+
+- Research cards: <Ui>Living-room warm</Ui> (default), <Ui>Natural slope</Ui>, <Ui>Room-adaptive</Ui> and <Ui>Classic hi-fi</Ui>.
+- Standards cards: <Ui>Studio flat</Ui>, plus <Ui>Studio reference</Ui>, <Ui>Cinema, large room</Ui> and <Ui>Cinema, small room</Ui> under the <Ui>Pro curves</Ui> filter.
+- Neutrafi modes: <Ui>Movie impact</Ui>, <Ui>Relaxed</Ui> and <Ui>Tight bass</Ui>.
+- Add-ons: <Ui>Night</Ui> and <Ui>Dialogue</Ui>.
+- QA overlays: <Ui>QA window: ITU-R BS.1116</Ui> and <Ui>QA window: EBU Tech 3276</Ui> under <Ui>Pro curves</Ui>. These are masks, not Targets.
+- <Ui>Custom</Ui>: start from any card, drag points, or import a REW house curve or CSV.
+
+All curve shapes are Neutrafi's own. The room path gets no ear-gain bell. You can fine-tune Bass and Treble on every card and save named Targets per Profile.
+
+### Headphone Targets
+
+Headphone Targets are separate from room Targets and never derived from room measurements.

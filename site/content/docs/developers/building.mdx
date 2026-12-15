@@ -1,0 +1,49 @@
+---
+title: Building
+description: Build the Neutrafi desktop app, plugin and phone companion from source.
+---
+
+Everything lives under `rust/` (workspace, Tauri desktop app, React UI, plugin) and `mobile/` (phone companion). Requirements: a current stable Rust toolchain, Node 22+ and npm. The live system-audio path and the AU wrapper need macOS 14.2+ with Xcode or Command Line Tools. If `~/.cargo` is not writable, set `CARGO_HOME` to a writable directory.
+
+## Rust workspace and desktop app
+
+```sh
+cd rust
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cd ui
+npm ci
+npm run typecheck && npm run lint && npm test && npm run build
+npm run tauri:dev        # desktop app in development
+npm run tauri:build      # bundled desktop app
+```
+
+`rust/scripts/test-all.sh` runs the full local gate: format, Rust tests, TypeScript, lint, component tests, Playwright E2E and a Tauri build. Install the browser once with `cd rust/ui && npx playwright install chromium`. `npm run dev` runs the UI in a browser against an in-memory mock, without Tauri.
+
+Starting live processing on macOS asks for System Audio Recording permission. The app bundle's `Info.plist` is `rust/apps/desktop/Info.plist`. A development build is not Developer ID signed and not notarized, and macOS may ask again for permission after a rebuild.
+
+## Plugin (CLAP, VST3, AU)
+
+```sh
+cd rust
+cargo xtask bundle nf-plugin --release     # CLAP
+scripts/build-plugin.sh                    # also VST3 and AUv2 (needs CMake 3.21+ and network)
+scripts/build-plugin.sh --install          # copy into ~/Library/Audio/Plug-Ins
+```
+
+Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`. See [the plugin README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-plugin/README.md).
+
+## Mobile companion
+
+```sh
+cd mobile
+npm ci
+npm run typecheck && npm test
+npx expo start
+```
+
+A development build is needed for the real pinned-TLS transport. See [the mobile README](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md).
+
+## Offline audio fixture helper
+
+`rust/scripts/audio-verification.py` generates and measures bounded WAV fixtures without opening audio devices. Run its tests with `python3 -I rust/scripts/test_audio_verification.py`.

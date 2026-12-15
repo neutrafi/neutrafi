@@ -1,0 +1,119 @@
+---
+title: Troubleshooting
+description: Fix common problems with the desktop app, room measurement, Monitor Correction plugin and phone companion.
+---
+
+Use these steps to fix common problems in the alpha. If a step does not help, report the problem as described at the end of this page.
+
+## macOS asks again for System Audio Recording permission after a rebuild
+
+1. Grant System Audio Recording permission when macOS asks during <Ui>Start</Ui>.
+2. Press <Ui>Start</Ui> again after you grant permission.
+3. Expect macOS to ask again after each rebuild. A development build is not Developer ID signed and not notarized.
+4. Read [BUILDING.md](https://github.com/neutrafi/neutrafi/blob/main/BUILDING.md) for the build commands. The app bundle uses `rust/apps/desktop/Info.plist`.
+
+## There is no sound, or the status says System audio idle
+
+1. Look at the Correction control. If the line says <Ui>System audio idle</Ui>, press <Ui>Start</Ui>.
+2. Start playback in an app before you press <Ui>Start</Ui>. Core Audio can wait for the first tapped frame when the system is idle.
+3. Grant System Audio Recording permission on macOS. The live path uses a macOS Core Audio tap.
+4. If the line shows <Ui>Retry</Ui>, press it to start the system-audio path again.
+5. Set your physical amplifier or speaker level. Software attenuation and safety limits apply only while Neutrafi is active.
+
+## Correction seems to do nothing
+
+1. Confirm the status word is <Ui>Correction on</Ui>. <Ui>Correction off</Ui> means the Correction switch is off.
+2. Confirm the status is not <Ui>Bypassed</Ui>. A hold longer than 600 ms latches Bypass. Press <Ui>Hold to bypass</Ui> or `B` once to release it.
+3. Confirm the active Profile matches your setup. A Profile bundles Correction, Target, EQ, Output and safety settings.
+4. Confirm the Profile uses the Output you listen to.
+5. Read the Apply result after room measurement. If the new filter was worse and there was no previous filter, Correction turns off. If Neutrafi kept the previous filter, choose <Ui>Use new filter</Ui> to switch.
+6. Remember that the Target and EQ stages keep running when Correction is off or Bypassed. Use Bypass to hear the original sound for comparison.
+
+## The plugin does not load in my DAW
+
+1. Confirm you built the bundles. Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`.
+2. Install all three bundles with `rust/scripts/build-plugin.sh --install`. The script copies them into `~/Library/Audio/Plug-Ins`.
+3. Use the deep ad-hoc signature that the build script applies. macOS needs it before `auval` or a DAW loads the VST3 and AUv2 bundles.
+4. If you built manually, sign the VST3 and AU bundles from the `rust` directory:
+
+```sh
+codesign --force --deep --sign - \
+  "$PWD/rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.vst3" \
+  "$PWD/rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.component"
+```
+
+5. Check the AU bundle with `auval -v aufx mcor OpVo`.
+6. Check the CLAP search paths. The wrappers use `~/Library/Audio/Plug-Ins/CLAP`, `/Library/Audio/Plug-Ins/CLAP` and `CLAP_PATH`.
+7. Expect CLAP, VST3 and AUv2 only. AAX, AUv3 and standalone plugins are out of v1 scope. The VST3 and AUv2 wrappers are macOS-only in this build.
+
+Read [the plugin README](https://github.com/neutrafi/neutrafi/blob/main/rust/crates/nf-plugin/README.md) for the full build steps.
+
+## The plugin and system-wide Correction are both active
+
+1. Look for the banner <Ui>Systemwide correction is also active</Ui> in the plugin editor. The banner says you are hearing two corrections.
+2. Press <Ui>Disable systemwide</Ui> while the desktop app is running. With the local control endpoint open, this does the same as turning the desktop Correction switch off.
+3. If the action is unavailable, open Neutrafi on Home and turn off Correction. Or switch to a Profile without system-wide Correction.
+4. Turn one Correction off yourself. The plugin warns and never bypasses itself silently.
+5. Expect a warning when system-wide Correction targets another Output. CLAP does not expose the host Output device, so the plugin warning is conservative.
+
+Read [double correction](/docs/guide/plugin#double-correction-warning) for the product rule.
+
+## My phone will not pair
+
+1. Connect the phone and the desktop to the same local network. Pairing uses the LAN only.
+2. Turn Remote on in <Ui>Settings</Ui> → <Ui>Remote devices</Ui> on the desktop. Press <Ui>Pair a phone</Ui> to show the QR code and 6-digit code.
+3. Scan the QR code, or enter the 6-digit code within 120 seconds. Regenerating the code invalidates the earlier QR code and code.
+4. For manual entry, copy the pin from <Ui>Settings</Ui> → <Ui>Remote devices</Ui>. The phone also needs the desktop address.
+5. Use a development build to talk to a real desktop. The default mock transport never opens a socket. Set `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned` as [mobile/README.md](https://github.com/neutrafi/neutrafi/blob/main/mobile/README.md) describes.
+6. If the app shows `pairing_expired`, generate a new code on the desktop.
+7. After 5 wrong codes, pairing for that session ends. Re-arm pairing on the desktop.
+8. If the app shows `pin_mismatch`, pair the phone again.
+9. mDNS discovery is not implemented in the phone app. Use the QR code, or enter the desktop address and pin by hand.
+10. <Ui>Try the demo desktop</Ui> works without a desktop. Use the real pairing flow to control Neutrafi.
+
+Read [the remote protocol](https://github.com/neutrafi/neutrafi/blob/main/docs/protocol/LOCAL_PROTOCOL.md) for pairing details.
+
+## Room measurement stays on a level prompt
+
+1. Set your speakers or amplifier to the volume you usually listen at.
+2. Set the mic gain only for an interface mic. USB mics and phones have fixed gain and skip this prompt.
+3. Stay still and quiet while the short test sound plays.
+4. On <Ui>Lower the mic gain</Ui>, turn the interface gain down a little, then choose <Ui>Test again</Ui>.
+5. On <Ui>Test level lowered</Ui>, the app lowered the test sound itself. Let the test run again.
+6. On <Ui>Move the mic back</Ui>, move the mic away from the speaker or turn the speakers down. The test is already at its quietest level.
+7. On <Ui>Raise the mic gain</Ui> or <Ui>Turn the speakers up a little</Ui>, follow the prompt and choose <Ui>Test again</Ui>.
+8. On <Ui>The room is noisy</Ui>, quiet the fan, AC or traffic. Choose <Ui>Test again</Ui>, or choose <Ui>Keep going</Ui> for longer sweeps.
+9. On the loud warning, turn the speakers down. With a calibrated microphone, the app warns above 85 dB SPL at your seat.
+10. A phone without live locating cannot run the level test. You may continue without a level check.
+
+## A measurement spot retries or fails
+
+1. Go to the next spot and hold still inside the ring. Neutrafi captures a spot automatically when the live dot holds still inside the next ring.
+2. Move less than 2 cm during the sweep. A bigger move, a clipped mic or noisy bass makes the spot fail.
+3. Let Neutrafi retry once by itself. The card shows <Ui>Retrying…</Ui>.
+4. After the second failure, choose <Ui>Retry</Ui> to measure the spot again. Or choose <Ui>Skip spot</Ui> to leave it out.
+5. You cannot skip the seat spot. The seat capture anchors the rings.
+6. Fix the cause before <Ui>Retry</Ui>: hold still, quiet the room or lower the level.
+7. Measure 5 to 15 spots. Neutrafi stops when the average changes by less than 0.3 dB.
+
+## My headphone file is rejected
+
+1. Use a supported file: AutoEQ `ParametricEQ.txt`, `GraphicEQ.txt`, or a two-column `frequency,gain` or `frequency,raw` file.
+2. Read the error. It names the line number and the problem.
+3. Fix the named line. Remove duplicate or non-monotonic frequencies and NaN or non-finite values.
+4. Keep values inside the Correction caps: +6 dB boost and −12 dB cut.
+5. Remove unsupported commands and keys, such as Convolution and Include.
+6. Save the file as valid UTF-8.
+7. For a `raw` table, include 1 kHz in the frequency range. The import normalises to 0 dB at 1 kHz and does not extrapolate.
+8. Choose <Ui>Import headphone file</Ui> to try again.
+
+Read [headphone correction](/docs/guide/headphones) for the supported formats.
+
+## Report a problem
+
+1. Ask questions, get setup help and share ideas in Discussions. Search first.
+2. Open an issue with the matching form for a bug, audio problem or device problem. Include the version, your platform and the diagnostics from Settings.
+3. Use the feature request form for a feature request.
+4. Report a security vulnerability privately as [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) describes. Never open a public issue, discussion or pull request for a vulnerability.
+
+Read [SUPPORT.md](https://github.com/neutrafi/neutrafi/blob/main/SUPPORT.md) for the support channels. Neutrafi is an alpha maintained by volunteers. There is no paid support and no guaranteed response time.

@@ -1,0 +1,52 @@
+[
+  {
+    "q": "Is Neutrafi free and open source?",
+    "a": "Neutrafi is open source under the GNU Affero General Public License, version 3 only (AGPL-3.0-only). The nf-remote-proto protocol crate and the phone companion are licensed MIT OR Apache-2.0.",
+    "source": "README.md"
+  },
+  {
+    "q": "Which platforms does it run on today?",
+    "a": "The desktop app's live system-audio path uses a macOS Core Audio tap and needs macOS 14.2+ with Xcode or Command Line Tools. The phone companion targets iOS and Android, and the VST3 and AUv2 plugin wrappers are macOS-only in this build. A Windows and Linux system-audio backend is not part of this slice.",
+    "source": "README.md, BUILDING.md, rust/README.md, rust/crates/nf-plugin/README.md, mobile/README.md, site/content/docs/guide/phone.mdx"
+  },
+  {
+    "q": "Is there a download or installer?",
+    "a": "No. There are no signed or notarized builds or installers yet, and you must build Neutrafi from source.",
+    "source": "site/content/docs/guide/install.mdx, BUILDING.md, rust/crates/nf-plugin/README.md"
+  },
+  {
+    "q": "Does it need an account or send data anywhere?",
+    "a": "No. The desktop app has no account, telemetry, analytics, crash uploader or cloud dependency, and audio is processed in memory and never uploaded. The phone companion talks only to a desktop on the local network, with no cloud relay or telemetry.",
+    "source": "README.md, SECURITY.md, mobile/README.md"
+  },
+  {
+    "q": "What do I need to measure my room?",
+    "a": "You need the desktop app and a phone on the same local network, or a wired microphone on your Mac. You can upload a microphone calibration file or continue uncalibrated. A phone without a calibration file corrects the bass range from 20 to 350 Hz.",
+    "source": "site/content/docs/guide/measure-your-room.mdx, the project status, docs/protocol/LOCAL_PROTOCOL.md"
+  },
+  {
+    "q": "Why are no headphone profiles included?",
+    "a": "Headphone correction in Neutrafi v1 is import-only, and the user supplies the file. Neutrafi bundles no headphone profiles because most third-party measurement results have no clean licence for redistribution.",
+    "source": "README.md, rust/README.md, rust/crates/nf-headphone/src/lib.rs, the licence policy"
+  },
+  {
+    "q": "Does it work inside my DAW?",
+    "a": "Yes. Neutrafi Monitor Correction is a stereo CLAP plugin with VST3 and AUv2 wrappers, and it loads the desktop Profile to apply the same Correction inside a DAW. AAX, AUv3 and standalone versions are out of scope for v1, and the plugin is not verified on hardware.",
+    "source": "README.md, rust/crates/nf-plugin/README.md, site/content/docs/guide/plugin.mdx"
+  },
+  {
+    "q": "Can I use the plugin and system-wide Correction together?",
+    "a": "Do not run system-wide Correction and the plugin on the same Output without checking first. The plugin shows a warning banner with a Disable systemwide action when it detects active system-wide Correction, and it never bypasses itself silently.",
+    "source": "site/content/docs/guide/plugin.mdx, rust/crates/nf-plugin/README.md"
+  },
+  {
+    "q": "Is it finished or safe to rely on?",
+    "a": "Neutrafi is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required, and the room measurement and phone microphone are not verified on hardware.",
+    "source": "README.md, SECURITY.md, the project status, DEVICE_COMPATIBILITY.md"
+  },
+  {
+    "q": "How do I report a bug or a security issue?",
+    "a": "For bugs and audio or device problems, open a GitHub issue with the matching form and include the version, your platform and the diagnostics from Settings. For a security vulnerability, report it privately through GitHub as SECURITY.md describes, never in a public issue.",
+    "source": "SUPPORT.md, SECURITY.md"
+  }
+]

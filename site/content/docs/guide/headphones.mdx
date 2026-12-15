@@ -1,0 +1,91 @@
+---
+title: Headphone correction
+description: Import a headphone correction file you supply and save it as a Profile.
+---
+
+Headphone correction in Neutrafi v1 is import-only. Neutrafi bundles no headphone profiles, so you supply the file.
+
+<Clip name="headphone-import" caption="On Headphones, name the model, import a ParametricEQ file, preview its two parametric bands and save it as a Profile. The Profiles menu then lists the new headphone Profile beside Studio room." />
+
+<SignalFlow active="correction" />
+
+<Callout type="warn" title="Alpha software">
+Neutrafi is an alpha. Headphone import is implemented in the Rust workspace (`nf-headphone`).
+</Callout>
+
+## Before you start
+
+Have a headphone correction file you obtained yourself. Neutrafi fetches and uploads nothing.
+
+## Import a headphone correction file
+
+<Steps>
+
+<Step>
+
+**Open the Headphones page.** In the <Ui>Calibrate</Ui> tab, open the <Ui>Headphones</Ui> card.
+
+</Step>
+
+<Step>
+
+**Name the model.** Enter a name in <Ui>Model name</Ui>.
+
+</Step>
+
+<Step>
+
+**Choose the file.** Press <Ui>Import headphone file</Ui> and select your correction file.
+
+</Step>
+
+<Step>
+
+**Check the preview.** Review the model, format, range, preamp, SHA-256 and imported curve.
+
+</Step>
+
+<Step>
+
+**Save as a Profile.** Press <Ui>Save as profile</Ui>. The new Profile appears in the <Ui>Profiles</Ui> menu.
+
+</Step>
+
+<Step>
+
+**Fix a rejected file.** Read the error, fix the named line and press <Ui>Import headphone file</Ui> again.
+
+</Step>
+
+</Steps>
+
+<Callout type="warn" title="Import limits">
+The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps. It never extrapolates outside the file's frequency range.
+</Callout>
+
+## Details
+
+### Supported files
+
+From `nf-headphone` in [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README.md):
+
+- AutoEQ-style `ParametricEQ.txt` with `Preamp:` and `Filter N: ON PK|LSC|HSC` lines. `LSC` and `HSC` map to the engine's `LS` and `HS` vocabulary.
+- AutoEQ-style `GraphicEQ.txt`, kept as a response table.
+- Two-column `frequency,gain` or `frequency,raw` CSV or text files. Raw tables are normalised to 0 dB at 1 kHz and must cover 1 kHz.
+
+### Import rules
+
+- The import stores the file name and exact SHA-256.
+- The import rejects duplicate or non-monotonic frequencies, NaN or non-finite values, and values outside the Correction caps.
+- Errors name the line number.
+- The import never extrapolates outside the file's frequency range.
+- Unsupported AutoEQ keys such as Convolution and Include are rejected.
+- Correction caps are +6 dB boost and −12 dB cut.
+
+### Room and headphone Targets
+
+- Headphone Targets are not derived from room measurements.
+- The Preference Target is Neutrafi's own parametric curve. It has a 105 Hz low shelf, a 1 kHz-anchored tilt above 1 kHz, a 10 kHz treble shelf and a configurable ear-gain stage.
+- The default response is 0 dB at 1 kHz.
+- Bass, tilt and treble sliders set the curve.
+- The curve contains no published Harman or AutoEQ points.
