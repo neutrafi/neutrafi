@@ -18,6 +18,7 @@
     "tauri:build": "cd ../apps/desktop && tauri build",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
+    "clips": "playwright test -c clips/playwright.config.ts",
     "test:all": "cd ../.. && bash rust/scripts/test-all.sh"
   },
   "dependencies": {
