@@ -1,4 +1,4 @@
-name: Rust plugin IPC (Windows and macOS)
+name: Rust plugin IPC (Windows)
 
 # Skipped while the repository is private, so no Actions minutes are billed.
 # Runs on push and pull request automatically once the repository is public.
