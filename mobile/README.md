@@ -121,11 +121,11 @@ Jest covers:
 
 ## Known gaps / next steps
 
-* **Real-device verification.** CI builds an Android debug APK and an iOS
-  simulator app on every mobile change. The TLS-pin path, microphone
-  permission and 48 kHz capture still need verification on real hardware; the
-  JS seams (`PinnedWebSocketTransport`, `NativeCaptureBackend`, chunking) are
-  unit-tested with fakes.
+* **Real-device verification.** CI builds an Android debug APK on mobile
+  changes and an iOS simulator app when iOS-specific files change. The TLS-pin
+  path, microphone permission and 48 kHz capture still need verification on
+  real hardware; the JS seams (`PinnedWebSocketTransport`,
+  `NativeCaptureBackend`, chunking) are unit-tested with fakes.
 * **mDNS/DNS-SD discovery** is specified but not implemented in JS; the QR and
   manual host/pin fields are the current paths. A native Bonjour/NSD module is
   the next step.

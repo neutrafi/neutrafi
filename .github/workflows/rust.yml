@@ -18,13 +18,44 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    name: changed files
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.filter.outputs.macos }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ github.event.before }}"
+            if [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              base="$(git rev-parse HEAD^ 2>/dev/null || git rev-parse HEAD)"
+            fi
+          fi
+          changed="$(git diff --name-only "$base" "${{ github.sha }}")"
+          if printf '%s\n' "$changed" | grep -Eq '(^|/)(rust/apps/desktop/|rust/crates/nf-audio-macos/|rust/crates/nf-devices/src/macos|rust/plugin-wrapper/)|\.(m|mm|plist|entitlements)$'; then
+            echo "macos=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
     name: test / ${{ matrix.os }}
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, windows-2025]
+        os: [ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -69,7 +100,8 @@ jobs:
 
   workspace:
     name: workspace clippy + test / macOS
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    needs: preflight
+    if: ${{ (!github.event.repository.private || github.event_name == 'workflow_dispatch') && needs.preflight.outputs.macos == 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

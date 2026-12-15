@@ -18,6 +18,37 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    name: changed files
+    runs-on: ubuntu-24.04
+    outputs:
+      ios: ${{ steps.filter.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="${{ github.event.before }}"
+            if [ "$base" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
+              base="$(git rev-parse HEAD^ 2>/dev/null || git rev-parse HEAD)"
+            fi
+          fi
+          changed="$(git diff --name-only "$base" "${{ github.sha }}")"
+          if printf '%s\n' "$changed" | grep -Eq '(^|/)(mobile/ios/|mobile/modules/neutrafi-pinned-ws/ios/|mobile/patches/|mobile/modules/neutrafi-pinned-ws/expo-module\.config\.json$|mobile/app\.json$|mobile/package\.json$|mobile/package-lock\.json$)'; then
+            echo "ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ios=false" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
     name: mobile / typecheck + test
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
@@ -67,7 +98,8 @@ jobs:
 
   ios:
     name: mobile / ios build
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    needs: preflight
+    if: ${{ (!github.event.repository.private || github.event_name == 'workflow_dispatch') && needs.preflight.outputs.ios == 'true' }}
     runs-on: macos-26
     defaults:
       run:
