@@ -497,13 +497,19 @@ impl RemoteServer {
             );
         }
         if let Some(joined) = connection.joined.take() {
-            let previous = self
-                .inner
-                .survey_connections
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |count| {
-                    Some(count.saturating_sub(1))
-                })
-                .unwrap_or(0);
+            let mut previous = self.inner.survey_connections.load(Ordering::SeqCst);
+            loop {
+                let next = previous.saturating_sub(1);
+                match self.inner.survey_connections.compare_exchange(
+                    previous,
+                    next,
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                ) {
+                    Ok(_) => break,
+                    Err(actual) => previous = actual,
+                }
+            }
             if previous <= 1 {
                 self.update_advertisement(self.inner.pairing.is_armed(), false);
                 // The last joined phone left: a capture it was asked for cannot arrive.
@@ -1858,12 +1864,19 @@ impl RemoteServer {
                 "no phone has joined a survey".to_string(),
             ));
         }
-        let stream_no = self
-            .inner
-            .next_stream_no
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n % 65_535 + 1))
-            .map(|previous| previous % 65_535 + 1)
-            .unwrap_or(1);
+        let mut current_stream_no = self.inner.next_stream_no.load(Ordering::SeqCst);
+        let stream_no = loop {
+            let next = current_stream_no % 65_535 + 1;
+            match self.inner.next_stream_no.compare_exchange(
+                current_stream_no,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break next,
+                Err(actual) => current_stream_no = actual,
+            }
+        };
         let request = Message::new(
             "s-check",
             MessageBody::MicStreamRequest(MicStreamRequest {
