@@ -74,7 +74,7 @@ export function defaultUserConfig(): UserConfig {
     version: 1,
     appearance: {
       theme: 'system',
-      accent: '#3A3A3C',
+      accent: '#111111',
       contrast: 0,
       density: 'comfortable',
       transparency: 70,

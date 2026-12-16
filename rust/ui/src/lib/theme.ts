@@ -80,7 +80,7 @@ function accentPreset(
 
 /** ACCENTS in 28-liquid-glass.mjs: [accent, accent2, label-on-accent] per mode. */
 export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
-  accentPreset('Graphite', ['#E5E5EA', '#AEAEB2', '#1C1C1E'], ['#3A3A3C', '#8E8E93', '#FFFFFF']),
+  accentPreset('Graphite', ['#FFFFFF', '#8A8A8A', '#111111'], ['#111111', '#8C8C8C', '#FFFFFF']),
   accentPreset('Blue', ['#0A84FF', '#64D2FF', '#FFFFFF'], ['#007AFF', '#32ADE6', '#FFFFFF']),
   accentPreset('Indigo', ['#6E6BFF', '#B38CFF', '#FFFFFF'], ['#5856D6', '#8E6BEF', '#FFFFFF']),
   accentPreset('Violet', ['#BF5AF2', '#FF7AD9', '#FFFFFF'], ['#9A3FD0', '#D65BB5', '#FFFFFF']),
@@ -90,10 +90,10 @@ export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
 ]
 
 export const DEFAULT_ACCENT = ACCENT_PRESETS[0].hex
-/** The Daylight Studio default, saved for every install before Graphite. */
-const LEGACY_DEFAULT_ACCENT = '#1E5AC8'
+/** Old defaults saved by earlier installs: Daylight Studio, then the old Graphite. */
+const LEGACY_DEFAULT_ACCENTS = ['#1E5AC8', '#3A3A3C']
 export const WHITE = '#FFFFFF'
-export const INK_DARK = '#0B1220'
+export const INK_DARK = '#111111'
 export const STORAGE_KEY = 'neutrafi.appearance.v1'
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
@@ -119,8 +119,8 @@ export function windowAlpha(mode: ResolvedTheme, transparency: number, contrast:
 
 /** Solid window colour per mode; accent derivation measures against it. */
 export const SURFACE_BY_MODE: Record<ResolvedTheme, string> = {
-  light: '#F2F3F7',
-  dark: '#1C1D23',
+  light: '#FFFFFF',
+  dark: '#000000',
 }
 
 /** Text, border and surface roles interpolated by the contrast slider. */
@@ -145,35 +145,36 @@ export type ContrastRole = (typeof CONTRAST_ROLES)[number]
  * `surface.window` is the translucent glass over native vibrancy; `surface.base`
  * is its solid fallback. The window alpha and text greys are stronger than the
  * render so text keeps 4.5:1 over a pure white or black desktop (theme.test.ts).
- * Raised and overlay surfaces are tinted glass too; overlays get a backdrop
- * blur in styles.css so their text never sits on unblurred content.
+ * Raised and overlay surfaces are glass too; overlays get a backdrop blur in
+ * styles.css so their text never sits on unblurred content. Every neutral is
+ * untinted (true black and pure white default).
  */
 export const GLASS_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
   light: {
-    'surface.base': '#F2F3F7',
-    'surface.window': '#F4F5F9D6',
+    'surface.base': '#FFFFFF',
+    'surface.window': '#FFFFFFD6',
     'surface.raised': '#FFFFFFB8',
     'surface.sunken': '#0000000F',
-    'surface.overlay': '#F8F8FBD1',
-    'border.subtle': '#00000014',
-    'border.default': '#0000001F',
-    'border.strong': '#00000085',
-    'text.primary': '#1D1D1F',
-    'text.secondary': '#48484C',
-    'text.tertiary': '#5A5A5F',
+    'surface.overlay': '#F7F7F7E6',
+    'border.subtle': '#00000017',
+    'border.default': '#00000024',
+    'border.strong': '#0000008C',
+    'text.primary': '#000000',
+    'text.secondary': '#3D3D3D',
+    'text.tertiary': '#5C5C5C',
   },
   dark: {
-    'surface.base': '#1C1D23',
-    'surface.window': '#14151BE6',
+    'surface.base': '#000000',
+    'surface.window': '#000000E6',
     'surface.raised': '#FFFFFF14',
     'surface.sunken': '#00000047',
-    'surface.overlay': '#1C1D23D1',
+    'surface.overlay': '#121212E0',
     'border.subtle': '#FFFFFF1A',
     'border.default': '#FFFFFF29',
     'border.strong': '#FFFFFF6B',
     'text.primary': '#FFFFFF',
-    'text.secondary': '#D1D1D6',
-    'text.tertiary': '#B4B4BA',
+    'text.secondary': '#CFCFCF',
+    'text.tertiary': '#A3A3A3',
   },
 }
 
@@ -431,6 +432,22 @@ function customAccent(seed: string, mode: ResolvedTheme, surface: string) {
   }
 }
 
+function presetStates(accent: string, mode: ResolvedTheme) {
+  const light = mode === 'light'
+  // Black cannot get darker nor white lighter, so those move the other way.
+  const luminance = relativeLuminance(accent)
+  if (light && luminance < 0.01) {
+    return { hover: shiftLightness(accent, 0.11), pressed: shiftLightness(accent, 0.2) }
+  }
+  if (!light && luminance > 0.99) {
+    return { hover: shiftLightness(accent, -0.08), pressed: shiftLightness(accent, -0.14) }
+  }
+  return {
+    hover: shiftLightness(accent, light ? -0.06 : 0.05),
+    pressed: shiftLightness(accent, light ? -0.12 : -0.04),
+  }
+}
+
 /**
  * Derive the accent family for one theme. Presets keep the owner-approved
  * values (accent, second stop, label colour); a custom colour is adjusted to
@@ -449,8 +466,7 @@ export function deriveAccent(
         accent: preset[mode],
         accent2: mode === 'light' ? preset.light2 : preset.dark2,
         fg: mode === 'light' ? preset.onLight : preset.onDark,
-        hover: shiftLightness(preset[mode], mode === 'light' ? -0.06 : 0.05),
-        pressed: shiftLightness(preset[mode], mode === 'light' ? -0.12 : -0.04),
+        ...presetStates(preset[mode], mode),
       }
     : customAccent(baseHex, mode, surface)
   const { accent } = family
@@ -551,8 +567,8 @@ function coerceAppearance(value: unknown): AppearanceSettings {
     typeof record.accent === 'string' && isHexColour(record.accent)
       ? normalizeHex(record.accent)
       : null
-  // Installs that never chose an accent saved the old default; move them to Graphite.
-  const accent = stored && stored !== LEGACY_DEFAULT_ACCENT ? stored : DEFAULT_ACCENT
+  // Installs that never chose an accent saved an old default; move them to Graphite.
+  const accent = stored && !LEGACY_DEFAULT_ACCENTS.includes(stored) ? stored : DEFAULT_ACCENT
   const contrastValue = Number(record.contrast)
   const contrast = Number.isFinite(contrastValue)
     ? clamp(Math.round(contrastValue), 0, 100)

@@ -30,7 +30,7 @@ const WARN: (Rgba, Rgba) = ([0xFF, 0xD6, 0x0A, 0xFF], [0xC2, 0x6A, 0x00, 0xFF]);
 const DANGER: (Rgba, Rgba) = ([0xFF, 0x45, 0x3A, 0xFF], [0xD7, 0x00, 0x15, 0xFF]);
 
 /// Dark ring that separates the dot from the colour app icon.
-const RING_COLOR: Rgba = [0x10, 0x12, 0x18, 0xFF];
+const RING_COLOR: Rgba = [0x12, 0x12, 0x12, 0xFF];
 
 /// Glyph placement in menu-bar pixels: 24-unit SVG box scaled by `K`, wave
 /// centre 0.5 pt below the image centre so the dot fits above it.

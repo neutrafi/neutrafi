@@ -115,23 +115,23 @@ export function ResponseCurve({
       const chart = cssVar('--nf-color-chart-canvas', 'transparent')
       const gridMinor = cssVar('--nf-color-chart-grid-minor', 'rgba(128, 128, 128, 0.08)')
       const axisLine = cssVar('--nf-color-chart-axis-line', 'rgba(128, 128, 128, 0.3)')
-      const axisLabel = cssVar('--nf-color-chart-axis-label', '#8E8E93')
+      const axisLabel = cssVar('--nf-color-chart-axis-label', '#8E8E8E')
       const measuredColour = cssVar(
         measuredChannel
           ? `--nf-color-chart-series-${measuredChannel}`
           : '--nf-color-chart-series-measured',
-        '#5A6270',
+        '#616161',
       )
-      const targetColour = cssVar('--nf-color-chart-series-target', '#8E8E93')
-      const compareColour = cssVar('--nf-color-chart-series-right', '#8E8E93')
+      const targetColour = cssVar('--nf-color-chart-series-target', '#8E8E8E')
+      const compareColour = cssVar('--nf-color-chart-series-right', '#8E8E8E')
       const correctedColour = cssVar(
         responseChannel
           ? `--nf-color-chart-series-${responseChannel}`
           : '--nf-color-chart-series-corrected',
-        '#8E8E93',
+        '#8E8E8E',
       )
-      const spotColour = cssVar('--nf-color-text-primary', mode === 'dark' ? '#F2F3F7' : '#1C1D23')
-      const surface = cssVar('--nf-color-surface-base', mode === 'dark' ? '#1C1D23' : '#F2F3F7')
+      const spotColour = cssVar('--nf-color-text-primary', mode === 'dark' ? '#FFFFFF' : '#000000')
+      const surface = cssVar('--nf-color-surface-base', mode === 'dark' ? '#000000' : '#FFFFFF')
 
       ctx.fillStyle = chart
       ctx.fillRect(0, 0, width, canvasHeight)

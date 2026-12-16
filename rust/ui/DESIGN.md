@@ -27,8 +27,8 @@ readable.
 
 **Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts).
 Seven presets match `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`:
-Graphite (default), Blue, Indigo, Violet, Pink, Amber and Teal, each with exact
-per-mode values. A custom colour is adjusted to ≥ 4.5:1 text-on-accent and
+Graphite (default; white in dark mode and `#111111` in light mode), Blue,
+Indigo, Violet, Pink, Amber and Teal, each with exact per-mode values. A custom colour is adjusted to ≥ 4.5:1 text-on-accent and
 ≥ 3:1 against the surface. The public runtime names are `--accent`,
 `--accent-2`, `--accent-hover`, `--accent-pressed`, `--accent-fg`,
 `--accent-subtle`, `--accent-focus` and `--accent-subtle-fg`.
@@ -48,10 +48,12 @@ control heights and row heights without changing type roles, radii or layout.
 use tabular figures. Sizes come from the `--nf-type-*` roles in
 `src/styles.css`.
 
-**Colour.** Glass surfaces and one highlight for the active state. Data-viz
-colours are fixed (`--nf-color-chart-series-*`) and never follow the accent,
-except the correction curve. Green is live, amber is bypassed, blue is
-measuring, red is danger. Status badges always include text.
+**Colour.** Dark mode is true black (`#000000`) and light mode is pure white
+(`#FFFFFF`); neutral surfaces, borders, shadows and text are untinted greys.
+Glass surfaces and one highlight drive the active state. Data-viz colours are
+fixed (`--nf-color-chart-series-*`) and never follow the accent, except the
+correction curve. Green is live, amber is bypassed, blue is measuring, red is
+danger. Status badges always include text.
 
 **Components.**
 

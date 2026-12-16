@@ -24,7 +24,7 @@ version = 1
 # system, light or dark.
 theme = "system"
 # Accent colour as #RRGGBB.
-accent = "#3A3A3C"
+accent = "#111111"
 # 0 to 100.
 contrast = 0
 # comfortable or compact.
@@ -115,7 +115,7 @@ fn normalize_accent(value: &str) -> Option<String> {
 }
 fn de_accent<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     normalize_accent(&String::deserialize(d)?)
-        .ok_or_else(|| de::Error::custom("must be a hex colour like #3A3A3C"))
+        .ok_or_else(|| de::Error::custom("must be a hex colour like #111111"))
 }
 fn de_non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let value = String::deserialize(d)?;
@@ -228,7 +228,7 @@ macro_rules! defaults {
 }
 defaults!(AppearanceConfig {
     theme: Theme::System,
-    accent: "#3A3A3C".into(),
+    accent: "#111111".into(),
     contrast: 0,
     density: Density::Comfortable,
     transparency: 70

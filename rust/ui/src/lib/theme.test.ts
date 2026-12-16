@@ -4,14 +4,18 @@ import {
   applyAppearance,
   contrastReadout,
   deriveAccent,
+  findAccentPreset,
   hasNativeGlass,
   interpolateThemeTokens,
   isHexColour,
   mixHex,
   normalizeHex,
+  parseHex,
   resolveMode,
   wcagContrast,
+  DEFAULT_ACCENT,
   DEFAULT_APPEARANCE,
+  GLASS_TOKENS,
   loadAppearance,
   STORAGE_KEY,
   windowAlpha,
@@ -78,22 +82,33 @@ describe('theme math', () => {
     const zero = interpolateThemeTokens('light', 0)
     const hundred = interpolateThemeTokens('light', 100)
     const fifty = interpolateThemeTokens('light', 50)
-    expect(zero['surface.base']).toBe('#F2F3F7')
+    expect(zero['surface.base']).toBe('#FFFFFF')
     expect(hundred['surface.base']).toBe('#FFFFFF')
-    expect(fifty['surface.base']).toBe('#F9F9FB')
-    expect(zero['border.default']).toBe('#0000001F')
+    expect(fifty['surface.base']).toBe('#FFFFFF')
+    expect(zero['border.default']).toBe('#00000024')
     expect(hundred['border.default']).toBe('#8A8A8A')
     expect(hundred['text.primary']).toBe('#000000')
     expect(Object.keys(fifty)).not.toContain('chart.series.corrected')
   })
 
-  it('reports improving text ratios as contrast increases', () => {
+  it('reports strong text and border ratios across the contrast range', () => {
     const low = contrastReadout('light', 0)
     const high = contrastReadout('light', 100)
-    expect(high.text).toBeGreaterThan(low.text)
+    expect(high.text).toBeGreaterThanOrEqual(low.text)
     expect(low.text).toBeGreaterThanOrEqual(4.5)
     expect(high.text).toBeGreaterThanOrEqual(7)
     expect(high.border).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('keeps every GLASS_TOKENS neutral untinted', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      for (const [role, value] of Object.entries(GLASS_TOKENS[mode])) {
+        const rgb = parseHex(value)
+        expect(rgb, `${mode} ${role} ${value}`).not.toBeNull()
+        expect(rgb!.r, `${mode} ${role} ${value}`).toBe(rgb!.g)
+        expect(rgb!.g, `${mode} ${role} ${value}`).toBe(rgb!.b)
+      }
+    }
   })
 
   it('applies native glass only where the OS has a material', () => {
@@ -107,6 +122,13 @@ describe('theme math', () => {
     expect(resolveMode('system', false)).toBe('light')
     expect(resolveMode('dark', false)).toBe('dark')
     expect(resolveMode('light', true)).toBe('light')
+  })
+
+  it('loads the old saved Graphite accent as the new default Graphite', () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ accent: '#3A3A3C' }))
+    const loaded = loadAppearance()
+    expect(loaded.accent).toBe(DEFAULT_ACCENT)
+    expect(findAccentPreset(loaded.accent)?.name).toBe('Graphite')
   })
 
   it('validates and normalises hex colours', () => {
