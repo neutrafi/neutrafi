@@ -91,7 +91,7 @@ impl ShoeboxDimensions {
             ("width", self.width),
             ("height", self.height),
         ] {
-            if !value.is_finite() || value < 0.1 || value > 100.0 {
+            if !(0.1..=100.0).contains(&value) {
                 return Err(RoomError::InvalidDimension { name, value });
             }
         }

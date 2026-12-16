@@ -1159,7 +1159,7 @@ fn validate_sha256(field: &'static str, value: &str) -> Result<(), ProfileError>
 }
 
 fn validate_gain(index: usize, value: f32) -> Result<(), ProfileError> {
-    if !value.is_finite() || value < MIN_CORRECTION_GAIN_DB || value > MAX_CORRECTION_BOOST_DB {
+    if !(MIN_CORRECTION_GAIN_DB..=MAX_CORRECTION_BOOST_DB).contains(&value) {
         return Err(ProfileError::CorrectionBandGainOutOfRange { index, value });
     }
     Ok(())
