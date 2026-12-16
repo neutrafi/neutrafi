@@ -1,0 +1,166 @@
+---
+title: Command-line control
+description: Control the running Neutrafi app and run offline EQ tools from a terminal or a key binding with the neutrafi command.
+---
+
+The desktop app's own program, `neutrafi`, is also its command-line tool. With no arguments it opens the app as usual. A subcommand controls the running app through its own local socket, restricted to your user.
+
+<Callout type="info" title="One local endpoint">
+Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, most commands start it hidden in the tray, wait up to about 10 seconds for the socket, then run the action. `status` and `quit` never start the app.
+</Callout>
+
+## Start the app
+
+```sh
+neutrafi
+neutrafi --hidden    # tray only, no window
+```
+
+The binary is built by the desktop package:
+
+```sh
+cd rust
+cargo build -p neutrafi-desktop --bin neutrafi
+cargo run -p neutrafi-desktop -- status
+```
+
+## Read status and lists
+
+Queries accept `--json` for machine-readable output. Plain output is a short table or list.
+
+```sh
+neutrafi status
+neutrafi status --json
+neutrafi output list
+neutrafi output list --json
+neutrafi profile list
+neutrafi profile list --json
+neutrafi app list
+neutrafi app list --json
+neutrafi volume get
+neutrafi volume get --json
+```
+
+`status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `1` instead of starting it.
+
+## Switch output
+
+`output next` and `output previous` walk the connected outputs in listed order and wrap around. `output set` takes a name or id.
+
+```sh
+neutrafi output list
+neutrafi output next
+neutrafi output previous
+neutrafi output set "Desk Speakers"
+neutrafi output set usb-dac
+```
+
+## Change volume and mute
+
+`volume set` takes `0` to `100`. `volume up` and `volume down` take an optional step in percentage points; the default is `2`.
+
+```sh
+neutrafi volume get
+neutrafi volume set 40
+neutrafi volume up
+neutrafi volume up 5
+neutrafi volume down 5
+neutrafi mute on
+neutrafi mute off
+neutrafi mute toggle
+```
+
+## Toggle Correction and Profiles
+
+```sh
+neutrafi correction on
+neutrafi correction off
+neutrafi correction toggle
+neutrafi profile list
+neutrafi profile use "Studio room"
+neutrafi profile use flat
+```
+
+## Control apps
+
+`app list` shows the configured apps. `app volume` sets a level from `0` to `100`; `app mute` takes `on`, `off` or `toggle`. On platforms without per-app audio these commands return the same unsupported error as the app.
+
+```sh
+neutrafi app list
+neutrafi app volume "Spotify" 35
+neutrafi app mute "Spotify" toggle
+neutrafi app mute "Spotify" on
+neutrafi app mute "Spotify" off
+```
+
+## Open and quit
+
+```sh
+neutrafi open
+neutrafi quit
+```
+
+`open` starts the app if needed and shows its window. `quit` never starts the app; it uses the same quit path as the tray, including the survey confirmation while a survey is running.
+
+## Name matching
+
+A name matches an exact id first, then a case-insensitive exact name, then a unique part of a name. An ambiguous name is an error that lists all matches:
+
+```sh
+neutrafi output set studio
+# error: `studio` is ambiguous; matches: Studio DAC (usb-dac), Studio DAC (builtin)
+```
+
+## Use it from a window manager or shortcuts
+
+Bind the CLI command in your window manager or desktop settings. Each call is fast and returns after the running app answers.
+
+Hyprland example (`~/.config/hypr/hyprland.conf`):
+
+```text
+bind = SUPER SHIFT, O, exec, neutrafi output next
+bind = SUPER SHIFT, V, exec, neutrafi volume up 5
+bind = SUPER SHIFT, M, exec, neutrafi mute toggle
+bind = SUPER SHIFT, C, exec, neutrafi correction toggle
+```
+
+niri example (`~/.config/niri/config.kdl`):
+
+```kdl
+binds {
+    Mod+Shift+O { spawn "neutrafi" "output" "next"; }
+    Mod+Shift+M { spawn "neutrafi" "mute" "toggle"; }
+    Mod+Shift+C { spawn "neutrafi" "correction" "toggle"; }
+}
+```
+
+On macOS, bind the command in Shortcuts or your launcher. Inside an `.app` bundle the CLI starts the app through `/usr/bin/open -g` with `--hidden` so audio permissions stay with Neutrafi, not the terminal.
+
+## Offline tools
+
+The former `nf-eq` file commands now live under `neutrafi tools`. They work without the app and without a display.
+
+```sh
+neutrafi tools response --config rust/fixtures/global-eq.apo --points 32
+neutrafi tools response --config rust/fixtures/global-eq.apo --json
+neutrafi tools process-wav --config rust/fixtures/global-eq.apo \
+  --input input.wav --output equalized.wav
+neutrafi tools apo-to-json --input eq.txt --output eq.json
+neutrafi tools json-to-apo --input eq.json --output eq.txt
+neutrafi tools demo --output demo.wav
+neutrafi tools profile validate rust/fixtures/profiles/example-profile.json
+neutrafi tools target sample --bass 6 --tilt -6 --treble 0 --points 32
+neutrafi tools target sample --bass 6 --tilt -6 --treble 0 --points 32 --json
+neutrafi tools headphone import rust/fixtures/headphones/synthetic-parametric.txt \
+  --name "My HD 600" --out /tmp/my-hd600-profile.json
+```
+
+## Exit codes and output
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | A failed action, a remote error, or `status` when the app is not running |
+| `2` | Wrong command-line usage (invalid flag, missing argument, out-of-range value) |
+
+Plain output is for people. `--json` on every query (`status`, `output list`, `profile list`, `app list` and `volume get`) prints one pretty-printed JSON document to stdout. Errors and usage problems go to stderr. Offline `tools` commands also return `1` on a failed file or validation error.

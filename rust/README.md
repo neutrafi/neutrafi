@@ -15,11 +15,11 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-profile` | Versioned Profile document (output + correction + tone + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
 | `crates/nf-room` | Room-correction offline bench (R0): ESS sweep/deconvolution, synthetic image-source rooms, IR analysis, WAV/REW and mic-calibration import, IIR designer preview, versioned room-profile schema |
-| `crates/nf-cli` | `nf-eq` CLI: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
+| `crates/nf-cli` | Offline EQ tools library used by `neutrafi tools`: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
 | `crates/nf-plugin` | Neutrafi Monitor Correction CLAP (vendored, patched nih-plug): desktop-profile loading, correction, trim, preamp, dry/wet, mono and L/R solo |
 | `xtask` | `cargo xtask` alias using `nih_plug_xtask` to bundle the CLAP |
 | `plugin-wrapper` | CMake project wrapping the built CLAP as VST3 + AUv2 via clap-wrapper |
-| `apps/desktop` | Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/` |
+| `apps/desktop` | `neutrafi` desktop GUI and CLI (Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/`) |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
 
 ## Quick start
@@ -29,14 +29,22 @@ The workspace is intentionally usable without Tauri:
 ```sh
 cd rust
 cargo test -p nf-eq -p nf-apo -p nf-target -p nf-profile -p nf-headphone -p nf-room -p nf-cli
-cargo run -p nf-cli -- response --config fixtures/global-eq.apo --points 32
-cargo run -p nf-cli -- process-wav --config fixtures/global-eq.apo \
+cargo run -p neutrafi-desktop -- tools response --config fixtures/global-eq.apo --points 32
+cargo run -p neutrafi-desktop -- tools process-wav --config fixtures/global-eq.apo \
   --input input.wav --output equalized.wav
-cargo run -p nf-cli -- profile validate fixtures/profiles/example-profile.json
-cargo run -p nf-cli -- target sample --bass 6 --tilt -6 --treble 0 --points 32
-cargo run -p nf-cli -- headphone import fixtures/headphones/synthetic-parametric.txt \
+cargo run -p neutrafi-desktop -- tools profile validate fixtures/profiles/example-profile.json
+cargo run -p neutrafi-desktop -- tools target sample --bass 6 --tilt -6 --treble 0 --points 32
+cargo run -p neutrafi-desktop -- tools headphone import fixtures/headphones/synthetic-parametric.txt \
   --name "My HD 600" --out /tmp/my-hd600-profile.json
+cargo run -p neutrafi-desktop -- status
+cargo run -p neutrafi-desktop -- output next
 ```
+
+The desktop binary is `neutrafi`. It opens the app with no arguments and runs the
+CLI subcommands before Tauri or GTK starts. The CLI talks to the running app over
+its own local control socket (`docs/protocol/CONTROL_IPC.md`), separate from the
+plugin endpoint, and starts the app hidden in the tray when no copy is running.
+See the website's command-line guide for every command.
 
 Desktop UI:
 

@@ -26,6 +26,8 @@ Each crate has a one-line purpose in `rust/README.md`. The ones that shape the d
 
 ## Desktop shell
 
+The desktop binary is `neutrafi`: with no arguments it opens the Tauri app, and with a subcommand it runs the CLI before Tauri or GTK starts. The CLI's queries and actions go through the app's own local control socket (JSON Lines, documented in `docs/protocol/CONTROL_IPC.md`), separate from the plugin endpoint. One `Action` enum with stable ids backs the CLI today and global shortcuts later; actions call the same shared functions as the Tauri commands so the UI, tray and volume display update through the existing events. If the app is not running, most commands start it hidden in the tray and wait for the socket; an existing copy is asked to show its window instead of starting a second app. Offline EQ file tools live in the `nf-cli` library and are exposed as `neutrafi tools`.
+
 Tauri commands return `{ code, message, line? }` errors. Profiles persist under the app data directory (`profiles/<id>.json` plus `active.json`). The UI also runs in a browser against an in-memory mock, which is how the Playwright E2E tests run.
 
 ## Phone companion

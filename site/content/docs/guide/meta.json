@@ -4,6 +4,7 @@
   "pages": [
     "index",
     "install",
+    "cli",
     "measure-your-room",
     "headphones",
     "eq",

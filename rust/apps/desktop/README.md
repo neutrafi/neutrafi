@@ -29,6 +29,8 @@ cd rust && cargo build -p neutrafi-desktop
 cd rust/ui && npm run tauri:build
 ```
 
+The built binary is `rust/target/debug/neutrafi` (or `release/neutrafi`).
+
 ## Tooling
 
 ```sh
