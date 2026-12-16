@@ -123,6 +123,12 @@ impl DeviceStore {
         Ok(None)
     }
 
+    /// Whether a device row still exists.
+    pub fn contains(&self, id: &str) -> Result<bool, StoreError> {
+        let devices = self.devices.lock().map_err(|_| StoreError::Poisoned)?;
+        Ok(devices.iter().any(|device| device.id == id))
+    }
+
     /// Update the last-seen timestamp for an authenticated device.
     pub fn touch(&self, id: &str) -> Result<(), StoreError> {
         let mut devices = self.devices.lock().map_err(|_| StoreError::Poisoned)?;

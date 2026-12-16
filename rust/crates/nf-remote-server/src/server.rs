@@ -267,9 +267,14 @@ impl RemoteServer {
         Ok(self.inner.devices.list()?)
     }
 
-    /// Forget a device. `true` means a row was removed.
+    /// Forget a device. `true` means a row was removed. Its session tokens are
+    /// dropped and any open connection is closed on its next tick.
     pub fn revoke_device(&self, id: &str) -> Result<bool, ServerError> {
-        Ok(self.inner.devices.revoke(id)?)
+        let revoked = self.inner.devices.revoke(id)?;
+        if let Ok(mut sessions) = self.inner.sessions.lock() {
+            sessions.retain(|_, session| session.device_id != id);
+        }
+        Ok(revoked)
     }
 
     /// Authenticated phone connections right now. Sockets that have not
@@ -464,6 +469,22 @@ impl RemoteServer {
                     }
                 }
                 _ = stream_check.tick() => {
+                    if self.device_revoked(&connection) {
+                        let _ = self
+                            .send_error(
+                                &mut websocket,
+                                None,
+                                ErrorCode::PairingInvalid,
+                                "This phone was removed from the desktop. Pair it again.",
+                                false,
+                                None,
+                            )
+                            .await;
+                        let _ = websocket
+                            .close(Some(close_frame(1000, "device forgotten")))
+                            .await;
+                        break;
+                    }
                     if self.check_stream_timeout(&mut websocket, &mut connection).await.is_err() {
                         break;
                     }
@@ -860,6 +881,19 @@ impl RemoteServer {
                         .await;
                     return HandleOutcome::Continue;
                 };
+                if self.device_revoked(connection) {
+                    let _ = self
+                        .send_error(
+                            websocket,
+                            Some(&message.id),
+                            ErrorCode::PairingInvalid,
+                            "This phone was removed from the desktop. Pair it again.",
+                            false,
+                            None,
+                        )
+                        .await;
+                    return HandleOutcome::Close;
+                }
                 self.handle_command(websocket, connection, &device_id, message.id, body)
                     .await
             }
@@ -1169,7 +1203,16 @@ impl RemoteServer {
             AuthMethod::SessionToken => {
                 let token = auth.token.as_deref().unwrap_or_default();
                 match self.take_session(token) {
-                    Some(device_id) => Ok((device_id, None)),
+                    Some(device_id) => {
+                        if self.inner.devices.contains(&device_id).unwrap_or(false) {
+                            Ok((device_id, None))
+                        } else {
+                            Err(ServerError::Auth(
+                                ErrorCode::PairingInvalid,
+                                "This phone was removed from the desktop. Pair it again.",
+                            ))
+                        }
+                    }
                     None => Err(ServerError::Auth(
                         ErrorCode::NotAuthenticated,
                         "The session token expired. Re-authenticate with the pairing token.",
@@ -2003,6 +2046,12 @@ impl RemoteServer {
             "s-{}",
             self.inner.message_seq.fetch_add(1, Ordering::SeqCst) + 1
         )
+    }
+
+    fn device_revoked(&self, connection: &ConnectionState) -> bool {
+        connection
+            .device_id()
+            .is_some_and(|id| !self.inner.devices.contains(id).unwrap_or(true))
     }
 
     fn take_session(&self, token: &str) -> Option<String> {
