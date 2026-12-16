@@ -39,8 +39,17 @@ A missing file uses defaults. On first start the app creates the file with short
 | Key | Default | Allowed values |
 | --- | --- | --- |
 | `follow_system_output` | `true` | Boolean |
-| `fallback` | `"system"` | `"system"`, `"builtin"`, `"previous"`, `"silence"` |
+| `fallback` | `"system"` | `"system"`, `"priority"`, `"builtin"`, `"previous"`, `"silence"` |
+| `priority` | `[]` | Ordered array of tables with `name` and optional `id` |
 | `return_when_reappears` | `false` | Boolean |
+
+A `priority` entry names an output to use when `fallback = "priority"`, highest first. It can also be written as a `[[outputs.priority]]` table. Match by `id` first; without an `id` match, an exact name, case-insensitive, matches only when it is unique. Entries without `id` are matched by name:
+
+```toml
+[outputs]
+fallback = "priority"
+priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builtin-output" }]
+```
 
 ### `[volume_keys]`
 
