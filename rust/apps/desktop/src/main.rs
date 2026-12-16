@@ -2,6 +2,9 @@
 
 use neutrafi_desktop::capture_store;
 mod check_commands;
+mod cli;
+mod control_actions;
+mod control_ipc;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
@@ -10,8 +13,10 @@ mod glass;
 mod host_commands;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
+mod local_ipc;
 mod measure_commands;
 mod media_keys;
+mod name_match;
 mod osd;
 mod plugin_ipc;
 mod profile_store;
@@ -30,7 +35,7 @@ use nf_target::{TargetParams, TargetShape};
 use profile_store::{ProfileList, ProfileStore, StoreError};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
@@ -324,7 +329,7 @@ fn live_tap_running(state: &AppState) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn mac_audio_status(state: &State<'_, AppState>) -> Result<AudioStatus, String> {
+fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
     let live = state
         .live
         .lock()
@@ -363,7 +368,7 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
             .map_err(|_| "live audio lock poisoned".to_string())?
             .is_some()
         {
-            return mac_audio_status(&state);
+            return mac_audio_status(state.inner());
         }
         let settings = current_settings(&state)?;
         if let Ok(mut control) = state.correction.lock() {
@@ -411,7 +416,7 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
             .lock()
             .map_err(|_| "live audio lock poisoned".to_string())? = Some(session);
         tray::audio_changed(&app);
-        mac_audio_status(&state)
+        mac_audio_status(state.inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -436,7 +441,7 @@ fn stop_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus,
         if let Ok(mut control) = state.correction.lock() {
             control.clear_session();
         }
-        mac_audio_status(&state)
+        mac_audio_status(state.inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -469,11 +474,10 @@ async fn restart_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Aud
     }
 }
 
-#[tauri::command]
-fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+fn audio_status_for(state: &AppState) -> Result<AudioStatus, String> {
     #[cfg(target_os = "macos")]
     {
-        mac_audio_status(&state)
+        mac_audio_status(state)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -485,6 +489,11 @@ fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
             message: "Live system audio is implemented for macOS in this slice.".to_string(),
         })
     }
+}
+
+#[tauri::command]
+fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+    audio_status_for(state.inner())
 }
 
 #[tauri::command]
@@ -527,24 +536,26 @@ async fn profile_delete(
     list
 }
 
+pub(crate) async fn activate_profile(
+    app: &AppHandle,
+    store: ProfileStore,
+    id: String,
+) -> Result<Profile, CommandError> {
+    let profile = offload(move || store.activate(&id)).await?;
+    crate::correction_commands::apply_profile_document(app, &profile)
+        .map_err(|message| CommandError::new("correction.invalid", message))?;
+    let _ = app.emit(tray::PROFILE_EVENT, ());
+    tray::refresh(app);
+    Ok(profile)
+}
+
 #[tauri::command]
 async fn profile_activate(
     id: String,
     store: State<'_, ProfileStore>,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<Profile, CommandError> {
-    let store = store.inner().clone();
-    let profile = offload(move || store.activate(&id)).await?;
-    {
-        let mut control = state
-            .correction
-            .lock()
-            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
-        control
-            .apply_profile(&profile)
-            .map_err(|message| CommandError::new("correction.invalid", message))?;
-    }
-    Ok(profile)
+    activate_profile(&app, store.inner().clone(), id).await
 }
 
 /// Write a stored profile to the file the user chose in the Save panel.
@@ -639,9 +650,33 @@ fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError>
 }
 
 fn main() {
+    let args = cli::filter_platform_args(std::env::args_os().collect());
+    if cli::is_gui_invocation(&args) {
+        run_gui(cli::wants_hidden(&args));
+        return;
+    }
+    cli::attach_console();
+    match cli::try_parse_from(args) {
+        Ok(cli) => std::process::exit(cli.run()),
+        Err(error) => {
+            let code = error.exit_code();
+            let _ = error.print();
+            std::process::exit(code);
+        }
+    }
+}
+
+fn run_gui(hidden: bool) {
+    if hidden {
+        if control_ipc::probe_running() {
+            return;
+        }
+    } else if control_ipc::try_show_running() {
+        return;
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             if let Some(main) = app.get_webview_window("main") {
                 glass::apply(&main, glass::Glass::Main);
             }
@@ -681,6 +716,34 @@ fn main() {
                 app.path().app_data_dir()?.join("eq-library"),
             ));
 
+            let control_handler =
+                Arc::new(control_actions::DesktopControl::new(app.handle().clone()));
+            match control_ipc::ControlIpcServer::start(
+                app.path().app_data_dir()?.as_path(),
+                control_handler,
+            ) {
+                Ok(server) => {
+                    app.manage(server);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
+                    // Another copy claimed the control endpoint in a
+                    // simultaneous start. Ask it to show its window (unless
+                    // this was a hidden tray start) and leave.
+                    let handle = app.handle().clone();
+                    std::thread::spawn(move || {
+                        if !hidden {
+                            let _ =
+                                control_ipc::show_running_wait(std::time::Duration::from_secs(10));
+                        }
+                        handle.exit(0);
+                    });
+                    return Ok(());
+                }
+                Err(error) => {
+                    eprintln!("Neutrafi control IPC endpoint is unavailable: {error}");
+                }
+            }
+
             // Local-only plugin control endpoint. A failure (for example a
             // platform without a Unix socket) must not stop the audio app; the
             // plugin keeps its instruction-only fallback in that case.
@@ -719,6 +782,13 @@ fn main() {
             }
             media_keys::install(app);
             check_commands::watch_output(app.handle());
+            if !hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

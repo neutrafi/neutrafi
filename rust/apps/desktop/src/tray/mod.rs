@@ -542,18 +542,12 @@ fn toggle_bypass(app: &AppHandle) {
 /// system-audio path when it is idle.
 fn toggle_correction(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let result = match state.correction.lock() {
-        Ok(mut control) => {
-            let enabled = !control.is_enabled();
-            control
-                .set_enabled(enabled)
-                .map(|snapshot| (enabled, snapshot))
-        }
+    let enabled = match state.correction.lock() {
+        Ok(control) => !control.is_enabled(),
         Err(_) => return,
     };
-    match result {
-        Ok((enabled, snapshot)) => {
-            emit_correction(app, &snapshot);
+    match crate::correction_commands::set_correction_enabled(app, enabled) {
+        Ok(_) => {
             if enabled && cfg!(target_os = "macos") && !crate::live_tap_running(&state) {
                 spawn_processing(app, true);
             }
@@ -672,19 +666,13 @@ async fn apply_saved_target(app: &AppHandle, index: String) -> Result<(), String
 }
 
 /// HOM-01: activate the profile and load it into the Correction stage through
-/// `correction_apply_profile`, so the same `correction://changed` event fires.
+/// the shared profile activation, so the same `correction://changed` event fires.
 pub async fn apply_profile(app: &AppHandle, id: String) -> Result<(), String> {
     let store = app.state::<ProfileStore>().inner().clone();
-    let activate_id = id.clone();
-    tauri::async_runtime::spawn_blocking(move || store.activate(&activate_id))
+    crate::activate_profile(app, store, id)
         .await
-        .map_err(|error| format!("profile worker failed: {error}"))?
-        .map_err(|error| error.to_string())?;
-    crate::correction_commands::correction_apply_profile(id, app.state(), app.state(), app.clone())
-        .await?;
-    let _ = app.emit(PROFILE_EVENT, ());
-    refresh(app);
-    Ok(())
+        .map(|_| ())
+        .map_err(|error| error.message)
 }
 
 /// Run an output command. Choosing an output can activate that device's
@@ -748,7 +736,7 @@ fn survey_running() -> bool {
 
 /// GLB-12: confirm only while surveying; live audio stops in
 /// [`on_run_event`] before the process ends.
-fn request_quit(app: &AppHandle) {
+pub(crate) fn request_quit(app: &AppHandle) {
     if !survey_running() {
         app.exit(0);
         return;

@@ -2894,10 +2894,12 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "cc",
+ "clap",
  "futures-util",
  "hound",
  "nf-apo",
  "nf-audio-macos",
+ "nf-cli",
  "nf-correction",
  "nf-devices",
  "nf-eq",

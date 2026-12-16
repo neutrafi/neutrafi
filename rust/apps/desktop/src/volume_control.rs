@@ -256,6 +256,14 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
     crate::remote_commands::publish_state();
 }
 
+fn finish_change(app: &AppHandle, change: VolumeChange) -> Result<VolumeChange, CommandError> {
+    if change.path == "software" {
+        crate::device_commands::save_software_volume(app, change.level)?;
+    }
+    emit(app, &change);
+    Ok(change)
+}
+
 /// Step, persist a software level, broadcast. Blocking.
 pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandError> {
     let state = app.state::<AppState>();
@@ -264,11 +272,25 @@ pub fn apply_step(app: &AppHandle, delta: f32) -> Result<VolumeChange, CommandEr
         &state.correction,
         delta,
     )?;
-    if change.path == "software" {
-        crate::device_commands::save_software_volume(app, change.level)?;
+    finish_change(app, change)
+}
+
+/// Set the active output's level (`0.0..=1.0`), persist a software level,
+/// broadcast. Blocking.
+pub fn apply_set_level(app: &AppHandle, level: f32) -> Result<VolumeChange, CommandError> {
+    if !level.is_finite() || !(0.0..=1.0).contains(&level) {
+        return Err(CommandError::new(
+            "volume.invalid",
+            "Volume must be between 0 and 100 percent.",
+        ));
     }
-    emit(app, &change);
-    Ok(change)
+    let state = app.state::<AppState>();
+    let change = set_level(
+        crate::device_commands::service().backend(),
+        &state.correction,
+        level,
+    )?;
+    finish_change(app, change)
 }
 
 /// Toggle mute, broadcast. Blocking.
@@ -278,8 +300,18 @@ pub fn apply_toggle_mute(app: &AppHandle) -> Result<VolumeChange, CommandError> 
         crate::device_commands::service().backend(),
         &state.correction,
     )?;
-    emit(app, &change);
-    Ok(change)
+    finish_change(app, change)
+}
+
+/// Set mute on or off, broadcast. Blocking.
+pub fn apply_set_muted(app: &AppHandle, muted: bool) -> Result<VolumeChange, CommandError> {
+    let state = app.state::<AppState>();
+    let change = set_muted(
+        crate::device_commands::service().backend(),
+        &state.correction,
+        muted,
+    )?;
+    finish_change(app, change)
 }
 
 async fn blocking<T: Send + 'static>(

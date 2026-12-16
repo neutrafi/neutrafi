@@ -28,7 +28,7 @@ use nf_profile::Profile;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Tauri event emitted whenever the live Correction stage changes.
 ///
@@ -752,11 +752,45 @@ pub fn correction_compare_offset_db(
         .map_err(|error| error.to_string())
 }
 
+/// Apply a Profile document to the live Correction stage and notify listeners.
+pub fn apply_profile_document(
+    app: &AppHandle,
+    profile: &Profile,
+) -> Result<CorrectionSnapshot, String> {
+    let state = app.state::<AppState>();
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.apply_profile(profile)?
+    };
+    emit_correction(app, &snapshot);
+    Ok(snapshot)
+}
+
+/// Turn the Correction stage on or off and notify listeners, the same state
+/// change as the tray's Correction item and the plugin IPC disable action.
+pub fn set_correction_enabled(
+    app: &AppHandle,
+    enabled: bool,
+) -> Result<CorrectionSnapshot, String> {
+    let state = app.state::<AppState>();
+    let snapshot = {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| "correction state lock poisoned".to_string())?;
+        control.set_enabled(enabled)?
+    };
+    emit_correction(app, &snapshot);
+    Ok(snapshot)
+}
+
 #[tauri::command]
 pub async fn correction_apply_profile(
     id: String,
     store: State<'_, ProfileStore>,
-    state: State<'_, AppState>,
     app: AppHandle,
 ) -> Result<CorrectionSnapshot, String> {
     let store = store.inner().clone();
@@ -764,15 +798,7 @@ pub async fn correction_apply_profile(
         .await
         .map_err(|error| format!("profile worker failed: {error}"))?
         .map_err(|error| error.to_string())?;
-    let snapshot = {
-        let mut control = state
-            .correction
-            .lock()
-            .map_err(|_| "correction state lock poisoned".to_string())?;
-        control.apply_profile(&profile)?
-    };
-    emit_correction(&app, &snapshot);
-    Ok(snapshot)
+    apply_profile_document(&app, &profile)
 }
 
 #[cfg(test)]

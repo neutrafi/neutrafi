@@ -441,6 +441,24 @@ pub struct OutputsState {
     capabilities: OutputCapabilities,
 }
 
+impl OutputsState {
+    /// The active default output's id and name, when one is connected.
+    pub(crate) fn active_output(&self) -> Option<(String, String)> {
+        let id = self.active_output_id.as_deref()?;
+        let device = self.devices.iter().find(|device| device.id == id)?;
+        Some((device.id.clone(), device.name.clone()))
+    }
+
+    /// Connected output devices in backend listing order.
+    pub(crate) fn connected_outputs(&self) -> Vec<(String, String)> {
+        self.devices
+            .iter()
+            .filter(|device| device.kind == "output" && device.connected)
+            .map(|device| (device.id.clone(), device.name.clone()))
+            .collect()
+    }
+}
+
 // ---------------------------------------------------------------------------
 // UI-facing app model
 // ---------------------------------------------------------------------------
@@ -504,6 +522,33 @@ pub struct AppsState {
     exclusions: Vec<UiExclusion>,
     running_apps: Vec<UiRunningApp>,
     capabilities: AppsCapabilities,
+}
+
+impl AppsState {
+    /// Saved app rows as `(identifier, name, level, muted, status)`.
+    pub(crate) fn saved_apps(&self) -> Vec<(String, String, u32, bool, String)> {
+        self.apps
+            .iter()
+            .map(|app| {
+                (
+                    app.identifier.clone(),
+                    app.name.clone(),
+                    app.level,
+                    app.muted,
+                    app.status.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// `(per-app volume, per-app mute, unsupported detail)`.
+    pub(crate) fn capability_summary(&self) -> (bool, bool, Option<String>) {
+        (
+            self.capabilities.per_app_volume,
+            self.capabilities.per_app_mute,
+            self.capabilities.detail.clone(),
+        )
+    }
 }
 
 const APP_COLORS: [&str; 7] = [
@@ -903,6 +948,29 @@ fn build_outputs_state(
 // Output commands
 // ---------------------------------------------------------------------------
 
+/// Next or previous connected output id in listed order, wrapping around.
+/// When `current` is not in the list, next starts at the first item and
+/// previous at the last.
+pub(crate) fn neighbor_output(
+    outputs: &[(String, String)],
+    current: Option<&str>,
+    delta: i32,
+) -> Option<String> {
+    if outputs.is_empty() {
+        return None;
+    }
+    let len = outputs.len() as i32;
+    let index = current
+        .and_then(|id| outputs.iter().position(|(item_id, _)| item_id == id))
+        .map(|index| index as i32);
+    let next = match index {
+        Some(index) => (index + delta).rem_euclid(len),
+        None if delta >= 0 => 0,
+        None => len - 1,
+    };
+    outputs.get(next as usize).map(|(id, _)| id.clone())
+}
+
 async fn output_command<F>(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
@@ -913,8 +981,20 @@ where
         + Send
         + 'static,
 {
+    output_command_with_store(app, profiles.inner().clone(), change).await
+}
+
+async fn output_command_with_store<F>(
+    app: AppHandle,
+    profiles: ProfileStore,
+    change: F,
+) -> Result<OutputsState, CommandError>
+where
+    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>
+        + Send
+        + 'static,
+{
     let path = device_settings_path(&app)?;
-    let profiles = profiles.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
         let mut settings = DeviceSettings::load(&path)?;
@@ -928,12 +1008,89 @@ where
     .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
 }
 
+pub(crate) async fn outputs_state_for(
+    app: AppHandle,
+    profiles: ProfileStore,
+) -> Result<OutputsState, CommandError> {
+    output_command_with_store(app, profiles, |_, _, _| Ok(())).await
+}
+
 #[tauri::command]
 pub async fn outputs_state(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, |_, _, _| Ok(())).await
+    outputs_state_for(app, profiles.inner().clone()).await
+}
+
+fn select_output_in_change(
+    service: &DeviceService,
+    settings: &mut DeviceSettings,
+    profiles: &ProfileStore,
+    id: &str,
+) -> Result<(), CommandError> {
+    let devices = service.backend().list_devices()?;
+    let device = output_device(&devices, id)
+        .ok_or_else(|| {
+            CommandError::new("outputs.device_not_found", "That output is not connected.")
+        })?
+        .clone();
+    if !device.alive {
+        return Err(CommandError::new(
+            "outputs.device_missing",
+            "That output is disconnected.",
+        ));
+    }
+    service.backend().set_default_output(&device.uid)?;
+    let route_id = seed_route_for_device(settings, &device)?;
+    settings.active_route_id = Some(route_id);
+    activate_device_profile(profiles, settings, &device.uid)?;
+    Ok(())
+}
+
+pub(crate) async fn select_output(
+    app: AppHandle,
+    profiles: ProfileStore,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    output_command_with_store(app, profiles, move |service, settings, profiles| {
+        select_output_in_change(service, settings, profiles, &id)
+    })
+    .await
+}
+
+pub(crate) async fn step_output(
+    app: AppHandle,
+    profiles: ProfileStore,
+    forward: bool,
+) -> Result<OutputsState, CommandError> {
+    output_command_with_store(app, profiles, move |service, settings, profiles| {
+        let devices = service.backend().list_devices()?;
+        let connected: Vec<(String, String)> = devices
+            .iter()
+            .filter(|device| device.is_output() && device.alive)
+            .map(|device| (device.uid.clone(), device.name.clone()))
+            .collect();
+        if connected.is_empty() {
+            return Err(CommandError::new(
+                "outputs.none_connected",
+                "No output is connected.",
+            ));
+        }
+        let current = service
+            .backend()
+            .default_output_uid()
+            .ok()
+            .flatten()
+            .filter(|uid| connected.iter().any(|(id, _)| id == uid))
+            .or_else(|| connected.first().map(|(id, _)| id.clone()));
+        let target = neighbor_output(&connected, current.as_deref(), if forward { 1 } else { -1 })
+            .ok_or_else(|| {
+                CommandError::new("outputs.none_connected", "No output is connected.")
+            })?;
+        select_output_in_change(service, settings, profiles, &target)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -942,26 +1099,7 @@ pub async fn outputs_select_device(
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
-        let devices = service.backend().list_devices()?;
-        let device = output_device(&devices, &id)
-            .ok_or_else(|| {
-                CommandError::new("outputs.device_not_found", "That output is not connected.")
-            })?
-            .clone();
-        if !device.alive {
-            return Err(CommandError::new(
-                "outputs.device_missing",
-                "That output is disconnected.",
-            ));
-        }
-        service.backend().set_default_output(&device.uid)?;
-        let route_id = seed_route_for_device(settings, &device)?;
-        settings.active_route_id = Some(route_id);
-        activate_device_profile(profiles, settings, &device.uid)?;
-        Ok(())
-    })
-    .await
+    select_output(app, profiles.inner().clone(), id).await
 }
 
 #[tauri::command]
@@ -2402,9 +2540,13 @@ where
     .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
 }
 
+pub(crate) async fn apps_state_for(app: AppHandle) -> Result<AppsState, CommandError> {
+    app_command(app, |_, _| Ok(())).await
+}
+
 #[tauri::command]
 pub async fn apps_state(app: AppHandle) -> Result<AppsState, CommandError> {
-    app_command(app, |_, _| Ok(())).await
+    apps_state_for(app).await
 }
 
 /// Load the saved exclusions, levels and ducking and hand them to the live
@@ -2461,22 +2603,39 @@ fn name_from_identifier(identifier: &str) -> String {
     .unwrap_or_else(|| identifier.to_string())
 }
 
-fn set_app_level(
-    service: &DeviceService,
+fn require_per_app_volume(service: &DeviceService) -> Result<(), CommandError> {
+    let capability = service.backend().process_capability();
+    if capability.per_app_volume {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "apps.per_app_unsupported",
+        capability
+            .detail
+            .clone()
+            .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
+    ))
+}
+
+fn require_per_app_mute(service: &DeviceService) -> Result<(), CommandError> {
+    let capability = service.backend().process_capability();
+    if capability.per_app_mute {
+        return Ok(());
+    }
+    Err(CommandError::new(
+        "apps.per_app_unsupported",
+        capability
+            .detail
+            .clone()
+            .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
+    ))
+}
+
+fn set_app_level_entry(
     settings: &mut AppsSettings,
     identifier: &str,
     level: f32,
 ) -> Result<(), CommandError> {
-    let capability = service.backend().process_capability();
-    if !capability.per_app_volume {
-        return Err(CommandError::new(
-            "apps.per_app_unsupported",
-            capability
-                .detail
-                .clone()
-                .unwrap_or_else(|| "Per-app gain is not available in this build.".to_string()),
-        ));
-    }
     let app = settings
         .apps
         .iter_mut()
@@ -2487,22 +2646,11 @@ fn set_app_level(
     Ok(())
 }
 
-fn set_app_muted(
-    service: &DeviceService,
+fn set_app_muted_entry(
     settings: &mut AppsSettings,
     identifier: &str,
     muted: bool,
 ) -> Result<(), CommandError> {
-    let capability = service.backend().process_capability();
-    if !capability.per_app_mute {
-        return Err(CommandError::new(
-            "apps.per_app_unsupported",
-            capability
-                .detail
-                .clone()
-                .unwrap_or_else(|| "Per-app mute is not available in this build.".to_string()),
-        ));
-    }
     let entry = settings
         .apps
         .iter_mut()
@@ -2510,6 +2658,70 @@ fn set_app_muted(
         .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
     entry.muted = muted;
     Ok(())
+}
+
+fn resolve_app_identifier(settings: &AppsSettings, target: &str) -> Result<String, CommandError> {
+    let items: Vec<(String, String)> = settings
+        .apps
+        .iter()
+        .map(|app| (app.identifier.clone(), app.name.clone()))
+        .collect();
+    crate::name_match::resolve_name(target, &items)
+        .map_err(crate::name_match::MatchError::into_command_error)
+}
+
+fn set_app_level(
+    service: &DeviceService,
+    settings: &mut AppsSettings,
+    identifier: &str,
+    level: f32,
+) -> Result<(), CommandError> {
+    require_per_app_volume(service)?;
+    set_app_level_entry(settings, identifier, level)
+}
+
+fn set_app_muted(
+    service: &DeviceService,
+    settings: &mut AppsSettings,
+    identifier: &str,
+    muted: bool,
+) -> Result<(), CommandError> {
+    require_per_app_mute(service)?;
+    set_app_muted_entry(settings, identifier, muted)
+}
+
+pub(crate) async fn set_app_level_target(
+    app: AppHandle,
+    target: String,
+    level: f32,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        require_per_app_volume(service)?;
+        let identifier = resolve_app_identifier(settings, &target)?;
+        set_app_level_entry(settings, &identifier, level)
+    })
+    .await
+}
+
+pub(crate) async fn set_app_muted_target(
+    app: AppHandle,
+    target: String,
+    muted: Option<bool>,
+) -> Result<AppsState, CommandError> {
+    app_command(app, move |service, settings| {
+        require_per_app_mute(service)?;
+        let identifier = resolve_app_identifier(settings, &target)?;
+        let current = settings
+            .apps
+            .iter()
+            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+            .map(|entry| entry.muted)
+            .ok_or_else(|| {
+                CommandError::new("apps.not_found", "That app is no longer in the list.")
+            })?;
+        set_app_muted_entry(settings, &identifier, muted.unwrap_or(!current))
+    })
+    .await
 }
 
 fn require_ducking(service: &DeviceService) -> Result<(), CommandError> {
@@ -2802,12 +3014,15 @@ mod tests {
         let service = service_with(vec![output], Vec::new());
         let mut settings = DeviceSettings::default();
         let state = build_outputs_state(&service, &mut settings, &profiles).expect("state");
-        assert_eq!(state.platform, "mac");
+        assert_eq!(state.platform, nf_devices::Platform::current().as_str());
         assert_eq!(state.devices.len(), 1);
         assert_eq!(state.devices[0].id, "dev-a");
         assert_eq!(state.devices[0].volume, "hardware");
         assert!(state.devices[0].capabilities.volume);
-        assert!(state.devices[0].capabilities.sample_rate);
+        assert_eq!(
+            state.devices[0].capabilities.sample_rate,
+            cfg!(target_os = "macos")
+        );
         assert_eq!(state.routes.len(), 1);
         assert_eq!(state.active_output_id.as_deref(), Some("dev-a"));
         assert_eq!(
@@ -2916,7 +3131,7 @@ mod tests {
             extra: BTreeMap::new(),
         });
         let state = build_apps_state(&service, &mut settings).expect("apps state");
-        assert_eq!(state.platform, "mac");
+        assert_eq!(state.platform, nf_devices::Platform::current().as_str());
         assert_eq!(state.running_apps.len(), 2);
         assert_eq!(state.apps.len(), 2);
         assert_eq!(state.apps[0].status, "active");
@@ -3346,5 +3561,43 @@ mod tests {
             .all(|destination| destination.trim_db == 0.0));
         assert_eq!(group.notice.as_deref(), Some("B went away."));
         assert!(!group.playing);
+    }
+
+    #[test]
+    fn neighbor_output_wraps_in_listed_order() {
+        let outputs = vec![
+            ("a".to_string(), "A".to_string()),
+            ("b".to_string(), "B".to_string()),
+            ("c".to_string(), "C".to_string()),
+        ];
+        assert_eq!(
+            neighbor_output(&outputs, Some("a"), 1).as_deref(),
+            Some("b")
+        );
+        assert_eq!(
+            neighbor_output(&outputs, Some("c"), 1).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            neighbor_output(&outputs, Some("a"), -1).as_deref(),
+            Some("c")
+        );
+        assert_eq!(
+            neighbor_output(&outputs, Some("b"), -1).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            neighbor_output(&outputs, Some("missing"), 1).as_deref(),
+            Some("a")
+        );
+        assert_eq!(
+            neighbor_output(&outputs, Some("missing"), -1).as_deref(),
+            Some("c")
+        );
+        assert_eq!(
+            neighbor_output(&outputs[..1], Some("a"), 1).as_deref(),
+            Some("a")
+        );
+        assert_eq!(neighbor_output(&[], None, 1), None);
     }
 }

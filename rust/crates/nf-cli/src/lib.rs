@@ -579,8 +579,10 @@ mod tests {
         // even when two calls observe the same clock reading.
         static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("nf-eq-cli-{}-{nonce}-{seq}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "neutrafi-tools-{}-{nonce}-{seq}",
+            std::process::id()
+        ));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

@@ -27,20 +27,16 @@
 //! released, and `correction://changed` is emitted so the UI refreshes. The
 //! endpoint never edits the plugin's state and never enables anything.
 
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-#[cfg(windows)]
-#[path = "../../../crates/nf-plugin/src/ipc_windows.rs"]
-mod windows_transport;
-
 use crate::correction_commands::CorrectionControl;
+use crate::local_ipc;
 use crate::profile_store::ProfileStore;
 
 /// Protocol name used in the hello handshake.
@@ -53,7 +49,7 @@ pub const SOCKET_FILE: &str = "plugin-ipc.sock";
 pub const SOCKET_ENV: &str = "NEUTRAFI_PLUGIN_IPC";
 
 const MAX_MESSAGE_BYTES: usize = 8 * 1024;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Status reported to the plugin.
@@ -180,7 +176,7 @@ pub fn socket_path(app_data_dir: &Path) -> PathBuf {
     #[cfg(windows)]
     {
         let _ = app_data_dir;
-        windows_transport::default_path().unwrap_or_default()
+        local_ipc::windows_default_pipe_path("plugin-ipc").unwrap_or_default()
     }
     #[cfg(not(windows))]
     app_data_dir.join("run").join(SOCKET_FILE)
@@ -197,14 +193,12 @@ fn runtime_socket_path(runtime_dir: Option<std::ffi::OsString>) -> Option<PathBu
 }
 
 /// Running endpoint. Dropping it stops the accept loop and removes the socket.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub struct PluginIpcServer {
-    path: PathBuf,
-    shutdown: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
+    _server: local_ipc::LocalServer,
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 impl PluginIpcServer {
     /// Bind the socket under the app data directory and start accepting.
     pub fn start(app_data_dir: &Path, core: Arc<IpcCore>) -> io::Result<Self> {
@@ -213,139 +207,14 @@ impl PluginIpcServer {
 
     /// Bind an explicit path (tests and development overrides).
     pub fn start_at(path: PathBuf, core: Arc<IpcCore>) -> io::Result<Self> {
-        use std::fs;
-        use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-        use std::os::unix::net::{UnixListener, UnixStream};
-
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-            // Only the current user may traverse the runtime directory.
-            fs::set_permissions(parent, fs::Permissions::from_mode(0o700))?;
-        }
-        match fs::symlink_metadata(&path) {
-            Ok(metadata) if metadata.file_type().is_socket() => {
-                // A running instance still answers: keep its endpoint rather
-                // than orphaning it.
-                if UnixStream::connect(&path).is_ok() {
-                    return Err(io::Error::new(
-                        io::ErrorKind::AddrInUse,
-                        format!("another Neutrafi instance serves `{}`", path.display()),
-                    ));
-                }
-                // A crashed process left the socket behind. Unlink before
-                // binding so a crash does not require a manual clean-up.
-                fs::remove_file(&path)?;
-            }
-            Ok(_) => {
-                return Err(io::Error::new(
-                    io::ErrorKind::AlreadyExists,
-                    format!("refusing to replace non-socket path `{}`", path.display()),
-                ));
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-        }
-
-        let listener = UnixListener::bind(&path)?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
-        listener.set_nonblocking(true)?;
-
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let thread_shutdown = Arc::clone(&shutdown);
-        let thread_core = Arc::clone(&core);
-        let thread_path = path.clone();
-        let handle = thread::Builder::new()
-            .name("nf-plugin-ipc-server".to_string())
-            .spawn(move || accept_loop(listener, thread_path, thread_core, thread_shutdown))?;
-
-        Ok(Self {
+        let server = local_ipc::serve_at(
             path,
-            shutdown,
-            handle: Some(handle),
-        })
-    }
-}
-
-#[cfg(unix)]
-impl Drop for PluginIpcServer {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
-#[cfg(windows)]
-pub struct PluginIpcServer {
-    shutdown: Arc<AtomicBool>,
-    handle: Option<JoinHandle<()>>,
-}
-
-#[cfg(windows)]
-impl PluginIpcServer {
-    pub fn start(app_data_dir: &Path, core: Arc<IpcCore>) -> io::Result<Self> {
-        Self::start_at(socket_path(app_data_dir), core)
-    }
-
-    /// Serve an explicit `\\.\pipe\` name (tests and development overrides).
-    pub fn start_at(path: PathBuf, core: Arc<IpcCore>) -> io::Result<Self> {
-        let first = windows_transport::listen(&path, true)?;
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let thread_shutdown = Arc::clone(&shutdown);
-        let handle = thread::Builder::new()
-            .name("nf-plugin-ipc-server".to_string())
-            .spawn(move || {
-                let mut listener = first;
-                while !thread_shutdown.load(Ordering::Acquire) {
-                    match windows_transport::accept(&listener) {
-                        Ok(true) => {
-                            let next = match windows_transport::listen(&path, false) {
-                                Ok(next) => next,
-                                Err(_) => break,
-                            };
-                            let stream = windows_transport::PipeStream::new(std::mem::replace(
-                                &mut listener,
-                                next,
-                            ));
-                            let client_core = Arc::clone(&core);
-                            let client_shutdown = Arc::clone(&thread_shutdown);
-                            let _ = thread::Builder::new()
-                                .name("nf-plugin-ipc-client".to_string())
-                                .spawn(move || {
-                                    if let Ok(writer) = stream.try_clone() {
-                                        handle_protocol(
-                                            stream,
-                                            writer,
-                                            client_core,
-                                            client_shutdown,
-                                        );
-                                    }
-                                });
-                        }
-                        Ok(false) => thread::sleep(Duration::from_millis(25)),
-                        Err(_) => match windows_transport::listen(&path, false) {
-                            Ok(next) => listener = next,
-                            Err(_) => break,
-                        },
-                    }
-                }
-            })?;
-        Ok(Self {
-            shutdown,
-            handle: Some(handle),
-        })
-    }
-}
-
-#[cfg(windows)]
-impl Drop for PluginIpcServer {
-    fn drop(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        if let Some(handle) = self.handle.take() {
-            let _ = handle.join();
-        }
+            "nf-plugin-ipc",
+            Arc::new(move |stream, shutdown| {
+                handle_client(stream, Arc::clone(&core), shutdown);
+            }),
+        )?;
+        Ok(Self { _server: server })
     }
 }
 
@@ -361,39 +230,8 @@ impl PluginIpcServer {
     }
 }
 
-#[cfg(unix)]
-fn accept_loop(
-    listener: std::os::unix::net::UnixListener,
-    path: PathBuf,
-    core: Arc<IpcCore>,
-    shutdown: Arc<AtomicBool>,
-) {
-    while !shutdown.load(Ordering::Acquire) {
-        match listener.accept() {
-            Ok((stream, _address)) => {
-                let client_core = Arc::clone(&core);
-                let client_shutdown = Arc::clone(&shutdown);
-                let _ = thread::Builder::new()
-                    .name("nf-plugin-ipc-client".to_string())
-                    .spawn(move || handle_client(stream, client_core, client_shutdown));
-            }
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                thread::sleep(Duration::from_millis(25));
-            }
-            Err(_) => thread::sleep(Duration::from_millis(100)),
-        }
-    }
-    // `Drop` also removes the file; doing it here as well makes a test that
-    // drops the server while a client thread is still unwinding deterministic.
-    let _ = std::fs::remove_file(path);
-}
-
-#[cfg(unix)]
-fn handle_client(
-    stream: std::os::unix::net::UnixStream,
-    core: Arc<IpcCore>,
-    shutdown: Arc<AtomicBool>,
-) {
+#[cfg(any(unix, windows))]
+fn handle_client(stream: local_ipc::Connection, core: Arc<IpcCore>, shutdown: Arc<AtomicBool>) {
     let _ = stream.set_read_timeout(Some(POLL_INTERVAL));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
     let writer = match stream.try_clone() {
@@ -416,14 +254,9 @@ fn handle_protocol(
     let mut last_status: Option<IpcStatus> = None;
 
     while !shutdown.load(Ordering::Acquire) {
-        let mut line = String::new();
-        match reader
-            .by_ref()
-            .take((MAX_MESSAGE_BYTES + 1) as u64)
-            .read_line(&mut line)
-        {
-            Ok(0) => return,
-            Ok(read) if read > MAX_MESSAGE_BYTES => {
+        match local_ipc::read_message_line(&mut reader, MAX_MESSAGE_BYTES) {
+            Ok(local_ipc::ReadLine::Eof) => return,
+            Ok(local_ipc::ReadLine::TooLarge(read)) => {
                 let _ = send(
                     &mut writer,
                     &ServerMessage::Error {
@@ -433,7 +266,7 @@ fn handle_protocol(
                 );
                 return;
             }
-            Ok(_) => {
+            Ok(local_ipc::ReadLine::Line(line)) => {
                 let message: ClientMessage = match serde_json::from_str(line.trim()) {
                     Ok(message) => message,
                     Err(error) => {

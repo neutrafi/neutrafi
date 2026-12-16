@@ -48,6 +48,10 @@ fn wide(path: &Path) -> io::Result<Vec<u16>> {
 }
 
 pub fn default_path() -> io::Result<PathBuf> {
+    default_path_for("plugin-ipc")
+}
+
+pub fn default_path_for(kind: &str) -> io::Result<PathBuf> {
     let mut username = [0u16; 257];
     let mut len = username.len() as u32;
     if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
@@ -60,7 +64,7 @@ pub fn default_path() -> io::Result<PathBuf> {
         }
     }
     Ok(PathBuf::from(format!(
-        r"\\.\pipe\neutrafi-plugin-ipc-{hash:016x}"
+        r"\\.\pipe\neutrafi-{kind}-{hash:016x}"
     )))
 }
 
