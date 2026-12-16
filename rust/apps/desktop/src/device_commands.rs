@@ -25,7 +25,7 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MAX_APPLICATIONS: usize = 8;
-const DEVICE_EVENT: &str = "device://changed";
+pub(crate) const DEVICE_EVENT: &str = "device://changed";
 
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
@@ -387,6 +387,7 @@ pub struct OutputsState {
     ab_pair: Vec<String>,
     follow_system_output: bool,
     fallback: String,
+    priority: Vec<crate::config::PriorityOutput>,
     return_when_reappears: bool,
     survey_active: bool,
     capabilities: OutputCapabilities,
@@ -890,6 +891,7 @@ fn build_outputs_state(
         ab_pair: settings.ab_pair.clone(),
         follow_system_output: outputs_config.follow_system_output,
         fallback: outputs_config.fallback.as_str().to_string(),
+        priority: outputs_config.priority.clone(),
         return_when_reappears: outputs_config.return_when_reappears,
         survey_active: false,
         capabilities,
@@ -1007,6 +1009,21 @@ pub(crate) async fn select_output(
     profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
+    let state =
+        output_command_with_store(app.clone(), profiles, move |service, settings, profiles| {
+            select_output_in_change(service, settings, profiles, &id)
+        })
+        .await?;
+    crate::output_fallback::user_chose(&app);
+    Ok(state)
+}
+
+/// Automatic fallback switch: same output path without counting as a user choice.
+pub(crate) async fn select_output_automatic(
+    app: AppHandle,
+    profiles: ProfileStore,
+    id: String,
+) -> Result<OutputsState, CommandError> {
     output_command_with_store(app, profiles, move |service, settings, profiles| {
         select_output_in_change(service, settings, profiles, &id)
     })
@@ -1018,33 +1035,37 @@ pub(crate) async fn step_output(
     profiles: ProfileStore,
     forward: bool,
 ) -> Result<OutputsState, CommandError> {
-    output_command_with_store(app, profiles, move |service, settings, profiles| {
-        let devices = service.backend().list_devices()?;
-        let connected: Vec<(String, String)> = devices
-            .iter()
-            .filter(|device| device.is_output() && device.alive)
-            .map(|device| (device.uid.clone(), device.name.clone()))
-            .collect();
-        if connected.is_empty() {
-            return Err(CommandError::new(
-                "outputs.none_connected",
-                "No output is connected.",
-            ));
-        }
-        let current = service
-            .backend()
-            .default_output_uid()
-            .ok()
-            .flatten()
-            .filter(|uid| connected.iter().any(|(id, _)| id == uid))
-            .or_else(|| connected.first().map(|(id, _)| id.clone()));
-        let target = neighbor_output(&connected, current.as_deref(), if forward { 1 } else { -1 })
-            .ok_or_else(|| {
-                CommandError::new("outputs.none_connected", "No output is connected.")
-            })?;
-        select_output_in_change(service, settings, profiles, &target)
-    })
-    .await
+    let state =
+        output_command_with_store(app.clone(), profiles, move |service, settings, profiles| {
+            let devices = service.backend().list_devices()?;
+            let connected: Vec<(String, String)> = devices
+                .iter()
+                .filter(|device| device.is_output() && device.alive)
+                .map(|device| (device.uid.clone(), device.name.clone()))
+                .collect();
+            if connected.is_empty() {
+                return Err(CommandError::new(
+                    "outputs.none_connected",
+                    "No output is connected.",
+                ));
+            }
+            let current = service
+                .backend()
+                .default_output_uid()
+                .ok()
+                .flatten()
+                .filter(|uid| connected.iter().any(|(id, _)| id == uid))
+                .or_else(|| connected.first().map(|(id, _)| id.clone()));
+            let target =
+                neighbor_output(&connected, current.as_deref(), if forward { 1 } else { -1 })
+                    .ok_or_else(|| {
+                        CommandError::new("outputs.none_connected", "No output is connected.")
+                    })?;
+            select_output_in_change(service, settings, profiles, &target)
+        })
+        .await?;
+    crate::output_fallback::user_chose(&app);
+    Ok(state)
 }
 
 #[tauri::command]
@@ -1122,6 +1143,7 @@ pub async fn outputs_set_fallback(
 ) -> Result<OutputsState, CommandError> {
     let fallback = match policy.as_str() {
         "system" => crate::config::FallbackPolicy::System,
+        "priority" => crate::config::FallbackPolicy::Priority,
         "builtin" => crate::config::FallbackPolicy::Builtin,
         "previous" => crate::config::FallbackPolicy::Previous,
         "silence" => crate::config::FallbackPolicy::Silence,
@@ -1134,6 +1156,18 @@ pub async fn outputs_set_fallback(
     };
     save_outputs_pref(app, profiles, move |outputs| {
         outputs.fallback = fallback;
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn outputs_set_priority(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    priority: Vec<crate::config::PriorityOutput>,
+) -> Result<OutputsState, CommandError> {
+    save_outputs_pref(app, profiles, move |outputs| {
+        outputs.priority = priority;
     })
     .await
 }
@@ -1196,10 +1230,12 @@ pub async fn outputs_set_active_route(
     profiles: State<'_, ProfileStore>,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
+    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
         apply_route_id(service, settings, profiles, &id)
     })
-    .await
+    .await?;
+    crate::output_fallback::user_chose(&app);
+    Ok(state)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -1400,7 +1436,7 @@ pub async fn outputs_switch_ab(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |service, settings, profiles| {
+    let state = output_command(app.clone(), profiles, move |service, settings, profiles| {
         if settings.ab_pair.len() != 2 {
             return Err(CommandError::new(
                 "outputs.ab_pair_size",
@@ -1415,7 +1451,9 @@ pub async fn outputs_switch_ab(
         };
         apply_route_id(service, settings, profiles, &target)
     })
-    .await
+    .await?;
+    crate::output_fallback::user_chose(&app);
+    Ok(state)
 }
 
 #[tauri::command]
@@ -2258,6 +2296,9 @@ pub async fn outputs_set_device_mute(
     let event_app = app.clone();
     output_command(app, profiles, move |service, _, _| {
         service.backend().set_mute(&device_id, muted)?;
+        if !muted {
+            crate::output_fallback::note_user_unmute(&device_id);
+        }
         crate::volume_control::emit_current(&event_app, None);
         Ok(())
     })
@@ -2279,17 +2320,24 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
         Err(error) => return Err(error.into()),
     };
     let _ = WATCHER.set(());
+    crate::output_fallback::initialize(service());
+    let event_app = app.clone();
+    let reconcile_app = app.clone();
+    let window_app = app.clone();
     std::thread::spawn(move || {
-        while let Ok(first) = monitor.receiver.recv() {
-            let mut latest = first;
-            while let Ok(next) = monitor.receiver.recv_timeout(Duration::from_millis(120)) {
-                latest = next;
-            }
-            reconcile_after_device_change(&app);
-            if let Err(error) = app.emit(DEVICE_EVENT, latest) {
-                eprintln!("device event emit failed: {error}");
-            }
-        }
+        crate::output_fallback::watch_loop(
+            &monitor.receiver,
+            move || crate::output_fallback::stable_window(&window_app),
+            move |latest| {
+                reconcile_after_device_change(&event_app);
+                if let Err(error) = event_app.emit(DEVICE_EVENT, latest) {
+                    eprintln!("device event emit failed: {error}");
+                }
+            },
+            move || crate::output_fallback::reconcile_stable(&reconcile_app),
+            crate::output_fallback::survey_running,
+            || false,
+        );
     });
     Ok(())
 }

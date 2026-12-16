@@ -244,6 +244,13 @@ pub fn emit_current(app: &AppHandle, pending: Option<(&str, f32)>) {
 }
 
 fn emit(app: &AppHandle, change: &VolumeChange) {
+    // A user unmuting the active output forgets a Neutrafi silence mute.
+    if !change.muted && change.path != "software" {
+        let backend = crate::device_commands::service().backend();
+        if let Ok(Some(uid)) = backend.default_output_uid() {
+            crate::output_fallback::note_user_unmute(&uid);
+        }
+    }
     // Night follows the volume the listener hears. `try_lock` because a caller
     // may still hold the correction lock; the next change catches up.
     if let Ok(mut control) = app.state::<AppState>().correction.try_lock() {

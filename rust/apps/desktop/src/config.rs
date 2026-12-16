@@ -41,8 +41,12 @@ launch_at_login = false
 
 [outputs]
 follow_system_output = true
-# system, builtin, previous or silence.
+# system, priority, builtin, previous or silence.
 fallback = "system"
+# Outputs to try first when fallback = "priority", highest first.
+# Each entry is a table with a name and an optional id:
+# priority = [{ name = "Desk Speakers", id = "..." }]
+priority = []
 return_when_reappears = false
 
 [volume_keys]
@@ -79,6 +83,7 @@ pub enum Density {
 #[serde(rename_all = "lowercase")]
 pub enum FallbackPolicy {
     System,
+    Priority,
     Builtin,
     Previous,
     Silence,
@@ -87,6 +92,7 @@ impl FallbackPolicy {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
+            Self::Priority => "priority",
             Self::Builtin => "builtin",
             Self::Previous => "previous",
             Self::Silence => "silence",
@@ -184,11 +190,29 @@ pub struct GeneralConfig {
     pub reminder_months: u8,
     pub launch_at_login: bool,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PriorityOutput {
+    #[serde(deserialize_with = "de_non_empty")]
+    pub name: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "de_optional_id"
+    )]
+    pub id: Option<String>,
+}
+fn de_optional_id<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    match Option::<String>::deserialize(d)? {
+        Some(value) if value.trim().is_empty() => Err(de::Error::custom("must not be empty")),
+        other => Ok(other),
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputsConfig {
     pub follow_system_output: bool,
     pub fallback: FallbackPolicy,
+    pub priority: Vec<PriorityOutput>,
     pub return_when_reappears: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -284,6 +308,7 @@ defaults!(GeneralConfig {
 defaults!(OutputsConfig {
     follow_system_output: true,
     fallback: FallbackPolicy::System,
+    priority: Vec::new(),
     return_when_reappears: false
 });
 defaults!(VolumeKeysConfig { enabled: true });
@@ -389,7 +414,7 @@ pub fn config_path_from(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
         if let Some(home) = env("USERPROFILE").or_else(|| env("HOME")) {
             return PathBuf::from(home).join("AppData/Roaming/neutrafi/config.toml");
         }
-        return PathBuf::from("neutrafi/config.toml");
+        PathBuf::from("neutrafi/config.toml")
     }
     #[cfg(not(windows))]
     {
@@ -511,22 +536,35 @@ fn error_key(
         .trim()
         .trim_end_matches('`')
         .to_string();
-    if let (Some(span), true) = (span, key.contains(".excluded_apps.")) {
-        let entries = document
-            .as_table()
-            .get("apps")
-            .and_then(Item::as_table_like)
-            .and_then(|apps| apps.get("excluded_apps"));
-        let inside = |range: Option<std::ops::Range<usize>>| {
-            range.is_some_and(|range| range.start <= span.start && span.start <= range.end)
-        };
-        let index = match entries {
-            Some(Item::Value(Value::Array(a))) => a.iter().position(|v| inside(v.span())),
-            Some(Item::ArrayOfTables(a)) => a.iter().position(|t| inside(t.span())),
-            _ => None,
-        };
-        if let Some(index) = index {
-            key = key.replacen(".excluded_apps.", &format!(".excluded_apps[{index}]."), 1);
+    if let Some(span) = span {
+        for list in ["excluded_apps", "priority"] {
+            if !key.contains(&format!(".{list}.")) {
+                continue;
+            }
+            let entries = match list {
+                "excluded_apps" => document
+                    .as_table()
+                    .get("apps")
+                    .and_then(Item::as_table_like)
+                    .and_then(|apps| apps.get(list)),
+                _ => document
+                    .as_table()
+                    .get("outputs")
+                    .and_then(Item::as_table_like)
+                    .and_then(|outputs| outputs.get(list)),
+            };
+            let inside = |range: Option<std::ops::Range<usize>>| {
+                range.is_some_and(|range| range.start <= span.start && span.start <= range.end)
+            };
+            let index = match entries {
+                Some(Item::Value(Value::Array(a))) => a.iter().position(|v| inside(v.span())),
+                Some(Item::ArrayOfTables(a)) => a.iter().position(|t| inside(t.span())),
+                _ => None,
+            };
+            if let Some(index) = index {
+                key = key.replacen(&format!(".{list}."), &format!(".{list}[{index}]."), 1);
+                break;
+            }
         }
     }
     Some(key)
@@ -632,8 +670,12 @@ fn parse_config(
         )
     })?;
     let mut schema = UserConfig::default();
-    // One sample entry gives the schema its keys when excluded_apps is empty.
+    // One sample entry gives the schema its keys when the list is empty.
     schema.apps.excluded_apps.push(ExcludedApp::default());
+    schema.outputs.priority.push(PriorityOutput {
+        name: String::new(),
+        id: Some(String::new()),
+    });
     let schema = toml_edit::ser::to_document(&schema).map_err(ser_error)?;
     let mut warnings = Vec::new();
     warn_table(
@@ -1730,6 +1772,88 @@ duck_level = 20
             error.key.as_deref(),
             Some("apps.excluded_apps[0].identifier")
         );
+    }
+
+    #[test]
+    fn priority_round_trip_and_validate() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let mut outputs = manager.config().outputs;
+        outputs.fallback = FallbackPolicy::Priority;
+        outputs.priority.push(PriorityOutput {
+            name: "Desk Speakers".to_string(),
+            id: Some("dev-desk".to_string()),
+        });
+        outputs.priority.push(PriorityOutput {
+            name: "Built-in".to_string(),
+            id: None,
+        });
+        manager.set_section("outputs", &outputs).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("name = \"Desk Speakers\""), "{saved}");
+        assert!(saved.contains("id = \"dev-desk\""), "{saved}");
+        let reloaded = ConfigManager::open(path.clone()).snapshot();
+        assert_eq!(reloaded.config.outputs.fallback, FallbackPolicy::Priority);
+        assert_eq!(
+            reloaded.config.outputs.priority,
+            vec![
+                PriorityOutput {
+                    name: "Desk Speakers".to_string(),
+                    id: Some("dev-desk".to_string()),
+                },
+                PriorityOutput {
+                    name: "Built-in".to_string(),
+                    id: None,
+                },
+            ]
+        );
+
+        fs::write(
+            &path,
+            "[outputs]\npriority = [{ name = \"Desk Speakers\" }, { name = \"HDMI\", id = \"out-hdmi\" }]\n",
+        )
+        .unwrap();
+        let inline = ConfigManager::open(path.clone()).snapshot();
+        assert!(inline.error.is_none());
+        assert_eq!(inline.config.outputs.priority.len(), 2);
+        assert_eq!(inline.config.outputs.priority[0].id, None);
+        assert_eq!(
+            inline.config.outputs.priority[1].id.as_deref(),
+            Some("out-hdmi")
+        );
+        assert!(inline.warnings.is_empty(), "{:?}", inline.warnings);
+
+        fs::write(
+            &path,
+            "[[outputs.priority]]\nname = \"Desk Speakers\"\nid = \"dev-desk\"\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut outputs = manager.config().outputs;
+        outputs.priority[0].name = "Desk Speakers 2".to_string();
+        manager.set_section("outputs", &outputs).expect("aot save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("[[outputs.priority]]"), "{saved}");
+        assert!(saved.contains("name = \"Desk Speakers 2\""), "{saved}");
+
+        fs::write(&path, "[[outputs.priority]]\nname = \"  \"\n").unwrap();
+        let error = ConfigManager::open(path.clone())
+            .snapshot()
+            .error
+            .expect("invalid name");
+        assert_eq!(error.key.as_deref(), Some("outputs.priority.name"));
+
+        fs::write(
+            &path,
+            "[outputs]\npriority = [{ name = \"Desk\", id = \"\" }]\n",
+        )
+        .unwrap();
+        let error = ConfigManager::open(path)
+            .snapshot()
+            .error
+            .expect("invalid id");
+        assert_eq!(error.key.as_deref(), Some("outputs.priority[0].id"));
     }
 
     #[test]

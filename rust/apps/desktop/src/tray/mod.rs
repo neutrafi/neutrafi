@@ -942,6 +942,7 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
         RunEvent::Exit => {
             let _ = crate::stop_audio(app.clone(), app.state());
             device_commands::stop_group_on_exit(app);
+            crate::output_fallback::unmute_on_exit(app);
         }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => open_main(app, None, None),

@@ -21,6 +21,7 @@ mod measure_commands;
 mod media_keys;
 mod name_match;
 mod osd;
+mod output_fallback;
 mod plugin_ipc;
 mod profile_store;
 mod remote_commands;
@@ -905,6 +906,7 @@ fn run_gui(hidden: bool) {
             device_commands::outputs_set_default_profile,
             device_commands::outputs_set_follow_system,
             device_commands::outputs_set_fallback,
+            device_commands::outputs_set_priority,
             device_commands::outputs_set_return_when_reappears,
             device_commands::outputs_change_sample_rate,
             device_commands::outputs_set_active_route,

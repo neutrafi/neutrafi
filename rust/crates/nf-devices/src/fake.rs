@@ -64,6 +64,11 @@ impl FakeBackend {
         self.state.lock().expect("fake state").devices.push(device);
     }
 
+    pub fn remove_device(&self, uid: &str) {
+        let mut state = self.state.lock().expect("fake state");
+        state.devices.retain(|device| device.uid != uid);
+    }
+
     /// Push a device event to every live monitor. Used by tests.
     pub fn emit(&self, event: DeviceEvent) {
         let mut state = self.state.lock().expect("fake state");
