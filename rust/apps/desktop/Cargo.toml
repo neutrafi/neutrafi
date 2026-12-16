@@ -17,6 +17,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 clap.workspace = true
 nf-cli = { path = "../../crates/nf-cli" }
+toml_edit = { version = "0.25", features = ["serde"] }
+notify = "8.2"
 nf-eq.workspace = true
 nf-apo.workspace = true
 nf-profile.workspace = true

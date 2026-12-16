@@ -242,12 +242,16 @@ pub fn install(app: &App) {
     if !platform::SUPPORTED {
         return;
     }
-    let (enabled, prompted_build) = crate::device_commands::media_keys_pref(app.handle());
+    let enabled = crate::config::manager(app.handle())
+        .config()
+        .volume_keys
+        .enabled;
+    let prompted_build = crate::device_commands::media_keys_prompted_build(app.handle());
     ENABLED.store(enabled, Ordering::Relaxed);
     let build = build_id();
     if enabled && prompted_build.as_deref() != Some(build.as_str()) && !platform::trusted(false) {
         platform::trusted(true);
-        let _ = crate::device_commands::save_media_keys_pref(app.handle(), true, Some(build));
+        let _ = crate::device_commands::save_media_keys_prompted_build(app.handle(), Some(build));
     }
     refresh();
 
@@ -280,6 +284,16 @@ pub fn install(app: &App) {
         .expect("spawn volume key trust check");
 }
 
+/// Apply a saved or hand-edited volume-key setting to the live tap/hook.
+pub(crate) fn apply_config(app: &AppHandle, enabled: bool) {
+    if !platform::SUPPORTED {
+        return;
+    }
+    ENABLED.store(enabled, Ordering::Relaxed);
+    refresh();
+    crate::tray::refresh(app);
+}
+
 #[tauri::command]
 pub fn media_keys_status() -> MediaKeysStatus {
     status()
@@ -291,14 +305,17 @@ pub async fn media_keys_set_enabled(
     enabled: bool,
 ) -> Result<MediaKeysStatus, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (_, mut prompted_build) = crate::device_commands::media_keys_pref(&app);
-        ENABLED.store(enabled && platform::SUPPORTED, Ordering::Relaxed);
+        let manager = crate::config::manager(&app);
+        let mut volume_keys = manager.config().volume_keys;
+        volume_keys.enabled = enabled;
+        crate::config::save_section(&app, "volume_keys", &volume_keys)?;
+        let mut prompted_build = crate::device_commands::media_keys_prompted_build(&app);
         if enabled && platform::SUPPORTED && !platform::trusted(false) {
             // An explicit switch-on may prompt again.
             platform::trusted(true);
             prompted_build = Some(build_id());
         }
-        crate::device_commands::save_media_keys_pref(&app, enabled, prompted_build)?;
+        crate::device_commands::save_media_keys_prompted_build(&app, prompted_build)?;
         refresh();
         Ok(status())
     })

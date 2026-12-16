@@ -209,7 +209,7 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
     }
 }
 
-fn open_target(target: &str) -> Result<(), CommandError> {
+pub(crate) fn open_target(target: &str) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(target).status();
     #[cfg(windows)]

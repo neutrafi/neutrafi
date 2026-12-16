@@ -1,0 +1,1597 @@
+//! User preferences in one hand-editable TOML file: typed defaults, serde
+//! validation, format-preserving saves and a folder watcher for outside edits.
+//! A malformed file keeps the last good settings and is never overwritten.
+use crate::CommandError;
+use notify::{RecursiveMode, Watcher};
+use serde::{de, Deserialize, Deserializer, Serialize};
+use std::{
+    fmt, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    sync::{Arc, Mutex, MutexGuard},
+    time::Duration,
+};
+use tauri::{AppHandle, Emitter, Manager, State};
+use toml_edit::{DocumentMut, Item, TableLike, Value};
+pub const CONFIG_EVENT: &str = "config://changed";
+const CONFIG_VERSION: u32 = 1;
+const TEMPLATE: &str = r##"# Neutrafi user preferences. Changes apply live.
+# Edit by hand or from the app; unknown keys are kept.
+version = 1
+
+[appearance]
+# system, light or dark.
+theme = "system"
+# Accent colour as #RRGGBB.
+accent = "#3A3A3C"
+# 0 to 100.
+contrast = 0
+# comfortable or compact.
+density = "comfortable"
+# Window glass, 0 (solid) to 100 (clear glass).
+transparency = 70
+
+[general]
+# Months between re-measure reminders: 0 (off), 1, 3 or 6.
+reminder_months = 3
+
+[outputs]
+follow_system_output = true
+# system, builtin, previous or silence.
+fallback = "system"
+return_when_reappears = false
+
+[volume_keys]
+enabled = true
+
+[apps]
+ducking = true
+# Duck level, 0 to 100.
+duck_level = 35
+# App identifiers whose audio ducks the other apps.
+talk_apps = ["us.zoom.xos", "com.apple.FaceTime", "com.microsoft.teams2", "com.microsoft.teams"]
+# Apps that skip Correction. Each entry has a name and identifier.
+excluded_apps = []
+"##;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    System,
+    Light,
+    Dark,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    Comfortable,
+    Compact,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FallbackPolicy {
+    System,
+    Builtin,
+    Previous,
+    Silence,
+}
+impl FallbackPolicy {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Builtin => "builtin",
+            Self::Previous => "previous",
+            Self::Silence => "silence",
+        }
+    }
+}
+fn de_percent<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = i64::deserialize(d)?;
+    if (0..=100).contains(&value) {
+        Ok(value as u8)
+    } else {
+        Err(de::Error::custom("must be between 0 and 100"))
+    }
+}
+fn de_reminder_months<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    let value = i64::deserialize(d)?;
+    if matches!(value, 0 | 1 | 3 | 6) {
+        Ok(value as u8)
+    } else {
+        Err(de::Error::custom("must be 0 (off), 1, 3 or 6"))
+    }
+}
+fn normalize_accent(value: &str) -> Option<String> {
+    let hex = value.trim().strip_prefix('#')?;
+    if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let expanded = match hex.len() {
+        3 => hex.chars().flat_map(|c| [c, c]).collect::<String>(),
+        6 => hex.to_string(),
+        _ => return None,
+    };
+    Some(format!("#{}", expanded.to_ascii_uppercase()))
+}
+fn de_accent<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    normalize_accent(&String::deserialize(d)?)
+        .ok_or_else(|| de::Error::custom("must be a hex colour like #3A3A3C"))
+}
+fn de_non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = String::deserialize(d)?;
+    if value.trim().is_empty() {
+        Err(de::Error::custom("must not be empty"))
+    } else {
+        Ok(value)
+    }
+}
+fn de_identifier<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    let value = String::deserialize(d)?;
+    let mut chars = value.chars();
+    let valid = value.len() <= 128
+        && value.contains('.')
+        && value.trim() == value
+        && matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if valid {
+        Ok(value)
+    } else {
+        Err(de::Error::custom("must look like com.vendor.app"))
+    }
+}
+fn de_talk_apps<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    let values = Vec::<String>::deserialize(d)?;
+    if values.iter().any(|value| value.trim().is_empty()) {
+        Err(de::Error::custom("entries must not be empty"))
+    } else {
+        Ok(values)
+    }
+}
+fn de_version<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let value = u32::deserialize(d)?;
+    if value == CONFIG_VERSION {
+        Ok(value)
+    } else {
+        Err(de::Error::custom(format!(
+            "must be {CONFIG_VERSION}; this build does not read version {value}"
+        )))
+    }
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppearanceConfig {
+    pub theme: Theme,
+    #[serde(deserialize_with = "de_accent")]
+    pub accent: String,
+    #[serde(deserialize_with = "de_percent")]
+    pub contrast: u8,
+    pub density: Density,
+    #[serde(deserialize_with = "de_percent")]
+    pub transparency: u8,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneralConfig {
+    #[serde(deserialize_with = "de_reminder_months")]
+    pub reminder_months: u8,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OutputsConfig {
+    pub follow_system_output: bool,
+    pub fallback: FallbackPolicy,
+    pub return_when_reappears: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VolumeKeysConfig {
+    pub enabled: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExcludedApp {
+    #[serde(deserialize_with = "de_non_empty")]
+    pub name: String,
+    #[serde(deserialize_with = "de_identifier")]
+    pub identifier: String,
+}
+pub const DEFAULT_TALK_APPS: [&str; 4] = [
+    "us.zoom.xos",
+    "com.apple.FaceTime",
+    "com.microsoft.teams2",
+    "com.microsoft.teams",
+];
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppsConfig {
+    pub ducking: bool,
+    #[serde(deserialize_with = "de_percent")]
+    pub duck_level: u8,
+    #[serde(deserialize_with = "de_talk_apps")]
+    pub talk_apps: Vec<String>,
+    pub excluded_apps: Vec<ExcludedApp>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserConfig {
+    #[serde(deserialize_with = "de_version")]
+    pub version: u32,
+    pub appearance: AppearanceConfig,
+    pub general: GeneralConfig,
+    pub outputs: OutputsConfig,
+    pub volume_keys: VolumeKeysConfig,
+    pub apps: AppsConfig,
+}
+macro_rules! defaults {
+    ($ty:ty { $($field:ident: $value:expr),+ $(,)? }) => {
+        impl Default for $ty { fn default() -> Self { Self { $($field: $value),+ } } }
+    };
+}
+defaults!(AppearanceConfig {
+    theme: Theme::System,
+    accent: "#3A3A3C".into(),
+    contrast: 0,
+    density: Density::Comfortable,
+    transparency: 70
+});
+defaults!(GeneralConfig { reminder_months: 3 });
+defaults!(OutputsConfig {
+    follow_system_output: true,
+    fallback: FallbackPolicy::System,
+    return_when_reappears: false
+});
+defaults!(VolumeKeysConfig { enabled: true });
+defaults!(AppsConfig {
+    ducking: true,
+    duck_level: 35,
+    talk_apps: DEFAULT_TALK_APPS
+        .iter()
+        .map(|app| app.to_string())
+        .collect(),
+    excluded_apps: Vec::new()
+});
+defaults!(UserConfig {
+    version: CONFIG_VERSION,
+    appearance: AppearanceConfig::default(),
+    general: GeneralConfig::default(),
+    outputs: OutputsConfig::default(),
+    volume_keys: VolumeKeysConfig::default(),
+    apps: AppsConfig::default(),
+});
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConfigProblem {
+    pub code: String,
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+}
+impl ConfigProblem {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+            ..Self::default()
+        }
+    }
+    fn at(
+        code: &str,
+        key: impl Into<String>,
+        line: Option<usize>,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+            line,
+            key: Some(key.into()),
+        }
+    }
+}
+impl From<ConfigProblem> for CommandError {
+    fn from(problem: ConfigProblem) -> Self {
+        CommandError {
+            code: problem.code,
+            message: problem.message,
+            line: problem.line,
+        }
+    }
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct ConfigSnapshot {
+    pub config: UserConfig,
+    pub path: String,
+    pub error: Option<ConfigProblem>,
+    pub warnings: Vec<ConfigProblem>,
+}
+#[derive(Clone)]
+pub struct ConfigManager {
+    inner: Arc<Mutex<Inner>>,
+}
+struct Inner {
+    path: PathBuf,
+    target: PathBuf,
+    config: UserConfig,
+    error: Option<ConfigProblem>,
+    warnings: Vec<ConfigProblem>,
+    last_content: Option<String>,
+}
+impl Inner {
+    fn snapshot(&self) -> ConfigSnapshot {
+        ConfigSnapshot {
+            config: self.config.clone(),
+            path: self.path.display().to_string(),
+            error: self.error.clone(),
+            warnings: self.warnings.clone(),
+        }
+    }
+}
+/// `$XDG_CONFIG_HOME/neutrafi/config.toml`, else `~/.config/neutrafi/config.toml`,
+/// on Linux and macOS; relative XDG values are ignored per the XDG spec.
+/// `%APPDATA%\neutrafi\config.toml` on Windows. `NEUTRAFI_CONFIG` overrides.
+pub fn config_path_from(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(path) = env("NEUTRAFI_CONFIG").filter(|value| !value.is_empty()) {
+        return PathBuf::from(path);
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = env("APPDATA").filter(|value| !value.is_empty()) {
+            return PathBuf::from(appdata).join("neutrafi").join("config.toml");
+        }
+        if let Some(home) = env("USERPROFILE").or_else(|| env("HOME")) {
+            return PathBuf::from(home).join("AppData/Roaming/neutrafi/config.toml");
+        }
+        return PathBuf::from("neutrafi/config.toml");
+    }
+    #[cfg(not(windows))]
+    {
+        if let Some(xdg) = env("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        {
+            return xdg.join("neutrafi/config.toml");
+        }
+        if let Some(home) = env("HOME").filter(|value| !value.is_empty()) {
+            return PathBuf::from(home).join(".config/neutrafi/config.toml");
+        }
+        PathBuf::from(".config/neutrafi/config.toml")
+    }
+}
+pub fn config_path() -> PathBuf {
+    config_path_from(&|key| std::env::var(key).ok())
+}
+fn resolve_target(path: &Path) -> PathBuf {
+    let mut current = path.to_path_buf();
+    for _ in 0..16 {
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => match fs::read_link(&current) {
+                Ok(link) => {
+                    current = if link.is_absolute() {
+                        link
+                    } else {
+                        current
+                            .parent()
+                            .unwrap_or_else(|| Path::new("."))
+                            .join(link)
+                    }
+                }
+                Err(_) => break,
+            },
+            _ => break,
+        }
+    }
+    current
+}
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+fn write_atomic(target: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("config.toml");
+    let temporary = target.with_file_name(format!(
+        ".{name}.tmp-{}-{}",
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
+    ));
+    let permissions = fs::metadata(target).ok().map(|meta| meta.permissions());
+    let result = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        file.write_all(text.as_bytes())?;
+        if let Some(permissions) = permissions {
+            fs::set_permissions(&temporary, permissions)?;
+        }
+        // Without this a power cut can leave an empty file behind the rename.
+        file.sync_all()?;
+        drop(file);
+        rename_replace(&temporary, target)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+fn rename_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        let mut result = fs::rename(from, to);
+        for _ in 0..4 {
+            if result.is_ok() {
+                return result;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            result = fs::rename(from, to);
+        }
+        result
+    }
+    #[cfg(not(windows))]
+    {
+        fs::rename(from, to)
+    }
+}
+fn ser_error(error: toml_edit::ser::Error) -> ConfigProblem {
+    ConfigProblem::new("config.invalid", error.to_string())
+}
+fn io_error(path: &Path, what: &str, error: impl fmt::Display) -> ConfigProblem {
+    ConfigProblem::new(
+        "io",
+        format!("Could not {what} config file {}: {error}", path.display()),
+    )
+}
+fn watch_error(detail: impl fmt::Display) -> ConfigProblem {
+    ConfigProblem::new("config.watch", detail.to_string())
+}
+fn line_at(text: &str, offset: usize) -> usize {
+    text.as_bytes()[..offset.min(text.len())]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count()
+        + 1
+}
+fn error_key(
+    document: &toml_edit::Document<String>,
+    span: Option<&std::ops::Range<usize>>,
+) -> Option<String> {
+    let rendered = toml_edit::de::from_document::<UserConfig>(document.clone().into_mut())
+        .err()?
+        .to_string();
+    let mut key = rendered
+        .rsplit_once("in `")?
+        .1
+        .trim()
+        .trim_end_matches('`')
+        .to_string();
+    if let (Some(span), true) = (span, key.contains(".excluded_apps.")) {
+        let entries = document
+            .as_table()
+            .get("apps")
+            .and_then(Item::as_table_like)
+            .and_then(|apps| apps.get("excluded_apps"));
+        let inside = |range: Option<std::ops::Range<usize>>| {
+            range.is_some_and(|range| range.start <= span.start && span.start <= range.end)
+        };
+        let index = match entries {
+            Some(Item::Value(Value::Array(a))) => a.iter().position(|v| inside(v.span())),
+            Some(Item::ArrayOfTables(a)) => a.iter().position(|t| inside(t.span())),
+            _ => None,
+        };
+        if let Some(index) = index {
+            key = key.replacen(".excluded_apps.", &format!(".excluded_apps[{index}]."), 1);
+        }
+    }
+    Some(key)
+}
+fn format_problem(
+    code: &str,
+    text: &str,
+    message: &str,
+    span: Option<std::ops::Range<usize>>,
+    key: Option<String>,
+) -> ConfigProblem {
+    let line = span.as_ref().map(|range| line_at(text, range.start));
+    let message = message.trim().trim_end_matches('.');
+    let labelled = match line {
+        Some(line) => {
+            let snippet = text.lines().nth(line - 1).unwrap_or("").trim();
+            if snippet.is_empty() {
+                format!("Line {line}: {message}.")
+            } else {
+                format!("Line {line}, `{snippet}`: {message}.")
+            }
+        }
+        None => format!("{message}."),
+    };
+    ConfigProblem {
+        code: code.to_string(),
+        message: labelled,
+        line,
+        key,
+    }
+}
+fn parse_config(
+    text: &str,
+) -> Result<(UserConfig, DocumentMut, Vec<ConfigProblem>), ConfigProblem> {
+    let document = text
+        .parse::<toml_edit::Document<String>>()
+        .map_err(|error| {
+            format_problem(
+                "config.syntax",
+                text,
+                &error.message().replace('\n', " "),
+                error.span(),
+                None,
+            )
+        })?;
+    let config: UserConfig = toml_edit::de::from_document(document.clone()).map_err(|error| {
+        let message = error.message();
+        let code = if message.starts_with("invalid type") {
+            "config.type"
+        } else {
+            "config.invalid"
+        };
+        let span = error.span();
+        format_problem(
+            code,
+            text,
+            message,
+            span.clone(),
+            error_key(&document, span.as_ref()),
+        )
+    })?;
+    let mut schema = UserConfig::default();
+    // One sample entry gives the schema its keys when excluded_apps is empty.
+    schema.apps.excluded_apps.push(ExcludedApp::default());
+    let schema = toml_edit::ser::to_document(&schema).map_err(ser_error)?;
+    let mut warnings = Vec::new();
+    warn_table(
+        document.as_table(),
+        schema.as_table(),
+        text,
+        "",
+        &mut warnings,
+    );
+    Ok((config, document.into_mut(), warnings))
+}
+fn warn_table(
+    user: &dyn TableLike,
+    schema: &dyn TableLike,
+    text: &str,
+    prefix: &str,
+    warnings: &mut Vec<ConfigProblem>,
+) {
+    for (key, item) in user.iter() {
+        let full = if prefix.is_empty() {
+            key.to_string()
+        } else {
+            format!("{prefix}.{key}")
+        };
+        let line = user
+            .get_key_value(key)
+            .and_then(|(key, _)| key.span().or_else(|| item.span()))
+            .map(|span| line_at(text, span.start));
+        match schema.get(key) {
+            Some(schema_item) => warn_item(item, schema_item, text, &full, warnings),
+            None => warnings.push(ConfigProblem::at(
+                "config.unknown",
+                full.clone(),
+                line,
+                format!("Unknown key `{full}` is kept but not used."),
+            )),
+        }
+    }
+}
+fn warn_item(
+    item: &Item,
+    schema: &Item,
+    text: &str,
+    prefix: &str,
+    warnings: &mut Vec<ConfigProblem>,
+) {
+    if let (Some(user_table), Some(schema_table)) = (item.as_table_like(), schema.as_table_like()) {
+        warn_table(user_table, schema_table, text, prefix, warnings);
+        return;
+    }
+    let schema_entry = match schema {
+        Item::Value(Value::Array(a)) => a
+            .get(0)
+            .and_then(Value::as_inline_table)
+            .map(|t| t as &dyn TableLike),
+        Item::ArrayOfTables(a) => a.get(0).map(|t| t as &dyn TableLike),
+        _ => None,
+    };
+    let Some(schema_entry) = schema_entry else {
+        return;
+    };
+    let entries: Vec<&dyn TableLike> = match item {
+        Item::Value(Value::Array(a)) => a
+            .iter()
+            .filter_map(Value::as_inline_table)
+            .map(|t| t as &dyn TableLike)
+            .collect(),
+        Item::ArrayOfTables(a) => a.iter().map(|t| t as &dyn TableLike).collect(),
+        _ => Vec::new(),
+    };
+    for (index, entry) in entries.into_iter().enumerate() {
+        warn_table(
+            entry,
+            schema_entry,
+            text,
+            &format!("{prefix}[{index}]"),
+            warnings,
+        );
+    }
+}
+fn replace_item(user: &mut Item, new_item: &Item) {
+    if let (Some(old_value), Some(new_value)) = (user.as_value(), new_item.as_value()) {
+        let decor = old_value.decor().clone();
+        let mut value = new_value.clone();
+        *value.decor_mut() = decor;
+        *user = Item::Value(value);
+    } else {
+        *user = new_item.clone();
+    }
+}
+fn diff_array(user: &mut Item, old: &Item, new: &Item) -> bool {
+    let (Some(old_array), Some(new_array)) = (
+        old.as_value().and_then(Value::as_array),
+        new.as_value().and_then(Value::as_array),
+    ) else {
+        return false;
+    };
+    if old_array.len() != new_array.len()
+        || !old_array.iter().all(Value::is_inline_table)
+        || !new_array.iter().all(Value::is_inline_table)
+    {
+        return false;
+    }
+    let old_entries: Vec<_> = old_array
+        .iter()
+        .filter_map(Value::as_inline_table)
+        .collect();
+    let new_entries: Vec<_> = new_array
+        .iter()
+        .filter_map(Value::as_inline_table)
+        .collect();
+    match user {
+        Item::ArrayOfTables(tables) if tables.len() == old_entries.len() => {
+            for index in 0..tables.len() {
+                if let Some(table) = tables.get_mut(index) {
+                    diff_table(table, old_entries[index], new_entries[index]);
+                }
+            }
+            true
+        }
+        Item::Value(Value::Array(array))
+            if array.len() == old_entries.len() && array.iter().all(Value::is_inline_table) =>
+        {
+            for index in 0..array.len() {
+                if let Some(table) = array.get_mut(index).and_then(Value::as_inline_table_mut) {
+                    diff_table(table, old_entries[index], new_entries[index]);
+                }
+            }
+            true
+        }
+        _ => false,
+    }
+}
+fn diff_table(user: &mut dyn TableLike, old: &dyn TableLike, new: &dyn TableLike) {
+    for (key, new_item) in new.iter() {
+        let Some(old_item) = old.get(key) else {
+            continue;
+        };
+        if let Some(user_item) = user.get_mut(key) {
+            if let (Some(old_table), Some(new_table)) =
+                (old_item.as_table_like(), new_item.as_table_like())
+            {
+                if let Some(user_table) = user_item.as_table_like_mut() {
+                    diff_table(user_table, old_table, new_table);
+                    continue;
+                }
+            }
+            // shortcut: a list that adds or removes entries is replaced whole,
+            // dropping unknown keys in kept entries; merge by identity later.
+            if !diff_array(user_item, old_item, new_item)
+                && old_item.to_string() != new_item.to_string()
+            {
+                replace_item(user_item, new_item);
+            }
+        } else if old_item.to_string() != new_item.to_string() {
+            let item = new_item
+                .as_inline_table()
+                .map(|table| Item::Table(table.clone().into_table()))
+                .unwrap_or_else(|| new_item.clone());
+            user.insert(key, item);
+        }
+    }
+}
+fn apply_diff(
+    user: &mut DocumentMut,
+    old: &UserConfig,
+    new: &UserConfig,
+) -> Result<(), ConfigProblem> {
+    let to_doc = |config: &UserConfig| toml_edit::ser::to_document(config).map_err(ser_error);
+    let (old_doc, new_doc) = (to_doc(old)?, to_doc(new)?);
+    diff_table(user.as_table_mut(), old_doc.as_table(), new_doc.as_table());
+    Ok(())
+}
+fn parse_config_json(value: serde_json::Value) -> Result<UserConfig, ConfigProblem> {
+    let document = toml_edit::ser::to_document(&value).map_err(ser_error)?;
+    toml_edit::de::from_document(document).map_err(|error| {
+        let rendered = error.to_string();
+        let (message, key) = rendered
+            .split_once("\nin `")
+            .map(|(message, key)| (message.trim(), key.trim_end_matches('`')))
+            .unwrap_or((error.message(), ""));
+        if key.is_empty() {
+            ConfigProblem::new("config.invalid", message)
+        } else {
+            ConfigProblem::at("config.invalid", key, None, format!("`{key}` {message}"))
+        }
+    })
+}
+fn read_disk(inner: &Inner) -> Result<(Option<String>, DocumentMut, UserConfig), ConfigProblem> {
+    match fs::read_to_string(&inner.target) {
+        Ok(text) => match parse_config(&text) {
+            Ok((config, document, _)) => Ok((Some(text), document, config)),
+            Err(error) => Err(invalid_file(&inner.path, &error)),
+        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let (config, document, _) = parse_config(TEMPLATE)?;
+            Ok((None, document, config))
+        }
+        Err(error) => Err(io_error(&inner.path, "read", error)),
+    }
+}
+fn invalid_file(path: &Path, error: &ConfigProblem) -> ConfigProblem {
+    ConfigProblem {
+        code: "config.invalid".to_string(),
+        message: format!(
+            "Config file {}: {}. Fix it before changing settings; nothing was changed.",
+            path.display(),
+            error.message.trim_end_matches('.')
+        ),
+        line: error.line,
+        key: error.key.clone(),
+    }
+}
+impl ConfigManager {
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+    pub fn snapshot(&self) -> ConfigSnapshot {
+        self.lock().snapshot()
+    }
+    pub fn config(&self) -> UserConfig {
+        self.lock().config.clone()
+    }
+    pub fn open(path: PathBuf) -> Self {
+        let target = resolve_target(&path);
+        let mut inner = Inner {
+            path,
+            target,
+            config: UserConfig::default(),
+            error: None,
+            warnings: Vec::new(),
+            last_content: None,
+        };
+        match fs::read_to_string(&inner.target) {
+            Ok(text) => {
+                inner.last_content = Some(text.clone());
+                match parse_config(&text) {
+                    Ok((config, _, warnings)) => {
+                        inner.config = config;
+                        inner.warnings = warnings;
+                    }
+                    Err(error) => inner.error = Some(error),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let (config, _, warnings) = parse_config(TEMPLATE)
+                    .unwrap_or_else(|_| (UserConfig::default(), DocumentMut::new(), Vec::new()));
+                inner.config = config;
+                inner.warnings = warnings;
+                match write_atomic(&inner.target, TEMPLATE) {
+                    Ok(()) => inner.last_content = Some(TEMPLATE.to_string()),
+                    Err(error) => inner.error = Some(io_error(&inner.path, "create", error)),
+                }
+            }
+            Err(error) => inner.error = Some(io_error(&inner.path, "read", error)),
+        }
+        Self {
+            inner: Arc::new(Mutex::new(inner)),
+        }
+    }
+    fn finish_save(
+        inner: &mut Inner,
+        document: DocumentMut,
+        disk_text: Option<&str>,
+    ) -> Result<ConfigSnapshot, ConfigProblem> {
+        let text = document.to_string();
+        if disk_text != Some(text.as_str()) {
+            write_atomic(&inner.target, &text)
+                .map_err(|error| io_error(&inner.path, "save", error))?;
+        }
+        let (config, _, warnings) = parse_config(&text)?;
+        inner.config = config;
+        inner.error = None;
+        inner.warnings = warnings;
+        inner.last_content = Some(text);
+        Ok(inner.snapshot())
+    }
+    pub fn set_section<T: Serialize>(
+        &self,
+        section: &str,
+        value: &T,
+    ) -> Result<ConfigSnapshot, ConfigProblem> {
+        let patch = serde_json::to_value(value)
+            .map_err(|error| ConfigProblem::new("config.invalid", error.to_string()))?;
+        let mut inner = self.lock();
+        let (disk_text, mut document, disk_config) = read_disk(&inner)?;
+        let mut merged = serde_json::to_value(&disk_config)
+            .map_err(|error| ConfigProblem::new("config.invalid", error.to_string()))?;
+        let known = serde_json::to_value(&inner.config)
+            .map_err(|error| ConfigProblem::new("config.invalid", error.to_string()))?;
+        let Some(target_section) = merged
+            .get_mut(section)
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            return Err(ConfigProblem::at(
+                "config.unknown_section",
+                section,
+                None,
+                format!("Unknown config section `{section}`."),
+            ));
+        };
+        let Some(patch) = patch.as_object() else {
+            return Err(ConfigProblem::at(
+                "config.invalid",
+                section,
+                None,
+                format!("`{section}` must be a table of settings."),
+            ));
+        };
+        // Callers send whole sections. A value they left as last loaded must not
+        // undo a hand edit the watcher has not reported yet.
+        for (key, value) in patch
+            .iter()
+            .filter(|(key, value)| known[section].get(key) != Some(value))
+        {
+            target_section.insert(key.clone(), value.clone());
+        }
+        let target = parse_config_json(merged)?;
+        apply_diff(&mut document, &disk_config, &target)?;
+        Self::finish_save(&mut inner, document, disk_text.as_deref())
+    }
+    fn reload_external(&self) -> Option<ConfigSnapshot> {
+        let mut inner = self.lock();
+        let text = match fs::read_to_string(&inner.target) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let config = UserConfig::default();
+                let changed =
+                    inner.config != config || inner.error.is_some() || !inner.warnings.is_empty();
+                inner.config = config;
+                inner.error = None;
+                inner.warnings = Vec::new();
+                inner.last_content = None;
+                return changed.then(|| inner.snapshot());
+            }
+            Err(error) => {
+                let problem = io_error(&inner.path, "read", error);
+                let changed = inner.error.as_ref() != Some(&problem);
+                inner.error = Some(problem);
+                return changed.then(|| inner.snapshot());
+            }
+        };
+        if inner.last_content.as_deref() == Some(text.as_str()) {
+            return None;
+        }
+        inner.last_content = Some(text.clone());
+        match parse_config(&text) {
+            Ok((config, _, warnings)) => {
+                let changed =
+                    inner.config != config || inner.error.is_some() || inner.warnings != warnings;
+                inner.config = config;
+                inner.error = None;
+                inner.warnings = warnings;
+                changed.then(|| inner.snapshot())
+            }
+            Err(problem) => {
+                let changed = inner.error.as_ref() != Some(&problem);
+                inner.error = Some(problem);
+                changed.then(|| inner.snapshot())
+            }
+        }
+    }
+    pub fn watch(
+        &self,
+        on_change: impl Fn(ConfigSnapshot) + Send + Sync + 'static,
+    ) -> Result<(), ConfigProblem> {
+        let target = self.lock().target.clone();
+        let folder = target
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf();
+        let manager = self.clone();
+        let callback = Arc::new(on_change);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let mut watcher = notify::recommended_watcher(move |event| {
+            let _ = sender.send(event);
+        })
+        .map_err(|error| watch_error(format!("Could not watch config folder: {error}")))?;
+        watcher
+            .watch(&folder, RecursiveMode::NonRecursive)
+            .map_err(|error| {
+                watch_error(format!(
+                    "Could not watch config folder {}: {error}",
+                    folder.display()
+                ))
+            })?;
+        std::thread::Builder::new()
+            .name("neutrafi-config-watch".into())
+            .spawn(move || {
+                let _watcher = watcher;
+                while receiver.recv().is_ok() {
+                    std::thread::sleep(Duration::from_millis(120));
+                    while receiver.try_recv().is_ok() {}
+                    if let Some(snapshot) = manager.reload_external() {
+                        callback(snapshot);
+                    }
+                }
+            })
+            .map_err(|error| watch_error(format!("Could not start config watcher: {error}")))?;
+        Ok(())
+    }
+    fn ensure_file(&self) -> Result<PathBuf, ConfigProblem> {
+        let inner = self.lock();
+        let exists = fs::symlink_metadata(&inner.path)
+            .map(|meta| meta.is_file() || meta.file_type().is_symlink())
+            .unwrap_or(false);
+        if !exists {
+            write_atomic(&inner.target, TEMPLATE)
+                .map_err(|error| io_error(&inner.path, "create", error))?;
+        }
+        Ok(inner.path.clone())
+    }
+}
+pub fn manager(app: &AppHandle) -> ConfigManager {
+    app.state::<ConfigManager>().inner().clone()
+}
+pub fn apply_live(app: &AppHandle, config: &UserConfig) {
+    crate::media_keys::apply_config(app, config.volume_keys.enabled);
+    crate::device_commands::apply_apps_config(app, &config.apps);
+}
+pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
+    if snapshot.error.is_none() {
+        crate::device_commands::apply_apps_config(app, &snapshot.config.apps);
+    }
+    let _ = app.emit(CONFIG_EVENT, snapshot);
+}
+fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
+    if snapshot.error.is_none() {
+        match section {
+            "volume_keys" => {
+                crate::media_keys::apply_config(app, snapshot.config.volume_keys.enabled)
+            }
+            "apps" => crate::device_commands::apply_apps_config(app, &snapshot.config.apps),
+            _ => {}
+        }
+    }
+    let _ = app.emit(CONFIG_EVENT, snapshot);
+}
+pub fn save_section<T: Serialize>(
+    app: &AppHandle,
+    section: &str,
+    value: &T,
+) -> Result<ConfigSnapshot, CommandError> {
+    let snapshot = manager(app).set_section(section, value)?;
+    publish_saved(app, section, &snapshot);
+    Ok(snapshot)
+}
+/// Install the manager at startup, create the file when missing and start the
+/// folder watcher. A watcher failure is reported but never stops the app.
+pub fn install(app: &AppHandle) -> ConfigManager {
+    let manager = ConfigManager::open(config_path());
+    let watch_app = app.clone();
+    if let Err(error) = manager.watch(move |snapshot| {
+        let _ = watch_app.emit(CONFIG_EVENT, &snapshot);
+        if snapshot.error.is_none() {
+            apply_live(&watch_app, &snapshot.config);
+        }
+    }) {
+        eprintln!("Neutrafi config watcher is unavailable: {}", error.message);
+    }
+    let snapshot = manager.snapshot();
+    if let Some(error) = snapshot.error {
+        eprintln!("Neutrafi config {}: {}", snapshot.path, error.message);
+    }
+    manager
+}
+#[tauri::command]
+pub fn config_get(manager: State<'_, ConfigManager>) -> ConfigSnapshot {
+    manager.snapshot()
+}
+#[tauri::command]
+pub fn config_set_section(
+    app: AppHandle,
+    section: String,
+    value: serde_json::Value,
+) -> Result<ConfigSnapshot, CommandError> {
+    save_section(&app, &section, &value)
+}
+#[tauri::command]
+pub fn config_open(manager: State<'_, ConfigManager>) -> Result<(), CommandError> {
+    let path = manager.inner().ensure_file().map_err(CommandError::from)?;
+    crate::host_commands::open_target(&path.display().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir {
+        path: PathBuf,
+    }
+
+    impl TempDir {
+        fn new() -> Self {
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
+            let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "nf-config-{}-{unique}-{sequence}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&path).expect("temp dir");
+            Self { path }
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn path_uses_absolute_xdg_then_home_and_env_override() {
+        let env = |values: &[(&str, &str)]| {
+            let values: Vec<(String, String)> = values
+                .iter()
+                .map(|(key, value)| (key.to_string(), value.to_string()))
+                .collect();
+            move |key: &str| {
+                values
+                    .iter()
+                    .find(|(name, _)| name == key)
+                    .map(|(_, value)| value.clone())
+            }
+        };
+        #[cfg(not(windows))]
+        {
+            let xdg = config_path_from(&env(&[
+                ("XDG_CONFIG_HOME", "/tmp/cfg"),
+                ("HOME", "/home/tester"),
+            ]));
+            assert_eq!(xdg, PathBuf::from("/tmp/cfg/neutrafi/config.toml"));
+            // Bug 5: relative XDG_CONFIG_HOME is ignored per the XDG spec.
+            let relative = config_path_from(&env(&[
+                ("XDG_CONFIG_HOME", "relative/cfg"),
+                ("HOME", "/home/tester"),
+            ]));
+            assert_eq!(
+                relative,
+                PathBuf::from("/home/tester/.config/neutrafi/config.toml")
+            );
+            let home = config_path_from(&env(&[("HOME", "/home/tester")]));
+            assert_eq!(
+                home,
+                PathBuf::from("/home/tester/.config/neutrafi/config.toml")
+            );
+        }
+        #[cfg(windows)]
+        {
+            let appdata =
+                config_path_from(&env(&[("APPDATA", r"C:\Users\tester\AppData\Roaming")]));
+            assert_eq!(
+                appdata,
+                PathBuf::from(r"C:\Users\tester\AppData\Roaming")
+                    .join("neutrafi")
+                    .join("config.toml")
+            );
+        }
+        let override_path = config_path_from(&env(&[("NEUTRAFI_CONFIG", "/tmp/custom.toml")]));
+        assert_eq!(override_path, PathBuf::from("/tmp/custom.toml"));
+    }
+
+    #[test]
+    fn missing_file_gets_defaults_and_a_commented_template() {
+        let temp = TempDir::new();
+        let path = temp.path.join("neutrafi").join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let snapshot = manager.snapshot();
+        assert_eq!(snapshot.config, UserConfig::default());
+        assert!(snapshot.error.is_none());
+        assert!(snapshot.warnings.is_empty());
+        let text = fs::read_to_string(&path).expect("template created");
+        assert!(text.contains("# Neutrafi user preferences"));
+        assert!(text.contains("transparency = 70"));
+    }
+
+    #[test]
+    fn missing_keys_mean_defaults() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[appearance]\ntheme = \"dark\"\n").unwrap();
+        let snapshot = ConfigManager::open(path).snapshot();
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.config.appearance.theme, Theme::Dark);
+        assert_eq!(snapshot.config.appearance.transparency, 70);
+        assert_eq!(snapshot.config.general.reminder_months, 3);
+        assert!(snapshot.config.outputs.follow_system_output);
+        assert!(snapshot.config.volume_keys.enabled);
+        assert_eq!(snapshot.config.apps.duck_level, 35);
+    }
+
+    #[test]
+    fn round_trip_keeps_comments_key_order_and_unknown_keys() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let original = r#"# my header
+version = 1
+my_future_key = "keep me"
+
+[appearance]
+# pick a theme
+theme = "dark" # trailing note
+contrast = 10
+
+[future_section]
+answer = 42
+
+[apps]
+ducking = true
+duck_level = 20
+"#;
+        fs::write(&path, original).unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.warnings.len(), 2);
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.key.as_deref() == Some("my_future_key")));
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.key.as_deref() == Some("future_section")));
+
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Light;
+        manager
+            .set_section("appearance", &appearance)
+            .expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("# my header"));
+        assert!(saved.contains("# pick a theme"));
+        assert!(saved.contains("# trailing note"));
+        assert!(saved.contains("my_future_key = \"keep me\""));
+        assert!(saved.contains("[future_section]\nanswer = 42"));
+        assert!(saved.contains("theme = \"light\""));
+        let theme_index = saved.find("theme =").unwrap();
+        let contrast_index = saved.find("contrast =").unwrap();
+        assert!(theme_index < contrast_index);
+        let reloaded = ConfigManager::open(path).snapshot();
+        assert_eq!(reloaded.config.appearance.theme, Theme::Light);
+        assert_eq!(reloaded.config.apps.duck_level, 20);
+    }
+
+    #[test]
+    fn saving_only_changes_changed_values() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[appearance]\ntheme = \"light\"\ncontrast = 10\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut general = manager.config().general;
+        general.reminder_months = 6;
+        manager.set_section("general", &general).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("theme = \"light\""));
+        assert!(saved.contains("contrast = 10"));
+        assert!(saved.contains("[general]\nreminder_months = 6"));
+        assert!(!saved.contains("transparency"));
+    }
+
+    #[test]
+    fn save_rereads_disk_and_keeps_an_unseen_external_edit() {
+        // Bug 1: edit the file without the watcher, then save another section.
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        fs::write(
+            &path,
+            "version = 1\n[general]\nreminder_months = 6\n[appearance]\ncontrast = 12\n",
+        )
+        .unwrap();
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Dark;
+        manager
+            .set_section("appearance", &appearance)
+            .expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("reminder_months = 6"));
+        assert!(saved.contains("theme = \"dark\""));
+        assert!(saved.contains("contrast = 12"), "same section: {saved}");
+        assert_eq!(
+            ConfigManager::open(path).config().general.reminder_months,
+            6
+        );
+    }
+
+    #[test]
+    fn invalid_disk_edit_refuses_save_and_deleted_file_is_recreated() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let broken = "version = 1\n[appearance\n";
+        fs::write(&path, broken).unwrap();
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Dark;
+        let error = manager
+            .set_section("appearance", &appearance)
+            .expect_err("refuses invalid disk file");
+        assert_eq!(error.code, "config.invalid");
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+        fs::remove_file(&path).unwrap();
+        manager
+            .set_section("appearance", &appearance)
+            .expect("recreate");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("# Neutrafi user preferences"));
+        assert!(saved.contains("theme = \"dark\""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_keeps_file_permissions() {
+        // Bug 2: saving must keep 0600.
+        use std::os::unix::fs::PermissionsExt;
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "version = 1\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut general = manager.config().general;
+        general.reminder_months = 6;
+        manager.set_section("general", &general).expect("save");
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn inline_dotted_and_array_of_tables_load_and_save() {
+        // Bug 3: inline tables, dotted keys and [[apps.excluded_apps]].
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "version = 1\nappearance = { theme = \"dark\" }\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+        assert_eq!(manager.config().appearance.theme, Theme::Dark);
+        let mut appearance = manager.config().appearance;
+        appearance.contrast = 42;
+        manager
+            .set_section("appearance", &appearance)
+            .expect("inline save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("appearance = { theme = \"dark\""), "{saved}");
+        let loaded = ConfigManager::open(path.clone()).snapshot();
+        assert!(loaded.error.is_none());
+        assert_eq!(loaded.config.appearance.theme, Theme::Dark);
+        assert_eq!(loaded.config.appearance.contrast, 42);
+
+        fs::write(
+            &path,
+            "version = 1\nappearance.theme = \"dark\"\nappearance.contrast = 10\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Light;
+        manager
+            .set_section("appearance", &appearance)
+            .expect("dotted save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("appearance.theme = \"light\""), "{saved}");
+        assert!(saved.contains("appearance.contrast = 10"));
+        let loaded = ConfigManager::open(path.clone()).snapshot();
+        assert!(loaded.error.is_none());
+        assert_eq!(loaded.config.appearance.theme, Theme::Light);
+
+        fs::write(
+            &path,
+            "version = 1\n[[apps.excluded_apps]]\nname = \"REAPER\"\nidentifier = \"com.cockos.reaper\"\nkeep = \"yes\"\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.config.apps.excluded_apps.len(), 1);
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.key.as_deref() == Some("apps.excluded_apps[0].keep")));
+        let mut apps = manager.config().apps;
+        apps.excluded_apps[0].name = "REAPER 7".to_string();
+        manager.set_section("apps", &apps).expect("aot save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("[[apps.excluded_apps]]"), "{saved}");
+        assert!(saved.contains("name = \"REAPER 7\""), "{saved}");
+        assert!(saved.contains("keep = \"yes\""), "{saved}");
+    }
+
+    #[test]
+    fn failed_replace_keeps_target_and_removes_temporary_file() {
+        // Bug 4: failed rename leaves the old path and cleans the temp file.
+        let temp = TempDir::new();
+        let target = temp.path.join("config.toml");
+        fs::create_dir(&target).unwrap();
+        assert!(write_atomic(&target, "version = 1\n").is_err());
+        assert!(target.is_dir());
+        let leftovers: Vec<_> = fs::read_dir(&temp.path)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty());
+    }
+
+    #[test]
+    fn partial_section_keeps_other_fields() {
+        // Bug 6: a partial section merges over the disk section.
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "version = 1\n[appearance]\ntheme = \"light\"\naccent = \"#112233\"\ncontrast = 12\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        manager
+            .set_section("appearance", &serde_json::json!({ "theme": "dark" }))
+            .expect("partial save");
+        let saved = manager.snapshot();
+        assert_eq!(saved.config.appearance.theme, Theme::Dark);
+        assert_eq!(saved.config.appearance.accent, "#112233");
+        assert_eq!(saved.config.appearance.contrast, 12);
+        manager
+            .set_section("general", &serde_json::json!({ "reminder_months": 6 }))
+            .expect("partial general");
+        assert_eq!(manager.config().general.reminder_months, 6);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlink_is_kept_and_target_is_written() {
+        use std::os::unix::fs::symlink;
+        let temp = TempDir::new();
+        let target = temp.path.join("dotfiles-config.toml");
+        fs::write(
+            &target,
+            "# dotfile\nversion = 1\n[appearance]\ntheme = \"dark\"\n",
+        )
+        .unwrap();
+        let link = temp.path.join("config.toml");
+        symlink(&target, &link).expect("symlink");
+        let manager = ConfigManager::open(link.clone());
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Light;
+        manager
+            .set_section("appearance", &appearance)
+            .expect("save");
+        assert!(fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        let saved = fs::read_to_string(&target).unwrap();
+        assert!(saved.contains("# dotfile"));
+        assert!(saved.contains("theme = \"light\""));
+        assert_eq!(fs::read_link(&link).unwrap(), target);
+    }
+
+    #[test]
+    fn invalid_file_keeps_last_good_and_is_never_overwritten() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[appearance]\ntheme = \"dark\"\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+        assert_eq!(manager.config().appearance.theme, Theme::Dark);
+
+        let broken = "[appearance\ntheme = \"light\"\n";
+        fs::write(&path, broken).unwrap();
+        let snapshot = manager.reload_external().expect("problem reported");
+        assert_eq!(snapshot.error.as_ref().unwrap().code, "config.syntax");
+        assert!(snapshot.error.as_ref().unwrap().line.is_some());
+        assert_eq!(manager.config().appearance.theme, Theme::Dark);
+
+        let mut appearance = manager.config().appearance;
+        appearance.theme = Theme::Light;
+        let error = manager
+            .set_section("appearance", &appearance)
+            .expect_err("writes are refused while invalid");
+        assert_eq!(error.code, "config.invalid");
+        assert_eq!(fs::read_to_string(&path).unwrap(), broken);
+    }
+
+    #[test]
+    fn range_error_reports_line_key_and_plain_message() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "version = 1\n[appearance]\ntheme = \"dark\"\ncontrast = 120\n",
+        )
+        .unwrap();
+        let snapshot = ConfigManager::open(path).snapshot();
+        let error = snapshot.error.expect("range error");
+        assert_eq!(error.code, "config.invalid");
+        assert_eq!(error.key.as_deref(), Some("appearance.contrast"));
+        assert_eq!(error.line, Some(4));
+        assert!(error.message.contains("Line 4, `contrast = 120`:"));
+        assert!(error.message.contains("between 0 and 100"));
+    }
+
+    #[test]
+    fn wrong_type_reports_line_and_key() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[apps]\nduck_level = \"loud\"\n").unwrap();
+        let snapshot = ConfigManager::open(path).snapshot();
+        let error = snapshot.error.expect("type error");
+        assert_eq!(error.code, "config.type");
+        assert_eq!(error.key.as_deref(), Some("apps.duck_level"));
+        assert_eq!(error.line, Some(2));
+    }
+
+    #[test]
+    fn unknown_keys_warn_but_do_not_fail() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[appearance]\ntheme = \"dark\"\nfuture = true\n").unwrap();
+        let snapshot = ConfigManager::open(path).snapshot();
+        assert!(snapshot.error.is_none());
+        assert_eq!(snapshot.config.appearance.theme, Theme::Dark);
+        assert_eq!(snapshot.warnings.len(), 1);
+        assert_eq!(snapshot.warnings[0].code, "config.unknown");
+        assert_eq!(
+            snapshot.warnings[0].key.as_deref(),
+            Some("appearance.future")
+        );
+        assert_eq!(snapshot.warnings[0].line, Some(3));
+    }
+
+    #[test]
+    fn excluded_apps_round_trip_and_validate() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let mut apps = manager.config().apps;
+        apps.excluded_apps.push(ExcludedApp {
+            name: "REAPER".to_string(),
+            identifier: "com.cockos.reaper".to_string(),
+        });
+        manager.set_section("apps", &apps).expect("save");
+        let reloaded = ConfigManager::open(path.clone()).snapshot();
+        assert_eq!(
+            reloaded.config.apps.excluded_apps,
+            vec![ExcludedApp {
+                name: "REAPER".to_string(),
+                identifier: "com.cockos.reaper".to_string(),
+            }]
+        );
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("name = \"REAPER\""));
+
+        fs::write(
+            &path,
+            "[[apps.excluded_apps]]\nname = \"REAPER\"\nidentifier = \"com.cockos.reaper\"\n",
+        )
+        .unwrap();
+        let array_of_tables = ConfigManager::open(path.clone()).snapshot();
+        assert!(array_of_tables.error.is_none());
+        assert_eq!(array_of_tables.config.apps.excluded_apps.len(), 1);
+
+        fs::write(
+            &path,
+            "[apps]\nexcluded_apps = [{ name = \"Bad\", identifier = \"not-an-app\" }]\n",
+        )
+        .unwrap();
+        let error = ConfigManager::open(path)
+            .snapshot()
+            .error
+            .expect("invalid identifier");
+        assert_eq!(
+            error.key.as_deref(),
+            Some("apps.excluded_apps[0].identifier")
+        );
+    }
+
+    #[test]
+    fn own_writes_are_not_reported_as_outside_edits() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let (sender, receiver) = mpsc::channel();
+        let callback_sender = sender.clone();
+        manager
+            .watch(move |snapshot| {
+                let _ = callback_sender.send(snapshot);
+            })
+            .expect("watch");
+        std::thread::sleep(Duration::from_millis(100));
+
+        let mut general = manager.config().general;
+        general.reminder_months = 6;
+        manager.set_section("general", &general).expect("own save");
+        assert!(
+            receiver.recv_timeout(Duration::from_millis(500)).is_err(),
+            "own atomic write must not fire an outside-edit callback"
+        );
+
+        std::thread::sleep(Duration::from_millis(50));
+        fs::write(&path, "[general]\nreminder_months = 1\n").unwrap();
+        let snapshot = receiver
+            .recv_timeout(Duration::from_secs(3))
+            .expect("outside edit reported");
+        assert_eq!(snapshot.config.general.reminder_months, 1);
+
+        let mut general = manager.config().general;
+        general.reminder_months = 0;
+        manager.set_section("general", &general).expect("own save");
+        assert!(
+            receiver.recv_timeout(Duration::from_millis(500)).is_err(),
+            "own write after outside edit must stay silent"
+        );
+    }
+
+    #[test]
+    fn every_key_validates_ranges_and_enums() {
+        let cases = [
+            ("[appearance]\ntheme = \"neon\"\n", "appearance.theme"),
+            ("[appearance]\naccent = \"blue\"\n", "appearance.accent"),
+            (
+                "[appearance]\ntransparency = 101\n",
+                "appearance.transparency",
+            ),
+            ("[appearance]\ndensity = \"tiny\"\n", "appearance.density"),
+            (
+                "[general]\nreminder_months = 2\n",
+                "general.reminder_months",
+            ),
+            ("[outputs]\nfallback = \"loud\"\n", "outputs.fallback"),
+            ("[apps]\nduck_level = -1\n", "apps.duck_level"),
+            ("version = 2\n", "version"),
+        ];
+        let temp = TempDir::new();
+        for (index, (text, key)) in cases.iter().enumerate() {
+            let path = temp.path.join(format!("case-{index}.toml"));
+            fs::write(&path, text).unwrap();
+            let error = ConfigManager::open(path)
+                .snapshot()
+                .error
+                .unwrap_or_else(|| panic!("expected error for {text:?}"));
+            assert_eq!(error.key.as_deref(), Some(*key), "case {text:?}");
+            assert!(error.line.is_some(), "case {text:?} needs a line");
+        }
+    }
+}

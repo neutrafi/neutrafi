@@ -25,13 +25,6 @@ use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const MAX_APPLICATIONS: usize = 8;
-/// Call apps whose voice ducks every other app (Zoom, FaceTime, Teams).
-const DEFAULT_TALK_APPS: [&str; 4] = [
-    "us.zoom.xos",
-    "com.apple.FaceTime",
-    "com.microsoft.teams2",
-    "com.microsoft.teams",
-];
 const DEVICE_EVENT: &str = "device://changed";
 
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
@@ -140,29 +133,17 @@ struct DeviceSettings {
     device_profiles: BTreeMap<String, Option<String>>,
     active_route_id: Option<String>,
     ab_pair: Vec<String>,
-    follow_system_output: bool,
-    fallback: String,
-    return_when_reappears: bool,
     /// Software volume `0.0..=1.0` for outputs without hardware volume.
     #[serde(default = "unity_level")]
     software_volume: f32,
-    /// Neutrafi handles the keyboard volume keys. On by default.
-    #[serde(default = "enabled_by_default")]
-    media_keys_enabled: bool,
     /// The build the Accessibility prompt was last shown for. A rebuild gets a
     /// new code signature, which loses the grant, so each build may prompt once.
     #[serde(default)]
     media_keys_prompted_build: Option<String>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, serde_json::Value>,
 }
 
 fn unity_level() -> f32 {
     1.0
-}
-
-fn enabled_by_default() -> bool {
-    true
 }
 
 impl Default for DeviceSettings {
@@ -173,13 +154,8 @@ impl Default for DeviceSettings {
             device_profiles: BTreeMap::new(),
             active_route_id: None,
             ab_pair: Vec::new(),
-            follow_system_output: true,
-            fallback: "system".to_string(),
-            return_when_reappears: false,
             software_volume: unity_level(),
-            media_keys_enabled: true,
             media_keys_prompted_build: None,
-            extra: BTreeMap::new(),
         }
     }
 }
@@ -236,40 +212,10 @@ struct StoredAppLevel {
     extra: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct StoredExclusion {
-    id: String,
-    name: String,
-    identifier: String,
-    #[serde(default, flatten)]
-    extra: BTreeMap<String, serde_json::Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct AppsSettings {
     apps: Vec<StoredAppLevel>,
-    exclusions: Vec<StoredExclusion>,
-    ducking_enabled: bool,
-    duck_level: u32,
-    /// Bundle IDs whose audio triggers ducking.
-    talk_apps: Vec<String>,
-    #[serde(flatten)]
-    extra: BTreeMap<String, serde_json::Value>,
-}
-
-impl Default for AppsSettings {
-    fn default() -> Self {
-        Self {
-            apps: Vec::new(),
-            exclusions: Vec::new(),
-            ducking_enabled: true,
-            duck_level: 35,
-            talk_apps: DEFAULT_TALK_APPS.map(String::from).to_vec(),
-            extra: BTreeMap::new(),
-        }
-    }
 }
 
 impl AppsSettings {
@@ -766,6 +712,7 @@ fn build_outputs_state(
     service: &DeviceService,
     settings: &mut DeviceSettings,
     profiles: &ProfileStore,
+    outputs_config: &crate::config::OutputsConfig,
 ) -> Result<OutputsState, CommandError> {
     let backend = service.backend();
     let devices = backend.list_devices()?;
@@ -936,9 +883,9 @@ fn build_outputs_state(
         active_output_id: default_output,
         active_route_id: settings.active_route_id.clone(),
         ab_pair: settings.ab_pair.clone(),
-        follow_system_output: settings.follow_system_output,
-        fallback: settings.fallback.clone(),
-        return_when_reappears: settings.return_when_reappears,
+        follow_system_output: outputs_config.follow_system_output,
+        fallback: outputs_config.fallback.as_str().to_string(),
+        return_when_reappears: outputs_config.return_when_reappears,
         survey_active: false,
         capabilities,
     })
@@ -995,12 +942,14 @@ where
         + 'static,
 {
     let path = device_settings_path(&app)?;
+    let config = crate::config::manager(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
+        let outputs_config = config.config().outputs;
         let mut settings = DeviceSettings::load(&path)?;
         change(service(), &mut settings, &profiles)?;
         reconcile_group_playback(&app, service(), &mut settings);
-        let state = build_outputs_state(service(), &mut settings, &profiles)?;
+        let state = build_outputs_state(service(), &mut settings, &profiles, &outputs_config)?;
         settings.save(&path)?;
         Ok(state)
     })
@@ -1136,15 +1085,26 @@ pub async fn outputs_set_default_profile(
     .await
 }
 
+async fn save_outputs_pref(
+    app: AppHandle,
+    profiles: State<'_, ProfileStore>,
+    change: impl FnOnce(&mut crate::config::OutputsConfig),
+) -> Result<OutputsState, CommandError> {
+    let manager = crate::config::manager(&app);
+    let mut outputs = manager.config().outputs;
+    change(&mut outputs);
+    crate::config::save_section(&app, "outputs", &outputs)?;
+    output_command(app, profiles, |_, _, _| Ok(())).await
+}
+
 #[tauri::command]
 pub async fn outputs_set_follow_system(
     app: AppHandle,
     profiles: State<'_, ProfileStore>,
     enabled: bool,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
-        settings.follow_system_output = enabled;
-        Ok(())
+    save_outputs_pref(app, profiles, move |outputs| {
+        outputs.follow_system_output = enabled;
     })
     .await
 }
@@ -1155,18 +1115,20 @@ pub async fn outputs_set_fallback(
     profiles: State<'_, ProfileStore>,
     policy: String,
 ) -> Result<OutputsState, CommandError> {
-    if !matches!(
-        policy.as_str(),
-        "system" | "builtin" | "previous" | "silence"
-    ) {
-        return Err(CommandError::new(
-            "outputs.fallback_invalid",
-            "Unknown fallback policy.",
-        ));
-    }
-    output_command(app, profiles, move |_, settings, _| {
-        settings.fallback = policy;
-        Ok(())
+    let fallback = match policy.as_str() {
+        "system" => crate::config::FallbackPolicy::System,
+        "builtin" => crate::config::FallbackPolicy::Builtin,
+        "previous" => crate::config::FallbackPolicy::Previous,
+        "silence" => crate::config::FallbackPolicy::Silence,
+        _ => {
+            return Err(CommandError::new(
+                "outputs.fallback_invalid",
+                "Unknown fallback policy.",
+            ));
+        }
+    };
+    save_outputs_pref(app, profiles, move |outputs| {
+        outputs.fallback = fallback;
     })
     .await
 }
@@ -1177,9 +1139,8 @@ pub async fn outputs_set_return_when_reappears(
     profiles: State<'_, ProfileStore>,
     enabled: bool,
 ) -> Result<OutputsState, CommandError> {
-    output_command(app, profiles, move |_, settings, _| {
-        settings.return_when_reappears = enabled;
-        Ok(())
+    save_outputs_pref(app, profiles, move |outputs| {
+        outputs.return_when_reappears = enabled;
     })
     .await
 }
@@ -2196,28 +2157,22 @@ pub(crate) fn save_software_volume(app: &AppHandle, level: f32) -> Result<(), Co
     Ok(())
 }
 
-/// Saved volume-key preference: `(enabled, prompted_build)`. Unreadable
-/// settings give the defaults.
-pub(crate) fn media_keys_pref(app: &AppHandle) -> (bool, Option<String>) {
-    let settings = device_settings_path(app)
+/// The build the volume-key Accessibility prompt was last shown for. This is
+/// state, so it stays in the app data folder. Unreadable state gives `None`.
+pub(crate) fn media_keys_prompted_build(app: &AppHandle) -> Option<String> {
+    device_settings_path(app)
         .ok()
         .and_then(|path| DeviceSettings::load(&path).ok())
-        .unwrap_or_default();
-    (
-        settings.media_keys_enabled,
-        settings.media_keys_prompted_build,
-    )
+        .and_then(|settings| settings.media_keys_prompted_build)
 }
 
-pub(crate) fn save_media_keys_pref(
+pub(crate) fn save_media_keys_prompted_build(
     app: &AppHandle,
-    enabled: bool,
     prompted_build: Option<String>,
 ) -> Result<(), CommandError> {
     let path = device_settings_path(app)?;
     let _guard = settings_guard();
     let mut settings = DeviceSettings::load(&path)?;
-    settings.media_keys_enabled = enabled;
     settings.media_keys_prompted_build = prompted_build;
     settings.save(&path)?;
     Ok(())
@@ -2321,6 +2276,7 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
 fn build_apps_state(
     service: &DeviceService,
     settings: &mut AppsSettings,
+    apps_config: &crate::config::AppsConfig,
 ) -> Result<AppsState, CommandError> {
     let backend = service.backend();
     let mut capability = backend.process_capability();
@@ -2370,8 +2326,8 @@ fn build_apps_state(
             .then_with(|| left.identifier.cmp(&right.identifier))
     });
 
-    let exclusions: HashSet<String> = settings
-        .exclusions
+    let exclusions: HashSet<String> = apps_config
+        .excluded_apps
         .iter()
         .map(|entry| entry.identifier.to_lowercase())
         .collect();
@@ -2380,8 +2336,8 @@ fn build_apps_state(
     // the same resolution the live tap uses, so the per-app status the UI
     // shows matches what the tap actually excludes.
     let exclusion_resolution = nf_devices::resolve_exclusions(
-        &settings
-            .exclusions
+        &apps_config
+            .excluded_apps
             .iter()
             .map(|entry| entry.identifier.clone())
             .collect::<Vec<_>>(),
@@ -2439,15 +2395,15 @@ fn build_apps_state(
         platform: service.platform().as_str(),
         permission: "granted",
         processing_enabled: true,
-        ducking_enabled: settings.ducking_enabled,
-        duck_level: settings.duck_level.min(100),
+        ducking_enabled: apps_config.ducking,
+        duck_level: u32::from(apps_config.duck_level.min(100)),
         max_apps: MAX_APPLICATIONS,
         apps,
-        exclusions: settings
-            .exclusions
+        exclusions: apps_config
+            .excluded_apps
             .iter()
             .map(|entry| UiExclusion {
-                id: entry.id.clone(),
+                id: entry.identifier.clone(),
                 name: entry.name.clone(),
                 identifier: entry.identifier.clone(),
                 status: exclusion_resolution
@@ -2486,7 +2442,10 @@ fn live_app_taps_degraded() -> bool {
 /// The live engine's view of the saved levels and ducking settings. Levels
 /// are linear and attenuation-only; the engine clamps them again.
 #[cfg(target_os = "macos")]
-fn live_app_controls(settings: &AppsSettings) -> nf_audio_macos::AppControls {
+fn live_app_controls(
+    settings: &AppsSettings,
+    apps_config: &crate::config::AppsConfig,
+) -> nf_audio_macos::AppControls {
     nf_audio_macos::AppControls {
         levels: settings
             .apps
@@ -2497,29 +2456,39 @@ fn live_app_controls(settings: &AppsSettings) -> nf_audio_macos::AppControls {
                 muted: app.muted,
             })
             .collect(),
-        ducking: settings.ducking_enabled,
-        duck_level: settings.duck_level.min(100) as f32 / 100.0,
-        talk_apps: settings.talk_apps.clone(),
+        ducking: apps_config.ducking,
+        duck_level: apps_config.duck_level.min(100) as f32 / 100.0,
+        talk_apps: apps_config.talk_apps.clone(),
     }
 }
 
 /// Hand exclusions, per-app levels and ducking to the live engine. Exclusion
 /// wins over a level: the engine never taps an excluded app.
-fn sync_live_apps(settings: &AppsSettings) {
+fn sync_live_apps(settings: &AppsSettings, apps_config: &crate::config::AppsConfig) {
     #[cfg(target_os = "macos")]
     {
         nf_audio_macos::set_excluded_bundles(
-            settings
-                .exclusions
+            apps_config
+                .excluded_apps
                 .iter()
                 .map(|entry| entry.identifier.clone()),
         );
-        nf_audio_macos::set_app_controls(live_app_controls(settings));
+        nf_audio_macos::set_app_controls(live_app_controls(settings, apps_config));
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = settings;
+        let _ = (settings, apps_config);
     }
+}
+
+/// Apply the config's App preferences to the live engine after an outside edit.
+pub(crate) fn apply_apps_config(app: &AppHandle, apps_config: &crate::config::AppsConfig) {
+    let Ok(path) = apps_settings_path(app) else {
+        return;
+    };
+    let _guard = settings_guard();
+    let settings = AppsSettings::load(&path).unwrap_or_default();
+    sync_live_apps(&settings, apps_config);
 }
 
 async fn app_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
@@ -2527,12 +2496,14 @@ where
     F: FnOnce(&DeviceService, &mut AppsSettings) -> Result<(), CommandError> + Send + 'static,
 {
     let path = apps_settings_path(&app)?;
+    let config = crate::config::manager(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
         let mut settings = AppsSettings::load(&path)?;
+        let apps_config = config.config().apps;
         change(service(), &mut settings)?;
-        sync_live_apps(&settings);
-        let state = build_apps_state(service(), &mut settings)?;
+        sync_live_apps(&settings, &apps_config);
+        let state = build_apps_state(service(), &mut settings, &apps_config)?;
         settings.save(&path)?;
         Ok(state)
     })
@@ -2542,6 +2513,30 @@ where
 
 pub(crate) async fn apps_state_for(app: AppHandle) -> Result<AppsState, CommandError> {
     app_command(app, |_, _| Ok(())).await
+}
+
+async fn apps_config_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
+where
+    F: FnOnce(&DeviceService, &mut crate::config::AppsConfig) -> Result<(), CommandError>
+        + Send
+        + 'static,
+{
+    let path = apps_settings_path(&app)?;
+    let manager = crate::config::manager(&app);
+    let (state, snapshot) = tauri::async_runtime::spawn_blocking(move || {
+        let _guard = settings_guard();
+        let mut settings = AppsSettings::load(&path)?;
+        let mut apps_config = manager.config().apps;
+        change(service(), &mut apps_config)?;
+        let snapshot = manager.set_section("apps", &apps_config)?;
+        sync_live_apps(&settings, &snapshot.config.apps);
+        let state = build_apps_state(service(), &mut settings, &snapshot.config.apps)?;
+        Ok::<_, CommandError>((state, snapshot))
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))??;
+    crate::config::publish_apps(&app, &snapshot);
+    Ok(state)
 }
 
 #[tauri::command]
@@ -2556,10 +2551,11 @@ pub async fn apps_state(app: AppHandle) -> Result<AppsState, CommandError> {
 #[tauri::command]
 pub async fn apps_sync_exclusions(app: AppHandle) -> Result<(), CommandError> {
     let path = apps_settings_path(&app)?;
+    let config = crate::config::manager(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
         let settings = AppsSettings::load(&path)?;
-        sync_live_apps(&settings);
+        sync_live_apps(&settings, &config.config().apps);
         Ok(())
     })
     .await
@@ -2763,9 +2759,9 @@ pub async fn apps_set_muted(
 
 #[tauri::command]
 pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    apps_config_command(app, move |service, apps| {
         require_ducking(service)?;
-        settings.ducking_enabled = enabled;
+        apps.ducking = enabled;
         Ok(())
     })
     .await
@@ -2773,9 +2769,9 @@ pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState
 
 #[tauri::command]
 pub async fn apps_set_duck_level(app: AppHandle, level: f32) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    apps_config_command(app, move |service, apps| {
         require_ducking(service)?;
-        settings.duck_level = level.round().clamp(0.0, 100.0) as u32;
+        apps.duck_level = level.round().clamp(0.0, 100.0) as u8;
         Ok(())
     })
     .await
@@ -2845,7 +2841,7 @@ pub async fn apps_add_exclusion(
     identifier: String,
     name: Option<String>,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    apps_config_command(app, move |service, apps| {
         let capability = service.backend().process_capability();
         if !capability.exclusions {
             return Err(CommandError::new(
@@ -2862,25 +2858,18 @@ pub async fn apps_add_exclusion(
             ));
         }
         let identifier = validate_identifier(&identifier)?;
-        if settings
-            .exclusions
+        if apps
+            .excluded_apps
             .iter()
             .any(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
         {
             return Ok(());
         }
-        let id = unique_id(
-            "ex",
-            &identifier,
-            settings.exclusions.iter().map(|entry| entry.id.clone()),
-        );
-        settings.exclusions.push(StoredExclusion {
+        apps.excluded_apps.push(crate::config::ExcludedApp {
             name: name
                 .filter(|value| !value.trim().is_empty())
                 .unwrap_or_else(|| name_from_identifier(&identifier)),
-            id,
             identifier,
-            extra: BTreeMap::new(),
         });
         Ok(())
     })
@@ -2889,8 +2878,8 @@ pub async fn apps_add_exclusion(
 
 #[tauri::command]
 pub async fn apps_remove_exclusion(app: AppHandle, id: String) -> Result<AppsState, CommandError> {
-    app_command(app, move |_, settings| {
-        settings.exclusions.retain(|entry| entry.id != id);
+    apps_config_command(app, move |_, apps| {
+        apps.excluded_apps.retain(|entry| entry.identifier != id);
         Ok(())
     })
     .await
@@ -3013,7 +3002,13 @@ mod tests {
         output.is_default_output = true;
         let service = service_with(vec![output], Vec::new());
         let mut settings = DeviceSettings::default();
-        let state = build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        let state = build_outputs_state(
+            &service,
+            &mut settings,
+            &profiles,
+            &crate::config::OutputsConfig::default(),
+        )
+        .expect("state");
         assert_eq!(state.platform, nf_devices::Platform::current().as_str());
         assert_eq!(state.devices.len(), 1);
         assert_eq!(state.devices[0].id, "dev-a");
@@ -3063,7 +3058,13 @@ mod tests {
             notice: None,
             extra: BTreeMap::new(),
         });
-        build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        build_outputs_state(
+            &service,
+            &mut settings,
+            &profiles,
+            &crate::config::OutputsConfig::default(),
+        )
+        .expect("state");
         settings
             .device_profiles
             .insert("dev-b".to_string(), Some("studio-room".to_string()));
@@ -3092,9 +3093,12 @@ mod tests {
         let profiles = profiles(&temp);
         let service = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
         let mut settings = DeviceSettings::default();
-        build_outputs_state(&service, &mut settings, &profiles).expect("seeded state");
+        let outputs_config = crate::config::OutputsConfig::default();
+        build_outputs_state(&service, &mut settings, &profiles, &outputs_config)
+            .expect("seeded state");
         let missing = service_with(Vec::new(), Vec::new());
-        let state = build_outputs_state(&missing, &mut settings, &profiles).expect("missing state");
+        let state = build_outputs_state(&missing, &mut settings, &profiles, &outputs_config)
+            .expect("missing state");
         assert!(state.devices.is_empty());
         assert!(state.routes.iter().all(|route| route.unavailable));
         assert!(state.active_output_id.is_none());
@@ -3117,11 +3121,10 @@ mod tests {
             muted: false,
             extra: BTreeMap::new(),
         });
-        settings.exclusions.push(StoredExclusion {
-            id: "ex-reaper".to_string(),
+        let mut apps_config = crate::config::AppsConfig::default();
+        apps_config.excluded_apps.push(crate::config::ExcludedApp {
             name: "REAPER".to_string(),
             identifier: "com.cockos.reaper".to_string(),
-            extra: BTreeMap::new(),
         });
         settings.apps.push(StoredAppLevel {
             identifier: "com.cockos.reaper".to_string(),
@@ -3130,7 +3133,7 @@ mod tests {
             muted: false,
             extra: BTreeMap::new(),
         });
-        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
         assert_eq!(state.platform, nf_devices::Platform::current().as_str());
         assert_eq!(state.running_apps.len(), 2);
         assert_eq!(state.apps.len(), 2);
@@ -3161,19 +3164,18 @@ mod tests {
             ProcessAudioCapability::listing_with_exclusions("test backend"),
         );
         let mut settings = AppsSettings::default();
-        for (id, name, identifier) in [
-            ("ex-ableton", "Ableton Live", "com.ableton.live"),
-            ("ex-reaper", "REAPER", "com.cockos.reaper"),
+        let mut apps_config = crate::config::AppsConfig::default();
+        for (name, identifier) in [
+            ("Ableton Live", "com.ableton.live"),
+            ("REAPER", "com.cockos.reaper"),
         ] {
-            settings.exclusions.push(StoredExclusion {
-                id: id.to_string(),
+            apps_config.excluded_apps.push(crate::config::ExcludedApp {
                 name: name.to_string(),
                 identifier: identifier.to_string(),
-                extra: BTreeMap::new(),
             });
         }
 
-        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
         assert!(state.capabilities.exclusions);
         assert!(state.capabilities.exclusions_applied);
         assert_eq!(state.exclusions.len(), 2);
@@ -3181,7 +3183,8 @@ mod tests {
         assert_eq!(state.exclusions[1].status, "not-running");
 
         let unsupported = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
-        let state = build_apps_state(&unsupported, &mut settings).expect("apps state");
+        let state =
+            build_apps_state(&unsupported, &mut settings, &apps_config).expect("apps state");
         assert!(!state.capabilities.exclusions_applied);
         assert!(state
             .exclusions
@@ -3212,7 +3215,12 @@ mod tests {
         let service = per_app_service(vec![sample_process("com.spotify.client", "Spotify", 10)]);
         let mut settings = AppsSettings::default();
         settings.apps.push(spotify_level(55));
-        let state = build_apps_state(&service, &mut settings).expect("apps state");
+        let state = build_apps_state(
+            &service,
+            &mut settings,
+            &crate::config::AppsConfig::default(),
+        )
+        .expect("apps state");
         assert!(state.capabilities.per_app_volume);
         assert!(state.capabilities.per_app_mute);
         assert!(state.capabilities.ducking);
@@ -3272,20 +3280,17 @@ mod tests {
     }
 
     #[test]
-    fn talk_apps_default_to_the_call_apps_and_survive_old_settings() {
-        let settings: AppsSettings =
-            serde_json::from_str(r#"{"apps":[],"duckingEnabled":true,"duckLevel":20}"#)
-                .expect("legacy apps settings");
-        assert_eq!(
-            settings.talk_apps,
-            [
-                "us.zoom.xos",
-                "com.apple.FaceTime",
-                "com.microsoft.teams2",
-                "com.microsoft.teams"
-            ]
-        );
-        assert_eq!(settings.duck_level, 20);
+    fn apps_state_uses_ducking_from_config() {
+        let service = per_app_service(Vec::new());
+        let mut settings = AppsSettings::default();
+        let apps_config = crate::config::AppsConfig {
+            ducking: false,
+            duck_level: 20,
+            ..Default::default()
+        };
+        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
+        assert!(!state.ducking_enabled);
+        assert_eq!(state.duck_level, 20);
     }
 
     #[cfg(target_os = "macos")]
@@ -3295,8 +3300,9 @@ mod tests {
         let mut muted = spotify_level(55);
         muted.muted = true;
         settings.apps.push(muted);
-        settings.duck_level = 35;
-        let controls = live_app_controls(&settings);
+        let mut apps_config = crate::config::AppsConfig::default();
+        apps_config.duck_level = 35;
+        let controls = live_app_controls(&settings, &apps_config);
         assert_eq!(controls.levels.len(), 1);
         assert!((controls.levels[0].gain - 0.55).abs() < 1e-6);
         assert!(controls.levels[0].muted);
@@ -3553,7 +3559,13 @@ mod tests {
             route("near", "dev-b", 1, 2),
         ]);
         settings.groups[0].notice = Some("B went away.".to_string());
-        let state = build_outputs_state(&service, &mut settings, &profiles).expect("state");
+        let state = build_outputs_state(
+            &service,
+            &mut settings,
+            &profiles,
+            &crate::config::OutputsConfig::default(),
+        )
+        .expect("state");
         let group = &state.groups[0];
         assert!(group
             .destinations

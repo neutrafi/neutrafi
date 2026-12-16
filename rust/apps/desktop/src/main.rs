@@ -3,6 +3,7 @@
 use neutrafi_desktop::capture_store;
 mod check_commands;
 mod cli;
+mod config;
 mod control_actions;
 mod control_ipc;
 mod correction_commands;
@@ -702,6 +703,8 @@ fn run_gui(hidden: bool) {
                 }
                 Err(error) => eprintln!("Could not import earlier phone recordings: {error}"),
             }
+            let config = config::install(app.handle());
+            app.manage(config);
             app.manage(AppState {
                 captures: Arc::new(captures),
                 ..Default::default()
@@ -911,6 +914,9 @@ fn run_gui(hidden: bool) {
             volume_control::volume_toggle_mute,
             media_keys::media_keys_status,
             media_keys::media_keys_set_enabled,
+            config::config_get,
+            config::config_set_section,
+            config::config_open,
             device_commands::devices_watch_start,
             device_commands::apps_state,
             device_commands::apps_set_level,
