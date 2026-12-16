@@ -20,7 +20,7 @@ export type AccentName = 'Graphite' | 'Blue' | 'Indigo' | 'Violet' | 'Pink' | 'A
 
 /** ACCENTS in 28-liquid-glass.mjs: [accent, second stop, label on accent] per mode. */
 export const ACCENTS: Record<AccentName, Record<ThemeMode, readonly [string, string, string]>> = {
-  Graphite: { dark: ['#FFFFFF', '#8A8A8A', '#111111'], light: ['#111111', '#8C8C8C', '#FFFFFF'] },
+  Graphite: { dark: ['#FFFFFF', '#AEAEAE', '#111111'], light: ['#111111', '#8C8C8C', '#FFFFFF'] },
   Blue: { dark: ['#0A84FF', '#64D2FF', '#FFFFFF'], light: ['#007AFF', '#32ADE6', '#FFFFFF'] },
   Indigo: { dark: ['#6E6BFF', '#B38CFF', '#FFFFFF'], light: ['#5856D6', '#8E6BEF', '#FFFFFF'] },
   Violet: { dark: ['#BF5AF2', '#FF7AD9', '#FFFFFF'], light: ['#9A3FD0', '#D65BB5', '#FFFFFF'] },
@@ -160,25 +160,23 @@ const ELEVATION: Record<1 | 2 | 3, readonly ShadowLayer[]> = {
 /** BASE in 28-liquid-glass.mjs. */
 const BASE = {
   dark: {
-    ink: '#FFFFFF', ink2: '#CFCFCF', ink3: '#A3A3A3',
-    base: '#000000', backdropTop: '#000000', backdropBottom: '#000000',
-    cardFill: '#FFFFFF',
+    ink: '#FFFFFF', ink2: '#D1D1D1', ink3: '#B4B4B4',
+    base: '#000000', backdropTop: '#101010', backdropBottom: '#000000',
     cardTop: 0.1, cardBot: 0.04, ctrlTop: 0.2, ctrlBot: 0.08,
     edgeTop: 0.42, edgeBot: 0.08,
     barTop: '#1F1F1F', barBot: '#121212', barA: 0.95,
     track: '#FFFFFF', trackA: 0.14,
-    good: '#30D158', warn: '#F0C75E', bad: '#FF453A',
-    live: '#4ADE80', warning: '#F0C75E', danger: '#FF8A80',
+    good: '#30D158', warn: '#FFD60A', bad: '#FF453A',
+    live: '#4ADE80', warning: '#FFD60A', danger: '#FF8A80',
     shadow: '#000000', shadowA: 0.55, glowK: 1, hi: 0.3,
     tint: [0.16, 0.08, 0.3] as const,
   },
   light: {
-    ink: '#000000', ink2: '#3D3D3D', ink3: '#5C5C5C',
-    base: '#FFFFFF', backdropTop: '#FFFFFF', backdropBottom: '#FFFFFF',
-    cardFill: '#F7F7F7',
+    ink: '#000000', ink2: '#484848', ink3: '#5A5A5A',
+    base: '#FFFFFF', backdropTop: '#FFFFFF', backdropBottom: '#EBEBEB',
     cardTop: 0.82, cardBot: 0.5, ctrlTop: 0.96, ctrlBot: 0.7,
     edgeTop: 1, edgeBot: 0.4,
-    barTop: '#FFFFFF', barBot: '#F7F7F7', barA: 0.95,
+    barTop: '#FFFFFF', barBot: '#F5F5F5', barA: 0.95,
     track: '#000000', trackA: 0.08,
     good: '#248A3D', warn: '#C26A00', bad: '#D70015',
     live: '#1D7A35', warning: '#8A5A00', danger: '#C41A1A',
@@ -239,7 +237,7 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
       ].join(', '),
       card: {
         color: 'transparent',
-        fill: vgrad(alpha(b.cardFill, b.cardTop), alpha(b.cardFill, b.cardBot)),
+        fill: vgrad(alpha('#FFFFFF', b.cardTop), alpha('#FFFFFF', b.cardBot)),
         rim: rim(0.8),
         shadow: `${lift(2)}, ${spec(0.8)}`,
       },

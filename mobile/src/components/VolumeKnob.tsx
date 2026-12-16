@@ -120,7 +120,7 @@ export function VolumeKnob({
         style={[
           styles.disc,
           {
-            backgroundImage: dark ? 'linear-gradient(180deg, #333333, #141414)' : 'linear-gradient(180deg, #FFFFFF, #EDEDED)',
+            backgroundImage: dark ? 'linear-gradient(180deg, #3D3D3D, #1D1D1D)' : 'linear-gradient(180deg, #FFFFFF, #E9E9E9)',
             borderTopColor: alpha('#FFFFFF', dark ? 0.38 : 1),
             borderLeftColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
             borderRightColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
