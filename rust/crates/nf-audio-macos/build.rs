@@ -1,4 +1,8 @@
 fn main() {
+    // The crate is empty on other systems; the shim needs Apple's SDK.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
+        return;
+    }
     cc::Build::new()
         .file("src/live.m")
         .file("src/app_taps.m")

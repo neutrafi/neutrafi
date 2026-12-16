@@ -1,8 +1,13 @@
+#[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
+#[cfg(target_os = "macos")]
 use nf_eq::{EqEngine, FilterKind, GlobalEq, ParametricBand};
+#[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU32, Ordering};
+#[cfg(target_os = "macos")]
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
 struct EqProcessor {
     engine: Option<EqEngine>,
     scratch: Vec<f32>,
@@ -11,6 +16,7 @@ struct EqProcessor {
     callbacks: Arc<AtomicU32>,
 }
 
+#[cfg(target_os = "macos")]
 impl StereoProcessor for EqProcessor {
     fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
         let mut eq = GlobalEq::default();
@@ -52,6 +58,7 @@ impl StereoProcessor for EqProcessor {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn main() {
     let in_peak = Arc::new(AtomicU32::new(0));
     let out_peak = Arc::new(AtomicU32::new(0));
@@ -81,3 +88,6 @@ fn main() {
         }
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}

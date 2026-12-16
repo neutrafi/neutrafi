@@ -26,6 +26,8 @@
 //! enumeration, microphone permission, an aggregate-device duplex capture and
 //! `nf-room` deconvolution. It is deliberately separate from the live tap.
 
+#![cfg(target_os = "macos")]
+
 pub mod app_mix;
 mod app_taps;
 mod group;

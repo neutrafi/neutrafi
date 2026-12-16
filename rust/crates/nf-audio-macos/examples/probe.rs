@@ -1,3 +1,4 @@
+#[cfg(target_os = "macos")]
 fn main() {
     match nf_audio_macos::MacAudioSession::start(Box::new(PassThrough)) {
         Ok(session) => {
@@ -13,9 +14,14 @@ fn main() {
     }
 }
 
+#[cfg(target_os = "macos")]
 struct PassThrough;
+#[cfg(target_os = "macos")]
 impl nf_audio_macos::StereoProcessor for PassThrough {
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         output[..frames * 2].copy_from_slice(&input[..frames * 2]);
     }
 }
+
+#[cfg(not(target_os = "macos"))]
+fn main() {}
