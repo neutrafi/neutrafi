@@ -192,6 +192,17 @@ describe('NetworkSession', () => {
     expect(transport.closed).toBe(true)
   })
 
+  test('rejects a host outside the local network before opening a socket', async () => {
+    const transport = new FakeTransport()
+    const session = new NetworkSession(() => transport)
+    for (const host of ['8.8.8.8', '10.0.0.1.example.com', '010.0.0.1', '::ffff:127.0.0.1']) {
+      await expect(
+        session.connect({ code: '428137', host, fingerprint: VALID_PIN }),
+      ).rejects.toThrow(/local network/)
+    }
+    expect(transport.opened).toBe(false)
+  })
+
   test('sends capture_ready through the transport before upload', async () => {
     const transport = new FakeTransport()
     const session = new NetworkSession(() => transport)

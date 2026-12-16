@@ -18,6 +18,7 @@ import {
   MockServer,
 } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
+import { assertLocalHost } from './pairing'
 import type {
   Capability,
   CaptureRequest,
@@ -153,6 +154,7 @@ export class NetworkSession implements RemoteSession {
     const port = options.port ?? this.port
     const fingerprint = (options.fingerprint ?? this.fingerprint).trim().toLowerCase()
     if (!host) throw new Error('Enter the desktop address from the pairing QR code.')
+    assertLocalHost(host)
     if (!/^sha256:[0-9a-f]{64}$/.test(fingerprint)) {
       throw new Error('Enter the desktop certificate pin (sha256:…) shown with the pairing code.')
     }

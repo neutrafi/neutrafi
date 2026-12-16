@@ -5,6 +5,7 @@ import { ensureMicPermission } from '../protocol/audio';
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture';
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client';
 import { makeMessage } from '../protocol/messages';
+import { assertLocalHost } from '../protocol/pairing';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume';
@@ -333,6 +334,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (!options.demo && !options.token && code.length === 0) {
         setPairingError('Enter the six-digit code, or scan the QR code.');
         return;
+      }
+      if (!options.demo) {
+        try {
+          assertLocalHost(options.host ?? '');
+        } catch (error) {
+          setPairingError(error instanceof Error ? error.message : 'Enter a local desktop address.');
+          return;
+        }
       }
       if (
         session.mode === 'network' &&

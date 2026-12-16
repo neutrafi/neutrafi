@@ -147,9 +147,24 @@ Query parameters (application/x-www-form-urlencoded; percent-encode values):
 | `token` | yes | One-time pairing token, ≥ 32 bytes of CSPRNG output, base64url without padding. |
 | `name` | no | Desktop display name. |
 
+Local-network hosts are limited to:
+
+* names ending in `.local` (case-insensitive, valid DNS-style labels), and
+  `localhost`;
+* IPv4 loopback `127.0.0.0/8`, RFC 1918 private `10.0.0.0/8`,
+  `172.16.0.0/12` and `192.168.0.0/16`, link-local `169.254.0.0/16`, and
+  shared private/VPN `100.64.0.0/10` (used by Tailscale and similar VPNs).
+  IPv4 literals are strict dotted decimal: leading zeros (for example
+  `010.0.0.1`), octal or other numeric forms are refused;
+* IPv6 loopback `::1`, link-local `fe80::/10` and unique-local `fc00::/7`.
+  IPv4-mapped or IPv4-compatible IPv6 addresses are refused (for example
+  `::ffff:192.168.1.1` or `::ffff:7f00:1`).
+
 Clients MUST reject a URI whose version is not supported, whose `fp` is not a
-pinned-format SHA-256, or whose host resolves outside the local network.
-Clients MUST NOT fetch `http(s)` URLs from a QR payload.
+pinned-format SHA-256, or whose host is outside these local ranges (including
+lookalike names such as `10.0.0.1.example.com`). Clients MUST NOT fetch
+`http(s)` URLs from a QR payload. Manual host entry MUST apply the same local
+host ranges with a plain message.
 
 ### 4.3 Manual code
 
