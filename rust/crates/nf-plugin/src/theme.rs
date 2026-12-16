@@ -64,8 +64,8 @@ impl AccentPreset {
     /// adjustment. `accent2` is the second gradient stop (knob arc).
     pub const fn hex(self, mode: ThemeMode) -> (u32, u32) {
         match (self, mode) {
-            (Self::Graphite, ThemeMode::Dark) => (0xE5_E5_EA, 0xAE_AE_B2),
-            (Self::Graphite, ThemeMode::Light) => (0x3A_3A_3C, 0x8E_8E_93),
+            (Self::Graphite, ThemeMode::Dark) => (0xFF_FF_FF, 0x8A_8A_8A),
+            (Self::Graphite, ThemeMode::Light) => (0x11_11_11, 0x8C_8C_8C),
             (Self::Blue, ThemeMode::Dark) => (0x0A_84_FF, 0x64_D2_FF),
             (Self::Blue, ThemeMode::Light) => (0x00_7A_FF, 0x32_AD_E6),
             (Self::Indigo, ThemeMode::Dark) => (0x6E_6B_FF, 0xB3_8C_FF),
@@ -244,7 +244,7 @@ impl Roles {
         let black = rgb(0x000000);
         match mode {
             ThemeMode::Dark => {
-                let base = rgb(0x1C1D23);
+                let base = rgb(0x000000);
                 let raised = mix(base, white, 0.07);
                 Self {
                     base,
@@ -259,28 +259,28 @@ impl Roles {
                     border: mix(raised, white, 0.16),
                     border_strong: mix(raised, white, 0.42),
                     text: rgb(0xFFFFFF),
-                    text_secondary: rgb(0xD1D1D6),
-                    text_tertiary: rgb(0xB4B4BA),
+                    text_secondary: rgb(0xCFCFCF),
+                    text_tertiary: rgb(0xA3A3A3),
                 }
             }
             ThemeMode::Light => {
-                let base = rgb(0xF2F3F7);
-                let raised = mix(base, white, 0.66);
+                let base = rgb(0xFFFFFF);
+                let raised = mix(base, black, 0.03);
                 Self {
                     base,
                     raised,
-                    glass_top: mix(base, white, 0.82),
-                    glass_bottom: mix(base, white, 0.5),
+                    glass_top: mix(base, black, 0.03),
+                    glass_bottom: mix(base, black, 0.03),
                     sunken: mix(base, black, 0.06),
-                    overlay: mix(base, white, 0.7),
+                    overlay: mix(base, black, 0.03),
                     control: white,
                     control_hover: mix(white, black, 0.04),
                     border_subtle: mix(raised, black, 0.08),
                     border: mix(raised, black, 0.14),
                     border_strong: mix(raised, black, 0.52),
-                    text: rgb(0x1D1D1F),
-                    text_secondary: rgb(0x48484C),
-                    text_tertiary: rgb(0x5A5A5F),
+                    text: rgb(0x000000),
+                    text_secondary: rgb(0x3D3D3D),
+                    text_tertiary: rgb(0x5C5C5C),
                 }
             }
         }
@@ -379,17 +379,17 @@ impl Theme {
                 rgb(0xFBF0DA),
                 rgb(0xC41A1A),
                 rgb(0xFBE7E6),
-                rgb(0x48484C),
+                rgb(0x3D3D3D),
                 mix(roles.raised, black, 0.06),
             ),
             ThemeMode::Dark => (
                 rgb(0x4ADE80),
                 rgb(0x13291C),
-                rgb(0xFFD60A),
+                rgb(0xF0C75E),
                 rgb(0x2A2414),
                 rgb(0xFF8A80),
                 rgb(0x2B1614),
-                rgb(0xD1D1D6),
+                rgb(0xCFCFCF),
                 mix(roles.raised, white, 0.10),
             ),
         };
@@ -400,20 +400,15 @@ impl Theme {
         let canvas = roles.raised;
         let (ink, glow, shadow, highlight_alpha) = match mode {
             ThemeMode::Dark => (white, 1.0, black.gamma_multiply(0.55), 0.24),
-            ThemeMode::Light => (
-                rgb(0x1D1D1F),
-                0.65,
-                Color32::from_rgb(0x1A, 0x25, 0x50).gamma_multiply(0.28),
-                0.9,
-            ),
+            ThemeMode::Light => (black, 0.65, black.gamma_multiply(0.28), 0.9),
         };
         let (series_correction, series_band) = match mode {
             ThemeMode::Dark => (
-                rgb(0xA3ACBD),
+                rgb(0xABABAB),
                 Color32::from_rgba_unmultiplied(0x9C, 0xA3, 0xAF, 0x1F),
             ),
             ThemeMode::Light => (
-                rgb(0x5A6270),
+                rgb(0x616161),
                 Color32::from_rgba_unmultiplied(0x6B, 0x72, 0x80, 0x1A),
             ),
         };
@@ -504,7 +499,7 @@ struct AccentPalette {
 fn derive_accent(hex: u32, mode: ThemeMode, surface: Color32) -> AccentPalette {
     let mut base = rgb(hex);
     let white = rgb(0xFFFFFF);
-    let ink = rgb(0x0A0A0C);
+    let ink = rgb(0x111111);
     let white_contrast = contrast(base, white);
     let ink_contrast = contrast(base, ink);
     let fg = if white_contrast >= ink_contrast {
@@ -690,10 +685,10 @@ mod tests {
     fn dark_zero_contrast_is_exactly_liquid_glass() {
         let theme = Theme::resolve(AppearanceSettings::default());
         assert_eq!(theme.mode, ThemeMode::Dark);
-        assert_eq!(theme.base, rgb(0x1C1D23));
+        assert_eq!(theme.base, rgb(0x000000));
         assert_eq!(theme.text, rgb(0xFFFFFF));
-        assert_eq!(theme.text_secondary, rgb(0xD1D1D6));
-        assert_eq!(theme.text_tertiary, rgb(0xB4B4BA));
+        assert_eq!(theme.text_secondary, rgb(0xCFCFCF));
+        assert_eq!(theme.text_tertiary, rgb(0xA3A3A3));
         // Glass: the gradient runs light to dark and the card sits between.
         assert!(luminance(theme.glass_top) > luminance(theme.raised));
         assert!(luminance(theme.raised) > luminance(theme.glass_bottom));
@@ -704,8 +699,9 @@ mod tests {
     #[test]
     fn light_peer_uses_the_liquid_glass_light_tokens() {
         let theme = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Graphite, 0.0));
-        assert_eq!(theme.base, rgb(0xF2F3F7));
-        assert_eq!(theme.text, rgb(0x1D1D1F));
+        assert_eq!(theme.base, rgb(0xFFFFFF));
+        assert_eq!(theme.text, rgb(0x000000));
+        assert_eq!(theme.raised, rgb(0xF7F7F7));
         assert!(contrast(theme.text, theme.base) >= 12.0);
     }
 
