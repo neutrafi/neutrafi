@@ -73,6 +73,7 @@ const MOCK_CONFIG_KEY = 'neutrafi.mock.config.v1'
 let mockConfig: UserConfig | null = null
 let mockConfigProblem: ConfigProblem | null = null
 let mockShortcutErrors: Record<string, string> = {}
+let mockLaunchAtLoginError: string | null = null
 
 function cloneConfigValue<T>(value: T): T {
   return structuredClone(value)
@@ -131,6 +132,11 @@ export function mockSetConfigProblem(problem: ConfigProblem | null): void {
 export function mockSetShortcutError(keys: string, error: string | null): void {
   if (error === null) delete mockShortcutErrors[keys]
   else mockShortcutErrors = { ...mockShortcutErrors, [keys]: error }
+}
+
+/** Test hook: make the preview's login item update fail. */
+export function mockSetLaunchAtLoginError(error: string | null): void {
+  mockLaunchAtLoginError = error
 }
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
@@ -559,6 +565,7 @@ export function resetMockBackend(): void {
   mockConfig = null
   mockConfigProblem = null
   mockShortcutErrors = {}
+  mockLaunchAtLoginError = null
   try {
     window.localStorage.removeItem(MOCK_CONFIG_KEY)
   } catch {
@@ -1068,6 +1075,25 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'shortcuts_pause':
       return undefined as T
+    case 'launch_at_login_status':
+      return {
+        value: loadMockConfig().general.launch_at_login,
+        error: mockLaunchAtLoginError,
+      } as T
+    case 'launch_at_login_set': {
+      if (mockConfigProblem) {
+        throw {
+          code: mockConfigProblem.code,
+          message: mockConfigProblem.message,
+          ...(mockConfigProblem.line === undefined ? {} : { line: mockConfigProblem.line }),
+        }
+      }
+      const enabled = Boolean(args?.enabled)
+      const next = cloneConfigValue(loadMockConfig())
+      next.general = { ...next.general, launch_at_login: enabled }
+      saveMockConfig(next)
+      return { value: enabled, error: mockLaunchAtLoginError } as T
+    }
     case 'config_open':
       return undefined as T
     case 'get_state':

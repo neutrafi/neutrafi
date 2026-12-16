@@ -12,6 +12,7 @@ mod diagnostics_commands;
 mod eq_library_commands;
 mod glass;
 mod host_commands;
+mod launch_at_login;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
 mod local_ipc;
@@ -678,6 +679,11 @@ fn run_gui(hidden: bool) {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg("--hidden")
+                .build(),
+        )
         .setup(move |app| {
             if let Some(main) = app.get_webview_window("main") {
                 glass::apply(&main, glass::Glass::Main);
@@ -706,6 +712,7 @@ fn run_gui(hidden: bool) {
             }
             let config = config::install(app.handle());
             app.manage(config);
+            launch_at_login::install(app.handle());
             app.manage(AppState {
                 captures: Arc::new(captures),
                 ..Default::default()
@@ -919,6 +926,8 @@ fn run_gui(hidden: bool) {
             media_keys::media_keys_set_enabled,
             shortcuts::shortcuts_state,
             shortcuts::shortcuts_pause,
+            launch_at_login::launch_at_login_status,
+            launch_at_login::launch_at_login_set,
             config::config_get,
             config::config_set_section,
             config::config_open,

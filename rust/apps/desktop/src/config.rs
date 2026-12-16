@@ -36,6 +36,8 @@ transparency = 70
 [general]
 # Months between re-measure reminders: 0 (off), 1, 3 or 6.
 reminder_months = 3
+# Open Neutrafi hidden in the tray when you log in.
+launch_at_login = false
 
 [outputs]
 follow_system_output = true
@@ -180,6 +182,7 @@ pub struct AppearanceConfig {
 pub struct GeneralConfig {
     #[serde(deserialize_with = "de_reminder_months")]
     pub reminder_months: u8,
+    pub launch_at_login: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -274,7 +277,10 @@ defaults!(AppearanceConfig {
     density: Density::Comfortable,
     transparency: 70
 });
-defaults!(GeneralConfig { reminder_months: 3 });
+defaults!(GeneralConfig {
+    reminder_months: 3,
+    launch_at_login: false
+});
 defaults!(OutputsConfig {
     follow_system_output: true,
     fallback: FallbackPolicy::System,
@@ -1156,6 +1162,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::media_keys::apply_config(app, config.volume_keys.enabled);
     crate::device_commands::apply_apps_config(app, &config.apps);
     crate::shortcuts::apply_config(app, &config.shortcuts);
+    crate::launch_at_login::apply_config(app, config.general.launch_at_login);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
     if snapshot.error.is_none() {
@@ -1171,6 +1178,9 @@ fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
             }
             "apps" => crate::device_commands::apply_apps_config(app, &snapshot.config.apps),
             "shortcuts" => crate::shortcuts::apply_config(app, &snapshot.config.shortcuts),
+            "general" => {
+                crate::launch_at_login::apply_config(app, snapshot.config.general.launch_at_login)
+            }
             _ => {}
         }
     }

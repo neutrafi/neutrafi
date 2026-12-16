@@ -140,6 +140,10 @@ struct DeviceSettings {
     /// new code signature, which loses the grant, so each build may prompt once.
     #[serde(default)]
     media_keys_prompted_build: Option<String>,
+    /// The login item value Neutrafi last applied. A user switching it off in
+    /// the system settings must not get it switched on again at each start.
+    #[serde(default)]
+    launch_at_login_applied: Option<bool>,
 }
 
 fn unity_level() -> f32 {
@@ -156,6 +160,7 @@ impl Default for DeviceSettings {
             ab_pair: Vec::new(),
             software_volume: unity_level(),
             media_keys_prompted_build: None,
+            launch_at_login_applied: None,
         }
     }
 }
@@ -2174,6 +2179,26 @@ pub(crate) fn save_media_keys_prompted_build(
     let _guard = settings_guard();
     let mut settings = DeviceSettings::load(&path)?;
     settings.media_keys_prompted_build = prompted_build;
+    settings.save(&path)?;
+    Ok(())
+}
+
+/// The login item value Neutrafi last applied. Unreadable state gives `None`.
+pub(crate) fn launch_at_login_applied(app: &AppHandle) -> Option<bool> {
+    device_settings_path(app)
+        .ok()
+        .and_then(|path| DeviceSettings::load(&path).ok())
+        .and_then(|settings| settings.launch_at_login_applied)
+}
+
+pub(crate) fn save_launch_at_login_applied(
+    app: &AppHandle,
+    applied: bool,
+) -> Result<(), CommandError> {
+    let path = device_settings_path(app)?;
+    let _guard = settings_guard();
+    let mut settings = DeviceSettings::load(&path)?;
+    settings.launch_at_login_applied = Some(applied);
     settings.save(&path)?;
     Ok(())
 }

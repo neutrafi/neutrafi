@@ -6,13 +6,11 @@ import type { ConfigSnapshot } from '@/lib/configTypes'
 import { REMINDER_CHOICES, reminderLabel, useReminderMonths } from '@/lib/reminder'
 import { navigateTo } from '@/onboarding/navigation'
 import { openWizard } from '@/onboarding/onboardingStore'
+import { LaunchAtLoginRow } from './LaunchAtLoginRow'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import { VolumeKeysRow } from './VolumeKeysRow'
 
-/**
- * General. "Launch at login" is deliberately absent: the desktop app has no
- * autostart support yet, and a switch that does nothing would be untrue.
- */
+/** General: system audio, setup, volume keys, login item and preferences. */
 export function GeneralPanel() {
   const systemAudio = useSystemAudio()
   const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
@@ -48,6 +46,7 @@ export function GeneralPanel() {
           Choose your output, review permissions and decide how to correct your sound.
         </Row>
         <VolumeKeysRow />
+        <LaunchAtLoginRow />
         <Row
           label="Re-measure reminder"
           action={

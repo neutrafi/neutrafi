@@ -33,6 +33,7 @@ nf-remote-server = { path = "../../crates/nf-remote-server" }
 nf-remote-proto = { path = "../../crates/nf-remote-proto" }
 nf-devices = { path = "../../crates/nf-devices" }
 tauri-plugin-dialog = "2"
+tauri-plugin-autostart = "2"
 global-hotkey = "0.11"
 
 [target.'cfg(target_os = "linux")'.dependencies]

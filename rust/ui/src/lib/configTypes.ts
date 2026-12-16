@@ -13,6 +13,7 @@ export interface AppearanceConfig {
 
 export interface GeneralConfig {
   reminder_months: number
+  launch_at_login: boolean
 }
 
 export interface OutputsConfig {
@@ -80,7 +81,7 @@ export function defaultUserConfig(): UserConfig {
       density: 'comfortable',
       transparency: 70,
     },
-    general: { reminder_months: 3 },
+    general: { reminder_months: 3, launch_at_login: false },
     outputs: {
       follow_system_output: true,
       fallback: 'system',
