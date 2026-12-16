@@ -1,6 +1,7 @@
 import type { LiveTracking } from '@/hooks/useLiveTracking'
 import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from '@/lib/strength'
 import { rangeText } from '@/lib/filterSummary'
+import { formatTargetDb } from '@/lib/target'
 import {
   MAX_SPOTS,
   MIN_SPOTS,
@@ -389,36 +390,99 @@ function measureView(state: SurveyState, tracking: LiveTracking | null): RemoteV
     })
   const room = state.analysis?.room as RoomAnalysis | undefined
   const settle = state.convergence ?? room?.convergence ?? null
-  const status =
-    state.busy === 'capture'
-      ? 'Hold still…'
-      : stop.settled
-        ? 'Results have settled.'
-        : typeof settle?.changeDb === 'number' && Number.isFinite(settle.changeDb)
-          ? `Results settling: ${settle.changeDb.toFixed(1)} dB change`
-          : live
-            ? dot?.tracking === 'lost' || dot?.tracking === 'searching'
-              ? "Can't hear the clicks — move closer to the seat."
-              : 'Hold still inside the ring to measure.'
-            : 'Go to the glowing ring and hold the mic at ear height.'
+  const retry = state.retry && state.retry.pointId === next?.id ? state.retry : null
+  const retrying = retry !== null && retry.attempts === 1 && state.busy === 'capture'
+  const asking = retry !== null && retry.attempts >= 2 && state.busy === null
+  const rejectBody =
+    retry?.reason === 'clipped'
+      ? 'The capture clipped. Try once more, or skip this spot.'
+      : retry?.reason === 'noisy'
+        ? 'The room was noisy. Try once more, or skip this spot.'
+        : 'You moved again. Try once more, or skip this spot.'
+  const status = retrying
+    ? 'Retrying…'
+    : asking && retry
+      ? `Spot ${retry.label} did not measure cleanly`
+      : state.busy === 'capture'
+        ? 'Hold still…'
+        : stop.settled
+          ? 'Results have settled.'
+          : typeof settle?.changeDb === 'number' && Number.isFinite(settle.changeDb)
+            ? `Results settling: ${settle.changeDb.toFixed(1)} dB change`
+            : live
+              ? dot?.tracking === 'lost' || dot?.tracking === 'searching'
+                ? "Can't hear the clicks — move closer to the seat."
+                : 'Hold still inside the ring to measure.'
+              : 'Go to the glowing ring and hold the mic at ear height.'
   const actions: RemoteActionId[] = []
-  if (!stop.settled && !stop.atCap && state.busy === null) {
+  if (asking && retry) {
+    actions.push('retry')
+    if (next && retry.pointId !== state.draft.points[0]?.id) actions.push('skip')
+  } else if (!retrying && !stop.settled && !stop.atCap && state.busy === null) {
     if (!live) actions.push('start_capture')
     if (next) actions.push('skip')
   }
-  if (stop.canStop && state.busy === null) actions.push('stop_here')
+  if (stop.canStop && state.busy === null && !asking) actions.push('stop_here')
   return {
     view: 'measure',
     actions,
     data: {
       title: 'Measure',
-      body: live
-        ? 'Move to a glowing ring. Hold still inside it to measure.'
-        : 'Live locating is not available with this mic.',
+      body:
+        asking && retry
+          ? rejectBody
+          : live
+            ? 'Move to a glowing ring. Hold still inside it to measure.'
+            : 'Live locating is not available with this mic.',
       status,
       spots: { captured: progress.captured, min: MIN_SPOTS, max: MAX_SPOTS },
       settled: stop.settled,
       rings,
+    },
+  }
+}
+
+/**
+ * The Listen step's phone view: either a blind round or the Before/After
+ * compare. Kept here so every view the desktop publishes has one builder.
+ */
+export function listenRemoteView(input: {
+  side: 'before' | 'after'
+  offsetDb: number | null
+  trial: { trialId: string; trial: number; trials: number; playing: 'x' | 'y' } | null
+  blindActive: boolean
+  blindBody?: string
+  hasRoom: boolean
+}): RemoteViewSpec {
+  if (input.trial) {
+    return {
+      view: 'listen',
+      actions: ['ab_select', 'blind_answer'],
+      data: {
+        title: 'Blind test',
+        body: 'Which do you prefer?',
+        side: input.trial.playing === 'y' ? 'b' : 'a',
+        labels: { a: 'X', b: 'Y' },
+        blind: {
+          trialId: input.trial.trialId,
+          trial: input.trial.trial,
+          trials: input.trial.trials,
+        },
+      },
+    }
+  }
+  return {
+    view: 'listen',
+    actions: !input.hasRoom ? [] : input.blindActive ? ['apply'] : ['ab_select', 'apply'],
+    data: {
+      title: 'Listen',
+      body: input.blindActive
+        ? input.blindBody
+        : input.offsetDb !== null
+          ? `Levels matched (${formatTargetDb(input.offsetDb)} dB)`
+          : undefined,
+      side: input.side === 'before' ? 'a' : 'b',
+      labels: { a: 'Before', b: 'After' },
     },
   }
 }
@@ -447,7 +511,14 @@ export function runRemoteAction(
     case 'retry':
       if (state.stepIndex === STEP_INDEX.speakers) tracking?.restart()
       else if (state.stepIndex === STEP_INDEX.levels) void engine.checkLevel()
-      else return false
+      else if (state.stepIndex === STEP_INDEX.measure) {
+        const retry = state.retry
+        const next = suggestedPoint(state)
+        if (!retry || retry.pointId !== next?.id || retry.attempts < 2 || state.busy !== null) {
+          return false
+        }
+        void engine.retryPoint(retry.pointId)
+      } else return false
       return true
     case 'choose_area':
       if (value.area !== 'seat' && value.area !== 'sofa') return false

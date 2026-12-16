@@ -31,7 +31,7 @@ import {
   sameRoomTarget,
 } from '@/lib/roomTargets'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
-import { remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
+import { listenRemoteView, remoteFollows, type RemoteViewSpec } from '@/lib/remoteView'
 import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import type { CorrectionSettings, RoomTarget } from '@/types'
 import { Hint, KV, Panel, type StepProps } from './shared'
@@ -198,33 +198,22 @@ export function ListenStep({ state, engine }: StepProps) {
 
   // The paired phone shows the same compare or blind round.
   const remoteOn = remoteFollows(state)
-  const remoteView: RemoteViewSpec =
-    blind && trial
-      ? {
-          view: 'listen',
-          actions: ['ab_select', 'blind_answer'],
-          data: {
-            title: 'Blind test',
-            body: 'Which do you prefer?',
-            side: blind.playing === 'y' ? 'b' : 'a',
-            labels: { a: 'X', b: 'Y' },
-            blind: { trialId: trial.id, trial: blind.index + 1, trials: blind.trials.length },
-          },
-        }
-      : {
-          view: 'listen',
-          actions: !room ? [] : blind ? ['apply'] : ['ab_select', 'apply'],
-          data: {
-            title: 'Listen',
-            body: blind
-              ? revealText(blindResult(blind.trials))
-              : offset !== null
-                ? `Levels matched (${formatTargetDb(offset)} dB)`
-                : undefined,
-            side: side === 'before' ? 'a' : 'b',
-            labels: { a: 'Before', b: 'After' },
-          },
-        }
+  const remoteView: RemoteViewSpec = listenRemoteView({
+    side,
+    offsetDb: offset,
+    trial:
+      blind && trial
+        ? {
+            trialId: trial.id,
+            trial: blind.index + 1,
+            trials: blind.trials.length,
+            playing: blind.playing === 'y' ? 'y' : 'x',
+          }
+        : null,
+    blindActive: blind !== null,
+    blindBody: blind ? revealText(blindResult(blind.trials)) : undefined,
+    hasRoom: Boolean(room),
+  })
   usePublishRemoteView(remoteView, remoteOn)
   useRemoteActions((notice) => {
     const value = (notice.value ?? {}) as Record<string, unknown>

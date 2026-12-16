@@ -19,6 +19,7 @@ import {
 } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import type {
+  Capability,
   CaptureRequest,
   ClientMessage,
   Hello,
@@ -181,13 +182,13 @@ export class NetworkSession implements RemoteSession {
     this.streamUnsubscribe =
       transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ?? null
 
+    const capabilities: Capability[] = ['control', 'survey_mic', 'remote_actions']
+    if (transport.canStreamMic?.()) capabilities.push('mic_stream')
     const hello: Hello = {
       clientName: deviceName.slice(0, 64),
       clientVersion: '1.0.0',
       platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other',
-      capabilities: transport.canStreamMic?.()
-        ? ['control', 'survey_mic', 'mic_stream']
-        : ['control', 'survey_mic'],
+      capabilities,
     }
     const authOk = await client.connect(hello, auth)
     this.host = host

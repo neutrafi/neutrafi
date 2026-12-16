@@ -37,6 +37,7 @@ function fakeEngine() {
     setRoomTarget: vi.fn(),
     setCorrection: vi.fn(),
     checkLevel: vi.fn(),
+    retryPoint: vi.fn(),
   }
 }
 
@@ -116,6 +117,29 @@ describe('surveyRemoteView', () => {
     const view = surveyRemoteView(stateAt(STEP_INDEX.measure, { busy: 'capture' }), null, null)
     expect(view?.data.status).toBe('Hold still…')
     expect(view?.actions).toEqual([])
+  })
+
+  it('offers Retry and Skip after one automatic retry on a spot', () => {
+    const state = withCaptured(stateAt(STEP_INDEX.measure), 1)
+    const next = state.draft.points[1]
+    const retry = {
+      ...state,
+      retry: { pointId: next.id, label: next.label, reason: 'moved' as const, attempts: 2 },
+    }
+    const view = surveyRemoteView(retry, null, null)
+    expect(view?.actions).toEqual(['retry', 'skip'])
+    expect(view?.data.status).toBe(`Spot ${next.label} did not measure cleanly`)
+    expect(view?.data.body).toBe('You moved again. Try once more, or skip this spot.')
+    const engine = fakeEngine()
+    expect(
+      runRemoteAction(
+        { surveyId: 's', action: 'retry' } as RemoteActionNotice,
+        retry,
+        engine as unknown as SurveyEngine,
+        null,
+      ),
+    ).toBe(true)
+    expect(engine.retryPoint).toHaveBeenCalledWith(next.id)
   })
 
   it('shows a paused measure as an error view', () => {

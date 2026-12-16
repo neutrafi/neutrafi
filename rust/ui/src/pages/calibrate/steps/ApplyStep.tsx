@@ -188,7 +188,7 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
 }
 
 /** The phone's `apply` or `done` view (LOCAL_PROTOCOL §7, copy sheet "Phone"). */
-function applyRemoteView(
+export function applyRemoteView(
   state: SurveyState,
   phase: ApplyPhase,
   worsePick: WorsePick | null,

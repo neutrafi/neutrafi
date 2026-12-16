@@ -1714,6 +1714,120 @@ async fn an_invalid_position_is_rejected() {
 }
 
 #[tokio::test]
+async fn every_phone_remote_action_parses_and_reaches_the_backend() {
+    use nf_remote_proto::{Capability, RemoteAction, RemoteActionId, RemoteViewId};
+    let (server, backend, _dir) = start_server("all-actions").await;
+    let (mut socket, _session) = joined_phone(
+        &server,
+        vec![
+            Capability::Control,
+            Capability::SurveyMic,
+            Capability::RemoteActions,
+        ],
+    )
+    .await;
+    let actions = vec![
+        RemoteActionId::ConfirmSetup,
+        RemoteActionId::ChooseArea,
+        RemoteActionId::StartCapture,
+        RemoteActionId::Retry,
+        RemoteActionId::Skip,
+        RemoteActionId::StopHere,
+        RemoteActionId::Continue,
+        RemoteActionId::RemoveSpot,
+        RemoteActionId::PickTarget,
+        RemoteActionId::FineTune,
+        RemoteActionId::SetAddon,
+        RemoteActionId::SetStrength,
+        RemoteActionId::AbSelect,
+        RemoteActionId::BlindAnswer,
+        RemoteActionId::KeepPrevious,
+        RemoteActionId::Apply,
+    ];
+    server
+        .publish_remote_view(remote_view(1, RemoteViewId::Measure, actions.clone()))
+        .expect("view");
+    match receive_type(&mut socket, "remote_view").await.body {
+        MessageBody::RemoteView(view) => assert_eq!(view.actions, actions),
+        other => panic!("expected remote_view, got {other:?}"),
+    }
+
+    let cases: Vec<(RemoteActionId, Option<serde_json::Value>)> = vec![
+        (RemoteActionId::ConfirmSetup, None),
+        (
+            RemoteActionId::ChooseArea,
+            Some(serde_json::json!({ "area": "sofa" })),
+        ),
+        (RemoteActionId::StartCapture, None),
+        (RemoteActionId::Retry, None),
+        (RemoteActionId::Skip, None),
+        (RemoteActionId::StopHere, None),
+        (RemoteActionId::Continue, None),
+        (
+            RemoteActionId::RemoveSpot,
+            Some(serde_json::json!({ "pointId": "pt_001" })),
+        ),
+        (
+            RemoteActionId::PickTarget,
+            Some(serde_json::json!({ "targetId": "saved:0" })),
+        ),
+        (
+            RemoteActionId::FineTune,
+            Some(serde_json::json!({ "bassDb": 1.5, "trebleDb": -0.5 })),
+        ),
+        (
+            RemoteActionId::SetAddon,
+            Some(serde_json::json!({ "addon": "night", "enabled": true })),
+        ),
+        (
+            RemoteActionId::SetStrength,
+            Some(serde_json::json!({ "strength": "normal" })),
+        ),
+        (
+            RemoteActionId::AbSelect,
+            Some(serde_json::json!({ "side": "b" })),
+        ),
+        (
+            RemoteActionId::BlindAnswer,
+            Some(serde_json::json!({ "trialId": "trial_1", "answer": "y" })),
+        ),
+        (RemoteActionId::KeepPrevious, None),
+        (RemoteActionId::Apply, None),
+    ];
+    assert_eq!(cases.len(), actions.len());
+    for (index, (action, value)) in cases.into_iter().enumerate() {
+        let message = Message::new(
+            format!("c-action-{index}"),
+            MessageBody::RemoteAction(RemoteAction {
+                survey_id: "srv_test".to_string(),
+                revision: 1,
+                action,
+                value: value.clone(),
+            }),
+        );
+        let text = message.to_json().expect("remote_action json");
+        let parsed = Message::parse_json(&text).expect("Rust parser accepts the action");
+        assert_eq!(parsed.body.type_name(), "remote_action");
+        socket
+            .send(WsMessage::Text(text.into()))
+            .await
+            .expect("send");
+        receive_ack(&mut socket, "remote_action").await;
+        let expected = format!(
+            "action:srv_test:{action:?}:{}",
+            value.map(|value| value.to_string()).unwrap_or_default()
+        );
+        let events = stream_events(&backend, index + 1).await;
+        assert_eq!(
+            events.last().map(String::as_str),
+            Some(expected.as_str()),
+            "action {action:?} reached the backend"
+        );
+    }
+    assert_eq!(backend.stream_events.lock().unwrap().len(), 16);
+}
+
+#[tokio::test]
 async fn a_phone_without_remote_actions_sees_no_views() {
     use nf_remote_proto::{Capability, RemoteActionId, RemoteViewId};
     let (server, backend, _dir) = start_server("remote-none").await;

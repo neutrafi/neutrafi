@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The phone now offers the `remote_actions` capability, so it receives each measurement step from the desktop and can answer it; a rejected spot now offers Retry and Skip on both sides.
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - The desktop app no longer closes by itself a moment after it starts on Linux.
