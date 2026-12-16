@@ -1,4 +1,5 @@
 import { isTauri, invokeReal } from './api'
+import type { PriorityOutput } from './configTypes'
 import {
   groupsNote,
   resolvePlatform,
@@ -7,6 +8,8 @@ import {
   supportsSampleRateChange,
   type Platform,
 } from './platform'
+
+export type { PriorityOutput }
 
 /**
  * Browser mock for S-OUT-DEVICES / S-OUT-ROUTES / S-OUT-GROUPS plus the
@@ -34,7 +37,7 @@ export type Transport =
 export type DeviceKind = 'output' | 'input'
 export type VolumeCapability = 'hardware' | 'software' | 'read-only' | 'none'
 export type RouteMode = 'stereo' | 'swap' | 'mono' | 'left' | 'right'
-export type FallbackPolicy = 'system' | 'builtin' | 'previous' | 'silence'
+export type FallbackPolicy = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
 
 export interface DeviceCapabilities {
   volume: boolean
@@ -118,6 +121,7 @@ export interface OutputsState {
   abPair: string[]
   followSystemOutput: boolean
   fallback: FallbackPolicy
+  priority: PriorityOutput[]
   returnWhenReappears: boolean
   surveyActive: boolean
   capabilities?: OutputsCapabilities
@@ -307,6 +311,7 @@ function seed(platform: Platform, scenario: OutputsScenario): OutputsState {
     abPair: ['route-main', 'route-near'],
     followSystemOutput: true,
     fallback: 'system',
+    priority: [],
     returnWhenReappears: false,
     surveyActive: scenario === 'survey',
     capabilities: {
@@ -478,6 +483,13 @@ export async function setFallback(policy: FallbackPolicy): Promise<OutputsState>
   if (isTauri) return invokeReal<OutputsState>('outputs_set_fallback', { policy })
   const state = ensureStore()
   state.fallback = policy
+  return clone(state)
+}
+
+export async function setPriority(priority: PriorityOutput[]): Promise<OutputsState> {
+  if (isTauri) return invokeReal<OutputsState>('outputs_set_priority', { priority })
+  const state = ensureStore()
+  state.priority = priority.map((entry) => ({ ...entry }))
   return clone(state)
 }
 
@@ -818,6 +830,19 @@ export async function subscribeDeviceChanges(onChange: () => void): Promise<() =
   try {
     const { listen } = await import('@tauri-apps/api/event')
     return await listen('device://changed', () => onChange())
+  } catch {
+    return () => {}
+  }
+}
+
+/** Plain-text notices from automatic output fallback and return. */
+export async function subscribeOutputNotices(
+  onNotice: (message: string) => void,
+): Promise<() => void> {
+  if (!isTauri) return () => {}
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    return await listen<string>('output://notice', (event) => onNotice(event.payload))
   } catch {
     return () => {}
   }

@@ -64,6 +64,25 @@ test('device-lost state opens the recovery dialog and routes can be rebound', as
   await rebind.getByRole('button', { name: 'Cancel' }).click()
 })
 
+test('chooses Priority list and orders two outputs', async ({ page }) => {
+  const fallback = page.getByRole('combobox', { name: 'When an output disconnects' })
+  await fallback.selectOption('priority')
+
+  const list = page.getByRole('list', { name: 'Priority outputs' })
+  const add = page.getByRole('combobox', { name: 'Add an output' })
+  await add.selectOption('out-main')
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await add.selectOption('out-builtin')
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+
+  await page.getByRole('button', { name: 'Move MacBook Pro Speakers up' }).click()
+  await expect(list.getByRole('listitem').first()).toContainText('MacBook Pro Speakers')
+  await expect(page.getByTestId('priority-announcement')).toHaveText(
+    'MacBook Pro Speakers moved to position 1 of 2.',
+  )
+  await expect(page.getByRole('button', { name: 'Move MacBook Pro Speakers down' })).toBeFocused()
+})
+
 test('outputs surface has no serious or critical accessibility violations', async ({ page }) => {
   const devices = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze()
   expect(

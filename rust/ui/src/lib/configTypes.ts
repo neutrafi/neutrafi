@@ -1,7 +1,7 @@
 /** Types and defaults for the user preferences file (`config.toml`). */
 export type ThemeValue = 'system' | 'light' | 'dark'
 export type DensityValue = 'comfortable' | 'compact'
-export type FallbackValue = 'system' | 'builtin' | 'previous' | 'silence'
+export type FallbackValue = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
 
 export interface AppearanceConfig {
   theme: ThemeValue
@@ -16,9 +16,15 @@ export interface GeneralConfig {
   launch_at_login: boolean
 }
 
+export interface PriorityOutput {
+  name: string
+  id?: string
+}
+
 export interface OutputsConfig {
   follow_system_output: boolean
   fallback: FallbackValue
+  priority: PriorityOutput[]
   return_when_reappears: boolean
 }
 
@@ -85,6 +91,7 @@ export function defaultUserConfig(): UserConfig {
     outputs: {
       follow_system_output: true,
       fallback: 'system',
+      priority: [],
       return_when_reappears: false,
     },
     volume_keys: { enabled: true },

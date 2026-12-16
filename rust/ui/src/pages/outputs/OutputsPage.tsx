@@ -9,6 +9,7 @@ import {
   getOutputsState,
   startDeviceWatch,
   subscribeDeviceChanges,
+  subscribeOutputNotices,
   type OutputsState,
 } from '@/lib/outputsApi'
 import { resolvePlatform } from '@/lib/platform'
@@ -75,6 +76,7 @@ export function OutputsPage() {
     let cancelled = false
     let unlisten: () => void = () => {}
     let unlistenConfig: () => void = () => {}
+    let unlistenNotice: () => void = () => {}
     void (async () => {
       await startDeviceWatch()
       const stop = await subscribeDeviceChanges(() => {
@@ -87,11 +89,17 @@ export function OutputsPage() {
       })
       if (cancelled) stopConfig()
       else unlistenConfig = stopConfig
+      const stopNotice = await subscribeOutputNotices((message) => {
+        if (!cancelled) setNotice(message)
+      })
+      if (cancelled) stopNotice()
+      else unlistenNotice = stopNotice
     })()
     return () => {
       cancelled = true
       unlisten()
       unlistenConfig()
+      unlistenNotice()
     }
   }, [refresh])
 

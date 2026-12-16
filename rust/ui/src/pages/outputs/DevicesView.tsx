@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { DeviceRow } from '@/components/outputs/DeviceRow'
 import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
+import { PriorityList } from '@/components/outputs/PriorityList'
 import { SampleRateDialog } from '@/components/outputs/SampleRateDialog'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
@@ -15,6 +16,7 @@ import {
   setDeviceVolume,
   setFallback,
   setFollowSystemOutput,
+  setPriority,
   setReturnWhenReappears,
   type AudioDevice,
   type FallbackPolicy,
@@ -25,6 +27,18 @@ import { sampleRateNote, supportsSampleRateChange } from '@/lib/platform'
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
+
+const FALLBACK_HELP: Record<FallbackPolicy, string> = {
+  system: 'The system chooses the next output.',
+  priority:
+    'The first connected output in the list plays. When none is connected, the system chooses.',
+  builtin: 'The built-in speakers play. Without any, the system chooses.',
+  previous: 'The output you used before plays. When it is missing, the system chooses.',
+  silence:
+    'The next output is muted until Neutrafi goes back to the lost one, you choose an output, or you quit Neutrafi.',
+}
+const RETURN_HELP =
+  'Neutrafi goes back to the lost output when it reappears, unless you chose another one since.'
 
 export function DevicesView({
   state,
@@ -53,12 +67,14 @@ export function DevicesView({
     }
   }, [disconnected])
 
-  const run = async (action: () => Promise<OutputsState>, notice?: string) => {
+  const run = async (action: () => Promise<OutputsState>, notice?: string): Promise<boolean> => {
     try {
       onState(await action())
       if (notice) onNotice(notice)
+      return true
     } catch (error) {
       onNotice(messageOf(error))
+      return false
     }
   }
 
@@ -184,9 +200,10 @@ export function DevicesView({
               }
             >
               <option value="system">System default</option>
+              <option value="priority">Priority list</option>
               <option value="builtin">Built-in speakers</option>
               <option value="previous">Previous output</option>
-              <option value="silence">Silence (stop playback)</option>
+              <option value="silence">Silence</option>
             </select>
           </label>
           <div className="flex h-8 items-center gap-2">
@@ -201,9 +218,16 @@ export function DevicesView({
             </label>
           </div>
         </div>
+        {state.fallback === 'priority' && (
+          <PriorityList
+            priority={state.priority}
+            outputs={outputs}
+            onCommit={(next) => run(() => setPriority(next), 'Priority list saved.')}
+          />
+        )}
         <p className="nf-meta mt-3 leading-4">
-          Off by default to avoid surprise speaker activation. Silence stops playback instead of
-          rerouting. The profile is kept unless Silence is chosen.
+          {FALLBACK_HELP[state.fallback]} {state.returnWhenReappears && RETURN_HELP} The Profile of
+          the new output follows. Nothing switches while a measurement runs.
         </p>
         <p className="nf-meta mt-1 leading-4">
           Rate changes are disabled while a measurement is running. {sampleRateNote(state.platform)}
