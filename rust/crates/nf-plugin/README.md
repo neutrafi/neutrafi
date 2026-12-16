@@ -60,14 +60,15 @@ the light/dark peer. `#[persist = "editor-state"]` stores the window size.
 Accent derivation follows the tokens contract (≥ 4.5:1 text on accent, ≥ 3:1
 UI against the surface); chart series and feedback colours stay fixed.
 
-**Double correction.** `active.json`'s `systemwide` flag raises a warning
-banner with a **Disable systemwide** action. The plugin also connects to the
-desktop app's local-only Unix-socket endpoint (`src/ipc.rs`, protocol in
-`docs/protocol/PLUGIN_IPC.md`). While connected, the endpoint's
-`systemwideCorrectionActive` status is authoritative and the banner action
-performs the same action as the desktop Correction switch off; when it is not
-connected the action keeps the instruction-only copy. The plugin never silently
-bypasses itself. All socket I/O runs on a dedicated background thread.
+**Double correction.** The running desktop app reports whether systemwide
+correction is active over its local control endpoint (`src/ipc.rs`, protocol
+in `docs/protocol/PLUGIN_IPC.md`). The desktop never writes a `systemwide`
+flag into `active.json`, which stores only the active profile id.
+The plugin still parses an optional `systemwide` field from older or
+hand-written pointers. While connected, **Disable systemwide** turns the
+desktop Correction switch off; without the endpoint the action opens the
+instruction help window. The plugin never silently bypasses itself. All socket
+I/O runs on a dedicated background thread.
 
 **Threading.** The editor reads host parameters and a worker-built
 `EditorSnapshot` under a short GUI-thread lock; the audio thread never touches
@@ -227,7 +228,7 @@ below.
 |---|---|
 | macOS | `~/Library/Application Support/com.neutrafi.eq/profiles/` |
 | Windows | `%APPDATA%\com.neutrafi.eq\profiles\` |
-| Linux | `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` (or `~/.local/share/...`) |
+| Linux | `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` (or `~/.local/share/...`; a relative `XDG_DATA_HOME` is ignored) |
 
 Set `NEUTRAFI_PROFILE_DIR` to override the directory for tests or local
 development. In follow/fixed mode the worker re-reads the pointer and profile
@@ -269,14 +270,16 @@ unusable in a 44.1 kHz session.
 
 **Double correction.** The product decision is to warn and offer **Disable
 systemwide**, never to bypass the plugin silently.
-The desktop pointer may grow a `systemwide` (or `systemwideActive`) boolean and
-an `outputDeviceUid`. The plugin sets `ProfileStatus::systemwide_correction`
-whenever that boolean is true. CLAP exposes no host output-device identity, so
-the plugin cannot prove that systemwide correction targets the *same* output:
-the heuristic is deliberately conservative and may warn when systemwide is
-active on another device. It is documented at the top of `src/profile.rs`.
-`outputDeviceUid` is parsed and exposed in the status/editor snapshot, but is
-not matched yet.
+The desktop app reports systemwide status through its local endpoint;
+`active.json` itself stores only the active profile id and never a
+`systemwide` flag. The plugin still parses an optional `systemwide` (or
+`systemwideActive`) boolean from older or hand-written pointers and sets
+`ProfileStatus::systemwide_correction` when it is true. CLAP exposes no host
+output-device identity, so the plugin cannot prove that systemwide correction
+targets the *same* output: the heuristic is deliberately conservative and may
+warn when systemwide is active on another device. It is documented at the top
+of `src/profile.rs`. `outputDeviceUid` is parsed and exposed in the
+status/editor snapshot, but is not matched yet.
 
 **Host-visible text.** nih-plug has no arbitrary read-only text parameter, so
 the profile name, state, warnings and error detail are exposed through
@@ -430,8 +433,9 @@ implement.
 - The **Disable systemwide** action is live only when the desktop app has its
   local control endpoint open. Without the endpoint the editor keeps the
   instruction-only copy; the plugin correctly warns and never silently
-  bypasses. Windows builds have no endpoint in this slice and stay
-  instruction-only.
+  bypasses. The endpoint is a Unix domain socket on macOS and Linux and a
+  named pipe on Windows (`src/ipc_windows.rs`;
+  `rust/apps/desktop/src/plugin_ipc.rs`).
 - The target picker resyncs from the `target` host parameter every frame, so
   host automation is reflected while the editor is open.
 - The profile worker polls `active.json` and the selected profile every 300 ms

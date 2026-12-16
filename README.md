@@ -4,7 +4,7 @@
 
 [![Rust](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml) [![Mobile](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml) [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
 
-Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP, VST3 and AU plugin.
+Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP plugin, with VST3 and AUv2 wrappers on macOS.
 
 It is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required.
 
@@ -14,10 +14,10 @@ It is an alpha. Public-release qualification, multi-device hardware testing, and
 - **Headphone correction** from AutoEQ-style or CSV files you supply. Neutrafi bundles no headphone profiles (`nf-headphone`).
 - **Room correction** with sine-sweep measurement, impulse-response analysis and an IIR correction designer. The phone captures microphone audio and streams it to the desktop (`nf-room`, `nf-correction`, `mobile/`).
 - **Profiles and a Preference target** that bundle output, correction, tone and safety settings (`nf-profile`, `nf-target`).
-- **Monitor Correction plugin** (CLAP, with VST3 and AUv2 wrappers) that loads the desktop profile in a DAW (`nf-plugin`, `rust/plugin-wrapper`).
+- **Monitor Correction plugin** (CLAP, with VST3 and AUv2 wrappers on macOS only) that loads the desktop profile in a DAW (`nf-plugin`, `rust/plugin-wrapper`).
 - **Phone companion** (Expo / React Native) that talks to the desktop over the local network with a pinned-TLS pairing flow, under the [Neutrafi Remote Protocol](docs/protocol/LOCAL_PROTOCOL.md) (`mobile/`).
 
-The live system-audio path currently uses a macOS Core Audio tap (`nf-audio-macos`). The desktop app has no account, telemetry or cloud dependency, and audio is processed in memory.
+The live system-audio path currently uses a macOS Core Audio tap (`nf-audio-macos`). The desktop app has no account, telemetry or cloud dependency. Playback audio is processed in memory; room measurement recordings are saved locally until you clear them.
 
 ## Build
 

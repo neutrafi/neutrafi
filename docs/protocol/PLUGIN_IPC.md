@@ -106,9 +106,11 @@ Reply:
 | `systemwideCorrectionActive` | boolean | The desktop Correction switch is on, no A/B hold is active, and the store has an active profile. `true` means the desktop is applying correction to system output. |
 | `activeProfileId` | string \| null | The active profile id, or `null` when none is selected. |
 
-The plugin treats this as authoritative while connected. When disconnected it
-falls back to the conservative `active.json` `systemwide` heuristic documented
-in `rust/crates/nf-plugin/src/profile.rs`.
+The plugin treats this as authoritative while connected. The desktop never
+writes a `systemwide` flag into `active.json`, which stores only the active
+profile id. The plugin still parses an optional `systemwide` field from older
+or hand-written pointers as its disconnected fallback, documented in
+`rust/crates/nf-plugin/src/profile.rs`.
 
 ### `subscribe`
 
@@ -216,8 +218,9 @@ named pipe on Windows).
 
 * The protocol is local-only. It performs no telemetry and opens no network
   connection.
-* A desktop that does not run the endpoint is normal: the plugin warns from
-  `active.json` and offers instructions.
+* A desktop that does not run the endpoint is normal: the plugin keeps its
+  disconnected fallback, offers instructions, and the banner action opens the
+  instruction help window.
 * Removing a field is a breaking change. Adding a field is not.
 * There is no remote command surface: only status and disabling systemwide
   correction are accepted.

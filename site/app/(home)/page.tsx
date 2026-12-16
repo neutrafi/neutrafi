@@ -414,8 +414,8 @@ export default function HomePage() {
               <span>No analytics and no crash uploader.</span>
             </div>
             <div className="glass">
-              <b>Audio stays in memory</b>
-              <span>It is processed on your Mac and never uploaded.</span>
+              <b>Playback stays in memory</b>
+              <span>Processed on your Mac, never uploaded. Measurements stay local until cleared.</span>
             </div>
           </div>
         </div>

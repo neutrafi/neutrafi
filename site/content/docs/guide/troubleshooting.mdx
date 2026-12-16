@@ -34,7 +34,7 @@ Use these steps to fix common problems in the alpha. If a step does not help, re
 1. Confirm you built the bundles. Outputs land in `rust/target/bundled` and `rust/target/plugin-wrapper/bundled`.
 2. Install all three bundles with `rust/scripts/build-plugin.sh --install`. The script copies them into `~/Library/Audio/Plug-Ins`.
 3. Use the deep ad-hoc signature that the build script applies. macOS needs it before `auval` or a DAW loads the VST3 and AUv2 bundles.
-4. If you built manually, sign the VST3 and AU bundles from the `rust` directory:
+4. If you built manually, sign the VST3 and AU bundles from the repository root:
 
 ```sh
 codesign --force --deep --sign - \

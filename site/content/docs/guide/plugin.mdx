@@ -3,7 +3,7 @@ title: Monitor Correction plugin
 description: Load the desktop Profile in a DAW with the Neutrafi Monitor Correction plugin.
 ---
 
-Neutrafi Monitor Correction is a stereo CLAP plugin. VST3 and AUv2 wrappers embed the CLAP, and the plugin loads the desktop Profile to apply the same Correction inside a DAW.
+Neutrafi Monitor Correction is a stereo CLAP plugin. VST3 and AUv2 wrappers embed the CLAP on macOS. The plugin can load the desktop Profile to apply the same Correction inside a DAW, but a new instance starts in <Ui>Stored correction</Ui>; choose <Ui>Follow desktop active</Ui> or a Profile in the editor's profile picker.
 
 ![Neutrafi Monitor Correction plugin editor](/docs/img/plugin-editor.webp)
 
@@ -69,19 +69,19 @@ The VST3 and AUv2 wrappers are macOS-only in this build. The build script signs 
 
 <Step>
 
-**Save an active Profile.** The plugin reads the desktop app's active Profile from `<app data>/profiles/<id>.json` and `active.json`. On macOS the folder is `~/Library/Application Support/com.neutrafi.eq/profiles/`. Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
+**Save an active Profile.** The plugin reads desktop profiles from `<app data>/profiles/<id>.json` and `active.json`. The `profiles` folder is `~/Library/Application Support/com.neutrafi.eq/profiles/` on macOS, `%APPDATA%\com.neutrafi.eq\profiles\` on Windows, and `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` or `~/.local/share/com.neutrafi.eq/profiles/` on Linux (a relative `XDG_DATA_HOME` is ignored). Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
 
 </Step>
 
 <Step>
 
-**Let the worker read the Profile.** A background worker reads and validates the Profile. It splits the Profile into a dedicated Correction stage and a tone stage.
+**Choose how the plugin gets Correction.** A new plugin instance starts in <Ui>Stored correction</Ui>, which applies the correction JSON saved in plugin state and does not follow the desktop. Use the profile picker in the editor header to choose <Ui>Follow desktop active</Ui> to follow `active.json`, or choose a named Profile. The choice is saved in plugin state.
 
 </Step>
 
 <Step>
 
-**Choose how the plugin follows Profiles.** In follow and fixed modes, the worker re-reads the Profile every 300 ms and publishes a new filter bank only when the Correction changed. You can also keep the stored correction JSON in the plugin state instead.
+**Let the worker read the Profile.** A background worker reads and validates the Profile. It splits the Profile into a dedicated Correction stage and a tone stage. In follow and fixed modes it re-reads the Profile every 300 ms and publishes a new filter bank only when the Correction changed.
 
 </Step>
 
@@ -93,7 +93,7 @@ The VST3 and AUv2 wrappers are macOS-only in this build. The build script signs 
 
 <Step>
 
-**Use a hand-edited document if needed.** The plugin also accepts a portable `neutrafi.correction` JSON document or a bare `nf-eq::GlobalEq` JSON object for hand-edited files. It bundles no headphone profiles.
+**Expect no file picker for corrections.** The editor has no control to load a hand-edited correction file. The stored correction is not a path parameter: it lives in plugin state (`correction-json`) and starts flat. Its parser accepts a versioned `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON object, while profile modes read the desktop profile files instead. The plugin bundles no headphone profiles.
 
 </Step>
 
@@ -109,19 +109,19 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 <Step>
 
-**Check the warning banner.** Do not run system-wide Correction and the plugin on the same Output without checking. If the desktop `active.json` has an active `systemwide` flag, the plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action.
+**Check the warning banner.** Do not run system-wide Correction and the plugin on the same Output without checking. The running desktop app reports whether system-wide Correction is active through its local control endpoint, and the plugin then shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers.
 
 </Step>
 
 <Step>
 
-**Press Disable systemwide.** When connected to the desktop app's local control endpoint, the plugin uses the desktop's system-wide Correction status. Without that endpoint, the banner keeps instruction-only text.
+**Press Disable systemwide.** While the desktop app is running and the endpoint is connected, the action turns the desktop Correction switch off. Without the app or endpoint, pressing it opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
 
 </Step>
 
 <Step>
 
-**Turn one Correction off.** The plugin warns and never silently bypasses itself.
+**Turn one Correction off.** The plugin warns and never silently bypasses itself. If the help window is open, follow it: open Neutrafi on Home and turn off Correction, or switch to a Profile without system-wide Correction.
 
 </Step>
 
@@ -131,18 +131,48 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 ### What it loads
 
-- The plugin reads the desktop app's active Profile from `<app data>/profiles/<id>.json` and `active.json`. On macOS the folder is `~/Library/Application Support/com.neutrafi.eq/profiles/`. Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
+- The plugin reads desktop profiles from `<app data>/profiles/<id>.json` and `active.json`: `~/Library/Application Support/com.neutrafi.eq/profiles/` on macOS, `%APPDATA%\com.neutrafi.eq\profiles\` on Windows, and `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` or `~/.local/share/com.neutrafi.eq/profiles/` on Linux. A relative `XDG_DATA_HOME` is ignored. Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
+- A new plugin instance starts in <Ui>Stored correction</Ui>. Choose <Ui>Follow desktop active</Ui> or a named Profile in the editor's profile picker to load a desktop Profile; the choice is saved in plugin state.
 - A background worker reads and validates the Profile. It splits it into a dedicated Correction stage and a tone stage.
 - Invalid, missing or oversized Profiles leave the last good correction in place. The plugin never silently switches to flat.
 - In follow and fixed modes, the worker re-reads the Profile every 300 ms. It publishes a new filter bank only when the Correction changed. You can also keep the stored correction JSON in the plugin state instead.
 - A Profile records the sample rate it was designed for. The plugin recomputes coefficients at the host rate and reports the mismatch in the editor. It does not reject the Profile.
-- The plugin also accepts a portable `neutrafi.correction` JSON document or a bare `nf-eq::GlobalEq` JSON object for hand-edited files. It bundles no headphone profiles.
+- The editor has no control to load a hand-edited correction file. The stored correction lives in plugin state (`correction-json`), not a path parameter, and starts flat. The parser accepts a portable `neutrafi.correction` JSON document or a bare `nf-eq::GlobalEq` JSON object; profile modes read the desktop profile files instead. The plugin bundles no headphone profiles.
+
+### Editor controls
+
+The header has the profile picker, the Correction switch with <Ui>Correction on</Ui> or <Ui>Correction off</Ui>, <Ui>HOLD</Ui> for a momentary bypass (the footer shows <Ui>Bypassed</Ui> in amber while held or bypassed), the peak meters, the latency badge and <Ui>Aa</Ui> for Appearance. The footer shows formats, sample rate, the latency reported to the host, and a status dot.
+
+- **Target:** the <Ui>Target</Ui> picker offers <Ui>Profile</Ui>, <Ui>Preference</Ui>, <Ui>Flat</Ui> and <Ui>Custom</Ui>. <Ui>Profile</Ui> uses the target stored in the desktop Profile. <Ui>Bass</Ui> and <Ui>Tilt</Ui> appear for Preference and Custom; <Ui>Treble</Ui> appears for Custom.
+- **Monitor:** <Ui>Strength</Ui> sets dry/wet from 0 to 100 %. The latency picker offers <Ui>Zero latency</Ui>, <Ui>Balanced</Ui> and <Ui>Linear phase</Ui>; Balanced and Linear phase are reserved and show <Ui>reserved · zero-latency engine</Ui>.
+- **Output:** <Ui>OUTPUT TRIM</Ui> has a knob and a numeric field from −24 to +12 dB. <Ui>HEADROOM</Ui> has a numeric field from −24 to +12 dB; <Ui>Auto</Ui> sets it to cancel the largest correction boost within that range. <Ui>CLIP</Ui> shows <Ui>OK</Ui> or <Ui>CLIP</Ui>; <Ui>Reset</Ui> clears the clip latch.
+- **Appearance:** seven accent swatches (Graphite is the default, shown by its name and the <Ui>Default</Ui> chip), a 0–100 contrast slider and <Ui>Light</Ui> or <Ui>Dark</Ui> theme. Appearance is plugin state, not host automation.
+- **Profile picker and Appearance** are saved in plugin state, not exposed as host parameters.
+
+### Host parameters
+
+These parameters are exposed to the host and can be automated; their IDs are stable:
+
+| ID | Name | Editor control |
+|---|---|---|
+| `corr` | Correction enabled | Correction switch |
+| `bypass` | Bypass | <Ui>HOLD</Ui> |
+| `drywet` | Dry/wet | <Ui>Strength</Ui> |
+| `target` | Target | Target picker |
+| `tbass` | Target bass | <Ui>Bass</Ui> |
+| `ttilt` | Target tilt | <Ui>Tilt</Ui> |
+| `ttreb` | Target treble | <Ui>Treble</Ui> |
+| `latmod` | Latency mode | Latency picker |
+| `trim` | Output trim | <Ui>OUTPUT TRIM</Ui> |
+| `preamp` | Preamp / auto-headroom | <Ui>HEADROOM</Ui> and <Ui>Auto</Ui> |
+| `mono` | Mono check | No editor control |
+| `solo` | Solo | No editor control |
 
 ### Double correction warning
 
 - Do not run system-wide Correction and the plugin on the same Output without checking.
-- If the desktop `active.json` has an active `systemwide` flag, the plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action. The plugin never silently bypasses itself.
-- When connected to the desktop app's local control endpoint, the plugin uses the desktop's system-wide Correction status. Without that endpoint, the banner keeps instruction-only text.
+- The running desktop app reports whether system-wide Correction is active through its local control endpoint, and the plugin shows a warning banner with a <Ui>Disable systemwide</Ui> action. The desktop never writes a `systemwide` flag into `active.json`, which stores only the active profile id; the plugin still parses an optional `systemwide` field from older or hand-written pointers. The plugin never silently bypasses itself.
+- While connected, the action turns the desktop Correction switch off. Without the app or endpoint, the action opens the <Ui>Disable systemwide correction</Ui> help window with instructions.
 
 ### Build and install
 

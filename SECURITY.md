@@ -20,7 +20,7 @@ In scope: the desktop app, the Monitor Correction plugin, the phone companion, a
 
 ## Privacy
 
-Neutrafi processes playback in volatile memory. The desktop app has no account, analytics, crash uploader or remote configuration, and no audio is uploaded. Profiles and settings are stored locally under the app data directory. Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
+Neutrafi processes playback in memory. The desktop app has no account, analytics, crash uploader or remote configuration, and no audio is uploaded. Profiles live locally under the app data directory and preferences in `config.toml` under the config directory. Room measurement recordings are saved under the app data directory so a measurement can be resumed; they stay until you clear them in Settings › Privacy, delete the profile that owns a refine recording, or 30 days pass without use and Neutrafi next starts. Nothing is recorded outside a measurement. Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
 
 The phone companion talks only to a desktop on the local network. Pairing uses a QR payload that carries the desktop certificate fingerprint, and the phone pins that certificate before the WebSocket handshake completes. Microphone capture during room measurement goes phone to desktop only, after explicit consent. See docs/protocol/LOCAL_PROTOCOL.md. The mobile app has no cloud relay or telemetry.
 

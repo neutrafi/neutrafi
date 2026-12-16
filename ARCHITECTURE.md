@@ -21,7 +21,7 @@ Each crate has a one-line purpose in `rust/README.md`. The ones that shape the d
 - `nf-eq` owns the filter model (RBJ biquads, Equalizer APO vocabulary). The desktop and the plugin use the same coefficients.
 - `nf-correction` owns the dedicated Correction stage, so room and headphone correction never leak into the user's tone EQ. Parameter changes cross to the audio thread as an immutable fixed-size bank through a lock-free triple buffer.
 - `nf-profile` is the versioned Profile document: output binding, correction, tone, safety and provenance. Newer schema versions are rejected, not reinterpreted. Correction is capped at +6 dB boost and −12 dB cut.
-- `nf-devices` is the platform-neutral device service. macOS has a real backend. Windows and Linux return an explicit Unsupported error, so the UI states the limitation instead of pretending a control worked.
+- `nf-devices` is the platform-neutral device service. macOS has a real backend, Windows uses the MMDevice and endpoint-volume APIs, and Linux uses PipeWire or PulseAudio through `pactl`. Per-app level and mute use private process taps on macOS 14.4 and newer (up to 200 %), the per-stream volume of the sound server on Linux (up to 150 %) and the volume mixer on Windows (up to 100 %). Ducking and exclusions need the macOS taps, and only macOS can set the output sample rate. A backend returns an explicit Unsupported error for what it cannot do, so the UI states the limitation instead of pretending a control worked.
 - `nf-audio-macos` creates a private system tap, a private aggregate and one IOProc that calls a Rust stereo processor. It also runs the exclusive room measurement, which suspends the live tap while it runs and restores it afterwards. See `rust/crates/nf-audio-macos/README.md`.
 
 ## Desktop shell
@@ -36,7 +36,7 @@ Tauri commands return `{ code, message, line? }` errors. User preferences live i
 
 ## Plugin
 
-`nf-plugin` is a CLAP built on a vendored, patched nih-plug. VST3 and AUv2 come from wrapping the CLAP with clap-wrapper. Heavy work, such as the filter bank and the response graph, runs on a worker thread, never in `process()`. The plugin and desktop exchange profiles as described in `docs/protocol/PLUGIN_IPC.md`.
+`nf-plugin` is a CLAP built on a vendored, patched nih-plug. VST3 and AUv2 come from wrapping the CLAP with clap-wrapper. Heavy work, such as the filter bank and the response graph, runs on a worker thread, never in `process()`. The plugin reads the desktop profile store files itself (`profiles/<id>.json` and `active.json`). The local endpoint in `docs/protocol/PLUGIN_IPC.md` carries only desktop status and the disable-systemwide action, not profiles.
 
 ## Live macOS audio path
 

@@ -16,7 +16,7 @@
   },
   {
     "q": "Does it need an account or send data anywhere?",
-    "a": "No. The desktop app has no account, telemetry, analytics, crash uploader or cloud dependency, and audio is processed in memory and never uploaded. The phone companion talks only to a desktop on the local network, with no cloud relay or telemetry.",
+    "a": "No. The desktop app has no account, telemetry, analytics, crash uploader or cloud dependency, and playback audio is processed in memory and never uploaded; room measurement recordings stay local until you clear them. The phone companion talks only to a desktop on the local network, with no cloud relay or telemetry.",
     "source": "README.md, SECURITY.md, mobile/README.md"
   },
   {
