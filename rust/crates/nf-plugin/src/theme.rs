@@ -405,11 +405,11 @@ impl Theme {
         let (series_correction, series_band) = match mode {
             ThemeMode::Dark => (
                 rgb(0xABABAB),
-                Color32::from_rgba_unmultiplied(0x9C, 0xA3, 0xAF, 0x1F),
+                Color32::from_rgba_unmultiplied(0xA3, 0xA3, 0xA3, 0x1F),
             ),
             ThemeMode::Light => (
                 rgb(0x616161),
-                Color32::from_rgba_unmultiplied(0x6B, 0x72, 0x80, 0x1A),
+                Color32::from_rgba_unmultiplied(0x72, 0x72, 0x72, 0x1A),
             ),
         };
 
