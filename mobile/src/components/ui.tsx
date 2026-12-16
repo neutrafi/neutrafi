@@ -326,7 +326,7 @@ export function Toggle({
           width: 28,
           height: 28,
           borderRadius: 14,
-          backgroundImage: theme.glass.thumb,
+          backgroundImage: value ? theme.glass.thumbOn : theme.glass.thumb,
           boxShadow: theme.glass.thumbShadow,
           transform: [{ translateX: value ? 20 : 0 }],
         }}

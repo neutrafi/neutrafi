@@ -13,7 +13,16 @@ const layers = (count: string) => count.split(/,(?![^(]*\))/).length;
 describe('Liquid Glass tokens', () => {
   it('defaults to Graphite', () => {
     expect(makeTheme('dark').accentName).toBe('Graphite');
-    expect(makeTheme('light').color.accent).toBe('#3A3A3C');
+    expect(makeTheme('light').color.accent).toBe('#111111');
+    expect(makeTheme('dark').color.accent).toBe('#FFFFFF');
+    expect(makeTheme('dark').color.base).toBe('#000000');
+    expect(makeTheme('light').color.base).toBe('#FFFFFF');
+  });
+
+  it('keeps the on knob visible on the white Graphite accent and light elsewhere', () => {
+    expect(makeTheme('dark', 'Graphite').glass.thumbOn).toContain('#3A3A3A');
+    expect(makeTheme('dark', 'Blue').glass.thumbOn).toContain('#FFFFFF');
+    expect(makeTheme('light', 'Graphite').glass.thumbOn).toContain('#FFFFFF');
   });
 
   for (const mode of modes) {

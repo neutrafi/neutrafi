@@ -20,7 +20,7 @@ export type AccentName = 'Graphite' | 'Blue' | 'Indigo' | 'Violet' | 'Pink' | 'A
 
 /** ACCENTS in 28-liquid-glass.mjs: [accent, second stop, label on accent] per mode. */
 export const ACCENTS: Record<AccentName, Record<ThemeMode, readonly [string, string, string]>> = {
-  Graphite: { dark: ['#E5E5EA', '#AEAEB2', '#1C1C1E'], light: ['#3A3A3C', '#8E8E93', '#FFFFFF'] },
+  Graphite: { dark: ['#FFFFFF', '#8A8A8A', '#111111'], light: ['#111111', '#8C8C8C', '#FFFFFF'] },
   Blue: { dark: ['#0A84FF', '#64D2FF', '#FFFFFF'], light: ['#007AFF', '#32ADE6', '#FFFFFF'] },
   Indigo: { dark: ['#6E6BFF', '#B38CFF', '#FFFFFF'], light: ['#5856D6', '#8E6BEF', '#FFFFFF'] },
   Violet: { dark: ['#BF5AF2', '#FF7AD9', '#FFFFFF'], light: ['#9A3FD0', '#D65BB5', '#FFFFFF'] },
@@ -79,6 +79,7 @@ export interface Theme {
     accentFill: string;
     accentShadow: string;
     thumb: string;
+    thumbOn: string;
     thumbShadow: string;
   };
   /** Status tint opacities: [fill top, fill bottom, rim]. */
@@ -159,27 +160,29 @@ const ELEVATION: Record<1 | 2 | 3, readonly ShadowLayer[]> = {
 /** BASE in 28-liquid-glass.mjs. */
 const BASE = {
   dark: {
-    ink: '#FFFFFF', ink2: '#D1D1D6', ink3: '#B4B4BA',
-    base: '#14151B', backdropTop: '#1D1F27', backdropBottom: '#0E0F13',
+    ink: '#FFFFFF', ink2: '#CFCFCF', ink3: '#A3A3A3',
+    base: '#000000', backdropTop: '#000000', backdropBottom: '#000000',
+    cardFill: '#FFFFFF',
     cardTop: 0.1, cardBot: 0.04, ctrlTop: 0.2, ctrlBot: 0.08,
     edgeTop: 0.42, edgeBot: 0.08,
-    barTop: '#2A2B33', barBot: '#1C1D23', barA: 0.95,
+    barTop: '#1F1F1F', barBot: '#121212', barA: 0.95,
     track: '#FFFFFF', trackA: 0.14,
-    good: '#30D158', warn: '#FFD60A', bad: '#FF453A',
-    live: '#4ADE80', warning: '#FFD60A', danger: '#FF8A80',
+    good: '#30D158', warn: '#F0C75E', bad: '#FF453A',
+    live: '#4ADE80', warning: '#F0C75E', danger: '#FF8A80',
     shadow: '#000000', shadowA: 0.55, glowK: 1, hi: 0.3,
     tint: [0.16, 0.08, 0.3] as const,
   },
   light: {
-    ink: '#1D1D1F', ink2: '#48484C', ink3: '#5A5A5F',
-    base: '#F4F5F9', backdropTop: '#FBFBFD', backdropBottom: '#E9EBF1',
+    ink: '#000000', ink2: '#3D3D3D', ink3: '#5C5C5C',
+    base: '#FFFFFF', backdropTop: '#FFFFFF', backdropBottom: '#FFFFFF',
+    cardFill: '#F7F7F7',
     cardTop: 0.82, cardBot: 0.5, ctrlTop: 0.96, ctrlBot: 0.7,
     edgeTop: 1, edgeBot: 0.4,
-    barTop: '#FFFFFF', barBot: '#F4F5F9', barA: 0.95,
+    barTop: '#FFFFFF', barBot: '#F7F7F7', barA: 0.95,
     track: '#000000', trackA: 0.08,
     good: '#248A3D', warn: '#C26A00', bad: '#D70015',
     live: '#1D7A35', warning: '#8A5A00', danger: '#C41A1A',
-    shadow: '#1A2550', shadowA: 0.28, glowK: 0.65, hi: 0.95,
+    shadow: '#000000', shadowA: 0.28, glowK: 0.65, hi: 0.95,
     tint: [0.12, 0.06, 0.22] as const,
   },
 };
@@ -200,7 +203,7 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
     ] as const;
   const spec = (k: number) => `inset 0px 1px 0px ${rgba('#FFFFFF', Math.min(1, b.hi * k))}`;
   // Light mode adds a 1 px outline from elevation 2 so glass reads on pale backdrops.
-  const outline = dark ? '' : `, 0px 0px 0px 1px ${rgba('#0B1430', 0.07)}`;
+  const outline = dark ? '' : `, 0px 0px 0px 1px ${rgba(b.shadow, 0.07)}`;
   const lift = (level: 1 | 2 | 3) => shadows(ELEVATION[level], b.shadow, b.shadowA) + (level >= 2 ? outline : '');
   const glow = (a: number, r: number, y = 0, color = accent) => `0px ${y}px ${r}px ${rgba(color, a * b.glowK)}`;
 
@@ -236,7 +239,7 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
       ].join(', '),
       card: {
         color: 'transparent',
-        fill: vgrad(alpha('#FFFFFF', b.cardTop), alpha('#FFFFFF', b.cardBot)),
+        fill: vgrad(alpha(b.cardFill, b.cardTop), alpha(b.cardFill, b.cardBot)),
         rim: rim(0.8),
         shadow: `${lift(2)}, ${spec(0.8)}`,
       },
@@ -258,7 +261,9 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
       },
       accentFill: vgrad(accentHi, accent),
       accentShadow: `${glow(0.5, 14, 5)}, 0px 1px 2px ${rgba(b.shadow, 0.25 * b.shadowA)}, inset 0px 1px 0px ${rgba('#FFFFFF', 0.35)}`,
-      thumb: vgrad('#FFFFFF', '#ECEEF3'),
+      thumb: vgrad('#FFFFFF', '#EEEEEE'),
+      // A white knob vanishes on the white track of a switch that is on.
+      thumbOn: dark && accentName === 'Graphite' ? vgrad('#3A3A3A', '#1C1C1C') : vgrad('#FFFFFF', '#EEEEEE'),
       thumbShadow: `0px 2px 5px ${rgba('#000000', 0.3)}, 0px 0px 1px ${rgba('#000000', 0.12)}`,
     },
     tint: b.tint,

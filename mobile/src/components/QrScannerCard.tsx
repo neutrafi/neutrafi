@@ -74,7 +74,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
               alignSelf: 'center',
               minHeight: 44,
               justifyContent: 'center',
-              backgroundImage: 'linear-gradient(180deg, #3A3B44E6, #1C1D23E6)',
+              backgroundImage: 'linear-gradient(180deg, #3B3B3BE6, #1D1D1DE6)',
               borderWidth: 1,
               borderTopColor: '#FFFFFF66',
               borderLeftColor: '#FFFFFF33',
@@ -96,7 +96,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
     <Card>
       <View style={[well(theme, theme.radius.tile), styles.qrFrame]}>
         <View style={styles.qrPaper}>
-          <DecorativeQr color="#14171B" />
+          <DecorativeQr color="#171717" />
         </View>
         <View style={styles.qrCorners} pointerEvents="none">
           <Corners color={theme.color.accentInk} />
@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
   },
   cameraFrame: {
     height: 260,
-    backgroundColor: '#0B0B0D',
+    backgroundColor: '#0B0B0B',
   },
   cameraOverlay: {
     position: 'absolute',
