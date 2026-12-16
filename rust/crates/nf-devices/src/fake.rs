@@ -101,6 +101,20 @@ impl FakeBackend {
         f(device)?;
         Ok(device.clone())
     }
+
+    fn update_app(&self, app: &str, f: impl Fn(&mut AudioProcess)) -> Result<(), DeviceError> {
+        let mut state = self.state.lock().expect("fake state");
+        let mut streams = state
+            .processes
+            .iter_mut()
+            .filter(|process| process.bundle_id.eq_ignore_ascii_case(app))
+            .peekable();
+        if streams.peek().is_none() {
+            return Err(DeviceError::NotFound(app.to_string()));
+        }
+        streams.for_each(f);
+        Ok(())
+    }
 }
 
 impl DeviceBackend for FakeBackend {
@@ -208,6 +222,14 @@ impl DeviceBackend for FakeBackend {
         self.capability.clone()
     }
 
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        self.update_app(app, |process| process.level = Some(percent))
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        self.update_app(app, |process| process.muted = Some(muted))
+    }
+
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
         let (sender, receiver) = mpsc::channel();
         let id = {
@@ -277,6 +299,8 @@ pub fn sample_process_with_object(
         running_output: true,
         running_input: false,
         object_id,
+        level: None,
+        muted: None,
     }
 }
 
@@ -312,6 +336,27 @@ mod tests {
         );
         drop(monitor);
         assert!(backend.with_state(|state| state.monitor_senders.is_empty()));
+    }
+
+    #[test]
+    fn app_level_reaches_every_stream_of_that_app_only() {
+        let backend = FakeBackend::default();
+        backend.set_processes(vec![
+            sample_process("player", "Player", 1),
+            sample_process("player", "Player", 2),
+            sample_process("browser", "Browser", 3),
+        ]);
+        backend.set_app_level("Player", 40).unwrap();
+        backend.set_app_mute("player", true).unwrap();
+        let levels: Vec<_> = backend
+            .list_audio_processes()
+            .unwrap()
+            .into_iter()
+            .map(|process| (process.level, process.muted))
+            .collect();
+        let changed = (Some(40), Some(true));
+        assert_eq!(levels, vec![changed, changed, (None, None)]);
+        assert!(backend.set_app_level("closed", 40).is_err());
     }
 
     #[test]

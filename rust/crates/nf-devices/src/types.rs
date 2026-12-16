@@ -147,6 +147,12 @@ pub struct AudioProcess {
     /// Zero means the backend could not read one (for example a fake list).
     #[serde(default)]
     pub object_id: u32,
+    /// Level in percent and mute from the system's own per-app mixer, where
+    /// the system has one. `None` when Neutrafi's engine holds them instead.
+    #[serde(default)]
+    pub level: Option<u32>,
+    #[serde(default)]
+    pub muted: Option<bool>,
 }
 
 impl AudioProcess {
@@ -168,7 +174,18 @@ pub struct ProcessAudioCapability {
     /// True when per-app peaks can lower other apps while a call app speaks.
     #[serde(default)]
     pub ducking: bool,
+    /// True when levels and mute live in the system's own per-app mixer and
+    /// are set through the backend, with or without Neutrafi's engine.
+    #[serde(default)]
+    pub system_mixer: bool,
+    /// Highest level in percent; above 100 makes an app louder.
+    #[serde(default = "unity_percent")]
+    pub max_level: u32,
     pub detail: Option<String>,
+}
+
+fn unity_percent() -> u32 {
+    100
 }
 
 impl ProcessAudioCapability {
@@ -179,6 +196,8 @@ impl ProcessAudioCapability {
             per_app_mute: false,
             exclusions: false,
             ducking: false,
+            system_mixer: false,
+            max_level: 100,
             detail: Some(detail.into()),
         }
     }
@@ -191,6 +210,8 @@ impl ProcessAudioCapability {
             per_app_mute: false,
             exclusions: false,
             ducking: false,
+            system_mixer: false,
+            max_level: 100,
             detail: Some(detail.into()),
         }
     }
@@ -203,6 +224,22 @@ impl ProcessAudioCapability {
             per_app_mute: false,
             exclusions: true,
             ducking: false,
+            system_mixer: false,
+            max_level: 100,
+            detail: Some(detail.into()),
+        }
+    }
+
+    /// The system has its own per-app mixer: level and mute, nothing else.
+    pub fn system_mixer(max_level: u32, detail: impl Into<String>) -> Self {
+        Self {
+            list_processes: true,
+            per_app_volume: true,
+            per_app_mute: true,
+            exclusions: false,
+            ducking: false,
+            system_mixer: true,
+            max_level,
             detail: Some(detail.into()),
         }
     }
@@ -215,6 +252,8 @@ impl ProcessAudioCapability {
             per_app_mute: true,
             exclusions: true,
             ducking: true,
+            system_mixer: false,
+            max_level: 100,
             detail: Some(detail.into()),
         }
     }

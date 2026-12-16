@@ -494,6 +494,8 @@ impl DeviceBackend for MacOsBackend {
                     running_output: item.running_output != 0,
                     running_input: item.running_input != 0,
                     object_id: item.object_id,
+                    level: None,
+                    muted: None,
                 })
                 .filter(|process| !process.bundle_id.is_empty())
                 .collect());

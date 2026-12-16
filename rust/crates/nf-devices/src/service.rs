@@ -35,6 +35,8 @@ impl Drop for DeviceMonitor {
     }
 }
 
+const NO_APP_MIXER: &str = "this system has no per-app mixer of its own";
+
 /// One audio backend. Implementations are cheap handles; every method is
 /// synchronous and may block briefly on CoreAudio.
 pub trait DeviceBackend: Send + Sync {
@@ -59,6 +61,17 @@ pub trait DeviceBackend: Send + Sync {
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError>;
 
     fn process_capability(&self) -> ProcessAudioCapability;
+
+    /// Set one app's level in the system's own mixer, in percent. `app` is an
+    /// [`AudioProcess::bundle_id`]; every stream of that app changes.
+    fn set_app_level(&self, _app: &str, _percent: u32) -> Result<(), DeviceError> {
+        Err(DeviceError::Unsupported(NO_APP_MIXER.to_string()))
+    }
+
+    /// Mute one app in the system's own mixer.
+    fn set_app_mute(&self, _app: &str, _muted: bool) -> Result<(), DeviceError> {
+        Err(DeviceError::Unsupported(NO_APP_MIXER.to_string()))
+    }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError>;
 }
