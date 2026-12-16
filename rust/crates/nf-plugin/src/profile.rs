@@ -374,13 +374,25 @@ pub fn desktop_profiles_dir() -> Option<PathBuf> {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        let base = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"))
-            })?;
+        let base = xdg_data_home(|name| std::env::var_os(name))?;
         Some(base.join(DESKTOP_APP_IDENTIFIER).join("profiles"))
     }
+}
+
+/// Base data dir on Linux and other Unixes. Relative XDG values are ignored,
+/// as the XDG spec and Tauri's path resolver do. Pure over `var` so the rules
+/// are tested on every host.
+#[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+fn xdg_data_home(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let absolute = |name| {
+        var(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if let Some(data) = absolute("XDG_DATA_HOME") {
+        return Some(data);
+    }
+    Some(PathBuf::from(var("HOME")?).join(".local/share"))
 }
 
 /// Validate a profile id before it is ever joined onto a path.
@@ -2335,5 +2347,28 @@ mod tests {
             with_target.result_db.iter().all(|value| *value <= 0.01),
             "played result must stay at or below 0 dB with headroom on"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn desktop_profiles_dir_ignores_a_relative_xdg_data_home() {
+        let base = |vars: &[(&str, &str)]| {
+            xdg_data_home(|name| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.into())
+            })
+        };
+        let home = ("HOME", "/home/ana");
+        assert_eq!(
+            base(&[("XDG_DATA_HOME", "/data"), home]).as_deref(),
+            Some(Path::new("/data"))
+        );
+        assert_eq!(
+            base(&[("XDG_DATA_HOME", "data"), home]).as_deref(),
+            Some(Path::new("/home/ana/.local/share"))
+        );
+        assert_eq!(base(&[("XDG_DATA_HOME", "data")]).as_deref(), None);
+        assert_eq!(base(&[]).as_deref(), None);
     }
 }
