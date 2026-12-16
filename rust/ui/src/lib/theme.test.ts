@@ -85,7 +85,7 @@ describe('theme math', () => {
     expect(zero['surface.base']).toBe('#FFFFFF')
     expect(hundred['surface.base']).toBe('#FFFFFF')
     expect(fifty['surface.base']).toBe('#FFFFFF')
-    expect(zero['border.default']).toBe('#00000024')
+    expect(zero['border.default']).toBe('#0000001F')
     expect(hundred['border.default']).toBe('#8A8A8A')
     expect(hundred['text.primary']).toBe('#000000')
     expect(Object.keys(fifty)).not.toContain('chart.series.corrected')

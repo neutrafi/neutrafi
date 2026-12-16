@@ -16,9 +16,9 @@
       (data-glass="native": macOS vibrancy, Windows 11 Mica) it is the
       translucent --nf-color-surface-window; otherwise, and under
       prefers-reduced-transparency, the solid --nf-color-surface-base.
-   2. Cards (.nf-card): a neutral tint gradient over the window, a light
-      rim (border) plus a 1 px inner specular line, and layered key + ambient
-      shadows. Light mode shadows are neutral with a 1 px outline.
+   2. Cards (.nf-card): a white tint gradient over the window, a light rim
+      (border) plus a 1 px inner specular line, and layered key + ambient
+      shadows. Light mode shadows have a 1 px outline.
    3. Controls (.nf-control): a stronger tint, same rim and lift.
    4. Accent pills (.nf-accent-fill): active tab, primary button, switch on.
    Recessed tracks (.nf-meter-track, sliders, segmented) use --nf-glass-track
@@ -214,23 +214,23 @@
   --nf-color-surface-base: #ffffff;
   --nf-color-surface-window: #ffffffd6;
   --nf-color-surface-raised: #ffffffb8;
-  --nf-color-surface-sunken: rgba(0, 0, 0, 0.06);
-  --nf-color-surface-overlay: #f7f7f7e6;
-  --nf-color-border-subtle: rgba(0, 0, 0, 0.09);
-  --nf-color-border-default: rgba(0, 0, 0, 0.14);
-  --nf-color-border-strong: rgba(0, 0, 0, 0.55);
+  --nf-color-surface-sunken: #0000000f;
+  --nf-color-surface-overlay: #ffffffd1;
+  --nf-color-border-subtle: #00000014;
+  --nf-color-border-default: #0000001f;
+  --nf-color-border-strong: #00000085;
   --nf-color-text-primary: #000000;
-  --nf-color-text-secondary: #3d3d3d;
-  --nf-color-text-tertiary: #5c5c5c;
+  --nf-color-text-secondary: #484848;
+  --nf-color-text-tertiary: #5a5a5a;
 
   /* Glass recipe (BASE.light). */
-  --nf-glass-card-top: rgba(247, 247, 247, 0.92);
-  --nf-glass-card-bottom: rgba(247, 247, 247, 0.78);
+  --nf-glass-card-top: rgba(255, 255, 255, 0.75);
+  --nf-glass-card-bottom: rgba(255, 255, 255, 0.5);
   --nf-glass-control-top: rgba(255, 255, 255, 0.96);
   --nf-glass-control-bottom: rgba(255, 255, 255, 0.72);
   --nf-glass-rim: rgba(255, 255, 255, 0.7);
   --nf-glass-spec: rgba(255, 255, 255, 0.76);
-  --nf-glass-track: rgba(0, 0, 0, 0.1);
+  --nf-glass-track: rgba(0, 0, 0, 0.08);
   --nf-glass-sheen: rgba(255, 255, 255, 0.35);
   --nf-glass-selected-top: #ffffff;
   --nf-glass-selected-bottom: rgba(255, 255, 255, 0.92);
@@ -238,7 +238,7 @@
   --nf-knob-well-top: rgba(0, 0, 0, 0.07);
   --nf-knob-well-bottom: rgba(255, 255, 255, 0.7);
   --nf-knob-disc-top: #ffffff;
-  --nf-knob-disc-bottom: #ededed;
+  --nf-knob-disc-bottom: #e9e9e9;
   --nf-knob-spec: 0.9;
   --nf-hover-brightness: 0.97;
   --nf-glow: color-mix(in srgb, var(--accent) 29%, transparent);
@@ -310,17 +310,17 @@
   --nf-accent-subtle: var(--accent-subtle);
   --nf-accent-focus: var(--accent-focus);
 
-  /* ELEVATION × neutral shadow + 1 px outline from level 2. */
+  /* ELEVATION × black at 0.28 + 1 px outline from level 2. */
   --nf-shadow-flat: 0 0 0 0 rgba(0, 0, 0, 0);
-  --nf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.13), 0 3px 10px rgba(0, 0, 0, 0.08);
+  --nf-shadow-1: 0 1px 2px rgba(0, 0, 0, 0.14), 0 3px 10px rgba(0, 0, 0, 0.1);
   --nf-shadow-2:
-    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.07), 0 10px 28px rgba(0, 0, 0, 0.1);
+    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.08), 0 10px 28px rgba(0, 0, 0, 0.13);
   --nf-shadow-3:
-    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.08), 0 14px 36px rgba(0, 0, 0, 0.11),
-    0 36px 80px rgba(0, 0, 0, 0.13);
+    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.1), 0 14px 36px rgba(0, 0, 0, 0.14),
+    0 36px 80px rgba(0, 0, 0, 0.17);
   --nf-shadow-4:
-    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.09), 0 18px 44px rgba(0, 0, 0, 0.11),
-    0 50px 120px rgba(0, 0, 0, 0.17);
+    0 0 0 1px rgba(0, 0, 0, 0.07), 0 1px 3px rgba(0, 0, 0, 0.11), 0 18px 44px rgba(0, 0, 0, 0.14),
+    0 50px 120px rgba(0, 0, 0, 0.22);
 }
 
 [data-theme='dark'],
@@ -333,21 +333,21 @@
   --nf-color-surface-window: #000000e6;
   --nf-color-surface-raised: #ffffff14;
   --nf-color-surface-sunken: #00000047;
-  --nf-color-surface-overlay: #121212e0;
+  --nf-color-surface-overlay: #121212d1;
   --nf-color-border-subtle: #ffffff1a;
   --nf-color-border-default: #ffffff29;
   --nf-color-border-strong: #ffffff6b;
   --nf-color-text-primary: #ffffff;
-  --nf-color-text-secondary: #cfcfcf;
-  --nf-color-text-tertiary: #a3a3a3;
+  --nf-color-text-secondary: #d1d1d1;
+  --nf-color-text-tertiary: #b4b4b4;
 
   /* Glass recipe (BASE.dark). */
-  --nf-glass-card-top: rgba(255, 255, 255, 0.085);
-  --nf-glass-card-bottom: rgba(255, 255, 255, 0.05);
+  --nf-glass-card-top: rgba(255, 255, 255, 0.08);
+  --nf-glass-card-bottom: rgba(255, 255, 255, 0.03);
   --nf-glass-control-top: rgba(255, 255, 255, 0.14);
   --nf-glass-control-bottom: rgba(255, 255, 255, 0.06);
-  --nf-glass-rim: rgba(255, 255, 255, 0.15);
-  --nf-glass-spec: rgba(255, 255, 255, 0.195);
+  --nf-glass-rim: rgba(255, 255, 255, 0.14);
+  --nf-glass-spec: rgba(255, 255, 255, 0.24);
   --nf-glass-track: rgba(255, 255, 255, 0.14);
   --nf-glass-sheen: rgba(255, 255, 255, 0);
   --nf-glass-selected-top: rgba(255, 255, 255, 0.3);
@@ -355,8 +355,8 @@
   --nf-inset-recess: inset 0 1px 2px rgba(0, 0, 0, 0.4);
   --nf-knob-well-top: rgba(0, 0, 0, 0.38);
   --nf-knob-well-bottom: rgba(255, 255, 255, 0.05);
-  --nf-knob-disc-top: #333333;
-  --nf-knob-disc-bottom: #141414;
+  --nf-knob-disc-top: #3d3d3d;
+  --nf-knob-disc-bottom: #1d1d1d;
   --nf-knob-spec: 0.2;
   --nf-hover-brightness: 1.12;
   --nf-glow: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -379,7 +379,7 @@
   --nf-color-feedback-live-surface: #13291c;
   --nf-color-feedback-measuring: #67d4e8;
   --nf-color-feedback-measuring-surface: #10262a;
-  --nf-color-feedback-warning: #f0c75e;
+  --nf-color-feedback-warning: #ffd60a;
   --nf-color-feedback-warning-surface: #2a2414;
   --nf-color-feedback-danger: #ff8a80;
   --nf-color-feedback-danger-surface: #2b1614;
@@ -390,7 +390,7 @@
   --nf-color-meter-peak: #ffffff;
   --nf-color-meter-hold: #d1d1d1;
   --nf-color-meter-headroom: #30d158;
-  --nf-color-meter-warn: #f0c75e;
+  --nf-color-meter-warn: #ffd60a;
   --nf-color-meter-clip: #ff453a;
   --nf-color-chart-canvas: transparent;
   --nf-color-chart-grid-minor: #ffffff12;
@@ -403,12 +403,12 @@
   --nf-color-chart-series-left: #2dd4bf;
   --nf-color-chart-series-right: #c084fc;
   --nf-color-chart-band-tolerance-fill: #9ca3af1f;
-  --nf-color-chart-band-tolerance-edge: #a3acbd;
+  --nf-color-chart-band-tolerance-edge: #ababab;
   --nf-color-chart-band-uncertainty-fill: #a78bfa1f;
   --nf-color-chart-band-uncertainty-edge: #c4b5fd;
 
   --accent: #ffffff;
-  --accent-2: #8a8a8a;
+  --accent-2: #aeaeae;
   --accent-hover: #ffffff;
   --accent-pressed: #e0e0e0;
   --accent-fg: #111111;
@@ -425,13 +425,8 @@
     0 1px 3px rgba(0, 0, 0, 0.22), 0 18px 44px rgba(0, 0, 0, 0.28), 0 50px 120px rgba(0, 0, 0, 0.44);
 }
 
-/* Black and white need a weaker glow than the colours, and a white knob would
-   vanish on the white track of a switch that is on. */
-[data-accent='graphite'] {
-  --nf-glow: rgba(0, 0, 0, 0.18);
-}
+/* A white knob would vanish on the white track of a switch that is on. */
 [data-mode='dark'][data-accent='graphite'] {
-  --nf-glow: rgba(255, 255, 255, 0.22);
   --nf-switch-knob-on: linear-gradient(180deg, #3a3a3a, #1c1c1c);
 }
 
@@ -2211,7 +2206,7 @@ textarea {
 }
 
 .nf-eq-node[data-selected='true'] {
-  border: 2px solid var(--accent-fg);
+  border: 2px solid #ffffff;
   background: var(--nf-accent-fill);
   box-shadow:
     0 0 14px var(--nf-glow),
