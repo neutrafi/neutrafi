@@ -164,7 +164,7 @@ export class MockServer {
       case 'switch_profile': {
         const profile = this.state.profiles.find((item) => item.id === message.payload.profileId);
         if (!profile) {
-          this.error(message.id, 'not_available', 'That profile is no longer on this Mac.', true);
+          this.error(message.id, 'not_available', 'That profile is no longer on this desktop.', true);
           return;
         }
         this.state.activeProfileId = profile.id;

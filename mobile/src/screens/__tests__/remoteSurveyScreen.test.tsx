@@ -229,7 +229,7 @@ describe('remote survey screens', () => {
         'results',
         {
           title: 'Results',
-          body: 'Open Neutrafi on your Mac for the graphs.',
+          body: 'Open Neutrafi on your desktop for the graphs.',
           lines: ['7 spots measured', 'Room modes at 42, 68 and 118 Hz', 'RT60 0.38 s'],
           spots: [
             { pointId: 'pt_1', label: 'Spot 1 · seat', excluded: false },

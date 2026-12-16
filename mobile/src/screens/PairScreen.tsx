@@ -138,8 +138,8 @@ export function PairScreen() {
             </>
           ) : (
             <>
-              <Title style={{ marginTop: 18 }}>Pair with your Mac</Title>
-              <Body muted>Open Neutrafi on your Mac and choose Pair phone.</Body>
+              <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
+              <Body muted>Open Neutrafi on your desktop and choose Pair phone.</Body>
 
               <QrScannerCard onScanned={onScanned} />
               {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}

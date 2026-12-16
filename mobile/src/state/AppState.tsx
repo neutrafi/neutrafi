@@ -58,6 +58,8 @@ interface AppContextValue {
   pairingError: string | null;
   pair: (options: PairOptions) => Promise<void>;
   forget: () => Promise<void>;
+  /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
+  reconnect: () => Promise<void>;
 
   surveyView: SurveyView;
   guidance: PositionGuidance | null;
@@ -328,7 +330,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setPairingError(null);
       const code = options.code?.trim() ?? '';
       if (!options.demo && !options.token && code.length > 0 && !/^[0-9]{6}$/.test(code)) {
-        setPairingError('Enter the six-digit code shown on your Mac.');
+        setPairingError('Enter the six-digit code shown on your desktop.');
         return;
       }
       if (!options.demo && !options.token && code.length === 0) {
@@ -374,6 +376,54 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     await session.forget().catch(() => undefined);
     await clearPairing(null);
   }, [clearPairing, session]);
+
+  const reconnect = useCallback(async () => {
+    let storedToken: string | null = null;
+    let storedSession: string | null = null;
+    let storedHost: string | null = null;
+    let storedPort: string | null = null;
+    let storedPin: string | null = null;
+    try {
+      [storedToken, storedSession, storedHost, storedPort, storedPin] = await Promise.all([
+        SecureStore.getItemAsync(TOKEN_KEY),
+        SecureStore.getItemAsync(SESSION_KEY),
+        SecureStore.getItemAsync(HOST_KEY),
+        SecureStore.getItemAsync(PORT_KEY),
+        SecureStore.getItemAsync(PIN_KEY),
+      ]);
+    } catch {
+      storedToken = null;
+    }
+    if (!storedToken || !storedHost || !storedPin) {
+      setPairingError(null);
+      setShowPair(true);
+      return;
+    }
+    const port = storedPort ? Number(storedPort) : undefined;
+    const options: PairOptions = {
+      token: storedToken,
+      sessionToken: storedSession ?? undefined,
+      host: storedHost,
+      port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
+      fingerprint: storedPin,
+    };
+    setPhase('connecting');
+    setNotice(null);
+    try {
+      const info = await session.connect(options);
+      await rememberPairing(info, options);
+      setDesktopName(info.desktopName);
+      setPhase('ready');
+    } catch (error) {
+      if (isPairingRefused(error)) {
+        await clearPairing(FORGOTTEN_REASON);
+        return;
+      }
+      // A network error never clears the saved pairing or opens the pair screen.
+      setPhase('ready');
+      setNotice('Could not reach your desktop. Check it is on the same local network.');
+    }
+  }, [clearPairing, rememberPairing, session]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -638,6 +688,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     pairingError,
     pair,
     forget,
+    reconnect,
     surveyView,
     guidance,
     remoteView: remote.view,

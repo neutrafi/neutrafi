@@ -415,7 +415,7 @@ impl RemoteBackend for DesktopRemoteBackend {
     ) -> Result<(), BackendError> {
         let manager = MANAGER
             .get()
-            .ok_or_else(|| BackendError::not_available("The survey is not open on the Mac."))?;
+            .ok_or_else(|| BackendError::not_available("The survey is not open on the desktop."))?;
         (manager.on_action)(&RemoteActionNotice {
             survey_id: survey_id.to_string(),
             action,

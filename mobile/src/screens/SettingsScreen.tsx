@@ -34,7 +34,7 @@ function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
 
 export function SettingsScreen() {
   const { theme } = useTheme();
-  const { desktopName, connection, openPair, forget, snapshot } = useApp();
+  const { desktopName, connection, forget, reconnect, snapshot, notice, clearNotice } = useApp();
   const [licencesOpen, setLicencesOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
 
@@ -71,7 +71,14 @@ export function SettingsScreen() {
           </Meta>
         </View>
         <View style={{ flexDirection: 'row', gap: 8 }}>
-          <Button label="Reconnect" variant="secondary" height={44} onPress={openPair} style={{ flex: 1 }} />
+          <Button
+            label={connection === 'connecting' ? 'Connecting…' : 'Reconnect'}
+            variant="secondary"
+            height={44}
+            disabled={connection === 'connecting'}
+            onPress={() => void reconnect()}
+            style={{ flex: 1 }}
+          />
           <Button
             label="Forget"
             variant="danger"
@@ -86,6 +93,12 @@ export function SettingsScreen() {
           />
         </View>
       </Card>
+
+      {notice ? (
+        <Pressable onPress={clearNotice} style={{ minHeight: 44, justifyContent: 'center' }}>
+          <Text style={{ color: theme.signal.warning, fontSize: 13 }}>{notice}</Text>
+        </Pressable>
+      ) : null}
 
       <Card style={{ gap: 6 }}>
         <Eyebrow>Licence</Eyebrow>
@@ -165,8 +178,9 @@ export function SettingsScreen() {
             <Title style={{ fontSize: 24 }}>Local protocol v{PROTOCOL_VERSION}</Title>
             <Meta>neutrafi.remote · docs/protocol/LOCAL_PROTOCOL.md</Meta>
             <Body style={{ fontSize: 14, lineHeight: 21 }}>
-              Discovery uses mDNS/DNS-SD `_neutrafi._tcp`. Pairing is a QR code or six-digit code, and the WebSocket transport is TLS with a pinned
-              certificate fingerprint. Messages are JSON with a version, request ids and server events.
+              Pairing is a QR code or manual address entry with the six-digit code; mDNS discovery is not built into this app yet. The
+              WebSocket transport is TLS with a pinned certificate fingerprint. Messages are JSON with a version, request ids and server
+              events.
             </Body>
             <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
               Control covers volume, mute, Correction, hold-to-bypass, profiles and state snapshots. Survey capture is 48 kHz mono f32 in chunks with

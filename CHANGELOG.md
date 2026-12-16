@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Settings Reconnect now connects again with the saved pairing instead of opening the pair screen, and the protocol panel says discovery is not built into the app; phone copy says desktop instead of Mac.
 - The phone refuses a desktop address outside the local network in QR and manual entry, including lookalike names, leading-zero IPv4 and IPv4-mapped IPv6.
 - The phone compares the desktop certificate pin in constant time as SHA-256 bytes, refuses a malformed pin, and Android now reports a mismatch as `pin_mismatch`.
 - The phone asks for microphone permission when you join a measurement on both iOS and Android, before live locating needs the stream.

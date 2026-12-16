@@ -268,7 +268,7 @@ export function surveyRemoteView(
         actions: ['remove_spot'],
         data: {
           title: 'Results',
-          body: 'Open Neutrafi on your Mac for the graphs.',
+          body: 'Open Neutrafi on your desktop for the graphs.',
           lines,
           spots: captured.map((point) => ({
             pointId: point.id,

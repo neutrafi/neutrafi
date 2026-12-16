@@ -82,7 +82,7 @@ export function HomeScreen() {
           <StatusBadge label={connection === 'connecting' ? 'Connecting' : 'Offline'} tone="neutral" />
         </View>
         <Card style={{ gap: 8 }}>
-          <SectionTitle>{connection === 'connecting' ? 'Connecting to your Mac…' : 'No desktop connected'}</SectionTitle>
+          <SectionTitle>{connection === 'connecting' ? 'Connecting to your desktop…' : 'No desktop connected'}</SectionTitle>
           <Body muted>Open Neutrafi on the same Wi-Fi network, then pair this phone.</Body>
           <Button label="Pair a desktop" height={48} onPress={openPair} style={{ marginTop: 4 }} />
         </Card>

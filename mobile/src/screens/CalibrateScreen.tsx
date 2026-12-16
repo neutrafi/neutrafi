@@ -121,7 +121,7 @@ export function CalibrateScreen() {
         <Title>Calibrate</Title>
         <Card style={{ gap: 10 }}>
           <SectionTitle>Pair a desktop first</SectionTitle>
-          <Body muted>A room survey runs on your Mac. Pair this phone to join it as a microphone.</Body>
+          <Body muted>A room survey runs on your desktop. Pair this phone to join it as a microphone.</Body>
           <Button label="Pair a desktop" height={48} onPress={openPair} />
         </Card>
       </Screen>
@@ -137,7 +137,7 @@ export function CalibrateScreen() {
         </View>
         <Card style={{ alignItems: 'center', gap: 10, paddingVertical: 28 }}>
           <StatusMark glyph="✓" color={theme.signal.live} ink={theme.color.live} />
-          <SectionTitle>The survey finished on your Mac.</SectionTitle>
+          <SectionTitle>The survey finished on your desktop.</SectionTitle>
           <Body muted style={{ textAlign: 'center' }}>
             Your captured points are safe. You can close this and return to Home.
           </Body>
@@ -201,7 +201,7 @@ export function CalibrateScreen() {
         <Pressable onPress={leaveSurvey} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: theme.color.inkSecondary, fontSize: 14, fontWeight: '500' }}>Disconnect</Text>
         </Pressable>
-        <Footnote>Captures stay on this phone and your Mac.</Footnote>
+        <Footnote>Captures stay on this phone and your desktop.</Footnote>
       </Screen>
     );
   }
@@ -338,7 +338,7 @@ export function CalibrateScreen() {
         </View>
       </Card>
 
-      <Footnote>Captures stay on this phone and your Mac. Nothing is uploaded.</Footnote>
+      <Footnote>Captures stay on this phone and your desktop. Nothing is uploaded.</Footnote>
 
       <Button label="Use anyway" height={52} onPress={joinSurvey} />
       <Button label="Cancel" variant="secondary" height={48} onPress={() => setTab('home')} />
