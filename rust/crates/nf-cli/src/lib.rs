@@ -1,5 +1,5 @@
 use anyhow::{bail, Context, Result};
-use clap::{Parser, Subcommand};
+use clap::Subcommand;
 use nf_apo::{export, parse};
 use nf_eq::{response_frequencies, EqEngine, GlobalEq, MAX_CHANNELS};
 use nf_headphone::import_file;
@@ -14,15 +14,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Parser)]
-#[command(name = "nf-eq", about = "Neutrafi global equalizer and profile tools")]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
 #[derive(Debug, Subcommand)]
-enum Command {
+pub enum ToolsCommand {
     /// Print the combined EQ magnitude response.
     Response {
         #[arg(long)]
@@ -80,13 +73,13 @@ enum Command {
 }
 
 #[derive(Debug, Subcommand)]
-enum ProfileCommand {
+pub enum ProfileCommand {
     /// Validate a Profile JSON file and print a summary.
     Validate { file: PathBuf },
 }
 
 #[derive(Debug, Subcommand)]
-enum TargetCommand {
+pub enum TargetCommand {
     /// Sample the authored Preference target curve.
     Sample {
         /// Low-shelf gain at 105 Hz, -6..+12 dB.
@@ -108,7 +101,7 @@ enum TargetCommand {
 }
 
 #[derive(Debug, Subcommand)]
-enum HeadphoneCommand {
+pub enum HeadphoneCommand {
     /// Import a ParametricEQ/GraphicEQ/CSV file into a new portable Profile.
     Import {
         /// User-supplied correction file.
@@ -164,109 +157,28 @@ struct TargetSampleDocument {
     points: Vec<TargetSamplePoint>,
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
-    match cli.command {
-        Command::Response {
-            config,
-            sample_rate,
-            points,
-            json,
-        } => {
-            let eq = load_config(config.as_deref())?;
-            let engine = EqEngine::new(sample_rate, 2, eq)?;
-            let frequencies = response_frequencies(20.0, 20_000.0, points.max(2));
-            let values = engine.response_curve(&frequencies);
-            if json {
-                let document = ResponseDocument {
-                    sample_rate,
-                    points: frequencies
-                        .iter()
-                        .copied()
-                        .zip(values.iter().copied())
-                        .map(|(hz, db)| ResponsePoint { hz, db })
-                        .collect(),
-                };
-                println!("{}", serde_json::to_string_pretty(&document)?);
-            } else {
-                println!("{:>10}  {:>8}", "Hz", "dB");
-                for (hz, db) in frequencies.iter().zip(values.iter()) {
-                    println!("{hz:>10.1}  {db:>8.2}");
-                }
-            }
-        }
-        Command::ProcessWav {
-            config,
-            input,
-            output,
-        } => {
-            let eq = load_config(config.as_deref())?;
-            let report = process_wav_file(&input, &output, &eq)?;
-            println!(
-                "{} frames, {} channels, {} Hz; peak {:.5} -> {:.5}",
-                report.frames,
-                report.channels,
-                report.sample_rate,
-                report.input_peak,
-                report.output_peak
-            );
-        }
-        Command::ApoToJson { input, output } => {
-            let text = fs::read_to_string(&input)
-                .with_context(|| format!("reading {}", input.display()))?;
-            let eq = parse(&text)?;
-            let json = serde_json::to_string_pretty(&eq)?;
-            fs::write(&output, json).with_context(|| format!("writing {}", output.display()))?;
-            println!("wrote {}", output.display());
-        }
-        Command::JsonToApo { input, output } => {
-            let json = fs::read_to_string(&input)
-                .with_context(|| format!("reading {}", input.display()))?;
-            let eq: GlobalEq = serde_json::from_str(&json)
-                .with_context(|| format!("parsing {}", input.display()))?;
-            eq.validate()?;
-            fs::write(&output, export(&eq))
-                .with_context(|| format!("writing {}", output.display()))?;
-            println!("wrote {}", output.display());
-        }
-        Command::Demo { output } => {
-            demo_file(&output)?;
-            println!("wrote {}", output.display());
-        }
-        Command::Profile { command } => match command {
-            ProfileCommand::Validate { file } => {
-                let profile = Profile::load(&file)
-                    .with_context(|| format!("validating {}", file.display()))?;
-                print_profile_summary(&profile);
-            }
-        },
-        Command::Target { command } => match command {
-            TargetCommand::Sample {
-                bass,
-                tilt,
-                treble,
+impl ToolsCommand {
+    /// Run one offline tool subcommand.
+    pub fn run(self) -> Result<()> {
+        match self {
+            ToolsCommand::Response {
+                config,
+                sample_rate,
                 points,
                 json,
             } => {
-                let params = TargetParams {
-                    bass_db: bass,
-                    tilt_db_at_20k: tilt,
-                    treble_db: treble,
-                };
-                params.validate().context("invalid target parameters")?;
+                let eq = load_config(config.as_deref())?;
+                let engine = EqEngine::new(sample_rate, 2, eq)?;
                 let frequencies = response_frequencies(20.0, 20_000.0, points.max(2));
-                let inputs: Vec<f64> = frequencies.iter().map(|hz| f64::from(*hz)).collect();
-                let values = sample(&params, &inputs);
+                let values = engine.response_curve(&frequencies);
                 if json {
-                    let document = TargetSampleDocument {
-                        bass_db: params.bass_db,
-                        tilt_db_at_20k: params.tilt_db_at_20k,
-                        treble_db: params.treble_db,
+                    let document = ResponseDocument {
+                        sample_rate,
                         points: frequencies
                             .iter()
                             .copied()
                             .zip(values.iter().copied())
-                            .map(|(hz, db)| TargetSamplePoint { hz, db })
+                            .map(|(hz, db)| ResponsePoint { hz, db })
                             .collect(),
                     };
                     println!("{}", serde_json::to_string_pretty(&document)?);
@@ -277,44 +189,128 @@ fn main() -> Result<()> {
                     }
                 }
             }
-        },
-        Command::Headphone { command } => match command {
-            HeadphoneCommand::Import {
-                file,
-                name,
-                out,
-                platform,
-                device_uid,
-                sample_rate,
-                channel_map,
+            ToolsCommand::ProcessWav {
+                config,
+                input,
+                output,
             } => {
-                let correction = import_file(&file, &name)
-                    .with_context(|| format!("importing {}", file.display()))?;
-                let profile = build_imported_profile(
+                let eq = load_config(config.as_deref())?;
+                let report = process_wav_file(&input, &output, &eq)?;
+                println!(
+                    "{} frames, {} channels, {} Hz; peak {:.5} -> {:.5}",
+                    report.frames,
+                    report.channels,
+                    report.sample_rate,
+                    report.input_peak,
+                    report.output_peak
+                );
+            }
+            ToolsCommand::ApoToJson { input, output } => {
+                let text = fs::read_to_string(&input)
+                    .with_context(|| format!("reading {}", input.display()))?;
+                let eq = parse(&text)?;
+                let json = serde_json::to_string_pretty(&eq)?;
+                fs::write(&output, json)
+                    .with_context(|| format!("writing {}", output.display()))?;
+                println!("wrote {}", output.display());
+            }
+            ToolsCommand::JsonToApo { input, output } => {
+                let json = fs::read_to_string(&input)
+                    .with_context(|| format!("reading {}", input.display()))?;
+                let eq: GlobalEq = serde_json::from_str(&json)
+                    .with_context(|| format!("parsing {}", input.display()))?;
+                eq.validate()?;
+                fs::write(&output, export(&eq))
+                    .with_context(|| format!("writing {}", output.display()))?;
+                println!("wrote {}", output.display());
+            }
+            ToolsCommand::Demo { output } => {
+                demo_file(&output)?;
+                println!("wrote {}", output.display());
+            }
+            ToolsCommand::Profile { command } => match command {
+                ProfileCommand::Validate { file } => {
+                    let profile = Profile::load(&file)
+                        .with_context(|| format!("validating {}", file.display()))?;
+                    print_profile_summary(&profile);
+                }
+            },
+            ToolsCommand::Target { command } => match command {
+                TargetCommand::Sample {
+                    bass,
+                    tilt,
+                    treble,
+                    points,
+                    json,
+                } => {
+                    let params = TargetParams {
+                        bass_db: bass,
+                        tilt_db_at_20k: tilt,
+                        treble_db: treble,
+                    };
+                    params.validate().context("invalid target parameters")?;
+                    let frequencies = response_frequencies(20.0, 20_000.0, points.max(2));
+                    let inputs: Vec<f64> = frequencies.iter().map(|hz| f64::from(*hz)).collect();
+                    let values = sample(&params, &inputs);
+                    if json {
+                        let document = TargetSampleDocument {
+                            bass_db: params.bass_db,
+                            tilt_db_at_20k: params.tilt_db_at_20k,
+                            treble_db: params.treble_db,
+                            points: frequencies
+                                .iter()
+                                .copied()
+                                .zip(values.iter().copied())
+                                .map(|(hz, db)| TargetSamplePoint { hz, db })
+                                .collect(),
+                        };
+                        println!("{}", serde_json::to_string_pretty(&document)?);
+                    } else {
+                        println!("{:>10}  {:>8}", "Hz", "dB");
+                        for (hz, db) in frequencies.iter().zip(values.iter()) {
+                            println!("{hz:>10.1}  {db:>8.2}");
+                        }
+                    }
+                }
+            },
+            ToolsCommand::Headphone { command } => match command {
+                HeadphoneCommand::Import {
+                    file,
                     name,
-                    correction,
+                    out,
                     platform,
                     device_uid,
                     sample_rate,
                     channel_map,
-                )?;
-                profile
-                    .save(&out)
-                    .with_context(|| format!("writing {}", out.display()))?;
-                println!(
-                    "wrote {} (profile {}, {} bands/points)",
-                    out.display(),
-                    profile.id,
-                    match &profile.correction {
-                        Correction::Headphone(correction) =>
-                            correction.bands.len() + correction.points.len(),
-                        _ => 0,
-                    }
-                );
-            }
-        },
+                } => {
+                    let correction = import_file(&file, &name)
+                        .with_context(|| format!("importing {}", file.display()))?;
+                    let profile = build_imported_profile(
+                        name,
+                        correction,
+                        platform,
+                        device_uid,
+                        sample_rate,
+                        channel_map,
+                    )?;
+                    profile
+                        .save(&out)
+                        .with_context(|| format!("writing {}", out.display()))?;
+                    println!(
+                        "wrote {} (profile {}, {} bands/points)",
+                        out.display(),
+                        profile.id,
+                        match &profile.correction {
+                            Correction::Headphone(correction) =>
+                                correction.bands.len() + correction.points.len(),
+                            _ => 0,
+                        }
+                    );
+                }
+            },
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn load_config(path: Option<&Path>) -> Result<GlobalEq> {

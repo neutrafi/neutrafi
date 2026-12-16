@@ -4,11 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Neutrafi global EQ command-line tool"
-
-[[bin]]
-name = "nf-eq"
-path = "src/main.rs"
+description = "Neutrafi offline EQ and profile tools library used by the neutrafi CLI"
 
 [dependencies]
 nf-eq.workspace = true
