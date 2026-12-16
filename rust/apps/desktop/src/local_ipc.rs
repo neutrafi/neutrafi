@@ -363,13 +363,18 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        std::env::temp_dir()
-            .join(format!(
-                "nf-local-ipc-{}-{unique}-{name}",
-                std::process::id()
-            ))
-            .join("run")
-            .join("test.sock")
+        // macOS TMPDIR is longer than a Unix socket path may be.
+        let base = if cfg!(target_os = "macos") {
+            PathBuf::from("/tmp")
+        } else {
+            std::env::temp_dir()
+        };
+        base.join(format!(
+            "nf-local-ipc-{}-{unique}-{name}",
+            std::process::id()
+        ))
+        .join("run")
+        .join("test.sock")
     }
 
     fn noop_handler() -> Handler {

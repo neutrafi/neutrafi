@@ -617,7 +617,13 @@ mod tests {
                 .duration_since(std::time::UNIX_EPOCH)
                 .expect("clock")
                 .as_nanos();
-            let root = std::env::temp_dir().join(format!(
+            // macOS TMPDIR is longer than a Unix socket path may be.
+            let base = if cfg!(target_os = "macos") {
+                PathBuf::from("/tmp")
+            } else {
+                std::env::temp_dir()
+            };
+            let root = base.join(format!(
                 "nf-control-ipc-{}-{unique}-{name}",
                 std::process::id()
             ));
