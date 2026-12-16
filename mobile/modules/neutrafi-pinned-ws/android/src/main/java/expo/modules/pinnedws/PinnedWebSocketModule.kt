@@ -153,7 +153,20 @@ class PinnedWebSocketModule : Module() {
   }
 }
 
-private class PinnedTrustManager(private val expectedPin: String) : X509TrustManager {
+private class PinMismatchException : CertificateException("pin_mismatch")
+
+private fun parsePin(fingerprint: String): ByteArray {
+  val match = Regex("^sha256:([0-9a-f]{64})$").matchEntire(fingerprint.lowercase())
+    ?: throw CertificateException("invalid_pin")
+  val hex = match.groupValues[1]
+  return ByteArray(32) { index ->
+    hex.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+  }
+}
+
+private class PinnedTrustManager(expectedPin: String) : X509TrustManager {
+  private val expected: ByteArray = parsePin(expectedPin)
+
   override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {
     throw CertificateException("Client certificates are not used by NFRP.")
   }
@@ -162,11 +175,8 @@ private class PinnedTrustManager(private val expectedPin: String) : X509TrustMan
     val certificate = chain?.firstOrNull()
       ?: throw CertificateException("The desktop did not present a certificate.")
     val digest = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
-    val pin = "sha256:" + digest.joinToString("") { byte ->
-      "%02x".format(byte.toInt() and 0xff)
-    }
-    if (pin != expectedPin) {
-      throw CertificateException("pin_mismatch")
+    if (!MessageDigest.isEqual(digest, expected)) {
+      throw PinMismatchException()
     }
   }
 
@@ -210,7 +220,19 @@ private class PinnedSocket(
 
         override fun onFailure(webSocket: WebSocket, error: Throwable, response: Response?) {
           if (!opened.get()) {
-            promise.reject("connection_failed", error.message ?: "The desktop did not accept TLS.", null)
+            val pinMismatch = generateSequence(error) { it.cause }.any {
+              it is PinMismatchException ||
+                (it is CertificateException && it.message == "pin_mismatch")
+            }
+            if (pinMismatch) {
+              promise.reject(
+                "pin_mismatch",
+                "The desktop certificate does not match the pairing pin. Re-pair on the desktop.",
+                null
+              )
+            } else {
+              promise.reject("connection_failed", error.message ?: "The desktop did not accept TLS.", null)
+            }
           }
           onClose(error.message ?: "closed")
         }

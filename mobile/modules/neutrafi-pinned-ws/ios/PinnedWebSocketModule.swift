@@ -119,9 +119,26 @@ public class PinnedWebSocketModule: Module {
   }
 }
 
+private func parsePin(_ fingerprint: String) -> [UInt8]? {
+  let normalized = fingerprint.lowercased()
+  guard normalized.hasPrefix("sha256:") else { return nil }
+  let hex = Array(normalized.dropFirst(7).utf8)
+  guard hex.count == 64 else { return nil }
+  let isHex = hex.allSatisfy { byte in
+    (byte >= 48 && byte <= 57) || (byte >= 97 && byte <= 102)
+  }
+  guard isHex else { return nil }
+  func nibble(_ byte: UInt8) -> UInt8 {
+    byte <= 57 ? byte - 48 : byte - 97 + 10
+  }
+  return stride(from: 0, to: 64, by: 2).map { index in
+    (nibble(hex[index]) << 4) | nibble(hex[index + 1])
+  }
+}
+
 private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
   private let id: String
-  private let expectedPin: String
+  private let expectedPinBytes: [UInt8]?
   private let emit: (String, [String: Any?]) -> Void
   private let stateLock = NSLock()
   private var session: URLSession?
@@ -133,12 +150,12 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
 
   init(id: String, fingerprint: String, emit: @escaping (String, [String: Any?]) -> Void) {
     self.id = id
-    self.expectedPin = fingerprint.lowercased()
+    self.expectedPinBytes = parsePin(fingerprint)
     self.emit = emit
   }
 
   func open(url: String, promise: Promise) {
-    guard expectedPin.range(of: #"^sha256:[0-9a-f]{64}$"#, options: .regularExpression) != nil else {
+    guard expectedPinBytes != nil else {
       promise.reject("invalid_argument", "The certificate pin must be sha256:<64 lowercase hex>.")
       return
     }
@@ -290,9 +307,17 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
       return
     }
     let data = SecCertificateCopyData(certificate) as Data
-    let digest = SHA256.hash(data: data)
-    let pin = "sha256:" + digest.map { String(format: "%02x", $0) }.joined()
-    if pin == expectedPin {
+    let digest = [UInt8](SHA256.hash(data: data))
+    guard let expected = expectedPinBytes else {
+      completionHandler(.cancelAuthenticationChallenge, nil)
+      rejectOnce(code: "invalid_argument", message: "The certificate pin must be sha256:<64 lowercase hex>.")
+      return
+    }
+    var difference: UInt8 = 0
+    for index in 0..<digest.count {
+      difference |= digest[index] ^ expected[index]
+    }
+    if digest.count == expected.count && difference == 0 {
       completionHandler(.useCredential, URLCredential(trust: trust))
     } else {
       completionHandler(.cancelAuthenticationChallenge, nil)
