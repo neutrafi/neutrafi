@@ -11,6 +11,7 @@ import {
   type ConfigSnapshot,
   type UserConfig,
 } from './configTypes'
+import type { ShortcutsState } from './shortcutsApi'
 import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
@@ -71,6 +72,7 @@ let mockEqId = 0
 const MOCK_CONFIG_KEY = 'neutrafi.mock.config.v1'
 let mockConfig: UserConfig | null = null
 let mockConfigProblem: ConfigProblem | null = null
+let mockShortcutErrors: Record<string, string> = {}
 
 function cloneConfigValue<T>(value: T): T {
   return structuredClone(value)
@@ -91,6 +93,7 @@ function loadMockConfig(): UserConfig {
         outputs: { ...defaults.outputs, ...stored.outputs },
         volume_keys: { ...defaults.volume_keys, ...stored.volume_keys },
         apps: { ...defaults.apps, ...stored.apps },
+        shortcuts: { ...defaults.shortcuts, ...stored.shortcuts },
       }
       return mockConfig
     }
@@ -122,6 +125,12 @@ function mockConfigSnapshot(): ConfigSnapshot {
 /** Test hook: make the preview's config file look invalid. */
 export function mockSetConfigProblem(problem: ConfigProblem | null): void {
   mockConfigProblem = problem
+}
+
+/** Test hook: give one shortcut row a registration error in the preview. */
+export function mockSetShortcutError(keys: string, error: string | null): void {
+  if (error === null) delete mockShortcutErrors[keys]
+  else mockShortcutErrors = { ...mockShortcutErrors, [keys]: error }
 }
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
@@ -549,6 +558,7 @@ export function resetMockBackend(): void {
   mockEqId = 0
   mockConfig = null
   mockConfigProblem = null
+  mockShortcutErrors = {}
   try {
     window.localStorage.removeItem(MOCK_CONFIG_KEY)
   } catch {
@@ -1036,12 +1046,28 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
         case 'apps':
           next.apps = { ...next.apps, ...(value as unknown as UserConfig['apps']) }
           break
+        case 'shortcuts':
+          next.shortcuts = { ...(value as unknown as UserConfig['shortcuts']) }
+          break
         default:
           mockError('config.unknown_section', `Unknown config section \`${section}\`.`)
       }
       saveMockConfig(next)
       return mockConfigSnapshot() as T
     }
+    case 'shortcuts_state': {
+      const shortcuts = Object.entries(loadMockConfig().shortcuts)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([keys, command]) => ({
+          keys,
+          command,
+          trigger: keys,
+          error: mockShortcutErrors[keys] ?? null,
+        }))
+      return { supported: true, reason: null, shortcuts } as ShortcutsState as T
+    }
+    case 'shortcuts_pause':
+      return undefined as T
     case 'config_open':
       return undefined as T
     case 'get_state':

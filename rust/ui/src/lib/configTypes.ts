@@ -44,6 +44,7 @@ export interface UserConfig {
   outputs: OutputsConfig
   volume_keys: VolumeKeysConfig
   apps: AppsConfig
+  shortcuts: Record<string, string>
 }
 
 export interface ConfigProblem {
@@ -92,5 +93,6 @@ export function defaultUserConfig(): UserConfig {
       talk_apps: [...DEFAULT_TALK_APPS],
       excluded_apps: [],
     },
+    shortcuts: {},
   }
 }
