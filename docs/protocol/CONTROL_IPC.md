@@ -106,7 +106,7 @@ omit `id`.
 | `status` | `{ "version": string, "output": { "id": string, "name": string } \| null, "volume": { "level": number (0..1), "percent": number (0..100), "path": string }, "mute": boolean, "correction": { "enabled": boolean, "bypassed": boolean }, "activeProfile": { "id": string, "name": string } \| null, "engine": { "running": boolean, "sampleRate": number, "bufferFrames": number, "message": string } }` |
 | `output.list` | `{ "activeId": string \| null, "outputs": [{ "id": string, "name": string, "active": boolean }] }` — connected output devices in backend listing order |
 | `profile.list` | `{ "profiles": [{ "id": string, "name": string, "kind": string, "meta": string }], "activeId": string \| null }` |
-| `app.list` | `{ "apps": [{ "id": string, "name": string, "level": number (0..100), "muted": boolean, "status": string }], "perAppVolume": boolean, "perAppMute": boolean, "detail": string \| null }` |
+| `app.list` | `{ "apps": [{ "id": string, "name": string, "level": number (0..maxLevel), "muted": boolean, "status": string }], "perAppVolume": boolean, "perAppMute": boolean, "detail": string \| null }` |
 
 ### Actions
 
@@ -132,7 +132,7 @@ stable id used by the CLI and by future global shortcuts.
 | `correction.off` | none | same |
 | `correction.toggle` | none | same |
 | `profile.use` | `target`: Profile name or id | `{ "profile": { "id", "name" } }` |
-| `app.volume` | `app`: app name or identifier, `percent`: 0–100 | `{ "app": { "id", "name", "level", "muted" } }` |
+| `app.volume` | `app`: app name or identifier, `percent`: 0–200 (clamped to the platform maximum) | `{ "app": { "id", "name", "level", "muted" } }` |
 | `app.mute.on` | `app`: app name or identifier | same |
 | `app.mute.off` | `app`: app name or identifier | same |
 | `app.mute.toggle` | `app`: app name or identifier | same |
@@ -141,7 +141,13 @@ stable id used by the CLI and by future global shortcuts.
 
 A target name resolves as: exact id first, then a case-insensitive exact
 name, then a unique case-insensitive part of a name. An ambiguous target is
-an error that lists every match. `output.next` and `output.previous` walk the
+an error that lists every match. App identifiers are 1 to 256 characters with
+no control characters and no space at either end, such as `spotify.exe`,
+`firefox` or `Some App.exe`. `app.list` and `app.volume`/`app.mute.*` include
+playing apps even without a saved level; a hidden app is still reachable by its
+exact identifier. The platform maximum is 200 percent on macOS, 150 on Linux and
+100 on Windows; on Linux the system mixer applies a boost above 100 percent itself,
+without Neutrafi's limiter. Changes outside the app emit `apps://changed`. `output.next` and `output.previous` walk the
 connected outputs in backend listing order and wrap around. `window.show`
 shows and focuses the main window. `app.quit` uses the same quit path as the
 tray, including the survey confirmation dialog when a survey is running; the
@@ -165,7 +171,7 @@ the tray item does. A refused start replies with `audio.start`.
 | `hello_required` | A message other than `hello` arrived first. |
 | `version_unsupported` | The `hello` version is not supported. |
 | `invalid_message` | The line is not valid JSON, is missing a required field, or has an unknown `type`, query or action shape. |
-| `invalid_params` | A known action has invalid parameter values (empty or overlong target, volume outside 0–100, step outside 1–100). |
+| `invalid_params` | A known action has invalid parameter values (empty or overlong target, volume outside 0–100, app level outside 0–200, step outside 1–100). |
 | `message_too_large` | The line exceeded 8192 bytes. |
 
 Action failures pass through the desktop command error code and message,

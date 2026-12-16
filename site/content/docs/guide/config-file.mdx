@@ -64,9 +64,11 @@ priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builti
 | `ducking` | `true` | Boolean |
 | `duck_level` | `35` | Integer 0–100 |
 | `talk_apps` | `us.zoom.xos`, `com.apple.FaceTime`, `com.microsoft.teams2`, `com.microsoft.teams` | Array of non-empty app identifiers |
+| `pinned_apps` | `[]` | Array of tables with `name` and `identifier`; kept in the Apps list when not playing |
+| `hidden_apps` | `[]` | Array of tables with `name` and `identifier`; left out of the Apps list |
 | `excluded_apps` | `[]` | Array of tables with `name` and `identifier` |
 
-An `excluded_apps` entry has a display `name` and an app `identifier` such as `com.cockos.reaper`. Each entry can also be written as a `[[apps.excluded_apps]]` table. Identifiers need a dot and may use letters, digits, `.`, `_` and `-`.
+An entry in `pinned_apps`, `hidden_apps` or `excluded_apps` has a display `name` and an app `identifier` such as `com.cockos.reaper`, `spotify.exe` or `Some App.exe`. Each entry can also be written as a `[[apps.<key>]]` table. An app identifier is 1 to 256 characters with no control characters and no space at either end. Pinning an app removes it from `hidden_apps`; hiding it removes it from `pinned_apps`.
 
 ### `[shortcuts]`
 
@@ -88,7 +90,7 @@ Queries, `tools` and flags that are not an action are refused; `quit` is allowed
 
 The app reads the file again and saves only the values that changed since it last loaded, so edits already on disk are kept. Comments, key order and unknown keys stay in the file. Settings › General lists unknown keys as a warning, so a typing mistake is easy to spot. Saves are atomic, keep the file's permissions and keep a symlink by writing to its target.
 
-Valid hand edits apply live: the theme changes in every open window, ducking and exclusions reach the audio engine, volume keys turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
+Valid hand edits apply live: the theme changes in every open window, ducking, pinned, hidden and excluded apps reach the Apps list and the audio engine, volume keys turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
 
 ## Invalid files
 
