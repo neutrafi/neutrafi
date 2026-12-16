@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Your preferences now live in one file you can edit by hand, `config.toml` (`~/.config/neutrafi/` on Linux and macOS, `%APPDATA%\neutrafi\` on Windows). Edits apply at once, the app keeps your comments, and it never overwrites a file with a mistake in it. Settings › General shows the path, an Open button and any mistake with its line. Preferences saved by earlier builds start again from the defaults.
 - Speaker calibration is one flow for everyone instead of Quick or Detailed. You choose "Just my seat" or "Whole sofa", can stop after 5 spots and measure up to 15, and pick a correction strength (Gentle, Normal or Strong). Unfinished surveys from the old flow resume where their step still exists.
 - Setup is one card of what was found automatically: microphone, output, channels and timing. Change opens every picker in one sheet. The Calibrate hub leads with Calibrate speakers and an optional card for pairing the phone, which shows the pairing QR and code in place.
 - Set your levels walks one prompt at a time (volume, mic gain on an interface, test sound) and names one fix when the level is off. When a USB mic clips, the test sound and the sweeps play quieter by themselves.
