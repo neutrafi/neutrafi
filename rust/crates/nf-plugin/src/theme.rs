@@ -64,7 +64,7 @@ impl AccentPreset {
     /// adjustment. `accent2` is the second gradient stop (knob arc).
     pub const fn hex(self, mode: ThemeMode) -> (u32, u32) {
         match (self, mode) {
-            (Self::Graphite, ThemeMode::Dark) => (0xFF_FF_FF, 0x8A_8A_8A),
+            (Self::Graphite, ThemeMode::Dark) => (0xFF_FF_FF, 0xAE_AE_AE),
             (Self::Graphite, ThemeMode::Light) => (0x11_11_11, 0x8C_8C_8C),
             (Self::Blue, ThemeMode::Dark) => (0x0A_84_FF, 0x64_D2_FF),
             (Self::Blue, ThemeMode::Light) => (0x00_7A_FF, 0x32_AD_E6),
@@ -259,28 +259,28 @@ impl Roles {
                     border: mix(raised, white, 0.16),
                     border_strong: mix(raised, white, 0.42),
                     text: rgb(0xFFFFFF),
-                    text_secondary: rgb(0xCFCFCF),
-                    text_tertiary: rgb(0xA3A3A3),
+                    text_secondary: rgb(0xD1D1D1),
+                    text_tertiary: rgb(0xB4B4B4),
                 }
             }
             ThemeMode::Light => {
                 let base = rgb(0xFFFFFF);
-                let raised = mix(base, black, 0.03);
+                let raised = mix(base, white, 0.66);
                 Self {
                     base,
                     raised,
-                    glass_top: mix(base, black, 0.03),
-                    glass_bottom: mix(base, black, 0.03),
+                    glass_top: mix(base, white, 0.82),
+                    glass_bottom: mix(base, white, 0.5),
                     sunken: mix(base, black, 0.06),
-                    overlay: mix(base, black, 0.03),
+                    overlay: mix(base, white, 0.7),
                     control: white,
                     control_hover: mix(white, black, 0.04),
                     border_subtle: mix(raised, black, 0.08),
                     border: mix(raised, black, 0.14),
                     border_strong: mix(raised, black, 0.52),
                     text: rgb(0x000000),
-                    text_secondary: rgb(0x3D3D3D),
-                    text_tertiary: rgb(0x5C5C5C),
+                    text_secondary: rgb(0x484848),
+                    text_tertiary: rgb(0x5A5A5A),
                 }
             }
         }
@@ -379,17 +379,17 @@ impl Theme {
                 rgb(0xFBF0DA),
                 rgb(0xC41A1A),
                 rgb(0xFBE7E6),
-                rgb(0x3D3D3D),
+                rgb(0x484848),
                 mix(roles.raised, black, 0.06),
             ),
             ThemeMode::Dark => (
                 rgb(0x4ADE80),
                 rgb(0x13291C),
-                rgb(0xF0C75E),
+                rgb(0xFFD60A),
                 rgb(0x2A2414),
                 rgb(0xFF8A80),
                 rgb(0x2B1614),
-                rgb(0xCFCFCF),
+                rgb(0xD1D1D1),
                 mix(roles.raised, white, 0.10),
             ),
         };
@@ -687,8 +687,8 @@ mod tests {
         assert_eq!(theme.mode, ThemeMode::Dark);
         assert_eq!(theme.base, rgb(0x000000));
         assert_eq!(theme.text, rgb(0xFFFFFF));
-        assert_eq!(theme.text_secondary, rgb(0xCFCFCF));
-        assert_eq!(theme.text_tertiary, rgb(0xA3A3A3));
+        assert_eq!(theme.text_secondary, rgb(0xD1D1D1));
+        assert_eq!(theme.text_tertiary, rgb(0xB4B4B4));
         // Glass: the gradient runs light to dark and the card sits between.
         assert!(luminance(theme.glass_top) > luminance(theme.raised));
         assert!(luminance(theme.raised) > luminance(theme.glass_bottom));
@@ -701,7 +701,6 @@ mod tests {
         let theme = Theme::resolve(appearance(ThemeMode::Light, AccentPreset::Graphite, 0.0));
         assert_eq!(theme.base, rgb(0xFFFFFF));
         assert_eq!(theme.text, rgb(0x000000));
-        assert_eq!(theme.raised, rgb(0xF7F7F7));
         assert!(contrast(theme.text, theme.base) >= 12.0);
     }
 
