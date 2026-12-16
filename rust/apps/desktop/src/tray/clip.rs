@@ -1,9 +1,11 @@
 //! Output clip state for the tray and the UI.
 //!
-//! The live chain only bumps a counter (one relaxed atomic add per clipped
-//! block). A control-side thread polls it, holds Clip for [`HOLD`] after the
-//! last clipped block it saw, and reports each change: the tray re-renders and
-//! every window gets [`CLIP_EVENT`] with the new state.
+//! The live chain bumps a counter (one relaxed atomic add) for a block whose
+//! pre-limiter signal reaches full scale while the chain input stays at or
+//! below full scale, so an EQ or tone boost still shows Clipping but an app
+//! boosted above 100 percent does not. A control-side thread polls it, holds
+//! Clip for [`HOLD`] after the last counted block, and reports each change:
+//! the tray re-renders and every window gets [`CLIP_EVENT`] with the new state.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;

@@ -21,12 +21,13 @@
 //! change) resets filter memory; the 10 ms headroom ramp is unaffected.
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
-//! tone and before the safety clip, so the clip still bounds any boost it
+//! tone and before the limiter, so the limiter still bounds any boost it
 //! makes. While no override is active it is skipped entirely.
 //!
-//! Clip metering: after the software volume, a block with any sample at or
-//! past full scale bumps a shared counter (one relaxed atomic add, nothing
-//! else). The tray polls it and latches the Clip state on the control side.
+//! Clip metering: a block whose pre-limiter signal reaches full scale while the
+//! chain input stays at or below full scale bumps a shared counter (one
+//! relaxed atomic add). App boosts above input full scale do not count. The tray
+//! polls it and latches the Clip state on the control side.
 
 use crate::check_commands::CheckPacket;
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
@@ -242,6 +243,36 @@ fn safety_clip(sample: f32) -> f32 {
     }
 }
 
+/// Stereo-linked peak limiter with an instant attack and 100 ms release.
+const LIMITER_CEILING: f32 = 0.999;
+
+fn limit_samples(gain: &mut f32, release: f32, samples: &mut [f32]) {
+    for frame in samples.chunks_exact_mut(2) {
+        let left = if frame[0].is_finite() { frame[0] } else { 0.0 };
+        let right = if frame[1].is_finite() { frame[1] } else { 0.0 };
+        let peak = left.abs().max(right.abs());
+        let wanted = if peak > 1.0 {
+            LIMITER_CEILING / peak
+        } else {
+            1.0
+        };
+        let step = (1.0 - *gain) * release;
+        let next = *gain + step;
+        // f32 rounding stalls the release a few ULP below 1.0; snap once it stops moving.
+        *gain = if step > 0.0 && next == *gain {
+            1.0
+        } else {
+            next
+        };
+        if *gain > 0.99999 {
+            *gain = 1.0;
+        }
+        *gain = (*gain).min(wanted);
+        frame[0] = safety_clip(left * *gain);
+        frame[1] = safety_clip(right * *gain);
+    }
+}
+
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
@@ -253,6 +284,8 @@ pub struct LiveChain {
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
     check: CheckStage,
+    limiter_gain: f32,
+    limiter_release: f32,
     volume: SoftwareVolume,
     clip_blocks: Arc<AtomicU32>,
 }
@@ -275,6 +308,8 @@ impl LiveChain {
             headroom: runtime.headroom,
             scratch: Vec::new(),
             check: CheckStage::new(runtime.check),
+            limiter_gain: 1.0,
+            limiter_release: 0.0,
             volume: SoftwareVolume::new(
                 runtime.software_volume,
                 runtime.software_muted,
@@ -305,6 +340,12 @@ impl LiveChain {
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
         self.check.prepare(rate);
+        self.limiter_release = if sample_rate.is_finite() && sample_rate > 0.0 {
+            1.0 - (-1.0 / (0.1 * sample_rate as f32)).exp()
+        } else {
+            0.0
+        };
+        self.limiter_gain = 1.0;
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
     }
@@ -330,19 +371,37 @@ impl LiveChain {
         }
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> tone -> Check -> safety
-    /// -> software volume -> output. An oversized block fails open: it passes
-    /// through with only the software volume. Either way the output is metered
-    /// for clipping.
+    /// Apps -> Correction (with per-branch headroom) -> tone -> Check ->
+    /// limiter -> software volume -> output. An oversized scratch fails open,
+    /// passing through the limiter and software volume. Either way the output
+    /// is metered for clipping.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let count = frames * 2;
         if count > self.scratch.len() {
-            output[..count].copy_from_slice(&input[..count]);
+            let mut input_over = false;
+            for (out, sample) in output[..count].iter_mut().zip(&input[..count]) {
+                *out = *sample;
+                if sample.abs() > 1.0 {
+                    input_over = true;
+                }
+            }
+            let pre_limiter_full = reaches_full_scale(&output[..count]);
+            limit_samples(
+                &mut self.limiter_gain,
+                self.limiter_release,
+                &mut output[..count],
+            );
             self.volume.apply(&mut output[..count]);
-            self.meter_clip(&output[..count]);
+            self.meter_clip(pre_limiter_full && !input_over);
             return;
         }
-        self.scratch[..count].copy_from_slice(&input[..count]);
+        let mut input_over = false;
+        for (dst, sample) in self.scratch[..count].iter_mut().zip(&input[..count]) {
+            *dst = *sample;
+            if sample.abs() > 1.0 {
+                input_over = true;
+            }
+        }
         self.adopt_published();
         let bypassed = self.bypassed.load(Ordering::Relaxed);
         let _ = process_chain(
@@ -353,14 +412,20 @@ impl LiveChain {
             &mut self.scratch[..count],
         );
         self.check.process(&mut self.scratch[..count]);
+        let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
+        limit_samples(
+            &mut self.limiter_gain,
+            self.limiter_release,
+            &mut self.scratch[..count],
+        );
         self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
-        self.meter_clip(&output[..count]);
+        self.meter_clip(pre_limiter_full && !input_over);
     }
 
-    /// Count a block that reaches full scale. Real-time safe: one atomic add.
-    fn meter_clip(&self, output: &[f32]) {
-        if reaches_full_scale(output) {
+    /// Count one overshooting block. Real-time safe: one relaxed atomic add.
+    fn meter_clip(&self, hit: bool) {
+        if hit {
             self.clip_blocks.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -556,6 +621,137 @@ mod tests {
             ARMED.with(|a| a.set(false));
             assert_eq!(COUNT.with(Cell::get), 0, "allocation in update {i}");
         }
+
+        let loud = vec![2.0_f32; 1024];
+        COUNT.with(|c| c.set(0));
+        ARMED.with(|a| a.set(true));
+        chain.process(&loud, &mut output, 512);
+        ARMED.with(|a| a.set(false));
+        assert_eq!(COUNT.with(Cell::get), 0, "allocation in limited block");
+    }
+
+    #[test]
+    fn limiter_is_bit_identical_inside_full_scale() {
+        let mut input = Vec::new();
+        for frame in 0..256 {
+            let left = (frame as f32 * 0.01).sin() * 0.9;
+            let right = (frame as f32 * 0.02).cos() * 0.9;
+            input.extend_from_slice(&[left, right]);
+        }
+        let mut output = input.clone();
+        let mut gain = 1.0;
+        limit_samples(&mut gain, 0.0, &mut output);
+        assert_eq!(output, input);
+        assert_eq!(gain, 1.0);
+    }
+
+    #[test]
+    fn limiter_bounds_a_two_times_sine_with_low_distortion() {
+        const RATE: f32 = 48_000.0;
+        let frames = RATE as usize;
+        let mut signal = Vec::with_capacity(frames * 2);
+        for frame in 0..frames {
+            let t = frame as f32 / RATE;
+            let value = 2.0 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
+            signal.extend_from_slice(&[value, value]);
+        }
+        let release = 1.0 - (-1.0 / (0.1 * RATE)).exp();
+        let mut limited = signal.clone();
+        let mut gain = 1.0;
+        limit_samples(&mut gain, release, &mut limited);
+        assert!(limited.iter().all(|sample| sample.abs() <= 1.0));
+
+        let clipped: Vec<f32> = signal
+            .iter()
+            .map(|sample| sample.clamp(-1.0, 1.0))
+            .collect();
+        let start = (RATE * 0.05) as usize;
+        let count = frames - start;
+        let harmonic = |samples: &[f32], frequency: f64| -> f64 {
+            let mut real = 0.0;
+            let mut imaginary = 0.0;
+            for index in 0..count {
+                let time = (start + index) as f64 / RATE as f64;
+                let angle = 2.0 * std::f64::consts::PI * frequency * time;
+                let value = samples[(start + index) * 2] as f64;
+                real += value * angle.cos();
+                imaginary += value * angle.sin();
+            }
+            2.0 * (real * real + imaginary * imaginary).sqrt() / count as f64
+        };
+        let thd = |samples: &[f32]| -> f64 {
+            let fundamental = harmonic(samples, 1_000.0);
+            let mut power = 0.0;
+            for multiple in 2..=10 {
+                let amplitude = harmonic(samples, 1_000.0 * multiple as f64);
+                power += amplitude * amplitude;
+            }
+            power.sqrt() / fundamental
+        };
+        let limited_thd = thd(&limited);
+        let clipped_thd = thd(&clipped);
+        assert!(limited_thd < 0.05, "limited THD {limited_thd}");
+        assert!(
+            clipped_thd > 0.2,
+            "hard clip THD {clipped_thd} proves the difference"
+        );
+    }
+
+    #[test]
+    fn limiter_uses_the_same_gain_for_both_channels() {
+        let release = 1.0 - (-1.0 / (0.1 * 48_000.0_f32)).exp();
+        let mut input = Vec::new();
+        for _ in 0..128 {
+            input.extend_from_slice(&[2.0_f32, 0.5_f32]);
+        }
+        let mut output = input.clone();
+        let mut gain = 1.0;
+        limit_samples(&mut gain, release, &mut output);
+        for frame in output.chunks_exact(2) {
+            assert!((frame[0] - frame[1] * 4.0).abs() < 1e-5);
+            assert!(frame[0].abs() <= 1.0 && frame[1].abs() <= 1.0);
+        }
+    }
+
+    #[test]
+    fn limiter_releases_to_unity_after_a_burst() {
+        let release = 1.0 - (-1.0 / (0.1 * 48_000.0_f32)).exp();
+        let mut gain = 1.0;
+        let mut burst = vec![1.2_f32; 480];
+        limit_samples(&mut gain, release, &mut burst);
+        assert!(gain < 1.0, "burst gain {gain}");
+        let mut silence = vec![0.0_f32; 48_000 * 2];
+        limit_samples(&mut gain, release, &mut silence);
+        assert_eq!(gain, 1.0);
+    }
+
+    #[test]
+    fn limiter_turns_non_finite_samples_into_silence() {
+        let mut input = vec![
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+            f32::INFINITY,
+            -f32::INFINITY,
+        ];
+        let mut gain = 1.0;
+        limit_samples(&mut gain, 0.0, &mut input);
+        assert_eq!(input, vec![0.0; 6]);
+    }
+
+    #[test]
+    fn a_boosted_mix_is_limited_at_full_scale() {
+        let (control, mut chain) = setup(GlobalEq::default());
+        let clips = control.clip_counter();
+        let mut output = vec![0.0_f32; 1024];
+        let boosted = vec![2.0_f32; 1024];
+        chain.process(&boosted, &mut output, 512);
+        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(output
+            .iter()
+            .all(|sample| sample.abs() < 1.0 || sample == &0.0));
+        assert_eq!(clips.load(Ordering::Relaxed), 0);
     }
 
     #[test]
@@ -566,23 +762,67 @@ mod tests {
         chain.process(&vec![0.5_f32; 1024], &mut output, 512);
         assert_eq!(clips.load(Ordering::Relaxed), 0);
 
-        // Unity chain: an input past full scale reaches the output past 0 dBFS.
+        // A limited input past full scale stays under full scale and is not counted.
         let loud = vec![1.2_f32; 1024];
         COUNT.with(|c| c.set(0));
         ARMED.with(|a| a.set(true));
         chain.process(&loud, &mut output, 512);
         ARMED.with(|a| a.set(false));
         assert_eq!(COUNT.with(Cell::get), 0);
-        assert!(reaches_full_scale(&output));
-        assert_eq!(clips.load(Ordering::Relaxed), 1);
+        assert!(!reaches_full_scale(&output));
+        assert_eq!(clips.load(Ordering::Relaxed), 0);
 
-        // The oversized fail-open path is metered too.
+        // The oversized fail-open path is limited too.
         let big = vec![-1.5_f32; 20_000];
         let mut out = vec![0.0_f32; 20_000];
         chain.process(&big, &mut out, 10_000);
-        assert_eq!(clips.load(Ordering::Relaxed), 2);
+        assert_eq!(clips.load(Ordering::Relaxed), 0);
+        assert!(!reaches_full_scale(&out));
         assert!(!reaches_full_scale(&[0.999, -0.999, 0.0]));
         assert!(reaches_full_scale(&[0.0, -1.0]));
+    }
+
+    #[test]
+    fn input_at_full_scale_through_a_flat_chain_counts_clipping() {
+        let (control, mut chain) = setup(GlobalEq::default());
+        let clips = control.clip_counter();
+        let mut output = vec![0.0_f32; 1024];
+        chain.process(&vec![1.0_f32; 1024], &mut output, 512);
+        assert_eq!(clips.load(Ordering::Relaxed), 1);
+        // Oversized path: exactly full scale counts.
+        let mut big = vec![1.0_f32; 10_000];
+        let mut out = vec![0.0_f32; 10_000];
+        chain.process(&big, &mut out, 5_000);
+        assert_eq!(clips.load(Ordering::Relaxed), 2);
+        // Above full scale does not count.
+        big.fill(1.1);
+        chain.process(&big, &mut out, 5_000);
+        assert_eq!(clips.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn a_chain_boost_overshoot_with_full_scale_input_inside_bounds_counts_clipping() {
+        use crate::check_commands::CheckSettings;
+        let mut control = CorrectionControl::default();
+        control.set_tone(GlobalEq::default());
+        control
+            .check
+            .set(CheckSettings {
+                offset_db: 6.0,
+                ..CheckSettings::default()
+            })
+            .expect("check");
+        let runtime = control.prepare_session(RATE).expect("session");
+        let mut chain = LiveChain::new(runtime);
+        chain.prepare(f64::from(RATE), 512);
+        let clips = control.clip_counter();
+        let mut output = vec![0.0_f32; 1024];
+        let input = vec![0.9_f32; 1024];
+        for _ in 0..4 {
+            chain.process(&input, &mut output, 512);
+        }
+        assert!(output.iter().all(|sample| sample.abs() <= 1.0));
+        assert!(clips.load(Ordering::Relaxed) > 0);
     }
 
     #[test]

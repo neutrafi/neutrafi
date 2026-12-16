@@ -1,6 +1,6 @@
 # Architecture
 
-Neutrafi is a Rust workspace (`rust/`) with a Tauri desktop shell, a React UI, a DAW plugin and a separate phone companion (`mobile/`). Product signal path: Apps → Correction → Tone → Safety → Output.
+Neutrafi is a Rust workspace (`rust/`) with a Tauri desktop shell, a React UI, a DAW plugin and a separate phone companion (`mobile/`). Product signal path: Apps → Correction → Tone → Safety (stereo-linked peak limiter and clip) → Output.
 
 ```text
 React UI (rust/ui)  ⇄  Tauri commands (rust/apps/desktop)
