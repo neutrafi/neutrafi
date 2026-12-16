@@ -1,0 +1,64 @@
+---
+title: System-wide shortcuts
+description: Record system-wide shortcuts in Settings or write them in config.toml.
+---
+
+System-wide shortcuts run a Neutrafi command while any app is in front. Record them in Settings › Shortcuts or write them under `[shortcuts]` in the preferences file. None is set by default.
+
+<Clip name="shortcuts-record" caption="In Settings › Shortcuts, press Add shortcut, press Record shortcut and press Ctrl+Alt+O to bind Next output." />
+
+## Record a shortcut
+
+<Steps>
+
+<Step>
+
+**Open Settings › Shortcuts.** Find the <Ui>System-wide</Ui> card above the built-in keyboard shortcuts.
+
+</Step>
+
+<Step>
+
+**Press Add shortcut.** The new row shows an action picker and a recorder.
+
+</Step>
+
+<Step>
+
+**Choose an action.** Pick one of <Ui>Next output</Ui>, <Ui>Previous output</Ui>, <Ui>Switch to output…</Ui>, <Ui>Volume up</Ui>, <Ui>Volume down</Ui>, <Ui>Mute on or off</Ui>, <Ui>Correction on or off</Ui>, <Ui>Use Profile…</Ui>, <Ui>Mute app…</Ui> or <Ui>Open Neutrafi</Ui>. For output, Profile or app, choose the target in the second picker. The shortcut is saved by id, and the row shows its name.
+
+</Step>
+
+<Step>
+
+**Record the keys.** Press <Ui>Record shortcut</Ui> and press a combination with Ctrl, Alt or Super. Escape cancels. Shift alone is refused, because it would take capital letters away from other apps. Function keys are the exception: they work with Shift, and F13 to F24 also work alone. A combination already in use names the shortcut that uses it.
+
+</Step>
+
+<Step>
+
+**Change or remove it.** Use <Ui>Record again</Ui> to record a new combination for the same action. Use <Ui>Remove</Ui> to delete just that entry from the preferences file.
+
+</Step>
+
+</Steps>
+
+A hand-written command that is not in the picker, such as `volume set 40`, shows as its command text. A shortcut whose output, Profile or app no longer exists shows its saved id.
+
+## Write shortcuts in config.toml
+
+```toml
+[shortcuts]
+"Ctrl+Alt+O" = "output next"
+"Ctrl+Alt+1" = "output set 'Desk Speakers'"
+"Ctrl+Alt+B" = "correction toggle"
+```
+
+The key is the key combination and the value is the command you type after `neutrafi` on the command line. Queries, `tools` and flags that are not an action are refused; `quit` is allowed. Keys accept Ctrl or Control, Alt or Option, Shift, and Super, Cmd, Command, Win or Meta, then one letter, digit, F1 to F24, arrow, Space, Tab, Enter, Escape, Home, End, PageUp, PageDown, Insert, Delete or punctuation key. Spelling is normalised; two spellings of the same combination in one file are an error with its line.
+
+## Platforms and Wayland
+
+- **macOS, Windows and Linux on X11:** Neutrafi registers the combinations directly. A combination another app already holds shows an error on its row and does not stop the others.
+- **Linux on Wayland:** Neutrafi uses the desktop's GlobalShortcuts portal. The desktop asks you to allow the shortcut and may assign another key. The key in `config.toml` is the preferred one, and Settings shows the trigger the portal reports. Hyprland never gives a key: the row then says which `neutrafi` command to bind in its config. A desktop without this portal shows the same advice for every shortcut. The portal only accepts apps that have a desktop file, so Neutrafi adds a hidden `com.neutrafi.eq.desktop` to your applications folder when it needs one.
+
+A pressed shortcut runs the same action as the control socket. Errors go to the log and the shortcut's row; they never open a window.

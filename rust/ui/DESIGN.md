@@ -90,17 +90,19 @@ danger. Status badges always include text.
   exclusions, with platform capability notes.
 - `OutputsPage` — Devices, Routes & Compare and experimental Groups views with
   device rows, route editing, sample-rate dialogs and group cards.
-- `SettingsPage` — Appearance, General, Shortcuts, HUD, Remote devices, Plugin,
-  Permissions, Privacy, Diagnostics and About panels, including the hardware
-  check; all sections are implemented.
+- `SettingsPage` — Appearance, General (including the Open at login switch),
+  Shortcuts (recorded system-wide shortcuts plus the built-in keys), HUD, Remote
+  devices, Plugin, Permissions, Privacy, Diagnostics and About panels, including
+  the hardware check; all sections are implemented.
 - `OnboardingHost`, `OnboardingWizard`, `HomeSetupChecklist` — first-run setup
   and the resumable Home checklist.
 - `/popover` (or `?view=popover`) renders the 360×520 tray console (360×560 on
   Windows) with live output, profile, correction, safety, spectrum and
   next-step state. `OsdView` renders the volume OSD.
 
-**Persistence.** Appearance, the re-measure reminder, output behavior, volume
-keys and app ducking and exclusions live in the hand-editable `config.toml`
+**Persistence.** Appearance, the re-measure reminder, launch at login, output
+behavior, system-wide shortcuts, volume keys and app ducking and exclusions live
+in the hand-editable `config.toml`
 (`$XDG_CONFIG_HOME/neutrafi/config.toml` or `~/.config/neutrafi/config.toml` on
 Linux and macOS, `%APPDATA%\neutrafi\config.toml` on Windows) and are read and
 written through Tauri config commands; the browser mock keeps the same

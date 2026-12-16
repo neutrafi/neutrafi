@@ -32,6 +32,7 @@ A missing file uses defaults. On first start the app creates the file with short
 | Key | Default | Allowed values |
 | --- | --- | --- |
 | `reminder_months` | `3` | `0` (off), `1`, `3`, `6` |
+| `launch_at_login` | `false` | Boolean. Opens hidden in the tray at login |
 
 ### `[outputs]`
 
@@ -58,11 +59,27 @@ A missing file uses defaults. On first start the app creates the file with short
 
 An `excluded_apps` entry has a display `name` and an app `identifier` such as `com.cockos.reaper`. Each entry can also be written as a `[[apps.excluded_apps]]` table. Identifiers need a dot and may use letters, digits, `.`, `_` and `-`.
 
+### `[shortcuts]`
+
+| Key | Default | Allowed values |
+| --- | --- | --- |
+| Key combination | none | Ctrl, Alt or Super with a key, and Shift if you want it. Function keys also work with Shift, and F13 to F24 alone |
+| Value | none | A command typed after `neutrafi` on the command line, such as `output next` |
+
+```toml
+[shortcuts]
+"Ctrl+Alt+O" = "output next"
+"Ctrl+Alt+1" = "output set 'Desk Speakers'"
+"Ctrl+Alt+B" = "correction toggle"
+```
+
+Queries, `tools` and flags that are not an action are refused; `quit` is allowed. Key spelling is normalised, and two spellings of the same combination are an error with its line. On Linux Wayland the key is the preferred trigger: the desktop portal may assign another key, which Settings › Shortcuts shows. See [System-wide shortcuts](/docs/guide/shortcuts).
+
 ## Comments, unknown keys and saves
 
 The app reads the file again and saves only the values that changed since it last loaded, so edits already on disk are kept. Comments, key order and unknown keys stay in the file. Settings › General lists unknown keys as a warning, so a typing mistake is easy to spot. Saves are atomic, keep the file's permissions and keep a symlink by writing to its target.
 
-Valid hand edits apply live: the theme changes in every open window, ducking and exclusions reach the audio engine, and volume keys turn on or off. The app ignores its own writes in the file watcher.
+Valid hand edits apply live: the theme changes in every open window, ducking and exclusions reach the audio engine, volume keys turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
 
 ## Invalid files
 
@@ -70,4 +87,4 @@ A syntax error, wrong value type, out-of-range value or unknown enum keeps the l
 
 ## What stays out of this file
 
-Constantly changing state and large data stay in the app data folder or as before: Profiles, room measurements, the microphone calibration library, current volume, per-app levels and mute, active Profile and route, routes, groups, the A/B pair, the per-device Profile map and the volume-key prompt state. The reminder snooze date stays local to the app.
+Constantly changing state and large data stay in the app data folder or as before: Profiles, room measurements, the microphone calibration library, current volume, per-app levels and mute, active Profile and route, routes, groups, the A/B pair, the per-device Profile map, the volume-key prompt state and the last login item value Neutrafi applied. The reminder snooze date stays local to the app.
