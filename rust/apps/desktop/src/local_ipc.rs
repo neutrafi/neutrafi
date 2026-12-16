@@ -237,6 +237,11 @@ pub fn serve_at(
                 while !thread_shutdown.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((stream, _address)) => {
+                            // macOS hands down the listener's non-blocking mode, which
+                            // turns the read timeout into a busy loop and cuts long replies.
+                            if stream.set_nonblocking(false).is_err() {
+                                continue;
+                            }
                             let client_handler = Arc::clone(&handler);
                             let client_shutdown = Arc::clone(&thread_shutdown);
                             let client_thread_name = format!("{thread_prefix}-client");
