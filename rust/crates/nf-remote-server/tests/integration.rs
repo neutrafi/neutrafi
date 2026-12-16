@@ -968,7 +968,7 @@ async fn pair_phone(
     ticket: &nf_remote_server::PairingTicket,
     name: &str,
     capabilities: Vec<nf_remote_proto::Capability>,
-) -> (Socket, String, String) {
+) -> (Socket, String, String, String) {
     let mut socket = connect(server, &server.pin()).await.expect("connect");
     let mut hello = test_hello();
     hello.capabilities = capabilities;
@@ -988,8 +988,11 @@ async fn pair_phone(
         }),
     )
     .await;
-    let session_token = match receive(&mut socket).await.body {
-        MessageBody::AuthOk(ack) => ack.session_token,
+    let (session_token, pairing_token) = match receive(&mut socket).await.body {
+        MessageBody::AuthOk(ack) => (
+            ack.session_token,
+            ack.pairing_token.expect("first pairing returns a token"),
+        ),
         other => panic!("expected auth_ok, got {other:?}"),
     };
     assert!(matches!(
@@ -1003,7 +1006,7 @@ async fn pair_phone(
         .find(|device| device.label == name)
         .expect("paired device row")
         .id;
-    (socket, device_id, session_token)
+    (socket, device_id, session_token, pairing_token)
 }
 
 /// Wait up to `limit` until the server closes `socket`.
@@ -1027,7 +1030,7 @@ async fn revoking_a_connected_phone_closes_it_and_stops_commands_and_streams() {
     use nf_remote_proto::Capability;
     let (server, backend, dir) = start_server("revoke-connected").await;
     let ticket = server.start_pairing().expect("pairing armed");
-    let (mut phone, device_id, _session_token) = pair_phone(
+    let (mut phone, device_id, _session_token, _pairing_token) = pair_phone(
         &server,
         &ticket,
         "Phone A",
@@ -1102,7 +1105,7 @@ async fn revoking_an_away_phone_refuses_its_session_token() {
     use nf_remote_proto::{Auth, AuthMethod, Capability};
     let (server, _backend, dir) = start_server("revoke-away").await;
     let ticket = server.start_pairing().expect("pairing armed");
-    let (mut phone, device_id, session_token) =
+    let (mut phone, device_id, session_token, _pairing_token) =
         pair_phone(&server, &ticket, "Phone Away", vec![Capability::Control]).await;
     phone.close(None).await.expect("close");
     wait_for_live(&server, 0).await;
@@ -1145,10 +1148,10 @@ async fn revoking_one_phone_leaves_another_paired_phone_connected() {
     use nf_remote_proto::Capability;
     let (server, backend, dir) = start_server("revoke-other").await;
     let first = server.start_pairing().expect("first pairing");
-    let (mut phone_a, device_a, _) =
+    let (mut phone_a, device_a, _, _) =
         pair_phone(&server, &first, "Phone A", vec![Capability::Control]).await;
     let second = server.start_pairing().expect("second pairing");
-    let (mut phone_b, device_b, _) =
+    let (mut phone_b, device_b, _, _) =
         pair_phone(&server, &second, "Phone B", vec![Capability::Control]).await;
     wait_for_live(&server, 2).await;
 
@@ -1168,6 +1171,67 @@ async fn revoking_one_phone_leaves_another_paired_phone_connected() {
     let ack = receive_ack(&mut phone_b, "set_volume").await;
     assert!(matches!(ack.body, MessageBody::Ack(_)));
     assert!(backend.calls().contains(&"set_volume:37".to_string()));
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn forgetting_from_the_phone_removes_the_device_and_closes_the_socket() {
+    use nf_remote_proto::Capability;
+    let (server, _backend, dir) = start_server("forget-from-phone").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut phone, _device_id, _session, _pairing) =
+        pair_phone(&server, &ticket, "Phone Gone", vec![Capability::Control]).await;
+    send(
+        &mut phone,
+        "f-1",
+        MessageBody::ForgetDevice(nf_remote_proto::ForgetDevice {}),
+    )
+    .await;
+    receive_ack(&mut phone, "forget_device").await;
+    wait_for_close(&mut phone, Duration::from_secs(2)).await;
+    assert!(server.devices().unwrap().is_empty());
+    wait_for_live(&server, 0).await;
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_forgotten_pairing_token_is_refused_at_the_next_sign_in() {
+    use nf_remote_proto::{Auth, AuthMethod, Capability};
+    let (server, _backend, dir) = start_server("forgotten-token").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut phone, device_id, _session, pairing_token) =
+        pair_phone(&server, &ticket, "Phone Old", vec![Capability::Control]).await;
+    phone.close(None).await.expect("close");
+    wait_for_live(&server, 0).await;
+    assert!(server.revoke_device(&device_id).unwrap());
+
+    let mut again = connect(&server, &server.pin()).await.expect("connect");
+    send(&mut again, "h-1", MessageBody::Hello(test_hello())).await;
+    assert!(matches!(
+        receive(&mut again).await.body,
+        MessageBody::HelloAck(_)
+    ));
+    send(
+        &mut again,
+        "a-1",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingToken,
+            token: Some(pairing_token),
+            code: None,
+            device_name: None,
+        }),
+    )
+    .await;
+    match receive(&mut again).await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::PairingInvalid);
+            assert!(!error.retryable);
+        }
+        other => panic!("expected pairing_invalid, got {other:?}"),
+    }
+    assert!(server.devices().unwrap().is_empty());
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

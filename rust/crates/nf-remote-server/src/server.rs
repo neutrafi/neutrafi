@@ -1185,12 +1185,14 @@ impl RemoteServer {
                                     Err(error) => Err(ServerError::from(error)),
                                 }
                             }
-                            VerifyResult::Expired | VerifyResult::Missing => {
-                                Err(ServerError::Auth(
-                                    ErrorCode::PairingExpired,
-                                    "The QR code expired. Generate a new one on the desktop.",
-                                ))
-                            }
+                            VerifyResult::Missing => Err(ServerError::Auth(
+                                ErrorCode::PairingInvalid,
+                                "That pairing token is not valid. Pair this phone again on the desktop.",
+                            )),
+                            VerifyResult::Expired => Err(ServerError::Auth(
+                                ErrorCode::PairingExpired,
+                                "The QR code expired. Generate a new one on the desktop.",
+                            )),
                             VerifyResult::Invalid | VerifyResult::Burned => Err(ServerError::Auth(
                                 ErrorCode::PairingInvalid,
                                 "That QR token is not valid. Generate a new one on the desktop.",
@@ -1297,7 +1299,7 @@ impl RemoteServer {
         &self,
         websocket: &mut WebSocketStream<TlsStream<TcpStream>>,
         connection: &mut ConnectionState,
-        _device_id: &str,
+        device_id: &str,
         id: String,
         body: MessageBody,
     ) -> HandleOutcome {
@@ -1362,6 +1364,13 @@ impl RemoteServer {
                 )
                 .await
             }
+            MessageBody::ForgetDevice(_) => match self.revoke_device(device_id) {
+                Ok(_) => {
+                    let _ = self.send_ack(websocket, &id, &request_type).await;
+                    HandleOutcome::Close
+                }
+                Err(_) => self.send_internal(websocket, Some(&id)).await,
+            },
             MessageBody::SwitchProfile(SwitchProfile { profile_id }) => {
                 self.apply(
                     websocket,
@@ -2324,6 +2333,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::SetCorrection(_)
             | MessageBody::BypassHold(_)
             | MessageBody::BypassRelease(_)
+            | MessageBody::ForgetDevice(_)
             | MessageBody::SwitchProfile(_)
             | MessageBody::SurveyJoin(_)
             | MessageBody::CaptureReady(_)
@@ -2365,6 +2375,7 @@ fn is_known_type(value: &str) -> bool {
             | "set_correction"
             | "bypass_hold"
             | "bypass_release"
+            | "forget_device"
             | "switch_profile"
             | "survey_join"
             | "position_guidance"

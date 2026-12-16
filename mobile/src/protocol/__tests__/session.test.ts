@@ -1,5 +1,6 @@
 import { NetworkSession } from '../session'
 import type { ClientTransport } from '../client'
+import { isPairingRefused, RemoteProtocolError } from '../client'
 import { encodeMessage, makeMessage, parseMessage } from '../messages'
 import type { Message } from '../types'
 
@@ -7,6 +8,8 @@ class FakeTransport implements ClientTransport {
   sent: Message[] = []
   opened = false
   closed = false
+  authError: { code: string; message: string } | null = null
+  forgetError: { code: string; message: string } | null = null
   private messageHandlers = new Set<(text: string) => void>()
   private closeHandlers = new Set<(reason: string) => void>()
 
@@ -28,15 +31,26 @@ class FakeTransport implements ClientTransport {
         }),
       )
     } else if (message.type === 'auth') {
-      this.deliver(
-        makeMessage('s-2', 'auth_ok', {
-          sessionToken: 'st_mock_session_token_0000000000000000',
-          pairingToken: 'pt_mock_pairing_token_0000000000000000',
-          expiresInSec: 600,
-          desktop: { name: 'Studio Mac', appVersion: '2.4.0' },
-          capabilities: ['control', 'survey_mic'],
-        }),
-      )
+      if (this.authError) {
+        this.deliver(
+          makeMessage('s-2', 'error', {
+            code: this.authError.code as never,
+            message: this.authError.message,
+            retryable: false,
+            replyTo: message.id,
+          }),
+        )
+      } else {
+        this.deliver(
+          makeMessage('s-2', 'auth_ok', {
+            sessionToken: 'st_mock_session_token_0000000000000000',
+            pairingToken: 'pt_mock_pairing_token_0000000000000000',
+            expiresInSec: 600,
+            desktop: { name: 'Studio Mac', appVersion: '2.4.0' },
+            capabilities: ['control', 'survey_mic'],
+          }),
+        )
+      }
     } else if (message.type === 'survey_join') {
       this.deliver(
         makeMessage('s-3', 'ack', {
@@ -45,6 +59,25 @@ class FakeTransport implements ClientTransport {
           ok: true,
         }),
       )
+    } else if (message.type === 'forget_device') {
+      if (this.forgetError) {
+        this.deliver(
+          makeMessage('s-4', 'error', {
+            code: this.forgetError.code as never,
+            message: this.forgetError.message,
+            retryable: false,
+            replyTo: message.id,
+          }),
+        )
+      } else {
+        this.deliver(
+          makeMessage('s-4', 'ack', {
+            replyTo: message.id,
+            requestType: 'forget_device',
+            ok: true,
+          }),
+        )
+      }
     }
   }
 
@@ -199,6 +232,38 @@ describe('NetworkSession', () => {
     expect(transport.sent[1]).toMatchObject({
       payload: { method: 'session_token', token: 'st_mock_session_token_0000000000000000' },
     })
+  })
+
+  test('an explicit refusal of the token is a pairing refusal, a network error is not', async () => {
+    const transport = new FakeTransport()
+    transport.authError = { code: 'pairing_invalid', message: 'This phone is forgotten.' }
+    const session = new NetworkSession(() => transport)
+    const error = await session
+      .connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+      .catch((value: unknown) => value)
+    expect(error).toBeInstanceOf(RemoteProtocolError)
+    expect((error as RemoteProtocolError).code).toBe('pairing_invalid')
+    expect(isPairingRefused(error)).toBe(true)
+    expect(isPairingRefused(new Error('Could not reach the desktop.'))).toBe(false)
+  })
+
+  test('forget asks a connected desktop to remove this phone', async () => {
+    const transport = new FakeTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    await session.forget()
+    expect(transport.sent.at(-1)).toMatchObject({ type: 'forget_device', payload: {} })
+    session.disconnect()
+  })
+
+  test('forget still clears the phone when an older desktop answers unknown_message', async () => {
+    const transport = new FakeTransport()
+    transport.forgetError = { code: 'unknown_message', message: 'Unknown message.' }
+    const session = new NetworkSession(() => transport)
+    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    await expect(session.forget()).resolves.toBeUndefined()
+    expect(transport.sent.at(-1)).toMatchObject({ type: 'forget_device' })
+    session.disconnect()
   })
 })
 

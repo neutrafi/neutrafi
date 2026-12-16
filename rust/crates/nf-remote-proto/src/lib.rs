@@ -108,6 +108,7 @@ pub enum MessageBody {
     SetCorrection(SetCorrection),
     BypassHold(BypassHold),
     BypassRelease(BypassRelease),
+    ForgetDevice(ForgetDevice),
     SwitchProfile(SwitchProfile),
     SurveyJoin(SurveyJoin),
     PositionGuidance(PositionGuidance),
@@ -140,6 +141,7 @@ impl MessageBody {
             Self::SetCorrection(_) => "set_correction",
             Self::BypassHold(_) => "bypass_hold",
             Self::BypassRelease(_) => "bypass_release",
+            Self::ForgetDevice(_) => "forget_device",
             Self::SwitchProfile(_) => "switch_profile",
             Self::SurveyJoin(_) => "survey_join",
             Self::PositionGuidance(_) => "position_guidance",
@@ -209,6 +211,7 @@ impl Message {
             MessageBody::SetMute(_) => Ok(()),
             MessageBody::SetCorrection(_) => Ok(()),
             MessageBody::BypassHold(_) | MessageBody::BypassRelease(_) => Ok(()),
+            MessageBody::ForgetDevice(_) => Ok(()),
             MessageBody::SwitchProfile(command) => command.validate(),
             MessageBody::SurveyJoin(join) => join.validate(),
             MessageBody::PositionGuidance(guidance) => guidance.validate(),
@@ -741,6 +744,13 @@ pub struct BypassHold {}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BypassRelease {}
+
+/// `forget_device`. Empty payload. The phone asks the desktop to remove this
+/// paired phone; additive in wire v1. An older desktop answers
+/// `unknown_message`, and the phone still clears its local pairing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgetDevice {}
 
 /// `switch_profile`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

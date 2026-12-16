@@ -347,6 +347,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
     }
     case 'bypass_hold':
     case 'bypass_release':
+    case 'forget_device':
       record(payload, path);
       return;
     case 'switch_profile': {
@@ -585,6 +586,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'set_correction',
   'bypass_hold',
   'bypass_release',
+  'forget_device',
   'switch_profile',
   'survey_join',
   'capture_ready',

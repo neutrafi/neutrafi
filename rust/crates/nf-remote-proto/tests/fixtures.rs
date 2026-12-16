@@ -72,6 +72,7 @@ fn fixtures_cover_every_message_type() {
         "auth_ok",
         "bypass_hold",
         "bypass_release",
+        "forget_device",
         "capture_ready",
         "capture_request",
         "capture_result",

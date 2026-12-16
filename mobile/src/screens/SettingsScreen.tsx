@@ -38,6 +38,11 @@ export function SettingsScreen() {
   const [licencesOpen, setLicencesOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
 
+  const forgetCopy =
+    connection === 'connected'
+      ? 'The pairing token and certificate pin will be deleted from this phone, and the desktop will forget this phone.'
+      : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.';
+
   return (
     <Screen>
       <View style={{ gap: 2 }}>
@@ -72,7 +77,7 @@ export function SettingsScreen() {
             variant="danger"
             height={44}
             onPress={() =>
-              Alert.alert('Forget this Mac?', 'The pairing token and certificate pin will be deleted from this phone.', [
+              Alert.alert('Forget this desktop?', forgetCopy, [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Forget', style: 'destructive', onPress: () => void forget() },
               ])

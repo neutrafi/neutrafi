@@ -52,6 +52,8 @@ export interface RemoteSession {
   onMessage(handler: (event: ServerEvent) => void): () => void
   connect(options: PairOptions): Promise<SessionInfo>
   disconnect(): void
+  /** Ask the desktop to forget this phone when connected; best effort. */
+  forget(): Promise<void>
   send(message: ClientMessage): void
   captureReady(request: CaptureRequest): void
   requestCapture(): void
@@ -80,6 +82,10 @@ export class MockSession implements RemoteSession {
 
   disconnect(): void {
     this.server.disconnect()
+  }
+
+  async forget(): Promise<void> {
+    // The demo desktop has no paired-device row.
   }
 
   send(message: ClientMessage): void {
@@ -207,6 +213,16 @@ export class NetworkSession implements RemoteSession {
     this.client?.close()
     this.client = null
     this.transport = null
+  }
+
+  async forget(): Promise<void> {
+    if (!this.client) return
+    try {
+      await this.client.sendCommand('forget_device', {}, 3_000)
+    } catch {
+      // An older desktop answers unknown_message and a dead network times out.
+      // Either way the phone still clears its own pairing below.
+    }
   }
 
   send(message: ClientMessage): void {

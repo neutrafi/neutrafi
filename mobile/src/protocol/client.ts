@@ -17,6 +17,7 @@ import type {
   Auth,
   AuthOk,
   ClientMessage,
+  ErrorCode,
   ErrorMessage,
   ErrorPayload,
   Hello,
@@ -40,6 +41,32 @@ export interface ClientTransport {
   stopMicStream?(): void;
   /** The stream ended by itself: `final` after maxSeconds, or `failed`. */
   onMicStreamEnd?(handler: (streamNo: number, reason: string) => void): () => void;
+}
+
+export class RemoteProtocolError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'RemoteProtocolError'
+  }
+}
+
+/** Whether an error code explicitly refuses the phone's pairing token. */
+export function isPairingRefusedCode(code: unknown): boolean {
+  return code === 'pairing_invalid' || code === 'pairing_expired'
+}
+
+/** Only an explicit refusal of the token can mean the desktop forgot us. */
+export function isPairingRefused(error: unknown): boolean {
+  const code =
+    error instanceof RemoteProtocolError
+      ? error.code
+      : error !== null && typeof error === 'object'
+        ? (error as { code?: unknown }).code
+        : undefined
+  return isPairingRefusedCode(code)
 }
 
 /** Browser/React Native WebSocket transport. See the pinning note above. */
@@ -97,6 +124,7 @@ export class WebSocketTransport implements ClientTransport {
 
 interface Waiter<T> {
   type: MessageType;
+  requestId: string;
   resolve: (value: T) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
@@ -139,8 +167,9 @@ export class ProtocolClient {
   async sendCommand<K extends ClientMessage['type']>(
     type: K,
     payload: Extract<ClientMessage, { type: K }>['payload'],
+    timeoutMs?: number,
   ): Promise<Ack> {
-    return this.request<Ack>(type, payload);
+    return this.request<Ack>(type, payload, timeoutMs);
   }
 
   /** Send a pre-built client message without registering a reply waiter. */
@@ -159,23 +188,34 @@ export class ProtocolClient {
     this.failAll(new Error('Client closed.'));
   }
 
-  private request<T>(type: MessageType, payload: unknown): Promise<T> {
+  private request<T>(type: MessageType, payload: unknown, timeoutMs = this.timeoutMs): Promise<T> {
     const id = `c-${(this.nextId += 1)}`;
     return new Promise<T>((resolve, reject) => {
       const responseType = type === 'hello' ? 'hello_ack' : type === 'auth' ? 'auth_ok' : type;
-      const timer = setTimeout(() => {
-        this.pendingByType.delete(responseType);
-        this.pendingById.delete(id);
-        reject(new Error(`Timed out waiting for ${type}.`));
-      }, this.timeoutMs);
-      const waiter: Waiter<unknown> = { type, resolve: resolve as (value: unknown) => void, reject, timer };
+      const waiter: Waiter<unknown> = {
+        type,
+        requestId: id,
+        resolve: resolve as (value: unknown) => void,
+        reject,
+        timer: setTimeout(() => {
+          this.clearWaiter(waiter);
+          reject(new Error(`Timed out waiting for ${type}.`));
+        }, timeoutMs),
+      };
+      this.pendingById.set(id, waiter);
       if (type === 'hello' || type === 'auth') {
         this.pendingByType.set(responseType, waiter);
-      } else {
-        this.pendingById.set(id, waiter);
       }
       this.transport.send(encodeMessage(makeMessage(id, type as ClientMessage['type'], payload as never)));
     });
+  }
+
+  private clearWaiter(waiter: Waiter<unknown>): void {
+    clearTimeout(waiter.timer);
+    this.pendingById.delete(waiter.requestId);
+    for (const [key, value] of this.pendingByType) {
+      if (value === waiter) this.pendingByType.delete(key);
+    }
   }
 
   private receive(text: string): void {
@@ -188,8 +228,7 @@ export class ProtocolClient {
     if (message.type === 'hello_ack' || message.type === 'auth_ok') {
       const waiter = this.pendingByType.get(message.type);
       if (waiter) {
-        clearTimeout(waiter.timer);
-        this.pendingByType.delete(message.type);
+        this.clearWaiter(waiter);
         waiter.resolve(message.payload);
       }
       return;
@@ -199,9 +238,8 @@ export class ProtocolClient {
       if (replyTo) {
         const waiter = this.pendingById.get(replyTo);
         if (waiter) {
-          clearTimeout(waiter.timer);
-          this.pendingById.delete(replyTo);
-          if (message.type === 'error') waiter.reject(new Error(formatError(message.payload)));
+          this.clearWaiter(waiter);
+          if (message.type === 'error') waiter.reject(new RemoteProtocolError(message.payload.code, formatError(message.payload)));
           else waiter.resolve(message.payload);
         }
       }

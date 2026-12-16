@@ -145,6 +145,7 @@ export interface SetCorrection {
 }
 export type BypassHold = Record<string, never>;
 export type BypassRelease = Record<string, never>;
+export type ForgetDevice = Record<string, never>;
 export interface SwitchProfile {
   profileId: string;
 }
@@ -386,6 +387,7 @@ export type SetMuteMessage = Envelope<'set_mute', SetMute>;
 export type SetCorrectionMessage = Envelope<'set_correction', SetCorrection>;
 export type BypassHoldMessage = Envelope<'bypass_hold', BypassHold>;
 export type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>;
+export type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>;
 export type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>;
 export type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>;
 export type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>;
@@ -414,6 +416,7 @@ export type Message =
   | SetCorrectionMessage
   | BypassHoldMessage
   | BypassReleaseMessage
+  | ForgetDeviceMessage
   | SwitchProfileMessage
   | SurveyJoinMessage
   | PositionGuidanceMessage
@@ -442,6 +445,7 @@ export type ClientMessage = Extract<
       | 'set_correction'
       | 'bypass_hold'
       | 'bypass_release'
+      | 'forget_device'
       | 'switch_profile'
       | 'survey_join'
       | 'capture_ready'

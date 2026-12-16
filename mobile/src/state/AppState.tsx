@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 
 import { ensureMicPermission } from '../protocol/audio';
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture';
+import { isPairingRefused, isPairingRefusedCode } from '../protocol/client';
 import { makeMessage } from '../protocol/messages';
 import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
@@ -34,6 +35,7 @@ const HOST_KEY = 'neutrafi.remote.host';
 const PORT_KEY = 'neutrafi.remote.port';
 const PIN_KEY = 'neutrafi.remote.certificatePin';
 const MOCK_SURVEY_ID = 'srv_room01';
+const FORGOTTEN_REASON = 'This desktop no longer lists this phone. Pair it again to reconnect.';
 
 export type Phase = 'boot' | 'pair' | 'connecting' | 'ready';
 export type Tab = 'home' | 'calibrate' | 'settings';
@@ -151,6 +153,41 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     [clearCaptureTimer],
   );
 
+  const clearPairing = useCallback(
+    async (reason: string | null) => {
+      clearCaptureTimer();
+      captureBackendRef.current?.cancel();
+      captureBackendRef.current = null;
+      session.disconnect();
+      setSnapshot(null);
+      setDesktopName(MOCK_DESKTOP_NAME);
+      setShowPair(false);
+      setPhase('pair');
+      setPairingError(reason);
+      setNotice(null);
+      setSurveyView('idle');
+      setGuidance(null);
+      setCaptureRequest(null);
+      setCaptureResult(null);
+      setCaptureProgress(0);
+      setResume(null);
+      applyRemote({ type: 'leave' });
+      try {
+        await Promise.all([
+          SecureStore.deleteItemAsync(TOKEN_KEY),
+          SecureStore.deleteItemAsync(SESSION_KEY),
+          SecureStore.deleteItemAsync(DESKTOP_KEY),
+          SecureStore.deleteItemAsync(HOST_KEY),
+          SecureStore.deleteItemAsync(PORT_KEY),
+          SecureStore.deleteItemAsync(PIN_KEY),
+        ]);
+      } catch {
+        // Best effort.
+      }
+    },
+    [applyRemote, clearCaptureTimer, session, setResume],
+  );
+
   useEffect(() => {
     return session.onMessage((event: ServerEvent) => {
       switch (event.type) {
@@ -194,6 +231,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           applyRemote({ type: 'position', position: event.payload });
           return;
         case 'error':
+          // An explicit refusal without a replyTo is the desktop forgetting
+          // this phone: only that, never a dropped socket, clears the pairing.
+          if (!event.payload.replyTo && isPairingRefusedCode(event.payload.code)) {
+            void clearPairing(FORGOTTEN_REASON);
+            return;
+          }
           // A stale `remote_action` just waits for the next `remote_view`.
           if (event.payload.code === 'stale_view') return;
           setNotice(event.payload.message);
@@ -208,7 +251,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           return;
       }
     });
-  }, [session]);
+  }, [clearPairing, session]);
 
   useEffect(() => {
     let cancelled = false;
@@ -228,14 +271,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           setDesktopName(storedName ?? MOCK_DESKTOP_NAME);
           setPhase('connecting');
           const port = storedPort ? Number(storedPort) : undefined;
-          await session.connect({
-            token: storedToken,
-            sessionToken: storedSession ?? undefined,
-            host: storedHost ?? undefined,
-            port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
-            fingerprint: storedPin ?? undefined,
-          });
-          if (!cancelled) setPhase('ready');
+          try {
+            await session.connect({
+              token: storedToken,
+              sessionToken: storedSession ?? undefined,
+              host: storedHost ?? undefined,
+              port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
+              fingerprint: storedPin ?? undefined,
+            });
+            if (!cancelled) setPhase('ready');
+          } catch (error) {
+            if (cancelled) return;
+            if (isPairingRefused(error)) {
+              await clearPairing(FORGOTTEN_REASON);
+            } else {
+              // A network error keeps the saved token and pin.
+              setPhase('pair');
+              setPairingError('Could not reach your desktop. Check it is on the same local network.');
+            }
+          }
         } else {
           setPhase('pair');
         }
@@ -246,7 +300,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [session]);
+  }, [clearPairing, session]);
 
   const rememberPairing = useCallback(
     async (info: { desktopName: string; pairingToken?: string; sessionToken?: string }, options: PairOptions) => {
@@ -306,29 +360,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const forget = useCallback(async () => {
-    session.disconnect();
-    try {
-      await Promise.all([
-        SecureStore.deleteItemAsync(TOKEN_KEY),
-        SecureStore.deleteItemAsync(SESSION_KEY),
-        SecureStore.deleteItemAsync(DESKTOP_KEY),
-        SecureStore.deleteItemAsync(HOST_KEY),
-        SecureStore.deleteItemAsync(PORT_KEY),
-        SecureStore.deleteItemAsync(PIN_KEY),
-      ]);
-    } catch {
-      // Best effort.
-    }
-    setSnapshot(null);
-    setDesktopName(MOCK_DESKTOP_NAME);
-    setShowPair(false);
-    setPhase('pair');
-    setSurveyView('idle');
-    setGuidance(null);
-    setCaptureResult(null);
-    setResume(null);
-    applyRemote({ type: 'leave' });
-  }, [session, setResume]);
+    await session.forget().catch(() => undefined);
+    await clearPairing(null);
+  }, [clearPairing, session]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);

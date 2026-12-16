@@ -23,6 +23,7 @@ Files (one per message type):
 | `set_correction.json` | phone → desktop | Correction switch |
 | `bypass_hold.json` | phone → desktop | momentary A/B (never disables Correction) |
 | `bypass_release.json` | phone → desktop | restore pre-hold state |
+| `forget_device.json` | phone → desktop | forget this paired phone on the desktop (v1.4) |
 | `switch_profile.json` | phone → desktop | active profile |
 | `ack.json` | desktop → phone | positive command result |
 | `error.json` | desktop → phone | `pairing_invalid` example |

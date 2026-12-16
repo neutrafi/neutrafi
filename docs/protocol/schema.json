@@ -878,6 +878,12 @@
       "properties": {},
       "required": []
     },
+    "forgetDevice": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
     "switchProfile": {
       "type": "object",
       "additionalProperties": false,
@@ -1719,6 +1725,34 @@
         }
       }
     },
+    "message_forget_device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "forget_device"
+        },
+        "payload": {
+          "$ref": "#/$defs/forgetDevice"
+        }
+      }
+    },
     "message_switch_profile": {
       "type": "object",
       "additionalProperties": false,
@@ -2183,6 +2217,9 @@
     },
     {
       "$ref": "#/$defs/message_bypass_release"
+    },
+    {
+      "$ref": "#/$defs/message_forget_device"
     },
     {
       "$ref": "#/$defs/message_switch_profile"

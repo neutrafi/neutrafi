@@ -53,10 +53,17 @@ export function PairScreen() {
   };
 
   const confirmForget = () => {
-    Alert.alert('Forget this Mac?', 'The pairing token and certificate pin will be deleted from this phone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Forget', style: 'destructive', onPress: () => void forget() },
-    ]);
+    const connected = connection === 'connected';
+    Alert.alert(
+      'Forget this desktop?',
+      connected
+        ? 'The pairing token and certificate pin will be deleted from this phone, and the desktop will forget this phone.'
+        : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Forget', style: 'destructive', onPress: () => void forget() },
+      ],
+    );
   };
 
   const confirmPairAnother = () => {
@@ -113,7 +120,7 @@ export function PairScreen() {
                 <Meta>Pairing token stored on this phone. The token never leaves it.</Meta>
               </Card>
 
-              <Button label="Forget this Mac" variant="secondary" height={48} onPress={confirmForget} />
+              <Button label="Forget this desktop" variant="secondary" height={48} onPress={confirmForget} />
               <Button label="Pair another desktop" variant="secondary" height={48} onPress={confirmPairAnother} />
 
               <Card tone="live" style={{ gap: 6 }}>
