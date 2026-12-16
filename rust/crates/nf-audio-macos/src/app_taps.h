@@ -6,7 +6,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define NF_MAX_APP_TAPS 16
+#define NF_MAX_APP_TAPS 64
 
 typedef struct {
     uint32_t channels;

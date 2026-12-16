@@ -58,6 +58,10 @@ ducking = true
 duck_level = 35
 # App identifiers whose audio ducks the other apps.
 talk_apps = ["us.zoom.xos", "com.apple.FaceTime", "com.microsoft.teams2", "com.microsoft.teams"]
+# Apps shown in the Apps list even when they are not playing. Each entry has a name and identifier.
+pinned_apps = []
+# Apps hidden from the Apps list. Each entry has a name and identifier.
+hidden_apps = []
 # Apps that skip Correction. Each entry has a name and identifier.
 excluded_apps = []
 
@@ -139,19 +143,25 @@ fn de_non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
         Ok(value)
     }
 }
+/// One shared identifier check for config, commands and backend input.
+pub(crate) fn validate_app_identifier(value: &str) -> Result<(), String> {
+    let length = value.chars().count();
+    let valid = (1..=256).contains(&length)
+        && value.trim() == value
+        && !value.chars().any(char::is_control);
+    if valid {
+        Ok(())
+    } else {
+        Err(
+            "must be 1 to 256 characters with no control characters or leading or trailing space"
+                .to_string(),
+        )
+    }
+}
 fn de_identifier<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let value = String::deserialize(d)?;
-    let mut chars = value.chars();
-    let valid = value.len() <= 128
-        && value.contains('.')
-        && value.trim() == value
-        && matches!(chars.next(), Some(c) if c.is_ascii_alphanumeric())
-        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
-    if valid {
-        Ok(value)
-    } else {
-        Err(de::Error::custom("must look like com.vendor.app"))
-    }
+    validate_app_identifier(&value).map_err(de::Error::custom)?;
+    Ok(value)
 }
 fn de_talk_apps<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
     let values = Vec::<String>::deserialize(d)?;
@@ -241,6 +251,8 @@ pub struct AppsConfig {
     pub duck_level: u8,
     #[serde(deserialize_with = "de_talk_apps")]
     pub talk_apps: Vec<String>,
+    pub pinned_apps: Vec<ExcludedApp>,
+    pub hidden_apps: Vec<ExcludedApp>,
     pub excluded_apps: Vec<ExcludedApp>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
@@ -319,6 +331,8 @@ defaults!(AppsConfig {
         .iter()
         .map(|app| app.to_string())
         .collect(),
+    pinned_apps: Vec::new(),
+    hidden_apps: Vec::new(),
     excluded_apps: Vec::new()
 });
 defaults!(UserConfig {
@@ -537,22 +551,20 @@ fn error_key(
         .trim_end_matches('`')
         .to_string();
     if let Some(span) = span {
-        for list in ["excluded_apps", "priority"] {
+        for (table, list) in [
+            ("apps", "excluded_apps"),
+            ("apps", "pinned_apps"),
+            ("apps", "hidden_apps"),
+            ("outputs", "priority"),
+        ] {
             if !key.contains(&format!(".{list}.")) {
                 continue;
             }
-            let entries = match list {
-                "excluded_apps" => document
-                    .as_table()
-                    .get("apps")
-                    .and_then(Item::as_table_like)
-                    .and_then(|apps| apps.get(list)),
-                _ => document
-                    .as_table()
-                    .get("outputs")
-                    .and_then(Item::as_table_like)
-                    .and_then(|outputs| outputs.get(list)),
-            };
+            let entries = document
+                .as_table()
+                .get(table)
+                .and_then(Item::as_table_like)
+                .and_then(|table| table.get(list));
             let inside = |range: Option<std::ops::Range<usize>>| {
                 range.is_some_and(|range| range.start <= span.start && span.start <= range.end)
             };
@@ -670,8 +682,10 @@ fn parse_config(
         )
     })?;
     let mut schema = UserConfig::default();
-    // One sample entry gives the schema its keys when the list is empty.
+    // One sample entry gives each list its keys when the list is empty.
     schema.apps.excluded_apps.push(ExcludedApp::default());
+    schema.apps.pinned_apps.push(ExcludedApp::default());
+    schema.apps.hidden_apps.push(ExcludedApp::default());
     schema.outputs.priority.push(PriorityOutput {
         name: String::new(),
         id: Some(String::new()),
@@ -1761,7 +1775,7 @@ duck_level = 20
 
         fs::write(
             &path,
-            "[apps]\nexcluded_apps = [{ name = \"Bad\", identifier = \"not-an-app\" }]\n",
+            "[apps]\nexcluded_apps = [{ name = \"Bad\", identifier = \" leading\" }]\n",
         )
         .unwrap();
         let error = ConfigManager::open(path)
@@ -1854,6 +1868,55 @@ duck_level = 20
             .error
             .expect("invalid id");
         assert_eq!(error.key.as_deref(), Some("outputs.priority[0].id"));
+    }
+
+    #[test]
+    fn pinned_and_hidden_apps_round_trip_and_identifiers_allow_platform_names() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        let mut apps = manager.config().apps;
+        apps.pinned_apps.push(ExcludedApp {
+            name: "Spotify".to_string(),
+            identifier: "spotify.exe".to_string(),
+        });
+        apps.hidden_apps.push(ExcludedApp {
+            name: "Some App".to_string(),
+            identifier: "Some App.exe".to_string(),
+        });
+        apps.excluded_apps.push(ExcludedApp {
+            name: "Firefox".to_string(),
+            identifier: "firefox".to_string(),
+        });
+        manager.set_section("apps", &apps).expect("save");
+        let reloaded = ConfigManager::open(path.clone()).snapshot();
+        assert!(reloaded.error.is_none(), "{:?}", reloaded.error);
+        assert_eq!(reloaded.config.apps.pinned_apps, apps.pinned_apps);
+        assert_eq!(reloaded.config.apps.hidden_apps, apps.hidden_apps);
+        assert_eq!(reloaded.config.apps.excluded_apps, apps.excluded_apps);
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("pinned_apps"), "{saved}");
+        assert!(saved.contains("hidden_apps"), "{saved}");
+
+        for invalid in ["", " lead", "trail "] {
+            let text = format!(
+                "[apps]\nhidden_apps = [{{ name = \"Bad\", identifier = \"{invalid}\" }}]\n"
+            );
+            fs::write(&path, text).unwrap();
+            let snapshot = ConfigManager::open(path.clone()).snapshot();
+            let error = snapshot.error.expect("control character or space");
+            assert_eq!(error.key.as_deref(), Some("apps.hidden_apps[0].identifier"));
+        }
+        assert!(validate_app_identifier("bad\u{7}id").is_err());
+        fs::write(
+            &path,
+            format!(
+                "[apps]\nexcluded_apps = [{{ name = \"Bad\", identifier = \"{}\" }}]\n",
+                "a".repeat(257)
+            ),
+        )
+        .unwrap();
+        assert!(ConfigManager::open(path).snapshot().error.is_some());
     }
 
     #[test]

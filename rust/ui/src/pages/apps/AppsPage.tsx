@@ -13,11 +13,16 @@ import { Button } from '@/components/ui/button'
 import { subscribeConfigChanges } from '@/lib/configApi'
 import {
   getAppsState,
+  hideApp,
+  pinApp,
   removeApp,
   setAppLevel,
   setAppMuted,
   setDuckLevel,
   setDuckingEnabled,
+  subscribeAppsChanges,
+  unhideApp,
+  unpinApp,
   type AppLevel,
   type AppsState,
 } from '@/lib/appsApi'
@@ -35,10 +40,20 @@ export function AppsPage() {
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<AppsView>('levels')
   const [addOpen, setAddOpen] = useState(false)
+  const [hiddenOpen, setHiddenOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<AppLevel | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const platform = state?.platform ?? resolvePlatform()
   const platformNote = perAppNote(platform)
+
+  const refresh = useCallback(async () => {
+    try {
+      setState(await getAppsState())
+      setError(null)
+    } catch (caught) {
+      setError(messageOf(caught))
+    }
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -61,18 +76,51 @@ export function AppsPage() {
 
   useEffect(() => {
     let cancelled = false
-    let unlisten: (() => void) | null = null
+    const offs: Array<() => void> = []
     void subscribeConfigChanges(() => {
-      if (!cancelled) void load()
+      if (!cancelled) void refresh()
     }).then((off) => {
       if (cancelled) off()
-      else unlisten = off
+      else offs.push(off)
+    })
+    void subscribeAppsChanges(() => {
+      if (!cancelled) void refresh()
+    }).then((off) => {
+      if (cancelled) off()
+      else offs.push(off)
     })
     return () => {
       cancelled = true
-      unlisten?.()
+      for (const off of offs) off()
     }
-  }, [load])
+  }, [refresh])
+
+  useEffect(() => {
+    let timer: number | undefined
+    const stop = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer)
+        timer = undefined
+      }
+    }
+    const start = () => {
+      if (timer === undefined && document.visibilityState === 'visible') {
+        timer = window.setInterval(() => {
+          void refresh()
+        }, 2000)
+      }
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') start()
+      else stop()
+    }
+    start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [refresh])
 
   const update = (next: AppsState) => setState(next)
   // The picker lists apps playing right now, so fetch a fresh list on open.
@@ -89,11 +137,15 @@ export function AppsPage() {
     }
   }
 
+  const togglePin = (app: AppLevel) => {
+    void run(() => (app.pinned ? unpinApp(app.id) : pinApp(app.id, app.name)))
+  }
+
   const confirmRemove = async () => {
     if (!pendingRemove) return
     try {
       update(await removeApp(pendingRemove.id))
-      setNotice(`${pendingRemove.name} returns to the main mix immediately.`)
+      setNotice(`${pendingRemove.name} returns to 100 percent.`)
       setPendingRemove(null)
     } catch (caught) {
       setNotice(messageOf(caught))
@@ -103,6 +155,7 @@ export function AppsPage() {
   const permissionDenied = state?.permission === 'denied'
   const processingOff = state ? !state.processingEnabled : false
   const capability = state?.capabilities
+  const maxLevel = capability?.maxLevel ?? 100
   const perAppUnsupported = capability ? !capability.perAppVolume : false
   const duckingUnsupported = capability ? !capability.ducking : false
   const levelsDisabled = permissionDenied || processingOff || perAppUnsupported
@@ -114,7 +167,6 @@ export function AppsPage() {
         ? (capability?.detail ??
           'Per-app gain is not available in this build. Apps are listed read-only.')
         : null
-  const atCap = state ? state.apps.length >= state.maxApps : false
 
   return (
     <div className="nf-page">
@@ -122,8 +174,9 @@ export function AppsPage() {
         <div>
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Apps</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Turn one app down or mute it without touching the master. A level only ever lowers an
-            app, and apps you exclude skip Correction.
+            Turn one app down{maxLevel > 100 ? ', up' : ''} or mute it without touching the master.
+            {maxLevel > 100 ? ' A level can lower an app or boost it above 100 percent.' : ''} Apps
+            you exclude skip Correction.
           </p>
         </div>
         <div className="nf-segmented nf-segmented-md mt-1" role="group" aria-label="Apps view">
@@ -207,21 +260,29 @@ export function AppsPage() {
                   App levels
                 </h2>
                 <span className="nf-meta">
-                  {state ? `${state.apps.length} of ${state.maxApps} app levels` : 'Loading…'}
+                  {state
+                    ? state.apps.length === 1
+                      ? '1 app'
+                      : `${state.apps.length} apps`
+                    : 'Loading…'}
                 </span>
+                {state && (state.hiddenApps?.length ?? 0) > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setHiddenOpen(true)}
+                  >
+                    {state.hiddenApps.length} hidden
+                  </Button>
+                )}
               </div>
               <Button
                 type="button"
                 size="sm"
                 onClick={openAdd}
-                disabled={permissionDenied || atCap || loading}
-                title={
-                  atCap
-                    ? `Up to ${state?.maxApps ?? 8} apps`
-                    : permissionDenied
-                      ? 'Allow System Audio Recording first'
-                      : undefined
-                }
+                disabled={permissionDenied || loading}
+                title={permissionDenied ? 'Allow System Audio Recording first' : undefined}
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add app
@@ -245,8 +306,8 @@ export function AppsPage() {
               </div>
             ) : state && state.apps.length === 0 ? (
               <EmptyState
-                title="No apps have their own level"
-                body="Everything plays through the master. Add an app when one needs its own level or mute."
+                title="No apps in the list"
+                body="Nothing is playing or pinned. Add an app when one needs its own level or mute."
                 icon={<Volume2 className="h-5 w-5" aria-hidden="true" />}
                 action={
                   <Button type="button" size="sm" disabled={permissionDenied} onClick={openAdd}>
@@ -264,12 +325,15 @@ export function AppsPage() {
                   <AppLevelRow
                     key={app.id}
                     app={app}
-                    disabled={levelsDisabled}
-                    disabledReason={disabledReason}
+                    disabled={levelsDisabled || (capability?.systemMixer === true && !app.playing)}
+                    disabledReason={levelsDisabled ? disabledReason : null}
                     supportsExclusions={supportsExclusions(state.platform)}
                     showActivity={state.capabilities?.activityMeter ?? true}
+                    maxLevel={maxLevel}
                     onLevelChange={(level) => run(() => setAppLevel(app.id, level))}
                     onMutedChange={(muted) => void run(() => setAppMuted(app.id, muted))}
+                    onTogglePin={() => togglePin(app)}
+                    onHide={() => void run(() => hideApp(app.id))}
                     onRemove={() => setPendingRemove(app)}
                     onOpenExclusions={() => setView('exclusions')}
                   />
@@ -288,8 +352,9 @@ export function AppsPage() {
             )}
             {duckingUnsupported && (
               <PlatformNote title="Auto-ducking is not available">
-                Ducking needs per-app peaks. The current tap does not expose them, so the control is
-                disabled instead of pretending to lower other apps.
+                {capability?.systemMixer
+                  ? 'Ducking needs per-app peaks. The system mixer does not expose them, so the control is disabled instead of pretending to lower other apps.'
+                  : 'Ducking needs per-app peaks. The current tap does not expose them, so the control is disabled instead of pretending to lower other apps.'}
               </PlatformNote>
             )}
             <p className="nf-meta px-1">Capture mode: {perAppCaptureMode(platform)}</p>
@@ -305,15 +370,53 @@ export function AppsPage() {
           onClose={() => setAddOpen(false)}
           onAdded={(next) => {
             update(next)
-            setNotice('App added. Its saved level applies when it plays.')
+            setNotice('App pinned to the list. Its level applies when it plays.')
           }}
         />
+      )}
+
+      {hiddenOpen && state && (
+        <AccessibleDialog
+          title="Hidden apps"
+          description="Hidden apps stay out of the list. Their saved levels still apply; Show again returns them when they play or are saved."
+          eyebrow="Apps"
+          onClose={() => setHiddenOpen(false)}
+          testId="hidden-apps-dialog"
+          closeLabel="Close hidden apps"
+        >
+          {(state.hiddenApps ?? []).length === 0 ? (
+            <p className="nf-meta">No hidden apps.</p>
+          ) : (
+            <ul className="space-y-1.5" aria-label="Hidden applications">
+              {(state.hiddenApps ?? []).map((app) => (
+                <li key={app.id}>
+                  <div className="nf-well flex items-center gap-3 px-3.5 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14px] font-semibold">{app.name}</p>
+                      <p className="truncate text-[11.5px] text-[var(--nf-color-text-tertiary)]">
+                        {app.identifier}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void run(() => unhideApp(app.id))}
+                    >
+                      Show again
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </AccessibleDialog>
       )}
 
       {pendingRemove && (
         <AccessibleDialog
           title={`Remove “${pendingRemove.name}” level?`}
-          description="The app returns to the main mix immediately and its saved level is forgotten."
+          description="The app returns to 100 percent. It stays in the list while it plays or is pinned."
           eyebrow="Apps"
           onClose={() => setPendingRemove(null)}
           testId="remove-app-dialog"

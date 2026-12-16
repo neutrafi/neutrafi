@@ -147,10 +147,10 @@ enum AppCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Set an app's level from 0 to 100.
+    /// Set an app's level from 0 to 200.
     Volume {
         app: String,
-        #[arg(value_parser = parse_percent)]
+        #[arg(value_parser = parse_app_percent)]
         percent: u8,
     },
     /// Mute, unmute or toggle an app.
@@ -170,6 +170,16 @@ fn parse_percent(value: &str) -> Result<u8, String> {
         .map_err(|_| "expected a whole number from 0 to 100".to_string())?;
     if percent > 100 {
         return Err("expected a whole number from 0 to 100".to_string());
+    }
+    Ok(percent)
+}
+
+fn parse_app_percent(value: &str) -> Result<u8, String> {
+    let percent: u8 = value
+        .parse()
+        .map_err(|_| "expected a whole number from 0 to 200".to_string())?;
+    if percent > 200 {
+        return Err("expected a whole number from 0 to 200".to_string());
     }
     Ok(percent)
 }
@@ -1020,6 +1030,14 @@ mod tests {
             }
         ));
         assert!(matches!(
+            parse(&["neutrafi", "app", "volume", "Spotify", "150"])
+                .unwrap()
+                .command,
+            Command::App {
+                command: AppCommand::Volume { percent: 150, .. }
+            }
+        ));
+        assert!(matches!(
             parse(&["neutrafi", "app", "mute", "Spotify", "off"])
                 .unwrap()
                 .command,
@@ -1089,6 +1107,7 @@ mod tests {
             vec!["neutrafi", "volume", "up", "0"],
             vec!["neutrafi", "mute", "maybe"],
             vec!["neutrafi", "app", "mute", "Spotify"],
+            vec!["neutrafi", "app", "volume", "Spotify", "201"],
             vec!["neutrafi", "unknown"],
         ] {
             let error = parse(&args).expect_err("usage error");

@@ -58,7 +58,11 @@ export function DuckingControls({
             {state.duckLevel}%
           </span>
         </div>
-        <p className="nf-meta">Levels only ever lower an app; none can go above 100 %.</p>
+        <p className="nf-meta">
+          {(state.capabilities?.maxLevel ?? 100) > 100
+            ? 'App levels can boost above 100 %; ducking only lowers other apps.'
+            : 'Ducking only lowers other apps; app levels apply on top of them.'}
+        </p>
       </div>
     </div>
   )

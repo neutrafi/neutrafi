@@ -115,7 +115,7 @@ impl FakeBackend {
             .filter(|process| process.bundle_id.eq_ignore_ascii_case(app))
             .peekable();
         if streams.peek().is_none() {
-            return Err(DeviceError::NotFound(app.to_string()));
+            return Err(DeviceError::AppNotFound(app.to_string()));
         }
         streams.for_each(f);
         Ok(())
@@ -361,7 +361,9 @@ mod tests {
             .collect();
         let changed = (Some(40), Some(true));
         assert_eq!(levels, vec![changed, changed, (None, None)]);
-        assert!(backend.set_app_level("closed", 40).is_err());
+        let error = backend.set_app_level("closed", 40).unwrap_err();
+        assert_eq!(error.to_string(), "app `closed` is not playing");
+        assert_eq!(error.code(), "apps.not_found");
     }
 
     #[test]

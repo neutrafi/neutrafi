@@ -10,8 +10,8 @@ function appsState(overrides: Partial<AppsState> = {}): AppsState {
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,
-    maxApps: 8,
     apps: [],
+    hiddenApps: [],
     exclusions: [
       { id: 'ex-ableton', name: 'Ableton Live', identifier: 'com.ableton.live', status: 'applied' },
       {
@@ -29,6 +29,8 @@ function appsState(overrides: Partial<AppsState> = {}): AppsState {
       exclusionsApplied: true,
       ducking: false,
       activityMeter: false,
+      systemMixer: false,
+      maxLevel: 100,
       detail: 'exclusions applied by the live tap',
     },
     ...overrides,
@@ -54,6 +56,8 @@ describe('ExclusionsPanel status', () => {
         exclusionsApplied: false,
         ducking: false,
         activityMeter: false,
+        systemMixer: false,
+        maxLevel: 200,
         detail: 'Excluding an app from the live tap needs macOS 14.4 or newer.',
       },
       exclusions: [

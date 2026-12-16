@@ -3,6 +3,8 @@ import {
   addApp,
   addExclusion,
   getAppsState,
+  hideApp,
+  pinApp,
   removeApp,
   removeExclusion,
   resetAppsMock,
@@ -11,6 +13,8 @@ import {
   setAppMuted,
   setDuckLevel,
   setDuckingEnabled,
+  unhideApp,
+  unpinApp,
 } from './appsApi'
 
 beforeEach(() => {
@@ -22,7 +26,8 @@ describe('apps mock', () => {
     const state = await getAppsState()
     expect(state.platform).toBe('mac')
     expect(state.permission).toBe('granted')
-    expect(state.apps.map((app) => app.name)).toEqual(['Chrome', 'Spotify', 'Zoom', 'Slack'])
+    expect(state.apps.map((app) => app.name)).toEqual(['Chrome', 'Slack', 'Spotify', 'Zoom'])
+    expect(state.hiddenApps).toEqual([])
     expect(state.exclusions.map((entry) => entry.name)).toEqual([
       'Logic Pro',
       'Ableton Live',
@@ -33,64 +38,105 @@ describe('apps mock', () => {
       'applied',
       'not-running',
     ])
-    expect(state.maxApps).toBe(8)
+    expect(state.capabilities?.maxLevel).toBe(200)
+    resetAppsMock('linux', 'default')
+    expect((await getAppsState()).capabilities?.maxLevel).toBe(150)
+    resetAppsMock('win', 'default')
+    expect((await getAppsState()).capabilities?.maxLevel).toBe(100)
+    resetAppsMock('mac', 'default')
+    expect(state).not.toHaveProperty('maxApps')
   })
 
-  it('clamps attenuation-only levels to 0–100 and keeps mute independent', async () => {
-    const high = await setAppLevel('com.google.Chrome', 140)
-    expect(high.apps[0].level).toBe(100)
+  it('allows boosts to maxLevel and marks edits as changed', async () => {
+    const high = await setAppLevel('com.google.Chrome', 240)
+    expect(high.apps.find((app) => app.id === 'com.google.Chrome')?.level).toBe(200)
 
     const low = await setAppLevel('com.google.Chrome', -20)
-    expect(low.apps[0].level).toBe(0)
+    expect(low.apps.find((app) => app.id === 'com.google.Chrome')?.level).toBe(0)
 
-    await setAppLevel('com.google.Chrome', 42)
+    await setAppLevel('com.google.Chrome', 142)
     const muted = await setAppMuted('com.google.Chrome', true)
-    expect(muted.apps[0].muted).toBe(true)
-    expect(muted.apps[0].level).toBe(42)
+    const chrome = muted.apps.find((app) => app.id === 'com.google.Chrome')
+    expect(chrome?.muted).toBe(true)
+    expect(chrome?.level).toBe(142)
+    expect(chrome?.changed).toBe(true)
 
     const restored = await setAppMuted('com.google.Chrome', false)
-    expect(restored.apps[0].level).toBe(42)
+    expect(restored.apps.find((app) => app.id === 'com.google.Chrome')?.level).toBe(142)
   })
 
-  it('adds a running app and an unknown identifier as waiting', async () => {
+  it('adds a running app and an unknown identifier as pinned waiting', async () => {
     const candidates = runningAppCandidates('mac')
     const safari = candidates.find((entry) => entry.name === 'Safari')
     expect(safari).toBeDefined()
     if (!safari) return
 
     const withSafari = await addApp(safari)
-    expect(withSafari.apps.at(-1)).toMatchObject({
+    expect(withSafari.apps.find((app) => app.identifier === 'com.apple.Safari')).toMatchObject({
       name: 'Safari',
-      identifier: 'com.apple.Safari',
       status: 'waiting',
       level: 100,
+      pinned: true,
+      changed: false,
+      playing: false,
     })
 
     const withUnknown = await addApp({ identifier: 'com.vendor.pending' })
-    expect(withUnknown.apps.at(-1)).toMatchObject({
+    expect(withUnknown.apps.find((app) => app.identifier === 'com.vendor.pending')).toMatchObject({
       name: 'Pending',
       status: 'waiting',
     })
   })
 
-  it('rejects malformed and duplicate identifiers', async () => {
-    await expect(addApp({ identifier: 'not-an-app' })).rejects.toThrow(/dot is required/)
-    await expect(addApp({ identifier: 'bad id' })).rejects.toThrow(/identifier like/)
+  it('rejects leading space, control characters and overlong identifiers', async () => {
+    await expect(addApp({ identifier: ' bad' })).rejects.toThrow(/1 to 256 characters/)
+    await expect(addApp({ identifier: 'bad ' })).rejects.toThrow(/1 to 256/)
+    await expect(addApp({ identifier: `bad\u0007id` })).rejects.toThrow(/1 to 256/)
+    await expect(addApp({ identifier: 'a'.repeat(257) })).rejects.toThrow(/1 to 256/)
+    await pinApp('com.google.Chrome')
     await expect(addApp({ identifier: 'com.google.Chrome' })).rejects.toThrow('Already added.')
   })
 
-  it('caps the list at eight apps', async () => {
-    for (let index = 0; index < 4; index += 1) {
-      await addApp({ identifier: `com.test.app${index}` })
-    }
-    const full = await getAppsState()
-    expect(full.apps).toHaveLength(8)
-    await expect(addApp({ identifier: 'com.test.extra' })).rejects.toThrow(/up to 8 apps/)
+  it('adding a playing app pins it instead of rejecting it', async () => {
+    const seeded = await getAppsState()
+    expect(seeded.apps.find((app) => app.id === 'com.google.Chrome')?.pinned).toBe(false)
+    const pinned = await addApp({ identifier: 'com.google.Chrome' })
+    expect(pinned.apps.find((app) => app.id === 'com.google.Chrome')?.pinned).toBe(true)
   })
 
-  it('removes an app level', async () => {
-    const state = await removeApp('com.google.Chrome')
-    expect(state.apps.map((entry) => entry.name)).not.toContain('Chrome')
+  it('has no limit of eight apps', async () => {
+    for (let index = 0; index < 12; index += 1) {
+      await addApp({ identifier: `com.test.app${index}` })
+    }
+    const state = await getAppsState()
+    expect(state.apps).toHaveLength(16)
+  })
+
+  it('removes a saved level and keeps playing or pinned apps listed', async () => {
+    const slack = await removeApp('com.google.Chrome')
+    expect(slack.apps.find((app) => app.id === 'com.google.Chrome')).toMatchObject({
+      level: 100,
+      changed: false,
+      playing: true,
+    })
+    const removed = await removeApp('slack.desktop')
+    expect(removed.apps.map((entry) => entry.id)).not.toContain('slack.desktop')
+  })
+
+  it('pins, unpins, hides and shows again', async () => {
+    const pinned = await pinApp('com.google.Chrome', 'Chrome')
+    expect(pinned.apps.find((app) => app.id === 'com.google.Chrome')?.pinned).toBe(true)
+    const unpinned = await unpinApp('com.google.Chrome')
+    expect(unpinned.apps.find((app) => app.id === 'com.google.Chrome')?.pinned).toBe(false)
+
+    const hidden = await hideApp('com.google.Chrome')
+    expect(hidden.apps.map((entry) => entry.id)).not.toContain('com.google.Chrome')
+    expect(hidden.hiddenApps.map((entry) => entry.id)).toContain('com.google.Chrome')
+    expect(hidden.hiddenApps.find((app) => app.id === 'com.google.Chrome')?.pinned).toBe(false)
+
+    const shown = await unhideApp('com.google.Chrome')
+    expect(shown.hiddenApps).toHaveLength(0)
+    expect(shown.apps.find((app) => app.id === 'com.google.Chrome')?.playing).toBe(true)
   })
 
   it('adds and removes a DAW exclusion on macOS', async () => {

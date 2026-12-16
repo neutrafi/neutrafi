@@ -41,6 +41,8 @@ export interface AppsConfig {
   ducking: boolean
   duck_level: number
   talk_apps: string[]
+  pinned_apps: ExcludedApp[]
+  hidden_apps: ExcludedApp[]
   excluded_apps: ExcludedApp[]
 }
 
@@ -99,6 +101,8 @@ export function defaultUserConfig(): UserConfig {
       ducking: true,
       duck_level: 35,
       talk_apps: [...DEFAULT_TALK_APPS],
+      pinned_apps: [],
+      hidden_apps: [],
       excluded_apps: [],
     },
     shortcuts: {},

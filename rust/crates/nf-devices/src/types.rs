@@ -253,7 +253,7 @@ impl ProcessAudioCapability {
             exclusions: true,
             ducking: true,
             system_mixer: false,
-            max_level: 100,
+            max_level: 200,
             detail: Some(detail.into()),
         }
     }
@@ -276,6 +276,8 @@ pub enum DeviceError {
     Unsupported(String),
     #[error("audio device `{0}` was not found")]
     NotFound(String),
+    #[error("app `{0}` is not playing")]
+    AppNotFound(String),
     #[error("{0}")]
     NotSupported(String),
     #[error("Core Audio: {0}")]
@@ -291,6 +293,7 @@ impl DeviceError {
         match self {
             Self::Unsupported(_) => "devices.unsupported",
             Self::NotFound(_) => "devices.not_found",
+            Self::AppNotFound(_) => "apps.not_found",
             Self::NotSupported(_) => "devices.not_supported",
             Self::CoreAudio(_) => "devices.core_audio",
             Self::Invalid(_) => "devices.invalid",

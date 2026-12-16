@@ -41,9 +41,9 @@ test('adds an app by identifier and rejects a malformed one', async ({ page }) =
   await expect(dialog).toBeVisible()
 
   const identifier = dialog.getByLabel('Application identifier')
-  await identifier.fill('not-an-app')
+  await identifier.fill('a'.repeat(257))
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(dialog.getByRole('alert')).toContainText('dot is required')
+  await expect(dialog.getByRole('alert')).toContainText('1 to 256 characters')
 
   await identifier.fill('com.test.preview')
   await dialog.getByRole('button', { name: 'Add', exact: true }).click()

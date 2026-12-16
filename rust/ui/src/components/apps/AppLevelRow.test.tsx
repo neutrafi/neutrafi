@@ -13,36 +13,69 @@ const app: AppLevel = {
   muted: false,
   status: 'active',
   activity: 0,
+  playing: true,
+  pinned: false,
+  changed: true,
+}
+
+function row(overrides: Partial<AppLevel> = {}, props: Record<string, unknown> = {}) {
+  return (
+    <ul>
+      <AppLevelRow
+        app={{ ...app, ...overrides }}
+        disabled={false}
+        supportsExclusions
+        maxLevel={200}
+        onLevelChange={vi.fn(async () => {})}
+        onMutedChange={vi.fn()}
+        onTogglePin={vi.fn()}
+        onHide={vi.fn()}
+        onRemove={vi.fn()}
+        onOpenExclusions={vi.fn()}
+        {...props}
+      />
+    </ul>
+  )
 }
 
 describe('AppLevelRow level slider', () => {
   it('follows the pointer, throttles writes and sends the final level on release', async () => {
     vi.useFakeTimers()
     const onLevelChange = vi.fn(async () => {})
-    render(
-      <AppLevelRow
-        app={app}
-        disabled={false}
-        supportsExclusions
-        onLevelChange={onLevelChange}
-        onMutedChange={vi.fn()}
-        onRemove={vi.fn()}
-        onOpenExclusions={vi.fn()}
-      />,
-    )
+    render(row({}, { onLevelChange }))
     const slider = screen.getByLabelText('Player level')
+    expect(slider).toHaveAttribute('max', '200')
     for (const value of [70, 60, 50]) fireEvent.change(slider, { target: { value } })
-    // The thumb shows the newest value even though the app still reports 80.
     expect(slider).toHaveValue('50')
     await act(async () => {})
     expect(onLevelChange).toHaveBeenCalledTimes(1)
     expect(onLevelChange).toHaveBeenLastCalledWith(70)
-
     await act(async () => {
       fireEvent.pointerUp(slider)
       await vi.runAllTimersAsync()
     })
     expect(onLevelChange).toHaveBeenLastCalledWith(50)
     vi.useRealTimers()
+  })
+
+  it('keeps the dragged level when a reload changes the prop', () => {
+    const onLevelChange = vi.fn(async () => {})
+    const view = render(row({}, { onLevelChange }))
+    const slider = screen.getByLabelText('Player level')
+    fireEvent.change(slider, { target: { value: '60' } })
+    expect(slider).toHaveValue('60')
+    view.rerender(row({ level: 85 }, { onLevelChange }))
+    expect(screen.getByLabelText('Player level')).toHaveValue('60')
+  })
+
+  it('shows remove only when a level is saved and toggles pin and hide', () => {
+    const onTogglePin = vi.fn()
+    const onHide = vi.fn()
+    render(row({ changed: false, pinned: true }, { onTogglePin, onHide }))
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Player' }))
+    expect(screen.getByRole('menuitem', { name: 'Unpin' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Unpin' }))
+    expect(onTogglePin).toHaveBeenCalled()
+    expect(screen.queryByRole('menuitem', { name: 'Remove app level' })).not.toBeInTheDocument()
   })
 })

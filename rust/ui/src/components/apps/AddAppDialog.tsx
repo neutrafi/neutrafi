@@ -30,23 +30,25 @@ export function AddAppDialog({
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const titleId = useId()
-  const full = state.apps.length >= state.maxApps
-  const atLimitReason = full ? `You can add up to ${state.maxApps} apps.` : null
-  const added = useMemo(
-    () => new Set(state.apps.map((app) => app.identifier.toLowerCase())),
+  const allRunning = useMemo(() => runningAppsFor(state), [state])
+  const pinned = useMemo(
+    () =>
+      new Set(state.apps.filter((app) => app.pinned).map((app) => app.identifier.toLowerCase())),
     [state.apps],
+  )
+  const unpinnedRunning = useMemo(
+    () => allRunning.filter((app) => !pinned.has(app.identifier.toLowerCase())),
+    [allRunning, pinned],
   )
   const running = useMemo(() => {
     const query = search.trim().toLowerCase()
-    return runningAppsFor(state)
-      .filter((app) => !added.has(app.identifier.toLowerCase()))
-      .filter(
-        (app) =>
-          !query ||
-          app.name.toLowerCase().includes(query) ||
-          app.identifier.toLowerCase().includes(query),
-      )
-  }, [added, search, state])
+    return unpinnedRunning.filter(
+      (app) =>
+        !query ||
+        app.name.toLowerCase().includes(query) ||
+        app.identifier.toLowerCase().includes(query),
+    )
+  }, [search, unpinnedRunning])
 
   const submit = async (input: AddAppInput) => {
     if (busy) return
@@ -91,12 +93,12 @@ export function AddAppDialog({
       footer={
         <>
           <span className="nf-meta mr-auto">
-            {state.apps.length} of {state.maxApps} app levels used
+            {state.apps.length === 1 ? '1 app' : `${state.apps.length} apps`}
           </span>
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="add-app-form" disabled={busy || full || !identifier.trim()}>
+          <Button type="submit" form="add-app-form" disabled={busy || !identifier.trim()}>
             {busy ? 'Adding…' : 'Add'}
           </Button>
         </>
@@ -118,7 +120,6 @@ export function AddAppDialog({
             placeholder="Search running apps"
             aria-label="Search running apps"
             value={search}
-            disabled={full}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
@@ -129,16 +130,18 @@ export function AddAppDialog({
         >
           {running.length === 0 ? (
             <li className="nf-well px-4 py-5 text-center text-[12.5px] text-[var(--nf-color-text-secondary)]">
-              {full
-                ? atLimitReason
-                : 'No apps are playing audio right now. Start playback, or enter an identifier below.'}
+              {allRunning.length === 0
+                ? 'No apps are playing audio right now. Start playback, or enter an identifier below.'
+                : unpinnedRunning.length === 0
+                  ? 'Every playing app is already pinned.'
+                  : 'No running apps match your search.'}
             </li>
           ) : (
             running.map((app) => (
               <li key={app.identifier}>
                 <button
                   type="button"
-                  disabled={busy || full}
+                  disabled={busy}
                   onClick={() => addRunning(app)}
                   className="nf-well flex w-full items-center gap-3 px-3 py-2.5 text-left disabled:opacity-45"
                 >
@@ -180,27 +183,21 @@ export function AddAppDialog({
         <div className="mt-1.5 flex gap-2">
           <Input
             id={`${titleId}-identifier`}
-            placeholder="com.vendor.app"
+            placeholder="com.vendor.app or spotify.exe"
             aria-label="Application identifier"
             autoComplete="off"
             value={identifier}
-            disabled={full}
             onChange={(event) => {
               setIdentifier(event.target.value)
               setError(null)
             }}
           />
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={busy || full}
-            aria-label="Add identifier"
-          >
+          <Button type="submit" variant="secondary" disabled={busy} aria-label="Add identifier">
             Add ID
           </Button>
         </div>
         <p className="nf-meta mt-2 leading-4">
-          Unknown IDs save as “Waiting for this app”. Already-added apps are hidden.
+          Adding pins the app to the list. Identifiers allow 1 to 256 characters.
         </p>
         {error && (
           <p role="alert" className="nf-note mt-3" data-tone="danger">

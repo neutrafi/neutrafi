@@ -25,7 +25,6 @@ function appsState(patch: Partial<AppsState> = {}): AppsState {
     processingEnabled: true,
     duckingEnabled: false,
     duckLevel: 35,
-    maxApps: 8,
     apps: [
       {
         id: 'com.spotify.client',
@@ -37,8 +36,12 @@ function appsState(patch: Partial<AppsState> = {}): AppsState {
         muted: false,
         status: 'active',
         activity: 0,
+        playing: true,
+        pinned: false,
+        changed: true,
       },
     ],
+    hiddenApps: [],
     exclusions: [],
     ...patch,
   }
@@ -127,6 +130,8 @@ describe('PopoverPage', () => {
       exclusionsApplied: true,
       ducking: false,
       activityMeter: false,
+      systemMixer: false,
+      maxLevel: 200,
     }
     expect(
       appsActive(

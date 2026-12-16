@@ -33,6 +33,9 @@ const app: AppLevel = {
   muted: false,
   status: 'active',
   activity: 0,
+  playing: true,
+  pinned: false,
+  changed: true,
 }
 
 describe('capability rendering', () => {
@@ -79,6 +82,8 @@ describe('capability rendering', () => {
           supportsExclusions
           onLevelChange={vi.fn()}
           onMutedChange={vi.fn()}
+          onTogglePin={vi.fn()}
+          onHide={vi.fn()}
           onRemove={vi.fn()}
           onOpenExclusions={vi.fn()}
         />

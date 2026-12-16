@@ -1,4 +1,13 @@
-import { MoreHorizontal, ShieldOff, Trash2, Volume2, VolumeX } from 'lucide-react'
+import {
+  EyeOff,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  ShieldOff,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { AppIcon } from '@/components/apps/AppIcon'
 import { Button } from '@/components/ui/button'
@@ -20,9 +29,12 @@ interface AppLevelRowProps {
   supportsExclusions: boolean
   /** Hide the activity meter when the tap cannot report per-app peaks. */
   showActivity?: boolean
+  maxLevel?: number
   /** Resolves once the level is applied, so the slider can drop its draft. */
   onLevelChange: (level: number) => void | Promise<void>
   onMutedChange: (muted: boolean) => void
+  onTogglePin: () => void
+  onHide: () => void
   onRemove: () => void
   onOpenExclusions: () => void
 }
@@ -33,8 +45,11 @@ export function AppLevelRow({
   disabledReason,
   supportsExclusions,
   showActivity = true,
+  maxLevel = 100,
   onLevelChange,
   onMutedChange,
+  onTogglePin,
+  onHide,
   onRemove,
   onOpenExclusions,
 }: AppLevelRowProps) {
@@ -168,13 +183,17 @@ export function AppLevelRow({
             type="range"
             className="nf-range min-w-24 flex-1"
             min={0}
-            max={100}
+            max={maxLevel}
             step={1}
             value={level}
             disabled={effectiveDisabled}
             aria-label={`${app.name} level`}
-            aria-valuetext={`${level} percent, attenuation only${app.muted ? ', muted' : ''}`}
-            style={{ '--range-progress': `${level}%` } as CSSProperties}
+            aria-valuetext={`${level} percent${app.muted ? ', muted' : ''}`}
+            style={
+              {
+                '--range-progress': `${maxLevel > 0 ? Math.min(100, (level / maxLevel) * 100) : 0}%`,
+              } as CSSProperties
+            }
             onChange={(event) => {
               const next = Number(event.target.value)
               setDraft(next)
@@ -232,15 +251,45 @@ export function AppLevelRow({
               type="button"
               role="menuitem"
               className="nf-menu-item"
-              data-danger="true"
               onClick={() => {
                 setMenuOpen(false)
-                onRemove()
+                onTogglePin()
               }}
             >
-              <Trash2 className="h-4 w-4" aria-hidden="true" />
-              Remove app level
+              {app.pinned ? (
+                <PinOff className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Pin className="h-4 w-4" aria-hidden="true" />
+              )}
+              {app.pinned ? 'Unpin' : 'Pin to the list'}
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="nf-menu-item"
+              onClick={() => {
+                setMenuOpen(false)
+                onHide()
+              }}
+            >
+              <EyeOff className="h-4 w-4" aria-hidden="true" />
+              Hide from the list
+            </button>
+            {app.changed && (
+              <button
+                type="button"
+                role="menuitem"
+                className="nf-menu-item"
+                data-danger="true"
+                onClick={() => {
+                  setMenuOpen(false)
+                  onRemove()
+                }}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                Remove app level
+              </button>
+            )}
           </div>
         )}
       </div>

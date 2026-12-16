@@ -19,12 +19,15 @@ export interface AppLevel {
   identifier: string
   initial: string
   color: string
-  /** Saved level as a percentage of the original signal (100 = no attenuation). */
+  /** Saved level as a percentage (100 = unchanged, up to maxLevel for a boost). */
   level: number
   muted: boolean
   status: AppStatus
   /** 0–100 activity for the row meter; not a calibrated level. */
   activity: number
+  playing: boolean
+  pinned: boolean
+  changed: boolean
 }
 
 export interface Exclusion {
@@ -55,6 +58,8 @@ export interface AppsCapabilities {
   exclusionsApplied: boolean
   ducking: boolean
   activityMeter: boolean
+  systemMixer: boolean
+  maxLevel: number
   detail?: string | null
 }
 
@@ -64,8 +69,8 @@ export interface AppsState {
   processingEnabled: boolean
   duckingEnabled: boolean
   duckLevel: number
-  maxApps: number
   apps: AppLevel[]
+  hiddenApps: AppLevel[]
   exclusions: Exclusion[]
   /** Processes currently producing audio. Absent in older mocks. */
   runningApps?: RunningApp[]
@@ -89,8 +94,14 @@ export class AppsApiError extends Error {
   }
 }
 
-const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._-]*$/
-const MAX_APPS = 8
+function hasControl(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true
+  }
+  return false
+}
+
 const APP_COLORS = ['#2F4A63', '#24453A', '#4A2733', '#2B3D52', '#4A3826', '#3C3A55', '#55402A']
 
 const APP_IDS: Record<Platform, Record<string, string>> = {
@@ -202,11 +213,11 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       processingEnabled: true,
       duckingEnabled: true,
       duckLevel: 35,
-      maxApps: MAX_APPS,
       apps: [],
+      hiddenApps: [],
       exclusions: [],
       runningApps: [],
-      capabilities: mockCapabilities(),
+      capabilities: mockCapabilities(platform),
     }
   }
 
@@ -222,6 +233,9 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       muted: false,
       status: 'active',
       activity: 72,
+      playing: true,
+      pinned: false,
+      changed: true,
     },
     {
       id: ids.Spotify,
@@ -233,6 +247,9 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       muted: false,
       status: 'waiting',
       activity: 0,
+      playing: false,
+      pinned: false,
+      changed: true,
     },
     {
       id: ids.Zoom,
@@ -244,6 +261,9 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       muted: false,
       status: 'active',
       activity: 44,
+      playing: true,
+      pinned: false,
+      changed: true,
     },
     {
       id: ids.Slack,
@@ -255,25 +275,29 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
       muted: false,
       status: 'waiting',
       activity: 0,
+      playing: false,
+      pinned: false,
+      changed: true,
     },
   ]
 
+  apps.sort((left, right) => left.name.toLowerCase().localeCompare(right.name.toLowerCase()))
   return {
     platform,
     permission: scenario === 'permission' ? 'denied' : 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,
-    maxApps: MAX_APPS,
     apps,
+    hiddenApps: [],
     exclusions: DEFAULT_EXCLUSIONS[platform].map((entry) => ({ ...entry })),
     runningApps: RUNNING_APPS[platform].map((entry) => ({ ...entry })),
-    capabilities: mockCapabilities(),
+    capabilities: mockCapabilities(platform),
   }
 }
 
 /** Browser preview keeps every designed control live. */
-function mockCapabilities(): AppsCapabilities {
+function mockCapabilities(platform: Platform): AppsCapabilities {
   return {
     perAppVolume: true,
     perAppMute: true,
@@ -282,6 +306,8 @@ function mockCapabilities(): AppsCapabilities {
     exclusionsApplied: true,
     ducking: true,
     activityMeter: true,
+    systemMixer: platform !== 'mac',
+    maxLevel: platform === 'mac' ? 200 : platform === 'linux' ? 150 : 100,
     detail: null,
   }
 }
@@ -301,14 +327,14 @@ function ensureStore(): AppsState {
 }
 
 function assertIdentifier(identifier: string): string {
-  const value = identifier.trim()
-  if (!value || value.length > 128 || !IDENTIFIER.test(value) || !value.includes('.')) {
+  const length = [...identifier].length
+  if (length < 1 || length > 256 || identifier !== identifier.trim() || hasControl(identifier)) {
     throw new AppsApiError(
       'apps.invalid_identifier',
-      'Use an identifier like com.vendor.app (a dot is required).',
+      'Use an app identifier: 1 to 256 characters, no control characters or leading or trailing space.',
     )
   }
-  return value
+  return identifier
 }
 
 function nameFromIdentifier(identifier: string): string {
@@ -348,6 +374,17 @@ export async function syncExclusions(): Promise<void> {
   }
 }
 
+/** Reload when app state changes outside the Apps page. */
+export async function subscribeAppsChanges(onChange: () => void): Promise<() => void> {
+  if (!isTauri) return () => {}
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    return await listen('apps://changed', () => onChange())
+  } catch {
+    return () => {}
+  }
+}
+
 export function runningAppCandidates(platform: Platform): RunningApp[] {
   return RUNNING_APPS[platform].map((entry) => ({ ...entry }))
 }
@@ -365,7 +402,9 @@ export async function setAppLevel(id: string, level: number): Promise<AppsState>
   if (app.status === 'excluded') {
     throw new AppsApiError('apps.excluded', 'Excluded apps bypass gain and DSP.')
   }
-  app.level = Math.round(Math.max(0, Math.min(100, level)))
+  const max = current.capabilities?.maxLevel ?? 100
+  app.level = Math.round(Math.max(0, Math.min(max, level)))
+  app.changed = true
   return clone(current)
 }
 
@@ -375,9 +414,10 @@ export async function setAppMuted(id: string, muted: boolean): Promise<AppsState
   const app = current.apps.find((entry) => entry.id === id)
   if (!app) throw new AppsApiError('apps.not_found', 'That app is no longer in the list.')
   if (app.status === 'excluded') {
-    throw new AppsApiError('apps.excluded', 'Excluded apps bypass gain and DSP.')
+    throw new AppsApiError('apps.excluded', 'Apps excluded from Correction bypass mute and gain.')
   }
   app.muted = muted
+  app.changed = true
   return clone(current)
 }
 
@@ -409,32 +449,112 @@ export async function addApp(input: AddAppInput): Promise<AppsState> {
       'System Audio Recording is off. Turn it on in Settings › Permissions first.',
     )
   }
-  if (current.apps.length >= current.maxApps) {
-    throw new AppsApiError('apps.limit', `You can add up to ${current.maxApps} apps.`)
-  }
   const identifier = assertIdentifier(input.identifier)
-  if (current.apps.some((entry) => entry.identifier.toLowerCase() === identifier.toLowerCase())) {
+  const key = identifier.toLowerCase()
+  const existing = current.apps.find((entry) => entry.identifier.toLowerCase() === key)
+  if (existing?.pinned) {
     throw new AppsApiError('apps.duplicate', 'Already added.')
   }
-  const name = input.name?.trim() || nameFromIdentifier(identifier)
-  current.apps.push({
-    id: identifier,
-    name,
-    identifier,
-    initial: (input.initial ?? name.charAt(0)).toUpperCase(),
-    color: input.color ?? APP_COLORS[current.apps.length % APP_COLORS.length],
-    level: 100,
-    muted: false,
-    status: 'waiting',
-    activity: 0,
-  })
+  if (existing) {
+    existing.pinned = true
+    if (input.name?.trim()) existing.name = input.name.trim()
+    return clone(current)
+  }
+  const hiddenIndex = current.hiddenApps.findIndex(
+    (entry) => entry.identifier.toLowerCase() === key,
+  )
+  const hiddenApp = hiddenIndex >= 0 ? current.hiddenApps.splice(hiddenIndex, 1)[0] : null
+  const name = input.name?.trim() || hiddenApp?.name || nameFromIdentifier(identifier)
+  const entry: AppLevel = hiddenApp
+    ? { ...hiddenApp, name, pinned: true }
+    : {
+        id: identifier,
+        name,
+        identifier,
+        initial: (input.initial ?? name.charAt(0)).toUpperCase(),
+        color: input.color ?? APP_COLORS[current.apps.length % APP_COLORS.length],
+        level: 100,
+        muted: false,
+        status: 'waiting',
+        activity: 0,
+        playing: false,
+        pinned: true,
+        changed: false,
+      }
+  current.apps = [...current.apps.filter((app) => app.identifier !== identifier), entry]
   return clone(current)
 }
 
 export async function removeApp(id: string): Promise<AppsState> {
   if (isTauri) return invokeReal<AppsState>('apps_remove', { identifier: id })
   const current = ensureStore()
-  current.apps = current.apps.filter((entry) => entry.id !== id)
+  const app = current.apps.find((entry) => entry.id === id)
+  if (!app) return clone(current)
+  app.level = 100
+  app.muted = false
+  app.changed = false
+  if (!app.playing && !app.pinned) {
+    current.apps = current.apps.filter((entry) => entry.id !== id)
+  } else if (!app.playing) {
+    app.status = 'waiting'
+  }
+  return clone(current)
+}
+
+export async function pinApp(id: string, name?: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_pin', { identifier: id, name: name ?? null })
+  const current = ensureStore()
+  const key = id.toLowerCase()
+  const hiddenIndex = current.hiddenApps.findIndex(
+    (entry) => entry.identifier.toLowerCase() === key,
+  )
+  if (hiddenIndex >= 0) {
+    const [entry] = current.hiddenApps.splice(hiddenIndex, 1)
+    entry.pinned = true
+    if (name?.trim()) entry.name = name.trim()
+    current.apps.push(entry)
+    return clone(current)
+  }
+  const app = current.apps.find((entry) => entry.id === id)
+  if (!app) throw new AppsApiError('apps.not_found', 'That app is no longer in the list.')
+  app.pinned = true
+  if (name?.trim()) app.name = name.trim()
+  return clone(current)
+}
+
+export async function unpinApp(id: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_unpin', { identifier: id })
+  const current = ensureStore()
+  const app = current.apps.find((entry) => entry.id === id)
+  if (!app) return clone(current)
+  app.pinned = false
+  if (!app.playing && !app.changed) {
+    current.apps = current.apps.filter((entry) => entry.id !== id)
+  }
+  return clone(current)
+}
+
+export async function hideApp(id: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_hide', { identifier: id })
+  const current = ensureStore()
+  const index = current.apps.findIndex((entry) => entry.id === id)
+  if (index < 0) return clone(current)
+  const [app] = current.apps.splice(index, 1)
+  app.pinned = false
+  if (!current.hiddenApps.some((entry) => entry.id === id)) {
+    current.hiddenApps.push({ ...app, pinned: false })
+  }
+  return clone(current)
+}
+
+export async function unhideApp(id: string): Promise<AppsState> {
+  if (isTauri) return invokeReal<AppsState>('apps_unhide', { identifier: id })
+  const current = ensureStore()
+  const index = current.hiddenApps.findIndex((entry) => entry.id === id)
+  if (index < 0) return clone(current)
+  const [app] = current.hiddenApps.splice(index, 1)
+  app.pinned = false
+  if (app.playing || app.changed) current.apps.push(app)
   return clone(current)
 }
 

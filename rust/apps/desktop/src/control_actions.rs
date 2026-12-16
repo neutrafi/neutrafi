@@ -108,6 +108,12 @@ impl Action {
             }
             Ok(())
         };
+        let check_app_percent = |value: u8| -> Result<(), String> {
+            if value > 200 {
+                return Err(format!("app level must be between 0 and 200, got {value}"));
+            }
+            Ok(())
+        };
         let check_step = |value: Option<u8>| -> Result<(), String> {
             if let Some(step) = value {
                 if step == 0 || step > 100 {
@@ -121,7 +127,7 @@ impl Action {
             Self::ProfileUse { target } => check_target("profile", target),
             Self::AppVolume { app, percent } => {
                 check_target("app", app)?;
-                check_percent(*percent)
+                check_app_percent(*percent)
             }
             Self::VolumeSet { percent } => check_percent(*percent),
             Self::VolumeUp { step } | Self::VolumeDown { step } => check_step(*step),
@@ -281,11 +287,28 @@ fn app_change_result(
         .iter()
         .map(|(id, name, _, _, _)| (id.clone(), name.clone()))
         .collect();
-    let id = resolve_target(target, &items)?;
-    let (id, name, level, muted, _) = rows
+    let id = match resolve_target(target, &items) {
+        Ok(id) => id,
+        Err(_) => state
+            .hidden_apps()
+            .into_iter()
+            .find(|(id, _, _, _, _)| id.eq_ignore_ascii_case(target))
+            .map(|(id, _, _, _, _)| id)
+            .ok_or_else(|| {
+                CommandError::new("name.not_found", format!("nothing matches `{target}`"))
+            })?,
+    };
+    let row = rows
         .into_iter()
         .find(|(row_id, _, _, _, _)| row_id == &id)
+        .or_else(|| {
+            state
+                .hidden_apps()
+                .into_iter()
+                .find(|(row_id, _, _, _, _)| row_id == &id)
+        })
         .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
+    let (id, name, level, muted, _) = row;
     Ok(json!({"app": {"id": id, "name": name, "level": level, "muted": muted}}))
 }
 
@@ -639,10 +662,16 @@ mod tests {
         assert!(Action::VolumeDown { step: Some(101) }.validate().is_err());
         assert!(Action::AppVolume {
             app: "x".to_string(),
-            percent: 101
+            percent: 201
         }
         .validate()
         .is_err());
+        assert!(Action::AppVolume {
+            app: "x".to_string(),
+            percent: 150
+        }
+        .validate()
+        .is_ok());
         assert!(Action::AppMuteOn { app: String::new() }.validate().is_err());
         assert!(Action::VolumeUp { step: Some(1) }.validate().is_ok());
         assert!(Action::AppMuteToggle {

@@ -2,8 +2,9 @@
 //!
 //! Every app with its own level has a private stereo tap in the live
 //! aggregate and is excluded from the main tap, so the callback rebuilds the
-//! mix as `main + sum(app * gain)`. Gains are attenuation-only (bounded to
-//! unity) and smoothed per sample. Auto-ducking lowers the main mix and every
+//! mix as `main + sum(app * gain)`. App gains run from 0 to 2.0 and are
+//! smoothed per sample; the ducking gain stays bounded to unity. Auto-ducking
+//! lowers the main mix and every
 //! non-talk app while a talk app is above the detection threshold.
 //!
 //! The control side publishes the tap layout once per pipeline, before the
@@ -13,7 +14,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 /// Upper bound on private app taps in one aggregate.
-pub const MAX_APP_TAPS: usize = 16;
+pub const MAX_APP_TAPS: usize = 64;
 /// The summed taps stay bounded; the DSP chain is the ceiling for the mix.
 const MAX_MIX_MAGNITUDE: f32 = 4.0;
 /// Peak above which a talk app counts as speaking (about -34 dBFS).
@@ -29,7 +30,16 @@ const UNPUBLISHED: u32 = 0;
 const PUBLISHING: u32 = 1;
 const PUBLISHED: u32 = 2;
 
-/// Attenuation-only gain: NaN and negatives are silence, unity is the ceiling.
+/// Gain up to +6 dB for an app; NaN and negatives are silence, 2.0 is the ceiling.
+pub fn clamp_app_gain(gain: f32) -> f32 {
+    if gain.is_nan() {
+        0.0
+    } else {
+        gain.clamp(0.0, 2.0)
+    }
+}
+
+/// Ducking gain: NaN and negatives are silence, unity is the ceiling.
 pub fn clamp_gain(gain: f32) -> f32 {
     if gain.is_nan() {
         0.0
@@ -85,9 +95,11 @@ pub fn tap_input_offsets(
 
 /// Reject a zero or oversized app count, a pair outside the input frame, and
 /// any pair that overlaps another pair or the main tap.
-pub fn validate_layout(main: u32, apps: &[u32], total_channels: u32) -> Result<(), &'static str> {
+pub fn validate_layout(main: u32, apps: &[u32], total_channels: u32) -> Result<(), String> {
     if apps.is_empty() || apps.len() > MAX_APP_TAPS {
-        return Err("app tap count must be between 1 and 16");
+        return Err(format!(
+            "app tap count must be between 1 and {MAX_APP_TAPS}"
+        ));
     }
     let in_range = |offset: u32| {
         offset
@@ -95,13 +107,13 @@ pub fn validate_layout(main: u32, apps: &[u32], total_channels: u32) -> Result<(
             .is_some_and(|end| end <= total_channels)
     };
     if !in_range(main) || !apps.iter().all(|&offset| in_range(offset)) {
-        return Err("app tap offset is outside the aggregate input");
+        return Err("app tap offset is outside the aggregate input".to_string());
     }
     // In range, so offset + 2 cannot overflow.
     let overlaps = |a: u32, b: u32| a < b + 2 && b < a + 2;
     for (index, &offset) in apps.iter().enumerate() {
         if overlaps(offset, main) || apps[..index].iter().any(|&other| overlaps(offset, other)) {
-            return Err("app tap pairs overlap");
+            return Err("app tap pairs overlap".to_string());
         }
     }
     Ok(())
@@ -154,16 +166,16 @@ impl AppMixShared {
         apps: &[u32],
         total_channels: u32,
         sample_rate: f64,
-    ) -> Result<(), &'static str> {
+    ) -> Result<(), String> {
         if self.started.load(Ordering::Acquire) {
-            return Err("app tap layout is fixed once the callback has started");
+            return Err("app tap layout is fixed once the callback has started".to_string());
         }
         if self
             .state
             .compare_exchange(UNPUBLISHED, PUBLISHING, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            return Err("app tap layout is already published");
+            return Err("app tap layout is already published".to_string());
         }
         if let Err(error) = validate_layout(main, apps, total_channels) {
             self.state.store(UNPUBLISHED, Ordering::Release);
@@ -196,7 +208,7 @@ impl AppMixShared {
         if index >= MAX_APP_TAPS {
             return;
         }
-        let gain = if muted { 0.0 } else { clamp_gain(gain) };
+        let gain = if muted { 0.0 } else { clamp_app_gain(gain) };
         self.gains[index].store(gain.to_bits(), Ordering::Relaxed);
         self.talk[index].store(talk, Ordering::Relaxed);
     }
@@ -376,7 +388,7 @@ impl AppMixer {
         let mut talk = [false; MAX_APP_TAPS];
         for index in 0..count {
             targets[index] =
-                clamp_gain(f32::from_bits(shared.gains[index].load(Ordering::Relaxed)));
+                clamp_app_gain(f32::from_bits(shared.gains[index].load(Ordering::Relaxed)));
             talk[index] = shared.talk[index].load(Ordering::Relaxed);
         }
         let ducking = shared.ducking.load(Ordering::Relaxed);
@@ -493,17 +505,26 @@ mod tests {
     }
 
     #[test]
-    fn gain_is_attenuation_only() {
+    fn app_gain_boosts_to_two_and_duck_stays_at_unity() {
+        assert_eq!(clamp_app_gain(1.7), 1.7);
+        assert_eq!(clamp_app_gain(3.0), 2.0);
+        assert_eq!(clamp_app_gain(-0.2), 0.0);
+        assert_eq!(clamp_app_gain(f32::NAN), 0.0);
+        assert_eq!(clamp_app_gain(0.55), 0.55);
         assert_eq!(clamp_gain(1.7), 1.0);
         assert_eq!(clamp_gain(-0.2), 0.0);
         assert_eq!(clamp_gain(f32::NAN), 0.0);
-        assert_eq!(clamp_gain(0.55), 0.55);
         let shared = AppMixShared::new();
         shared.set_slot(0, 3.0, false, false);
-        assert_eq!(f32::from_bits(shared.gains[0].load(Ordering::Relaxed)), 1.0);
+        assert_eq!(f32::from_bits(shared.gains[0].load(Ordering::Relaxed)), 2.0);
         shared.set_slot(0, 0.8, true, false);
         assert_eq!(f32::from_bits(shared.gains[0].load(Ordering::Relaxed)), 0.0);
         shared.set_slot(MAX_APP_TAPS, 0.5, false, false); // out of range: ignored
+        shared.set_ducking(true, 2.0);
+        assert_eq!(
+            f32::from_bits(shared.duck_gain.load(Ordering::Relaxed)),
+            1.0
+        );
     }
 
     #[test]
@@ -601,6 +622,27 @@ mod tests {
         for frame in out.chunks(2) {
             assert!((frame[0] - (0.1 + 0.4 * 0.5)).abs() < 1e-6);
             assert!((frame[1] - (0.2 - 0.4 * 0.5)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn app_gain_above_unity_mixes_the_boost() {
+        let shared = published(&[2], 4);
+        shared.set_slot(0, 1.5, false, false);
+        let main = interleave(&[0.0; 4], &[0.0; 4]);
+        let app_data = interleave(&[0.4; 4], &[0.4; 4]);
+        let mut mixer = AppMixer::new();
+        let mut out = [0.0; 8];
+        mixer.mix(
+            &shared,
+            [Channel::new(&main, 2, 0), Channel::new(&main, 2, 1)],
+            &[[Channel::new(&app_data, 2, 0), Channel::new(&app_data, 2, 1)]],
+            &mut out,
+            4,
+        );
+        for frame in out.chunks(2) {
+            assert!((frame[0] - 0.6).abs() < 1e-6);
+            assert!((frame[1] - 0.6).abs() < 1e-6);
         }
     }
 

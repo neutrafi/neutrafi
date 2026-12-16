@@ -450,10 +450,10 @@ impl WindowsBackend {
                 Ok(())
             })?;
             if matched == 0 {
-                return Err(DeviceError::NotFound(app.to_string()));
+                return Err(DeviceError::AppNotFound(app.to_string()));
             }
             if succeeded == 0 {
-                return Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())));
+                return Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())));
             }
             Ok(())
         })

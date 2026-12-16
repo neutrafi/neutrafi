@@ -378,7 +378,7 @@ impl LinuxBackend {
             })
             .collect();
         if inputs.is_empty() {
-            return Err(DeviceError::NotFound(app.to_string()));
+            return Err(DeviceError::AppNotFound(app.to_string()));
         }
         Ok(inputs)
     }
@@ -494,7 +494,7 @@ impl DeviceBackend for LinuxBackend {
         if succeeded > 0 {
             Ok(())
         } else {
-            Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())))
+            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
         }
     }
 
@@ -513,7 +513,7 @@ impl DeviceBackend for LinuxBackend {
         if succeeded > 0 {
             Ok(())
         } else {
-            Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())))
+            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
         }
     }
 

@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include "app_taps.h"
 
-#define NF_MAX_INPUT_STREAMS 64
+#define NF_MAX_INPUT_STREAMS 128
 
 static NSArray<NSArray<NSNumber *> *> *g_plan = nil;
 static NFAppLayoutFn g_layout = NULL;

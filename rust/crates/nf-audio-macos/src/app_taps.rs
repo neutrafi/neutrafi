@@ -21,7 +21,7 @@ static CONTROLS: Mutex<AppControls> = Mutex::new(AppControls {
     talk_apps: Vec::new(),
 });
 
-/// One application with its own level. `gain` is linear and clamped to unity.
+/// One application with its own level. `gain` is linear and clamped to 2.0.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AppLevel {
     pub bundle_id: String,
@@ -171,6 +171,7 @@ pub(crate) fn plan_taps(
         apps: Vec::new(),
     };
     for bundle in wanted {
+        // shortcut: apps beyond MAX_APP_TAPS stay in the main mix until tap capacity grows.
         if plan.apps.len() == MAX_APP_TAPS {
             break;
         }
@@ -279,8 +280,8 @@ mod tests {
     }
 
     #[test]
-    fn at_most_sixteen_apps_are_tapped() {
-        let list: Vec<(String, u32)> = (1..=20)
+    fn at_most_sixty_four_apps_are_tapped() {
+        let list: Vec<(String, u32)> = (1..=70)
             .map(|index| (format!("com.app.n{index}"), index))
             .collect();
         let wanted: Vec<String> = list.iter().map(|(bundle, _)| bundle.clone()).collect();

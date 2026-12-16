@@ -24,8 +24,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-const MAX_APPLICATIONS: usize = 8;
 pub(crate) const DEVICE_EVENT: &str = "device://changed";
+const APPS_EVENT: &str = "apps://changed";
 
 static SERVICE: OnceLock<DeviceService> = OnceLock::new();
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
@@ -206,7 +206,7 @@ impl DeviceSettings {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredAppLevel {
     identifier: String,
@@ -217,7 +217,7 @@ struct StoredAppLevel {
     extra: BTreeMap<String, serde_json::Value>,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct AppsSettings {
     apps: Vec<StoredAppLevel>,
@@ -427,6 +427,9 @@ pub struct UiAppLevel {
     muted: bool,
     status: String,
     activity: u32,
+    playing: bool,
+    pinned: bool,
+    changed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -458,6 +461,8 @@ pub struct AppsCapabilities {
     exclusions_applied: bool,
     ducking: bool,
     activity_meter: bool,
+    system_mixer: bool,
+    max_level: u32,
     detail: Option<String>,
 }
 
@@ -469,28 +474,21 @@ pub struct AppsState {
     processing_enabled: bool,
     ducking_enabled: bool,
     duck_level: u32,
-    max_apps: usize,
     apps: Vec<UiAppLevel>,
+    hidden_apps: Vec<UiAppLevel>,
     exclusions: Vec<UiExclusion>,
     running_apps: Vec<UiRunningApp>,
     capabilities: AppsCapabilities,
 }
 
 impl AppsState {
-    /// Saved app rows as `(identifier, name, level, muted, status)`.
+    /// Listed app rows as `(identifier, name, level, muted, status)`.
     pub(crate) fn saved_apps(&self) -> Vec<(String, String, u32, bool, String)> {
-        self.apps
-            .iter()
-            .map(|app| {
-                (
-                    app.identifier.clone(),
-                    app.name.clone(),
-                    app.level,
-                    app.muted,
-                    app.status.clone(),
-                )
-            })
-            .collect()
+        self.apps.iter().map(app_row).collect()
+    }
+
+    pub(crate) fn hidden_apps(&self) -> Vec<(String, String, u32, bool, String)> {
+        self.hidden_apps.iter().map(app_row).collect()
     }
 
     /// `(per-app volume, per-app mute, unsupported detail)`.
@@ -509,6 +507,16 @@ const APP_COLORS: [&str; 7] = [
 
 fn app_color(index: usize) -> &'static str {
     APP_COLORS[index % APP_COLORS.len()]
+}
+
+fn app_row(app: &UiAppLevel) -> (String, String, u32, bool, String) {
+    (
+        app.identifier.clone(),
+        app.name.clone(),
+        app.level,
+        app.muted,
+        app.status.clone(),
+    )
 }
 
 pub(crate) fn transport_label(transport: Transport) -> &'static str {
@@ -2346,9 +2354,32 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
 // App state and commands
 // ---------------------------------------------------------------------------
 
+fn sort_app_rows(rows: &mut [UiAppLevel]) {
+    rows.sort_by(|left, right| {
+        left.name
+            .to_lowercase()
+            .cmp(&right.name.to_lowercase())
+            .then_with(|| {
+                left.identifier
+                    .to_lowercase()
+                    .cmp(&right.identifier.to_lowercase())
+            })
+    });
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.color = app_color(index).to_string();
+    }
+}
+
+fn app_initial(name: &str) -> String {
+    name.chars()
+        .next()
+        .map(|character| character.to_uppercase().collect::<String>())
+        .unwrap_or_else(|| "?".to_string())
+}
+
 fn build_apps_state(
     service: &DeviceService,
-    settings: &mut AppsSettings,
+    settings: &AppsSettings,
     apps_config: &crate::config::AppsConfig,
 ) -> Result<AppsState, CommandError> {
     let backend = service.backend();
@@ -2367,26 +2398,24 @@ fn build_apps_state(
     };
 
     let mut running = Vec::new();
+    let mut running_entries: BTreeMap<String, AudioProcess> = BTreeMap::new();
     let mut seen = HashSet::new();
     for process in processes
         .iter()
         .filter(|process| process.running_output && !process.bundle_id.is_empty())
     {
         let key = process.bundle_id.to_lowercase();
-        if !seen.insert(key) {
+        if !seen.insert(key.clone()) {
             continue;
         }
+        running_entries.insert(key, process.clone());
         let name = if process.name.is_empty() {
             process.bundle_id.clone()
         } else {
             process.name.clone()
         };
         running.push(UiRunningApp {
-            initial: name
-                .chars()
-                .next()
-                .map(|character| character.to_uppercase().collect::<String>())
-                .unwrap_or_else(|| "?".to_string()),
+            initial: app_initial(&name),
             color: app_color(running.len()).to_string(),
             name,
             identifier: process.bundle_id.clone(),
@@ -2417,37 +2446,120 @@ fn build_apps_state(
         &processes,
     );
     let exclusions_supported = capability.exclusions;
-    let taps_degraded = capability.per_app_volume && live_app_taps_degraded();
+    let taps_degraded =
+        !capability.system_mixer && capability.per_app_volume && live_app_taps_degraded();
+    let max_level = capability.max_level;
 
-    let apps = settings
+    let saved: BTreeMap<String, &StoredAppLevel> = settings
         .apps
         .iter()
-        .enumerate()
-        .map(|(index, app)| {
-            let identifier = app.identifier.to_lowercase();
-            let excluded = exclusions_supported && exclusions.contains(&identifier);
-            let active = processes.iter().any(|process| {
-                process.running_output && process.bundle_id.to_lowercase() == identifier
-            });
-            let (status, activity) = (app_level_status(excluded, active, taps_degraded), 0);
-            UiAppLevel {
-                id: app.identifier.clone(),
-                name: app.name.clone(),
-                identifier: app.identifier.clone(),
-                initial: app
-                    .name
-                    .chars()
-                    .next()
-                    .map(|character| character.to_uppercase().collect::<String>())
-                    .unwrap_or_else(|| "?".to_string()),
-                color: app_color(index).to_string(),
-                level: app.level.min(100),
-                muted: app.muted,
-                status: status.to_string(),
-                activity,
+        .map(|entry| (entry.identifier.to_lowercase(), entry))
+        .collect();
+    let pinned: BTreeMap<String, &crate::config::ExcludedApp> = apps_config
+        .pinned_apps
+        .iter()
+        .map(|entry| (entry.identifier.to_lowercase(), entry))
+        .collect();
+    let hidden: BTreeMap<String, &crate::config::ExcludedApp> = apps_config
+        .hidden_apps
+        .iter()
+        .map(|entry| (entry.identifier.to_lowercase(), entry))
+        .collect();
+
+    let make_row = |key: &str,
+                    saved: Option<&StoredAppLevel>,
+                    pinned_entry: Option<&crate::config::ExcludedApp>,
+                    hidden_entry: Option<&crate::config::ExcludedApp>,
+                    process: Option<&AudioProcess>,
+                    pinned: bool|
+     -> UiAppLevel {
+        let name = [
+            saved.map(|entry| entry.name.trim()),
+            pinned_entry.map(|entry| entry.name.trim()),
+            hidden_entry.map(|entry| entry.name.trim()),
+            process.map(|process| process.name.trim()),
+        ]
+        .into_iter()
+        .flatten()
+        .find(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| name_from_identifier(key));
+        let identifier = saved
+            .map(|entry| entry.identifier.clone())
+            .or_else(|| pinned_entry.map(|entry| entry.identifier.clone()))
+            .or_else(|| hidden_entry.map(|entry| entry.identifier.clone()))
+            .or_else(|| process.map(|process| process.bundle_id.clone()))
+            .unwrap_or_else(|| key.to_string());
+        let saved_level = saved.map(|entry| entry.level).unwrap_or(100).min(max_level);
+        let saved_muted = saved.is_some_and(|entry| entry.muted);
+        let (level, muted) = if capability.system_mixer {
+            match process {
+                Some(process) => (
+                    process.level.unwrap_or(saved_level).min(max_level),
+                    process.muted.unwrap_or(saved_muted),
+                ),
+                None => (saved_level, saved_muted),
             }
+        } else {
+            (saved_level, saved_muted)
+        };
+        let excluded = exclusions_supported && exclusions.contains(&key.to_lowercase());
+        let playing = process.is_some();
+        UiAppLevel {
+            id: identifier.clone(),
+            name: name.clone(),
+            identifier,
+            initial: app_initial(&name),
+            color: String::new(),
+            level,
+            muted,
+            status: app_level_status(excluded, playing, taps_degraded).to_string(),
+            activity: 0,
+            playing,
+            pinned,
+            changed: saved.is_some(),
+        }
+    };
+
+    let mut identifier_keys: BTreeMap<String, ()> = BTreeMap::new();
+    for key in saved
+        .keys()
+        .chain(pinned.keys())
+        .chain(running_entries.keys())
+    {
+        if !hidden.contains_key(key) {
+            identifier_keys.insert(key.clone(), ());
+        }
+    }
+    let mut apps: Vec<UiAppLevel> = identifier_keys
+        .keys()
+        .map(|key| {
+            make_row(
+                key,
+                saved.get(key).copied(),
+                pinned.get(key).copied(),
+                None,
+                running_entries.get(key),
+                pinned.contains_key(key),
+            )
         })
         .collect();
+    sort_app_rows(&mut apps);
+
+    let mut hidden_apps: Vec<UiAppLevel> = hidden
+        .keys()
+        .map(|key| {
+            make_row(
+                key,
+                saved.get(key).copied(),
+                None,
+                hidden.get(key).copied(),
+                running_entries.get(key),
+                false,
+            )
+        })
+        .collect();
+    sort_app_rows(&mut hidden_apps);
 
     let capabilities = AppsCapabilities {
         per_app_volume: capability.per_app_volume,
@@ -2455,12 +2567,14 @@ fn build_apps_state(
         list_processes: capability.list_processes,
         exclusions: exclusions_supported,
         // The live tap really omits the resolved process objects when the
-        // platform supports it. Per-app status below says which saved apps are
+        // platform supports it. Per-app status above says which saved apps are
         // currently matched; a saved app that is not running is excluded the
         // next time the watcher sees it.
         exclusions_applied: exclusions_supported,
         ducking: capability.ducking,
         activity_meter: false,
+        system_mixer: capability.system_mixer,
+        max_level,
         detail: capability.detail.clone(),
     };
 
@@ -2470,8 +2584,8 @@ fn build_apps_state(
         processing_enabled: true,
         ducking_enabled: apps_config.ducking,
         duck_level: u32::from(apps_config.duck_level.min(100)),
-        max_apps: MAX_APPLICATIONS,
         apps,
+        hidden_apps,
         exclusions: apps_config
             .excluded_apps
             .iter()
@@ -2512,8 +2626,8 @@ fn live_app_taps_degraded() -> bool {
     }
 }
 
-/// The live engine's view of the saved levels and ducking settings. Levels
-/// are linear and attenuation-only; the engine clamps them again.
+/// The live engine's view of the saved levels and ducking settings. App
+/// gains may boost up to 2.0; the duck gain is capped at unity by the engine.
 #[cfg(target_os = "macos")]
 fn live_app_controls(
     settings: &AppsSettings,
@@ -2525,7 +2639,7 @@ fn live_app_controls(
             .iter()
             .map(|app| nf_audio_macos::AppLevel {
                 bundle_id: app.identifier.clone(),
-                gain: app.level.min(100) as f32 / 100.0,
+                gain: app.level.min(200) as f32 / 100.0,
                 muted: app.muted,
             })
             .collect(),
@@ -2554,6 +2668,10 @@ fn sync_live_apps(settings: &AppsSettings, apps_config: &crate::config::AppsConf
     }
 }
 
+pub(crate) fn emit_apps_changed(app: &AppHandle) {
+    let _ = app.emit(APPS_EVENT, ());
+}
+
 /// Apply the config's App preferences to the live engine after an outside edit.
 pub(crate) fn apply_apps_config(app: &AppHandle, apps_config: &crate::config::AppsConfig) {
     let Ok(path) = apps_settings_path(app) else {
@@ -2562,35 +2680,69 @@ pub(crate) fn apply_apps_config(app: &AppHandle, apps_config: &crate::config::Ap
     let _guard = settings_guard();
     let settings = AppsSettings::load(&path).unwrap_or_default();
     sync_live_apps(&settings, apps_config);
+    emit_apps_changed(app);
+}
+
+fn apply_app_change<F>(
+    path: &Path,
+    service: &DeviceService,
+    apps_config: &crate::config::AppsConfig,
+    change: F,
+) -> Result<AppsState, CommandError>
+where
+    F: FnOnce(
+        &DeviceService,
+        &mut AppsSettings,
+        &crate::config::AppsConfig,
+    ) -> Result<(), CommandError>,
+{
+    let original = AppsSettings::load(path)?;
+    let mut settings = original.clone();
+    change(service, &mut settings, apps_config)?;
+    let changed = settings != original;
+    if changed {
+        if !service.backend().process_capability().system_mixer {
+            sync_live_apps(&settings, apps_config);
+        }
+        let state = build_apps_state(service, &settings, apps_config)?;
+        settings.save(path)?;
+        return Ok(state);
+    }
+    build_apps_state(service, &settings, apps_config)
 }
 
 async fn app_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
 where
-    F: FnOnce(&DeviceService, &mut AppsSettings) -> Result<(), CommandError> + Send + 'static,
+    F: FnOnce(
+            &DeviceService,
+            &mut AppsSettings,
+            &crate::config::AppsConfig,
+        ) -> Result<(), CommandError>
+        + Send
+        + 'static,
 {
     let path = apps_settings_path(&app)?;
     let config = crate::config::manager(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = settings_guard();
-        let mut settings = AppsSettings::load(&path)?;
         let apps_config = config.config().apps;
-        change(service(), &mut settings)?;
-        sync_live_apps(&settings, &apps_config);
-        let state = build_apps_state(service(), &mut settings, &apps_config)?;
-        settings.save(&path)?;
-        Ok(state)
+        apply_app_change(&path, service(), &apps_config, change)
     })
     .await
     .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
 }
 
 pub(crate) async fn apps_state_for(app: AppHandle) -> Result<AppsState, CommandError> {
-    app_command(app, |_, _| Ok(())).await
+    app_command(app, |_, _, _| Ok(())).await
 }
 
 async fn apps_config_command<F>(app: AppHandle, change: F) -> Result<AppsState, CommandError>
 where
-    F: FnOnce(&DeviceService, &mut crate::config::AppsConfig) -> Result<(), CommandError>
+    F: FnOnce(
+            &DeviceService,
+            &mut AppsSettings,
+            &mut crate::config::AppsConfig,
+        ) -> Result<(), CommandError>
         + Send
         + 'static,
 {
@@ -2600,10 +2752,12 @@ where
         let _guard = settings_guard();
         let mut settings = AppsSettings::load(&path)?;
         let mut apps_config = manager.config().apps;
-        change(service(), &mut apps_config)?;
+        change(service(), &mut settings, &mut apps_config)?;
         let snapshot = manager.set_section("apps", &apps_config)?;
-        sync_live_apps(&settings, &snapshot.config.apps);
-        let state = build_apps_state(service(), &mut settings, &snapshot.config.apps)?;
+        if !service().backend().process_capability().system_mixer {
+            sync_live_apps(&settings, &snapshot.config.apps);
+        }
+        let state = build_apps_state(service(), &settings, &snapshot.config.apps)?;
         Ok::<_, CommandError>((state, snapshot))
     })
     .await
@@ -2636,25 +2790,13 @@ pub async fn apps_sync_exclusions(app: AppHandle) -> Result<(), CommandError> {
 }
 
 fn validate_identifier(value: &str) -> Result<String, CommandError> {
-    let trimmed = value.trim();
-    let mut characters = trimmed.chars();
-    let first = characters.next();
-    let valid = trimmed.len() <= 128
-        && trimmed.contains('.')
-        && matches!(first, Some(character) if character.is_ascii_alphanumeric())
-        && trimmed.chars().all(|character| {
-            character.is_ascii_alphanumeric()
-                || character == '.'
-                || character == '_'
-                || character == '-'
-        });
-    if !valid {
-        return Err(CommandError::new(
+    crate::config::validate_app_identifier(value).map_err(|error| {
+        CommandError::new(
             "apps.invalid_identifier",
-            "Use an identifier like com.vendor.app (a dot is required).",
-        ));
-    }
-    Ok(trimmed.to_string())
+            format!("Use an app identifier: {error}."),
+        )
+    })?;
+    Ok(value.to_string())
 }
 
 fn name_from_identifier(identifier: &str) -> String {
@@ -2700,63 +2842,158 @@ fn require_per_app_mute(service: &DeviceService) -> Result<(), CommandError> {
     ))
 }
 
-fn set_app_level_entry(
-    settings: &mut AppsSettings,
-    identifier: &str,
-    level: f32,
-) -> Result<(), CommandError> {
-    let app = settings
-        .apps
-        .iter_mut()
-        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
-        .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
-    // Attenuation only: 100 is the source's own level.
-    app.level = level.round().clamp(0.0, 100.0) as u32;
-    Ok(())
+fn running_process(service: &DeviceService, identifier: &str) -> Option<AudioProcess> {
+    service
+        .backend()
+        .list_audio_processes()
+        .ok()?
+        .into_iter()
+        .find(|process| {
+            process.running_output && process.bundle_id.eq_ignore_ascii_case(identifier)
+        })
 }
 
-fn set_app_muted_entry(
-    settings: &mut AppsSettings,
+fn resolve_app_name(
+    service: &DeviceService,
+    settings: &AppsSettings,
+    apps_config: &crate::config::AppsConfig,
     identifier: &str,
-    muted: bool,
-) -> Result<(), CommandError> {
-    let entry = settings
-        .apps
-        .iter_mut()
-        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
-        .ok_or_else(|| CommandError::new("apps.not_found", "That app is no longer in the list."))?;
-    entry.muted = muted;
-    Ok(())
+) -> String {
+    let saved = settings.apps.iter().find(|entry| {
+        entry.identifier.eq_ignore_ascii_case(identifier) && !entry.name.trim().is_empty()
+    });
+    let named = |entries: &[crate::config::ExcludedApp]| {
+        entries
+            .iter()
+            .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+            .map(|entry| entry.name.clone())
+    };
+    if let Some(entry) = saved {
+        return entry.name.clone();
+    }
+    if let Some(name) = named(&apps_config.pinned_apps) {
+        return name;
+    }
+    if let Some(name) = named(&apps_config.hidden_apps) {
+        return name;
+    }
+    if let Some(process) = service
+        .backend()
+        .list_audio_processes()
+        .ok()
+        .and_then(|processes| {
+            processes
+                .into_iter()
+                .find(|process| process.bundle_id.eq_ignore_ascii_case(identifier))
+        })
+    {
+        let name = if process.name.trim().is_empty() {
+            process.bundle_id
+        } else {
+            process.name
+        };
+        if !name.trim().is_empty() {
+            return name;
+        }
+    }
+    name_from_identifier(identifier)
 }
 
-fn resolve_app_identifier(settings: &AppsSettings, target: &str) -> Result<String, CommandError> {
-    let items: Vec<(String, String)> = settings
+fn resolve_app_identifier(
+    service: &DeviceService,
+    settings: &AppsSettings,
+    apps_config: &crate::config::AppsConfig,
+    target: &str,
+) -> Result<String, CommandError> {
+    let state = build_apps_state(service, settings, apps_config)?;
+    let items: Vec<(String, String)> = state
         .apps
         .iter()
         .map(|app| (app.identifier.clone(), app.name.clone()))
         .collect();
-    crate::name_match::resolve_name(target, &items)
-        .map_err(crate::name_match::MatchError::into_command_error)
+    match crate::name_match::resolve_name(target, &items) {
+        Ok(id) => Ok(id),
+        Err(crate::name_match::MatchError::NotFound { .. }) => state
+            .hidden_apps
+            .iter()
+            .find(|app| app.identifier.eq_ignore_ascii_case(target))
+            .map(|app| app.identifier.clone())
+            .ok_or_else(|| {
+                crate::name_match::MatchError::NotFound {
+                    target: target.to_string(),
+                }
+                .into_command_error()
+            }),
+        Err(error) => Err(error.into_command_error()),
+    }
 }
 
 fn set_app_level(
     service: &DeviceService,
     settings: &mut AppsSettings,
+    apps_config: &crate::config::AppsConfig,
     identifier: &str,
     level: f32,
 ) -> Result<(), CommandError> {
     require_per_app_volume(service)?;
-    set_app_level_entry(settings, identifier, level)
+    let capability = service.backend().process_capability();
+    let percent = level.round().clamp(0.0, capability.max_level as f32) as u32;
+    if capability.system_mixer {
+        service.backend().set_app_level(identifier, percent)?;
+    }
+    let process = running_process(service, identifier);
+    let name = resolve_app_name(service, settings, apps_config, identifier);
+    if let Some(entry) = settings
+        .apps
+        .iter_mut()
+        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+    {
+        entry.level = percent;
+        return Ok(());
+    }
+    settings.apps.push(StoredAppLevel {
+        identifier: identifier.to_string(),
+        name,
+        level: percent,
+        muted: process.and_then(|process| process.muted).unwrap_or(false),
+        extra: BTreeMap::new(),
+    });
+    Ok(())
 }
 
 fn set_app_muted(
     service: &DeviceService,
     settings: &mut AppsSettings,
+    apps_config: &crate::config::AppsConfig,
     identifier: &str,
     muted: bool,
 ) -> Result<(), CommandError> {
     require_per_app_mute(service)?;
-    set_app_muted_entry(settings, identifier, muted)
+    let capability = service.backend().process_capability();
+    if capability.system_mixer {
+        service.backend().set_app_mute(identifier, muted)?;
+    }
+    let process = running_process(service, identifier);
+    let name = resolve_app_name(service, settings, apps_config, identifier);
+    if let Some(entry) = settings
+        .apps
+        .iter_mut()
+        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+    {
+        entry.muted = muted;
+        return Ok(());
+    }
+    settings.apps.push(StoredAppLevel {
+        identifier: identifier.to_string(),
+        name,
+        level: process
+            .and_then(|process| process.level)
+            .unwrap_or(100)
+            .min(capability.max_level),
+        muted,
+        extra: BTreeMap::new(),
+    });
+    Ok(())
 }
 
 pub(crate) async fn set_app_level_target(
@@ -2764,12 +3001,15 @@ pub(crate) async fn set_app_level_target(
     target: String,
     level: f32,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    let event_app = app.clone();
+    let state = app_command(app, move |service, settings, apps_config| {
         require_per_app_volume(service)?;
-        let identifier = resolve_app_identifier(settings, &target)?;
-        set_app_level_entry(settings, &identifier, level)
+        let identifier = resolve_app_identifier(service, settings, apps_config, &target)?;
+        set_app_level(service, settings, apps_config, &identifier, level)
     })
-    .await
+    .await?;
+    emit_apps_changed(&event_app);
+    Ok(state)
 }
 
 pub(crate) async fn set_app_muted_target(
@@ -2777,20 +3017,31 @@ pub(crate) async fn set_app_muted_target(
     target: String,
     muted: Option<bool>,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    let event_app = app.clone();
+    let state = app_command(app, move |service, settings, apps_config| {
         require_per_app_mute(service)?;
-        let identifier = resolve_app_identifier(settings, &target)?;
-        let current = settings
-            .apps
-            .iter()
-            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
-            .map(|entry| entry.muted)
-            .ok_or_else(|| {
-                CommandError::new("apps.not_found", "That app is no longer in the list.")
-            })?;
-        set_app_muted_entry(settings, &identifier, muted.unwrap_or(!current))
+        let identifier = resolve_app_identifier(service, settings, apps_config, &target)?;
+        let current = running_process(service, &identifier)
+            .and_then(|process| process.muted)
+            .or_else(|| {
+                settings
+                    .apps
+                    .iter()
+                    .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+                    .map(|entry| entry.muted)
+            })
+            .unwrap_or(false);
+        set_app_muted(
+            service,
+            settings,
+            apps_config,
+            &identifier,
+            muted.unwrap_or(!current),
+        )
     })
-    .await
+    .await?;
+    emit_apps_changed(&event_app);
+    Ok(state)
 }
 
 fn require_ducking(service: &DeviceService) -> Result<(), CommandError> {
@@ -2812,8 +3063,8 @@ pub async fn apps_set_level(
     identifier: String,
     level: f32,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
-        set_app_level(service, settings, &identifier, level)
+    app_command(app, move |service, settings, apps_config| {
+        set_app_level(service, settings, apps_config, &identifier, level)
     })
     .await
 }
@@ -2824,15 +3075,15 @@ pub async fn apps_set_muted(
     identifier: String,
     muted: bool,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
-        set_app_muted(service, settings, &identifier, muted)
+    app_command(app, move |service, settings, apps_config| {
+        set_app_muted(service, settings, apps_config, &identifier, muted)
     })
     .await
 }
 
 #[tauri::command]
 pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState, CommandError> {
-    apps_config_command(app, move |service, apps| {
+    apps_config_command(app, move |service, _, apps| {
         require_ducking(service)?;
         apps.ducking = enabled;
         Ok(())
@@ -2842,12 +3093,51 @@ pub async fn apps_set_ducking(app: AppHandle, enabled: bool) -> Result<AppsState
 
 #[tauri::command]
 pub async fn apps_set_duck_level(app: AppHandle, level: f32) -> Result<AppsState, CommandError> {
-    apps_config_command(app, move |service, apps| {
+    apps_config_command(app, move |service, _, apps| {
         require_ducking(service)?;
         apps.duck_level = level.round().clamp(0.0, 100.0) as u8;
         Ok(())
     })
     .await
+}
+
+fn pin_app(apps: &mut crate::config::AppsConfig, identifier: &str, name: String) {
+    apps.hidden_apps
+        .retain(|entry| !entry.identifier.eq_ignore_ascii_case(identifier));
+    if let Some(entry) = apps
+        .pinned_apps
+        .iter_mut()
+        .find(|entry| entry.identifier.eq_ignore_ascii_case(identifier))
+    {
+        entry.name = name;
+    } else {
+        apps.pinned_apps.push(crate::config::ExcludedApp {
+            name,
+            identifier: identifier.to_string(),
+        });
+    }
+}
+
+fn add_app(
+    service: &DeviceService,
+    settings: &AppsSettings,
+    apps: &mut crate::config::AppsConfig,
+    identifier: &str,
+    name: Option<String>,
+) -> Result<(), CommandError> {
+    let identifier = validate_identifier(identifier)?;
+    if apps
+        .pinned_apps
+        .iter()
+        .any(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+    {
+        return Err(CommandError::new("apps.duplicate", "Already added."));
+    }
+    let name = name
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| resolve_app_name(service, settings, apps, &identifier));
+    pin_app(apps, &identifier, name);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2856,42 +3146,72 @@ pub async fn apps_add(
     identifier: String,
     name: Option<String>,
 ) -> Result<AppsState, CommandError> {
-    app_command(app, move |service, settings| {
+    apps_config_command(app, move |service, settings, apps| {
+        add_app(service, settings, apps, &identifier, name)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_pin(
+    app: AppHandle,
+    identifier: String,
+    name: Option<String>,
+) -> Result<AppsState, CommandError> {
+    apps_config_command(app, move |service, settings, apps| {
         let identifier = validate_identifier(&identifier)?;
-        if settings.apps.len() >= MAX_APPLICATIONS {
-            return Err(CommandError::new(
-                "apps.limit",
-                format!("You can add up to {MAX_APPLICATIONS} apps."),
-            ));
-        }
-        if settings
-            .apps
-            .iter()
-            .any(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
+        let name = name
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| resolve_app_name(service, settings, apps, &identifier));
+        pin_app(apps, &identifier, name);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_unpin(app: AppHandle, identifier: String) -> Result<AppsState, CommandError> {
+    apps_config_command(app, move |_, _, apps| {
+        apps.pinned_apps
+            .retain(|entry| !entry.identifier.eq_ignore_ascii_case(&identifier));
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_hide(
+    app: AppHandle,
+    identifier: String,
+    name: Option<String>,
+) -> Result<AppsState, CommandError> {
+    apps_config_command(app, move |service, settings, apps| {
+        let identifier = validate_identifier(&identifier)?;
+        let name = name
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| resolve_app_name(service, settings, apps, &identifier));
+        apps.pinned_apps
+            .retain(|entry| !entry.identifier.eq_ignore_ascii_case(&identifier));
+        if let Some(entry) = apps
+            .hidden_apps
+            .iter_mut()
+            .find(|entry| entry.identifier.eq_ignore_ascii_case(&identifier))
         {
-            return Err(CommandError::new("apps.duplicate", "Already added."));
+            entry.name = name;
+        } else {
+            apps.hidden_apps
+                .push(crate::config::ExcludedApp { name, identifier });
         }
-        let process_name = service
-            .backend()
-            .list_audio_processes()
-            .ok()
-            .and_then(|processes| {
-                processes
-                    .into_iter()
-                    .find(|process| process.bundle_id.eq_ignore_ascii_case(&identifier))
-                    .map(|process| process.name)
-            })
-            .filter(|name| !name.is_empty());
-        settings.apps.push(StoredAppLevel {
-            name: name
-                .filter(|value| !value.trim().is_empty())
-                .or(process_name)
-                .unwrap_or_else(|| name_from_identifier(&identifier)),
-            identifier,
-            level: 100,
-            muted: false,
-            extra: BTreeMap::new(),
-        });
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_unhide(app: AppHandle, identifier: String) -> Result<AppsState, CommandError> {
+    apps_config_command(app, move |_, _, apps| {
+        apps.hidden_apps
+            .retain(|entry| !entry.identifier.eq_ignore_ascii_case(&identifier));
         Ok(())
     })
     .await
@@ -2899,7 +3219,7 @@ pub async fn apps_add(
 
 #[tauri::command]
 pub async fn apps_remove(app: AppHandle, identifier: String) -> Result<AppsState, CommandError> {
-    app_command(app, move |_, settings| {
+    app_command(app, move |_, settings, _| {
         settings
             .apps
             .retain(|entry| !entry.identifier.eq_ignore_ascii_case(&identifier));
@@ -2914,7 +3234,7 @@ pub async fn apps_add_exclusion(
     identifier: String,
     name: Option<String>,
 ) -> Result<AppsState, CommandError> {
-    apps_config_command(app, move |service, apps| {
+    apps_config_command(app, move |service, _, apps| {
         let capability = service.backend().process_capability();
         if !capability.exclusions {
             return Err(CommandError::new(
@@ -2951,7 +3271,7 @@ pub async fn apps_add_exclusion(
 
 #[tauri::command]
 pub async fn apps_remove_exclusion(app: AppHandle, id: String) -> Result<AppsState, CommandError> {
-    apps_config_command(app, move |_, apps| {
+    apps_config_command(app, move |_, _, apps| {
         apps.excluded_apps.retain(|entry| entry.identifier != id);
         Ok(())
     })
@@ -2966,7 +3286,7 @@ pub async fn apps_remove_exclusion(app: AppHandle, id: String) -> Result<AppsSta
 mod tests {
     use super::*;
     use crate::profile_store::ProfileStore;
-    use nf_devices::{sample_output, sample_process, FakeBackend};
+    use nf_devices::{sample_output, sample_process, DeviceBackend, FakeBackend};
     use std::sync::atomic::{AtomicU64, Ordering};
 
     #[test]
@@ -3206,14 +3526,19 @@ mod tests {
             muted: false,
             extra: BTreeMap::new(),
         });
-        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
         assert_eq!(state.platform, nf_devices::Platform::current().as_str());
         assert_eq!(state.running_apps.len(), 2);
-        assert_eq!(state.apps.len(), 2);
-        assert_eq!(state.apps[0].status, "active");
-        // The host cannot exclude processes, so an app must not render as
-        // "excluded"; it is simply waiting to play.
-        assert_eq!(state.apps[1].status, "waiting");
+        assert_eq!(state.apps.len(), 3);
+        // Rows sort by name: REAPER waiting, Spotify saved and playing, TIDAL playing only.
+        assert_eq!(state.apps[0].name, "REAPER");
+        assert_eq!(state.apps[0].status, "waiting");
+        assert!(state.apps[0].changed && !state.apps[0].playing);
+        assert_eq!(state.apps[1].name, "Spotify");
+        assert_eq!(state.apps[1].status, "active");
+        assert!(state.apps[1].playing && state.apps[1].changed);
+        assert_eq!(state.apps[2].name, "TIDAL");
+        assert!(state.apps[2].playing && !state.apps[2].changed);
         assert_eq!(state.exclusions.len(), 1);
         assert!(!state.capabilities.per_app_volume);
         assert!(!state.capabilities.per_app_mute);
@@ -3236,7 +3561,7 @@ mod tests {
             )],
             ProcessAudioCapability::listing_with_exclusions("test backend"),
         );
-        let mut settings = AppsSettings::default();
+        let settings = AppsSettings::default();
         let mut apps_config = crate::config::AppsConfig::default();
         for (name, identifier) in [
             ("Ableton Live", "com.ableton.live"),
@@ -3248,7 +3573,7 @@ mod tests {
             });
         }
 
-        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
         assert!(state.capabilities.exclusions);
         assert!(state.capabilities.exclusions_applied);
         assert_eq!(state.exclusions.len(), 2);
@@ -3256,8 +3581,7 @@ mod tests {
         assert_eq!(state.exclusions[1].status, "not-running");
 
         let unsupported = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
-        let state =
-            build_apps_state(&unsupported, &mut settings, &apps_config).expect("apps state");
+        let state = build_apps_state(&unsupported, &settings, &apps_config).expect("apps state");
         assert!(!state.capabilities.exclusions_applied);
         assert!(state
             .exclusions
@@ -3288,12 +3612,8 @@ mod tests {
         let service = per_app_service(vec![sample_process("com.spotify.client", "Spotify", 10)]);
         let mut settings = AppsSettings::default();
         settings.apps.push(spotify_level(55));
-        let state = build_apps_state(
-            &service,
-            &mut settings,
-            &crate::config::AppsConfig::default(),
-        )
-        .expect("apps state");
+        let state = build_apps_state(&service, &settings, &crate::config::AppsConfig::default())
+            .expect("apps state");
         assert!(state.capabilities.per_app_volume);
         assert!(state.capabilities.per_app_mute);
         assert!(state.capabilities.ducking);
@@ -3314,29 +3634,88 @@ mod tests {
     fn level_and_mute_commands_follow_the_backend_capability() {
         let mut settings = AppsSettings::default();
         settings.apps.push(spotify_level(100));
+        let apps_config = crate::config::AppsConfig::default();
 
         let readonly = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
-        let error = set_app_level(&readonly, &mut settings, "com.spotify.client", 40.0)
-            .expect_err("listing-only backend");
+        let error = set_app_level(
+            &readonly,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            40.0,
+        )
+        .expect_err("listing-only backend");
         assert_eq!(error.code, "apps.per_app_unsupported");
-        let error = set_app_muted(&readonly, &mut settings, "com.spotify.client", true)
-            .expect_err("listing-only backend");
+        let error = set_app_muted(
+            &readonly,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            true,
+        )
+        .expect_err("listing-only backend");
         assert_eq!(error.code, "apps.per_app_unsupported");
         assert_eq!(settings.apps[0].level, 100);
         assert!(!settings.apps[0].muted);
 
-        let taps = per_app_service(Vec::new());
-        set_app_level(&taps, &mut settings, "COM.SPOTIFY.CLIENT", 40.4).expect("level");
+        let taps = per_app_service(vec![
+            sample_process("com.spotify.client", "Spotify", 10),
+            sample_process("com.tidal.app", "TIDAL", 11),
+        ]);
+        set_app_level(
+            &taps,
+            &mut settings,
+            &apps_config,
+            "COM.SPOTIFY.CLIENT",
+            40.4,
+        )
+        .expect("level");
         assert_eq!(settings.apps[0].level, 40);
-        set_app_level(&taps, &mut settings, "com.spotify.client", 180.0).expect("level");
-        assert_eq!(settings.apps[0].level, 100, "attenuation only");
-        set_app_level(&taps, &mut settings, "com.spotify.client", -5.0).expect("level");
+        set_app_level(
+            &taps,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            150.0,
+        )
+        .expect("boost");
+        assert_eq!(settings.apps[0].level, 150);
+        set_app_level(
+            &taps,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            260.0,
+        )
+        .expect("clamped boost");
+        assert_eq!(settings.apps[0].level, 200);
+        set_app_level(
+            &taps,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            -5.0,
+        )
+        .expect("level");
         assert_eq!(settings.apps[0].level, 0);
-        set_app_muted(&taps, &mut settings, "com.spotify.client", true).expect("mute");
+        set_app_muted(
+            &taps,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            true,
+        )
+        .expect("mute");
         assert!(settings.apps[0].muted);
-        let missing =
-            set_app_level(&taps, &mut settings, "com.tidal.app", 10.0).expect_err("unknown app");
-        assert_eq!(missing.code, "apps.not_found");
+        // Setting a playing app that was never saved keeps it listed as changed.
+        set_app_level(&taps, &mut settings, &apps_config, "com.tidal.app", 55.0).expect("playing");
+        let tidal = settings
+            .apps
+            .iter()
+            .find(|entry| entry.identifier == "com.tidal.app")
+            .expect("saved tidal level");
+        assert_eq!(tidal.level, 55);
+        assert_eq!(tidal.name, "TIDAL");
     }
 
     #[test]
@@ -3355,49 +3734,338 @@ mod tests {
     #[test]
     fn apps_state_uses_ducking_from_config() {
         let service = per_app_service(Vec::new());
-        let mut settings = AppsSettings::default();
+        let settings = AppsSettings::default();
         let apps_config = crate::config::AppsConfig {
             ducking: false,
             duck_level: 20,
             ..Default::default()
         };
-        let state = build_apps_state(&service, &mut settings, &apps_config).expect("apps state");
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
         assert!(!state.ducking_enabled);
         assert_eq!(state.duck_level, 20);
     }
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn live_controls_are_linear_attenuation_with_ducking() {
+    fn live_controls_allow_boost_and_keep_ducking() {
         let mut settings = AppsSettings::default();
         let mut muted = spotify_level(55);
         muted.muted = true;
         settings.apps.push(muted);
+        settings.apps.push(StoredAppLevel {
+            identifier: "com.boost.app".to_string(),
+            name: "Boost".to_string(),
+            level: 155,
+            muted: false,
+            extra: BTreeMap::new(),
+        });
+        settings.apps.push(StoredAppLevel {
+            identifier: "com.max.app".to_string(),
+            name: "Max".to_string(),
+            level: 250,
+            muted: false,
+            extra: BTreeMap::new(),
+        });
         let apps_config = crate::config::AppsConfig {
             duck_level: 35,
             ..Default::default()
         };
         let controls = live_app_controls(&settings, &apps_config);
-        assert_eq!(controls.levels.len(), 1);
+        assert_eq!(controls.levels.len(), 3);
         assert!((controls.levels[0].gain - 0.55).abs() < 1e-6);
         assert!(controls.levels[0].muted);
+        assert!((controls.levels[1].gain - 1.55).abs() < 1e-6);
+        assert!((controls.levels[2].gain - 2.0).abs() < 1e-6);
         assert!(controls.ducking);
         assert!((controls.duck_level - 0.35).abs() < 1e-6);
         assert_eq!(controls.talk_apps.len(), 4);
     }
 
     #[test]
-    fn identifier_validation_matches_the_ui_contract() {
+    fn list_holds_playing_pinned_changed_and_omits_hidden() {
+        let service = per_app_service(vec![
+            sample_process("com.tidal.app", "Tidal", 11),
+            sample_process("com.spotify.client", "Spotify", 10),
+        ]);
+        let mut settings = AppsSettings::default();
+        settings.apps.push(spotify_level(40));
+        settings.apps.push(StoredAppLevel {
+            identifier: "com.hidden.app".to_string(),
+            name: "Hidden Player".to_string(),
+            level: 25,
+            muted: true,
+            extra: BTreeMap::new(),
+        });
+        let apps_config = crate::config::AppsConfig {
+            pinned_apps: vec![
+                crate::config::ExcludedApp {
+                    name: "Pinned".to_string(),
+                    identifier: "com.pinned.app".to_string(),
+                },
+                crate::config::ExcludedApp {
+                    name: "Spotify".to_string(),
+                    identifier: "com.spotify.client".to_string(),
+                },
+            ],
+            hidden_apps: vec![crate::config::ExcludedApp {
+                name: "Hidden Player".to_string(),
+                identifier: "com.hidden.app".to_string(),
+            }],
+            ..Default::default()
+        };
+
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
+        let names: Vec<&str> = state.apps.iter().map(|app| app.name.as_str()).collect();
+        assert_eq!(names, vec!["Pinned", "Spotify", "Tidal"]);
+
+        let spotify = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.spotify.client")
+            .expect("spotify row");
+        assert!(spotify.playing && spotify.pinned && spotify.changed);
+        assert_eq!(spotify.level, 40);
+
+        let tidal = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.tidal.app")
+            .expect("tidal row");
+        assert!(tidal.playing && !tidal.pinned && !tidal.changed);
+        assert_eq!(tidal.level, 100);
+
+        let pinned = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.pinned.app")
+            .expect("pinned row");
+        assert!(!pinned.playing && pinned.pinned && !pinned.changed);
+        assert_eq!(pinned.status, "waiting");
+
+        assert!(!state
+            .apps
+            .iter()
+            .any(|app| app.identifier == "com.hidden.app"));
+        let hidden = state
+            .hidden_apps
+            .iter()
+            .find(|app| app.identifier == "com.hidden.app")
+            .expect("hidden row");
+        assert_eq!(hidden.name, "Hidden Player");
+        assert_eq!(hidden.level, 25);
+        assert!(hidden.muted && hidden.changed);
+        assert_eq!(settings.apps.len(), 2);
+    }
+
+    #[test]
+    fn system_mixer_uses_process_level_and_saves_changes() {
+        let mut first = sample_process("com.spotify.client", "Spotify", 10);
+        first.level = Some(55);
+        first.muted = Some(true);
+        let mut second = sample_process("com.spotify.client", "Spotify", 11);
+        second.level = Some(20);
+        second.muted = Some(false);
+        let backend = FakeBackend::with_devices(vec![sample_output("dev-a", "Main Output")])
+            .with_process_capability(ProcessAudioCapability::system_mixer(150, "mixer"));
+        backend.set_processes(vec![first, second]);
+        let service = DeviceService::new(Box::new(backend.clone()));
+        let mut settings = AppsSettings::default();
+        let pinned = StoredAppLevel {
+            identifier: "com.pinned.app".to_string(),
+            name: "Pinned".to_string(),
+            level: 70,
+            muted: true,
+            extra: BTreeMap::new(),
+        };
+        settings.apps.push(pinned);
+        let apps_config = crate::config::AppsConfig {
+            pinned_apps: vec![crate::config::ExcludedApp {
+                name: "Pinned".to_string(),
+                identifier: "com.pinned.app".to_string(),
+            }],
+            ..Default::default()
+        };
+
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
+        assert!(state.capabilities.system_mixer);
+        assert_eq!(state.capabilities.max_level, 150);
+        let spotify = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.spotify.client")
+            .expect("spotify row");
+        assert_eq!(spotify.level, 55, "first process wins");
+        assert!(spotify.muted && spotify.playing && !spotify.changed);
+        let pinned_row = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.pinned.app")
+            .expect("pinned row");
+        assert_eq!(pinned_row.level, 70);
+        assert!(pinned_row.muted && !pinned_row.playing && pinned_row.changed);
+
+        set_app_level(
+            &service,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            180.0,
+        )
+        .expect("level");
+        assert!(backend
+            .list_audio_processes()
+            .unwrap()
+            .iter()
+            .all(|process| process.level == Some(150)));
+        let saved = settings
+            .apps
+            .iter()
+            .find(|entry| entry.identifier == "com.spotify.client")
+            .expect("saved spotify");
+        assert_eq!(saved.level, 150);
+        assert!(saved.muted);
+
+        set_app_muted(
+            &service,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            false,
+        )
+        .expect("mute");
+        assert!(backend
+            .list_audio_processes()
+            .unwrap()
+            .iter()
+            .all(|process| process.muted == Some(false)));
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
+        let spotify = state
+            .apps
+            .iter()
+            .find(|app| app.identifier == "com.spotify.client")
+            .expect("spotify row");
+        assert_eq!(spotify.level, 150);
+        assert!(!spotify.muted && spotify.changed);
+    }
+
+    #[test]
+    fn per_app_capability_advertises_boost_to_200_percent() {
+        let capability = ProcessAudioCapability::per_app("taps");
+        assert_eq!(capability.max_level, 200);
+        let service = per_app_service(Vec::new());
+        let mut settings = AppsSettings::default();
+        let apps_config = crate::config::AppsConfig::default();
+        set_app_level(
+            &service,
+            &mut settings,
+            &apps_config,
+            "com.spotify.client",
+            150.0,
+        )
+        .expect("boost");
+        assert_eq!(settings.apps[0].level, 150);
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
+        assert_eq!(state.capabilities.max_level, 200);
+        assert_eq!(state.apps[0].level, 150);
+        settings.apps[0].level = 250;
+        let state = build_apps_state(&service, &settings, &apps_config).expect("apps state");
+        assert_eq!(state.apps[0].level, 200);
+    }
+
+    #[test]
+    fn hidden_app_is_reachable_by_exact_identifier_only() {
+        let service = per_app_service(Vec::new());
+        let settings = AppsSettings::default();
+        let apps_config = crate::config::AppsConfig {
+            hidden_apps: vec![crate::config::ExcludedApp {
+                name: "Hidden".to_string(),
+                identifier: "com.hidden.app".to_string(),
+            }],
+            ..Default::default()
+        };
         assert_eq!(
-            validate_identifier("com.vendor.app").unwrap(),
-            "com.vendor.app"
+            resolve_app_identifier(&service, &settings, &apps_config, "com.hidden.app").unwrap(),
+            "com.hidden.app"
         );
-        for invalid in ["not-an-app", "bad id", "com/space", ""] {
+        assert!(resolve_app_identifier(&service, &settings, &apps_config, "Hidden").is_err());
+    }
+
+    #[test]
+    fn identifier_validation_matches_the_ui_contract() {
+        for valid in [
+            "com.vendor.app".to_string(),
+            "spotify.exe".to_string(),
+            "firefox".to_string(),
+            "Some App.exe".to_string(),
+            "a".repeat(256),
+        ] {
+            assert_eq!(validate_identifier(&valid).unwrap(), valid);
+        }
+        for invalid in [
+            String::new(),
+            " leading".to_string(),
+            "trailing ".to_string(),
+            "bad\nid".to_string(),
+            "a".repeat(257),
+        ] {
             assert!(
-                validate_identifier(invalid).is_err(),
+                validate_identifier(&invalid).is_err(),
                 "expected `{invalid}` to be rejected"
             );
         }
+    }
+
+    #[test]
+    fn reading_apps_state_does_not_touch_the_settings_file() {
+        let temp = TempDir::new();
+        let path = temp.path.join("apps.json");
+        let service = per_app_service(Vec::new());
+        let apps_config = crate::config::AppsConfig::default();
+        let settings = AppsSettings {
+            apps: vec![spotify_level(55)],
+        };
+        settings.save(&path).expect("seed settings");
+        let good = fs::read_to_string(&path).expect("read good");
+        apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(())).expect("read state");
+        assert_eq!(fs::read_to_string(&path).unwrap(), good);
+
+        fs::write(&path, "not { json").expect("corrupt settings");
+        apply_app_change(&path, &service, &apps_config, |_, _, _| Ok(()))
+            .expect("read corrupt state");
+        assert_eq!(fs::read_to_string(&path).unwrap(), "not { json");
+    }
+
+    #[test]
+    fn adding_a_playing_or_saved_app_pins_it_and_only_a_pinned_app_is_duplicate() {
+        let service = per_app_service(vec![sample_process("com.spotify.client", "Spotify", 10)]);
+        let mut settings = AppsSettings {
+            apps: vec![spotify_level(55)],
+        };
+        let mut apps_config = crate::config::AppsConfig::default();
+        add_app(
+            &service,
+            &settings,
+            &mut apps_config,
+            "com.spotify.client",
+            None,
+        )
+        .expect("playing app can be pinned");
+        assert_eq!(apps_config.pinned_apps.len(), 1);
+        assert_eq!(apps_config.pinned_apps[0].name, "Spotify");
+        let error = add_app(
+            &service,
+            &settings,
+            &mut apps_config,
+            "com.spotify.client",
+            None,
+        )
+        .expect_err("already pinned");
+        assert_eq!(error.code, "apps.duplicate");
+        assert!(
+            settings.apps.len() == 1,
+            "adding does not write a saved level"
+        );
+        settings.apps.clear();
     }
 
     fn route(id: &str, device: &str, left: u32, right: u32) -> StoredRoute {
