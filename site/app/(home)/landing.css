@@ -1,21 +1,21 @@
-/* Theme: dark is the default (Ink wallpaper); html.light switches. */
+/* Theme: dark is the default (black wallpaper with a neutral glow); html.light switches. */
 .landing {
-  --text: #f5f7fb;
-  --text2: rgba(235, 240, 250, 0.64);
+  --text: #fff;
+  --text2: rgba(255, 255, 255, 0.68);
   --glass: rgba(255, 255, 255, 0.07);
   --rim: rgba(255, 255, 255, 0.16);
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 30px 80px rgba(0, 0, 0, 0.45);
-  --pill: #f2f2f5;
-  --pillfg: #1c1c1e;
+  --pill: #fff;
+  --pillfg: #111;
   --good: #30d158;
   --warn: #ffd60a;
   --imgshadow: 0 50px 140px rgba(0, 0, 0, 0.55);
-  /* Ink: near-black with faint navy at the top and repeated faint glows down the page. */
-  --wall: radial-gradient(1100px 700px at 50% -8%, rgba(70, 100, 180, 0.3), transparent 60%),
-    radial-gradient(900px 800px at 92% 30%, rgba(50, 70, 130, 0.14), transparent 65%),
-    radial-gradient(1000px 900px at 5% 55%, rgba(50, 70, 130, 0.12), transparent 65%),
-    radial-gradient(1000px 900px at 90% 80%, rgba(50, 70, 130, 0.1), transparent 65%),
-    linear-gradient(#0c0e15, #07080d 30%, #050609);
+  /* Black: true black with a soft neutral glow at the top and fainter ones down the page. */
+  --wall: radial-gradient(1200px 760px at 50% -60px, rgba(255, 255, 255, 0.19), transparent 68%),
+    radial-gradient(900px 800px at 92% 30%, rgba(255, 255, 255, 0.07), transparent 65%),
+    radial-gradient(1000px 900px at 5% 55%, rgba(255, 255, 255, 0.06), transparent 65%),
+    radial-gradient(1000px 900px at 90% 80%, rgba(255, 255, 255, 0.05), transparent 65%),
+    linear-gradient(#000, #000);
   background: var(--wall);
   min-height: 100vh;
   color: var(--text);
@@ -26,22 +26,18 @@
 }
 
 html.light .landing {
-  --text: #1c1c1e;
-  --text2: rgba(28, 28, 30, 0.62);
+  --text: #000;
+  --text2: rgba(0, 0, 0, 0.66);
   --glass: rgba(255, 255, 255, 0.55);
   --rim: rgba(255, 255, 255, 0.9);
-  --shadow: 0 1px 0 #fff inset, 0 24px 70px rgba(40, 70, 140, 0.18);
-  --pill: #3a3a3c;
+  --shadow: 0 1px 0 #fff inset, 0 24px 70px rgba(0, 0, 0, 0.18);
+  --pill: #111;
   --pillfg: #fff;
   --good: #248a3d;
   --warn: #8a5a00;
-  --imgshadow: 0 40px 120px rgba(40, 70, 140, 0.25);
-  --wall: radial-gradient(1240px 900px at 55% -2%, rgba(156, 192, 255, 0.75), transparent 60%),
-    radial-gradient(900px 800px at 88% 22%, rgba(196, 214, 247, 0.7), transparent 65%),
-    radial-gradient(1000px 900px at 8% 42%, rgba(176, 204, 250, 0.6), transparent 65%),
-    radial-gradient(1000px 900px at 92% 62%, rgba(196, 214, 247, 0.7), transparent 65%),
-    radial-gradient(1100px 900px at 15% 84%, rgba(176, 204, 250, 0.55), transparent 65%),
-    linear-gradient(#d6e4fa, #ebf1fb 30%, #eef3fc);
+  --imgshadow: 0 40px 120px rgba(0, 0, 0, 0.25);
+  --wall: radial-gradient(1300px 900px at 50% -60px, rgba(0, 0, 0, 0.13), transparent 68%),
+    linear-gradient(#f6f6f6, #f6f6f6);
 }
 
 .landing *,
@@ -189,7 +185,7 @@ html.light .landing .only-dark {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: linear-gradient(#121419, #000);
+  background: linear-gradient(#121212, #000);
   display: grid;
   place-items: center;
   flex: none;
@@ -288,7 +284,7 @@ html.light .landing .only-dark {
   inset: -80px 10% auto;
   height: 620px;
   z-index: -1;
-  background: radial-gradient(closest-side, rgba(80, 120, 220, 0.22), transparent);
+  background: radial-gradient(closest-side, rgba(119, 119, 119, 0.22), transparent);
   filter: blur(20px);
   animation: landing-glow-breathe 8s ease-in-out infinite;
   transform-origin: center;
@@ -525,7 +521,7 @@ html.light .landing .chip b {
   width: 104px;
   height: 104px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 35%, #4a4d55, #16171b 70%);
+  background: radial-gradient(circle at 50% 35%, #4d4d4d, #171717 70%);
   box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.06), 0 12px 30px rgba(0, 0, 0, 0.5);
   position: relative;
 }
@@ -542,12 +538,12 @@ html.light .landing .chip b {
 }
 
 html.light .landing .knob {
-  background: radial-gradient(circle at 50% 35%, #fff, #dfe2e8 70%);
-  box-shadow: 0 0 0 8px rgba(0, 0, 0, 0.05), 0 12px 30px rgba(40, 70, 140, 0.2);
+  background: radial-gradient(circle at 50% 35%, #fff, #e2e2e2 70%);
+  box-shadow: 0 0 0 8px rgba(0, 0, 0, 0.05), 0 12px 30px rgba(0, 0, 0, 0.2);
 }
 
 html.light .landing .knob::after {
-  background: #1c1c1e;
+  background: #1c1c1c;
 }
 
 /* How it works: three cards */
@@ -831,7 +827,7 @@ html.light .landing .tcard svg.g {
 
 html.light .landing .plug,
 html.light .landing .phone2 {
-  box-shadow: 0 24px 60px rgba(40, 70, 140, 0.22);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
 }
 
 /* Privacy: network diagram */
@@ -870,7 +866,7 @@ html.light .landing .phone2 {
 }
 
 .landing .privA .lkc {
-  fill: #07080d;
+  fill: #080808;
 }
 
 html.light .landing .privA .lkc {
@@ -889,7 +885,7 @@ html.light .landing .privA .lkc {
 }
 
 html.light .landing .privA .nd {
-  stroke: rgba(28, 40, 70, 0.12);
+  stroke: rgba(0, 0, 0, 0.12);
 }
 
 .landing .privA .st {
@@ -1035,7 +1031,7 @@ html.light .landing .state.wait {
 }
 
 html.light .landing .clA::before {
-  background: linear-gradient(var(--text), rgba(28, 28, 30, 0.05));
+  background: linear-gradient(var(--text), rgba(0, 0, 0, 0.05));
 }
 
 .landing .clA .node {
@@ -1050,7 +1046,7 @@ html.light .landing .clA::before {
 }
 
 html.light .landing .clA .node {
-  box-shadow: 0 0 0 6px rgba(28, 28, 30, 0.08);
+  box-shadow: 0 0 0 6px rgba(0, 0, 0, 0.08);
 }
 
 .landing .clA .rel {
@@ -1146,7 +1142,7 @@ html.light .landing .badge.chg {
 }
 
 html.light .landing .faqA .help a {
-  border-top-color: rgba(28, 40, 70, 0.1);
+  border-top-color: rgba(0, 0, 0, 0.1);
 }
 
 .landing .faqA .help a::after {
