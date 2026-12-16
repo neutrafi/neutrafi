@@ -1,8 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { getConfig } from '@/lib/configApi'
 import { resetHostMock } from '@/lib/hostApi'
-import { resetMockBackend } from '@/lib/mock'
+import { mockSetConfigProblem, resetMockBackend } from '@/lib/mock'
+import { loadReminderMonths } from '@/lib/reminder'
 import { duplicateProfile, deleteBlockedReason, uniqueProfileId } from '@/lib/profileManage'
 import { seedProfiles } from '@/lib/profiles'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
@@ -80,17 +82,93 @@ describe('settings panels', () => {
     expect(
       screen.getByText('A reminder to measure your room again. Off never reminds you.'),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
     await user.click(screen.getByRole('button', { name: '6 months' }))
-    expect(window.localStorage.getItem('neutrafi.reminderMonths')).toBe('6')
-    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+    await waitFor(async () => expect(await loadReminderMonths()).toBe(6))
+    expect(window.localStorage.getItem('neutrafi.reminderMonths')).toBeNull()
     expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
     view.unmount()
     render(<GeneralPanel />)
-    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+  })
+
+  it('shows the error beside the reminder choice when the file is invalid', async () => {
+    const user = userEvent.setup()
+    mockSetConfigProblem({
+      code: 'config.invalid',
+      message: 'Line 4, `reminder_months = 2`: must be 0 (off), 1, 3 or 6.',
+      line: 4,
+      key: 'general.reminder_months',
+    })
+    render(<GeneralPanel />)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '3 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: '6 months' }))
+    expect(await screen.findByTestId('reminder-save-error')).toHaveTextContent(
+      'Line 4, `reminder_months = 2`: must be 0 (off), 1, 3 or 6.',
+    )
+    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+  })
+
+  it('General shows the config file path, Open and a file error with its line', async () => {
+    mockSetConfigProblem({
+      code: 'config.invalid',
+      message: '`appearance.contrast` must be between 0 and 100.',
+      line: 4,
+      key: 'appearance.contrast',
+    })
+    render(<GeneralPanel />)
+    expect(await screen.findByTestId('config-path')).toHaveTextContent('config.toml')
+    expect(screen.getByTestId('open-config-file')).toHaveTextContent('Open')
+    expect(await screen.findByTestId('config-error')).toHaveTextContent(
+      'Line 4: `appearance.contrast` must be between 0 and 100.',
+    )
+  })
+
+  it('Appearance changes save to the config file and load back from it', async () => {
+    const user = userEvent.setup()
+    render(
+      <AppearanceProvider>
+        <SettingsPage />
+      </AppearanceProvider>,
+    )
+    await waitFor(async () => {
+      expect((await getConfig()).config.appearance.theme).toBe('system')
+    })
+    await user.click(screen.getByRole('button', { name: /^Dark$/ }))
+    await user.click(screen.getByRole('button', { name: 'Amber accent' }))
+    await waitFor(async () => {
+      const saved = (await getConfig()).config.appearance
+      expect(saved.theme).toBe('dark')
+      expect(saved.accent).toBe('#C76A00')
+    })
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   })
 
   it('Plugin lists installed formats from the preview scan', async () => {

@@ -5,6 +5,13 @@ import type { PhoneCaptureRequest } from './api'
 import type { MeasureCapture, MeasureDone } from './measureApi'
 import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from './check'
 import {
+  defaultUserConfig,
+  MOCK_CONFIG_PATH,
+  type ConfigProblem,
+  type ConfigSnapshot,
+  type UserConfig,
+} from './configTypes'
+import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
   type AudioStatus,
@@ -60,6 +67,62 @@ let mockProfileFiles = new Map<string, string>()
 // Browser-preview EQ library (desktop keeps these as JSON files).
 let mockEqLibrary: EqLibraryEntry[] = []
 let mockEqId = 0
+// Browser preview simulates config.toml with localStorage so reloads keep it.
+const MOCK_CONFIG_KEY = 'neutrafi.mock.config.v1'
+let mockConfig: UserConfig | null = null
+let mockConfigProblem: ConfigProblem | null = null
+
+function cloneConfigValue<T>(value: T): T {
+  return structuredClone(value)
+}
+
+function loadMockConfig(): UserConfig {
+  if (mockConfig) return mockConfig
+  const defaults = defaultUserConfig()
+  try {
+    const raw = window.localStorage.getItem(MOCK_CONFIG_KEY)
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<UserConfig>
+      mockConfig = {
+        ...defaults,
+        ...stored,
+        appearance: { ...defaults.appearance, ...stored.appearance },
+        general: { ...defaults.general, ...stored.general },
+        outputs: { ...defaults.outputs, ...stored.outputs },
+        volume_keys: { ...defaults.volume_keys, ...stored.volume_keys },
+        apps: { ...defaults.apps, ...stored.apps },
+      }
+      return mockConfig
+    }
+  } catch {
+    // Unreadable preview config falls back to defaults.
+  }
+  mockConfig = defaults
+  return mockConfig
+}
+
+function saveMockConfig(config: UserConfig): void {
+  mockConfig = config
+  try {
+    window.localStorage.setItem(MOCK_CONFIG_KEY, JSON.stringify(config))
+  } catch {
+    // Storage unavailable: preview state lasts for this page only.
+  }
+}
+
+function mockConfigSnapshot(): ConfigSnapshot {
+  return {
+    config: cloneConfigValue(loadMockConfig()),
+    path: MOCK_CONFIG_PATH,
+    error: mockConfigProblem ? { ...mockConfigProblem } : null,
+    warnings: [],
+  }
+}
+
+/** Test hook: make the preview's config file look invalid. */
+export function mockSetConfigProblem(problem: ConfigProblem | null): void {
+  mockConfigProblem = problem
+}
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
   { xM: 3.0, yM: 2.76, note: 'Seat centre' },
@@ -484,6 +547,13 @@ export function resetMockBackend(): void {
   mockProfileFiles = new Map()
   mockEqLibrary = []
   mockEqId = 0
+  mockConfig = null
+  mockConfigProblem = null
+  try {
+    window.localStorage.removeItem(MOCK_CONFIG_KEY)
+  } catch {
+    // Storage unavailable.
+  }
 }
 
 /** Test hook: put a file where the preview's profile import can read it. */
@@ -928,6 +998,52 @@ function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrecti
 
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   switch (command) {
+    case 'config_get':
+      return mockConfigSnapshot() as T
+    case 'config_set_section': {
+      if (mockConfigProblem) {
+        throw {
+          code: mockConfigProblem.code,
+          message: mockConfigProblem.message,
+          ...(mockConfigProblem.line === undefined ? {} : { line: mockConfigProblem.line }),
+        }
+      }
+      const section = String(args?.section ?? '')
+      const value = args?.value as Record<string, unknown> | undefined
+      if (!value || typeof value !== 'object') {
+        mockError('config.invalid', `Invalid \`${section}\` section.`)
+      }
+      const next = cloneConfigValue(loadMockConfig())
+      switch (section) {
+        case 'appearance':
+          next.appearance = {
+            ...next.appearance,
+            ...(value as unknown as UserConfig['appearance']),
+          }
+          break
+        case 'general':
+          next.general = { ...next.general, ...(value as unknown as UserConfig['general']) }
+          break
+        case 'outputs':
+          next.outputs = { ...next.outputs, ...(value as unknown as UserConfig['outputs']) }
+          break
+        case 'volume_keys':
+          next.volume_keys = {
+            ...next.volume_keys,
+            ...(value as unknown as UserConfig['volume_keys']),
+          }
+          break
+        case 'apps':
+          next.apps = { ...next.apps, ...(value as unknown as UserConfig['apps']) }
+          break
+        default:
+          mockError('config.unknown_section', `Unknown config section \`${section}\`.`)
+      }
+      saveMockConfig(next)
+      return mockConfigSnapshot() as T
+    }
+    case 'config_open':
+      return undefined as T
     case 'get_state':
       return state() as T
     case 'set_settings': {

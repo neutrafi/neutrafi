@@ -1,21 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { Profile } from '@/types'
+import { resetMockBackend } from './mock'
 import {
   DEFAULT_REMINDER_MONTHS,
-  REMINDER_PREF_KEY,
   SNOOZE_PREF_KEY,
   addMonths,
   isReminderDue,
+  loadReminderMonths,
   measuredAtFromProfile,
   parseReminderMonths,
   profileAgeLabel,
-  readReminderMonths,
   readSnoozedUntil,
   reminderDueAt,
   reminderLabel,
+  saveReminderMonths,
   snoozeReminder,
   wholeMonthsBetween,
-  writeReminderMonths,
 } from './reminder'
 
 const at = (iso: string) => new Date(iso)
@@ -115,26 +115,21 @@ describe('measuredAtFromProfile', () => {
 })
 
 describe('reminder preferences', () => {
-  beforeEach(() => window.localStorage.clear())
-
-  it('falls back to the default period when unset or unknown', () => {
-    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
-    window.localStorage.setItem(REMINDER_PREF_KEY, JSON.stringify(6))
-    expect(readReminderMonths()).toBe(6)
-    window.localStorage.setItem(REMINDER_PREF_KEY, JSON.stringify(2))
-    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
-    window.localStorage.setItem(REMINDER_PREF_KEY, '"3"')
-    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
-    window.localStorage.setItem(REMINDER_PREF_KEY, 'not json')
-    expect(readReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+  beforeEach(() => {
+    window.localStorage.clear()
+    resetMockBackend()
   })
 
-  it('stores the chosen period', () => {
-    writeReminderMonths(0)
-    expect(window.localStorage.getItem(REMINDER_PREF_KEY)).toBe('0')
-    expect(readReminderMonths()).toBe(0)
-    writeReminderMonths(6)
-    expect(readReminderMonths()).toBe(6)
+  it('reads the default period from the config file when unset', async () => {
+    expect(await loadReminderMonths()).toBe(DEFAULT_REMINDER_MONTHS)
+  })
+
+  it('stores the chosen period in the config file', async () => {
+    await saveReminderMonths(0)
+    expect(await loadReminderMonths()).toBe(0)
+    await saveReminderMonths(6)
+    expect(await loadReminderMonths()).toBe(6)
+    expect(window.localStorage.getItem('neutrafi.reminderMonths')).toBeNull()
   })
 
   it('snoozes for seven days', () => {

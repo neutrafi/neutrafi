@@ -18,9 +18,8 @@ import { usePublishRemoteView, useRemoteActions } from '@/hooks/useRemoteView'
 import {
   REMINDER_CHOICES,
   profileAgeLabel,
-  readReminderMonths,
   reminderLabel,
-  writeReminderMonths,
+  useReminderMonths,
   type ReminderMonths,
 } from '@/lib/reminder'
 
@@ -45,7 +44,7 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
     verification: VerificationResult | null
     pick: WorsePick
   } | null>(null)
-  const [reminderMonths, setReminderMonths] = useState<ReminderMonths>(() => readReminderMonths())
+  const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
 
   useEffect(() => {
     previousActive.current ??= profileList()
@@ -110,9 +109,9 @@ export function ApplyStep({ state, engine, onRefine }: StepProps & { onRefine?: 
         keptPrevious={worsePick === 'keep'}
         onRefine={onRefine}
         reminderMonths={reminderMonths}
+        reminderError={reminderError}
         onReminder={(months) => {
-          setReminderMonths(months)
-          writeReminderMonths(months)
+          void setReminderMonths(months)
         }}
       />
     )
@@ -389,12 +388,14 @@ function AllSet({
   keptPrevious,
   onRefine,
   reminderMonths,
+  reminderError,
   onReminder,
 }: {
   state: SurveyState
   keptPrevious: boolean
   onRefine?: () => void
   reminderMonths: ReminderMonths
+  reminderError: string | null
   onReminder: (months: ReminderMonths) => void
 }) {
   const name = state.draft.name || 'Studio room'
@@ -429,6 +430,15 @@ function AllSet({
             </button>
           ))}
         </div>
+        {reminderError && (
+          <p
+            role="alert"
+            data-testid="reminder-save-error"
+            className="mt-1.5 text-[12px] text-[var(--nf-color-feedback-danger)]"
+          >
+            {reminderError}
+          </p>
+        )}
         <Hint>A reminder only. Neutrafi never listens in the background.</Hint>
       </Panel>
       <Panel title="Refine">

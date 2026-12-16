@@ -97,12 +97,19 @@ measuring, red is danger. Status badges always include text.
   Windows) with live output, profile, correction, safety, spectrum and
   next-step state. `OsdView` renders the volume OSD.
 
-**Persistence.** Appearance is stored under `neutrafi.appearance.v1`;
-onboarding under `neutrafi.onboarding.v1`; survey drafts, recordings and
-refine records use the guarded local-storage helpers. Profiles live in the
-Tauri app data directory (`profiles/<id>.json` plus `active.json`); the browser
-mock keeps the same documents in memory so preview mode remains interactive.
-Every storage access is guarded with try/catch.
+**Persistence.** Appearance, the re-measure reminder, output behavior, volume
+keys and app ducking and exclusions live in the hand-editable `config.toml`
+(`$XDG_CONFIG_HOME/neutrafi/config.toml` or `~/.config/neutrafi/config.toml` on
+Linux and macOS, `%APPDATA%\neutrafi\config.toml` on Windows) and are read and
+written through Tauri config commands; the browser mock keeps the same
+preferences in memory. `neutrafi.appearance.v1` is only a first-paint cache;
+the file is the truth. Appearance slider saves are trailing and debounced, and a
+failed save shows its error beside the control that changed. Onboarding is stored under `neutrafi.onboarding.v1`;
+survey drafts, recordings and refine records use the guarded local-storage
+helpers. Profiles live in the Tauri app data directory (`profiles/<id>.json`
+plus `active.json`); the browser mock keeps the same documents in memory so
+preview mode remains interactive. Every storage access is guarded with
+try/catch.
 
 **Verification.** Run `npm run typecheck`, `npm run lint`, `npm run
 format:check`, `npm test`, `npm run build` and `npm run test:e2e` in `rust/ui`.

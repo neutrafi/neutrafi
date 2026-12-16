@@ -9,6 +9,7 @@ import { MockPlatformSwitch } from '@/components/apps/MockPlatformSwitch'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
+import { subscribeConfigChanges } from '@/lib/configApi'
 import {
   getAppsState,
   removeApp,
@@ -55,6 +56,21 @@ export function AppsPage() {
       void load()
     }, 0)
     return () => window.clearTimeout(handle)
+  }, [load])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void subscribeConfigChanges(() => {
+      if (!cancelled) void load()
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
   }, [load])
 
   const update = (next: AppsState) => setState(next)

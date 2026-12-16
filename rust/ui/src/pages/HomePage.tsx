@@ -16,8 +16,8 @@ import { GRAPH } from '@/lib/eqGraph'
 import {
   isReminderDue,
   measuredAtFromProfile,
-  readReminderMonths,
   readSnoozedUntil,
+  useReminderMonths,
   snoozeReminder,
   wholeMonthsBetween,
 } from '@/lib/reminder'
@@ -346,12 +346,13 @@ export function ReMeasureNotice({
   onMeasureAgain: () => void
 }) {
   const [dismissed, setDismissed] = useState(false)
+  const [reminderMonths] = useReminderMonths()
   const measuredAt = profile ? measuredAtFromProfile(profile) : null
   const now = new Date()
   const snoozedUntil = readSnoozedUntil()
   const snoozed = snoozedUntil !== null && snoozedUntil.getTime() > now.getTime()
   if (!profile || !measuredAt || dismissed || snoozed) return null
-  if (!isReminderDue(now, measuredAt, readReminderMonths())) return null
+  if (!isReminderDue(now, measuredAt, reminderMonths)) return null
   return (
     <div
       role="status"

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { subscribeConfigChanges } from '@/lib/configApi'
 import { hostOpenSystemSettings } from '@/lib/hostApi'
 import { getMediaKeysStatus, setMediaKeysEnabled, type MediaKeysStatus } from '@/lib/volumeApi'
 import { Row, messageOf } from './SettingsParts'
@@ -32,6 +33,21 @@ export function VolumeKeysRow() {
     // Access granted in System Settings shows up when the user comes back.
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
+  }, [refresh])
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void subscribeConfigChanges(() => {
+      if (!cancelled) void refresh()
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
   }, [refresh])
 
   const waiting = status?.enabled === true && !status.active

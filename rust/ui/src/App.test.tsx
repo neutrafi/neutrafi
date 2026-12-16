@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import App from './App'
+import { getConfig } from './lib/configApi'
+import { STORAGE_KEY } from './lib/theme'
 
 describe('App', () => {
   it('renders the app shell with the Home surface', async () => {
@@ -42,15 +44,21 @@ describe('App', () => {
     expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /)
   })
 
-  it('persists appearance across a remount through localStorage', async () => {
+  it('persists appearance in the config file and keeps a first-paint cache', async () => {
     const { unmount } = render(<App />)
     fireEvent.click(await screen.findByRole('tab', { name: 'Settings' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Dark' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(document.documentElement.dataset.mode).toBe('dark')
+    await waitFor(async () => {
+      expect((await getConfig()).config.appearance.theme).toBe('dark')
+    })
+    expect(window.localStorage.getItem(STORAGE_KEY)).toContain('"theme":"dark"')
     unmount()
+    // Clear only the first-paint cache; the config file is still the truth.
+    window.localStorage.removeItem(STORAGE_KEY)
     render(<App />)
     expect(await screen.findByRole('tab', { name: 'Settings' })).toBeInTheDocument()
-    expect(document.documentElement.dataset.theme).toBe('dark')
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
   })
 })

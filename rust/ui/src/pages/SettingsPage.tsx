@@ -116,6 +116,7 @@ function AppearancePanel() {
     density,
     transparency,
     mode,
+    saveError,
     setTheme,
     setAccent,
     setContrast,
@@ -135,6 +136,16 @@ function AppearancePanel() {
     { id: 'light', label: 'Light' },
     { id: 'dark', label: 'Dark' },
   ]
+  const saveErrorFor = (...fields: string[]) =>
+    saveError && fields.includes(saveError.field) ? (
+      <p
+        role="alert"
+        data-testid="appearance-save-error"
+        className="mt-2 text-[12px] text-[var(--nf-color-feedback-danger)]"
+      >
+        {saveError.message}
+      </p>
+    ) : null
 
   return (
     <div className="flex flex-col gap-4" data-testid="settings-appearance">
@@ -167,6 +178,7 @@ function AppearancePanel() {
                 </button>
               ))}
             </div>
+            {saveErrorFor('theme', 'appearance')}
             <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               System follows prefers-color-scheme ({mode})
             </p>
@@ -194,6 +206,7 @@ function AppearancePanel() {
                 Compact
               </button>
             </div>
+            {saveErrorFor('density')}
             <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
               Rows and controls shrink; layout and type roles stay fixed
             </p>
@@ -252,6 +265,7 @@ function AppearancePanel() {
             )
           })}
         </div>
+        {saveErrorFor('accent')}
 
         <div className="mt-4 grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
           <div className="nf-tile p-4">
@@ -379,6 +393,7 @@ function AppearancePanel() {
             <span>0 Standard</span>
             <span>{contrast === 100 ? 'AAA · 7:1 text / 4.5:1 UI' : '100 AAA'}</span>
           </div>
+          {saveErrorFor('contrast')}
         </div>
 
         <div className="mt-4 grid gap-2 sm:grid-cols-3">
@@ -428,6 +443,7 @@ function AppearancePanel() {
             <span>0 Solid</span>
             <span>100 Clear glass</span>
           </div>
+          {saveErrorFor('transparency')}
         </div>
 
         <p className="mt-3 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">

@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplyStep } from './ApplyStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
-import { readReminderMonths } from '@/lib/reminder'
+import { loadReminderMonths } from '@/lib/reminder'
+import { resetMockBackend } from '@/lib/mock'
 import {
   buildVerification,
   createDraft,
@@ -76,6 +77,7 @@ const worseVerification = { ...buildVerification('fail'), rmsBeforeDb: 2.8, rmsA
 describe('ApplyStep', () => {
   beforeEach(() => {
     window.localStorage.clear()
+    resetMockBackend()
     vi.mocked(api.profileList).mockReset().mockResolvedValue({ profiles: [], activeId: null })
     vi.mocked(api.profileActivate)
       .mockReset()
@@ -172,8 +174,13 @@ describe('ApplyStep', () => {
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '6 months' }))
 
-    expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute('aria-pressed', 'true')
-    expect(readReminderMonths()).toBe(6)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: '6 months' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    )
+    await waitFor(async () => expect(await loadReminderMonths()).toBe(6))
   })
 
   it('offers Refine on All set while the profile keeps its survey', async () => {

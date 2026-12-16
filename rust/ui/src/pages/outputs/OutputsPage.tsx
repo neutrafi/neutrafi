@@ -12,6 +12,7 @@ import {
   type OutputsState,
 } from '@/lib/outputsApi'
 import { resolvePlatform } from '@/lib/platform'
+import { subscribeConfigChanges } from '@/lib/configApi'
 
 type OutputsView = 'devices' | 'routes' | 'groups'
 
@@ -73,6 +74,7 @@ export function OutputsPage() {
   useEffect(() => {
     let cancelled = false
     let unlisten: () => void = () => {}
+    let unlistenConfig: () => void = () => {}
     void (async () => {
       await startDeviceWatch()
       const stop = await subscribeDeviceChanges(() => {
@@ -80,10 +82,16 @@ export function OutputsPage() {
       })
       if (cancelled) stop()
       else unlisten = stop
+      const stopConfig = await subscribeConfigChanges(() => {
+        if (!cancelled) void refresh()
+      })
+      if (cancelled) stopConfig()
+      else unlistenConfig = stopConfig
     })()
     return () => {
       cancelled = true
       unlisten()
+      unlistenConfig()
     }
   }, [refresh])
 

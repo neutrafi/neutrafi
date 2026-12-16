@@ -1,15 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
-import {
-  REMINDER_CHOICES,
-  readReminderMonths,
-  reminderLabel,
-  writeReminderMonths,
-} from '@/lib/reminder'
+import { getConfig, openConfigFile, subscribeConfigChanges } from '@/lib/configApi'
+import type { ConfigSnapshot } from '@/lib/configTypes'
+import { REMINDER_CHOICES, reminderLabel, useReminderMonths } from '@/lib/reminder'
 import { navigateTo } from '@/onboarding/navigation'
 import { openWizard } from '@/onboarding/onboardingStore'
-import { Row, SettingsCard, SettingsPanel } from './SettingsParts'
+import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import { VolumeKeysRow } from './VolumeKeysRow'
 
 /**
@@ -18,7 +15,7 @@ import { VolumeKeysRow } from './VolumeKeysRow'
  */
 export function GeneralPanel() {
   const systemAudio = useSystemAudio()
-  const [reminderMonths, setReminderMonths] = useState(readReminderMonths)
+  const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
   return (
     <SettingsPanel id="general" title="General">
       <SettingsCard>
@@ -61,10 +58,7 @@ export function GeneralPanel() {
                   type="button"
                   className="nf-segment"
                   aria-pressed={reminderMonths === months}
-                  onClick={() => {
-                    setReminderMonths(months)
-                    writeReminderMonths(months)
-                  }}
+                  onClick={() => void setReminderMonths(months)}
                 >
                   {reminderLabel(months)}
                 </button>
@@ -73,7 +67,17 @@ export function GeneralPanel() {
           }
         >
           A reminder to measure your room again. Off never reminds you.
+          {reminderError && (
+            <span
+              role="alert"
+              data-testid="reminder-save-error"
+              className="block text-[var(--nf-color-feedback-danger)]"
+            >
+              {reminderError}
+            </span>
+          )}
         </Row>
+        <ConfigFileRow />
         <Row
           label="Theme, density, accent and contrast"
           action={
@@ -90,5 +94,92 @@ export function GeneralPanel() {
         </Row>
       </SettingsCard>
     </SettingsPanel>
+  )
+}
+
+/** Settings › General: where the preferences file lives and any file error. */
+function ConfigFileRow() {
+  const [snapshot, setSnapshot] = useState<ConfigSnapshot | null>(null)
+  const [openError, setOpenError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void getConfig()
+      .then((next) => {
+        if (!cancelled) setSnapshot(next)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setOpenError(messageOf(error))
+      })
+    void subscribeConfigChanges((next) => {
+      if (!cancelled) setSnapshot(next)
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
+  }, [])
+
+  const open = async () => {
+    try {
+      await openConfigFile()
+      setOpenError(null)
+    } catch (error: unknown) {
+      setOpenError(messageOf(error))
+    }
+  }
+
+  const problem = snapshot?.error ?? null
+
+  return (
+    <Row
+      label="Config file"
+      action={
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => void open()}
+          data-testid="open-config-file"
+        >
+          Open
+        </Button>
+      }
+    >
+      <span data-testid="config-path" className="font-mono text-[11px]">
+        {snapshot?.path ?? '…'}
+      </span>
+      {problem && (
+        <span
+          role="alert"
+          data-testid="config-error"
+          className="block text-[var(--nf-color-feedback-danger)]"
+        >
+          {problem.message.startsWith('Line ') || problem.line === undefined
+            ? problem.message
+            : `Line ${problem.line}: ${problem.message}`}
+        </span>
+      )}
+      {snapshot?.warnings.map((warning) => (
+        <span
+          key={warning.message}
+          role="status"
+          data-testid="config-warning"
+          className="block text-[var(--nf-color-feedback-warning)]"
+        >
+          {warning.line === undefined
+            ? warning.message
+            : `Line ${warning.line}: ${warning.message}`}
+        </span>
+      ))}
+      {openError && (
+        <span role="alert" className="block text-[var(--nf-color-feedback-danger)]">
+          {openError}
+        </span>
+      )}
+    </Row>
   )
 }

@@ -62,7 +62,7 @@ function normalizeError(error: unknown): ApiError {
   return new ApiError({ code: 'error', message: String(error) })
 }
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
     if (!isTauri) return await mockInvoke<T>(command, args)
     return await invoke<T>(command, args)

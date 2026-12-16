@@ -1,3 +1,5 @@
+import { useCallback, useEffect, useState } from 'react'
+import { getConfig, setConfigSection, subscribeConfigChanges } from '@/lib/configApi'
 import { readPref, writePref } from '@/lib/uiPrefs'
 import type { Profile } from '@/types'
 
@@ -87,23 +89,60 @@ export function parseReminderMonths(value: unknown): ReminderMonths {
     : DEFAULT_REMINDER_MONTHS
 }
 
-/** Settings key for the chosen reminder period. */
-export const REMINDER_PREF_KEY = 'neutrafi.reminderMonths'
-
 /** Settings key for the moment the reminder was snoozed to (ISO date). */
 export const SNOOZE_PREF_KEY = 'neutrafi.reminderSnoozedUntil'
 
 /** Days a "Later" click postpones the reminder. */
 const SNOOZE_DAYS = 7
 
-/** The chosen reminder period, or the default when unset or unknown. */
-export function readReminderMonths(): ReminderMonths {
-  return parseReminderMonths(readPref<unknown>(REMINDER_PREF_KEY, DEFAULT_REMINDER_MONTHS))
+/** The chosen reminder period from the preferences file, or the default. */
+export async function loadReminderMonths(): Promise<ReminderMonths> {
+  const snapshot = await getConfig()
+  return parseReminderMonths(snapshot.config.general.reminder_months)
 }
 
-/** Remember the chosen reminder period. */
-export function writeReminderMonths(months: ReminderMonths): void {
-  writePref(REMINDER_PREF_KEY, months)
+/** Remember the chosen reminder period in the preferences file. */
+export async function saveReminderMonths(months: ReminderMonths): Promise<void> {
+  await setConfigSection('general', { reminder_months: months })
+}
+
+/** Live reminder preference shared by Settings, Home and the survey result. */
+export function useReminderMonths(): [
+  ReminderMonths,
+  (months: ReminderMonths) => Promise<void>,
+  string | null,
+] {
+  const [months, setMonths] = useState<ReminderMonths>(DEFAULT_REMINDER_MONTHS)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    let unlisten: (() => void) | null = null
+    void loadReminderMonths()
+      .then((value) => {
+        if (!cancelled) setMonths(value)
+      })
+      .catch(() => {})
+    void subscribeConfigChanges((snapshot) => {
+      if (!cancelled) setMonths(parseReminderMonths(snapshot.config.general.reminder_months))
+    }).then((off) => {
+      if (cancelled) off()
+      else unlisten = off
+    })
+    return () => {
+      cancelled = true
+      unlisten?.()
+    }
+  }, [])
+  const update = useCallback(async (next: ReminderMonths) => {
+    try {
+      await saveReminderMonths(next)
+      setMonths(next)
+      setError(null)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    }
+  }, [])
+  return [months, update, error]
 }
 
 /** When the reminder was snoozed to, or null when it is not snoozed. */

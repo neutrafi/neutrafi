@@ -1,0 +1,96 @@
+/** Types and defaults for the user preferences file (`config.toml`). */
+export type ThemeValue = 'system' | 'light' | 'dark'
+export type DensityValue = 'comfortable' | 'compact'
+export type FallbackValue = 'system' | 'builtin' | 'previous' | 'silence'
+
+export interface AppearanceConfig {
+  theme: ThemeValue
+  accent: string
+  contrast: number
+  density: DensityValue
+  transparency: number
+}
+
+export interface GeneralConfig {
+  reminder_months: number
+}
+
+export interface OutputsConfig {
+  follow_system_output: boolean
+  fallback: FallbackValue
+  return_when_reappears: boolean
+}
+
+export interface VolumeKeysConfig {
+  enabled: boolean
+}
+
+export interface ExcludedApp {
+  name: string
+  identifier: string
+}
+
+export interface AppsConfig {
+  ducking: boolean
+  duck_level: number
+  talk_apps: string[]
+  excluded_apps: ExcludedApp[]
+}
+
+export interface UserConfig {
+  version: number
+  appearance: AppearanceConfig
+  general: GeneralConfig
+  outputs: OutputsConfig
+  volume_keys: VolumeKeysConfig
+  apps: AppsConfig
+}
+
+export interface ConfigProblem {
+  code: string
+  message: string
+  line?: number
+  key?: string
+}
+
+export interface ConfigSnapshot {
+  config: UserConfig
+  path: string
+  error: ConfigProblem | null
+  warnings: ConfigProblem[]
+}
+
+export const DEFAULT_TALK_APPS = [
+  'us.zoom.xos',
+  'com.apple.FaceTime',
+  'com.microsoft.teams2',
+  'com.microsoft.teams',
+] as const
+
+export const MOCK_CONFIG_PATH = '~/.config/neutrafi/config.toml'
+
+export function defaultUserConfig(): UserConfig {
+  return {
+    version: 1,
+    appearance: {
+      theme: 'system',
+      accent: '#3A3A3C',
+      contrast: 0,
+      density: 'comfortable',
+      transparency: 70,
+    },
+    general: { reminder_months: 3 },
+    outputs: {
+      follow_system_output: true,
+      fallback: 'system',
+      return_when_reappears: false,
+    },
+    volume_keys: { enabled: true },
+    apps: {
+      ducking: true,
+      duck_level: 35,
+      talk_apps: [...DEFAULT_TALK_APPS],
+      excluded_apps: [],
+    },
+  }
+}
