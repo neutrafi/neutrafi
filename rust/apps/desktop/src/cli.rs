@@ -11,6 +11,26 @@ use std::path::{Path, PathBuf};
 use std::process::{Command as ProcessCommand, Stdio};
 use std::time::{Duration, Instant};
 
+/// Parse the command part of a `[shortcuts]` entry with the same CLI grammar.
+pub(crate) fn parse_action_command(input: &str) -> Result<Action, String> {
+    let mut parts = shlex::split(input)
+        .ok_or_else(|| "could not parse the command: check the quotes".to_string())?;
+    if parts.is_empty() {
+        return Err("a shortcut needs a command".to_string());
+    }
+    parts.insert(0, "neutrafi".to_string());
+    let cli = Cli::try_parse_from(parts).map_err(|error| {
+        error
+            .to_string()
+            .lines()
+            .next()
+            .unwrap_or("invalid command")
+            .trim_start_matches("error: ")
+            .to_string()
+    })?;
+    cli.command.into_action()
+}
+
 const START_TIMEOUT: Duration = Duration::from_secs(10);
 #[cfg(target_os = "linux")]
 extern "C" {
@@ -275,6 +295,54 @@ impl Request {
     }
 }
 
+impl Command {
+    /// Map a parsed command to its action. Queries, tools and anything that is
+    /// not an action are refused; shortcuts share this grammar with the CLI.
+    fn into_action(self) -> Result<Action, String> {
+        match self {
+            Command::Output { command } => match command {
+                OutputCommand::Set { target } => Ok(Action::OutputSet { target }),
+                OutputCommand::Next => Ok(Action::OutputNext),
+                OutputCommand::Previous => Ok(Action::OutputPrevious),
+                OutputCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Volume { command } => match command {
+                VolumeCommand::Set { percent } => Ok(Action::VolumeSet { percent }),
+                VolumeCommand::Up { step } => Ok(Action::VolumeUp { step }),
+                VolumeCommand::Down { step } => Ok(Action::VolumeDown { step }),
+                VolumeCommand::Get { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Mute { action } => Ok(match action {
+                StateArg::On => Action::MuteOn,
+                StateArg::Off => Action::MuteOff,
+                StateArg::Toggle => Action::MuteToggle,
+            }),
+            Command::Correction { action } => Ok(match action {
+                StateArg::On => Action::CorrectionOn,
+                StateArg::Off => Action::CorrectionOff,
+                StateArg::Toggle => Action::CorrectionToggle,
+            }),
+            Command::Profile { command } => match command {
+                ProfileCommand::Use { target } => Ok(Action::ProfileUse { target }),
+                ProfileCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::App { command } => match command {
+                AppCommand::Volume { app, percent } => Ok(Action::AppVolume { app, percent }),
+                AppCommand::Mute { app, action } => Ok(match action {
+                    StateArg::On => Action::AppMuteOn { app },
+                    StateArg::Off => Action::AppMuteOff { app },
+                    StateArg::Toggle => Action::AppMuteToggle { app },
+                }),
+                AppCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Open => Ok(Action::WindowShow),
+            Command::Quit => Ok(Action::AppQuit),
+            Command::Status { .. } => Err("queries are not actions".to_string()),
+            Command::Tools { .. } => Err("tools are not actions".to_string()),
+        }
+    }
+}
+
 impl Cli {
     pub fn run(self) -> i32 {
         match self.command {
@@ -283,80 +351,89 @@ impl Cli {
                 OutputCommand::List { json } => {
                     emit_query(Query::OutputList, json, true, plain_output_list)
                 }
-                OutputCommand::Set { target } => {
-                    emit_action(Action::OutputSet { target }, true, |value| {
-                        plain_output_change(value)
-                    })
-                }
-                OutputCommand::Next => emit_action(Action::OutputNext, true, plain_output_change),
-                OutputCommand::Previous => {
-                    emit_action(Action::OutputPrevious, true, plain_output_change)
-                }
+                command => run_cli_action(
+                    Command::Output { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
             },
             Command::Volume { command } => match command {
                 VolumeCommand::Get { json } => volume_get(json),
-                VolumeCommand::Set { percent } => {
-                    emit_action(Action::VolumeSet { percent }, true, plain_volume_change)
-                }
-                VolumeCommand::Up { step } => {
-                    emit_action(Action::VolumeUp { step }, true, plain_volume_change)
-                }
-                VolumeCommand::Down { step } => {
-                    emit_action(Action::VolumeDown { step }, true, plain_volume_change)
-                }
+                command => run_cli_action(
+                    Command::Volume { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
             },
-            Command::Mute { action } => {
-                let action = match action {
-                    StateArg::On => Action::MuteOn,
-                    StateArg::Off => Action::MuteOff,
-                    StateArg::Toggle => Action::MuteToggle,
-                };
-                emit_action(action, true, plain_mute_change)
-            }
-            Command::Correction { action } => {
-                let action = match action {
-                    StateArg::On => Action::CorrectionOn,
-                    StateArg::Off => Action::CorrectionOff,
-                    StateArg::Toggle => Action::CorrectionToggle,
-                };
-                emit_action(action, true, plain_correction_change)
-            }
+            Command::Mute { action } => run_cli_action(
+                Command::Mute { action }
+                    .into_action()
+                    .expect("action command"),
+            ),
+            Command::Correction { action } => run_cli_action(
+                Command::Correction { action }
+                    .into_action()
+                    .expect("action command"),
+            ),
             Command::Profile { command } => match command {
                 ProfileCommand::List { json } => {
                     emit_query(Query::ProfileList, json, true, plain_profile_list)
                 }
-                ProfileCommand::Use { target } => {
-                    emit_action(Action::ProfileUse { target }, true, plain_profile_change)
-                }
+                command => run_cli_action(
+                    Command::Profile { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
             },
             Command::App { command } => match command {
                 AppCommand::List { json } => emit_query(Query::AppList, json, true, plain_app_list),
-                AppCommand::Volume { app, percent } => emit_action(
-                    Action::AppVolume {
-                        app: app.clone(),
-                        percent,
-                    },
-                    true,
-                    move |value| plain_app_change(value, &app, true),
+                command => run_cli_action(
+                    Command::App { command }
+                        .into_action()
+                        .expect("action command"),
                 ),
-                AppCommand::Mute { app, action } => {
-                    let action = match action {
-                        StateArg::On => Action::AppMuteOn { app: app.clone() },
-                        StateArg::Off => Action::AppMuteOff { app: app.clone() },
-                        StateArg::Toggle => Action::AppMuteToggle { app: app.clone() },
-                    };
-                    emit_action(action, true, move |value| {
-                        plain_app_change(value, &app, false)
-                    })
-                }
             },
-            Command::Open => emit_action(Action::WindowShow, true, |_| Ok(Vec::new())),
-            Command::Quit => emit_action(Action::AppQuit, false, |_| Ok(Vec::new())),
+            Command::Open => run_cli_action(Command::Open.into_action().expect("action command")),
+            Command::Quit => run_cli_action(Command::Quit.into_action().expect("action command")),
             Command::Tools { command } => match command.run() {
                 Ok(()) => 0,
                 Err(error) => fail(format!("{error:#}")),
             },
         }
+    }
+}
+
+fn run_cli_action(action: Action) -> i32 {
+    match action {
+        Action::AppQuit => emit_action(action, false, |_| Ok(Vec::new())),
+        Action::WindowShow => emit_action(action, true, |_| Ok(Vec::new())),
+        action => {
+            let plain_action = action.clone();
+            emit_action(action, true, move |value| {
+                plain_action_change(&plain_action, value)
+            })
+        }
+    }
+}
+
+fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<String>, String> {
+    match action {
+        Action::OutputSet { .. } | Action::OutputNext | Action::OutputPrevious => {
+            plain_output_change(value)
+        }
+        Action::VolumeSet { .. } | Action::VolumeUp { .. } | Action::VolumeDown { .. } => {
+            plain_volume_change(value)
+        }
+        Action::MuteOn | Action::MuteOff | Action::MuteToggle => plain_mute_change(value),
+        Action::CorrectionOn | Action::CorrectionOff | Action::CorrectionToggle => {
+            plain_correction_change(value)
+        }
+        Action::ProfileUse { .. } => plain_profile_change(value),
+        Action::AppVolume { app, .. } => plain_app_change(value, app, true),
+        Action::AppMuteOn { app } | Action::AppMuteOff { app } | Action::AppMuteToggle { app } => {
+            plain_app_change(value, app, false)
+        }
+        Action::WindowShow | Action::AppQuit => Ok(Vec::new()),
     }
 }
 
@@ -951,6 +1028,42 @@ mod tests {
                 .command,
             Command::Tools { .. }
         ));
+    }
+
+    #[test]
+    fn parses_shortcut_action_commands_with_quotes_and_refuses_the_rest() {
+        assert_eq!(
+            parse_action_command("output set 'Desk Speakers'").unwrap(),
+            Action::OutputSet {
+                target: "Desk Speakers".to_string()
+            }
+        );
+        assert_eq!(
+            parse_action_command("volume set 40").unwrap(),
+            Action::VolumeSet { percent: 40 }
+        );
+        assert_eq!(
+            parse_action_command("app mute \"Spotify\" toggle").unwrap(),
+            Action::AppMuteToggle {
+                app: "Spotify".to_string()
+            }
+        );
+        assert_eq!(parse_action_command("quit").unwrap(), Action::AppQuit);
+        assert_eq!(parse_action_command("open").unwrap(), Action::WindowShow);
+        for text in [
+            "status --json",
+            "output list",
+            "volume get",
+            "profile list",
+            "app list",
+            "tools demo",
+            "open --json",
+            "unknown",
+            "",
+            "output set 'unterminated",
+        ] {
+            assert!(parse_action_command(text).is_err(), "{text}");
+        }
     }
 
     #[test]
