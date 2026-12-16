@@ -565,7 +565,8 @@ Since v1.3; only when `motion` is in the session's capabilities.
 `motion_state` (client → server event, no reply): `{ surveyId, still: boolean }`,
 sent on change and at most 10 per second. "Still" is a threshold on motion
 magnitude over about 1 s. The desktop may combine it with
-acoustic stillness.
+acoustic stillness. The phone app does not offer `motion` yet: it neither
+advertises the capability in `hello` nor sends `motion_state`.
 
 ### 7.2 Server → client
 
