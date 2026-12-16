@@ -1,6 +1,7 @@
 import { CircleAlert, Info, Plus, Volume2, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { AddAppDialog } from '@/components/apps/AddAppDialog'
+import { AppIcon } from '@/components/apps/AppIcon'
 import { AppLevelRow } from '@/components/apps/AppLevelRow'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { DuckingControls } from '@/components/apps/DuckingControls'
@@ -329,13 +330,13 @@ export function AppsPage() {
           }
         >
           <div className="nf-well flex items-center gap-3 px-3.5 py-3">
-            <span
-              className="nf-app-icon h-9 w-9 text-[14px]"
-              style={{ backgroundColor: pendingRemove.color }}
-              aria-hidden="true"
-            >
-              {pendingRemove.initial}
-            </span>
+            <AppIcon
+              identifier={pendingRemove.identifier}
+              name={pendingRemove.name}
+              color={pendingRemove.color}
+              initial={pendingRemove.initial}
+              className="h-9 w-9 text-[14px]"
+            />
             <div className="min-w-0">
               <p className="text-[14px] font-semibold">{pendingRemove.name}</p>
               <p className="truncate text-[11.5px] text-[var(--nf-color-text-tertiary)]">

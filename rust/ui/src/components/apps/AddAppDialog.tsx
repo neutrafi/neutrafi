@@ -1,6 +1,7 @@
 import { CircleAlert, Plus, Search } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
+import { AppIcon } from '@/components/apps/AppIcon'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -141,13 +142,13 @@ export function AddAppDialog({
                   onClick={() => addRunning(app)}
                   className="nf-well flex w-full items-center gap-3 px-3 py-2.5 text-left disabled:opacity-45"
                 >
-                  <span
-                    className="nf-app-icon h-8 w-8 text-[13px]"
-                    style={{ backgroundColor: app.color }}
-                    aria-hidden="true"
-                  >
-                    {app.initial}
-                  </span>
+                  <AppIcon
+                    identifier={app.identifier}
+                    name={app.name}
+                    color={app.color}
+                    initial={app.initial}
+                    className="h-8 w-8 text-[13px]"
+                  />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold">{app.name}</span>
                     <span className="block truncate text-[11.5px] text-[var(--nf-color-text-tertiary)]">

@@ -1,5 +1,6 @@
 import { MoreHorizontal, ShieldOff, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { AppIcon } from '@/components/apps/AppIcon'
 import { Button } from '@/components/ui/button'
 import type { AppLevel } from '@/lib/appsApi'
 import { cn } from '@/lib/utils'
@@ -95,13 +96,13 @@ export function AppLevelRow({
       data-testid={`app-row-${app.identifier}`}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span
-          className="nf-app-icon h-10 w-10 text-[15px]"
-          style={{ backgroundColor: app.color }}
-          aria-hidden="true"
-        >
-          {app.initial}
-        </span>
+        <AppIcon
+          identifier={app.identifier}
+          name={app.name}
+          color={app.color}
+          initial={app.initial}
+          className="h-10 w-10 text-[15px]"
+        />
         <div className="min-w-0">
           <p className="truncate text-[14px] font-semibold leading-5">{app.name}</p>
           <p className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">

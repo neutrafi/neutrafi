@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use neutrafi_desktop::capture_store;
+mod app_icons;
 mod check_commands;
 mod cli;
 mod config;
@@ -810,6 +811,7 @@ fn run_gui(hidden: bool) {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            app_icons::app_icon,
             set_settings,
             apply_apo,
             export_apo,

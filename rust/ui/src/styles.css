@@ -2174,6 +2174,7 @@ textarea {
 
 /* App icon: the app colour under a light sheen. */
 .nf-app-icon {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;
@@ -2185,6 +2186,21 @@ textarea {
     0 2px 6px rgba(0, 0, 0, 0.25);
   color: #ffffff;
   font-weight: 700;
+}
+
+.nf-app-icon[data-loaded='true'] {
+  background-image: none;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.nf-app-icon img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 /* EQ graph node: a raised disc; the selected one is a lit accent disc. */
