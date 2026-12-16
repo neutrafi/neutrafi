@@ -1202,17 +1202,21 @@ pub fn install(app: &AppHandle) -> ConfigManager {
     let watch_app = app.clone();
     if let Err(error) = manager.watch(move |snapshot| {
         let _ = watch_app.emit(CONFIG_EVENT, &snapshot);
-        if snapshot.error.is_none() {
-            apply_live(&watch_app, &snapshot.config);
+        match &snapshot.error {
+            None => apply_live(&watch_app, &snapshot.config),
+            Some(error) => log_problem(&snapshot.path, error),
         }
     }) {
         eprintln!("Neutrafi config watcher is unavailable: {}", error.message);
     }
     let snapshot = manager.snapshot();
-    if let Some(error) = snapshot.error {
-        eprintln!("Neutrafi config {}: {}", snapshot.path, error.message);
+    if let Some(error) = &snapshot.error {
+        log_problem(&snapshot.path, error);
     }
     manager
+}
+fn log_problem(path: &str, error: &ConfigProblem) {
+    eprintln!("Neutrafi config {path}: {}", error.message);
 }
 #[tauri::command]
 pub fn config_get(manager: State<'_, ConfigManager>) -> ConfigSnapshot {
