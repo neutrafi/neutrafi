@@ -21,6 +21,7 @@ import { AboutPanel } from '@/pages/settings/AboutPanel'
 import { GeneralPanel } from '@/pages/settings/GeneralPanel'
 import { HudPanel } from '@/pages/settings/HudPanel'
 import { PermissionsPanel } from '@/pages/settings/PermissionsPanel'
+import { Row } from '@/pages/settings/SettingsParts'
 import { PluginPanel } from '@/pages/settings/PluginPanel'
 import { PrivacyPanel } from '@/pages/settings/PrivacyPanel'
 import { ShortcutsPanel } from '@/pages/settings/ShortcutsPanel'
@@ -122,6 +123,10 @@ function AppearancePanel() {
     setContrast,
     setDensity,
     setTransparency,
+    windowTitleBar,
+    windowButtons,
+    setWindowTitleBar,
+    setWindowButtons,
   } = useAppearance()
   const nativeGlass =
     typeof document !== 'undefined' && document.documentElement.dataset.glass === 'native'
@@ -211,6 +216,75 @@ function AppearancePanel() {
               Rows and controls shrink; layout and type roles stay fixed
             </p>
           </div>
+        </div>
+      </section>
+
+      <section className="nf-card p-5" aria-labelledby="appearance-window-title">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="nf-eyebrow">Window</p>
+            <h2 id="appearance-window-title" className="mt-1 text-[17px] font-semibold">
+              Title bar &amp; buttons
+            </h2>
+          </div>
+          <span className="nf-meta">Applies at once</span>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3">
+          <Row
+            label="Title bar"
+            action={
+              <div className="nf-segmented" role="group" aria-label="Title bar">
+                <button
+                  type="button"
+                  className="nf-segment"
+                  aria-pressed={windowTitleBar === 'neutrafi'}
+                  onClick={() => setWindowTitleBar('neutrafi')}
+                >
+                  Neutrafi
+                </button>
+                <button
+                  type="button"
+                  className="nf-segment"
+                  aria-pressed={windowTitleBar === 'system'}
+                  onClick={() => setWindowTitleBar('system')}
+                >
+                  System
+                </button>
+              </div>
+            }
+          >
+            Use Neutrafi&apos;s own title bar, or the one your operating system draws.
+          </Row>
+
+          <Row
+            label="Window buttons"
+            action={
+              <div className="nf-segmented" role="group" aria-label="Window buttons">
+                {(
+                  [
+                    ['auto', 'Automatic'],
+                    ['left', 'Left'],
+                    ['right', 'Right'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="nf-segment disabled:cursor-not-allowed disabled:opacity-45"
+                    aria-pressed={windowButtons === value}
+                    disabled={windowTitleBar === 'system'}
+                    onClick={() => setWindowButtons(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            }
+          >
+            Put minimise, maximise and close on one side, or follow your desktop&apos;s own layout.
+          </Row>
+          {saveErrorFor('window')}
         </div>
       </section>
 

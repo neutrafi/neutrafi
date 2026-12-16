@@ -23,6 +23,12 @@ import {
   type ThemePreference,
 } from '@/lib/theme'
 import { getConfig, setConfigSection, subscribeConfigChanges } from '@/lib/configApi'
+import {
+  DEFAULT_WINDOW_CONFIG,
+  type TitleBarValue,
+  type WindowButtonsValue,
+  type WindowConfig,
+} from '@/lib/configTypes'
 
 export interface AppearanceSaveError {
   field: string
@@ -37,6 +43,10 @@ interface AppearanceContextValue extends AppearanceSettings {
   setContrast: (contrast: number) => void
   setDensity: (density: Density) => void
   setTransparency: (transparency: number) => void
+  windowTitleBar: TitleBarValue
+  windowButtons: WindowButtonsValue
+  setWindowTitleBar: (titleBar: TitleBarValue) => void
+  setWindowButtons: (buttons: WindowButtonsValue) => void
 }
 
 const AppearanceContext = createContext<AppearanceContextValue | null>(null)
@@ -53,6 +63,13 @@ function messageOf(error: unknown): string {
 
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<AppearanceSettings>(() => loadAppearance())
+  const [windowConfig, setWindowConfig] = useState<WindowConfig>(() => ({
+    ...DEFAULT_WINDOW_CONFIG,
+  }))
+  const windowRef = useRef<WindowConfig>(windowConfig)
+  const windowDirty = useRef(false)
+  const windowSaving = useRef(false)
+  const flushWindowRef = useRef<() => void>(() => {})
   const [saveError, setSaveError] = useState<AppearanceSaveError | null>(null)
   const settingsRef = useRef(settings)
   const saveTimer = useRef<number | null>(null)
@@ -69,6 +86,12 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     settingsRef.current = next
     setSettings(next)
     saveAppearance(next)
+  }, [])
+
+  const adoptWindow = useCallback((window: WindowConfig) => {
+    const next = { ...DEFAULT_WINDOW_CONFIG, ...window }
+    windowRef.current = next
+    setWindowConfig(next)
   }, [])
 
   const pending = useCallback(
@@ -96,10 +119,16 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     void getConfig()
       .then((snapshot) => {
         if (!cancelled && !pending()) adopt(snapshot.config.appearance)
+        if (!cancelled && !windowSaving.current && !windowDirty.current) {
+          adoptWindow(snapshot.config.window)
+        }
       })
       .catch(() => {})
     void subscribeConfigChanges((snapshot) => {
       if (!cancelled && !pending()) adopt(snapshot.config.appearance)
+      if (!cancelled && !windowSaving.current && !windowDirty.current) {
+        adoptWindow(snapshot.config.window)
+      }
     }).then((off) => {
       if (cancelled) off()
       else unlisten = off
@@ -108,7 +137,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       cancelled = true
       unlisten?.()
     }
-  }, [adopt, pending])
+  }, [adopt, adoptWindow, pending])
 
   useEffect(() => {
     // The main window, popover and OSD are separate webviews sharing the cache.
@@ -167,6 +196,36 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     flushRef.current = flush
   }, [flush])
+
+  const flushWindow = useCallback(() => {
+    if (windowSaving.current || !windowDirty.current) return
+    windowDirty.current = false
+    windowSaving.current = true
+    const payload = windowRef.current
+    void setConfigSection('window', payload)
+      .then((snapshot) => {
+        if (!mounted.current) return
+        setSaveError(null)
+        if (snapshot?.config?.window && !windowDirty.current) adoptWindow(snapshot.config.window)
+      })
+      .catch(async (error: unknown) => {
+        if (mounted.current) setSaveError({ field: 'window', message: messageOf(error) })
+        try {
+          const snapshot = await getConfig()
+          if (!windowDirty.current && mounted.current) adoptWindow(snapshot.config.window)
+        } catch {
+          // Keep the shown preference if the file cannot be re-read.
+        }
+      })
+      .finally(() => {
+        windowSaving.current = false
+        if (windowDirty.current) flushWindowRef.current()
+      })
+  }, [adoptWindow])
+
+  useEffect(() => {
+    flushWindowRef.current = flushWindow
+  }, [flushWindow])
 
   useEffect(() => {
     mounted.current = true
@@ -227,6 +286,21 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     },
     [commit],
   )
+  const commitWindow = useCallback((patch: Partial<WindowConfig>) => {
+    const next = { ...windowRef.current, ...patch }
+    windowRef.current = next
+    setWindowConfig(next)
+    windowDirty.current = true
+    flushWindowRef.current()
+  }, [])
+  const setWindowTitleBar = useCallback(
+    (titleBar: TitleBarValue) => commitWindow({ title_bar: titleBar }),
+    [commitWindow],
+  )
+  const setWindowButtons = useCallback(
+    (buttons: WindowButtonsValue) => commitWindow({ buttons }),
+    [commitWindow],
+  )
 
   const value = useMemo<AppearanceContextValue>(
     () => ({
@@ -238,8 +312,24 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       setContrast,
       setDensity,
       setTransparency,
+      windowTitleBar: windowConfig.title_bar,
+      windowButtons: windowConfig.buttons,
+      setWindowTitleBar,
+      setWindowButtons,
     }),
-    [settings, mode, saveError, setTheme, setAccent, setContrast, setDensity, setTransparency],
+    [
+      settings,
+      mode,
+      saveError,
+      setTheme,
+      setAccent,
+      setContrast,
+      setDensity,
+      setTransparency,
+      windowConfig,
+      setWindowTitleBar,
+      setWindowButtons,
+    ],
   )
 
   return <AppearanceContext.Provider value={value}>{children}</AppearanceContext.Provider>
@@ -249,6 +339,11 @@ export function useAppearance(): AppearanceContextValue {
   const value = useContext(AppearanceContext)
   if (!value) throw new Error('useAppearance must be used inside AppearanceProvider')
   return value
+}
+
+/** For components that also render outside the provider (tests, previews). */
+export function useOptionalAppearance(): AppearanceContextValue | null {
+  return useContext(AppearanceContext)
 }
 
 /** Exposed for the early paint in main.tsx. */

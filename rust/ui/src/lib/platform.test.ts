@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   exclusionsNote,
   groupsNote,
+  parseFrame,
   parsePlatform,
   perAppCaptureMode,
   perAppNote,
   platformLabel,
   resolvePlatform,
+  resolvePreviewFrame,
   sampleRateNote,
   supportsExclusions,
   supportsGroups,
@@ -38,6 +40,15 @@ describe('resolvePlatform', () => {
     expect(resolvePlatform('?platform=win')).toBe('win')
     expect(resolvePlatform('?platform=linux&x=1')).toBe('linux')
     expect(resolvePlatform('?platform=macos')).toBe('mac')
+  })
+  it('reads ?frame= for the browser preview window frame', () => {
+    expect(parseFrame('win')).toBe('win')
+    expect(parseFrame('windows')).toBe('win')
+    expect(parseFrame('linux')).toBe('linux')
+    expect(parseFrame('mac')).toBeNull()
+    expect(resolvePreviewFrame('')).toBeNull()
+    expect(resolvePreviewFrame('?frame=win')).toBe('win')
+    expect(resolvePreviewFrame('?frame=linux&buttons=left')).toBe('linux')
   })
 })
 

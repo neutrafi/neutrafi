@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getConfig } from '@/lib/configApi'
@@ -169,6 +169,50 @@ describe('settings panels', () => {
       expect(saved.accent).toBe('#C76A00')
     })
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'))
+  })
+
+  it('Appearance title bar and window buttons save and disable buttons for System', async () => {
+    const user = userEvent.setup()
+    render(
+      <AppearanceProvider>
+        <SettingsPage />
+      </AppearanceProvider>,
+    )
+    await waitFor(async () => {
+      expect((await getConfig()).config.window).toEqual({ title_bar: 'neutrafi', buttons: 'auto' })
+    })
+    const titleBarRow = within(screen.getByRole('group', { name: 'Title bar' }))
+    const buttonsRow = within(screen.getByRole('group', { name: 'Window buttons' }))
+    expect(titleBarRow.getByRole('button', { name: 'Neutrafi' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    expect(buttonsRow.getByRole('button', { name: 'Automatic' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await user.click(buttonsRow.getByRole('button', { name: 'Left' }))
+    await waitFor(async () => {
+      expect((await getConfig()).config.window.buttons).toBe('left')
+    })
+    await user.click(titleBarRow.getByRole('button', { name: 'System' }))
+    await waitFor(async () => {
+      const saved = (await getConfig()).config.window
+      expect(saved.title_bar).toBe('system')
+      expect(saved.buttons).toBe('left')
+    })
+    expect(buttonsRow.getByRole('button', { name: 'Left' })).toBeDisabled()
+    expect(buttonsRow.getByRole('button', { name: 'Automatic' })).toBeDisabled()
+    expect(buttonsRow.getByRole('button', { name: 'Right' })).toBeDisabled()
+    await user.click(titleBarRow.getByRole('button', { name: 'Neutrafi' }))
+    await waitFor(async () => {
+      expect((await getConfig()).config.window.title_bar).toBe('neutrafi')
+    })
+    expect(buttonsRow.getByRole('button', { name: 'Left' })).toBeEnabled()
+    await user.click(buttonsRow.getByRole('button', { name: 'Right' }))
+    await waitFor(async () => {
+      expect((await getConfig()).config.window.buttons).toBe('right')
+    })
   })
 
   it('Plugin lists installed formats from the preview scan', async () => {

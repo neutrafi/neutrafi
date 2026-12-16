@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Windows and Linux use the app header as their title bar with our own minimise, maximise and close buttons, or keep the system title bar; `[window]` in `config.toml` and Settings › Appearance choose the title bar and whether the buttons sit on the left, right or follow the desktop.
 - The website now uses true black in dark mode and light grey in light mode with a soft neutral glow. Only the colours changed.
 - The default theme now uses true black in dark mode, pure white in light mode and untinted neutral greys across the desktop app, plugin and phone.
 - Your preferences now live in one file you can edit by hand, `config.toml` (`~/.config/neutrafi/` on Linux and macOS, `%APPDATA%\neutrafi\` on Windows). Edits apply at once, the app keeps your comments, and it never overwrites a file with a mistake in it. Settings › General shows the path, an Open button and any mistake with its line. Preferences saved by earlier builds start again from the defaults.

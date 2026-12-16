@@ -10,6 +10,27 @@ export type Platform = 'mac' | 'win' | 'linux'
 
 export const PLATFORM_QUERY = 'platform'
 
+/** The window frame shown in the browser preview (`?frame=win|linux`). */
+export type FramePlatform = 'win' | 'linux'
+export const FRAME_QUERY = 'frame'
+
+export function parseFrame(value: string | null | undefined): FramePlatform | null {
+  switch ((value ?? '').trim().toLowerCase()) {
+    case 'win':
+    case 'windows':
+      return 'win'
+    case 'linux':
+      return 'linux'
+    default:
+      return null
+  }
+}
+
+export function resolvePreviewFrame(search?: string): FramePlatform | null {
+  const query = search ?? (typeof window === 'undefined' ? '' : window.location.search)
+  return parseFrame(new URLSearchParams(query).get(FRAME_QUERY))
+}
+
 export const PLATFORMS: ReadonlyArray<{ id: Platform; label: string; short: string }> = [
   { id: 'mac', label: 'macOS', short: 'mac' },
   { id: 'win', label: 'Windows', short: 'win' },

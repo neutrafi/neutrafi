@@ -51,6 +51,15 @@ fallback = "priority"
 priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builtin-output" }]
 ```
 
+### `[window]`
+
+| Key | Default | Allowed values |
+| --- | --- | --- |
+| `title_bar` | `"neutrafi"` | `"neutrafi"`, `"system"` |
+| `buttons` | `"auto"` | `"auto"`, `"left"`, `"right"` |
+
+`"neutrafi"` draws Neutrafi's own title bar on Windows and Linux; `"system"` keeps the operating system's title bar and hides our buttons. `buttons` places minimise, maximise and close: `"left"` or `"right"` puts all three on that side, and `"auto"` puts them on the right on Windows and follows the desktop's `gtk-decoration-layout` on Linux (minimise, maximise, close on the right when unset). On the left the close button is the one nearest the corner. `buttons` has no effect while `title_bar = "system"`. Changes from this file or Settings › Appearance apply at once; macOS keeps its current title bar for now.
+
 ### `[volume_keys]`
 
 | Key | Default | Allowed values |

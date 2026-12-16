@@ -65,6 +65,12 @@ hidden_apps = []
 # Apps that skip Correction. Each entry has a name and identifier.
 excluded_apps = []
 
+[window]
+# "neutrafi" (our own, the default) or "system" (the native title bar of the operating system).
+title_bar = "neutrafi"
+# "auto" (the default), "left" or "right". Auto follows the desktop on Linux.
+buttons = "auto"
+
 [shortcuts]
 # "Ctrl+Alt+O" = "output next"
 # "Ctrl+Alt+1" = "output set 'Desk Speakers'"
@@ -91,6 +97,19 @@ pub enum FallbackPolicy {
     Builtin,
     Previous,
     Silence,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TitleBarMode {
+    Neutrafi,
+    System,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowButtons {
+    Auto,
+    Left,
+    Right,
 }
 impl FallbackPolicy {
     pub(crate) fn as_str(self) -> &'static str {
@@ -291,6 +310,12 @@ impl<'de> Deserialize<'de> for ShortcutsConfig {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct WindowConfig {
+    pub title_bar: TitleBarMode,
+    pub buttons: WindowButtons,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct UserConfig {
     #[serde(deserialize_with = "de_version")]
     pub version: u32,
@@ -299,6 +324,7 @@ pub struct UserConfig {
     pub outputs: OutputsConfig,
     pub volume_keys: VolumeKeysConfig,
     pub apps: AppsConfig,
+    pub window: WindowConfig,
     pub shortcuts: ShortcutsConfig,
 }
 macro_rules! defaults {
@@ -335,6 +361,10 @@ defaults!(AppsConfig {
     hidden_apps: Vec::new(),
     excluded_apps: Vec::new()
 });
+defaults!(WindowConfig {
+    title_bar: TitleBarMode::Neutrafi,
+    buttons: WindowButtons::Auto
+});
 defaults!(UserConfig {
     version: CONFIG_VERSION,
     appearance: AppearanceConfig::default(),
@@ -342,6 +372,7 @@ defaults!(UserConfig {
     outputs: OutputsConfig::default(),
     volume_keys: VolumeKeysConfig::default(),
     apps: AppsConfig::default(),
+    window: WindowConfig::default(),
     shortcuts: ShortcutsConfig::default(),
 });
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1219,6 +1250,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::device_commands::apply_apps_config(app, &config.apps);
     crate::shortcuts::apply_config(app, &config.shortcuts);
     crate::launch_at_login::apply_config(app, config.general.launch_at_login);
+    crate::window_chrome::apply(app, &config.window);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
     if snapshot.error.is_none() {
@@ -1237,6 +1269,7 @@ fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
             "general" => {
                 crate::launch_at_login::apply_config(app, snapshot.config.general.launch_at_login)
             }
+            "window" => crate::window_chrome::apply(app, &snapshot.config.window),
             _ => {}
         }
     }
@@ -1403,6 +1436,55 @@ mod tests {
         assert!(snapshot.config.outputs.follow_system_output);
         assert!(snapshot.config.volume_keys.enabled);
         assert_eq!(snapshot.config.apps.duck_level, 35);
+    }
+
+    #[test]
+    fn window_section_defaults_round_trips_and_warns_on_bad_values() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "version = 1\n[window]\ntitle_bar = \"system\"\nbuttons = \"left\"\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.error.is_none(), "{:?}", snapshot.error);
+        assert_eq!(snapshot.config.window.title_bar, TitleBarMode::System);
+        assert_eq!(snapshot.config.window.buttons, WindowButtons::Left);
+
+        let mut window = manager.config().window;
+        window.title_bar = TitleBarMode::Neutrafi;
+        window.buttons = WindowButtons::Right;
+        manager.set_section("window", &window).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("[window]"));
+        assert!(saved.contains("title_bar = \"neutrafi\""), "{saved}");
+        assert!(saved.contains("buttons = \"right\""), "{saved}");
+        let reloaded = ConfigManager::open(path.clone()).snapshot();
+        assert_eq!(reloaded.config.window.title_bar, TitleBarMode::Neutrafi);
+        assert_eq!(reloaded.config.window.buttons, WindowButtons::Right);
+
+        for (text, key, needle) in [
+            (
+                "version = 1\n[window]\ntitle_bar = \"native\"\n",
+                "window.title_bar",
+                "neutrafi",
+            ),
+            (
+                "version = 1\n[window]\nbuttons = \"middle\"\n",
+                "window.buttons",
+                "auto",
+            ),
+        ] {
+            fs::write(&path, text).unwrap();
+            let snapshot = ConfigManager::open(path.clone()).snapshot();
+            let error = snapshot.error.expect("bad window value");
+            assert_eq!(error.code, "config.invalid");
+            assert_eq!(error.key.as_deref(), Some(key));
+            assert_eq!(error.line, Some(3));
+            assert!(error.message.contains(needle), "{}", error.message);
+        }
     }
 
     #[test]

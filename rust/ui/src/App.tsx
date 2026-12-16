@@ -31,6 +31,7 @@ import { AppsPage } from '@/pages/apps/AppsPage'
 import { OutputsPage } from '@/pages/outputs/OutputsPage'
 import { PopoverPage } from '@/pages/PopoverPage'
 import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
+import { WindowControls } from '@/components/WindowControls'
 import { OnboardingHost } from '@/onboarding/OnboardingHost'
 import { NAVIGATE_EVENT, navigateTo, type NavigateDetail } from '@/onboarding/navigation'
 import { onTrayEvent, TRAY_EVENTS } from '@/popover/trayApi'
@@ -247,6 +248,7 @@ function MainWindow() {
         busy={busy}
         notice={toast}
       />
+      <WindowControls />
     </CorrectionProvider>
   )
 }

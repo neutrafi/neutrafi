@@ -2,6 +2,18 @@
 export type ThemeValue = 'system' | 'light' | 'dark'
 export type DensityValue = 'comfortable' | 'compact'
 export type FallbackValue = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
+export type TitleBarValue = 'neutrafi' | 'system'
+export type WindowButtonsValue = 'auto' | 'left' | 'right'
+
+export interface WindowConfig {
+  title_bar: TitleBarValue
+  buttons: WindowButtonsValue
+}
+
+export const DEFAULT_WINDOW_CONFIG: WindowConfig = {
+  title_bar: 'neutrafi',
+  buttons: 'auto',
+}
 
 export interface AppearanceConfig {
   theme: ThemeValue
@@ -53,6 +65,7 @@ export interface UserConfig {
   outputs: OutputsConfig
   volume_keys: VolumeKeysConfig
   apps: AppsConfig
+  window: WindowConfig
   shortcuts: Record<string, string>
 }
 
@@ -105,6 +118,7 @@ export function defaultUserConfig(): UserConfig {
       hidden_apps: [],
       excluded_apps: [],
     },
+    window: { ...DEFAULT_WINDOW_CONFIG },
     shortcuts: {},
   }
 }

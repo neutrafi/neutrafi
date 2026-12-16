@@ -29,6 +29,7 @@ mod room_commands;
 mod shortcuts;
 mod tray;
 mod volume_control;
+mod window_chrome;
 mod wired_tracking;
 
 use correction_commands::CorrectionControl;
@@ -687,9 +688,14 @@ fn run_gui(hidden: bool) {
                 .build(),
         )
         .setup(move |app| {
+            let config = config::install(app.handle());
+            app.manage(config);
             if let Some(main) = app.get_webview_window("main") {
                 glass::apply(&main, glass::Glass::Main);
             }
+            // Before the hidden window is shown for the first time: the [window]
+            // preferences decide decorations on Windows and Linux and the button layout.
+            window_chrome::install(app.handle());
             let data_dir = app.path().app_data_dir()?;
             let captures = capture_store::CaptureStore::with_root(&data_dir);
             if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {
@@ -712,8 +718,6 @@ fn run_gui(hidden: bool) {
                 }
                 Err(error) => eprintln!("Could not import earlier phone recordings: {error}"),
             }
-            let config = config::install(app.handle());
-            app.manage(config);
             launch_at_login::install(app.handle());
             app.manage(AppState {
                 captures: Arc::new(captures),
@@ -812,6 +816,7 @@ fn run_gui(hidden: bool) {
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
+            window_chrome::window_chrome_state,
             app_icons::app_icon,
             set_settings,
             apply_apo,

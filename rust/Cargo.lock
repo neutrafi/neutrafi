@@ -3100,6 +3100,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "global-hotkey",
+ "gtk",
  "hound",
  "nf-apo",
  "nf-audio-macos",

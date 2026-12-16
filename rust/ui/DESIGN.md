@@ -10,6 +10,14 @@ strip under the tabs reports the active signal path
 (`Apps › Correction › Tone › Safety › Output`). The title bar carries the app
 mark, profile chip, correction status and the settings gear. `⌘1…7` /
 `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex ARIA tablist.
+On Windows and Linux the header is also the title bar: 48 px high on Windows
+with 46 × 32 caption buttons at the top right, and 46 px high on Linux with
+24 px round buttons; the header reserves only the side or sides actually used
+and the tab capsule stays centred between the brand and the tools. `[window]`
+with `title_bar = "neutrafi" | "system"` and `buttons = "auto" | "left" | "right"`
+chooses our title bar or the system one and the button side; `auto` follows
+`gtk-decoration-layout` on Linux, `title_bar = "system"` restores today's
+Windows and Linux header, and macOS keeps its Overlay title bar for now.
 
 **Modes.** Light and dark are authored peers and follow
 `prefers-color-scheme` when the preference is `system`. The preference is stored

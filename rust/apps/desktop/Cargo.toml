@@ -41,6 +41,7 @@ base64 = "0.22"
 ashpd = { version = "0.13", features = ["global_shortcuts"] }
 futures-channel = "0.3"
 futures-util = "0.3"
+gtk = "=0.18.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }
