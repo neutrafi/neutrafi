@@ -3300,8 +3300,10 @@ mod tests {
         let mut muted = spotify_level(55);
         muted.muted = true;
         settings.apps.push(muted);
-        let mut apps_config = crate::config::AppsConfig::default();
-        apps_config.duck_level = 35;
+        let apps_config = crate::config::AppsConfig {
+            duck_level: 35,
+            ..Default::default()
+        };
         let controls = live_app_controls(&settings, &apps_config);
         assert_eq!(controls.levels.len(), 1);
         assert!((controls.levels[0].gain - 0.55).abs() < 1e-6);
