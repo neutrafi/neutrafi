@@ -50,7 +50,7 @@ pub fn platform_backend() -> Box<dyn DeviceBackend> {
     }
     #[cfg(not(any(target_os = "macos", windows)))]
     {
-        Box::new(linux::LinuxBackend)
+        Box::new(linux::LinuxBackend::default())
     }
 }
 
@@ -68,13 +68,28 @@ mod tests {
     fn process_capability_is_never_optimistic() {
         let service = DeviceService::default();
         let capability = service.backend().process_capability();
-        // Per-app gain, mute and ducking ride on private process taps, which
-        // share the exclusion floor (macOS 14.4); no other platform claims them.
-        assert_eq!(capability.per_app_volume, capability.exclusions);
-        assert_eq!(capability.per_app_mute, capability.exclusions);
-        assert_eq!(capability.ducking, capability.exclusions);
-        if !cfg!(target_os = "macos") {
-            assert!(!capability.per_app_volume);
+        if cfg!(target_os = "macos") {
+            // Per-app gain, mute and ducking ride on private process taps, which
+            // share the exclusion floor (macOS 14.4).
+            assert_eq!(capability.per_app_volume, capability.exclusions);
+            assert_eq!(capability.per_app_mute, capability.exclusions);
+            assert_eq!(capability.ducking, capability.exclusions);
+            assert!(!capability.system_mixer);
+        } else {
+            // Linux and Windows only set levels and mute through the system's
+            // own mixer, which claims nothing Neutrafi cannot do.
+            assert_eq!(capability.system_mixer, capability.list_processes);
+            assert_eq!(capability.system_mixer, capability.per_app_volume);
+            assert_eq!(capability.system_mixer, capability.per_app_mute);
+            assert!(!capability.exclusions);
+            assert!(!capability.ducking);
+            if capability.system_mixer && cfg!(target_os = "linux") {
+                assert_eq!(capability.max_level, 150);
+            }
+            if cfg!(target_os = "windows") {
+                assert!(capability.system_mixer);
+                assert_eq!(capability.max_level, 100);
+            }
         }
         assert!(capability.detail.is_some(), "the UI always gets a reason");
     }

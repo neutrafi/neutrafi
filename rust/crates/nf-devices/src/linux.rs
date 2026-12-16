@@ -16,14 +16,26 @@ use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
+use std::sync::OnceLock;
 
 /// `PA_VOLUME_NORM`: 100 % on PulseAudio's raw volume scale.
 const VOLUME_NORM: f64 = 65536.0;
 
-const PER_APP_DETAIL: &str = "Per-app audio is not available on Linux in this build. Use your desktop's sound settings or pavucontrol for per-app volume.";
+const APP_MAX_PERCENT: u32 = 150;
+const MIXER_DETAIL: &str = "Levels and mute use PipeWire's or PulseAudio's own volume mixer.";
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct LinuxBackend;
+/// Keys in priority order for one app's identity.
+const APP_ID_KEYS: [&str; 4] = [
+    "pipewire.access.portal.app_id",
+    "application.id",
+    "application.process.binary",
+    "application.name",
+];
+
+#[derive(Clone, Debug, Default)]
+pub struct LinuxBackend {
+    mixer_seen: OnceLock<()>,
+}
 
 /// One entry of `pactl -f json list sinks`. Unknown fields are ignored.
 #[derive(Debug, Deserialize)]
@@ -54,16 +66,7 @@ impl Sink {
     /// Raw channel volumes in `channel_map` order, which is the order
     /// `pactl set-sink-volume` expects.
     fn channel_volumes(&self) -> Vec<u32> {
-        let ordered: Vec<u32> = self
-            .channel_map
-            .split(',')
-            .filter_map(|channel| self.volume.get(channel.trim()).map(|volume| volume.value))
-            .collect();
-        if ordered.len() == self.volume.len() {
-            ordered
-        } else {
-            self.volume.values().map(|volume| volume.value).collect()
-        }
+        ordered_volumes(&self.channel_map, &self.volume)
     }
 
     fn device_volume(&self) -> Option<DeviceVolume> {
@@ -127,9 +130,137 @@ impl Sink {
     }
 }
 
+fn ordered_volumes(channel_map: &str, volume: &BTreeMap<String, ChannelVolume>) -> Vec<u32> {
+    let ordered: Vec<u32> = channel_map
+        .split(',')
+        .filter_map(|channel| volume.get(channel.trim()).map(|volume| volume.value))
+        .collect();
+    if ordered.len() == volume.len() {
+        ordered
+    } else {
+        volume.values().map(|volume| volume.value).collect()
+    }
+}
+
+/// One entry of `pactl -f json list sink-inputs`. Unknown fields are ignored.
+#[derive(Debug, Deserialize)]
+struct SinkInput {
+    index: u32,
+    #[serde(default)]
+    corked: bool,
+    #[serde(default)]
+    mute: bool,
+    #[serde(default)]
+    channel_map: String,
+    #[serde(default)]
+    volume: BTreeMap<String, ChannelVolume>,
+    #[serde(default)]
+    properties: BTreeMap<String, serde_json::Value>,
+}
+
+impl SinkInput {
+    fn text(&self, key: &str) -> Option<&str> {
+        self.properties
+            .get(key)
+            .and_then(|value| value.as_str())
+            // Linux marks a running program whose file was updated.
+            .map(|value| value.trim().trim_end_matches(" (deleted)"))
+            .filter(|value| !value.is_empty())
+    }
+
+    fn channel_volumes(&self) -> Vec<u32> {
+        ordered_volumes(&self.channel_map, &self.volume)
+    }
+
+    fn identifier(&self) -> Option<String> {
+        // Every Wine program runs in the same loader; Wine names the stream
+        // after the program.
+        if self
+            .text("application.process.binary")
+            .is_some_and(|binary| binary.starts_with("wine"))
+        {
+            if let Some(name) = self
+                .text("application.name")
+                .filter(|name| !name.starts_with("ALSA plug-in"))
+            {
+                return Some(name.to_string());
+            }
+        }
+        APP_ID_KEYS
+            .iter()
+            .find_map(|key| self.text(key))
+            .map(str::to_string)
+    }
+
+    fn is_self(&self) -> bool {
+        if self
+            .text("application.process.binary")
+            .is_some_and(|binary| binary.eq_ignore_ascii_case("neutrafi"))
+        {
+            return true;
+        }
+        self.text("application.process.id")
+            .and_then(|pid| pid.parse::<u32>().ok())
+            .is_some_and(|pid| pid == std::process::id())
+    }
+
+    fn name(&self, identifier: &str) -> String {
+        let app_name = self.text("application.name").unwrap_or("");
+        let binary = self.text("application.process.binary").unwrap_or("");
+        let generic = app_name.is_empty()
+            || app_name.eq_ignore_ascii_case("chromium")
+            || app_name.starts_with("ALSA plug-in");
+        if generic && !binary.is_empty() {
+            binary.to_string()
+        } else if !app_name.is_empty() {
+            app_name.to_string()
+        } else if !binary.is_empty() {
+            binary.to_string()
+        } else {
+            identifier.to_string()
+        }
+    }
+
+    fn level_percent(&self) -> u32 {
+        let peak = self.channel_volumes().into_iter().max().unwrap_or(0);
+        (f64::from(peak) * 100.0 / VOLUME_NORM).round() as u32
+    }
+
+    fn into_process(self) -> Option<AudioProcess> {
+        if self.is_self() {
+            return None;
+        }
+        let identifier = self.identifier()?;
+        let pid = self
+            .text("application.process.id")
+            .and_then(|pid| pid.parse::<i32>().ok())
+            .unwrap_or(0);
+        let name = self.name(&identifier);
+        let level = self.level_percent();
+        let mute = self.mute;
+        let running_output = !self.corked;
+        Some(AudioProcess {
+            pid,
+            bundle_id: identifier,
+            name,
+            running_output,
+            running_input: false,
+            object_id: 0,
+            level: Some(level),
+            muted: Some(mute),
+        })
+    }
+}
+
 fn parse_sinks(json: &str) -> Result<Vec<Sink>, DeviceError> {
     serde_json::from_str(json)
         .map_err(|error| DeviceError::Io(format!("could not read `pactl` sink list: {error}")))
+}
+
+fn parse_sink_inputs(json: &str) -> Result<Vec<SinkInput>, DeviceError> {
+    serde_json::from_str(json).map_err(|error| {
+        DeviceError::Io(format!("could not read `pactl` sink input list: {error}"))
+    })
 }
 
 /// `s32le 2ch 48000Hz` -> (2, 48000.0). Missing parts read as zero.
@@ -146,18 +277,24 @@ fn parse_sample_spec(spec: &str) -> (u32, f64) {
     (channels, rate)
 }
 
-/// New raw channel volumes whose loudest channel sits at `level`, keeping the
-/// user's balance between channels.
-fn scaled_volumes(current: &[u32], level: f32) -> Vec<u32> {
-    let target = (f64::from(level.clamp(0.0, 1.0)) * VOLUME_NORM).round();
+/// New raw channel volumes whose loudest channel sits at `target`, keeping the
+/// balance between channels.
+fn scaled_volumes_to(current: &[u32], target: f64) -> Vec<u32> {
+    let target = target.max(0.0).round() as u32;
     let peak = current.iter().copied().max().unwrap_or(0);
     if peak == 0 {
-        return vec![target as u32; current.len().max(1)];
+        return vec![target; current.len().max(1)];
     }
     current
         .iter()
-        .map(|&value| (f64::from(value) * target / f64::from(peak)).round() as u32)
+        .map(|&value| (f64::from(value) * f64::from(target) / f64::from(peak)).round() as u32)
         .collect()
+}
+
+/// New raw channel volumes whose loudest channel sits at `level`, keeping the
+/// user's balance between channels.
+fn scaled_volumes(current: &[u32], level: f32) -> Vec<u32> {
+    scaled_volumes_to(current, f64::from(level.clamp(0.0, 1.0)) * VOLUME_NORM)
 }
 
 /// One line of `pactl subscribe` (with `LC_ALL=C`), for example
@@ -223,6 +360,27 @@ impl LinuxBackend {
             .into_iter()
             .find(|sink| sink.name == uid)
             .ok_or_else(|| DeviceError::NotFound(uid.to_string()))
+    }
+
+    fn sink_inputs(&self) -> Result<Vec<SinkInput>, DeviceError> {
+        parse_sink_inputs(&pactl(&["-f", "json", "list", "sink-inputs"])?)
+    }
+
+    fn app_inputs(&self, app: &str) -> Result<Vec<SinkInput>, DeviceError> {
+        let inputs: Vec<SinkInput> = self
+            .sink_inputs()?
+            .into_iter()
+            .filter(|input| {
+                !input.is_self()
+                    && input
+                        .identifier()
+                        .is_some_and(|identifier| identifier.eq_ignore_ascii_case(app))
+            })
+            .collect();
+        if inputs.is_empty() {
+            return Err(DeviceError::NotFound(app.to_string()));
+        }
+        Ok(inputs)
     }
 }
 
@@ -290,11 +448,73 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {
-        Err(DeviceError::Unsupported(PER_APP_DETAIL.to_string()))
+        Ok(self
+            .sink_inputs()?
+            .into_iter()
+            .filter_map(SinkInput::into_process)
+            .collect())
     }
 
     fn process_capability(&self) -> ProcessAudioCapability {
-        ProcessAudioCapability::unsupported(PER_APP_DETAIL)
+        // Only success is remembered: at login the sound server may start later.
+        if self.mixer_seen.get().is_none() {
+            match self.sink_inputs() {
+                Ok(_) => _ = self.mixer_seen.set(()),
+                Err(DeviceError::Unsupported(detail)) => {
+                    return ProcessAudioCapability::unsupported(detail)
+                }
+                Err(error) => {
+                    return ProcessAudioCapability::unsupported(format!(
+                        "Per-app levels and mute need a running PipeWire or PulseAudio server ({error})."
+                    ))
+                }
+            }
+        }
+        ProcessAudioCapability::system_mixer(APP_MAX_PERCENT, MIXER_DETAIL)
+    }
+
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        let inputs = self.app_inputs(app)?;
+        let target = f64::from(percent.min(APP_MAX_PERCENT)) * VOLUME_NORM / 100.0;
+        let mut succeeded = 0usize;
+        let mut last_error = None;
+        for input in inputs {
+            let values: Vec<String> = scaled_volumes_to(&input.channel_volumes(), target)
+                .iter()
+                .map(u32::to_string)
+                .collect();
+            let mut args = vec!["set-sink-input-volume".to_string(), input.index.to_string()];
+            args.extend(values);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match pactl(&args) {
+                Ok(_) => succeeded += 1,
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if succeeded > 0 {
+            Ok(())
+        } else {
+            Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())))
+        }
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        let inputs = self.app_inputs(app)?;
+        let value = if muted { "1" } else { "0" };
+        let mut succeeded = 0usize;
+        let mut last_error = None;
+        for input in inputs {
+            let index = input.index.to_string();
+            match pactl(&["set-sink-input-mute", &index, value]) {
+                Ok(_) => succeeded += 1,
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if succeeded > 0 {
+            Ok(())
+        } else {
+            Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())))
+        }
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
@@ -483,6 +703,11 @@ mod tests {
             vec![65536],
             "level is clamped"
         );
+        assert_eq!(
+            scaled_volumes_to(&[32768, 16384], 1.5 * VOLUME_NORM),
+            vec![98304, 49152],
+            "the app mixer goes above 100 % and keeps balance"
+        );
     }
 
     #[test]
@@ -523,11 +748,211 @@ mod tests {
         assert!(down.to_string().contains("Connection refused"));
     }
 
+    /// Shape of `pactl -f json list sink-inputs` from pipewire-pulse.
+    const SINK_INPUTS: &str = r#"[
+      {
+        "index": 133,
+        "corked": false,
+        "mute": false,
+        "channel_map": "front-left,front-right",
+        "volume": {
+          "front-left": {"value": 26214, "value_percent": "40%", "db": "-15.92 dB"},
+          "front-right": {"value": 13107, "value_percent": "20%", "db": "-30.21 dB"}
+        },
+        "properties": {
+          "pipewire.access.portal.app_id": "org.mozilla.firefox",
+          "application.id": "org.mozilla.Firefox",
+          "application.name": "Firefox",
+          "application.process.binary": "firefox",
+          "application.process.id": "111"
+        }
+      },
+      {
+        "index": 141,
+        "corked": true,
+        "mute": true,
+        "channel_map": "front-left,front-right",
+        "volume": {
+          "front-left": {"value": 65536, "value_percent": "100%"},
+          "front-right": {"value": 65536, "value_percent": "100%"}
+        },
+        "properties": {
+          "application.name": "Chromium",
+          "application.process.binary": "Discord",
+          "application.process.id": "222"
+        }
+      },
+      {
+        "index": 147,
+        "corked": false,
+        "mute": false,
+        "channel_map": "mono",
+        "volume": {"mono": {"value": 98304, "value_percent": "150%"}},
+        "properties": {
+          "pipewire.access.portal.app_id": "com.spotify.Client",
+          "application.name": "Spotify",
+          "node.name": "spotify"
+        }
+      },
+      {
+        "index": 151,
+        "corked": false,
+        "mute": false,
+        "channel_map": "mono",
+        "volume": {"mono": {"value": 21845, "value_percent": "33%"}},
+        "properties": {
+          "application.id": "com.valvesoftware.Steam",
+          "application.name": "Steam",
+          "application.process.binary": "steam",
+          "application.process.id": "333"
+        }
+      },
+      {
+        "index": 155,
+        "corked": false,
+        "mute": false,
+        "channel_map": "front-left,front-right",
+        "volume": {
+          "front-left": {"value": 45000},
+          "front-right": {"value": 45000}
+        },
+        "properties": {
+          "application.name": "ALSA plug-in [wine64-preloader]",
+          "application.process.binary": "wine64-preloader",
+          "application.process.id": "444"
+        }
+      },
+      {
+        "index": 160,
+        "corked": false,
+        "mute": false,
+        "channel_map": "front-left,front-right",
+        "volume": {
+          "front-left": {"value": 32768},
+          "front-right": {"value": 32768}
+        },
+        "properties": {
+          "application.name": "mpv",
+          "application.process.binary": "mpv",
+          "application.process.id": "555"
+        }
+      },
+      {
+        "index": 161,
+        "corked": false,
+        "mute": false,
+        "channel_map": "mono",
+        "volume": {"mono": {"value": 65536}},
+        "properties": {"media.name": "no app"}
+      },
+      {
+        "index": 162,
+        "corked": false,
+        "mute": false,
+        "channel_map": "mono",
+        "volume": {"mono": {"value": 65536}},
+        "properties": {
+          "application.name": "Neutrafi",
+          "application.process.binary": "neutrafi",
+          "application.process.id": "666"
+        }
+      }
+    ]"#;
+
     #[test]
-    fn per_app_audio_is_reported_unsupported() {
-        let backend = LinuxBackend;
-        assert!(!backend.process_capability().list_processes);
-        assert!(backend.list_audio_processes().unwrap_err().is_unsupported());
+    fn sink_inputs_map_to_apps_with_real_world_identifiers() {
+        let processes: Vec<AudioProcess> = parse_sink_inputs(SINK_INPUTS)
+            .expect("fixture parses")
+            .into_iter()
+            .filter_map(SinkInput::into_process)
+            .collect();
+        let ids: Vec<&str> = processes
+            .iter()
+            .map(|process| process.bundle_id.as_str())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![
+                "org.mozilla.firefox",
+                "Discord",
+                "com.spotify.Client",
+                "com.valvesoftware.Steam",
+                "wine64-preloader",
+                "mpv"
+            ]
+        );
+        let names: Vec<&str> = processes
+            .iter()
+            .map(|process| process.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "Firefox",
+                "Discord",
+                "Spotify",
+                "Steam",
+                "wine64-preloader",
+                "mpv"
+            ]
+        );
+
+        let firefox = &processes[0];
+        assert_eq!(firefox.pid, 111);
+        assert!(firefox.running_output);
+        assert_eq!(
+            firefox.level,
+            Some(40),
+            "loudest channel on the PulseAudio scale"
+        );
+        assert_eq!(firefox.muted, Some(false));
+
+        let discord = &processes[1];
+        assert!(!discord.running_output, "corked stream");
+        assert_eq!(discord.muted, Some(true));
+
+        assert_eq!(processes[2].level, Some(150));
+        assert_eq!(processes[2].pid, 0, "Flatpak stream reports no pid");
+        assert_eq!(processes[3].level, Some(33), "rounded");
+        assert_eq!(processes[4].level, Some(69), "rounded");
+    }
+
+    #[test]
+    fn wine_programs_are_told_apart_by_their_stream_name() {
+        let json = r#"[{"index":1,"properties":{"application.name":"Game.exe","application.process.binary":"wine64-preloader"}}]"#;
+        let process = parse_sink_inputs(json)
+            .expect("fixture parses")
+            .remove(0)
+            .into_process()
+            .expect("an app");
+        assert_eq!(process.bundle_id, "Game.exe");
+        assert_eq!(process.name, "Game.exe");
+    }
+
+    #[test]
+    fn own_pid_stream_is_skipped() {
+        let json = format!(
+            r#"[{{"index":1,"properties":{{"application.name":"pw-play","application.process.id":"{}"}}}}]"#,
+            std::process::id()
+        );
+        let inputs = parse_sink_inputs(&json).expect("fixture parses");
+        assert_eq!(inputs.len(), 1);
+        assert!(inputs.into_iter().next().unwrap().into_process().is_none());
+    }
+
+    #[test]
+    fn malfunctioning_or_old_pactl_is_not_reported_as_a_mixer() {
+        let backend = LinuxBackend::default();
+        let capability = backend.process_capability();
+        if capability.system_mixer {
+            assert!(
+                capability.list_processes && capability.per_app_volume && capability.per_app_mute
+            );
+            assert_eq!(capability.max_level, 150);
+        } else {
+            assert!(!capability.list_processes);
+            assert!(capability.detail.is_some());
+        }
         assert!(backend
             .set_sample_rate("any", 48_000.0)
             .unwrap_err()
