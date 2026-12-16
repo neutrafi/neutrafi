@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The desktop app no longer closes by itself a moment after it starts on Linux.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.
 - The Monitor Correction plugin no longer applies a speaker profile's target twice.
 - Android phones record measurements from the unprocessed microphone source when the phone offers it.

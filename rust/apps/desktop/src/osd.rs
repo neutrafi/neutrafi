@@ -46,6 +46,9 @@ pub fn install(app: &App) -> tauri::Result<()> {
             .focusable(false)
             .visible(false)
             .build()?;
+    // GTK has no window to change until the first show and tao aborts, so Linux
+    // sets this in `show`.
+    #[cfg(not(target_os = "linux"))]
     window.set_ignore_cursor_events(true)?;
     crate::glass::apply(&window, crate::glass::Glass::Osd);
     // A panel, so it also shows over other apps' full-screen Spaces.
@@ -145,6 +148,8 @@ fn show(app: &AppHandle) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = window.show();
+    #[cfg(target_os = "linux")]
+    let _ = window.set_ignore_cursor_events(true);
 }
 
 fn hide(app: &AppHandle) {
