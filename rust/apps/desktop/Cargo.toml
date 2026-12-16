@@ -33,6 +33,12 @@ nf-remote-server = { path = "../../crates/nf-remote-server" }
 nf-remote-proto = { path = "../../crates/nf-remote-proto" }
 nf-devices = { path = "../../crates/nf-devices" }
 tauri-plugin-dialog = "2"
+global-hotkey = "0.11"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.13", features = ["global_shortcuts"] }
+futures-channel = "0.3"
+futures-util = "0.3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nf-audio-macos = { path = "../../crates/nf-audio-macos" }

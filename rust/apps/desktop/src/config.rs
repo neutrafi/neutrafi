@@ -4,6 +4,7 @@
 use crate::CommandError;
 use notify::{RecursiveMode, Watcher};
 use serde::{de, Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
 use std::{
     fmt, fs,
     io::Write,
@@ -53,6 +54,11 @@ duck_level = 35
 talk_apps = ["us.zoom.xos", "com.apple.FaceTime", "com.microsoft.teams2", "com.microsoft.teams"]
 # Apps that skip Correction. Each entry has a name and identifier.
 excluded_apps = []
+
+[shortcuts]
+# "Ctrl+Alt+O" = "output next"
+# "Ctrl+Alt+1" = "output set 'Desk Speakers'"
+# "Ctrl+Alt+B" = "correction toggle"
 "##;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -210,6 +216,40 @@ pub struct AppsConfig {
     pub talk_apps: Vec<String>,
     pub excluded_apps: Vec<ExcludedApp>,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct ShortcutsConfig(pub BTreeMap<String, String>);
+impl<'de> Deserialize<'de> for ShortcutsConfig {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct ShortcutsVisitor;
+        impl<'de> serde::de::Visitor<'de> for ShortcutsVisitor {
+            type Value = ShortcutsConfig;
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a table of key combinations to commands")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut entries = BTreeMap::new();
+                let mut seen = BTreeMap::<String, String>::new();
+                while let Some((raw_key, command)) = map.next_entry::<String, String>()? {
+                    let (canonical, _) = crate::shortcuts::validate_entry(&raw_key, &command)
+                        .map_err(de::Error::custom)?;
+                    if let Some(previous) = seen.get(&canonical) {
+                        return Err(de::Error::custom(format!(
+                            "`{raw_key}` and `{previous}` set the same shortcut"
+                        )));
+                    }
+                    seen.insert(canonical.clone(), raw_key);
+                    entries.insert(canonical, command);
+                }
+                Ok(ShortcutsConfig(entries))
+            }
+        }
+        d.deserialize_map(ShortcutsVisitor)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct UserConfig {
@@ -220,6 +260,7 @@ pub struct UserConfig {
     pub outputs: OutputsConfig,
     pub volume_keys: VolumeKeysConfig,
     pub apps: AppsConfig,
+    pub shortcuts: ShortcutsConfig,
 }
 macro_rules! defaults {
     ($ty:ty { $($field:ident: $value:expr),+ $(,)? }) => {
@@ -256,6 +297,7 @@ defaults!(UserConfig {
     outputs: OutputsConfig::default(),
     volume_keys: VolumeKeysConfig::default(),
     apps: AppsConfig::default(),
+    shortcuts: ShortcutsConfig::default(),
 });
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ConfigProblem {
@@ -510,6 +552,48 @@ fn format_problem(
         key,
     }
 }
+fn validate_shortcuts_document(
+    document: &toml_edit::Document<String>,
+    text: &str,
+) -> Result<(), ConfigProblem> {
+    let Some(shortcuts) = document
+        .as_table()
+        .get("shortcuts")
+        .and_then(Item::as_table_like)
+    else {
+        return Ok(());
+    };
+    let mut seen = BTreeMap::new();
+    for (raw_key, item) in shortcuts.iter() {
+        let Some(command) = item.as_str() else {
+            continue;
+        };
+        let span = shortcuts
+            .get_key_value(raw_key)
+            .and_then(|(key, _)| key.span().or_else(|| item.span()));
+        let problem = |message: String| {
+            format_problem(
+                "config.invalid",
+                text,
+                &message,
+                span.clone(),
+                Some(format!("shortcuts.{raw_key}")),
+            )
+        };
+        let canonical = crate::shortcuts::parse_key(raw_key)
+            .map_err(|error| problem(format!("`{raw_key}` is not a shortcut key: {error}")))?
+            .canonical();
+        if let Some(previous) = seen.get(&canonical) {
+            return Err(problem(format!(
+                "`{raw_key}` and `{previous}` set the same shortcut `{canonical}`"
+            )));
+        }
+        seen.insert(canonical, raw_key.to_string());
+        crate::shortcuts::validate_entry(raw_key, command)
+            .map_err(|error| problem(format!("`{command}` is not a shortcut action: {error}")))?;
+    }
+    Ok(())
+}
 fn parse_config(
     text: &str,
 ) -> Result<(UserConfig, DocumentMut, Vec<ConfigProblem>), ConfigProblem> {
@@ -524,6 +608,7 @@ fn parse_config(
                 None,
             )
         })?;
+    validate_shortcuts_document(&document, text)?;
     let config: UserConfig = toml_edit::de::from_document(document.clone()).map_err(|error| {
         let message = error.message();
         let code = if message.starts_with("invalid type") {
@@ -571,6 +656,9 @@ fn warn_table(
             .get_key_value(key)
             .and_then(|(key, _)| key.span().or_else(|| item.span()))
             .map(|span| line_at(text, span.start));
+        if prefix.is_empty() && key == "shortcuts" {
+            continue;
+        }
         match schema.get(key) {
             Some(schema_item) => warn_item(item, schema_item, text, &full, warnings),
             None => warnings.push(ConfigProblem::at(
@@ -706,14 +794,102 @@ fn diff_table(user: &mut dyn TableLike, old: &dyn TableLike, new: &dyn TableLike
         }
     }
 }
+fn diff_shortcuts(
+    user: &mut DocumentMut,
+    old: &UserConfig,
+    new: &UserConfig,
+    new_item: Option<Item>,
+) {
+    if old.shortcuts == new.shortcuts {
+        return;
+    }
+    let new_table = new_item.as_ref().and_then(Item::as_table_like);
+    let Some(shortcuts_item) = user.as_table_mut().get_mut("shortcuts") else {
+        if !new.shortcuts.0.is_empty() {
+            let mut table = toml_edit::Table::new();
+            for (canonical, value) in &new.shortcuts.0 {
+                table.insert(canonical, Item::Value(Value::from(value.as_str())));
+            }
+            user.as_table_mut().insert("shortcuts", Item::Table(table));
+        }
+        return;
+    };
+    let Some(table) = shortcuts_item.as_table_like_mut() else {
+        if let Some(item) = new_item {
+            *shortcuts_item = item;
+        }
+        return;
+    };
+    let existing: Vec<(String, String)> = table
+        .iter()
+        .filter_map(|(doc_key, _)| {
+            crate::shortcuts::parse_key(doc_key)
+                .ok()
+                .map(|combo| (combo.canonical(), doc_key.to_string()))
+        })
+        .collect();
+    let mut kept_comments = String::new();
+    for (canonical, doc_key) in &existing {
+        if !new.shortcuts.0.contains_key(canonical) {
+            if let Some((key, _)) = table.get_key_value(doc_key) {
+                if let Some(prefix) = key.leaf_decor().prefix().and_then(|raw| raw.as_str()) {
+                    for line in prefix.lines() {
+                        if line.trim_start().starts_with('#') {
+                            kept_comments.push_str(line);
+                            kept_comments.push('\n');
+                        }
+                    }
+                }
+            }
+            table.remove(doc_key);
+        }
+    }
+    if !kept_comments.is_empty() {
+        let first = table.iter().next().map(|(key, _)| key.to_string());
+        if let Some(first) = first {
+            if let Some(mut key) = table.key_mut(&first) {
+                let old = key
+                    .leaf_decor()
+                    .prefix()
+                    .and_then(|raw| raw.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                key.leaf_decor_mut()
+                    .set_prefix(format!("{kept_comments}{old}"));
+            }
+        }
+    }
+    for (canonical, value) in &new.shortcuts.0 {
+        let doc_key = existing
+            .iter()
+            .find(|(existing_canonical, _)| existing_canonical == canonical)
+            .map(|(_, doc_key)| doc_key.clone());
+        match doc_key {
+            Some(doc_key) => {
+                if let Some(user_item) = table.get_mut(&doc_key) {
+                    replace_item(user_item, &Item::Value(Value::from(value.as_str())));
+                }
+            }
+            None => {
+                let item = new_table
+                    .and_then(|new_table| new_table.get(canonical))
+                    .cloned()
+                    .unwrap_or(Item::Value(Value::from(value.as_str())));
+                table.insert(canonical, item);
+            }
+        }
+    }
+}
 fn apply_diff(
     user: &mut DocumentMut,
     old: &UserConfig,
     new: &UserConfig,
 ) -> Result<(), ConfigProblem> {
     let to_doc = |config: &UserConfig| toml_edit::ser::to_document(config).map_err(ser_error);
-    let (old_doc, new_doc) = (to_doc(old)?, to_doc(new)?);
+    let (old_doc, mut new_doc) = (to_doc(old)?, to_doc(new)?);
+    let new_shortcuts = new_doc.as_table_mut().remove("shortcuts");
     diff_table(user.as_table_mut(), old_doc.as_table(), new_doc.as_table());
+    diff_shortcuts(user, old, new, new_shortcuts);
     Ok(())
 }
 fn parse_config_json(value: serde_json::Value) -> Result<UserConfig, ConfigProblem> {
@@ -855,12 +1031,26 @@ impl ConfigManager {
             ));
         };
         // Callers send whole sections. A value they left as last loaded must not
-        // undo a hand edit the watcher has not reported yet.
-        for (key, value) in patch
-            .iter()
-            .filter(|(key, value)| known[section].get(key) != Some(value))
-        {
-            target_section.insert(key.clone(), value.clone());
+        // undo a hand edit the watcher has not reported yet. Shortcuts replace
+        // their whole map, because a missing key means the user removed it; a
+        // key added by hand on disk and not loaded yet is kept.
+        if section == "shortcuts" {
+            let known_section = known[section].as_object().cloned().unwrap_or_default();
+            target_section
+                .retain(|key, _| patch.contains_key(key) || !known_section.contains_key(key));
+            for (key, value) in patch {
+                if known_section.get(key) == Some(value) {
+                    continue;
+                }
+                target_section.insert(key.clone(), value.clone());
+            }
+        } else {
+            for (key, value) in patch
+                .iter()
+                .filter(|(key, value)| known[section].get(key) != Some(value))
+            {
+                target_section.insert(key.clone(), value.clone());
+            }
         }
         let target = parse_config_json(merged)?;
         apply_diff(&mut document, &disk_config, &target)?;
@@ -965,6 +1155,7 @@ pub fn manager(app: &AppHandle) -> ConfigManager {
 pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::media_keys::apply_config(app, config.volume_keys.enabled);
     crate::device_commands::apply_apps_config(app, &config.apps);
+    crate::shortcuts::apply_config(app, &config.shortcuts);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
     if snapshot.error.is_none() {
@@ -979,6 +1170,7 @@ fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
                 crate::media_keys::apply_config(app, snapshot.config.volume_keys.enabled)
             }
             "apps" => crate::device_commands::apply_apps_config(app, &snapshot.config.apps),
+            "shortcuts" => crate::shortcuts::apply_config(app, &snapshot.config.shortcuts),
             _ => {}
         }
     }
@@ -1561,6 +1753,165 @@ duck_level = 20
         assert!(
             receiver.recv_timeout(Duration::from_millis(500)).is_err(),
             "own write after outside edit must stay silent"
+        );
+    }
+
+    #[test]
+    fn shortcuts_load_normalised_and_bad_lines_name_the_line() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "version = 1\n[shortcuts]\n\"ctrl+alt+o\" = \"output next\"\n\"Ctrl+Alt+1\" = \"output set 'Desk Speakers'\"\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let snapshot = manager.snapshot();
+        assert!(snapshot.error.is_none(), "{:?}", snapshot.error);
+        assert!(snapshot.warnings.is_empty(), "{:?}", snapshot.warnings);
+        assert_eq!(
+            snapshot
+                .config
+                .shortcuts
+                .0
+                .get("Ctrl+Alt+O")
+                .map(String::as_str),
+            Some("output next")
+        );
+        assert_eq!(
+            snapshot
+                .config
+                .shortcuts
+                .0
+                .get("Ctrl+Alt+1")
+                .map(String::as_str),
+            Some("output set 'Desk Speakers'")
+        );
+
+        for (text, line, needle) in [
+            (
+                "version = 1\n[shortcuts]\n\"Ctrl+Alt+O\" = \"status\"\n",
+                3,
+                "not a shortcut action",
+            ),
+            (
+                "version = 1\n[shortcuts]\n\"Ctrl+Alt+Hyper\" = \"output next\"\n",
+                3,
+                "not a shortcut key",
+            ),
+            (
+                "version = 1\n[shortcuts]\n\"Ctrl+Alt+O\" = \"output next\"\n\"ctrl+alt+o\" = \"volume up\"\n",
+                4,
+                "same shortcut",
+            ),
+        ] {
+            fs::write(&path, text).unwrap();
+            let snapshot = ConfigManager::open(path.clone()).snapshot();
+            let error = snapshot.error.unwrap_or_else(|| panic!("{text:?}"));
+            assert_eq!(error.code, "config.invalid");
+            assert_eq!(error.line, Some(line), "{text:?}: {}", error.message);
+            assert!(error.message.contains(needle), "{}", error.message);
+        }
+    }
+
+    #[test]
+    fn removing_a_shortcut_in_the_app_removes_only_that_entry() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "# header\nversion = 1\n\n[shortcuts]\n# keep this note\n\"Ctrl+Alt+O\" = \"output next\"\n\"Ctrl+Alt+V\" = \"volume up\"\n\n[general]\nreminder_months = 3\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut shortcuts = manager.config().shortcuts;
+        shortcuts.0.remove("Ctrl+Alt+O");
+        manager.set_section("shortcuts", &shortcuts).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("Ctrl+Alt+O"), "{saved}");
+        assert!(saved.contains("\"Ctrl+Alt+V\" = \"volume up\""), "{saved}");
+        assert!(saved.contains("# keep this note"), "{saved}");
+        assert!(saved.contains("# header"), "{saved}");
+        assert!(saved.contains("[general]\nreminder_months = 3"), "{saved}");
+        let reloaded = ConfigManager::open(path).config().shortcuts;
+        assert!(!reloaded.0.contains_key("Ctrl+Alt+O"));
+        assert_eq!(
+            reloaded.0.get("Ctrl+Alt+V").map(String::as_str),
+            Some("volume up")
+        );
+    }
+
+    #[test]
+    fn adding_the_first_shortcut_creates_the_table_with_a_quoted_key() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "version = 1\n[general]\nreminder_months = 3\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+        let mut shortcuts = manager.config().shortcuts;
+        shortcuts
+            .0
+            .insert("Ctrl+Alt+O".to_string(), "output next".to_string());
+        manager.set_section("shortcuts", &shortcuts).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("[shortcuts]"), "{saved}");
+        assert!(
+            saved.contains("\"Ctrl+Alt+O\" = \"output next\""),
+            "{saved}"
+        );
+        assert!(saved.contains("reminder_months = 3"), "{saved}");
+        let reloaded = ConfigManager::open(path).snapshot();
+        assert!(reloaded.error.is_none(), "{:?}", reloaded.error);
+        assert_eq!(
+            reloaded
+                .config
+                .shortcuts
+                .0
+                .get("Ctrl+Alt+O")
+                .map(String::as_str),
+            Some("output next")
+        );
+    }
+
+    #[test]
+    fn adding_a_shortcut_in_the_app_keeps_an_unseen_hand_added_entry() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(
+            &path,
+            "version = 1\n[shortcuts]\n\"Ctrl+Alt+O\" = \"output next\"\n\"Ctrl+Alt+V\" = \"volume up\"\n",
+        )
+        .unwrap();
+        let manager = ConfigManager::open(path.clone());
+        // Hand-added on disk, watcher has not reported it yet.
+        fs::write(
+            &path,
+            "version = 1\n[shortcuts]\n\"Ctrl+Alt+O\" = \"output next\"\n\"Ctrl+Alt+V\" = \"volume up\"\n\"Ctrl+Alt+M\" = \"mute toggle\"\n",
+        )
+        .unwrap();
+        let mut shortcuts = manager.config().shortcuts;
+        shortcuts.0.remove("Ctrl+Alt+V");
+        shortcuts
+            .0
+            .insert("Ctrl+Alt+B".to_string(), "correction toggle".to_string());
+        manager.set_section("shortcuts", &shortcuts).expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains("\"Ctrl+Alt+M\" = \"mute toggle\""),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("\"Ctrl+Alt+B\" = \"correction toggle\""),
+            "{saved}"
+        );
+        assert!(
+            saved.contains("\"Ctrl+Alt+O\" = \"output next\""),
+            "{saved}"
+        );
+        assert!(!saved.contains("Ctrl+Alt+V"), "{saved}");
+        let reloaded = ConfigManager::open(path).config().shortcuts;
+        assert_eq!(
+            reloaded.0.keys().map(String::as_str).collect::<Vec<_>>(),
+            vec!["Ctrl+Alt+B", "Ctrl+Alt+M", "Ctrl+Alt+O"]
         );
     }
 

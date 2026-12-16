@@ -23,6 +23,7 @@ mod plugin_ipc;
 mod profile_store;
 mod remote_commands;
 mod room_commands;
+mod shortcuts;
 mod tray;
 mod volume_control;
 mod wired_tracking;
@@ -784,6 +785,7 @@ fn run_gui(hidden: bool) {
                 eprintln!("Neutrafi volume display is unavailable: {error}");
             }
             media_keys::install(app);
+            shortcuts::install(app);
             check_commands::watch_output(app.handle());
             if !hidden {
                 if let Some(window) = app.get_webview_window("main") {
@@ -797,6 +799,7 @@ fn run_gui(hidden: bool) {
         .on_window_event(|window, event| {
             tray::on_window_event(window, event);
             check_commands::on_window_event(window, event);
+            shortcuts::on_window_event(window, event);
         })
         .invoke_handler(tauri::generate_handler![
             get_state,
@@ -914,6 +917,8 @@ fn run_gui(hidden: bool) {
             volume_control::volume_toggle_mute,
             media_keys::media_keys_status,
             media_keys::media_keys_set_enabled,
+            shortcuts::shortcuts_state,
+            shortcuts::shortcuts_pause,
             config::config_get,
             config::config_set_section,
             config::config_open,
