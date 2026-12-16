@@ -423,16 +423,25 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const joinSurvey = useCallback(() => {
     if (phase !== 'ready') return;
-    session.send(
-      makeMessage(
-        nextId('m'),
-        'survey_join',
-        session.mode === 'mock'
-          ? { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }
-          : { role: 'phone_mic' },
-      ),
-    );
-    setSurveyView('position');
+    const sendJoin = () => {
+      session.send(
+        makeMessage(
+          nextId('m'),
+          'survey_join',
+          session.mode === 'mock'
+            ? { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }
+            : { role: 'phone_mic' },
+        ),
+      );
+      setSurveyView('position');
+    };
+    if (session.mode === 'mock') {
+      sendJoin();
+      return;
+    }
+    // Ask before the desktop starts live locating; a refusal still joins and
+    // the native mic stream answers permission_denied when asked.
+    void ensureMicPermission().finally(sendJoin);
   }, [nextId, phase, session]);
 
   const uploadNetworkCapture = useCallback(

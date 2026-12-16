@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The phone asks for microphone permission when you join a measurement on both iOS and Android, before live locating needs the stream.
 - The phone no longer shows Next point or Re-do controls during a desktop-led measurement; they stay in the demo, and a line says the next point is started on the computer. Disconnect now leaves the survey on the desktop too.
 - The phone now offers the `remote_actions` capability, so it receives each measurement step from the desktop and can answer it; a rejected spot now offers Retry and Skip on both sides.
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
