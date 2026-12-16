@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root, type TestNode } from 'test-renderer';
 
+import { themes } from '../../theme/tokens';
 import type {
   PositionUpdate,
   RemoteAction,
@@ -16,6 +17,7 @@ import { RemoteSurveyView } from '../RemoteSurveyScreen';
 interface Tree {
   texts: string[];
   labels: string[];
+  adjustables: string[];
 }
 
 function flatten(node: TestNode, out: Tree): void {
@@ -25,6 +27,9 @@ function flatten(node: TestNode, out: Tree): void {
   }
   const label = node.props.accessibilityLabel;
   if (typeof label === 'string') out.labels.push(label);
+  if (node.props.accessibilityRole === 'adjustable' && typeof label === 'string') {
+    out.adjustables.push(label);
+  }
   for (const child of node.children) flatten(child, out);
 }
 
@@ -44,7 +49,7 @@ function renderView(view: RemoteView, position?: PositionUpdate, captureProgress
       />,
     );
   });
-  const tree: Tree = { texts: [], labels: [] };
+  const tree: Tree = { texts: [], labels: [], adjustables: [] };
   for (const child of root.container.children) flatten(child, tree);
   const press = (label: string) => {
     const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, { includeSelf: true });
@@ -63,7 +68,31 @@ function renderView(view: RemoteView, position?: PositionUpdate, captureProgress
     }
     throw new Error(`no onPress handler found for ${label}`);
   };
-  return { ...tree, sent, press };
+  const adjust = (label: string, actionName: 'increment' | 'decrement') => {
+    const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, { includeSelf: true });
+    expect(target.length).toBeGreaterThan(0);
+    let fiber = target[0].unstable_fiber;
+    while (fiber) {
+      const props = fiber.memoizedProps as
+        | { onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void }
+        | undefined;
+      if (props && typeof props.onAccessibilityAction === 'function') {
+        act(() => {
+          props.onAccessibilityAction?.({ nativeEvent: { actionName } });
+        });
+        return;
+      }
+      fiber = fiber.return as typeof fiber;
+    }
+    throw new Error(`no onAccessibilityAction handler found for ${label}`);
+  };
+  const dotColor = (testID: string): string | undefined => {
+    const target = root.container.queryAll((node) => node.props.testID === testID, { includeSelf: true });
+    expect(target.length).toBeGreaterThan(0);
+    const style = target[0].props.style as Record<string, unknown> | undefined;
+    return typeof style?.backgroundColor === 'string' ? style.backgroundColor : undefined;
+  };
+  return { ...tree, sent, press, adjust, dotColor };
 }
 
 function viewOf(
@@ -132,6 +161,7 @@ describe('remote survey screens', () => {
     expect(screen.texts).toContain('Listening…');
     expect(screen.texts).toContain('Speakers are 2.00 m apart');
     expect(screen.labels).toContain('Retry');
+    expect(screen.labels).toContain('Speaker illustration, asking about the right speaker');
   });
 
   test('levels draws the prompt, the meter and Test again', () => {
@@ -190,6 +220,22 @@ describe('remote survey screens', () => {
     const view = viewOf('measure', { title: 'Measure', status: 'Hold still…', spots: { captured: 2, max: 15 }, rings: [] }, []);
     expect(renderView(view, undefined, 42).texts).toContain('Recording · 42 %');
     expect(renderView(view).texts.some((text) => text.startsWith('Recording'))).toBe(false);
+  });
+
+  test('measure uses the warning colour for the status dot in the retry state', () => {
+    const data = {
+      title: 'Measure',
+      body: 'You moved again. Try once more, or skip this spot.',
+      status: 'Spot 6 did not measure cleanly',
+      spots: { captured: 5, max: 15 },
+      rings: [],
+    };
+    const normal = renderView(viewOf('measure', data, ['skip']), dot);
+    const retry = renderView(viewOf('measure', data, ['retry', 'skip']), dot);
+    expect(normal.dotColor('measure-status-dot')).not.toBe(retry.dotColor('measure-status-dot'));
+    expect([themes.light.signal.warning, themes.dark.signal.warning]).toContain(
+      retry.dotColor('measure-status-dot'),
+    );
   });
 
   test('measure draws the map, status, spots counter and the offered buttons', () => {
@@ -295,12 +341,20 @@ describe('remote survey screens', () => {
     expect(screen.texts).toContain('0.0 dB');
     expect(screen.texts).toContain('Night');
     expect(screen.texts).toContain('Dialogue');
-    screen.press('More Bass');
+    expect(screen.adjustables).toEqual(['Bass', 'Treble']);
+    screen.adjust('Bass', 'increment');
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'fine_tune',
       value: { bassDb: 1.5, trebleDb: 0 },
+    });
+    screen.adjust('Treble', 'decrement');
+    expect(screen.sent).toContainEqual({
+      surveyId: 'srv_1',
+      revision: 4,
+      action: 'fine_tune',
+      value: { bassDb: 1, trebleDb: -0.5 },
     });
     screen.press('Dialogue');
     expect(screen.sent).toContainEqual({

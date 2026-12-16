@@ -61,10 +61,11 @@ export function backdrop(theme: Theme): ViewStyle {
 }
 
 /** Status dot with a soft glow. */
-export function Dot({ color, size = 7 }: { color: string; size?: number }) {
+export function Dot({ color, size = 7, testID }: { color: string; size?: number; testID?: string }) {
   const { theme } = useTheme();
   return (
     <View
+      testID={testID}
       style={{
         width: size,
         height: size,
