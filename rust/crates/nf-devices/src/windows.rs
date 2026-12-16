@@ -12,26 +12,35 @@ use crate::types::{
 };
 use std::sync::mpsc;
 use std::thread;
-use windows::core::{implement, Interface, HRESULT, PCWSTR};
+use windows::core::{implement, Interface, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::PROPERTYKEY;
+use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eMultimedia, eRender, EDataFlow, ERole, IAudioClient, IMMDevice,
-    IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient, IMMNotificationClient_Impl,
-    MMDeviceEnumerator, DEVICE_STATE, DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
+    eCapture, eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
+    EDataFlow, ERole, IAudioClient, IAudioSessionControl, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient,
+    IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE,
+    DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
+};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     COINIT_MULTITHREADED, STGM_READ,
 };
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`, returned for an unknown endpoint ID
 /// and when no default endpoint exists.
 const E_NOTFOUND: HRESULT = HRESULT(0x8007_0490_u32 as i32);
 
-const PER_APP_DETAIL: &str = "Per-app audio is not available on Windows in this build. Use the Windows volume mixer for per-app volume.";
+const APP_MAX_LEVEL: u32 = 100;
+const MIXER_DETAIL: &str = "Levels and mute use Windows' own volume mixer.";
 
 /// Undocumented but long-stable interface Windows' own Sound settings and
 /// every third-party output switcher use to change the default endpoint;
@@ -187,6 +196,226 @@ fn read_mute(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceMut
     })
 }
 
+fn utf16z(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+fn take_wide(raw: PWSTR) -> String {
+    if raw.0.is_null() {
+        return String::new();
+    }
+    let text = unsafe { raw.as_wide() };
+    let text = String::from_utf16_lossy(text);
+    unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
+    text
+}
+
+fn session_display_name(control: &IAudioSessionControl) -> Option<String> {
+    let raw = unsafe { control.GetDisplayName() }.ok()?;
+    let text = take_wide(raw);
+    let text = text.trim();
+    (!text.is_empty() && !text.starts_with('@')).then(|| text.to_string())
+}
+
+fn file_name(path: &str) -> Option<&str> {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    (!name.is_empty()).then_some(name)
+}
+
+fn without_exe(file: &str) -> &str {
+    if file.len() >= 4
+        && file
+            .get(file.len() - 4..)
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".exe"))
+    {
+        &file[..file.len() - 4]
+    } else {
+        file
+    }
+}
+
+fn file_description(path: &str) -> Option<String> {
+    let path = utf16z(path);
+    unsafe {
+        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
+        if size == 0 {
+            return None;
+        }
+        // `u32` units, because the translation table is read as `u32` pairs.
+        let mut data = vec![0u32; (size as usize).div_ceil(4)];
+        if GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).is_err()
+        {
+            return None;
+        }
+        let mut translations = Vec::new();
+        let translation_key = utf16z("\\VarFileInfo\\Translation");
+        let mut block: *mut core::ffi::c_void = std::ptr::null_mut();
+        let mut len = 0u32;
+        if VerQueryValueW(
+            data.as_ptr().cast(),
+            PCWSTR(translation_key.as_ptr()),
+            &mut block,
+            &mut len,
+        )
+        .as_bool()
+            && !block.is_null()
+        {
+            let pairs = std::slice::from_raw_parts(block.cast::<u32>(), len as usize / 4);
+            for pair in pairs {
+                // Low word language, high word code page.
+                translations.push(((pair & 0xffff) as u16, (pair >> 16) as u16));
+            }
+        }
+        if translations.is_empty() {
+            translations.push((0x0409, 0x04b0));
+        }
+        for (language, codepage) in translations {
+            let key = utf16z(&format!(
+                "\\StringFileInfo\\{language:04x}{codepage:04x}\\FileDescription"
+            ));
+            let mut text_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
+            let mut text_len = 0u32;
+            if VerQueryValueW(
+                data.as_ptr().cast(),
+                PCWSTR(key.as_ptr()),
+                &mut text_ptr,
+                &mut text_len,
+            )
+            .as_bool()
+                && !text_ptr.is_null()
+            {
+                let units = text_ptr.cast::<u16>();
+                let mut chars = Vec::new();
+                for index in 0..text_len as usize {
+                    let unit = *units.add(index);
+                    if unit == 0 {
+                        break;
+                    }
+                    chars.push(unit);
+                }
+                let text = String::from_utf16_lossy(&chars);
+                let text = text.trim();
+                if !text.is_empty() {
+                    return Some(text.to_string());
+                }
+            }
+        }
+        None
+    }
+}
+
+struct ProcessHandle(HANDLE);
+
+impl Drop for ProcessHandle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+fn process_exe(pid: u32) -> Option<String> {
+    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let handle = ProcessHandle(raw);
+    let mut buffer = vec![0u16; 32768];
+    let mut size = buffer.len() as u32;
+    unsafe {
+        QueryFullProcessImageNameW(
+            handle.0,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        )
+    }
+    .ok()?;
+    Some(String::from_utf16_lossy(&buffer[..size as usize]))
+}
+
+struct SessionInfo {
+    identifier: String,
+    name: String,
+    pid: u32,
+    active: bool,
+    level: u32,
+    muted: bool,
+}
+
+/// Visits every live session on every active render endpoint.
+fn for_each_session(
+    enumerator: &IMMDeviceEnumerator,
+    mut visit: impl FnMut(&SessionInfo, &ISimpleAudioVolume) -> Result<(), DeviceError>,
+) -> Result<(), DeviceError> {
+    let collection =
+        unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.map_err(os)?;
+    let endpoint_count = unsafe { collection.GetCount() }.map_err(os)?;
+    for endpoint_index in 0..endpoint_count {
+        let Ok(device) = (unsafe { collection.Item(endpoint_index) }) else {
+            continue;
+        };
+        let Ok(manager) = (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
+        else {
+            continue;
+        };
+        let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
+            continue;
+        };
+        let Ok(count) = (unsafe { sessions.GetCount() }) else {
+            continue;
+        };
+        for session_index in 0..count {
+            let Ok(control) = (unsafe { sessions.GetSession(session_index) }) else {
+                continue;
+            };
+            let Ok(control2) = control.cast::<IAudioSessionControl2>() else {
+                continue;
+            };
+            if unsafe { control2.IsSystemSoundsSession() } == S_OK {
+                continue;
+            }
+            let Ok(state) = (unsafe { control.GetState() }) else {
+                continue;
+            };
+            if state == AudioSessionStateExpired {
+                continue;
+            }
+            let Ok(pid) = (unsafe { control2.GetProcessId() }) else {
+                continue;
+            };
+            if pid == 0 || pid == std::process::id() {
+                continue;
+            }
+            let Some(path) = process_exe(pid) else {
+                continue;
+            };
+            let Some(identifier) = file_name(&path) else {
+                continue;
+            };
+            let Ok(volume) = control.cast::<ISimpleAudioVolume>() else {
+                continue;
+            };
+            let Ok(master) = (unsafe { volume.GetMasterVolume() }) else {
+                continue;
+            };
+            let Ok(muted) = (unsafe { volume.GetMute() }) else {
+                continue;
+            };
+            let name = session_display_name(&control)
+                .or_else(|| file_description(&path))
+                .unwrap_or_else(|| without_exe(identifier).to_string());
+            let info = SessionInfo {
+                identifier: identifier.to_string(),
+                name,
+                pid,
+                active: state == AudioSessionStateActive,
+                level: (master.clamp(0.0, 1.0) * 100.0).round() as u32,
+                muted: muted.as_bool(),
+            };
+            visit(&info, &volume)?;
+        }
+    }
+    Ok(())
+}
+
 fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>, DeviceError> {
     match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
         Ok(device) => device_id(&device).map(Some).map_err(os),
@@ -198,6 +427,36 @@ fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>,
 impl WindowsBackend {
     pub fn new() -> Self {
         Self
+    }
+
+    fn update_app(
+        &self,
+        app: &str,
+        apply: impl Fn(&ISimpleAudioVolume) -> windows::core::Result<()>,
+    ) -> Result<(), DeviceError> {
+        with_enumerator(|enumerator| {
+            let mut matched = 0usize;
+            let mut succeeded = 0usize;
+            let mut last_error = None;
+            for_each_session(enumerator, |session, volume| {
+                if !session.identifier.eq_ignore_ascii_case(app) {
+                    return Ok(());
+                }
+                matched += 1;
+                match apply(volume) {
+                    Ok(()) => succeeded += 1,
+                    Err(error) => last_error = Some(os(error)),
+                }
+                Ok(())
+            })?;
+            if matched == 0 {
+                return Err(DeviceError::NotFound(app.to_string()));
+            }
+            if succeeded == 0 {
+                return Err(last_error.unwrap_or_else(|| DeviceError::NotFound(app.to_string())));
+            }
+            Ok(())
+        })
     }
 }
 
@@ -307,11 +566,40 @@ impl DeviceBackend for WindowsBackend {
     }
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {
-        Err(DeviceError::Unsupported(PER_APP_DETAIL.to_string()))
+        with_enumerator(|enumerator| {
+            let mut processes = Vec::new();
+            for_each_session(enumerator, |session, _| {
+                processes.push(AudioProcess {
+                    pid: session.pid as i32,
+                    bundle_id: session.identifier.clone(),
+                    name: session.name.clone(),
+                    running_output: session.active,
+                    running_input: false,
+                    object_id: 0,
+                    level: Some(session.level),
+                    muted: Some(session.muted),
+                });
+                Ok(())
+            })?;
+            Ok(processes)
+        })
     }
 
     fn process_capability(&self) -> ProcessAudioCapability {
-        ProcessAudioCapability::unsupported(PER_APP_DETAIL)
+        ProcessAudioCapability::system_mixer(APP_MAX_LEVEL, MIXER_DETAIL)
+    }
+
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        let level = f32::from(percent.min(APP_MAX_LEVEL) as u16) / 100.0;
+        self.update_app(app, |volume| unsafe {
+            volume.SetMasterVolume(level, std::ptr::null())
+        })
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        self.update_app(app, |volume| unsafe {
+            volume.SetMute(muted, std::ptr::null())
+        })
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
@@ -441,9 +729,12 @@ mod tests {
     }
 
     #[test]
-    fn per_app_audio_is_reported_unsupported() {
+    fn per_app_audio_uses_the_windows_mixer() {
         let backend = WindowsBackend::new();
-        assert!(!backend.process_capability().list_processes);
-        assert!(backend.list_audio_processes().unwrap_err().is_unsupported());
+        let capability = backend.process_capability();
+        assert!(capability.system_mixer && capability.list_processes);
+        assert!(capability.per_app_volume && capability.per_app_mute);
+        assert_eq!(capability.max_level, 100);
+        assert!(!capability.exclusions && !capability.ducking);
     }
 }

@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The desktop app is also its command-line tool: `neutrafi status`, `output`, `volume`, `mute`, `correction`, `profile` and `app` commands control the running app over its own local control socket, start it hidden in the tray when needed, keep one running copy, and move the offline EQ tools under `neutrafi tools`. The desktop binary replaces `nf-eq`.
 - Each app row shows the app's real icon. The letter square stays when there is none.
 - A new website, built with Next.js and Fumadocs, in light and dark: a landing page in the app's Liquid Glass style with targets, the plugin and phone, project status, what's new and an FAQ, and documentation with step-by-step guide pages that show clips recorded from the real app, troubleshooting, a glossary and developer pages.
+- Per-app volume and mute on Linux and Windows, using PipeWire's, PulseAudio's or Windows' own volume mixer. Every stream of an app follows one level, with up to 150 % on Linux and 100 % on Windows.
 
 ### Changed
 
