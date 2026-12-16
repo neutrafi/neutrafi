@@ -68,8 +68,10 @@ impl From<SoloModeParam> for SoloMode {
 
 #[derive(Params)]
 pub struct PluginParams {
-    /// The correction stage itself. Turning this off is a bit-exact
-    /// pass-through, independently of the bypass parameter.
+    /// The correction stage switch. For legacy stored-correction documents,
+    /// turning this off is a bit-exact pass-through, independent of `bypass`.
+    /// For desktop profiles it selects the same level-matched preamp-only path
+    /// as `bypass`; the tone stage keeps running.
     #[id = "corr"]
     pub correction_enabled: BoolParam,
 
