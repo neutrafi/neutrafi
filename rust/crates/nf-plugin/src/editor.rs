@@ -409,7 +409,7 @@ fn draw_panel_contents(
     draw_graph(ui, snapshot, theme, chart_height, compact);
     let actual_height = draw_controls(ui, state, setter, snapshot, theme, compact);
     let _ = actual_height;
-    draw_footer(ui, snapshot, systemwide_active, theme);
+    draw_footer(ui, state, snapshot, systemwide_active, theme);
 }
 
 fn draw_header(
@@ -601,18 +601,7 @@ fn draw_header(
 
     if !compact {
         draw_meter(ui, state, theme, 26.0);
-        let latency_ms = state.params.latency_mode.value().latency_samples() as f32
-            / snapshot.sample_rate.max(1) as f32
-            * 1000.0;
-        badge(
-            ui,
-            theme,
-            &format!(
-                "{:.1} ms · {:.1} k",
-                latency_ms,
-                snapshot.sample_rate as f32 / 1000.0
-            ),
-        );
+        badge(ui, theme, &latency_text(state, snapshot.sample_rate));
     }
 
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -826,8 +815,8 @@ fn draw_graph(
     let y_for = |db: f32| scale.y(db);
     let label_font = FontId::new(8.5, FontFamily::Proportional);
 
-    // Grid: ±18 dB in 9 dB steps with true-minus labels, decade lines only.
-    for db in [18.0_f32, 9.0, 0.0, -9.0, -18.0] {
+    // Grid: ±18 dB in 6 dB steps with true-minus labels, decade lines only.
+    for db in [18.0_f32, 12.0, 6.0, 0.0, -6.0, -12.0, -18.0] {
         let y = y_for(db);
         painter.line_segment(
             [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
@@ -1515,10 +1504,12 @@ fn draw_output_column(
 
 fn draw_footer(
     ui: &mut egui::Ui,
+    state: &EditorState,
     snapshot: &EditorSnapshot,
     systemwide_active: bool,
     theme: &Theme,
 ) {
+    let bypassed = state.held_bypass || state.params.bypass.value();
     Frame::new()
         .fill(theme.base)
         .inner_margin(Margin::symmetric(4, 2))
@@ -1555,11 +1546,25 @@ fn draw_footer(
                     Vec2::new(available * 0.48, FOOTER_HEIGHT - 4.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let (status, tone) = footer_status(snapshot, systemwide_active, bypassed);
                         ui.label(
-                            RichText::new(footer_status(snapshot, systemwide_active))
+                            RichText::new(status)
                                 .monospace()
                                 .size(8.0)
-                                .color(status_color(snapshot, systemwide_active, theme)),
+                                .color(status_color(tone, theme)),
+                        );
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                        ui.painter().circle_filled(
+                            dot.center(),
+                            3.5,
+                            status_dot_color(tone, theme),
+                        );
+                        ui.label(
+                            RichText::new(latency_text(state, snapshot.sample_rate))
+                                .monospace()
+                                .size(8.0)
+                                .color(theme.text_tertiary),
                         );
                     },
                 );
@@ -1567,30 +1572,68 @@ fn draw_footer(
         });
 }
 
-fn footer_status(snapshot: &EditorSnapshot, systemwide_active: bool) -> String {
-    if systemwide_active {
-        "Double correction · warning".to_string()
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FooterTone {
+    Active,
+    Warning,
+    Danger,
+    Idle,
+}
+
+fn footer_status(
+    snapshot: &EditorSnapshot,
+    systemwide_active: bool,
+    bypassed: bool,
+) -> (&'static str, FooterTone) {
+    if bypassed {
+        ("Bypassed", FooterTone::Warning)
+    } else if systemwide_active {
+        ("Double correction · warning", FooterTone::Warning)
     } else if snapshot.status.sample_rate_mismatch {
-        "Rate mismatch · coefficients recomputed".to_string()
+        (
+            "Rate mismatch · coefficients recomputed",
+            FooterTone::Warning,
+        )
     } else if snapshot.status.state == ProfileRuntimeState::Error {
-        "Profile error · last good kept".to_string()
+        ("Profile error · last good kept", FooterTone::Danger)
     } else if snapshot.status.state == ProfileRuntimeState::Loading {
-        "Loading profile…".to_string()
+        ("Loading profile…", FooterTone::Idle)
     } else if snapshot.status.state == ProfileRuntimeState::StoredCorrection {
-        "Stored correction · local only".to_string()
+        ("Stored correction · local only", FooterTone::Active)
     } else {
-        "Correction active · local only".to_string()
+        ("Correction active · local only", FooterTone::Active)
     }
 }
 
-fn status_color(snapshot: &EditorSnapshot, systemwide_active: bool, theme: &Theme) -> Color32 {
-    if systemwide_active || snapshot.status.sample_rate_mismatch {
-        theme.warning
-    } else if snapshot.status.state == ProfileRuntimeState::Error {
-        theme.danger
-    } else {
-        theme.text_secondary
+fn status_color(tone: FooterTone, theme: &Theme) -> Color32 {
+    match tone {
+        FooterTone::Active => theme.text_secondary,
+        FooterTone::Warning => theme.warning,
+        FooterTone::Danger => theme.danger,
+        FooterTone::Idle => theme.text_tertiary,
     }
+}
+
+fn status_dot_color(tone: FooterTone, theme: &Theme) -> Color32 {
+    match tone {
+        FooterTone::Active => theme.live,
+        FooterTone::Warning => theme.warning,
+        FooterTone::Danger => theme.danger,
+        FooterTone::Idle => theme.text.gamma_multiply(0.5),
+    }
+}
+
+/// The latency shown in the header badge and footer is the value the plugin
+/// reports to the host through `LatencyMode::latency_samples()`.
+fn latency_text(state: &EditorState, sample_rate: u32) -> String {
+    let mode = state.params.latency_mode.value();
+    let sample_rate = sample_rate.max(1);
+    let latency_ms = mode.latency_samples() as f32 / sample_rate as f32 * 1000.0;
+    format!(
+        "{:.1} ms · {:.1} k",
+        latency_ms,
+        sample_rate as f32 / 1000.0
+    )
 }
 
 fn draw_switch(ui: &mut egui::Ui, checked: bool, theme: &Theme) -> Response {
@@ -1824,6 +1867,32 @@ fn draw_appearance_window(ctx: &egui::Context, state: &mut EditorState) {
                         });
                     }
                     response.on_hover_text(preset.label());
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(state.appearance.accent.label())
+                        .size(10.5)
+                        .strong()
+                        .color(theme.text),
+                );
+                if state.appearance.accent == AccentPreset::default() {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        Frame::new()
+                            .fill(theme.accent_subtle)
+                            .stroke(Stroke::new(1.0_f32, theme.accent_focus))
+                            .corner_radius(CornerRadius::same(255))
+                            .inner_margin(Margin::symmetric(8, 2))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    RichText::new("Default")
+                                        .size(9.0)
+                                        .strong()
+                                        .color(theme.accent_subtle_fg),
+                                );
+                            });
+                    });
                 }
             });
             ui.add_space(6.0);
@@ -2239,6 +2308,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn footer_shows_bypassed_in_amber_while_bypass_is_active() {
+        let mut snapshot = EditorSnapshot::default();
+        snapshot.status.state = ProfileRuntimeState::Loaded;
+        let theme = Theme::resolve(AppearanceSettings::default());
+
+        let (text, tone) = footer_status(&snapshot, false, true);
+        assert_eq!(text, "Bypassed");
+        assert_eq!(tone, FooterTone::Warning);
+        assert_eq!(status_color(tone, &theme), theme.warning);
+        assert_eq!(status_dot_color(tone, &theme), theme.warning);
+
+        let (text, tone) = footer_status(&snapshot, false, false);
+        assert_eq!(text, "Correction active · local only");
+        assert_eq!(tone, FooterTone::Active);
+        assert_eq!(status_dot_color(tone, &theme), theme.live);
     }
 
     #[test]
