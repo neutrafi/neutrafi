@@ -223,7 +223,9 @@ pub fn attach_console() {
 
 #[cfg(windows)]
 mod windows_console {
-    use windows_sys::Win32::Foundation::{GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        SetHandleInformation, GENERIC_WRITE, HANDLE, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
     };
@@ -248,6 +250,19 @@ mod windows_console {
                 0,
                 std::ptr::null_mut(),
             )
+        }
+    }
+
+    /// Keep our output out of the app we start. It would hold the caller's
+    /// pipe open, so a script that captures the output waits until the app quits.
+    pub fn keep_output_handles_private() {
+        for id in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            unsafe {
+                let handle = GetStdHandle(id);
+                if !missing(handle) {
+                    SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+                }
+            }
         }
     }
 
@@ -898,6 +913,7 @@ pub fn launch_hidden() -> Result<(), String> {
     {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
+        windows_console::keep_output_handles_private();
         ProcessCommand::new(&executable)
             .arg("--hidden")
             .stdin(Stdio::null())
