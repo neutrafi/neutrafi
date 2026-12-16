@@ -256,6 +256,16 @@ describe('NetworkSession', () => {
     session.disconnect()
   })
 
+  test('leaves the survey on the desktop without closing the control socket', async () => {
+    const transport = new FakeTransport()
+    const session = new NetworkSession(() => transport)
+    await session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN })
+    session.endSurvey('desktop_ended')
+    expect(transport.sent.at(-1)).toMatchObject({ type: 'survey_leave', payload: {} })
+    expect(transport.closed).toBe(false)
+    session.disconnect()
+  })
+
   test('forget still clears the phone when an older desktop answers unknown_message', async () => {
     const transport = new FakeTransport()
     transport.forgetError = { code: 'unknown_message', message: 'Unknown message.' }

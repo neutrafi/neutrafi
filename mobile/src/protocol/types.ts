@@ -154,6 +154,7 @@ export interface SurveyJoin {
   surveyId?: string;
   role: SurveyRole;
 }
+export type SurveyLeave = Record<string, never>;
 
 export interface MapPoint {
   id: string;
@@ -390,6 +391,7 @@ export type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>;
 export type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>;
 export type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>;
 export type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>;
+export type SurveyLeaveMessage = Envelope<'survey_leave', SurveyLeave>;
 export type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>;
 export type CaptureRequestMessage = Envelope<'capture_request', CaptureRequest>;
 export type CaptureReadyMessage = Envelope<'capture_ready', CaptureReady>;
@@ -419,6 +421,7 @@ export type Message =
   | ForgetDeviceMessage
   | SwitchProfileMessage
   | SurveyJoinMessage
+  | SurveyLeaveMessage
   | PositionGuidanceMessage
   | CaptureRequestMessage
   | CaptureReadyMessage
@@ -448,6 +451,7 @@ export type ClientMessage = Extract<
       | 'forget_device'
       | 'switch_profile'
       | 'survey_join'
+      | 'survey_leave'
       | 'capture_ready'
       | 'capture_upload'
       | 'remote_action'

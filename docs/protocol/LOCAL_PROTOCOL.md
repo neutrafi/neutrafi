@@ -446,6 +446,21 @@ streaming until it receives `capture_request`. The desktop leads the survey:
 a join never brings a `capture_request`; the desktop sends one when it wants
 a recording (§8.2).
 
+#### `survey_leave`
+
+Since v1.4; additive in wire v1.
+
+```json
+{}
+```
+
+Leaves whichever survey this authenticated phone joined. The server `ack`s,
+stops any open mic stream as on a disconnect (`reason: "disconnected"`),
+clears the phone's joined state and tells the desktop the phone left so a
+pending capture stops waiting. The connection stays open for control. An older
+desktop answers `unknown_message`; the desktop learns of the leave when the
+socket closes.
+
 #### `capture_ready`
 
 Sent after the phone has started recording for a `capture_request`, immediately
@@ -815,7 +830,9 @@ v1.
    `capture_rejected` and `details.pointId`; a later upload for that
    `pointId` is refused.
 9. `survey_ended` ends the flow. The phone MUST stop recording immediately.
-   Only the desktop ends a survey; captures never end it.
+   Only the desktop ends a survey; captures never end it. A phone may leave its
+   part with `survey_leave` (§7.1); the survey stays active on the desktop, its
+   pending capture is cancelled and the phone returns to idle.
 
 If the connection drops during capture, the phone MUST stop recording, discard
 the partial point by default (privacy and determinism), and show "Desktop
@@ -1119,3 +1136,4 @@ remote support.
 | 1.3 | 2026-12-09 | Additive: capabilities `remote_actions`, `mic_stream`, `motion`; messages `remote_view`, `remote_action`, `mic_stream_request`, `mic_stream_stop`, `position_update`, `motion_state`; binary `OVS1` frames (§8.6); error `stale_view`; readers ignore unknown capability names (§5.3). |
 | 1.3 | 2026-12-10 | Timing only, no field change: the desktop leads. `capture_request` is sent once per desktop request and never after `survey_join` or `capture_result`; `pointId` is unique per request; a pending `remote_view` is sent first; a cancelled request is answered with `capture_rejected` (§7.2, §8.2). |
 | 1.4 | 2026-12-17 | Additive: client message `forget_device` with empty payload so Forget removes the pairing on both sides; desktop forgetting drops sessions and closes the device's connection, and a forgotten `pairing_token` is refused with `pairing_invalid` (§4.4, §7.1). |
+| 1.4 | 2026-12-17 | Additive: client message `survey_leave` with empty payload so the phone leaves the survey without closing its connection; the desktop ends the mic stream and cancels a pending capture (§7.1, §8.2). |

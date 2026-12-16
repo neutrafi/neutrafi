@@ -510,12 +510,16 @@ impl RemoteServer {
             }
         }
 
+        self.leave_joined_survey(&mut connection, "disconnected");
+    }
+
+    /// End what the connection held in the survey: its open mic stream, its
+    /// joined count and the desktop's wait for a capture.
+    fn leave_joined_survey(&self, connection: &mut ConnectionState, stream_reason: &str) {
         if let Some(stream) = connection.stream.take() {
-            self.inner.backend.mic_stream_ended(
-                &stream.survey_id,
-                stream.stream_no,
-                "disconnected",
-            );
+            self.inner
+                .backend
+                .mic_stream_ended(&stream.survey_id, stream.stream_no, stream_reason);
         }
         if let Some(joined) = connection.joined.take() {
             let mut previous = self.inner.survey_connections.load(Ordering::SeqCst);
@@ -1384,6 +1388,13 @@ impl RemoteServer {
             MessageBody::SurveyJoin(join) => {
                 self.handle_survey_join(websocket, connection, id, join)
                     .await
+            }
+            MessageBody::SurveyLeave(_) => {
+                self.leave_joined_survey(connection, "disconnected");
+                if self.send_ack(websocket, &id, &request_type).await.is_err() {
+                    return HandleOutcome::Close;
+                }
+                HandleOutcome::Continue
             }
             MessageBody::CaptureReady(ready) => {
                 self.handle_capture_ready(websocket, connection, id, ready)
@@ -2336,6 +2347,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::ForgetDevice(_)
             | MessageBody::SwitchProfile(_)
             | MessageBody::SurveyJoin(_)
+            | MessageBody::SurveyLeave(_)
             | MessageBody::CaptureReady(_)
             | MessageBody::CaptureUpload(_)
             | MessageBody::MicStreamStop(_)
@@ -2378,6 +2390,7 @@ fn is_known_type(value: &str) -> bool {
             | "forget_device"
             | "switch_profile"
             | "survey_join"
+            | "survey_leave"
             | "position_guidance"
             | "capture_request"
             | "capture_ready"

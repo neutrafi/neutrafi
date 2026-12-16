@@ -361,6 +361,9 @@ function validatePayload(type: MessageType, payload: unknown): void {
       enumValue(p.role, `${path}.role`, ['phone_mic'] as const);
       return;
     }
+    case 'survey_leave':
+      record(payload, path);
+      return;
     case 'position_guidance': {
       const p = record(payload, path);
       stringValue(p.surveyId, `${path}.surveyId`);
@@ -589,6 +592,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'forget_device',
   'switch_profile',
   'survey_join',
+  'survey_leave',
   'capture_ready',
   'capture_upload',
   'remote_action',

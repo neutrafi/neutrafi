@@ -86,6 +86,7 @@ export function CalibrateScreen() {
   const { theme } = useTheme();
   const {
     phase,
+    mode,
     snapshot,
     surveyView,
     guidance,
@@ -185,12 +186,18 @@ export function CalibrateScreen() {
           <MetricCard label="Position" value={`± ${Math.round(result.metrics.positionUncertaintyM * 100)} cm`} />
         </View>
 
-        <Button
-          label={guidance && guidance.pointIndex >= guidance.pointCount ? 'Finish survey' : 'Next point'}
-          height={52}
-          onPress={nextPoint}
-        />
-        <Button label={accepted ? 'Re-do this point' : 'Re-do'} variant="secondary" height={48} onPress={redoPoint} />
+        {mode === 'mock' ? (
+          <>
+            <Button
+              label={guidance && guidance.pointIndex >= guidance.pointCount ? 'Finish survey' : 'Next point'}
+              height={52}
+              onPress={nextPoint}
+            />
+            <Button label={accepted ? 'Re-do this point' : 'Re-do'} variant="secondary" height={48} onPress={redoPoint} />
+          </>
+        ) : (
+          <Meta style={{ textAlign: 'center' }}>The next point is started on the computer.</Meta>
+        )}
         <Pressable onPress={leaveSurvey} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ color: theme.color.inkSecondary, fontSize: 14, fontWeight: '500' }}>Disconnect</Text>
         </Pressable>

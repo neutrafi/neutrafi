@@ -28,6 +28,7 @@ Files (one per message type):
 | `ack.json` | desktop → phone | positive command result |
 | `error.json` | desktop → phone | `pairing_invalid` example |
 | `survey_join.json` | phone → desktop | join as phone mic |
+| `survey_leave.json` | phone → desktop | leave the joined survey (v1.4) |
 | `position_guidance.json` | desktop → phone | map, next point, uncertainty, level |
 | `capture_request.json` | desktop → phone | sweep + tail + sync margin, 48 kHz mono f32le |
 | `capture_ready.json` | phone → desktop | recording started; desktop may play the sweep |

@@ -45,6 +45,8 @@ export type ConnectionState = 'connecting' | 'connected' | 'offline';
 interface AppContextValue {
   phase: Phase;
   tab: Tab;
+  /** `mock` is the demo desktop; `network` is led by the real desktop. */
+  mode: RemoteSession['mode'];
   setTab: (tab: Tab) => void;
   connection: ConnectionState;
   desktopName: string;
@@ -593,7 +595,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     session.endSurvey('desktop_ended');
     setSurveyView('idle');
     setGuidance(null);
+    setCaptureRequest(null);
     setCaptureResult(null);
+    setCaptureProgress(0);
     applyRemote({ type: 'leave' });
     setTabState('home');
   }, [clearCaptureTimer, session]);
@@ -605,6 +609,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const value: AppContextValue = {
     phase,
     tab,
+    mode: session.mode,
     setTab,
     connection,
     desktopName,

@@ -111,6 +111,7 @@ pub enum MessageBody {
     ForgetDevice(ForgetDevice),
     SwitchProfile(SwitchProfile),
     SurveyJoin(SurveyJoin),
+    SurveyLeave(SurveyLeave),
     PositionGuidance(PositionGuidance),
     CaptureRequest(CaptureRequest),
     CaptureReady(CaptureReady),
@@ -144,6 +145,7 @@ impl MessageBody {
             Self::ForgetDevice(_) => "forget_device",
             Self::SwitchProfile(_) => "switch_profile",
             Self::SurveyJoin(_) => "survey_join",
+            Self::SurveyLeave(_) => "survey_leave",
             Self::PositionGuidance(_) => "position_guidance",
             Self::CaptureRequest(_) => "capture_request",
             Self::CaptureReady(_) => "capture_ready",
@@ -214,6 +216,7 @@ impl Message {
             MessageBody::ForgetDevice(_) => Ok(()),
             MessageBody::SwitchProfile(command) => command.validate(),
             MessageBody::SurveyJoin(join) => join.validate(),
+            MessageBody::SurveyLeave(_) => Ok(()),
             MessageBody::PositionGuidance(guidance) => guidance.validate(),
             MessageBody::CaptureRequest(request) => request.validate(),
             MessageBody::CaptureReady(ready) => ready.validate(),
@@ -785,6 +788,13 @@ impl SurveyJoin {
         Ok(())
     }
 }
+
+/// `survey_leave`. Empty payload. The phone leaves whichever survey it joined;
+/// additive in wire v1. An older desktop answers `unknown_message`, and the
+/// desktop learns of the leave when the connection closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurveyLeave {}
 
 /// Server position guidance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

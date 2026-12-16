@@ -93,6 +93,7 @@ fn fixtures_cover_every_message_type() {
         "state",
         "survey_ended",
         "survey_join",
+        "survey_leave",
         "switch_profile",
     ]
     .into_iter()

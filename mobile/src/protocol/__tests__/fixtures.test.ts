@@ -76,6 +76,7 @@ describe('NFRP v1 fixtures', () => {
       'state',
       'survey_ended',
       'survey_join',
+      'survey_leave',
       'switch_profile',
     ];
     expect([...seen].sort()).toEqual([...expected].sort());

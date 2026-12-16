@@ -917,6 +917,12 @@
         "role"
       ]
     },
+    "surveyLeave": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
     "positionGuidance": {
       "type": "object",
       "additionalProperties": false,
@@ -1809,6 +1815,34 @@
         }
       }
     },
+    "message_survey_leave": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "survey_leave"
+        },
+        "payload": {
+          "$ref": "#/$defs/surveyLeave"
+        }
+      }
+    },
     "message_position_guidance": {
       "type": "object",
       "additionalProperties": false,
@@ -2226,6 +2260,9 @@
     },
     {
       "$ref": "#/$defs/message_survey_join"
+    },
+    {
+      "$ref": "#/$defs/message_survey_leave"
     },
     {
       "$ref": "#/$defs/message_position_guidance"

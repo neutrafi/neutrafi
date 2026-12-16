@@ -132,6 +132,7 @@ export class NetworkSession implements RemoteSession {
   private transport: ClientTransport | null = null
   private stream: { surveyId: string; streamNo: number } | null = null
   private streamSeq = 0
+  private leaveSeq = 0
   private streamUnsubscribe: (() => void) | null = null
 
   constructor(
@@ -250,7 +251,11 @@ export class NetworkSession implements RemoteSession {
   }
 
   endSurvey(_reason: SurveyEndReason): void {
-    // `survey_ended` is a server event; the phone has no leave message in v1.
+    if (!this.client) return
+    this.leaveSeq += 1
+    // Best effort: an older desktop answers unknown_message and learns of the
+    // leave when the socket closes instead.
+    this.client.sendRaw(makeMessage(`m-leave-${this.leaveSeq}`, 'survey_leave', {}))
   }
 
   /** Answer the desktop's `mic_stream_request` (v1.3): start streaming, then ack. */

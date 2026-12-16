@@ -51,6 +51,7 @@ struct TestBackend {
     captured: Mutex<Option<CapturedPoint>>,
     ready: Mutex<Vec<(String, String)>>,
     stream_events: Mutex<Vec<String>>,
+    left: Mutex<Vec<String>>,
     survey: bool,
 }
 
@@ -87,6 +88,7 @@ impl TestBackend {
             captured: Mutex::new(None),
             ready: Mutex::new(Vec::new()),
             stream_events: Mutex::new(Vec::new()),
+            left: Mutex::new(Vec::new()),
             survey: true,
         })
     }
@@ -261,6 +263,10 @@ impl RemoteBackend for TestBackend {
             .lock()
             .unwrap()
             .push(format!("ended:{survey_id}:{stream_no}:{reason}"));
+    }
+
+    fn phone_left(&self, survey_id: &str) {
+        self.left.lock().unwrap().push(survey_id.to_string());
     }
 
     fn motion_state(&self, survey_id: &str, still: bool) {
@@ -739,6 +745,64 @@ async fn five_wrong_codes_invalidate_the_pairing_session() {
 
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn leaving_the_survey_from_the_phone_ends_the_stream_and_stops_waiting() {
+    use nf_remote_proto::Capability;
+    let (server, backend, _dir) = start_server("survey-leave").await;
+    let (mut socket, _session) = joined_phone(
+        &server,
+        vec![
+            Capability::Control,
+            Capability::SurveyMic,
+            Capability::MicStream,
+        ],
+    )
+    .await;
+    let stream_no = server
+        .request_mic_stream("srv_test", StreamPurpose::Locate, 480, 60)
+        .expect("request stream");
+    let request = receive_type(&mut socket, "mic_stream_request").await;
+    send(
+        &mut socket,
+        "s-1",
+        MessageBody::Ack(nf_remote_proto::Ack {
+            reply_to: request.id.clone(),
+            request_type: "mic_stream_request".to_string(),
+            ok: true,
+        }),
+    )
+    .await;
+    assert_eq!(
+        stream_events(&backend, 1).await[0],
+        format!("started:srv_test:{stream_no}")
+    );
+
+    send(
+        &mut socket,
+        "l-1",
+        MessageBody::SurveyLeave(nf_remote_proto::SurveyLeave {}),
+    )
+    .await;
+    receive_ack(&mut socket, "survey_leave").await;
+    assert_eq!(server.joined_phones(), 0);
+    assert_eq!(
+        stream_events(&backend, 2).await[1],
+        format!("ended:srv_test:{stream_no}:disconnected")
+    );
+    assert_eq!(backend.left.lock().unwrap().as_slice(), ["srv_test"]);
+
+    // The socket stays open for control commands.
+    send(
+        &mut socket,
+        "c-1",
+        MessageBody::SetVolume(SetVolume { volume: 42.0 }),
+    )
+    .await;
+    let ack = receive_ack(&mut socket, "set_volume").await;
+    assert!(matches!(ack.body, MessageBody::Ack(_)));
+    assert!(backend.calls().contains(&"set_volume:42".to_string()));
 }
 
 #[tokio::test]
