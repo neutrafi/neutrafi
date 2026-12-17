@@ -42,6 +42,14 @@ pub struct CorrectionStage {
     sample_rate: u32,
     bank: CorrectionBank,
     states: [[BiquadState; CHANNELS]; MAX_CORRECTION_STAGES],
+    /// Previously published bank and its filter memory. Both cascades run
+    /// side by side during a short linear crossfade when the bank changes.
+    old_bank: CorrectionBank,
+    old_states: [[BiquadState; CHANNELS]; MAX_CORRECTION_STAGES],
+    /// 0.0 = only old bank, 1.0 = only new bank (no fade active).
+    bank_mix: f32,
+    /// A third bank published during a fade runs after the current fade ends.
+    pending_bank: Option<CorrectionBank>,
     /// 1.0 = fully corrected, 0.0 = bypassed (preamp only).
     mix: f32,
     crossfade_step: f32,
@@ -81,6 +89,10 @@ impl CorrectionStage {
             sample_rate,
             bank,
             states: [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES],
+            old_bank: bank,
+            old_states: [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES],
+            bank_mix: 1.0,
+            pending_bank: None,
             mix: if bank.enabled() { 1.0 } else { 0.0 },
             crossfade_step: crossfade_step(sample_rate),
             delay_buffer: Box::new([[0.0; DELAY_LEN]; CHANNELS]),
@@ -110,19 +122,35 @@ impl CorrectionStage {
 
     /// Adopt a newly published bank. Identical build ids are a no-op.
     ///
-    /// Filter state is cleared because the coefficients changed; the stage
-    /// does not crossfade between two different designs, only between the
-    /// active and bypassed paths. Control-thread call sites should publish a
-    /// complete new bank between audio callbacks.
+    /// The previous cascade keeps its filter memory and runs beside the new
+    /// one for a short linear crossfade, so a coefficient change never clears
+    /// state under a running signal. A bank published while a fade is in
+    /// progress waits for that fade to finish, then fades in itself.
     pub fn set_bank(&mut self, bank: CorrectionBank) {
         if bank.build_id() == self.bank.build_id() {
             return;
         }
+        if let Some(pending) = self.pending_bank {
+            if bank.build_id() == pending.build_id() {
+                return;
+            }
+        }
+        if self.bank_mix < 1.0 {
+            self.pending_bank = Some(bank);
+            return;
+        }
+        self.start_bank_fade(bank);
+    }
+
+    fn start_bank_fade(&mut self, bank: CorrectionBank) {
         self.sample_rate = bank
             .sample_rate()
             .clamp(crate::MIN_SAMPLE_RATE, crate::MAX_SAMPLE_RATE);
+        self.old_bank = self.bank;
+        self.old_states = self.states;
         self.bank = bank;
         self.states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        self.bank_mix = 0.0;
         self.crossfade_step = crossfade_step(self.sample_rate);
     }
 
@@ -136,6 +164,10 @@ impl CorrectionStage {
     /// Clear recursive filter state without changing coefficients.
     pub fn reset(&mut self) {
         self.states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        self.old_states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        self.old_bank = self.bank;
+        self.bank_mix = 1.0;
+        self.pending_bank = None;
         self.mix = if self.bank.enabled() { 1.0 } else { 0.0 };
         self.delay_buffer.fill([0.0; DELAY_LEN]);
         self.delay_pos = 0;
@@ -257,12 +289,11 @@ impl CorrectionStage {
         self.head_active = approach(self.head_active, targets.active, self.crossfade_step);
         self.head_bypass = approach(self.head_bypass, targets.bypass, self.crossfade_step);
         let (head_active, head_bypass) = (self.head_active, self.head_bypass);
-        let preamp = self.bank.preamp_linear();
+        let mut new_output = [0.0_f32; CHANNELS];
         let stages = self.bank.stages();
         let states = &mut self.states;
-        let mut output = [0.0_f32; CHANNELS];
-
-        for (channel, slot) in output.iter_mut().enumerate() {
+        let preamp = self.bank.preamp_linear();
+        for (channel, slot) in new_output.iter_mut().enumerate() {
             let input = sanitize(input[channel]);
             let mut filtered = input;
             for (stage_index, stage) in stages.iter().enumerate() {
@@ -274,7 +305,38 @@ impl CorrectionStage {
             let mixed = bypass_side + mix * (filtered * head_active - bypass_side);
             *slot = finalize(mixed * preamp);
         }
-        output
+        if self.bank_mix < 1.0 {
+            let mut old_output = [0.0_f32; CHANNELS];
+            let old_stages = self.old_bank.stages();
+            let old_states = &mut self.old_states;
+            let old_preamp = self.old_bank.preamp_linear();
+            for (channel, slot) in old_output.iter_mut().enumerate() {
+                let input = sanitize(input[channel]);
+                let mut filtered = input;
+                for (stage_index, stage) in old_stages.iter().enumerate() {
+                    if stage.channel.applies_to(channel) {
+                        filtered =
+                            old_states[stage_index][channel].process(filtered, &stage.coeffs);
+                    }
+                }
+                let bypass_side = input * head_bypass;
+                let mixed = bypass_side + mix * (filtered * head_active - bypass_side);
+                *slot = finalize(mixed * old_preamp);
+            }
+            let alpha = self.bank_mix;
+            for channel in 0..CHANNELS {
+                new_output[channel] =
+                    old_output[channel] + alpha * (new_output[channel] - old_output[channel]);
+            }
+            self.bank_mix = (self.bank_mix + self.crossfade_step).min(1.0);
+            if self.bank_mix >= 1.0 {
+                self.bank_mix = 1.0;
+                if let Some(pending) = self.pending_bank.take() {
+                    self.start_bank_fade(pending);
+                }
+            }
+        }
+        new_output
     }
 }
 
@@ -493,52 +555,117 @@ mod tests {
         }
     }
 
+    fn bank_with_bands(bands: &[(f32, f32, f32)]) -> CorrectionBank {
+        let settings = CorrectionSettings {
+            enabled: true,
+            source: CorrectionSource::Room,
+            bands: bands
+                .iter()
+                .map(|(frequency_hz, gain_db, q)| ParametricBand {
+                    enabled: true,
+                    kind: FilterKind::Peaking,
+                    frequency_hz: *frequency_hz,
+                    gain_db: *gain_db,
+                    q: *q,
+                    channel: Channel::Both,
+                })
+                .collect(),
+            preamp_db: 0.0,
+        };
+        CorrectionBank::from_settings(48_000, &settings).expect("bank")
+    }
+
+    /// Largest sample-to-sample output change over a block of a running sine,
+    /// phase continuous across calls.
+    fn next_sine_block(stage: &mut CorrectionStage, frame: &mut usize) -> f32 {
+        next_sine_frames(stage, frame, 1_024)
+    }
+
+    fn next_sine_frames(stage: &mut CorrectionStage, frame: &mut usize, frames: usize) -> f32 {
+        let mut left = vec![0.0_f32; frames];
+        let mut right = left.clone();
+        for (index, sample) in left.iter_mut().enumerate() {
+            let t = (*frame + index) as f32 / 48_000.0;
+            *sample = 0.4 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+        }
+        *frame += frames;
+        stage.process_stereo(&mut left, &mut right, false);
+        left.windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
     #[test]
-    fn oldest_bank_state_is_cleared_on_replacement() {
-        let first = CorrectionBank::from_settings(
-            48_000,
-            &CorrectionSettings {
-                enabled: true,
-                source: CorrectionSource::Room,
-                bands: vec![ParametricBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    frequency_hz: 100.0,
-                    gain_db: 6.0,
-                    q: 1.0,
-                    channel: Channel::Both,
-                }],
-                preamp_db: 0.0,
-            },
-        )
-        .expect("bank");
-        let second = CorrectionBank::from_settings(
-            48_000,
-            &CorrectionSettings {
-                enabled: true,
-                source: CorrectionSource::Room,
-                bands: vec![ParametricBand {
-                    enabled: true,
-                    kind: FilterKind::Peaking,
-                    frequency_hz: 200.0,
-                    gain_db: 3.0,
-                    q: 1.0,
-                    channel: Channel::Both,
-                }],
-                preamp_db: 0.0,
-            },
-        )
-        .expect("bank");
+    fn changing_banks_crossfades_without_a_step() {
+        let first = bank_with_bands(&[(80.0, 6.0, 2.0), (4_000.0, -12.0, 3.0)]);
+        let second = bank_with_bands(&[(80.0, -12.0, 1.0), (4_000.0, 6.0, 6.0)]);
         let mut stage = CorrectionStage::with_bank(first);
-        let mut samples = [0.5_f32; 32];
+        let mut frame = 0;
+        for _ in 0..8 {
+            next_sine_block(&mut stage, &mut frame);
+        }
+        let before = next_sine_block(&mut stage, &mut frame);
+        stage.set_bank(second);
+        let mut transition = 0.0_f32;
+        for _ in 0..4 {
+            transition = transition.max(next_sine_block(&mut stage, &mut frame));
+        }
+        for _ in 0..8 {
+            next_sine_block(&mut stage, &mut frame);
+        }
+        let after = next_sine_block(&mut stage, &mut frame);
+        let normal = before.max(after);
+        assert!(
+            transition <= normal * 1.1 + 1.0e-5,
+            "bank change stepped {transition}, normal step {normal}"
+        );
+    }
+
+    #[test]
+    fn a_third_bank_during_a_fade_waits_without_a_step() {
+        let first = bank_with_bands(&[(80.0, 6.0, 2.0), (4_000.0, -12.0, 3.0)]);
+        let second = bank_with_bands(&[(120.0, -12.0, 1.0), (2_000.0, 6.0, 6.0)]);
+        let third = bank_with_bands(&[(60.0, -12.0, 4.0), (8_000.0, 6.0, 1.0)]);
+        let second_id = second.build_id();
+        let third_id = third.build_id();
+        let mut stage = CorrectionStage::with_bank(first);
+        let mut frame = 0;
+        for _ in 0..8 {
+            next_sine_block(&mut stage, &mut frame);
+        }
+        let before = next_sine_block(&mut stage, &mut frame);
+        stage.set_bank(second);
+        let mut transition = 0.0_f32;
+        // Less than the 10 ms fade, then the third bank arrives.
+        transition = transition.max(next_sine_frames(&mut stage, &mut frame, 200));
+        stage.set_bank(third);
+        assert_eq!(stage.bank().build_id(), second_id);
+        assert_eq!(
+            stage.pending_bank.map(|bank| bank.build_id()),
+            Some(third_id)
+        );
+        for _ in 0..2 {
+            transition = transition.max(next_sine_frames(&mut stage, &mut frame, 600));
+        }
+        assert_eq!(stage.bank().build_id(), third_id);
+        for _ in 0..8 {
+            next_sine_block(&mut stage, &mut frame);
+        }
+        let after = next_sine_block(&mut stage, &mut frame);
+        let normal = before.max(after);
+        assert!(
+            transition <= normal * 1.1 + 1.0e-5,
+            "third bank stepped {transition}, normal step {normal}"
+        );
+    }
+
+    #[test]
+    fn subnormal_delay_input_becomes_silence() {
+        let mut stage = CorrectionStage::with_bank(CorrectionBank::flat(48_000));
+        let mut samples = [f32::MIN_POSITIVE / 2.0; 8];
         stage
             .process_interleaved(&mut samples, false)
-            .expect("first");
-        stage.set_bank(second);
-        assert_eq!(stage.bank().build_id(), second.build_id());
-        assert!(stage
-            .states
-            .iter()
-            .all(|pair| pair.iter().all(|state| *state == BiquadState::default())));
+            .expect("process");
+        assert!(samples.iter().all(|sample| *sample == 0.0));
     }
 }

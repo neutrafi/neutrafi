@@ -18,7 +18,8 @@
 //! Clicks: when the new engine has the same stage layout as the old one the
 //! filter memory is carried over (`EqEngine::adopt_state_from`), so tweaking a
 //! band is click free. A layout change (band added/removed/disabled, channel
-//! change) resets filter memory; the 10 ms headroom ramp is unaffected.
+//! change) runs the old and new engines side by side through a 10 ms linear
+//! crossfade, keeping the old engine's filter memory alive until the fade ends.
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
 //! tone and before the limiter, so the limiter still bounds any boost it
@@ -31,7 +32,7 @@
 
 use crate::check_commands::CheckPacket;
 use crate::correction_commands::{CorrectionRuntime, TonePacket};
-use nf_correction::{process_chain, ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
+use nf_correction::{ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -273,6 +274,35 @@ fn limit_samples(gain: &mut f32, release: f32, samples: &mut [f32]) {
     }
 }
 
+/// Tone layout crossfade length, matching the correction bypass ramp.
+const TONE_CROSSFADE_MS: f32 = 10.0;
+
+fn put_tone_retired(engine: Box<EqEngine>, retired: &mut [Option<Box<EqEngine>>; 4]) {
+    if let Some(slot) = retired.iter_mut().find(|slot| slot.is_none()) {
+        *slot = Some(engine);
+    }
+}
+
+fn put_tone_box(
+    engine: Box<EqEngine>,
+    retired: &mut [Option<Box<EqEngine>>; 4],
+    slot: &mut Option<Box<EqEngine>>,
+) {
+    if slot.is_none() {
+        *slot = Some(engine);
+    } else {
+        put_tone_retired(engine, retired);
+    }
+}
+
+fn drain_tone_retired(retired: &mut [Option<Box<EqEngine>>; 4], slot: &mut Option<Box<EqEngine>>) {
+    if slot.is_none() {
+        if let Some(engine) = retired.iter_mut().find_map(Option::take) {
+            *slot = Some(engine);
+        }
+    }
+}
+
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
@@ -280,6 +310,13 @@ pub struct LiveChain {
     tone_consumer: Consumer<TonePacket>,
     live_rate: Arc<AtomicU32>,
     tone: Box<EqEngine>,
+    tone_previous: Option<Box<EqEngine>>,
+    tone_pending: Option<(Box<EqEngine>, ChainHeadroom)>,
+    /// Retired engines wait here until a tone packet slot can carry them back
+    /// to the control thread for dropping; the audio thread never frees.
+    tone_retired: [Option<Box<EqEngine>>; 4],
+    tone_mix: f32,
+    tone_fade_buffer: Vec<f32>,
     seen_seq: u64,
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
@@ -304,6 +341,11 @@ impl LiveChain {
             tone_consumer: runtime.tone_consumer,
             live_rate: runtime.live_rate,
             tone: runtime.tone,
+            tone_previous: None,
+            tone_pending: None,
+            tone_retired: core::array::from_fn(|_| None),
+            tone_mix: 1.0,
+            tone_fade_buffer: Vec::new(),
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
@@ -334,6 +376,10 @@ impl LiveChain {
                 *self.tone = engine;
             }
         }
+        self.tone_previous = None;
+        self.tone_pending = None;
+        self.tone_retired = core::array::from_fn(|_| None);
+        self.tone_mix = 1.0;
         // Tell the control side the real rate so its next publish matches.
         self.live_rate.store(rate, Ordering::Release);
         self.adopt_published();
@@ -348,27 +394,55 @@ impl LiveChain {
         self.limiter_gain = 1.0;
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
+        self.tone_fade_buffer = vec![0.0; self.scratch.len()];
     }
 
     /// Adopt the newest correction bank and tone packet. Real-time safe.
     fn adopt_published(&mut self) {
         let bank = *self.correction_consumer.read();
         self.correction.set_bank_if_newer(bank);
-        let packet = self.tone_consumer.read();
         // Only adopt a packet whose engine matches the running rate, and take
         // its headroom with it. A mismatched packet is skipped whole (seq not
         // advanced) so tone and headroom stay consistent and a later matching
         // packet is still adopted.
-        if packet.seq != self.seen_seq {
-            if let Some(new) = packet.engine.as_deref_mut() {
-                if new.sample_rate() == self.tone.sample_rate() {
-                    self.seen_seq = packet.seq;
-                    self.headroom = packet.headroom;
-                    new.adopt_state_from(&mut self.tone);
-                    std::mem::swap(new, &mut *self.tone);
+        let mut adopted = None;
+        {
+            let packet = self.tone_consumer.read();
+            if packet.seq != self.seen_seq {
+                if let Some(new) = packet.engine.as_ref() {
+                    if new.sample_rate() == self.tone.sample_rate() {
+                        self.seen_seq = packet.seq;
+                        let headroom = packet.headroom;
+                        let incoming = packet.engine.take().expect("engine checked above");
+                        adopted = Some((incoming, headroom));
+                    }
                 }
             }
         }
+        if let Some((incoming, headroom)) = adopted {
+            self.accept_tone(incoming, headroom);
+        }
+        let packet = self.tone_consumer.read();
+        drain_tone_retired(&mut self.tone_retired, &mut packet.engine);
+    }
+
+    fn accept_tone(&mut self, mut incoming: Box<EqEngine>, headroom: ChainHeadroom) {
+        if self.tone_mix < 1.0 {
+            // Keep only the newest pending engine while the current fade runs.
+            if let Some((replaced, _)) = self.tone_pending.replace((incoming, headroom)) {
+                put_tone_retired(replaced, &mut self.tone_retired);
+            }
+            return;
+        }
+        self.headroom = headroom;
+        if incoming.adopt_state_from(&mut self.tone) {
+            let old = std::mem::replace(&mut self.tone, incoming);
+            put_tone_retired(old, &mut self.tone_retired);
+            return;
+        }
+        let old = std::mem::replace(&mut self.tone, incoming);
+        self.tone_previous = Some(old);
+        self.tone_mix = 0.0;
     }
 
     /// Apps -> Correction (with per-branch headroom) -> tone -> Check ->
@@ -404,13 +478,13 @@ impl LiveChain {
         }
         self.adopt_published();
         let bypassed = self.bypassed.load(Ordering::Relaxed);
-        let _ = process_chain(
-            &mut self.correction,
-            &mut self.tone,
-            self.headroom,
-            bypassed,
+        let _ = self.correction.process_interleaved_with_headroom(
             &mut self.scratch[..count],
+            bypassed,
+            self.headroom.active_db,
+            self.headroom.bypass_db,
         );
+        self.process_tone(count);
         self.check.process(&mut self.scratch[..count]);
         let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
         limit_samples(
@@ -421,6 +495,44 @@ impl LiveChain {
         self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
         self.meter_clip(pre_limiter_full && !input_over);
+    }
+
+    fn process_tone(&mut self, count: usize) {
+        let step = 1.0 / (self.tone.sample_rate() * TONE_CROSSFADE_MS / 1_000.0).max(1.0);
+        if self.tone_mix < 1.0 {
+            if let Some(old) = self.tone_previous.as_deref_mut() {
+                self.tone_fade_buffer[..count].copy_from_slice(&self.scratch[..count]);
+                let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
+                let _ = old.process_interleaved(&mut self.tone_fade_buffer[..count]);
+                let mut alpha = self.tone_mix;
+                for (frame, old) in self.scratch[..count]
+                    .chunks_mut(2)
+                    .zip(self.tone_fade_buffer[..count].chunks(2))
+                {
+                    frame[0] = old[0] + alpha * (frame[0] - old[0]);
+                    frame[1] = old[1] + alpha * (frame[1] - old[1]);
+                    alpha = (alpha + step).min(1.0);
+                }
+                self.tone_mix = alpha;
+            } else {
+                self.tone_mix = 1.0;
+                let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
+            }
+        } else {
+            let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
+        }
+        if self.tone_mix >= 1.0 && self.tone_previous.is_some() {
+            if let Some(old) = self.tone_previous.take() {
+                let packet = self.tone_consumer.read();
+                put_tone_box(old, &mut self.tone_retired, &mut packet.engine);
+            }
+            if let Some((engine, headroom)) = self.tone_pending.take() {
+                let old = std::mem::replace(&mut self.tone, engine);
+                self.tone_previous = Some(old);
+                self.tone_mix = 0.0;
+                self.headroom = headroom;
+            }
+        }
     }
 
     /// Count one overshooting block. Real-time safe: one relaxed atomic add.
@@ -599,6 +711,69 @@ mod tests {
         let after = sine_block(&mut chain, 41);
         assert!(db(after / steady).abs() < 0.1, "{}", db(after / steady));
         assert_eq!(chain.tone.stage_count(), 1);
+    }
+
+    fn render_step(chain: &mut LiveChain, frame: &mut usize) -> f32 {
+        let rate = chain.tone.sample_rate();
+        let mut input = vec![0.0_f32; 1_024];
+        for index in 0..512 {
+            let t = (*frame + index) as f32 / rate;
+            let value = 0.2 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
+            input[index * 2] = value;
+            input[index * 2 + 1] = value;
+        }
+        *frame += 512;
+        let mut output = vec![0.0_f32; 1_024];
+        chain.process(&input, &mut output, 512);
+        output
+            .chunks(2)
+            .zip(output.chunks(2).skip(1))
+            .map(|(a, b)| (b[0] - a[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn tone_layout_change_crossfades_without_a_step() {
+        let (mut control, mut chain) = setup(GlobalEq::default());
+        let mut frame = 0;
+        for _ in 0..10 {
+            render_step(&mut chain, &mut frame);
+        }
+        let before = render_step(&mut chain, &mut frame);
+
+        let mut tone = GlobalEq::default();
+        tone.parametric.bands = vec![
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 120.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            },
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 5_000.0,
+                gain_db: -6.0,
+                q: 3.0,
+                channel: Channel::Right,
+            },
+        ];
+        control.set_tone(tone);
+        let mut transition = 0.0_f32;
+        for _ in 0..3 {
+            transition = transition.max(render_step(&mut chain, &mut frame));
+        }
+        for _ in 0..10 {
+            render_step(&mut chain, &mut frame);
+        }
+        let after = render_step(&mut chain, &mut frame);
+        let normal = before.max(after);
+        assert!(
+            transition <= normal * 1.1 + 1.0e-5,
+            "tone layout change stepped {transition}, normal step {normal}"
+        );
     }
 
     #[test]

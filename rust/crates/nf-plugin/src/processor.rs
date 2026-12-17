@@ -640,6 +640,17 @@ pub struct MonitorProcessor {
     graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    /// Previous tone bank and its filter memory, kept running during a layout
+    /// change crossfade so no coefficient change clears state under a signal.
+    previous_tone: ToneBank,
+    previous_states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    previous_graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    /// 0.0 = only previous tone, 1.0 = only current tone (no fade active).
+    tone_mix: f32,
+    /// Newest tone published during a fade; starts a fade when this one ends.
+    tone_pending: Option<ToneBank>,
     /// 1.0 = correction active, 0.0 = bypassed. Ramped over the same
     /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
     graphic_mix: f32,
@@ -676,6 +687,13 @@ impl MonitorProcessor {
             graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_tone_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            previous_tone: ToneBank::flat(sample_rate),
+            previous_states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
+            previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            previous_graphic_tone_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            tone_mix: 1.0,
+            tone_pending: None,
             graphic_mix,
             graphic_step: crossfade_step(sample_rate),
             auto_linear: [1.0; 3],
@@ -726,8 +744,18 @@ impl MonitorProcessor {
             self.correction.set_bank(banks.correction);
         }
         if banks.tone.build_id() != self.tone.build_id() {
-            self.tone = banks.tone;
-            self.reset_tone_states();
+            if banks.tone.sample_rate() != self.tone.sample_rate() {
+                self.tone = banks.tone;
+                self.previous_tone = banks.tone;
+                self.reset_tone_states();
+                self.reset_previous_tone_states();
+                self.tone_mix = 1.0;
+                self.tone_pending = None;
+            } else if self.tone_mix < 1.0 {
+                self.tone_pending = Some(banks.tone);
+            } else {
+                self.start_tone_fade(banks.tone);
+            }
         }
         self.graphic_step = crossfade_step(self.sample_rate);
         self.full_chain_bypass = banks.full_chain_bypass;
@@ -744,6 +772,24 @@ impl MonitorProcessor {
         self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_tone_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+    }
+
+    fn reset_previous_tone_states(&mut self) {
+        self.previous_states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
+        self.previous_graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.previous_graphic_tone_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.previous_graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+    }
+
+    fn start_tone_fade(&mut self, tone: ToneBank) {
+        self.previous_tone = self.tone;
+        self.previous_states = self.states;
+        self.previous_graphic_correction_states = self.graphic_correction_states;
+        self.previous_graphic_tone_states = self.graphic_tone_states;
+        self.previous_graphic_summed_states = self.graphic_summed_states;
+        self.tone = tone;
+        self.reset_tone_states();
+        self.tone_mix = 0.0;
     }
 
     /// Rebuild the tone coefficients for a new sample rate. Test/control-thread
@@ -767,6 +813,9 @@ impl MonitorProcessor {
     pub fn reset(&mut self) {
         self.correction.reset();
         self.reset_tone_states();
+        self.reset_previous_tone_states();
+        self.tone_mix = 1.0;
+        self.tone_pending = None;
         let active = self.correction.bank().enabled();
         self.graphic_mix = if active { 1.0 } else { 0.0 };
         // Like the graphic mix, the headroom gains snap to their targets on reset.
@@ -820,13 +869,6 @@ impl MonitorProcessor {
         let mono = settings.mono;
         let solo = settings.solo;
 
-        let bank = &self.tone;
-        let states = &mut self.states;
-        let correction_states = &mut self.graphic_correction_states;
-        let tone_states = &mut self.graphic_tone_states;
-        let summed_states = &mut self.graphic_summed_states;
-        let bank_preamp = bank.preamp_linear();
-        let stage_count = bank.stage_count();
         // Same activity rule as `CorrectionStage::is_active`: a disabled bank
         // must not leak its merged graphic gains either.
         let graphic_target = if !correction_bypassed && self.correction.bank().enabled() {
@@ -835,6 +877,9 @@ impl MonitorProcessor {
             0.0
         };
         let step = self.graphic_step;
+        let tone_step = crossfade_step(self.sample_rate);
+        let fading = self.tone_mix < 1.0;
+        let mut tone_mix = self.tone_mix;
         let mut graphic_mix = self.graphic_mix;
         let mut head_dry = self.head_dry;
         let mut head_active = self.head_active;
@@ -851,54 +896,50 @@ impl MonitorProcessor {
             head_active = approach(head_active, active_target, step);
             head_bypass = approach(head_bypass, bypass_target, step);
 
-            // Dry branch: the corrected signal, which carries the correction's
-            // graphic gain at each centre but not the target or user gain. While
-            // the correction is bypassed it falls back to the uncorrected input,
-            // exactly as the correction stage's own bypass does. Only the
-            // corrected side carries headroom, since the input side is unity.
-            let corrected_l =
-                run_graphic(correction_states, &bank.graphic_correction, 0, input_l) * head_dry;
-            let corrected_r =
-                run_graphic(correction_states, &bank.graphic_correction, 1, input_r) * head_dry;
-            let dry_l = input_l + graphic_mix * (corrected_l - input_l);
-            let dry_r = input_r + graphic_mix * (corrected_r - input_r);
-
-            // Wet branch: tone preamp, then the merged graphic stage. Bypassed
-            // it is the target and user gains alone; active it is the summed
-            // biquad per centre. Both run every frame, so the crossfade moves
-            // between two live filters rather than restarting one.
-            //
-            // Each wet branch carries its own headroom gain, applied to the
-            // branch before the crossfade. The gain therefore fades together
-            // with its branch, and since each gained branch peaks at or below
-            // 0 dBFS the crossfade (a convex mix) never exceeds either peak.
-            // The user parametric stages are linear and follow the mix.
-            let wet_in_l = input_l * bank_preamp;
-            let wet_in_r = input_r * bank_preamp;
-            let tone_l = run_graphic(tone_states, &bank.graphic_tone, 0, wet_in_l);
-            let tone_r = run_graphic(tone_states, &bank.graphic_tone, 1, wet_in_r);
-            let summed_l = run_graphic(summed_states, &bank.graphic_summed, 0, wet_in_l);
-            let summed_r = run_graphic(summed_states, &bank.graphic_summed, 1, wet_in_r);
-            let tone_l = tone_l * head_bypass;
-            let tone_r = tone_r * head_bypass;
-            let summed_l = summed_l * head_active;
-            let summed_r = summed_r * head_active;
-            let mut wet_l = tone_l + graphic_mix * (summed_l - tone_l);
-            let mut wet_r = tone_r + graphic_mix * (summed_r - tone_r);
-            for (stage_index, state_pair) in states.iter_mut().enumerate().take(stage_count) {
-                let stage = &bank.stages[stage_index];
-                if stage.channel.applies_to(0) {
-                    wet_l = state_pair[0].process(wet_l, &stage.coeffs);
-                }
-                if stage.channel.applies_to(1) {
-                    wet_r = state_pair[1].process(wet_r, &stage.coeffs);
-                }
+            let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = tone_frame(
+                &self.tone,
+                &mut self.states,
+                &mut self.graphic_correction_states,
+                &mut self.graphic_tone_states,
+                &mut self.graphic_summed_states,
+                input_l,
+                input_r,
+                graphic_mix,
+                head_dry,
+                head_active,
+                head_bypass,
+            );
+            let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
+                let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
+                    &self.previous_tone,
+                    &mut self.previous_states,
+                    &mut self.previous_graphic_correction_states,
+                    &mut self.previous_graphic_tone_states,
+                    &mut self.previous_graphic_summed_states,
+                    input_l,
+                    input_r,
+                    graphic_mix,
+                    head_dry,
+                    head_active,
+                    head_bypass,
+                );
+                let alpha = tone_mix;
+                (
+                    old_dry_l + alpha * (new_dry_l - old_dry_l),
+                    old_dry_r + alpha * (new_dry_r - old_dry_r),
+                    old_wet_l + alpha * (new_wet_l - old_wet_l),
+                    old_wet_r + alpha * (new_wet_r - old_wet_r),
+                )
+            } else {
+                (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
+            };
+            if fading {
+                tone_mix = (tone_mix + tone_step).min(1.0);
             }
 
             // A dry/wet blend weights the two branches by `dry_factor` and
             // `wet_factor`, which sum to the preamp (at most 1). Each branch is
-            // level-safe, so the blend is too: |a·x + b·y| <= a|x| + b|y| <= 1.
-
+            // level-safe, so the blend is too: |a*x + b*y| <= a|x| + b|y| <= 1.
             let mut out_l = dry_l * dry_factor + wet_l * wet_factor;
             let mut out_r = dry_r * dry_factor + wet_r * wet_factor;
 
@@ -922,12 +963,83 @@ impl MonitorProcessor {
             right[frame] = out_r;
         }
 
+        if fading {
+            self.tone_mix = tone_mix;
+            if self.tone_mix >= 1.0 {
+                if let Some(next) = self.tone_pending.take() {
+                    self.start_tone_fade(next);
+                }
+            }
+        }
         self.graphic_mix = graphic_mix;
         self.head_dry = head_dry;
         self.head_active = head_active;
         self.head_bypass = head_bypass;
         self.meter.record(peak_l, peak_r);
     }
+}
+
+/// Run one stereo frame through one tone bank, returning the dry and wet
+/// branch pair before the dry/wet blend.
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn tone_frame(
+    bank: &ToneBank,
+    states: &mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    graphic_correction_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_tone_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_summed_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    input_l: f32,
+    input_r: f32,
+    graphic_mix: f32,
+    head_dry: f32,
+    head_active: f32,
+    head_bypass: f32,
+) -> (f32, f32, f32, f32) {
+    // Dry branch: the corrected signal, which carries the correction's
+    // graphic gain at each centre but not the target or user gain. While
+    // the correction is bypassed it falls back to the uncorrected input,
+    // exactly as the correction stage's own bypass does. Only the
+    // corrected side carries headroom, since the input side is unity.
+    let corrected_l = run_graphic(
+        graphic_correction_states,
+        &bank.graphic_correction,
+        0,
+        input_l,
+    ) * head_dry;
+    let corrected_r = run_graphic(
+        graphic_correction_states,
+        &bank.graphic_correction,
+        1,
+        input_r,
+    ) * head_dry;
+    let dry_l = input_l + graphic_mix * (corrected_l - input_l);
+    let dry_r = input_r + graphic_mix * (corrected_r - input_r);
+
+    // Wet branch: tone preamp, then the merged graphic stage. Bypassed
+    // it is the target and user gains alone; active it is the summed
+    // biquad per centre. Both run every frame, so the crossfade moves
+    // between two live filters rather than restarting one.
+    let wet_in_l = input_l * bank.preamp_linear();
+    let wet_in_r = input_r * bank.preamp_linear();
+    let tone_l = run_graphic(graphic_tone_states, &bank.graphic_tone, 0, wet_in_l) * head_bypass;
+    let tone_r = run_graphic(graphic_tone_states, &bank.graphic_tone, 1, wet_in_r) * head_bypass;
+    let summed_l =
+        run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_active;
+    let summed_r =
+        run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_active;
+    let mut wet_l = tone_l + graphic_mix * (summed_l - tone_l);
+    let mut wet_r = tone_r + graphic_mix * (summed_r - tone_r);
+    for (stage_index, state_pair) in states.iter_mut().enumerate().take(bank.stage_count()) {
+        let stage = &bank.stages[stage_index];
+        if stage.channel.applies_to(0) {
+            wet_l = state_pair[0].process(wet_l, &stage.coeffs);
+        }
+        if stage.channel.applies_to(1) {
+            wet_r = state_pair[1].process(wet_r, &stage.coeffs);
+        }
+    }
+    (dry_l, dry_r, wet_l, wet_r)
 }
 
 /// Step `current` toward `target` by at most `step`.
@@ -1052,6 +1164,74 @@ mod tests {
 
     fn correction_bank(settings: nf_correction::CorrectionSettings) -> CorrectionCoreBank {
         CorrectionCoreBank::from_settings(48_000, &settings).expect("valid correction bank")
+    }
+
+    fn render_processor_step(processor: &mut MonitorProcessor, frame: &mut usize) -> f32 {
+        let rate = processor.sample_rate as f32;
+        let mut left = vec![0.0_f32; 512];
+        let mut right = vec![0.0_f32; 512];
+        for index in 0..512 {
+            let t = (*frame + index) as f32 / rate;
+            let value = 0.2 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
+            left[index] = value;
+            right[index] = value;
+        }
+        *frame += 512;
+        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        left.windows(2)
+            .map(|pair| (pair[1] - pair[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn tone_layout_change_crossfades_without_a_step() {
+        let rate = 48_000;
+        let correction = CorrectionCoreBank::flat(rate);
+        let mut processor = MonitorProcessor::new(rate);
+        processor.set_banks(BankSet::new(correction, ToneBank::flat(rate), false));
+        let mut frame = 0;
+        for _ in 0..10 {
+            render_processor_step(&mut processor, &mut frame);
+        }
+        let before = render_processor_step(&mut processor, &mut frame);
+
+        let mut eq = GlobalEq {
+            preamp_db: 0.0,
+            ..GlobalEq::default()
+        };
+        eq.parametric.bands = vec![
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 120.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            },
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 5_000.0,
+                gain_db: -6.0,
+                q: 3.0,
+                channel: Channel::Right,
+            },
+        ];
+        let tone = ToneBank::from_settings(rate, &eq).expect("tone bank");
+        processor.set_banks(BankSet::new(correction, tone, false));
+        let mut transition = 0.0_f32;
+        for _ in 0..3 {
+            transition = transition.max(render_processor_step(&mut processor, &mut frame));
+        }
+        for _ in 0..10 {
+            render_processor_step(&mut processor, &mut frame);
+        }
+        let after = render_processor_step(&mut processor, &mut frame);
+        let normal = before.max(after);
+        assert!(
+            transition <= normal * 1.1 + 1.0e-5,
+            "tone layout change stepped {transition}, normal step {normal}"
+        );
     }
 
     #[test]
