@@ -239,6 +239,38 @@ static NSArray<NSNumber *> *excluded_process_array(const uint32_t *objects, uint
     return excluded;
 }
 
+// The live aggregate is itself an audio output owned by this process. Leave
+// this process out of the global tap so its processed output is not captured
+// again or muted by the tap.
+static NSArray<NSNumber *> *tap_exclusions(NSArray<NSNumber *> *excluded) {
+    NSMutableArray<NSNumber *> *all = [NSMutableArray arrayWithArray:excluded];
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &g_process_list_address, 0, NULL,
+                                       &size) != noErr ||
+        size == 0 || size % sizeof(AudioObjectID) != 0) {
+        return all;
+    }
+    AudioObjectID *processes = (AudioObjectID *)malloc(size);
+    if (!processes) return all;
+    UInt32 count = size / (UInt32)sizeof(AudioObjectID);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &g_process_list_address, 0, NULL, &size,
+                                   processes) == noErr) {
+        pid_t self = getpid();
+        for (UInt32 index = 0; index < count; index++) {
+            AudioObjectID process = processes[index];
+            UInt32 pid = 0;
+            if (get_process_pid(process, &pid) == noErr && (pid_t)pid == self) {
+                NSNumber *object = @(process);
+                if (![all containsObject:object]) {
+                    [all addObject:object];
+                }
+            }
+        }
+    }
+    free(processes);
+    return all;
+}
+
 // Build the tap description and start the IOProc. On failure the pipeline is
 // torn down; the caller decides whether to free the scratch buffers.
 static int start_pipeline(NSArray<NSNumber *> *excluded,
@@ -270,8 +302,9 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     // initStereoGlobalTapButExcludeProcesses takes the HAL process object IDs
     // to leave out of the tap. An empty array taps every process, which is the
     // pre-exclusion behaviour.
+    NSArray<NSNumber *> *tap_excluded = tap_exclusions(excluded);
     CATapDescription *description =
-        [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:excluded];
+        [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:tap_excluded];
     description.name = @"Neutrafi Live Tap";
     description.privateTap = YES;
     description.muteBehavior = CATapMutedWhenTapped;
