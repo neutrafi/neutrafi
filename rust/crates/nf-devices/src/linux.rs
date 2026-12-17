@@ -14,9 +14,10 @@ use crate::types::{
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, BufReader};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
-use std::sync::OnceLock;
+use std::process::{Child, Command, Stdio};
+use std::sync::{mpsc, Arc, Condvar, Mutex, OnceLock};
+use std::thread;
+use std::time::Duration;
 
 /// `PA_VOLUME_NORM`: 100 % on PulseAudio's raw volume scale.
 const VOLUME_NORM: f64 = 65536.0;
@@ -350,6 +351,41 @@ fn pactl(args: &[&str]) -> Result<String, DeviceError> {
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+fn spawn_subscribe() -> io::Result<Child> {
+    pactl_command()
+        .arg("subscribe")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+fn lock_child(slot: &Mutex<Option<Child>>) -> std::sync::MutexGuard<'_, Option<Child>> {
+    slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn next_backoff(delay: Duration) -> Duration {
+    (delay * 2).min(Duration::from_secs(30))
+}
+
+fn stop_requested(stop: &Arc<(Mutex<bool>, Condvar)>) -> bool {
+    *stop
+        .0
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn wait_for_stop(stop: &Arc<(Mutex<bool>, Condvar)>, delay: Duration) -> bool {
+    let (flag, changed) = &**stop;
+    let stopped = flag.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if *stopped {
+        return true;
+    }
+    let (stopped, _) = changed
+        .wait_timeout(stopped, delay)
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    *stopped
+}
+
 impl LinuxBackend {
     fn sinks(&self) -> Result<Vec<Sink>, DeviceError> {
         parse_sinks(&pactl(&["-f", "json", "list", "sinks"])?)
@@ -518,40 +554,99 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
-        let mut child = pactl_command()
-            .arg("subscribe")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(spawn_error)?;
-        let stdout = child.stdout.take();
-        let (sender, receiver) = mpsc::channel();
-        // shortcut: the subscription ends if the sound server restarts; respawn
-        // `pactl subscribe` when users report device lists that stop refreshing.
-        let reader = stdout.map(|stdout| {
-            std::thread::Builder::new()
-                .name("nf-devices-pactl".to_string())
-                .spawn(move || {
-                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                        if let Some(event) = parse_event(&line) {
-                            if sender.send(event).is_err() {
-                                break;
-                            }
-                        }
-                    }
-                })
-        });
-        if !matches!(reader, Some(Ok(_))) {
-            let _ = child.kill();
-            let _ = child.wait();
+        let mut first = spawn_subscribe().map_err(spawn_error)?;
+        let Some(first_stdout) = first.stdout.take() else {
+            let _ = first.kill();
+            let _ = first.wait();
             return Err(DeviceError::Io(
                 "could not start the `pactl subscribe` reader".to_string(),
             ));
-        }
+        };
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new((Mutex::new(false), Condvar::new()));
+        let child_slot: Arc<Mutex<Option<Child>>> = Arc::new(Mutex::new(Some(first)));
+        let thread_stop = Arc::clone(&stop);
+        let thread_slot = Arc::clone(&child_slot);
+        let reader = thread::Builder::new()
+            .name("nf-devices-pactl".to_string())
+            .spawn(move || {
+                let mut lines = Some(BufReader::new(first_stdout));
+                let mut delay = Duration::from_secs(1);
+                let mut disconnected = false;
+                loop {
+                    if let Some(reader) = lines.take() {
+                        for line in reader.lines().map_while(Result::ok) {
+                            if let Some(event) = parse_event(&line) {
+                                if sender.send(event).is_err() {
+                                    disconnected = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(mut child) = lock_child(&thread_slot).take() {
+                        let _ = child.wait();
+                    }
+                    if disconnected || stop_requested(&thread_stop) {
+                        break;
+                    }
+                    if wait_for_stop(&thread_stop, delay) {
+                        break;
+                    }
+                    match spawn_subscribe() {
+                        Ok(mut child) => {
+                            let stdout = child.stdout.take();
+                            let mut alive = stdout.is_some();
+                            if alive {
+                                // A running server keeps `pactl subscribe` alive; one that
+                                // refuses the connection exits at once.
+                                thread::sleep(Duration::from_millis(100));
+                                alive = matches!(child.try_wait(), Ok(None));
+                            }
+                            // Check and store under the slot lock: a stop that lands
+                            // after the check still finds this child and kills it.
+                            let mut slot = lock_child(&thread_slot);
+                            if alive && !stop_requested(&thread_stop) {
+                                *slot = Some(child);
+                                drop(slot);
+                                lines = stdout.map(BufReader::new);
+                                if sender.send(DeviceEvent::Devices).is_err() {
+                                    break;
+                                }
+                                delay = Duration::from_secs(1);
+                            } else {
+                                drop(slot);
+                                let _ = child.kill();
+                                let _ = child.wait();
+                                delay = next_backoff(delay);
+                                // Check the stop flag before waiting again.
+                                if stop_requested(&thread_stop) {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            delay = next_backoff(delay);
+                        }
+                    }
+                }
+            })
+            .map_err(|error| {
+                DeviceError::Io(format!(
+                    "could not start the `pactl subscribe` reader: {error}"
+                ))
+            })?;
         Ok(DeviceMonitor::new(receiver, move || {
-            // Killing the child closes its stdout, which ends the reader thread.
-            let _ = child.kill();
-            let _ = child.wait();
+            {
+                let (flag, changed) = &*stop;
+                *flag.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+                changed.notify_all();
+            }
+            if let Some(mut child) = lock_child(&child_slot).take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            let _ = reader.join();
         }))
     }
 }
@@ -708,6 +803,16 @@ mod tests {
             vec![98304, 49152],
             "the app mixer goes above 100 % and keeps balance"
         );
+    }
+
+    #[test]
+    fn restart_backoff_grows_from_one_to_thirty_seconds() {
+        let mut delay = Duration::from_secs(1);
+        let expected = [2, 4, 8, 16, 30, 30];
+        for want in expected {
+            delay = next_backoff(delay);
+            assert_eq!(delay, Duration::from_secs(want));
+        }
     }
 
     #[test]
