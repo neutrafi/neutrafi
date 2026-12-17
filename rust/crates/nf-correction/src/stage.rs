@@ -49,6 +49,9 @@ pub struct CorrectionStage {
     bank_mix: f64,
     /// A third bank published during a fade runs after the current fade ends.
     pending_bank: Option<CorrectionBank>,
+    /// Audio has run since construction or [`reset`](Self::reset). Before
+    /// that, a new bank is adopted at once: there is no signal to fade from.
+    running: bool,
     /// 1.0 = fully corrected, 0.0 = bypassed (preamp only).
     mix: f64,
     crossfade_step: f64,
@@ -96,6 +99,7 @@ impl CorrectionStage {
             old_states: [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES],
             bank_mix: 1.0,
             pending_bank: None,
+            running: false,
             mix: if bank.enabled() { 1.0 } else { 0.0 },
             crossfade_step: crossfade_step(sample_rate),
             delay_buffer: Box::new([[0.0; DELAY_LEN]; CHANNELS]),
@@ -146,13 +150,9 @@ impl CorrectionStage {
             self.pending_bank = Some(bank);
             return;
         }
-        let silent = self
-            .states
-            .iter()
-            .all(|pair| pair.iter().all(|state| *state == BiquadState::default()));
-        if silent {
-            // Nothing has run through the old cascade yet (or it is at rest),
-            // so there is no state worth crossfading from.
+        if !self.running {
+            // Filter memory alone cannot tell: a flat bank has no stages and
+            // so no state, yet its signal still needs a fade to a new design.
             self.adopt_bank_now(bank);
             return;
         }
@@ -198,6 +198,7 @@ impl CorrectionStage {
         self.old_bank = self.bank;
         self.bank_mix = 1.0;
         self.pending_bank = None;
+        self.running = false;
         self.mix = if self.bank.enabled() { 1.0 } else { 0.0 };
         self.delay_buffer.fill([0.0; DELAY_LEN]);
         self.delay_pos = 0;
@@ -288,6 +289,7 @@ impl CorrectionStage {
         active: bool,
         targets: HeadroomTargets,
     ) -> [f32; CHANNELS] {
+        self.running = true;
         // Alignment remains active in bypass so A/B compares EQ at matched timing.
         // A Kaiser-windowed sinc gives an exact fractional delay in both
         // channels; both carry the same fixed bulk latency, so their relative
@@ -767,6 +769,25 @@ mod tests {
             transition <= normal * 1.1 + 1.0e-5,
             "bank change stepped {transition}, normal step {normal}"
         );
+    }
+
+    #[test]
+    fn a_bank_change_from_flat_fades_once_audio_runs() {
+        let design = bank_with_bands(&[(997.0, -12.0, 1.0)]);
+        let mut fresh = CorrectionStage::with_bank(CorrectionBank::flat(48_000));
+        fresh.set_bank(design);
+        assert_eq!(
+            fresh.bank_mix, 1.0,
+            "no audio yet, so the bank is adopted at once"
+        );
+
+        // A flat bank has no stages and so no filter state, but its signal
+        // still has to fade into the new design.
+        let mut stage = CorrectionStage::with_bank(CorrectionBank::flat(48_000));
+        let mut frame = 0;
+        next_sine_block(&mut stage, &mut frame);
+        stage.set_bank(bank_with_bands(&[(997.0, -12.0, 1.0)]));
+        assert_eq!(stage.bank_mix, 0.0);
     }
 
     #[test]
