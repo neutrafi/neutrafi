@@ -37,6 +37,9 @@ static void *g_ctx = NULL;
 static float *g_input = NULL;
 static float *g_output = NULL;
 static uint32_t g_max_frames = 0;
+// Aggregate input buffer of the main tap: the output device's own input
+// streams come first, so without app taps the main tap follows them.
+static uint32_t g_main_buffer = 0;
 static bool g_running = false;
 
 static NFLiveProcessListFn g_process_list_callback = NULL;
@@ -167,7 +170,10 @@ static OSStatus live_io_proc(AudioObjectID device,
         frames = app_mix(g_ctx, input_data, g_input, g_max_frames);
         if (frames == 0 || frames > g_max_frames) return noErr;
     } else {
-        const AudioBuffer *source = &input_data->mBuffers[0];
+        // Any other buffer count means the tap stream is missing; play
+        // silence rather than the output device's own input.
+        if (input_data->mNumberBuffers != g_main_buffer + 1) return noErr;
+        const AudioBuffer *source = &input_data->mBuffers[g_main_buffer];
         if (!source->mData || source->mNumberChannels != 2) return noErr;
 
         frames = (uint32_t)(source->mDataByteSize / (2 * sizeof(float)));
@@ -341,6 +347,13 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         set_error(err, err_len, "unsupported aggregate buffer size");
         return -8;
     }
+    uint32_t device_streams = 0;
+    if (nf_device_input_stream_count(output, &device_streams) != 0) {
+        cleanup_pipeline();
+        set_error(err, err_len, "cannot read output device input streams");
+        return -15;
+    }
+    g_main_buffer = device_streams;
     // Published once, before the IOProc exists; rejected layouts fail the start.
     if (nf_app_taps_publish(aggregate, output, actual_rate, err, err_len) != 0) {
         cleanup_pipeline();

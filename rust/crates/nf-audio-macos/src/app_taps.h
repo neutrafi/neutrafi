@@ -30,6 +30,8 @@ void nf_live_set_app_taps(const uint32_t *objects, const uint32_t *lengths, uint
 void nf_app_taps_clear_plan(void);
 // Create one private stereo tap per staged app and append its aggregate entry.
 int nf_app_taps_create(NSMutableArray *tap_list, char *err, size_t err_len);
+// Input stream count of the output device itself; 0 on success.
+int nf_device_input_stream_count(AudioObjectID device, uint32_t *out);
 // Wait for the aggregate input layout and publish it; no-op without app taps.
 int nf_app_taps_publish(AudioObjectID aggregate, AudioObjectID output, double sample_rate,
                         char *err, size_t err_len);

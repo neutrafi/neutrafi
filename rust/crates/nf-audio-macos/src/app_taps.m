@@ -126,7 +126,7 @@ static uint32_t read_input_streams(AudioObjectID device, NFInputStream *out, uin
 // Input stream count of the output device itself. Its streams come first in
 // the aggregate before the tap streams, and a loopback device such as
 // BlackHole may carry stereo float input streams that look like taps.
-static int read_input_stream_count(AudioObjectID device, uint32_t *out) {
+int nf_device_input_stream_count(AudioObjectID device, uint32_t *out) {
     AudioObjectPropertyAddress address = {
         kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain
     };
@@ -145,7 +145,7 @@ int nf_app_taps_publish(AudioObjectID aggregate, AudioObjectID output, double sa
         return -1;
     }
     uint32_t device_streams = 0;
-    if (read_input_stream_count(output, &device_streams) != 0 ||
+    if (nf_device_input_stream_count(output, &device_streams) != 0 ||
         device_streams > NF_MAX_INPUT_STREAMS) {
         app_error(err, err_len, "cannot read output device input streams");
         return -1;

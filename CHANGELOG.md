@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On macOS, Correction on an output that has its own inputs, such as an audio interface or BlackHole, no longer plays that device's input or silence instead of system audio when no app has its own level.
 - On macOS, per-app levels and mute now work when the output is a loopback device such as BlackHole or runs at a different sample rate from the tap (48 kHz against a 96 kHz output), so boosted apps reach the limiter.
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
 - The phone profile sheet now says it switches the active profile and its correction, which matches the profile switch command; it does not claim to switch the output or target.
