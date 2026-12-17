@@ -52,11 +52,19 @@ describe('settings panels', () => {
     expect(screen.getByTestId('about-third-party').children.length).toBeGreaterThan(0)
   })
 
-  it('HUD describes the compact bar and no unavailable note', () => {
+  it('HUD describes the compact bar and turns the OSD off', async () => {
+    const user = userEvent.setup()
     render(<HudPanel />)
     expect(screen.getByTestId('hud-style')).toHaveTextContent('Compact bar')
     expect(screen.queryByText(/not available/)).toBeNull()
     expect(screen.queryByRole('radio')).toBeNull()
+    const toggle = screen.getByTestId('osd-switch')
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await user.click(toggle)
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'))
+    const stored = JSON.parse(window.localStorage.getItem('neutrafi.mock.config.v1') ?? '{}')
+    expect(stored.hud?.osd).toBe(false)
   })
 
   it('Privacy asks for confirmation before clearing measurement data', async () => {

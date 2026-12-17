@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Settings › HUD turns the volume display off or on. The preference is `osd` under `[hud]` in `config.toml`, on by default, and applies live.
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
 - The profile chip shows how long ago a room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.
 - A room target library for speaker correction: research and standards cards with their sources, Pro curves, two-curve compare, Bass and Treble fine-tune, Night and Dialogue add-ons and up to 16 saved targets. Choose it in the survey or switch it later on the Sound page without measuring again. Saved targets are also in the menu bar's Target submenu and on the phone's target step.

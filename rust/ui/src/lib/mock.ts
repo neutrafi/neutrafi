@@ -94,6 +94,7 @@ function loadMockConfig(): UserConfig {
         outputs: { ...defaults.outputs, ...stored.outputs },
         volume_keys: { ...defaults.volume_keys, ...stored.volume_keys },
         apps: { ...defaults.apps, ...stored.apps },
+        hud: { ...defaults.hud, ...stored.hud },
         window: { ...defaults.window, ...stored.window },
         shortcuts: { ...defaults.shortcuts, ...stored.shortcuts },
       }
@@ -1053,6 +1054,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
           break
         case 'apps':
           next.apps = { ...next.apps, ...(value as unknown as UserConfig['apps']) }
+          break
+        case 'hud':
+          next.hud = { ...next.hud, ...(value as unknown as UserConfig['hud']) }
           break
         case 'window':
           next.window = { ...next.window, ...(value as unknown as UserConfig['window']) }

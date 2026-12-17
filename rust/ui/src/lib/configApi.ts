@@ -4,7 +4,7 @@ import type { ConfigSnapshot } from './configTypes'
 export const CONFIG_EVENT = 'config://changed'
 
 export type ConfigSection =
-  'appearance' | 'general' | 'outputs' | 'volume_keys' | 'apps' | 'window' | 'shortcuts'
+  'appearance' | 'general' | 'outputs' | 'volume_keys' | 'apps' | 'hud' | 'window' | 'shortcuts'
 
 /** Read the preferences file, its path and any current problem. */
 export function getConfig(): Promise<ConfigSnapshot> {

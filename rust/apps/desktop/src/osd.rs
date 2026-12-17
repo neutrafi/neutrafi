@@ -3,6 +3,7 @@
 //! never takes focus or activates Neutrafi. The React view
 //! (`index.html?view=osd`) renders from `volume://changed`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -22,6 +23,7 @@ pub const FADE_EVENT: &str = "volume://fade";
 const FADE_AFTER: Duration = Duration::from_millis(200);
 
 static POKE: OnceLock<Sender<()>> = OnceLock::new();
+static ENABLED: AtomicBool = AtomicBool::new(true);
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -34,6 +36,7 @@ extern "C" {
 /// Create the hidden OSD window and its show/hide thread. Call from setup
 /// (main thread).
 pub fn install(app: &App) -> tauri::Result<()> {
+    set_enabled(crate::config::manager(app.handle()).config().hud.osd);
     let window =
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html?view=osd".into()))
             .title("Neutrafi volume")
@@ -97,8 +100,16 @@ pub fn install(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Turn the volume display on or off. A volume change does not show it while off.
+pub fn set_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Relaxed);
+}
+
 /// Show the OSD (or keep it up) after a volume change.
 pub fn poke() {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
     if let Some(sender) = POKE.get() {
         let _ = sender.send(());
     }

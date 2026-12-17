@@ -28,6 +28,10 @@ export interface GeneralConfig {
   launch_at_login: boolean
 }
 
+export interface HudConfig {
+  osd: boolean
+}
+
 export interface PriorityOutput {
   name: string
   id?: string
@@ -65,6 +69,7 @@ export interface UserConfig {
   outputs: OutputsConfig
   volume_keys: VolumeKeysConfig
   apps: AppsConfig
+  hud: HudConfig
   window: WindowConfig
   shortcuts: Record<string, string>
 }
@@ -118,6 +123,7 @@ export function defaultUserConfig(): UserConfig {
       hidden_apps: [],
       excluded_apps: [],
     },
+    hud: { osd: true },
     window: { ...DEFAULT_WINDOW_CONFIG },
     shortcuts: {},
   }

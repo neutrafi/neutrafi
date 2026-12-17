@@ -51,6 +51,12 @@ fallback = "priority"
 priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builtin-output" }]
 ```
 
+### `[hud]`
+
+| Key | Default | Allowed values |
+| --- | --- | --- |
+| `osd` | `true` | Boolean. Shows the volume display at the bottom of the screen when the output or volume changes |
+
 ### `[window]`
 
 | Key | Default | Allowed values |
@@ -99,7 +105,7 @@ Queries, `tools` and flags that are not an action are refused; `quit` is allowed
 
 The app reads the file again and saves only the values that changed since it last loaded, so edits already on disk are kept. Comments, key order and unknown keys stay in the file. Settings › General lists unknown keys as a warning, so a typing mistake is easy to spot. Saves are atomic, keep the file's permissions and keep a symlink by writing to its target.
 
-Valid hand edits apply live: the theme changes in every open window, ducking, pinned, hidden and excluded apps reach the Apps list and the audio engine, volume keys turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
+Valid hand edits apply live: the theme changes in every open window, ducking, pinned, hidden and excluded apps reach the Apps list and the audio engine, volume keys and the volume display turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
 
 ## Invalid files
 

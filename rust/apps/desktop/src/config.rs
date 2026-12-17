@@ -65,6 +65,10 @@ hidden_apps = []
 # Apps that skip Correction. Each entry has a name and identifier.
 excluded_apps = []
 
+[hud]
+# Show the volume display at the bottom of the screen when the output or volume changes.
+osd = true
+
 [window]
 # "neutrafi" (our own, the default) or "system" (the native title bar of the operating system).
 title_bar = "neutrafi"
@@ -310,6 +314,11 @@ impl<'de> Deserialize<'de> for ShortcutsConfig {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct HudConfig {
+    pub osd: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WindowConfig {
     pub title_bar: TitleBarMode,
     pub buttons: WindowButtons,
@@ -324,6 +333,7 @@ pub struct UserConfig {
     pub outputs: OutputsConfig,
     pub volume_keys: VolumeKeysConfig,
     pub apps: AppsConfig,
+    pub hud: HudConfig,
     pub window: WindowConfig,
     pub shortcuts: ShortcutsConfig,
 }
@@ -361,6 +371,7 @@ defaults!(AppsConfig {
     hidden_apps: Vec::new(),
     excluded_apps: Vec::new()
 });
+defaults!(HudConfig { osd: true });
 defaults!(WindowConfig {
     title_bar: TitleBarMode::Neutrafi,
     buttons: WindowButtons::Auto
@@ -372,6 +383,7 @@ defaults!(UserConfig {
     outputs: OutputsConfig::default(),
     volume_keys: VolumeKeysConfig::default(),
     apps: AppsConfig::default(),
+    hud: HudConfig::default(),
     window: WindowConfig::default(),
     shortcuts: ShortcutsConfig::default(),
 });
@@ -1250,6 +1262,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::device_commands::apply_apps_config(app, &config.apps);
     crate::shortcuts::apply_config(app, &config.shortcuts);
     crate::launch_at_login::apply_config(app, config.general.launch_at_login);
+    crate::osd::set_enabled(config.hud.osd);
     crate::window_chrome::apply(app, &config.window);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
@@ -1269,6 +1282,7 @@ fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSnapshot) {
             "general" => {
                 crate::launch_at_login::apply_config(app, snapshot.config.general.launch_at_login)
             }
+            "hud" => crate::osd::set_enabled(snapshot.config.hud.osd),
             "window" => crate::window_chrome::apply(app, &snapshot.config.window),
             _ => {}
         }
@@ -1436,6 +1450,22 @@ mod tests {
         assert!(snapshot.config.outputs.follow_system_output);
         assert!(snapshot.config.volume_keys.enabled);
         assert_eq!(snapshot.config.apps.duck_level, 35);
+    }
+
+    #[test]
+    fn hud_osd_defaults_on_and_round_trips() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "version = 1\n[hud]\nosd = false\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+        assert!(manager.config().hud.osd == false);
+        manager
+            .set_section("hud", &serde_json::json!({ "osd": true }))
+            .expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("[hud]\nosd = true"), "{saved}");
+        assert!(ConfigManager::open(path).config().hud.osd);
+        assert!(UserConfig::default().hud.osd);
     }
 
     #[test]
