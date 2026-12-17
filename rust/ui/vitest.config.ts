@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
+  // One config for all files: the phone app's own extends a package that only its install has.
+  tsconfig: './tsconfig.json',
   plugins: [react()],
   resolve: {
     alias: {
