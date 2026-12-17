@@ -98,7 +98,7 @@ pub struct ToneBank {
     /// User parametric bands, applied after the graphic stage.
     stages: [Stage; MAX_PARAMETRIC_BANDS],
     stage_count: usize,
-    preamp_linear: f32,
+    preamp_linear: f64,
     sample_rate: u32,
     build_id: u64,
 }
@@ -222,7 +222,12 @@ impl ToneBank {
         (index < self.stage_count).then(|| self.stages[index])
     }
 
+    #[cfg(test)]
     pub fn preamp_linear(&self) -> f32 {
+        self.preamp_linear as f32
+    }
+
+    fn preamp_gain(&self) -> f64 {
         self.preamp_linear
     }
 
@@ -276,7 +281,7 @@ impl ToneBank {
         graphic: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
     ) -> f32 {
         let mut total = if self.preamp_linear > 0.0 {
-            20.0 * self.preamp_linear.log10()
+            (20.0 * self.preamp_linear.log10()) as f32
         } else {
             -120.0
         };
@@ -300,8 +305,9 @@ impl ToneBank {
         graphic: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
     ) -> f32 {
         let sample_rate = self.sample_rate as f32;
-        let mut total =
-            preamp_db(self.preamp_linear) + graphic_db(graphic, sample_rate, frequency_hz);
+        let mut total = (preamp_db(self.preamp_linear)
+            + f64::from(graphic_db(graphic, sample_rate, frequency_hz)))
+            as f32;
         for stage in self.stages.iter().take(self.stage_count) {
             if stage.channel.applies_to(channel) {
                 total += stage.coeffs.response_db(frequency_hz, sample_rate);
@@ -324,7 +330,7 @@ fn graphic_db(
 }
 
 /// A linear preamp expressed in dB, with the same floor as `response_with`.
-fn preamp_db(preamp_linear: f32) -> f32 {
+fn preamp_db(preamp_linear: f64) -> f64 {
     if preamp_linear > 0.0 {
         20.0 * preamp_linear.log10()
     } else {
@@ -540,8 +546,7 @@ struct BiquadState {
 
 impl BiquadState {
     #[inline]
-    fn process(&mut self, input: f32, coeffs: &BiquadCoeffs) -> f32 {
-        let input = f64::from(input);
+    fn process(&mut self, input: f64, coeffs: &BiquadCoeffs) -> f64 {
         let output = coeffs.b0 * input + self.z1;
         if !output.is_finite() {
             // A non-finite result can only come from an overflowing state;
@@ -553,7 +558,7 @@ impl BiquadState {
 
         self.z1 = flush_subnormal(coeffs.b1 * input - coeffs.a1 * output + self.z2);
         self.z2 = flush_subnormal(coeffs.b2 * input - coeffs.a2 * output);
-        output as f32
+        output
     }
 }
 
@@ -648,22 +653,22 @@ pub struct MonitorProcessor {
     previous_graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     /// 0.0 = only previous tone, 1.0 = only current tone (no fade active).
-    tone_mix: f32,
+    tone_mix: f64,
     /// Newest tone published during a fade; starts a fade when this one ends.
     tone_pending: Option<ToneBank>,
     /// 1.0 = correction active, 0.0 = bypassed. Ramped over the same
     /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
-    graphic_mix: f32,
-    graphic_step: f32,
+    graphic_mix: f64,
+    graphic_step: f64,
     /// Automatic headroom targets in linear gain, from the adopted [`BankSet`]:
     /// `[dry, active, bypass]`. Unity when headroom is off or nothing overshoots.
-    auto_linear: [f32; 3],
+    auto_linear: [f64; 3],
     /// Smoothed headroom gains: the dry branch's corrected side, the active wet
     /// branch and the bypass wet branch. Each ramps toward its fixed target over
     /// [`BYPASS_CROSSFADE_MS`], so a change in headroom never steps the output.
-    head_dry: f32,
-    head_active: f32,
-    head_bypass: f32,
+    head_dry: f64,
+    head_active: f64,
+    head_bypass: f64,
     meter: Arc<MeterState>,
 }
 
@@ -860,7 +865,7 @@ impl MonitorProcessor {
 
         let preamp = db_to_gain(settings.preamp_db);
         let wet = if settings.dry_wet.is_finite() {
-            settings.dry_wet.clamp(0.0, 1.0)
+            f64::from(settings.dry_wet.clamp(0.0, 1.0))
         } else {
             0.0
         };
@@ -890,8 +895,8 @@ impl MonitorProcessor {
         let mut peak_r = 0.0_f32;
 
         for frame in 0..frames {
-            let input_l = sanitize(left[frame]);
-            let input_r = sanitize(right[frame]);
+            let input_l = f64::from(sanitize(left[frame]));
+            let input_r = f64::from(sanitize(right[frame]));
             graphic_mix = approach(graphic_mix, graphic_target, step);
             head_dry = approach(head_dry, dry_target, step);
             head_active = approach(head_active, active_target, step);
@@ -990,13 +995,13 @@ fn tone_frame(
     graphic_correction_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_tone_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_summed_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    input_l: f32,
-    input_r: f32,
-    graphic_mix: f32,
-    head_dry: f32,
-    head_active: f32,
-    head_bypass: f32,
-) -> (f32, f32, f32, f32) {
+    input_l: f64,
+    input_r: f64,
+    graphic_mix: f64,
+    head_dry: f64,
+    head_active: f64,
+    head_bypass: f64,
+) -> (f64, f64, f64, f64) {
     // Dry branch: the corrected signal, which carries the correction's
     // graphic gain at each centre but not the target or user gain. While
     // the correction is bypassed it falls back to the uncorrected input,
@@ -1021,8 +1026,8 @@ fn tone_frame(
     // it is the target and user gains alone; active it is the summed
     // biquad per centre. Both run every frame, so the crossfade moves
     // between two live filters rather than restarting one.
-    let wet_in_l = input_l * bank.preamp_linear();
-    let wet_in_r = input_r * bank.preamp_linear();
+    let wet_in_l = input_l * bank.preamp_gain();
+    let wet_in_r = input_r * bank.preamp_gain();
     let tone_l = run_graphic(graphic_tone_states, &bank.graphic_tone, 0, wet_in_l) * head_bypass;
     let tone_r = run_graphic(graphic_tone_states, &bank.graphic_tone, 1, wet_in_r) * head_bypass;
     let summed_l =
@@ -1045,7 +1050,7 @@ fn tone_frame(
 
 /// Step `current` toward `target` by at most `step`.
 #[inline]
-fn approach(current: f32, target: f32, step: f32) -> f32 {
+fn approach(current: f64, target: f64, step: f64) -> f64 {
     if current < target {
         (current + step).min(target)
     } else if current > target {
@@ -1061,8 +1066,8 @@ fn run_graphic(
     states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     coeffs: &[BiquadCoeffs; GRAPHIC_BAND_COUNT],
     channel: usize,
-    input: f32,
-) -> f32 {
+    input: f64,
+) -> f64 {
     let mut value = input;
     for (state, coeff) in states.iter_mut().zip(coeffs.iter()) {
         value = state[channel].process(value, coeff);
@@ -1072,9 +1077,9 @@ fn run_graphic(
 
 /// Per-sample ramp length for the graphic crossfade. Matches the correction
 /// stage so both switch over the same 10 ms.
-fn crossfade_step(sample_rate: u32) -> f32 {
+fn crossfade_step(sample_rate: u32) -> f64 {
     let samples = (sample_rate as f32 * BYPASS_CROSSFADE_MS / 1_000.0).max(1.0);
-    1.0 / samples
+    1.0 / f64::from(samples)
 }
 
 fn validate_sample_rate(sample_rate: u32) -> Result<(), nf_eq::EqError> {
@@ -1085,9 +1090,9 @@ fn validate_sample_rate(sample_rate: u32) -> Result<(), nf_eq::EqError> {
     }
 }
 
-fn db_to_gain(db: f32) -> f32 {
+fn db_to_gain(db: f32) -> f64 {
     if db.is_finite() {
-        10.0_f32.powf(db / 20.0)
+        10.0_f64.powf(f64::from(db) / 20.0)
     } else {
         1.0
     }
@@ -1114,12 +1119,13 @@ fn sanitize(value: f32) -> f32 {
 }
 
 #[inline]
-fn finalize(value: f32) -> f32 {
+fn finalize(value: f64) -> f32 {
     if value.is_finite() {
-        if value.is_subnormal() {
-            0.0
+        let out = value as f32;
+        if out.is_finite() && !out.is_subnormal() {
+            out
         } else {
-            value
+            0.0
         }
     } else {
         0.0
@@ -1525,8 +1531,13 @@ mod tests {
     #[test]
     fn nan_and_infinite_inputs_become_silence_without_poisoning_state() {
         let mut processor = processor_with(&peaking(1_000.0, 6.0));
-        let mut left = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::NAN];
-        let mut right = vec![f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::NAN];
+        let mut left = vec![
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MIN_POSITIVE / 2.0,
+        ];
+        let mut right = left.clone();
 
         processor.process_block(&mut left, &mut right, &MonitorSettings::default());
 
@@ -1748,6 +1759,108 @@ mod tests {
         let bank = ToneBank::flat(48_000);
         for frequency in [20.0, 100.0, 1_000.0, 10_000.0, 20_000.0] {
             assert!(bank.response_db(frequency).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn tone_cascade_keeps_f64_precision_between_stages() {
+        let eq = GlobalEq {
+            preamp_db: -2.0,
+            graphic: nf_eq::GraphicEq {
+                enabled: true,
+                bands_db: vec![-1.5, -2.0, -1.0, -3.0, -2.5, -1.0, -2.0, -3.5, -1.5, -2.0],
+            },
+            parametric: nf_eq::ParametricEq {
+                enabled: true,
+                bands: (0..MAX_PARAMETRIC_BANDS)
+                    .map(|index| ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 30.0 * 2.0_f32.powf(index as f32 * 0.55),
+                        gain_db: -2.0 - (index % 5) as f32,
+                        q: 4.0,
+                        channel: match index % 3 {
+                            0 => Channel::Left,
+                            1 => Channel::Right,
+                            _ => Channel::Both,
+                        },
+                    })
+                    .collect(),
+            },
+            ..GlobalEq::default()
+        };
+        let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
+        let mut processor = MonitorProcessor::new(48_000);
+        processor.set_banks(
+            BankSet::new(CorrectionCoreBank::flat(48_000), tone, false).with_auto_headroom(false),
+        );
+
+        let frames = 1_024;
+        let mut input = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let value = 0.05 * ((frame as f32 * 0.011).sin() + (frame as f32 * 0.29).sin());
+            input[frame * 2] = value;
+            input[frame * 2 + 1] = -value;
+        }
+        let mut left: Vec<f32> = input.iter().step_by(2).copied().collect();
+        let mut right: Vec<f32> = input.iter().skip(1).step_by(2).copied().collect();
+        process_settled(
+            &mut processor,
+            &mut left,
+            &mut right,
+            &MonitorSettings::default(),
+        );
+
+        let preamp = tone.preamp_gain();
+        let mut stages = Vec::new();
+        for (index, gain) in eq.graphic.bands_db.iter().enumerate() {
+            if gain.abs() >= 0.0001 {
+                stages.push((
+                    BiquadCoeffs::new(
+                        FilterKind::Peaking,
+                        48_000.0,
+                        GRAPHIC_FREQUENCIES_HZ[index],
+                        *gain,
+                        1.0,
+                    ),
+                    Channel::Both,
+                ));
+            }
+        }
+        for band in &eq.parametric.bands {
+            stages.push((
+                BiquadCoeffs::new(band.kind, 48_000.0, band.frequency_hz, band.gain_db, band.q),
+                band.channel,
+            ));
+        }
+        let mut states = [
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+        ];
+        for frame in 0..frames {
+            for channel in 0..2 {
+                let mut value = f64::from(input[frame * 2 + channel]) * preamp;
+                for (state, (coeffs, stage_channel)) in
+                    states[channel].iter_mut().zip(stages.iter())
+                {
+                    if stage_channel.applies_to(channel) {
+                        let output = coeffs.b0 * value + state.0;
+                        state.0 = coeffs.b1 * value - coeffs.a1 * output + state.1;
+                        state.1 = coeffs.b2 * value - coeffs.a2 * output;
+                        value = output;
+                    }
+                }
+                let actual = if channel == 0 {
+                    left[frame]
+                } else {
+                    right[frame]
+                };
+                assert_eq!(
+                    actual.to_bits(),
+                    finalize(value).to_bits(),
+                    "frame {frame} channel {channel}"
+                );
+            }
         }
     }
 

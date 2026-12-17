@@ -1,8 +1,6 @@
 //! Allocation-free stereo correction stage with ramped bypass.
 
-use crate::bank::{
-    CorrectionBank, FRACTIONAL_DELAY_HALF, FRACTIONAL_DELAY_TAPS, MAX_CORRECTION_STAGES,
-};
+use crate::bank::{CorrectionBank, FRACTIONAL_DELAY_TAPS, MAX_CORRECTION_STAGES};
 use crate::settings::CorrectionError;
 
 /// Bypass/enable ramp length. 10 ms is long enough to hide the step at low
@@ -20,8 +18,7 @@ struct BiquadState {
 
 impl BiquadState {
     #[inline]
-    fn process(&mut self, input: f32, coeffs: &nf_eq::BiquadCoeffs) -> f32 {
-        let input = f64::from(input);
+    fn process(&mut self, input: f64, coeffs: &nf_eq::BiquadCoeffs) -> f64 {
         let output = coeffs.b0 * input + self.z1;
         if !output.is_finite() {
             self.z1 = 0.0;
@@ -30,7 +27,7 @@ impl BiquadState {
         }
         self.z1 = flush_subnormal(coeffs.b1 * input - coeffs.a1 * output + self.z2);
         self.z2 = flush_subnormal(coeffs.b2 * input - coeffs.a2 * output);
-        output as f32
+        output
     }
 }
 
@@ -49,12 +46,12 @@ pub struct CorrectionStage {
     old_bank: CorrectionBank,
     old_states: [[BiquadState; CHANNELS]; MAX_CORRECTION_STAGES],
     /// 0.0 = only old bank, 1.0 = only new bank (no fade active).
-    bank_mix: f32,
+    bank_mix: f64,
     /// A third bank published during a fade runs after the current fade ends.
     pending_bank: Option<CorrectionBank>,
     /// 1.0 = fully corrected, 0.0 = bypassed (preamp only).
-    mix: f32,
-    crossfade_step: f32,
+    mix: f64,
+    crossfade_step: f64,
     delay_buffer: Box<[[f32; DELAY_LEN]; CHANNELS]>,
     delay_pos: usize,
     delay_from: [f32; CHANNELS],
@@ -63,19 +60,19 @@ pub struct CorrectionStage {
     delay_to_whole: [usize; CHANNELS],
     delay_from_taps: [[f32; FRACTIONAL_DELAY_TAPS]; CHANNELS],
     delay_to_taps: [[f32; FRACTIONAL_DELAY_TAPS]; CHANNELS],
-    delay_mix: f32,
+    delay_mix: f64,
     /// Smoothed whole-chain headroom gain (linear) of each branch: the
     /// corrected side and the bypassed side. They are applied before the
     /// bypass crossfade, so each gain fades together with its own branch.
-    head_active: f32,
-    head_bypass: f32,
+    head_active: f64,
+    head_bypass: f64,
 }
 
 /// Linear targets for the two branch headroom gains.
 #[derive(Clone, Copy)]
 struct HeadroomTargets {
-    active: f32,
-    bypass: f32,
+    active: f64,
+    bypass: f64,
 }
 
 impl CorrectionStage {
@@ -305,7 +302,7 @@ impl CorrectionStage {
             self.delay_to_taps = *self.bank.delay_taps();
             self.delay_mix = 0.0;
         }
-        let mut aligned = [0.0; CHANNELS];
+        let mut aligned = [0.0_f64; CHANNELS];
         for (channel, sample) in aligned.iter_mut().enumerate() {
             self.delay_buffer[channel][self.delay_pos] = sanitize(input[channel]);
             let new = read_delay(
@@ -339,12 +336,16 @@ impl CorrectionStage {
         self.head_active = approach(self.head_active, targets.active, self.crossfade_step);
         self.head_bypass = approach(self.head_bypass, targets.bypass, self.crossfade_step);
         let (head_active, head_bypass) = (self.head_active, self.head_bypass);
-        let mut new_output = [0.0_f32; CHANNELS];
+        let mut new_output = [0.0_f64; CHANNELS];
         let stages = self.bank.stages();
         let states = &mut self.states;
-        let preamp = self.bank.preamp_linear();
+        let preamp = self.bank.preamp_gain();
         for (channel, slot) in new_output.iter_mut().enumerate() {
-            let input = sanitize(input[channel]);
+            let input = if input[channel].is_finite() {
+                input[channel]
+            } else {
+                0.0
+            };
             let mut filtered = input;
             for (stage_index, stage) in stages.iter().enumerate() {
                 if stage.channel.applies_to(channel) {
@@ -353,15 +354,19 @@ impl CorrectionStage {
             }
             let bypass_side = input * head_bypass;
             let mixed = bypass_side + mix * (filtered * head_active - bypass_side);
-            *slot = finalize(mixed * preamp);
+            *slot = mixed * preamp;
         }
         if self.bank_mix < 1.0 {
-            let mut old_output = [0.0_f32; CHANNELS];
+            let mut old_output = [0.0_f64; CHANNELS];
             let old_stages = self.old_bank.stages();
             let old_states = &mut self.old_states;
-            let old_preamp = self.old_bank.preamp_linear();
+            let old_preamp = self.old_bank.preamp_gain();
             for (channel, slot) in old_output.iter_mut().enumerate() {
-                let input = sanitize(input[channel]);
+                let input = if input[channel].is_finite() {
+                    input[channel]
+                } else {
+                    0.0
+                };
                 let mut filtered = input;
                 for (stage_index, stage) in old_stages.iter().enumerate() {
                     if stage.channel.applies_to(channel) {
@@ -371,7 +376,7 @@ impl CorrectionStage {
                 }
                 let bypass_side = input * head_bypass;
                 let mixed = bypass_side + mix * (filtered * head_active - bypass_side);
-                *slot = finalize(mixed * old_preamp);
+                *slot = mixed * old_preamp;
             }
             let alpha = self.bank_mix;
             for channel in 0..CHANNELS {
@@ -386,7 +391,7 @@ impl CorrectionStage {
                 }
             }
         }
-        new_output
+        [finalize(new_output[0]), finalize(new_output[1])]
     }
 }
 
@@ -398,18 +403,18 @@ fn read_delay(
     position: usize,
     whole: usize,
     taps: &[f32; FRACTIONAL_DELAY_TAPS],
-) -> f32 {
+) -> f64 {
     let mut index = (position + DELAY_LEN - whole % DELAY_LEN) % DELAY_LEN;
-    let mut value = 0.0_f32;
+    let mut value = 0.0_f64;
     for tap in taps {
-        value += tap * buffer[index];
+        value += f64::from(*tap) * f64::from(buffer[index]);
         index = if index == 0 { DELAY_LEN - 1 } else { index - 1 };
     }
     value
 }
 
 #[inline]
-fn approach(current: f32, target: f32, step: f32) -> f32 {
+fn approach(current: f64, target: f64, step: f64) -> f64 {
     if current < target {
         (current + step).min(target)
     } else if current > target {
@@ -419,17 +424,17 @@ fn approach(current: f32, target: f32, step: f32) -> f32 {
     }
 }
 
-fn db_to_gain(db: f32) -> f32 {
+fn db_to_gain(db: f32) -> f64 {
     if db.is_finite() {
-        10.0_f32.powf(db / 20.0)
+        10.0_f64.powf(f64::from(db) / 20.0)
     } else {
         1.0
     }
 }
 
-fn crossfade_step(sample_rate: u32) -> f32 {
+fn crossfade_step(sample_rate: u32) -> f64 {
     let samples = (sample_rate as f32 * BYPASS_CROSSFADE_MS / 1_000.0).max(1.0);
-    1.0 / samples
+    1.0 / f64::from(samples)
 }
 
 #[inline]
@@ -451,12 +456,13 @@ fn sanitize(value: f32) -> f32 {
 }
 
 #[inline]
-fn finalize(value: f32) -> f32 {
+fn finalize(value: f64) -> f32 {
     if value.is_finite() {
-        if value.is_subnormal() {
-            0.0
+        let out = value as f32;
+        if out.is_finite() && !out.is_subnormal() {
+            out
         } else {
-            value
+            0.0
         }
     } else {
         0.0
@@ -466,6 +472,7 @@ fn finalize(value: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bank::FRACTIONAL_DELAY_HALF;
     use crate::settings::{CorrectionSettings, CorrectionSource};
     use nf_eq::{Channel, FilterKind, ParametricBand};
 
@@ -798,6 +805,92 @@ mod tests {
             transition <= normal * 1.1 + 1.0e-5,
             "third bank stepped {transition}, normal step {normal}"
         );
+    }
+
+    #[test]
+    fn cascade_keeps_f64_precision_between_stages() {
+        let bands: Vec<ParametricBand> = (0..16)
+            .map(|index| ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 25.0 * 2.0_f32.powf(index as f32 * 0.55),
+                gain_db: -3.0 - (index % 4) as f32,
+                q: 3.0,
+                channel: match index % 3 {
+                    0 => Channel::Left,
+                    1 => Channel::Right,
+                    _ => Channel::Both,
+                },
+            })
+            .collect();
+        let settings = CorrectionSettings {
+            enabled: true,
+            source: CorrectionSource::Room,
+            bands: bands.clone(),
+            preamp_db: 0.0,
+        };
+        let bank = CorrectionBank::from_settings(48_000, &settings).expect("bank");
+        let mut stage = CorrectionStage::with_bank(bank);
+        assert_eq!(stage.bank().preamp_db(), 0.0);
+
+        let frames = 1_024;
+        let latency = FRACTIONAL_DELAY_HALF;
+        let mut interleaved = vec![0.0_f32; (frames + 2 * latency) * 2];
+        let mut input = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            for channel in 0..2 {
+                let value = 0.05
+                    * ((frame as f32 * 0.013).sin()
+                        + (frame as f32 * (0.3 + channel as f32)).sin());
+                input[frame * 2 + channel] = value;
+                interleaved[(frame + latency) * 2 + channel] = value;
+            }
+        }
+        stage
+            .process_interleaved(&mut interleaved, false)
+            .expect("process");
+
+        let stages: Vec<_> = bands
+            .iter()
+            .map(|band| {
+                (
+                    nf_eq::BiquadCoeffs::new(
+                        band.kind,
+                        48_000.0,
+                        band.frequency_hz,
+                        band.gain_db,
+                        band.q,
+                    ),
+                    band.channel,
+                )
+            })
+            .collect();
+        let mut states = [
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+        ];
+        for frame in 0..frames {
+            for channel in 0..2 {
+                let mut value = f64::from(input[frame * 2 + channel]);
+                for (state, (coeffs, stage_channel)) in
+                    states[channel].iter_mut().zip(stages.iter())
+                {
+                    if stage_channel.applies_to(channel) {
+                        let output = coeffs.b0 * value + state.0;
+                        state.0 = coeffs.b1 * value - coeffs.a1 * output + state.1;
+                        state.1 = coeffs.b2 * value - coeffs.a2 * output;
+                        value = output;
+                    }
+                }
+                let expected = value as f32;
+                let actual = interleaved[(frame + 2 * latency) * 2 + channel];
+                assert_eq!(
+                    actual.to_bits(),
+                    expected.to_bits(),
+                    "frame {frame} channel {channel}"
+                );
+            }
+        }
     }
 
     #[test]

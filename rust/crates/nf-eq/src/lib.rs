@@ -317,12 +317,38 @@ struct BiquadState {
 
 impl BiquadState {
     #[inline]
-    fn process(&mut self, input: f32, c: &BiquadCoeffs) -> f32 {
-        let input = f64::from(input);
+    fn process(&mut self, input: f64, c: &BiquadCoeffs) -> f64 {
         let output = c.b0 * input + self.z1;
-        self.z1 = c.b1 * input - c.a1 * output + self.z2;
-        self.z2 = c.b2 * input - c.a2 * output;
-        output as f32
+        if !output.is_finite() {
+            self.z1 = 0.0;
+            self.z2 = 0.0;
+            return 0.0;
+        }
+        self.z1 = flush_subnormal(c.b1 * input - c.a1 * output + self.z2);
+        self.z2 = flush_subnormal(c.b2 * input - c.a2 * output);
+        output
+    }
+}
+
+#[inline]
+fn flush_subnormal(value: f64) -> f64 {
+    if value.is_subnormal() {
+        0.0
+    } else {
+        value
+    }
+}
+
+#[inline]
+fn finalize_sample(value: f64) -> f32 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let out = value as f32;
+    if out.is_finite() && !out.is_subnormal() {
+        out
+    } else {
+        0.0
     }
 }
 
@@ -549,7 +575,7 @@ pub struct EqEngine {
     sample_rate: f32,
     channels: usize,
     settings: GlobalEq,
-    preamp_linear: f32,
+    preamp_linear: f64,
     stages: Vec<Stage>,
     clipped_samples: u64,
 }
@@ -633,7 +659,7 @@ impl EqEngine {
     fn rebuild(&mut self) {
         let mut stages = Vec::new();
         if self.settings.enabled {
-            self.preamp_linear = 10.0_f32.powf(self.settings.preamp_db / 20.0);
+            self.preamp_linear = 10.0_f64.powf(f64::from(self.settings.preamp_db) / 20.0);
             if self.settings.graphic.enabled {
                 for (index, gain) in self.settings.graphic.bands_db.iter().enumerate() {
                     if gain.abs() < 0.0001 {
@@ -688,7 +714,8 @@ impl EqEngine {
         if !self.settings.enabled || self.stages.is_empty() {
             if self.settings.enabled && self.preamp_linear != 1.0 {
                 for sample in samples.iter_mut() {
-                    *sample *= self.preamp_linear;
+                    let value = finalize_sample(f64::from(*sample) * self.preamp_linear);
+                    *sample = value;
                 }
             }
             return Ok(());
@@ -696,7 +723,13 @@ impl EqEngine {
 
         for frame in samples.chunks_exact_mut(self.channels) {
             for (channel_index, sample) in frame.iter_mut().enumerate() {
-                let mut value = *sample * self.preamp_linear;
+                let input = f64::from(*sample);
+                let mut value = if input.is_finite() && !input.is_subnormal() {
+                    input
+                } else {
+                    0.0
+                };
+                value *= self.preamp_linear;
                 for stage in &mut self.stages {
                     if stage.channel.applies_to(channel_index) {
                         value = stage.states[channel_index].process(value, &stage.coeffs);
@@ -712,7 +745,8 @@ impl EqEngine {
                     value = -1.0;
                     self.clipped_samples = self.clipped_samples.saturating_add(1);
                 }
-                *sample = value;
+                let out = finalize_sample(value);
+                *sample = out;
             }
         }
         Ok(())
@@ -724,7 +758,7 @@ impl EqEngine {
             return 0.0;
         }
         let mut total = if self.preamp_linear > 0.0 {
-            20.0 * self.preamp_linear.log10()
+            (20.0 * self.preamp_linear.log10()) as f32
         } else {
             -120.0
         };
@@ -743,7 +777,7 @@ impl EqEngine {
             return 0.0;
         }
         let mut total = if self.preamp_linear > 0.0 {
-            20.0 * self.preamp_linear.log10()
+            (20.0 * self.preamp_linear.log10()) as f32
         } else {
             -120.0
         };
@@ -1004,6 +1038,115 @@ mod tests {
             channel: Channel::Both,
         });
         assert!((eq.suggested_preamp_db() + 9.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn cascade_keeps_f64_precision_between_stages() {
+        let eq = GlobalEq {
+            preamp_db: -3.0,
+            graphic: GraphicEq {
+                enabled: true,
+                bands_db: vec![1.5, -2.0, 2.5, -1.0, 3.0, -2.5, 1.0, -1.5, 2.0, -3.0],
+            },
+            parametric: ParametricEq {
+                enabled: true,
+                bands: (0..MAX_PARAMETRIC_BANDS)
+                    .map(|index| ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 25.0 * 2.0_f32.powf(index as f32 * 0.55),
+                        gain_db: if index % 2 == 0 { -6.0 } else { 3.0 },
+                        q: 4.0,
+                        channel: match index % 3 {
+                            0 => Channel::Left,
+                            1 => Channel::Right,
+                            _ => Channel::Both,
+                        },
+                    })
+                    .collect(),
+            },
+            ..GlobalEq::default()
+        };
+        let mut engine = EqEngine::new(48_000, 2, eq.clone()).expect("engine");
+
+        let frames = 2_048;
+        let mut input = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let value = 0.05 * ((frame as f32 * 0.017).sin() + (frame as f32 * 0.31).sin());
+            input[frame * 2] = value;
+            input[frame * 2 + 1] = -value;
+        }
+        let mut processed = input.clone();
+        engine.process_interleaved(&mut processed).expect("process");
+
+        let preamp = 10.0_f64.powf(f64::from(eq.preamp_db) / 20.0);
+        let mut stages = Vec::new();
+        for (index, gain) in eq.graphic.bands_db.iter().enumerate() {
+            stages.push((
+                BiquadCoeffs::new(
+                    FilterKind::Peaking,
+                    engine.sample_rate,
+                    GRAPHIC_FREQUENCIES_HZ[index],
+                    *gain,
+                    1.0,
+                ),
+                Channel::Both,
+            ));
+        }
+        for band in &eq.parametric.bands {
+            stages.push((
+                BiquadCoeffs::new(
+                    band.kind,
+                    engine.sample_rate,
+                    band.frequency_hz,
+                    band.gain_db,
+                    band.q,
+                ),
+                band.channel,
+            ));
+        }
+        let mut states = [
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+            vec![(0.0_f64, 0.0_f64); stages.len()],
+        ];
+        let mut expected = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            for channel in 0..2 {
+                let mut value = f64::from(input[frame * 2 + channel]) * preamp;
+                for (state, (coeffs, stage_channel)) in
+                    states[channel].iter_mut().zip(stages.iter())
+                {
+                    if stage_channel.applies_to(channel) {
+                        let output = coeffs.b0 * value + state.0;
+                        state.0 = coeffs.b1 * value - coeffs.a1 * output + state.1;
+                        state.1 = coeffs.b2 * value - coeffs.a2 * output;
+                        value = output;
+                    }
+                }
+                expected[frame * 2 + channel] = finalize_sample(value);
+            }
+        }
+        for (actual, expected) in processed.iter().zip(expected.iter()) {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+    }
+
+    #[test]
+    fn invalid_inputs_become_silence_without_poisoning_the_cascade() {
+        let mut engine = engine(param(FilterKind::Peaking, 1_000.0, 6.0, 1.0));
+        let mut samples = [
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::MIN_POSITIVE / 2.0,
+            0.25,
+            -0.25,
+        ];
+        engine.process_interleaved(&mut samples).unwrap();
+        assert!(samples.iter().all(|sample| sample.is_finite()));
+        assert_eq!(samples[0], 0.0);
+        assert_eq!(samples[3], 0.0);
+        assert!(samples[4].abs() > 0.0);
     }
 
     #[test]

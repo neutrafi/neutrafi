@@ -57,7 +57,7 @@ pub struct CorrectionBank {
     /// Attenuation actually applied by the stage (designed preamp and safety
     /// headroom combined).
     preamp_db: f32,
-    preamp_linear: f32,
+    preamp_linear: f64,
     sample_rate: u32,
     build_id: u64,
     delay_samples: [f32; 2],
@@ -319,6 +319,10 @@ impl CorrectionBank {
 
     /// Linear attenuation applied by the stage.
     pub fn preamp_linear(&self) -> f32 {
+        self.preamp_linear as f32
+    }
+
+    pub(crate) fn preamp_gain(&self) -> f64 {
         self.preamp_linear
     }
 
@@ -489,9 +493,9 @@ fn peak_response(
     peak
 }
 
-fn db_to_gain(db: f32) -> f32 {
+fn db_to_gain(db: f32) -> f64 {
     if db.is_finite() {
-        10.0_f32.powf(db / 20.0)
+        10.0_f64.powf(f64::from(db) / 20.0)
     } else {
         1.0
     }
