@@ -560,11 +560,12 @@ fn draw_header(
                 let held = state.held_bypass;
                 let glow = ui.painter().add(egui::Shape::Noop);
                 let hold = ui.add(
-                    egui::Button::new(RichText::new("HOLD").size(9.0).strong().color(if held {
-                        theme.warning
-                    } else {
-                        theme.text
-                    }))
+                    egui::Button::new(
+                        RichText::new("Hold to bypass")
+                            .size(9.0)
+                            .strong()
+                            .color(if held { theme.warning } else { theme.text }),
+                    )
                     .corner_radius(CornerRadius::same(255))
                     .fill(if held {
                         theme.warning_surface
@@ -582,7 +583,7 @@ fn draw_header(
                         glow_shape(hold.rect, 255.0, theme.warning, theme.glow),
                     );
                 }
-                let hold = hold.on_hover_text("Hold to bypass correction (A/B)");
+                let hold = hold.on_hover_text("Hold to hear the sound without correction");
                 if hold.is_pointer_button_down_on() && !state.held_bypass {
                     state.held_bypass = true;
                     state.previous_bypass = state.params.bypass.value();
@@ -1190,6 +1191,7 @@ fn draw_controls(
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(columns.target);
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         changed |= draw_target_column(ui, state, setter, theme);
                         #[cfg(test)]
                         check_column_bounds(ui, columns.target);
@@ -1201,6 +1203,7 @@ fn draw_controls(
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(columns.monitor);
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         draw_monitor_column(ui, state, setter, theme);
                         #[cfg(test)]
                         check_column_bounds(ui, columns.monitor);
@@ -1212,6 +1215,7 @@ fn draw_controls(
                     Layout::top_down(Align::Min),
                     |ui| {
                         ui.set_width(columns.output);
+                        ui.spacing_mut().item_spacing.x = 6.0;
                         draw_output_column(ui, state, setter, snapshot, theme, compact);
                         #[cfg(test)]
                         check_column_bounds(ui, columns.output);
@@ -1303,10 +1307,6 @@ fn draw_target_column(
         }
     });
 
-    // Keep the slider inside the allocated column; the default 120 px plus
-    // its label and value would otherwise push the third column off-panel.
-    ui.spacing_mut().slider_width = (ui.available_width() - 100.0).clamp(50.0, 140.0);
-
     if current_mode.uses_bass_tilt() {
         changed |= param_slider(
             ui,
@@ -1354,7 +1354,6 @@ fn draw_monitor_column(
     theme: &Theme,
 ) {
     overline(ui, "MONITOR", theme);
-    ui.spacing_mut().slider_width = (ui.available_width() - 100.0).clamp(50.0, 140.0);
     param_slider(
         ui,
         setter,
@@ -1524,6 +1523,7 @@ fn draw_footer(
                     Vec2::new(available * 0.52, FOOTER_HEIGHT - 4.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
+                        ui.set_min_width(available * 0.52);
                         ui.label(
                             RichText::new("CLAP · VST3 · AU")
                                 .monospace()
@@ -1543,7 +1543,7 @@ fn draw_footer(
                     },
                 );
                 ui.allocate_ui_with_layout(
-                    Vec2::new(available * 0.48, FOOTER_HEIGHT - 4.0),
+                    Vec2::new(ui.available_width(), FOOTER_HEIGHT - 4.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -1781,6 +1781,30 @@ fn latency_label(mode: LatencyMode) -> &'static str {
     }
 }
 
+const SLIDER_LABEL_WIDTH: f32 = 42.0;
+const SLIDER_VALUE_WIDTH: f32 = 62.0;
+
+/// Add a slider with a rail radius of its own. egui draws the fill past the
+/// handle by the corner radius, so the capsule radius of the other widgets
+/// would run it across the panel.
+fn slider(ui: &mut egui::Ui, slider: egui::Slider<'_>) -> egui::Response {
+    ui.scope(|ui| {
+        ui.visuals_mut().selection.bg_fill = ui.visuals().hyperlink_color;
+        let widgets = &mut ui.visuals_mut().widgets;
+        for state in [
+            &mut widgets.noninteractive,
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+            &mut widgets.open,
+        ] {
+            state.corner_radius = CornerRadius::same(4);
+        }
+        ui.add(slider)
+    })
+    .inner
+}
+
 fn param_slider(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
@@ -1791,14 +1815,40 @@ fn param_slider(
 ) -> bool {
     let value = param.value();
     let mut edited = value;
-    let response = ui.add(
-        egui::Slider::new(&mut edited, range)
-            .text(RichText::new(label).size(10.0))
-            .show_value(true)
-            .fixed_decimals(1)
-            .suffix(suffix.to_string()),
-    );
-    let changed = response.changed() && (edited - value).abs() > 0.0001;
+    let mut touched = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        let name = ui
+            .allocate_ui_with_layout(
+                Vec2::new(SLIDER_LABEL_WIDTH, ui.spacing().interact_size.y),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_width(SLIDER_LABEL_WIDTH);
+                    ui.label(RichText::new(label).size(10.0))
+                },
+            )
+            .inner;
+        // Leave room for the value, so the row stays inside its column.
+        ui.spacing_mut().slider_width =
+            (ui.available_width() - SLIDER_VALUE_WIDTH).clamp(40.0, 140.0);
+        touched |= slider(
+            ui,
+            egui::Slider::new(&mut edited, range.clone()).show_value(false),
+        )
+        .labelled_by(name.id)
+        .changed();
+        touched |= ui
+            .add(
+                egui::DragValue::new(&mut edited)
+                    .range(range)
+                    .speed(0.1)
+                    .fixed_decimals(1)
+                    .suffix(suffix),
+            )
+            .labelled_by(name.id)
+            .changed();
+    });
+    let changed = touched && (edited - value).abs() > 0.0001;
     if changed {
         setter.begin_set_parameter(param);
         setter.set_parameter(param, edited);
@@ -1814,12 +1864,16 @@ fn badge(ui: &mut egui::Ui, theme: &Theme, text: &str) {
         .corner_radius(CornerRadius::same(5))
         .inner_margin(Margin::symmetric(7, 3))
         .show(ui, |ui| {
-            ui.label(
-                RichText::new(text)
-                    .monospace()
-                    .size(8.0)
-                    .color(theme.text_secondary),
-            );
+            // A row of its own: in the header row the label would take the
+            // full header height.
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(text)
+                        .monospace()
+                        .size(8.0)
+                        .color(theme.text_secondary),
+                );
+            });
         });
 }
 
@@ -1898,14 +1952,14 @@ fn draw_appearance_window(ctx: &egui::Context, state: &mut EditorState) {
             ui.add_space(6.0);
             overline(ui, "CONTRAST", &theme);
             let mut contrast = state.appearance.contrast;
-            if ui
-                .add(
-                    egui::Slider::new(&mut contrast, 0.0..=100.0)
-                        .show_value(true)
-                        .fixed_decimals(0)
-                        .suffix(" / 100"),
-                )
-                .changed()
+            if slider(
+                ui,
+                egui::Slider::new(&mut contrast, 0.0..=100.0)
+                    .show_value(true)
+                    .fixed_decimals(0)
+                    .suffix(" / 100"),
+            )
+            .changed()
             {
                 state.set_appearance(AppearanceSettings {
                     contrast,
@@ -2746,6 +2800,31 @@ mod tests {
             .collect();
         snapshot.max_boost_db = snapshot.result_db.iter().copied().fold(0.0_f32, f32::max);
         snapshot
+    }
+
+    #[test]
+    fn slider_fill_stays_inside_the_slider() {
+        let (state, _commands) = test_state();
+        let ctx = egui::Context::default();
+        state.apply_style(&ctx);
+        let mut rect = Rect::NOTHING;
+        let mut value = 100.0_f32;
+        let output = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    rect = slider(
+                        ui,
+                        egui::Slider::new(&mut value, 0.0..=100.0).show_value(false),
+                    )
+                    .rect;
+                });
+        });
+        assert!(rect.is_positive());
+        for clipped in &output.shapes {
+            let right = clipped.shape.visual_bounding_rect().right();
+            assert!(right <= rect.right() + 4.0, "{right} past {rect:?}");
+        }
     }
 
     #[test]
