@@ -36,6 +36,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Apps page lists every app playing sound, pinned apps and apps with a saved level or mute, updates live and has no limit of 8. Apps can be pinned or hidden, app levels can boost up to 200 percent on macOS (150 on Linux, 100 on Windows), and Linux and Windows use the system mixer.
 - Per-app volume and mute on Linux and Windows, using PipeWire's, PulseAudio's or Windows' own volume mixer. Every stream of an app follows one level, with up to 150 % on Linux and 100 % on Windows.
 - The Monitor Correction plugin profile picker has Load file… to load a hand-edited correction JSON file from the system file dialog. The background worker reads and validates it, the header shows the file's name, and an invalid file keeps the last good correction with the parser's line and column in the red notice.
+- The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
+- The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
 
 ### Changed
 
@@ -56,8 +58,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Results show the left and right averages, each spot as a faint line with the spread across spots, room modes, RT60 and the arrival and level differences between the speakers. A spot is left out of the average only when you untick it. Strength shows Gentle, Normal and Strong as cards with their limits beside the predicted curve.
 - Apply saves, turns on and checks the new filter at your seat by itself. If it measures worse than your previous filter, the previous one is kept unless you choose the new one, and All set shows the re-measure reminder before the survey closes.
 - Room measurements with the phone play a short click before and after each sweep. The desktop uses the clicks to measure and undo the phone's clock drift, and shows no drift warning when the clicks corrected it.
-- The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
-- The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
+- The phone guide and README now say the demo covers volume, profiles, outputs and a simple measurement, while the step-by-step guided measurement needs a real desktop. They describe switching the output and the phone's Appearance accent card.
 
 ### Fixed
 

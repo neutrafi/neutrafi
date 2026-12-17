@@ -46,7 +46,7 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Try the demo without a desktop.** The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits.
+**Try the demo without a desktop.** The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits. The demo covers volume, profiles, outputs and a simple measurement. The step-by-step guided measurement needs a real desktop.
 
 </Step>
 
@@ -69,6 +69,18 @@ mDNS discovery is specified in the protocol but not implemented in the phone Jav
 <Step>
 
 **Control the desktop.** Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom.
+
+</Step>
+
+<Step>
+
+**Switch the output.** Tap the Output card on Home. The sheet lists the same outputs as the desktop Outputs page and marks the current one. The card stays read-only offline, with only one output, or on a desktop that does not support switching.
+
+</Step>
+
+<Step>
+
+**Pick an accent colour.** In Settings, the Appearance card shows the seven accent colours. Pick one and it applies at once. The choice stays on the phone and is independent of the desktop's accent.
 
 </Step>
 
@@ -122,6 +134,7 @@ EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:android
 ### What it is used for
 
 - Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom.
+- Switch the desktop's output from the Output card on Home, using the same path as the desktop Outputs page. This needs protocol v1.5 on both sides.
 - Act as the measurement microphone when the desktop measures your room.
 - Follow each measurement step from the phone, from Setup to Apply, when the desktop supports remote actions.
 - Capture audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only.
@@ -133,8 +146,13 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 - Pairing is explicit. The desktop shows a QR code and a 6-digit code while pairing is armed.
 - You can scan the QR code or enter the 6-digit code.
 - Manual entry also needs the pin shown under <Ui>Settings</Ui> → <Ui>Remote devices</Ui> on the desktop.
-- The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits.
+- The mock server in the app works without a desktop. Tap <Ui>Try the demo desktop</Ui> or enter any six digits. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop.
 - mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
+
+### Appearance
+
+- Open <Ui>Settings</Ui> and use the <Ui>Appearance</Ui> card to pick one of seven accent colours. Graphite is the default.
+- The accent is stored on the phone, applies at once and does not depend on the desktop's accent.
 
 ### Pinned TLS
 

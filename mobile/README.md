@@ -15,9 +15,9 @@ account, cloud relay or telemetry.
 |---|---|
 | `App.tsx` | Shell: theme, safe areas, three bottom tabs, pairing modal |
 | `src/screens/PairScreen.tsx` | S-MOB-PAIR: QR scan + 6-digit code, paired state, forget |
-| `src/screens/HomeScreen.tsx` | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles |
+| `src/screens/HomeScreen.tsx` | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles, output picker |
 | `src/screens/CalibrateScreen.tsx` | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result |
-| `src/screens/SettingsScreen.tsx` | About, licence, protocol version, privacy |
+| `src/screens/SettingsScreen.tsx` | Appearance accent card, About, licence, protocol version, privacy |
 | `src/components/` | Liquid Glass UI primitives, knob, map, chart, tab bar |
 | `src/protocol/types.ts` | Typed messages mirroring `docs/protocol/schema.json` |
 | `src/protocol/messages.ts` | Parse/encode + shape validation |
@@ -25,7 +25,7 @@ account, cloud relay or telemetry.
 | `src/protocol/pinnedTransport.ts` | WebSocket transport over the native pinned-TLS module |
 | `src/protocol/session.ts` | Mock/network session switch (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT`) |
 | `src/protocol/capture.ts` | 48 kHz mono f32 microphone capture and chunking |
-| `src/protocol/mockServer.ts` | In-process desktop: handshake, control, nine-point survey |
+| `src/protocol/mockServer.ts` | In-process desktop: handshake, control, output switching, simple survey |
 | `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests |
 | `modules/neutrafi-pinned-ws/` | Local Expo module: Swift/Kotlin pinned TLS + PCM capture |
 | `src/theme/` | Liquid Glass mobile tokens (light + dark, system) |
@@ -51,10 +51,14 @@ includes expo-camera on iOS/Android. On a simulator without a camera, use the
 manual six-digit code.
 
 The app works **without a desktop** by default: the `MockServer` completes the
-handshake, mirrors a realistic state snapshot and runs a nine-point survey. On
-the Pair screen, tap **Try the demo desktop** or enter any six digits. The mock
-pairing token is stored with Expo SecureStore (Keychain / Keystore) so a
-relaunch keeps the paired state; **Forget** removes it.
+handshake, mirrors a realistic state snapshot with three outputs, switches
+volume, mute, Correction, profiles and outputs, and runs a simple nine-point
+survey. It does not show the desktop-led step-by-step measurement: that needs a
+real desktop. On the Pair screen, tap **Try the demo desktop** or enter any six
+digits. The mock pairing token is stored with Expo SecureStore (Keychain /
+Keystore) so a relaunch keeps the paired state; **Forget** removes it. The
+accent colour chosen in Settings is stored separately and keeps its value
+across pairing changes.
 
 ## Development build with the real transport
 
@@ -117,7 +121,7 @@ Jest covers:
 * pairing URI parsing;
 * the mock/network session seam, token selection and pin requirement;
 * native f32 base64 decoding, protocol chunk splitting and WSS URL building;
-* mock control semantics (bypass never disables Correction) and the survey flow.
+* mock control semantics (bypass never disables Correction), output switching and the survey flow.
 
 ## Known gaps / next steps
 
