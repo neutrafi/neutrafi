@@ -874,6 +874,14 @@ html {
   box-shadow: none;
 }
 
+/* The page scrolls in this element. It is also the containing block for the
+   absolutely positioned children of the page (sr-only labels), so they stay
+   inside the scroller instead of growing the document: an extra window
+   scrollbar would move the fixed window buttons by its width. */
+#main-content {
+  position: relative;
+}
+
 /* Our minimise, maximise and close buttons. Fixed above dialogs, and
    pointer-events: auto so they still work while a dialog disables the body. */
 .nf-window-controls {
