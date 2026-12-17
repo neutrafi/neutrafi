@@ -1,66 +1,7 @@
 import { ArrowRight, Unplug } from 'lucide-react'
-import { useId, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Label } from '@/components/ui/label'
 import type { AudioDevice, OutputRoute } from '@/lib/outputsApi'
-
-export function DeviceWriteDialog({
-  device,
-  onClose,
-  onConfirm,
-}: {
-  device: AudioDevice
-  onClose: () => void
-  onConfirm: () => void
-}) {
-  const [dontAsk, setDontAsk] = useState(false)
-  const checkboxId = useId()
-  return (
-    <AccessibleDialog
-      title={`Change the shared volume for ${device.name}?`}
-      description="This is the output’s own level. Every app using it changes, and the level stays after Neutrafi quits."
-      eyebrow="Shared device control"
-      onClose={onClose}
-      testId="device-write-dialog"
-      closeLabel="Close shared volume"
-      widthClass="max-w-[440px]"
-      footer={
-        <>
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" onClick={onConfirm}>
-            Change
-          </Button>
-        </>
-      }
-    >
-      <div className="nf-well flex items-center gap-3 px-3.5 py-3">
-        <span className="nf-control flex h-9 w-9 items-center justify-center rounded-full text-[12px] font-semibold tabular-nums">
-          68
-        </span>
-        <div className="min-w-0">
-          <p className="text-[14px] font-semibold">{device.name}</p>
-          <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">
-            Hardware volume · shared with every app · persists after quit
-          </p>
-        </div>
-      </div>
-      <div className="mt-3 flex items-center gap-2">
-        <Checkbox
-          id={checkboxId}
-          checked={dontAsk}
-          onCheckedChange={(value) => setDontAsk(value === true)}
-        />
-        <Label htmlFor={checkboxId} className="text-[12.5px] font-normal">
-          Don’t ask again for this device
-        </Label>
-      </div>
-    </AccessibleDialog>
-  )
-}
 
 export function DeviceLostDialog({
   device,
