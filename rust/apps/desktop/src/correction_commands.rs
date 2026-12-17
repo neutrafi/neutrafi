@@ -79,6 +79,9 @@ pub struct CorrectionControl {
     /// True while the active output's own mute is writable: the live chain
     /// then ignores the software mute.
     hardware_mute: Arc<AtomicBool>,
+    /// Active profile limiter ceiling (`safety.limiterCeilingDbfs`) as f32
+    /// bits, read by the live chain once per block.
+    limiter_ceiling_dbfs: Arc<AtomicU32>,
     /// Count of output blocks that reached 0 dBFS, bumped by the live chain.
     /// Shared across sessions so one watcher serves every session.
     clip_blocks: Arc<AtomicU32>,
@@ -96,6 +99,9 @@ impl Default for CorrectionControl {
         let sample_rate = 48_000;
         Self {
             software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
+            limiter_ceiling_dbfs: Arc::new(AtomicU32::new(
+                crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS.to_bits(),
+            )),
             software_muted: Arc::new(AtomicBool::new(false)),
             hardware_volume: Arc::new(AtomicBool::new(false)),
             hardware_mute: Arc::new(AtomicBool::new(false)),
@@ -150,6 +156,7 @@ impl CorrectionControl {
 
     /// Processing latency of the active correction bank in samples: 0 without
     /// speaker delay, the fixed windowed-sinc bulk latency with a delay.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn latency_samples(&self) -> usize {
         self.bank.latency_samples()
     }
@@ -157,6 +164,18 @@ impl CorrectionControl {
     /// Clipped-block counter the live chain bumps; the tray watches it.
     pub fn clip_counter(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.clip_blocks)
+    }
+
+    /// Active limiter ceiling in dBFS, from the active profile's safety block.
+    #[cfg(test)]
+    pub fn limiter_ceiling_dbfs(&self) -> f32 {
+        f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed))
+    }
+
+    /// Shared limiter ceiling flag read by the live chain.
+    #[cfg(test)]
+    pub fn limiter_ceiling_flag(&self) -> Arc<AtomicU32> {
+        Arc::clone(&self.limiter_ceiling_dbfs)
     }
 
     /// Software volume level `0.0..=1.0`, the last value accepted by [`set_software_volume`](Self::set_software_volume).
@@ -538,6 +557,10 @@ impl CorrectionControl {
         self.settings = settings;
         self.bank = bank;
         self.auto_headroom = profile.safety.auto_gain;
+        let ceiling =
+            crate::live_chain::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
+        self.limiter_ceiling_dbfs
+            .store(ceiling.to_bits(), Ordering::Relaxed);
         self.publish();
         self.refresh_headroom();
         Ok(self.snapshot())
@@ -581,6 +604,7 @@ impl CorrectionControl {
             software_muted: Arc::clone(&self.software_muted),
             hardware_volume: Arc::clone(&self.hardware_volume),
             hardware_mute: Arc::clone(&self.hardware_mute),
+            limiter_ceiling_dbfs: Arc::clone(&self.limiter_ceiling_dbfs),
             clip_blocks: self.clip_counter(),
             check: self.check.attach(sample_rate, Arc::clone(&self.live_rate)),
         })
@@ -626,6 +650,8 @@ pub struct CorrectionRuntime {
     pub hardware_volume: Arc<AtomicBool>,
     /// Whether the active output owns its mute, shared with the control side.
     pub hardware_mute: Arc<AtomicBool>,
+    /// Active profile limiter ceiling in dBFS as f32 bits.
+    pub limiter_ceiling_dbfs: Arc<AtomicU32>,
     /// Bumped once per output block with a sample at or past 0 dBFS.
     pub clip_blocks: Arc<AtomicU32>,
     /// Check-stage packets (mix, gain, emulation), adopted after the tone.
@@ -994,6 +1020,49 @@ mod tests {
             CorrectionSource::Headphone
         );
     }
+    #[test]
+    fn profile_limiter_ceiling_reaches_the_session_runtime() {
+        let mut control = CorrectionControl::default();
+        assert_eq!(
+            control.limiter_ceiling_dbfs(),
+            crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        );
+        let runtime = control.prepare_session(48_000).expect("session");
+        assert_eq!(
+            f32::from_bits(runtime.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
+            crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        );
+        control.clear_session();
+
+        let mut profile = room_profile("Room");
+        profile.safety.limiter_ceiling_dbfs = -2.5;
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(control.limiter_ceiling_dbfs(), -2.5);
+        let runtime = control.prepare_session(48_000).expect("session");
+        assert_eq!(
+            f32::from_bits(runtime.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
+            -2.5
+        );
+
+        profile.safety.limiter_ceiling_dbfs = -20.0;
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(control.limiter_ceiling_dbfs(), -12.0);
+        assert_eq!(
+            f32::from_bits(runtime.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
+            -12.0
+        );
+        profile.safety.limiter_ceiling_dbfs = f32::NAN;
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(
+            control.limiter_ceiling_dbfs(),
+            crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        );
+        profile.safety.limiter_ceiling_dbfs = 2.0;
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(control.limiter_ceiling_dbfs(), 0.0);
+        control.clear_session();
+    }
+
     #[test]
     fn reported_headroom_is_the_whole_chain_value_and_follows_auto_gain() {
         // A tone boost alone overshoots; the reported headroom must cover it,

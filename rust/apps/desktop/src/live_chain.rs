@@ -244,12 +244,34 @@ fn safety_clip(sample: f32) -> f32 {
     }
 }
 
-/// True-peak limiter ceiling, -1 dBTP (linear). A short polyphase FIR can
-/// slightly under-read a true peak between frequencies, so the target keeps
-/// a 0.002 linear guard below this ceiling.
-const LIMITER_CEILING: f32 = 0.891_250_94;
-const LIMITER_TARGET: f32 = LIMITER_CEILING * 0.998;
-const LIMITER_DETECT_THRESHOLD: f32 = LIMITER_CEILING * 1.0002;
+/// Default true-peak limiter ceiling in dBFS, matching the default
+/// `safety.limiterCeilingDbfs` of a profile. Used when no profile is active or
+/// a ceiling value is not finite.
+pub const DEFAULT_LIMITER_CEILING_DBFS: f32 = -0.3;
+/// Documented profile range for `safety.limiterCeilingDbfs`, in dBFS.
+const MIN_LIMITER_CEILING_DBFS: f32 = -12.0;
+const MAX_LIMITER_CEILING_DBFS: f32 = 0.0;
+/// A short polyphase FIR can slightly under-read a true peak between
+/// frequencies, so the target keeps a 0.002 linear guard below the ceiling
+/// and the detection threshold keeps a 1.0002 linear guard above it.
+const LIMITER_TARGET_GUARD: f32 = 0.998;
+const LIMITER_DETECT_GUARD: f32 = 1.0002;
+
+/// Clamp a limiter ceiling in dBFS to the profile's documented -12..0 range;
+/// a non-finite value falls back to the default -0.3 dBFS.
+pub fn sanitize_limiter_ceiling_dbfs(dbfs: f32) -> f32 {
+    if !dbfs.is_finite() {
+        DEFAULT_LIMITER_CEILING_DBFS
+    } else {
+        dbfs.clamp(MIN_LIMITER_CEILING_DBFS, MAX_LIMITER_CEILING_DBFS)
+    }
+}
+
+/// Linear gain of a limiter ceiling in dBFS, after clamping and fallback.
+pub fn limiter_ceiling_gain(dbfs: f32) -> f32 {
+    10.0_f32.powf(sanitize_limiter_ceiling_dbfs(dbfs) / 20.0)
+}
+
 /// Lookahead from input to output. 1.5 ms gives the attack a smooth ramp over
 /// the lookahead while staying short enough for live monitoring.
 pub const LIMITER_LOOKAHEAD_MS: f32 = 1.5;
@@ -262,8 +284,10 @@ const LIMITER_RING_MASK: usize = LIMITER_RING_LEN - 1;
 
 /// Stereo-linked true-peak limiter: 4x oversampled peak detection, a fixed
 /// lookahead delay, a smooth attack that reaches the target by the scheduled
-/// peak and a 100 ms release. Both channels share one gain. All state is fixed
-/// size, so `process` never allocates, locks or logs.
+/// peak and a 100 ms release. Both channels share one gain. Its ceiling follows
+/// the active profile's limiter ceiling (default -0.3 dBTP); target and
+/// detection threshold are derived from it. All state is fixed size, so
+/// `process` never allocates, locks or logs.
 pub struct TruePeakLimiter {
     taps: [[f32; LIMITER_DETECT_TAPS]; LIMITER_DETECT_PHASES],
     delay: [[f32; LIMITER_RING_LEN]; 2],
@@ -273,6 +297,9 @@ pub struct TruePeakLimiter {
     gain: f32,
     release: f32,
     frame: usize,
+    /// Linear limiter target and detection threshold, derived from the ceiling.
+    target: f32,
+    detect_threshold: f32,
     /// Gain each output frame needs, indexed by frame modulo the ring. Only
     /// the frames from now to the end of the lookahead are read.
     required: [f32; LIMITER_RING_LEN],
@@ -315,12 +342,24 @@ impl TruePeakLimiter {
             gain: 1.0,
             release: 0.0,
             frame: 0,
+            target: 1.0,
+            detect_threshold: 1.0,
             required: [1.0; LIMITER_RING_LEN],
             reciprocal: core::array::from_fn(|d| 1.0 / (d + 1) as f32),
             limit_until: 0,
         };
+        limiter.set_ceiling_dbfs(DEFAULT_LIMITER_CEILING_DBFS);
         limiter.prepare(sample_rate);
         limiter
+    }
+
+    /// Set the limiter ceiling in dBFS from the active profile. The value is
+    /// clamped to -12..0 dBFS and a non-finite value falls back to -0.3; the
+    /// target and detection threshold follow it. Real-time safe: plain writes.
+    pub fn set_ceiling_dbfs(&mut self, dbfs: f32) {
+        let ceiling = limiter_ceiling_gain(dbfs);
+        self.target = ceiling * LIMITER_TARGET_GUARD;
+        self.detect_threshold = ceiling * LIMITER_DETECT_GUARD;
     }
 
     pub fn prepare(&mut self, sample_rate: f64) {
@@ -383,8 +422,8 @@ impl TruePeakLimiter {
             self.delay[1][pos] = right;
 
             let peak = self.detect_peak(pos);
-            let required = if peak > LIMITER_DETECT_THRESHOLD {
-                (LIMITER_TARGET / peak).clamp(0.0, 1.0)
+            let required = if peak > self.detect_threshold {
+                (self.target / peak).clamp(0.0, 1.0)
             } else {
                 1.0
             };
@@ -521,6 +560,8 @@ pub struct LiveChain {
     scratch: Vec<f32>,
     check: CheckStage,
     limiter: TruePeakLimiter,
+    /// Active profile limiter ceiling as f32 bits, read once per block.
+    limiter_ceiling_dbfs: Arc<AtomicU32>,
     volume: SoftwareVolume,
     clip_blocks: Arc<AtomicU32>,
 }
@@ -548,6 +589,7 @@ impl LiveChain {
             scratch: Vec::new(),
             check: CheckStage::new(runtime.check),
             limiter,
+            limiter_ceiling_dbfs: runtime.limiter_ceiling_dbfs,
             volume: SoftwareVolume::new(
                 runtime.software_volume,
                 runtime.software_muted,
@@ -629,6 +671,8 @@ impl LiveChain {
     /// passing through the limiter and software volume. Either way the output
     /// is metered for clipping.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
+        let ceiling_dbfs = f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed));
+        self.limiter.set_ceiling_dbfs(ceiling_dbfs);
         let count = frames * 2;
         if count > self.scratch.len() {
             let mut input_over = false;
@@ -990,6 +1034,41 @@ mod tests {
     }
 
     #[test]
+    fn limiter_ceiling_clamps_and_falls_back() {
+        assert_eq!(sanitize_limiter_ceiling_dbfs(-0.3), -0.3);
+        assert_eq!(sanitize_limiter_ceiling_dbfs(0.0), 0.0);
+        assert_eq!(sanitize_limiter_ceiling_dbfs(-20.0), -12.0);
+        assert_eq!(sanitize_limiter_ceiling_dbfs(2.0), 0.0);
+        assert_eq!(sanitize_limiter_ceiling_dbfs(f32::NAN), -0.3);
+        assert_eq!(sanitize_limiter_ceiling_dbfs(f32::INFINITY), -0.3);
+        assert_eq!(limiter_ceiling_gain(0.0), 1.0);
+        assert!((limiter_ceiling_gain(-0.3) - 0.966_051).abs() < 1e-6);
+    }
+
+    #[test]
+    fn live_chain_limiter_follows_the_shared_ceiling() {
+        let mut control = CorrectionControl::default();
+        let ceiling = control.limiter_ceiling_flag();
+        let runtime = control.prepare_session(RATE).expect("session");
+        let mut chain = LiveChain::new(runtime);
+        chain.prepare(f64::from(RATE), 512);
+        assert_eq!(
+            f32::from_bits(ceiling.load(Ordering::Relaxed)),
+            DEFAULT_LIMITER_CEILING_DBFS
+        );
+        ceiling.store((-6.0_f32).to_bits(), Ordering::Relaxed);
+        let mut output = vec![0.0_f32; 1024];
+        for _ in 0..4 {
+            chain.process(&vec![1.0_f32; 1024], &mut output, 512);
+        }
+        let limit = limiter_ceiling_gain(-6.0);
+        assert!(output
+            .iter()
+            .all(|sample| sample.is_finite() && sample.abs() <= limit + 1e-6));
+        assert!(output.iter().any(|sample| sample.abs() > limit * 0.9));
+    }
+
+    #[test]
     fn latency_reports_correction_delay_and_limiter_lookahead() {
         assert_eq!(chain_latency_samples(44_100.0, 0), 66);
         assert_eq!(chain_latency_samples(44_100.0, 24), 24 + 66);
@@ -1007,20 +1086,23 @@ mod tests {
 
     #[test]
     fn limiter_is_bit_identical_below_the_ceiling_apart_from_lookahead() {
-        let mut limiter = TruePeakLimiter::new(48_000.0);
-        let lookahead = limiter.lookahead_samples();
-        let mut input = Vec::new();
-        for frame in 0..1_024 {
-            let left = (frame as f32 * 0.13).sin() * 0.8;
-            let right = (frame as f32 * 0.31).cos() * 0.8;
-            input.extend_from_slice(&[left, right]);
-        }
-        let mut output = input.clone();
-        limiter.process(&mut output);
-        assert_eq!(limiter.gain, 1.0);
-        assert!(output[..lookahead * 2].iter().all(|sample| *sample == 0.0));
-        for (delayed, original) in output[lookahead * 2..].iter().zip(input.iter()) {
-            assert_eq!(delayed.to_bits(), original.to_bits());
+        for ceiling_dbfs in [0.0_f32, -0.3] {
+            let mut limiter = TruePeakLimiter::new(48_000.0);
+            limiter.set_ceiling_dbfs(ceiling_dbfs);
+            let lookahead = limiter.lookahead_samples();
+            let mut input = Vec::new();
+            for frame in 0..1_024 {
+                let left = (frame as f32 * 0.13).sin() * 0.8;
+                let right = (frame as f32 * 0.31).cos() * 0.8;
+                input.extend_from_slice(&[left, right]);
+            }
+            let mut output = input.clone();
+            limiter.process(&mut output);
+            assert_eq!(limiter.gain, 1.0);
+            assert!(output[..lookahead * 2].iter().all(|sample| *sample == 0.0));
+            for (delayed, original) in output[lookahead * 2..].iter().zip(input.iter()) {
+                assert_eq!(delayed.to_bits(), original.to_bits());
+            }
         }
     }
 
@@ -1028,28 +1110,31 @@ mod tests {
     fn limiter_catches_a_smaller_peak_just_before_a_larger_one() {
         // The larger peak arrives while the gain is still ramping toward the
         // smaller one's requirement, with a shallower slope of its own.
-        let mut limiter = TruePeakLimiter::new(48_000.0);
-        let lookahead = limiter.lookahead_samples();
-        let mut samples = vec![0.0_f32; 4_000 * 2];
-        for (frame, amplitude) in [(1_000, 1.2_f32), (1_060, 1.25)] {
-            samples[frame * 2] = amplitude;
-            samples[frame * 2 + 1] = amplitude;
+        for ceiling_dbfs in [0.0_f32, -0.3] {
+            let ceiling = limiter_ceiling_gain(ceiling_dbfs);
+            let mut limiter = TruePeakLimiter::new(48_000.0);
+            limiter.set_ceiling_dbfs(ceiling_dbfs);
+            let lookahead = limiter.lookahead_samples();
+            let mut samples = vec![0.0_f32; 4_000 * 2];
+            for (frame, amplitude) in [(1_000, 1.2_f32), (1_060, 1.25)] {
+                samples[frame * 2] = amplitude;
+                samples[frame * 2 + 1] = amplitude;
+            }
+            limiter.process(&mut samples);
+            for frame in [1_000, 1_060] {
+                let out = samples[(frame + lookahead) * 2].abs();
+                assert!(
+                    out <= ceiling,
+                    "peak at frame {frame} came out at {out}, ceiling {ceiling} ({ceiling_dbfs} dBTP)"
+                );
+            }
+            assert!(samples.iter().all(|sample| sample.abs() <= ceiling));
         }
-        limiter.process(&mut samples);
-        for frame in [1_000, 1_060] {
-            let out = samples[(frame + lookahead) * 2].abs();
-            assert!(
-                out <= LIMITER_CEILING,
-                "peak at frame {frame} came out at {out}, ceiling {LIMITER_CEILING}"
-            );
-        }
-        assert!(samples.iter().all(|sample| sample.abs() <= LIMITER_CEILING));
     }
 
     #[test]
     fn true_peak_limiter_holds_inter_sample_overs_below_the_ceiling() {
         const RATE: f32 = 48_000.0;
-        let mut limiter = TruePeakLimiter::new(f64::from(RATE));
         let frames = 4_000;
         let mut signal = Vec::with_capacity(frames * 2);
         for frame in 0..frames {
@@ -1062,16 +1147,21 @@ mod tests {
             input_peak > 0.99,
             "fs/4 at 45 degrees really overshoots: {input_peak}"
         );
-        let mut limited = signal.clone();
-        limiter.process(&mut limited);
-        let output_peak = oversampled_peak_4x(&limited);
-        eprintln!(
-            "true peak fs/4 45 deg: in {input_peak} out {output_peak} ceiling {LIMITER_CEILING}"
-        );
-        assert!(
-            output_peak <= LIMITER_CEILING,
-            "true peak {output_peak} above ceiling {LIMITER_CEILING}"
-        );
+        for ceiling_dbfs in [0.0_f32, -0.3] {
+            let ceiling = limiter_ceiling_gain(ceiling_dbfs);
+            let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+            limiter.set_ceiling_dbfs(ceiling_dbfs);
+            let mut limited = signal.clone();
+            limiter.process(&mut limited);
+            let output_peak = oversampled_peak_4x(&limited);
+            eprintln!(
+                "true peak fs/4 45 deg: in {input_peak} out {output_peak} ceiling {ceiling} ({ceiling_dbfs} dBTP)"
+            );
+            assert!(
+                output_peak <= ceiling,
+                "true peak {output_peak} above ceiling {ceiling} ({ceiling_dbfs} dBTP)"
+            );
+        }
     }
 
     #[test]
@@ -1085,6 +1175,7 @@ mod tests {
             signal.extend_from_slice(&[value, value]);
         }
         let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+        let ceiling = limiter_ceiling_gain(DEFAULT_LIMITER_CEILING_DBFS);
         let lookahead = limiter.lookahead_samples();
         let mut limited = signal.clone();
         limiter.process(&mut limited);
@@ -1099,8 +1190,11 @@ mod tests {
                         (index, max)
                     }
                 });
-        eprintln!("max limited sample {max_sample} at {max_index} ceiling {LIMITER_CEILING}");
-        assert!(limited.iter().all(|sample| sample.abs() <= LIMITER_CEILING));
+        eprintln!(
+            "max limited sample {max_sample} at {max_index} ceiling {ceiling} \
+             ({DEFAULT_LIMITER_CEILING_DBFS} dBTP)"
+        );
+        assert!(limited.iter().all(|sample| sample.abs() <= ceiling));
 
         let clipped: Vec<f32> = signal
             .iter()
@@ -1145,6 +1239,7 @@ mod tests {
     #[test]
     fn limiter_uses_the_same_gain_for_both_channels() {
         let mut limiter = TruePeakLimiter::new(48_000.0);
+        let ceiling = limiter_ceiling_gain(DEFAULT_LIMITER_CEILING_DBFS);
         let lookahead = limiter.lookahead_samples();
         let mut input = Vec::new();
         for _ in 0..512 {
@@ -1154,10 +1249,7 @@ mod tests {
         limiter.process(&mut output);
         for frame in output.chunks(2).skip(lookahead) {
             assert!((frame[0] - frame[1] * 4.0).abs() < 1e-4);
-            assert!(
-                frame[0].abs() <= LIMITER_CEILING + 1e-6
-                    && frame[1].abs() <= LIMITER_CEILING + 1e-6
-            );
+            assert!(frame[0].abs() <= ceiling + 1e-6 && frame[1].abs() <= ceiling + 1e-6);
         }
     }
 
@@ -1313,14 +1405,15 @@ mod tests {
         let clips = control.clip_counter();
         let mut output = vec![0.0_f32; 1024];
         chain.process(&vec![1.0_f32; 1024], &mut output, 512);
-        // The fixed correction delay and limiter lookahead leave the first
-        // frames silent; the true-peak limiter then holds the constant full-
-        // scale input at its -1 dBTP target instead of passing 1.0.
+        // The limiter lookahead leaves the first frames silent; the true-peak
+        // limiter then holds the constant full-scale input at its -0.3 dBTP
+        // target instead of passing 1.0.
+        let ceiling = limiter_ceiling_gain(DEFAULT_LIMITER_CEILING_DBFS);
         let latency = chain.latency_samples() * 2;
         assert!(output[..latency].iter().all(|sample| *sample == 0.0));
         assert!(output[latency..]
             .iter()
-            .all(|sample| { sample.abs() <= LIMITER_CEILING && sample.abs() > 0.8 }));
+            .all(|sample| { sample.abs() <= ceiling && sample.abs() > 0.8 }));
         assert_eq!(clips.load(Ordering::Relaxed), 1);
     }
 
@@ -1537,10 +1630,11 @@ mod tests {
                     ..CheckSettings::default()
                 },
             );
+            let ceiling = limiter_ceiling_gain(DEFAULT_LIMITER_CEILING_DBFS);
             let out = run(&mut chain, 4, |_| 0.9, |_| -0.9);
-            assert!(out.chunks(2).all(|f| {
-                f[0] > 0.8 && f[0] <= LIMITER_CEILING && (f[0] + f[1]).abs() < 1.0e-4
-            }));
+            assert!(out
+                .chunks(2)
+                .all(|f| { f[0] > 0.8 && f[0] <= ceiling && (f[0] + f[1]).abs() < 1.0e-4 }));
         }
 
         #[test]
