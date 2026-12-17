@@ -156,6 +156,7 @@ fn held_key() -> Option<Key> {
 }
 
 /// Alt+Shift turns a volume-key step from 2 % to 1 %, as on macOS.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn fine_from_state(alt: i16, shift: i16) -> bool {
     const DOWN: u16 = 0x8000;
     alt as u16 & DOWN != 0 && shift as u16 & DOWN != 0
