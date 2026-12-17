@@ -2,7 +2,7 @@
  * Minimal IR / REW text reader for the import screen.
  *
  * WAV files are inspected from their RIFF header: channels, sample rate,
- * duration and peak. Multi-channel, zero-length and NaN files are rejected.
+ * duration and peak. More than two channels, zero-length and NaN files are rejected.
  * REW text exports reuse the microphone parser's two-column validation.
  */
 import { parseMicCalibration } from '@/lib/micFile'
@@ -41,15 +41,15 @@ function readPeak(
   channels: number,
   bits: number,
   format: number,
-): number | null {
-  if (channels <= 0) return null
+): { db: number | null; nonFinite: boolean } {
+  if (channels <= 0) return { db: null, nonFinite: false }
   let peak = 0
   const frameBytes = Math.max(1, Math.floor((bits * channels) / 8))
   const frames = Math.min(Math.floor(size / frameBytes), 250_000)
   for (let frame = 0; frame < frames; frame += 1) {
     for (let channel = 0; channel < channels; channel += 1) {
       const at = offset + frame * frameBytes + channel * (bits / 8)
-      if (at + bits / 8 > offset + size) return dbFromPeak(peak)
+      if (at + bits / 8 > offset + size) return { db: dbFromPeak(peak), nonFinite: false }
       let value: number
       if (format === 3 && bits === 32) {
         value = view.getFloat32(at, true)
@@ -65,13 +65,13 @@ function readPeak(
       } else if (format === 1 && bits === 32) {
         value = view.getInt32(at, true) / 2147483648
       } else {
-        return null
+        return { db: null, nonFinite: false }
       }
-      if (!Number.isFinite(value)) return null
+      if (!Number.isFinite(value)) return { db: null, nonFinite: true }
       peak = Math.max(peak, Math.abs(value))
     }
   }
-  return dbFromPeak(peak)
+  return { db: dbFromPeak(peak), nonFinite: false }
 }
 
 export async function parseIrFile(file: File): Promise<IrParseResult> {
@@ -121,6 +121,9 @@ export async function parseIrFile(file: File): Promise<IrParseResult> {
       }
       const durationS = byteRate > 0 ? dataSize / byteRate : 0
       const peak = readPeak(view, dataOffset, dataSize, channels, bits, audioFormat)
+      if (peak.nonFinite) {
+        return { ok: false, errors: ['The WAV file contains a non-finite sample.'] }
+      }
       return {
         ok: true,
         summary: {
@@ -129,7 +132,7 @@ export async function parseIrFile(file: File): Promise<IrParseResult> {
           channels,
           sampleRate,
           durationS,
-          peakDbfs: peak,
+          peakDbfs: peak.db,
           points: null,
           rangeLabel: null,
           bitDepth: bits,
@@ -154,7 +157,7 @@ export async function parseIrFile(file: File): Promise<IrParseResult> {
       summary: {
         format: 'rew-text',
         fileName: file.name,
-        channels: 2,
+        channels: 1,
         sampleRate: 48000,
         durationS: 0,
         peakDbfs: null,

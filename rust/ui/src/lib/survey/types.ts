@@ -398,6 +398,8 @@ export interface SurveyRoomDesign {
   roomTarget?: RoomTarget | null
   /** Whether the left/right level trim was designed in. */
   correctLevel?: boolean
+  /** Largest fitted-vs-file difference, 20 Hz to 10 kHz, for a finished correction. */
+  fitMaxErrorDb?: number | null
 }
 
 export interface AnalysisResult {

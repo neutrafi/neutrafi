@@ -1,57 +1,155 @@
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { save } from '@tauri-apps/plugin-dialog'
 import { AlertTriangle, ArrowLeft, Check, FileAudio, Info, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
+import { DEFAULT_ROOM_TARGET } from '@/lib/roomTargets'
 import { mockRoomCurve } from '@/lib/survey'
+import { DEFAULT_TARGET_VALUES, targetParams } from '@/lib/target'
+import { strengthCaps } from '@/lib/strength'
+import { ApiError, isTauri, profileActivate, profileExport, profileGet } from '@/lib/api'
+import {
+  roomDesign,
+  roomExportCamillaFile,
+  roomExportWavFile,
+  roomImportIrFile,
+  roomSaveProfile,
+  type RoomAnalysis,
+  type RoomDesignResult,
+} from '@/lib/roomApi'
 import { parseIrFile, type IrSummary } from '@/pages/calibrate/irImport'
-import { roomImportIrFile, type RoomAnalysis } from '@/lib/roomApi'
-import { ApiError, isTauri } from '@/lib/api'
+import type { Profile } from '@/types'
 
 const CHANNELS = ['L+R', 'L', 'R'] as const
-const RATES = ['48 kHz', '44.1 kHz', '96 kHz'] as const
+const RATES = [48000, 44100, 96000] as const
+type FileKind = 'measurement' | 'correction'
+type ExportFormat = 'json' | 'camilla' | 'wav'
 
-/** S-CAL-IR-IMPORT — accept a WAV or REW text file and show a mock summary. */
+function channelSelection(channel: (typeof CHANNELS)[number]): 'both' | 'left' | 'right' {
+  if (channel === 'L') return 'left'
+  if (channel === 'R') return 'right'
+  return 'both'
+}
+
+function profileNameFor(fileName: string): string {
+  const stem = fileName.replace(/\.[^.]+$/, '').trim()
+  return stem || fileName
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof ApiError) {
+    return `${error.line ? `Line ${error.line}: ` : ''}${error.message}`
+  }
+  return String(error)
+}
+
+function downloadFile(name: string, mime: string, data: BlobPart): void {
+  if (typeof URL.createObjectURL !== 'function') return
+  const url = URL.createObjectURL(new Blob([data], { type: mime }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/** S-CAL-IR-IMPORT -- import a WAV or REW file as a measurement or correction. */
 export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [summary, setSummary] = useState<IrSummary | null>(null)
   const [errors, setErrors] = useState<string[]>([])
+  const [fileKind, setFileKind] = useState<FileKind>('measurement')
   const [channels, setChannels] = useState<(typeof CHANNELS)[number]>('L+R')
-  const [rate, setRate] = useState<(typeof RATES)[number]>('48 kHz')
+  const [exportRate, setExportRate] = useState<number>(48000)
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('json')
   const [saved, setSaved] = useState<string | null>(null)
   const [analysis, setAnalysis] = useState<RoomAnalysis | null>(null)
+  const [design, setDesign] = useState<RoomDesignResult | null>(null)
+  const [designing, setDesigning] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [savedProfile, setSavedProfile] = useState<Profile | null>(null)
+  const [using, setUsing] = useState(false)
+  const [inUse, setInUse] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const preview = useMemo(() => mockRoomCurve('corrected'), [])
 
+  const runDesign = async (
+    nextAnalysis: RoomAnalysis,
+    nextKind: FileKind,
+    nextChannel: (typeof CHANNELS)[number],
+  ) => {
+    setDesigning(true)
+    try {
+      const result = await roomDesign({
+        analysisId: nextAnalysis.irAvailable ? nextAnalysis.analysisId : undefined,
+        magnitude: nextAnalysis.irAvailable ? undefined : nextAnalysis.magnitude,
+        target: targetParams(DEFAULT_TARGET_VALUES),
+        caps: strengthCaps('normal', 'calibrated'),
+        correctLevel: false,
+        alignArrival: false,
+        roomTarget: nextKind === 'measurement' ? DEFAULT_ROOM_TARGET : undefined,
+        fitMagnitude: nextKind === 'correction',
+        channelSelection: channelSelection(nextChannel),
+      })
+      setDesign(result)
+      setSavedProfile(null)
+      setInUse(false)
+      setSaved(null)
+      setErrors([])
+    } catch (error) {
+      setDesign(null)
+      setErrors([messageOf(error)])
+    } finally {
+      setDesigning(false)
+    }
+  }
+
   const handleFile = async (file: File | null | undefined) => {
     if (!file) return
     setSaved(null)
-    setAnalysis(null)
+    setSavedProfile(null)
+    setInUse(false)
+    setDesign(null)
+    setErrors([])
     setBusy(true)
     const result = await parseIrFile(file)
     if (result.ok) {
       setSummary(result.summary)
       setErrors([])
-      if (result.summary.format === 'wav' && result.summary.channels === 1) setChannels('L+R')
+      setChannels('L+R')
+      setExportRate(result.summary.sampleRate)
     } else {
       setSummary(null)
       setErrors(result.errors)
     }
     try {
-      if (!result.ok && !isTauri) return
+      if (!result.ok) return
       const room = await roomImportIrFile(file)
       setAnalysis(room)
       if (isTauri) setErrors([])
+      await runDesign(room, fileKind, 'L+R')
     } catch (error) {
-      const message =
-        error instanceof ApiError
-          ? `${error.line ? `Line ${error.line}: ` : ''}${error.message}`
-          : String(error)
-      setErrors((current) => [...current, message])
+      setErrors([messageOf(error)])
     } finally {
       setBusy(false)
     }
+  }
+
+  const chooseFileKind = (next: FileKind) => {
+    setFileKind(next)
+    setSavedProfile(null)
+    setSaved(null)
+    if (analysis) void runDesign(analysis, next, channels)
+  }
+
+  const chooseChannels = (next: (typeof CHANNELS)[number]) => {
+    setChannels(next)
+    setSavedProfile(null)
+    setSaved(null)
+    if (analysis) void runDesign(analysis, fileKind, next)
   }
 
   const onInput = (event: ChangeEvent<HTMLInputElement>) => {
@@ -65,6 +163,101 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
     void handleFile(event.dataTransfer.files?.[0])
   }
 
+  const saveCorrection = async () => {
+    if (!summary || !analysis || !design) return
+    setSaving(true)
+    setErrors([])
+    try {
+      const result = await roomSaveProfile({
+        name: profileNameFor(summary.fileName),
+        analysis,
+        design,
+        activate: false,
+        allowMissingIr: true,
+      })
+      setSavedProfile(result.profile)
+      setInUse(false)
+      setSaved(`Saved ${result.profile.name}. It is not active yet; choose Use now to apply it.`)
+      window.dispatchEvent(new Event('neutrafi:profiles-changed'))
+      setErrors([])
+    } catch (error) {
+      setSaved(null)
+      setErrors([messageOf(error)])
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const activateSaved = async () => {
+    if (!savedProfile) return
+    setUsing(true)
+    try {
+      await profileActivate(savedProfile.id)
+      window.dispatchEvent(new Event('neutrafi:profiles-changed'))
+      setInUse(true)
+      setSaved(`Now using ${savedProfile.name}.`)
+      setErrors([])
+    } catch (error) {
+      setErrors([messageOf(error)])
+    } finally {
+      setUsing(false)
+    }
+  }
+
+  const exportCorrection = async () => {
+    if (!savedProfile) {
+      setErrors(['Save correction first, then export the saved filters.'])
+      return
+    }
+    setExporting(true)
+    try {
+      const extension = exportFormat === 'json' ? 'json' : exportFormat === 'wav' ? 'wav' : 'yaml'
+      const defaultName = `${savedProfile.name}.${extension}`
+      const labels = {
+        json: { name: 'Neutrafi profile', extensions: ['json'] },
+        camilla: { name: 'CamillaDSP YAML', extensions: ['yaml', 'yml'] },
+        wav: { name: 'WAV audio', extensions: ['wav'] },
+      }
+      const filters = [labels[exportFormat]]
+      let path: string | null = null
+      if (isTauri) {
+        const chosen = await save({ defaultPath: defaultName, filters })
+        if (!chosen) return
+        path = typeof chosen === 'string' ? chosen : null
+        if (!path) return
+      }
+      if (exportFormat === 'json') {
+        if (isTauri) await profileExport(savedProfile.id, path!)
+        else {
+          const profile = await profileGet(savedProfile.id)
+          downloadFile(defaultName, 'application/json', `${JSON.stringify(profile, null, 2)}\n`)
+        }
+      } else {
+        if (!isTauri) throw new Error('CamillaDSP and WAV export run in the desktop app.')
+        if (exportFormat === 'camilla') await roomExportCamillaFile(savedProfile.id, path!)
+        else await roomExportWavFile(savedProfile.id, exportRate, path!)
+      }
+      setErrors([])
+      setSaved(
+        `Exported ${exportFormat === 'json' ? 'profile JSON' : exportFormat === 'camilla' ? 'CamillaDSP YAML' : 'WAV'}${path ? ` to ${path}` : ''}.`,
+      )
+    } catch (error) {
+      setErrors([messageOf(error)])
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const fileCurve =
+    channels === 'L' && analysis?.channels?.left
+      ? analysis.channels.left.magnitude
+      : channels === 'R' && analysis?.channels?.right
+        ? analysis.channels.right.magnitude
+        : (analysis?.magnitude ?? preview)
+
+  const graphTarget = design?.target ?? (fileKind === 'measurement' ? [] : fileCurve)
+  const graphResult = fileKind === 'measurement' ? (design?.corrected ?? []) : []
+
   return (
     <div className="nf-page">
       <Button variant="secondary" size="sm" onClick={onBack}>
@@ -77,8 +270,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             Import correction
           </h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-            Bring an impulse response or a REW text export made elsewhere. This is the escape hatch
-            for external correction.
+            Bring an impulse response or a REW text export measured or made in another app.
           </p>
         </div>
         <Button size="sm" onClick={() => inputRef.current?.click()}>
@@ -120,8 +312,8 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
           </p>
         </div>
         <p className="text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-          Accepts mono or stereo WAV and REW two-column text. Multi-channel, zero-length and NaN
-          files are rejected.
+          Accepts mono or stereo WAV up to 60 seconds and REW two-column text. Files with more than
+          two channels, no samples or NaN samples are rejected.
         </p>
         {busy && (
           <p className="font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
@@ -133,7 +325,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             {summary.fileName} · {summary.format === 'wav' ? 'WAV' : 'REW text'}
             {summary.channels === 1 ? ' · mono' : ' · stereo'}
             {summary.format === 'wav'
-              ? ` · ${(summary.sampleRate / 1000).toFixed(1)} kHz · ${summary.durationS.toFixed(2)} s`
+              ? ` · ${summary.sampleRate} Hz · ${summary.durationS.toFixed(2)} s`
               : ` · ${summary.points ?? 0} points · ${summary.rangeLabel ?? '—'}`}
           </p>
         )}
@@ -156,7 +348,26 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
       {summary && (
         <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)]">
           <section className="nf-card p-5" aria-labelledby="ir-summary-title">
-            <p className="nf-eyebrow">Detected</p>
+            <p className="nf-label text-[11px]">This file is</p>
+            <div className="nf-segmented mt-1" role="group" aria-label="This file is">
+              <button
+                type="button"
+                className="nf-segment"
+                aria-pressed={fileKind === 'measurement'}
+                onClick={() => chooseFileKind('measurement')}
+              >
+                A room measurement
+              </button>
+              <button
+                type="button"
+                className="nf-segment"
+                aria-pressed={fileKind === 'correction'}
+                onClick={() => chooseFileKind('correction')}
+              >
+                A finished correction
+              </button>
+            </div>
+            <p className="nf-eyebrow mt-3">Detected</p>
             <h2 id="ir-summary-title" className="mt-1 text-[15px] font-semibold">
               {summary.format === 'wav' ? 'Impulse response' : 'REW text export'}
             </h2>
@@ -164,7 +375,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
               {[
                 ['Format', summary.format === 'wav' ? 'Mono/stereo WAV' : 'REW text'],
                 ['Channels', summary.channels === 1 ? 'Mono' : 'Stereo'],
-                ['Sample rate', `${(summary.sampleRate / 1000).toFixed(1)} kHz`],
+                ['Sample rate', `${summary.sampleRate} Hz`],
                 [
                   summary.format === 'wav' ? 'Length' : 'Points',
                   summary.format === 'wav'
@@ -193,7 +404,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                     type="button"
                     className="nf-segment"
                     aria-pressed={channels === option}
-                    onClick={() => setChannels(option)}
+                    onClick={() => chooseChannels(option)}
                   >
                     {option}
                   </button>
@@ -207,28 +418,24 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             </div>
             <div className="mt-2">
               <label className="nf-label text-[11px]" htmlFor="ir-rate">
-                Rate
+                Export rate
               </label>
               <div className="mt-1 flex items-center gap-2">
                 <select
                   id="ir-rate"
                   className="nf-select h-8"
-                  value={rate}
-                  onChange={(event) => setRate(event.target.value as (typeof RATES)[number])}
+                  value={exportRate}
+                  onChange={(event) => setExportRate(Number(event.target.value))}
                 >
-                  {RATES.map((option) => (
-                    <option key={option}>{option}</option>
-                  ))}
+                  {Array.from(new Set([...RATES, summary.sampleRate]))
+                    .sort((left, right) => right - left)
+                    .map((option) => (
+                      <option key={option} value={option}>
+                        {option / 1000} kHz
+                      </option>
+                    ))}
                 </select>
-                <Button variant="secondary" size="sm">
-                  Resample
-                </Button>
               </div>
-              {rate !== '48 kHz' && (
-                <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]">
-                  Rate mismatch: resample, or keep and re-design. Unknown rates block activation.
-                </p>
-              )}
             </div>
           </section>
 
@@ -237,14 +444,14 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
               <div>
                 <p className="nf-eyebrow">Preview</p>
                 <h2 id="ir-preview-title" className="mt-1 text-[15px] font-semibold">
-                  Correction curve
+                  {fileKind === 'measurement' ? 'Correction curve' : 'Finished correction'}
                 </h2>
               </div>
               <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                {channels} · {rate}
+                {channels} · {summary.sampleRate} Hz
               </span>
             </div>
-            {analysis && (
+            {analysis && fileKind === 'measurement' && (
               <div className="nf-tile mt-3 !rounded-[14px] p-3.5" data-testid="ir-analysis">
                 <p className="nf-eyebrow">Room analysis</p>
                 <dl className="mt-1.5">
@@ -300,32 +507,58 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 ))}
               </div>
             )}
+            {(designing || busy) && (
+              <p className="mt-3 font-mono text-[11px] text-[var(--nf-color-text-secondary)]">
+                {fileKind === 'measurement' ? 'Designing correction…' : 'Fitting correction…'}
+              </p>
+            )}
+            {design && fileKind === 'correction' && (
+              <p
+                className="nf-notice mt-3 px-3.5 py-2.5 text-[11px] leading-4"
+                data-testid="ir-fit-error"
+              >
+                Largest difference {Number(design.fitMaxErrorDb ?? 0).toFixed(2)} dB between 20 Hz
+                and 10 kHz. Only the tone is taken over from the file, not the phase.
+              </p>
+            )}
             <div className="mt-3">
               <ResponseCurve
-                response={analysis?.magnitude ?? preview}
+                measured={fileCurve}
+                target={graphTarget}
+                response={graphResult}
                 height={228}
                 showLegend={false}
-                ariaLabel={analysis ? 'Measured room response' : 'Imported correction preview'}
+                ariaLabel={
+                  fileKind === 'measurement'
+                    ? 'Measured room response and corrected result'
+                    : 'Imported correction and fitted target'
+                }
               />
             </div>
             <p className="nf-notice mt-3 flex items-start gap-2 px-3.5 py-2.5 text-[11px] leading-4">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {isTauri
-                ? 'The desktop app analyses and saves room profiles on this computer. Applying an imported impulse response live is not available yet.'
-                : 'Browser preview shows mock analysis. In the desktop app the same screen calls room_import_ir.'}
+              Save correction makes a normal correction Profile named after the file. It is not
+              active until you choose Use now, and it works live wherever Correction works.
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={() => setSaved(`Correction saved: ${summary.fileName}`)}>
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                Save correction
-              </Button>
               <Button
-                variant="secondary"
                 size="sm"
-                onClick={() => setSaved('CamillaDSP YAML exported locally')}
+                onClick={() => void saveCorrection()}
+                disabled={!design || saving || designing || busy}
               >
-                Export CamillaDSP
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                {saving ? 'Saving…' : 'Save correction'}
               </Button>
+              {savedProfile && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void activateSaved()}
+                  disabled={using || inUse}
+                >
+                  {inUse ? 'In use' : using ? 'Switching…' : 'Use now'}
+                </Button>
+              )}
               <Button variant="ghost" size="sm" onClick={() => setSummary(null)}>
                 Cancel
               </Button>
@@ -338,6 +571,37 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                 {saved}
               </p>
             )}
+            <div className="mt-4 border-t border-[var(--nf-color-border-subtle)] pt-3">
+              <label className="nf-label text-[11px]" htmlFor="ir-export-format">
+                Export
+              </label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <select
+                  id="ir-export-format"
+                  className="nf-select h-8"
+                  value={exportFormat}
+                  onChange={(event) => setExportFormat(event.target.value as ExportFormat)}
+                >
+                  <option value="json">Profile JSON</option>
+                  <option value="camilla">CamillaDSP YAML</option>
+                  <option value="wav">WAV impulse</option>
+                </select>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void exportCorrection()}
+                  disabled={!savedProfile || exporting}
+                >
+                  {exporting ? 'Exporting…' : 'Export'}
+                </Button>
+              </div>
+              {exportFormat === 'wav' && (
+                <p className="nf-meta mt-1.5 leading-4">
+                  WAV is 32-bit float, computed from the saved filters at the export rate (
+                  {exportRate} Hz).
+                </p>
+              )}
+            </div>
           </section>
         </div>
       )}

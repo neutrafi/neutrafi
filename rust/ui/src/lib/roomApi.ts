@@ -142,6 +142,10 @@ export interface RoomDesignRequest {
   alignArrival?: boolean | null
   /** Room target library choice; absent designs toward the legacy `target` curve. */
   roomTarget?: RoomTargetSpec
+  /** Fit the filters to the file's magnitude as a finished correction. */
+  fitMagnitude?: boolean
+  /** Which input channels the design uses. */
+  channelSelection?: 'both' | 'left' | 'right'
 }
 
 export interface RoomSaveInput {
@@ -150,6 +154,10 @@ export interface RoomSaveInput {
   profileId?: string
   analysis: RoomAnalysis
   design: RoomDesignResult
+  /** Make the profile active; false leaves the current active profile alone. */
+  activate?: boolean
+  /** Allow saving magnitude-only REW text without an IR sidecar. */
+  allowMissingIr?: boolean
   mic?: {
     model?: string
     serial?: string
@@ -282,6 +290,33 @@ function browserAnalysis(
   return analysis
 }
 
+async function browserWavInfo(
+  file: File,
+): Promise<{ channels: number; sampleRate: number } | null> {
+  if (!/\.wav$/i.test(file.name)) return null
+  try {
+    const view = new DataView(await file.arrayBuffer())
+    if (view.byteLength < 44) return null
+    const tag = (offset: number) => String.fromCharCode(...new Uint8Array(view.buffer, offset, 4))
+    if (tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null
+    let cursor = 12
+    while (cursor + 24 <= view.byteLength) {
+      const id = tag(cursor)
+      const size = view.getUint32(cursor + 4, true)
+      if (id === 'fmt ') {
+        return {
+          channels: view.getUint16(cursor + 10, true),
+          sampleRate: view.getUint32(cursor + 12, true),
+        }
+      }
+      cursor += 8 + size + (size % 2)
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 /** Import a WAV/REW file; reads the bytes in Tauri mode and mocks in browser mode. */
 export async function roomImportIrFile(file: File): Promise<RoomAnalysis> {
   const kind = /\.wav$/i.test(file.name) ? 'wav' : 'rew'
@@ -298,10 +333,38 @@ export async function roomImportIrFile(file: File): Promise<RoomAnalysis> {
   // Browser mode never executes Rust; the import page's TS parser has already
   // validated the file and rendered its header summary, so this returns a
   // deterministic mock analysis for the same file name.
+  const info = await browserWavInfo(file)
   const magnitude = mockRoomCurve('average')
-  const analysis = browserAnalysis(kind, file.name, magnitude, 48_000, {
+  const channels =
+    info?.channels === 2
+      ? {
+          left: {
+            channel: 'left',
+            magnitude: mockRoomCurve('measured-left'),
+            levelDb: null,
+            directDelayMs: null,
+            snrDb: 42,
+            rt60S: 0.31,
+            points: 1,
+          },
+          right: {
+            channel: 'right',
+            magnitude: mockRoomCurve('measured-right'),
+            levelDb: null,
+            directDelayMs: null,
+            snrDb: 42,
+            rt60S: 0.31,
+            points: 1,
+          },
+          levelMatchDb: null,
+          delayMatchMs: null,
+          positions: 1,
+        }
+      : null
+  const analysis = browserAnalysis(kind, file.name, magnitude, info?.sampleRate ?? 48_000, {
     irAvailable: kind === 'wav',
     rt60S: kind === 'wav' ? 0.31 : undefined,
+    channels,
   })
   lastImportedAnalysis = analysis
   return analysis
@@ -529,13 +592,15 @@ function browserChannelDesign(
   caps: RoomCaps,
   channel: 'left' | 'right' | 'both',
   gainTrimDb: number,
+  fit = false,
 ): BrowserChannelDesign {
   const target = points.map((point) => ({
     hz: point.hz,
-    db: targetAtValues(point.hz, request.target),
+    db: fit ? point.db : targetAtValues(point.hz, request.target),
   }))
   const amount = caps.amount ?? 1
-  const deltas = points.map((point, index) => amount * (target[index].db - point.db))
+  const measured = points.map((point) => (fit ? 0 : point.db))
+  const deltas = points.map((_, index) => amount * (target[index].db - measured[index]))
   const candidates = [
     40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500,
     3150, 4000, 5000, 6300, 8000,
@@ -578,13 +643,12 @@ function browserChannelDesign(
       channel,
     })
   }
-  const measured = points.map((point) => point.db)
   const corrected = measured.map((value, index) => value + correction[index])
   const targetValues = target.map((point) => point.db)
   return {
     channel,
     bands: candidates,
-    measured: points,
+    measured: points.map((point, index) => ({ hz: point.hz, db: measured[index] })),
     target,
     corrected: points.map((point, index) => ({ hz: point.hz, db: corrected[index] })),
     correction: points.map((point, index) => ({ hz: point.hz, db: correction[index] })),
@@ -593,6 +657,16 @@ function browserChannelDesign(
     gainTrimDb,
     preampDb: -Math.max(0, ...candidates.map((band) => band.gainDb)),
   }
+}
+
+function maxFitError(target: RoomPoint[], corrected: RoomPoint[]): number {
+  let worst = 0
+  target.forEach((point, index) => {
+    if (point.hz >= 20 && point.hz <= 10_000) {
+      worst = Math.max(worst, Math.abs(point.db - (corrected[index]?.db ?? 0)))
+    }
+  })
+  return worst
 }
 
 function browserDesign(request: RoomDesignRequest): RoomDesignResult {
@@ -615,11 +689,36 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     maxQ: 18,
     ...request.caps,
   }
+  const fit = request.fitMagnitude === true
   const channels = stored?.channels
   const bothOnly = stored?.captures?.length
     ? stored.captures.every((capture) => capture.channel === 'both')
     : false
   if (channels?.left && channels.right && !bothOnly) {
+    const selection = request.channelSelection
+    if (selection === 'left' || selection === 'right') {
+      const source = selection === 'left' ? channels.left : channels.right
+      const single = browserChannelDesign(source.magnitude, request, caps, selection, 0, fit)
+      return {
+        channelDelayMs: { left: 0, right: 0 },
+        designId: nextId('design'),
+        analysisId: stored?.analysisId ?? request.analysisId ?? '',
+        sampleRate: stored?.sampleRate ?? 48_000,
+        bands: single.bands,
+        preampDb: single.preampDb,
+        measured: single.measured,
+        target: single.target,
+        corrected: single.corrected,
+        correction: single.correction,
+        deviationBefore: single.deviationBefore,
+        deviationAfter: single.deviationAfter,
+        caps,
+        targetParams: request.target,
+        roomTarget: request.roomTarget ?? null,
+        channels: null,
+        fitMaxErrorDb: fit ? maxFitError(single.target, single.corrected) : null,
+      }
+    }
     const perChannelCaps: RoomCaps = {
       ...caps,
       maxBands: Math.max(1, Math.floor(caps.maxBands / 2) - (request.correctLevel ? 1 : 0)),
@@ -633,6 +732,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
       perChannelCaps,
       'left',
       trimLeft,
+      fit,
     )
     const right = browserChannelDesign(
       channels.right.magnitude,
@@ -640,8 +740,9 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
       perChannelCaps,
       'right',
       trimRight,
+      fit,
     )
-    const average = (key: 'measured' | 'corrected' | 'correction') =>
+    const average = (key: 'measured' | 'corrected' | 'correction' | 'target') =>
       left[key].map((point, index) => ({
         hz: point.hz,
         db: (point.db + right[key][index].db) / 2,
@@ -649,7 +750,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     const measured = average('measured')
     const corrected = average('corrected')
     const correction = average('correction')
-    const target = left.target
+    const target = average('target')
     return {
       channelDelayMs: channelDelayFor(channels.delayMatchMs, request.alignArrival ?? null),
       designId: nextId('design'),
@@ -704,9 +805,21 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
         levelMatchDb: channels.levelMatchDb,
         delayMatchMs: channels.delayMatchMs,
       },
+      fitMaxErrorDb: fit
+        ? Math.max(
+            maxFitError(left.target, left.corrected),
+            maxFitError(right.target, right.corrected),
+          )
+        : null,
     }
   }
-  const single = browserChannelDesign(points, request, caps, 'both', 0)
+  const singleChannel =
+    request.channelSelection === 'left'
+      ? 'left'
+      : request.channelSelection === 'right'
+        ? 'right'
+        : 'both'
+  const single = browserChannelDesign(points, request, caps, singleChannel, 0, fit)
   return {
     channelDelayMs: { left: 0, right: 0 },
     designId: nextId('design'),
@@ -724,6 +837,7 @@ function browserDesign(request: RoomDesignRequest): RoomDesignResult {
     targetParams: request.target,
     roomTarget: request.roomTarget ?? null,
     channels: null,
+    fitMaxErrorDb: fit ? maxFitError(single.target, single.corrected) : null,
   }
 }
 
@@ -738,6 +852,8 @@ export async function roomDesign(request: RoomDesignRequest): Promise<RoomDesign
       correctLevel: request.correctLevel ?? false,
       alignArrival: request.alignArrival ?? null,
       roomTarget: request.roomTarget ?? null,
+      fitMagnitude: request.fitMagnitude ?? null,
+      channelSelection: request.channelSelection ?? null,
     })
   }
   return browserDesign(request)
@@ -825,6 +941,8 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
         design: input.design,
         mic: input.mic ?? null,
         profileId: input.profileId ?? null,
+        activate: input.activate ?? null,
+        allowMissingIr: input.allowMissingIr ?? null,
       },
     )
     dispatchProfilesChanged()
@@ -847,7 +965,8 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     } as Profile
   }
   const saved = await api.profileSave(profile)
-  await api.profileActivate(saved.id)
+  const activate = input.activate !== false
+  if (activate) await api.profileActivate(saved.id)
   dispatchProfilesChanged()
   return {
     profile: saved,
@@ -855,8 +974,26 @@ export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveRes
     irPath: `room/${saved.id}/ir/impulse.wav`,
     irPaths: [`room/${saved.id}/ir/impulse.wav`],
     sha256: 'c'.repeat(64),
-    activated: true,
+    activated: activate,
   }
+}
+
+/** Write the saved profile's filters as CamillaDSP YAML. */
+export async function roomExportCamillaFile(profileId: string, path: string): Promise<void> {
+  if (!isTauri)
+    throw new ApiError({ code: 'room.export.desktop', message: 'Export needs the desktop app.' })
+  return invokeRoom<void>('room_export_camilla', { profileId, path })
+}
+
+/** Write the saved profile's filters as a 32-bit float WAV at `sampleRate`. */
+export async function roomExportWavFile(
+  profileId: string,
+  sampleRate: number,
+  path: string,
+): Promise<void> {
+  if (!isTauri)
+    throw new ApiError({ code: 'room.export.desktop', message: 'Export needs the desktop app.' })
+  return invokeRoom<void>('room_export_wav', { profileId, sampleRate, path })
 }
 
 /** Gentle downward tilt with 0 dB at 1 kHz: the browser mock's target curve. */

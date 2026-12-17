@@ -51,5 +51,5 @@ export function mockDraft(now = Date.now()): HubDraftModel {
 }
 
 export const HUB_IR_IMPORT = {
-  note: 'Applying it live is not available yet.',
+  note: 'Saves a normal correction profile that works live with Correction.',
 } as const

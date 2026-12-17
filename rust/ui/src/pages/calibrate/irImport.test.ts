@@ -79,6 +79,33 @@ describe('parseIrFile', () => {
     expect(result.errors[0]).toContain('4-channel')
   })
 
+  it('rejects a NaN float sample with the exact reason', async () => {
+    const file = wavFile({
+      channels: 1,
+      sampleRate: 48000,
+      samples: [0, Number.NaN, 0],
+      bits: 32,
+      format: 3,
+    })
+    const result = await parseIrFile(file)
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0]).toBe('The WAV file contains a non-finite sample.')
+  })
+
+  it('reports an empty WAV file', async () => {
+    const result = await parseIrFile(wavFile({ channels: 1, sampleRate: 48000, samples: [] }))
+    expect(result.ok).toBe(false)
+    if (result.ok) return
+    expect(result.errors[0]).toBe('The WAV file has no audio data.')
+  })
+
+  it('reports a text file that is not readable as WAV', async () => {
+    const file = new File(['hello'], 'broken.txt', { type: 'text/plain' })
+    const result = await parseIrFile(file)
+    expect(result.ok).toBe(false)
+  })
+
   it('reads a REW text export through the two-column parser', async () => {
     const file = new File(['20 -0.2\n100 0\n20000 -1.1'], 'room.txt', { type: 'text/plain' })
     const result = await parseIrFile(file)
