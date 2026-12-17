@@ -34,6 +34,7 @@ import {
   capturedPoints,
   channelLabel,
   createInitialState,
+  isDemoSurvey,
   pointChannelDone,
   pointChannelsComplete,
   requiredChannels,
@@ -288,6 +289,11 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         .finally(() => resolve())
     })
   const verifyRun = () => {
+    // A demo has no seat: skip the sweep and let Apply finish without a verdict.
+    if (isDemoSurvey(state)) {
+      commit({ type: 'skipVerification' })
+      return Promise.resolve()
+    }
     if (!providers?.verify) {
       return run(
         'verify',

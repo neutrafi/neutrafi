@@ -530,6 +530,8 @@ export interface SurveyState {
   blindTest?: BlindTestProgress | null
   /** Apply: the checked filter is kept and All set shows until Done. */
   accepted?: boolean
+  /** This survey is the simulated demo room, which has no seat to verify. */
+  demo?: boolean
   /** `changeDb` after each spot, oldest first, for the settle bars. */
   convergenceHistory?: Array<{ spots: number; changeDb: number }>
   /** The newest rejected capture; the measure step offers Retry or Skip after one auto retry. */

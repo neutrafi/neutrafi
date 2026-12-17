@@ -163,6 +163,14 @@ describe('ApplyStep', () => {
     expect(screen.getByRole('heading', { name: 'At your seat' })).toBeInTheDocument()
   })
 
+  it('says the demo room skips verification on All set', () => {
+    const draft = { ...createDraft(), name: 'Demo room (simulated)' }
+    renderStep({ draft, savedProfile, accepted: true, demo: true })
+    expect(screen.getByTestId('demo-verification-skipped')).toHaveTextContent(
+      'Verification is skipped because the demo room has no seat.',
+    )
+  })
+
   it('shows All set with the profile age and persists a reminder choice', async () => {
     const user = userEvent.setup()
     renderStep({ savedProfile, verification: buildVerification('pass'), accepted: true })

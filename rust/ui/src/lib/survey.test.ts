@@ -304,6 +304,20 @@ describe('output channel swap', () => {
 })
 
 describe('mock survey engine', () => {
+  it('skips verification for the demo room and finishes on All set', async () => {
+    const engine = createMockSurveyEngine({ persist: false })
+    await engine.startDemo()
+    for (let step = 0; step < 4; step += 1) engine.next()
+    expect(engine.getState().stepIndex).toBe(STEP_INDEX.apply)
+    await engine.saveAndVerify()
+    const state = engine.getState()
+    expect(state.demo).toBe(true)
+    expect(state.verification).toBeNull()
+    expect(state.accepted).toBe(true)
+    expect(state.status).toBe('active')
+    engine.dispose()
+  })
+
   it('simulates a level check and analysis progress', async () => {
     vi.useFakeTimers()
     try {

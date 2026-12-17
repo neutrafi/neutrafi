@@ -175,6 +175,7 @@ export function RoomSurvey({
   // confirm it, until the wizard is finished or left. Its joined state drives
   // `state.phone`, so live locating and phone captures follow the phone; the
   // pairing sheet opens once, after Setup, when no phone has joined yet.
+  const demo = mode === 'demo' || state.demo === true || state.draft.name === 'Demo room (simulated)'
   const phoneMic = state.draft.setup.micSource === 'phone'
   const pair = state.draft.setup.outputPair ?? 0
   const phoneSessionError = usePhoneSurveySession(
@@ -453,8 +454,9 @@ export function RoomSurvey({
               id="cancel-survey-copy"
               className="mt-1.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
-              The sweep stops, the device is released and playback returns. You can keep the draft
-              and continue later, or discard the points collected so far.
+              {demo
+                ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
+                : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'}
             </p>
             <div className="mt-5 flex flex-wrap justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>

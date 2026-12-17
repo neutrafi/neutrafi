@@ -85,6 +85,11 @@ export function createInitialState(draft: SurveyDraft = createDraft()): SurveySt
   }
 }
 
+/** True for the simulated demo room, which has no real seat to verify. */
+export function isDemoSurvey(state: SurveyState): boolean {
+  return state.demo === true || state.draft.name === 'Demo room (simulated)'
+}
+
 export function capturedPoints(state: SurveyState): SurveyPoint[] {
   return state.draft.points.filter((point) => point.captured)
 }

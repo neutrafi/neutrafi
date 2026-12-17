@@ -5,6 +5,7 @@ import { ResponseCurve } from '@/components/ResponseCurve'
 import { Button } from '@/components/ui/button'
 import {
   activePoints,
+  isDemoSurvey,
   loadRefineRecord,
   mockRoomCurve,
   type SurveyState,
@@ -399,6 +400,7 @@ function AllSet({
   onReminder: (months: ReminderMonths) => void
 }) {
   const name = state.draft.name || 'Studio room'
+  const demo = isDemoSurvey(state)
   const profileId = state.savedProfile?.profileId
   // Refine needs the survey this profile kept; the demo keeps none.
   const refinable = onRefine !== undefined && !!profileId && loadRefineRecord(profileId) !== null
@@ -416,6 +418,14 @@ function AllSet({
             ? 'Your previous filter is kept.'
             : `Correction on · ${targetName(state)} · ${strengthName(state)}`}
         </p>
+        {demo && (
+          <p
+            className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]"
+            data-testid="demo-verification-skipped"
+          >
+            Verification is skipped because the demo room has no seat.
+          </p>
+        )}
         <p className="mt-4 text-[12px] font-medium">Remind me to measure again</p>
         <div className="nf-segmented mt-1.5" role="group" aria-label="Remind me to measure again">
           {REMINDER_CHOICES.map((months) => (

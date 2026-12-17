@@ -170,6 +170,7 @@ export type SurveyAction =
   | { type: 'verificationMeasured'; verification: VerificationResult }
   | { type: 'setVerificationOutcome'; outcome: VerificationOutcome }
   | { type: 'acceptVerification' }
+  | { type: 'skipVerification' }
   | { type: 'finishSurvey' }
   | { type: 'blindTest'; progress: BlindTestProgress | null }
   | { type: 'phoneOpen' }
@@ -768,6 +769,7 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
         busy: null,
         progress: 100,
         error: null,
+        demo: true,
       }
     case 'setTargetPreset': {
       const preset = presetById(action.preset)
@@ -844,6 +846,8 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
       }
     case 'setVerificationOutcome':
       return { ...state, verificationOutcome: action.outcome, verification: null }
+    case 'skipVerification':
+      return { ...state, accepted: true, verification: null, busy: null }
     case 'acceptVerification': {
       const verification =
         state.verification ??
