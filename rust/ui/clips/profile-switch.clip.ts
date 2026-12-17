@@ -6,6 +6,8 @@ test('profile-switch', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
 
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
   const chip = page.getByTestId('profile-chip')
   const status = page.getByTestId('status-badge')
   const menu = page.getByRole('menu', { name: 'Profiles' })

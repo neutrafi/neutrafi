@@ -12,6 +12,8 @@ test('home-bypass', async ({ page }) => {
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
   await page.clock.pauseAt(new Date(Date.now() + 1_000))
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
 
   const correction = page.getByRole('switch', { name: 'Correction' })
   const status = page.getByTestId('status-badge')

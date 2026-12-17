@@ -72,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
+- The header status pill, signal strip, popover, tray tooltip and `neutrafi status` show `Not running` in the warning tone whenever Correction is switched on but system audio is not running.
 - The desktop app no longer closes by itself a moment after it starts on Linux.
 - On macOS a connected Monitor Correction plugin no longer keeps the desktop app busy all the time.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.

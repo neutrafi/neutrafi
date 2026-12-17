@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils'
 
-export type StatusTone = 'live' | 'bypassed' | 'measuring' | 'danger'
+export type StatusTone = 'live' | 'bypassed' | 'measuring' | 'danger' | 'warning'
 
 export interface StatusBadgeProps {
   label: string

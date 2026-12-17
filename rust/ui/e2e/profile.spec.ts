@@ -3,6 +3,8 @@ import { expect, test, type Page } from '@playwright/test'
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
 })
 
 /** Room profiles get the room target library; the legacy target view stays on other profiles. */

@@ -3,6 +3,8 @@ import { expect, test } from '@playwright/test'
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible()
+  await page.getByTestId('audio-start').click()
+  await expect(page.getByTestId('audio-start')).toHaveCount(0)
 })
 
 test('navigates the top tabs by pointer and keyboard', async ({ page }) => {

@@ -31,7 +31,7 @@ test('Sound has no second on/off, Start or Preview controls (one Correction mode
   await expect(page.getByTestId('audio-status')).toHaveCount(0)
   await page.getByRole('button', { name: 'Graphic', exact: true }).click()
   await expect(page.getByRole('slider', { name: '1k Hz gain' })).toBeEnabled()
-  await expect(page.getByTestId('status-badge')).toContainText('Correction on')
+  await expect(page.getByTestId('status-badge')).toContainText('Not running')
 })
 
 test('graphic band, preamp auto and reset round-trip through the backend', async ({ page }) => {

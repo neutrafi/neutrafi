@@ -21,12 +21,13 @@ Neutrafi uses one word for each concept in every label, message and guide. Use t
 
 ## Status words
 
-The Correction state has exactly three words:
+The Correction state has four words:
 
 | State | Word |
 |---|---|
-| Correction switch on, not bypassed | Correction on |
+| Correction switch on, system audio running, not bypassed | Correction on |
+| Correction switch on, system audio idle, starting or failed | Not running |
 | Correction switch off | Correction off |
 | Correction on, Bypass held or latched | Bypassed |
 
-<Ui>System audio idle</Ui> is not a Correction status. It shows when the system-audio path is idle, with one <Ui>Start</Ui> action. <Ui>Preview mode</Ui> is a one-time notice in the signal strip, not a status.
+<Ui>System audio idle</Ui> is not a Correction status. It shows under the control when the system-audio path is idle, with one <Ui>Start</Ui> action. <Ui>Preview mode</Ui> is a one-time notice in the signal strip, not a status.

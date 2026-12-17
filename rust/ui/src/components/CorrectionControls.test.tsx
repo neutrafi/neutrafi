@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CorrectionControls } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
+import { resetMockBackend } from '@/lib/mock'
 
 function Harness({ initial = true }: { initial?: boolean }) {
   const [enabled, setEnabled] = useState(initial)
@@ -14,13 +15,38 @@ function Harness({ initial = true }: { initial?: boolean }) {
   )
 }
 
+async function startAudio() {
+  const start = await screen.findByTestId('audio-start')
+  fireEvent.click(start)
+  await waitFor(() => expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument())
+}
+
 describe('CorrectionControls', () => {
+  beforeEach(() => {
+    resetMockBackend()
+  })
+
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('bypasses momentarily without turning Correction off', () => {
+  it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Not running'),
+    )
+    expect(screen.getByTestId('correction-status')).toHaveClass('text-[var(--nf-color-feedback-warning)]')
+    await startAudio()
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-status')).toHaveTextContent(
+        'Correction On · speaker & room',
+      ),
+    )
+  })
+
+  it('bypasses momentarily without turning Correction off', async () => {
+    render(<Harness />)
+    await startAudio()
     const switchControl = screen.getByRole('switch', { name: 'Correction' })
     const bypass = screen.getByTestId('bypass-button')
     expect(switchControl).toBeChecked()
@@ -36,9 +62,10 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
   })
 
-  it('latches after 600 ms and stays bypassed while Correction remains on', () => {
-    vi.useFakeTimers()
+  it('latches after 600 ms and stays bypassed while Correction remains on', async () => {
     render(<Harness />)
+    await startAudio()
+    vi.useFakeTimers()
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.pointerDown(bypass)
     act(() => {
@@ -51,9 +78,10 @@ describe('CorrectionControls', () => {
     expect(screen.getByRole('switch', { name: 'Correction' })).toBeChecked()
   })
 
-  it('does not restore a latched bypass after Correction is cycled off and on', () => {
-    vi.useFakeTimers()
+  it('does not restore a latched bypass after Correction is cycled off and on', async () => {
     render(<Harness />)
+    await startAudio()
+    vi.useFakeTimers()
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.pointerDown(bypass)
     act(() => {
@@ -73,16 +101,18 @@ describe('CorrectionControls', () => {
     )
   })
 
-  it('disables bypass when Correction is switched off', () => {
+  it('disables bypass when Correction is switched off', async () => {
     render(<Harness />)
+    await screen.findByTestId('audio-start')
     fireEvent.click(screen.getByRole('switch', { name: 'Correction' }))
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
     expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Off')
   })
 
-  it('holds bypass with the B key and releases on key up', () => {
+  it('holds bypass with the B key and releases on key up', async () => {
     render(<Harness />)
+    await startAudio()
     const bypass = screen.getByTestId('bypass-button')
     fireEvent.keyDown(window, { key: 'b' })
     expect(bypass).toHaveAttribute('aria-pressed', 'true')
@@ -92,8 +122,9 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
   })
 
-  it('holds bypass from the focused button with Space and announces the state', () => {
+  it('holds bypass from the focused button with Space and announces the state', async () => {
     render(<Harness />)
+    await startAudio()
     const bypass = screen.getByTestId('bypass-button')
     expect(bypass).toHaveAttribute('aria-keyshortcuts', 'B')
     bypass.focus()
@@ -105,13 +136,14 @@ describe('CorrectionControls', () => {
     expect(bypass).toHaveAttribute('aria-pressed', 'false')
   })
 
-  it('ignores the B key while typing in a field', () => {
+  it('ignores the B key while typing in a field', async () => {
     render(
       <>
         <Harness />
         <input aria-label="notes" />
       </>,
     )
+    await screen.findByTestId('audio-start')
     const field = screen.getByLabelText('notes')
     fireEvent.keyDown(field, { key: 'b' })
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')

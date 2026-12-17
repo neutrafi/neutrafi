@@ -10,9 +10,10 @@ interface CorrectionControlsProps {
   profileLabel?: string
 }
 
-/** The one status word for the correction state. */
-export function correctionStatusWord(enabled: boolean, bypassed: boolean): string {
+/** The one status word for the correction state; "on" needs audio really running. */
+export function correctionStatusWord(enabled: boolean, bypassed: boolean, running: boolean): string {
   if (!enabled) return 'Correction off'
+  if (!running) return 'Not running'
   return bypassed ? 'Bypassed' : 'Correction on'
 }
 
@@ -47,7 +48,7 @@ export function CorrectionControls({
     endBypass()
   }
 
-  const status = correctionStatusWord(enabled, bypassed)
+  const status = correctionStatusWord(enabled, bypassed, audio.running)
   const pathIdle = enabled && !audio.running
 
   const statusLine = compact ? (
@@ -56,7 +57,7 @@ export function CorrectionControls({
       aria-live="polite"
       className={cn(
         'mt-1 font-mono text-[10px] leading-4',
-        !enabled
+        !enabled || !audio.running
           ? 'text-[var(--nf-color-feedback-warning)]'
           : bypassed
             ? 'text-[var(--nf-color-text-primary)]'
@@ -73,7 +74,7 @@ export function CorrectionControls({
       aria-live="polite"
       className={cn(
         'mt-0.5 text-[12.5px] leading-4',
-        !enabled
+        !enabled || !audio.running
           ? 'text-[var(--nf-color-feedback-warning)]'
           : bypassed
             ? 'font-medium text-[var(--nf-color-text-primary)]'
@@ -82,7 +83,13 @@ export function CorrectionControls({
       data-testid="correction-status"
     >
       <span className="sr-only">Correction </span>
-      {!enabled ? 'Off' : bypassed ? 'Bypassed' : `On · ${profileLabel}`}
+      {!enabled
+        ? 'Off'
+        : !audio.running
+          ? 'Not running'
+          : bypassed
+            ? 'Bypassed'
+            : `On · ${profileLabel}`}
     </p>
   )
 

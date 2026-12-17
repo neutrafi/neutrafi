@@ -40,13 +40,18 @@ export function popoverStatus(
   starting: boolean,
   bypassed = false,
   clipped = false,
+  enabled = true,
 ): { label: string; tone: StatusTone } {
   if (outputMissing) return { label: 'Output missing', tone: 'danger' }
+  if (!running) {
+    return enabled
+      ? { label: 'Not running', tone: 'warning' }
+      : { label: 'Correction off', tone: 'danger' }
+  }
   if (starting) return { label: 'Starting…', tone: 'measuring' }
   if (running && clipped) return { label: 'Clip', tone: 'danger' }
   if (running && bypassed) return { label: 'Bypassed', tone: 'bypassed' }
-  if (running) return { label: 'Live', tone: 'live' }
-  return { label: 'Processing off', tone: 'danger' }
+  return { label: 'Live', tone: 'live' }
 }
 
 export const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
@@ -274,7 +279,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   // Loaded without an active output (none connected, or no device backend).
   const outputMissing = master.writable && master.device === null
   const running = audio.audio.running
-  const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped)
+  const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped, enabled)
   const lit = litStages(running && !outputMissing, {
     apps: sources.apps,
     corr: enabled && !bypassed,
@@ -481,7 +486,14 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
     endBypass()
   }
 
-  const shown = !enabled ? 'Off' : bypassed ? 'Bypassed' : `On · ${profileName}`
+  const running = audio.running
+  const shown = !enabled
+    ? 'Off'
+    : !running
+      ? 'Not running'
+      : bypassed
+        ? 'Bypassed'
+        : `On · ${profileName}`
 
   return (
     <>
@@ -499,14 +511,14 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
             data-testid="correction-status"
             className={cn(
               'mt-1 truncate text-[12px] leading-[15px]',
-              !enabled
+              !enabled || !running
                 ? 'text-[var(--nf-color-feedback-warning)]'
                 : bypassed
                   ? 'text-foreground'
                   : 'text-[var(--nf-color-text-secondary)]',
             )}
           >
-            <span className="sr-only">{correctionStatusWord(enabled, bypassed)}</span>
+            <span className="sr-only">{correctionStatusWord(enabled, bypassed, running)}</span>
             <span aria-hidden="true">{shown}</span>
           </p>
         </div>

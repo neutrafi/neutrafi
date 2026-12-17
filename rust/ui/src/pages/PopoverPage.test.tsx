@@ -63,7 +63,8 @@ describe('PopoverPage', () => {
     expect(await screen.findByTestId('popover-output')).toHaveTextContent('Main Output')
     expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room')
     // Processing is idle in the mock backend.
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('Processing off')
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'warning')
   })
 
   it('switching profile from the chip activates it in the backend', async () => {
@@ -81,12 +82,17 @@ describe('PopoverPage', () => {
 
   it('maps processing and output state to the header status word', () => {
     expect(popoverStatus(true, true, false)).toEqual({ label: 'Output missing', tone: 'danger' })
-    expect(popoverStatus(false, false, true).label).toBe('Starting…')
+    expect(popoverStatus(false, false, true)).toEqual({ label: 'Not running', tone: 'warning' })
     expect(popoverStatus(false, true, false)).toEqual({ label: 'Live', tone: 'live' })
     expect(popoverStatus(false, true, false, true)).toEqual({ label: 'Bypassed', tone: 'bypassed' })
+    expect(popoverStatus(false, true, true).label).toBe('Starting…')
     // Bypass only matters while audio runs through the chain.
     expect(popoverStatus(false, false, false, true)).toEqual({
-      label: 'Processing off',
+      label: 'Not running',
+      tone: 'warning',
+    })
+    expect(popoverStatus(false, false, false, false, false, false)).toEqual({
+      label: 'Correction off',
       tone: 'danger',
     })
   })
@@ -100,7 +106,7 @@ describe('PopoverPage', () => {
     expect(popoverStatus(true, true, false, false, true).label).toBe('Output missing')
     expect(popoverStatus(false, true, true, false, true).label).toBe('Starting…')
     // A latch that outlives the tap does not claim clipping.
-    expect(popoverStatus(false, false, false, false, true).label).toBe('Processing off')
+    expect(popoverStatus(false, false, false, false, true).label).toBe('Not running')
   })
 
   it('lights Out while audio flows and each stage only while it acts', () => {
@@ -186,9 +192,12 @@ describe('PopoverPage', () => {
     expect(screen.getByRole('button', { name: 'Close popover' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Popover settings' })).toBeInTheDocument()
     const status = await screen.findByTestId('correction-status')
-    await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
-    await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
+    await waitFor(() => expect(status).toHaveTextContent(/Not running/))
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr off/)
+    fireEvent.click(await screen.findByTestId('audio-start'))
+    await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
+    expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
+    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr on/)
   })
 
   it('Verify opens the measurement directly when no room profile is saved', async () => {

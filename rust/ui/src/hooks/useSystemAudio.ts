@@ -58,9 +58,9 @@ export function useSystemAudio() {
   const current = useSyncExternalStore(subscribe, () => snapshot)
 
   useEffect(() => {
+    void refreshStatus()
     if (loaded) return
     loaded = true
-    void refreshStatus()
     // The tray menu and other windows start and stop the tap too; the desktop
     // emits this event after every change so all surfaces converge.
     void (async () => {

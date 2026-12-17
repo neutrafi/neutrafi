@@ -53,7 +53,7 @@ export function SignalStrip({
       <ol className="flex items-center gap-2">
         {SIGNAL_STAGES.map((stage, index) => {
           const isCorrection = stage === 'Correction'
-          const lit = active || (!isCorrection && stage === 'Apps')
+          const lit = active
           return (
             <li key={stage} className="flex items-center gap-2">
               <span

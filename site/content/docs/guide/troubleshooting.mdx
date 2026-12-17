@@ -14,7 +14,7 @@ Use these steps to fix common problems in the alpha. If a step does not help, re
 
 ## There is no sound, or the status says System audio idle
 
-1. Look at the Correction control. If the line says <Ui>System audio idle</Ui>, press <Ui>Start</Ui>.
+1. Look at the Correction control. If the status says <Ui>Not running</Ui> or the line says <Ui>System audio idle</Ui>, press <Ui>Start</Ui>.
 2. Start playback in an app before you press <Ui>Start</Ui>. Core Audio can wait for the first tapped frame when the system is idle.
 3. Grant System Audio Recording permission on macOS. The live path uses a macOS Core Audio tap.
 4. If the line shows <Ui>Retry</Ui>, press it to start the system-audio path again.
@@ -22,7 +22,7 @@ Use these steps to fix common problems in the alpha. If a step does not help, re
 
 ## Correction seems to do nothing
 
-1. Confirm the status word is <Ui>Correction on</Ui>. <Ui>Correction off</Ui> means the Correction switch is off.
+1. Confirm the status word is <Ui>Correction on</Ui>. <Ui>Not running</Ui> means the system audio path is not running; <Ui>Correction off</Ui> means the Correction switch is off.
 2. Confirm the status is not <Ui>Bypassed</Ui>. A hold longer than 600 ms latches Bypass. Press <Ui>Hold to bypass</Ui> or `B` once to release it.
 3. Confirm the active Profile matches your setup. A Profile bundles Correction, Target, EQ, Output and safety settings.
 4. Confirm the Profile uses the Output you listen to.

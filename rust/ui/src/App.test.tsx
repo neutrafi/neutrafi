@@ -1,10 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
 import { getConfig } from './lib/configApi'
+import { resetMockBackend } from './lib/mock'
 import { STORAGE_KEY } from './lib/theme'
 
 describe('App', () => {
+  beforeEach(() => {
+    resetMockBackend()
+  })
+
   it('renders the app shell with the Home surface', async () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument()
@@ -14,7 +19,7 @@ describe('App', () => {
       'aria-valuenow',
       '68',
     )
-    expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on')
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running')
     expect(screen.getByRole('tab', { name: 'Settings' })).toBeInTheDocument()
   })
 
@@ -31,8 +36,21 @@ describe('App', () => {
     expect(screen.getByLabelText('Type')).toBeInTheDocument()
   })
 
+  it('only shows Correction on while the system-audio path runs', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
+    fireEvent.click(screen.getByTestId('audio-start'))
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on'))
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'live')
+  })
+
   it('bypassing from the Home surface never turns Correction off', async () => {
     render(<App />)
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
+    fireEvent.click(screen.getByTestId('audio-start'))
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /),
+    )
     const switchControl = await screen.findByRole('switch', { name: 'Correction' })
     expect(switchControl).toBeChecked()
     const bypass = screen.getByTestId('bypass-button')

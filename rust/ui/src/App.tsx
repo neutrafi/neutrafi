@@ -7,6 +7,7 @@ import { useCheck } from '@/hooks/useCheck'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
 import { useEq } from '@/hooks/useEq'
 import { useTargetCurve } from '@/hooks/useTargetCurve'
+import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
@@ -303,6 +304,7 @@ function MainShell({
   notice: DockMessage
 }) {
   const { enabled, bypassed } = useCorrection()
+  const audio = useSystemAudio()
   const check = useCheck()
   const [calibrateImmersive, setCalibrateImmersive] = useState(false)
   const [settingsTarget, setSettingsTarget] = useState<{
@@ -323,8 +325,15 @@ function MainShell({
     return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
   }, [onTabChange])
   const { snapshot } = eq
-  const statusLabel = !enabled ? 'Correction off' : bypassed ? 'Bypassed' : 'Correction on'
-  const statusTone = !enabled ? 'danger' : bypassed ? 'bypassed' : 'live'
+  const running = audio.audio.running
+  const statusLabel = !enabled
+    ? 'Correction off'
+    : !running
+      ? 'Not running'
+      : bypassed
+        ? 'Bypassed'
+        : 'Correction on'
+  const statusTone = !enabled ? 'danger' : !running ? 'warning' : bypassed ? 'bypassed' : 'live'
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -347,7 +356,7 @@ function MainShell({
       onProfileSelect={onProfileSelect}
       statusLabel={statusLabel}
       statusTone={statusTone}
-      signalActive={enabled}
+      signalActive={enabled && running}
       sampleRate={snapshot.sampleRate}
       hideTabs={activeTab === 'calibrate' && calibrateImmersive}
       notice={notice}

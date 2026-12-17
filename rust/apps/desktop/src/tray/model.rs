@@ -76,7 +76,7 @@ pub struct TrayState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     OutputMissing,
-    ProcessingOff,
+    NotRunning,
     Clip,
     CorrectionOff,
     Bypassed,
@@ -101,7 +101,7 @@ impl Status {
     /// dims the glyph; the old "output missing" dot maps here too.
     pub fn glyph(self) -> Glyph {
         match self {
-            Status::OutputMissing | Status::ProcessingOff | Status::CorrectionOff => Glyph::Off,
+            Status::OutputMissing | Status::NotRunning | Status::CorrectionOff => Glyph::Off,
             Status::Clip => Glyph::Clip,
             Status::Bypassed => Glyph::Bypass,
             Status::Live => Glyph::Live,
@@ -120,15 +120,14 @@ impl TrayState {
     }
 
     /// What the tray reports, in priority order: nothing reaches an output,
-    /// then processing off, then clipping (it can happen with Correction on,
-    /// off or bypassed), then Correction off, bypass and live. Platforms
-    /// without live processing do not count it as off, or the icon would
-    /// never leave Off.
+    /// then Correction switched on without the live path running, then
+    /// clipping (it can happen with Correction on, off or bypassed), then
+    /// Correction off, bypass and live.
     pub fn status(&self) -> Status {
         if self.output_missing() {
             Status::OutputMissing
-        } else if self.processing_supported && !self.processing {
-            Status::ProcessingOff
+        } else if self.correction_enabled && !self.processing {
+            Status::NotRunning
         } else if self.clipping {
             Status::Clip
         } else if !self.correction_enabled {
@@ -148,12 +147,10 @@ impl TrayState {
         }
         parts.push(match self.status() {
             Status::OutputMissing => "Output missing",
-            Status::ProcessingOff => "Processing off",
+            Status::NotRunning => "Not running",
             Status::Clip => "Clipping",
             Status::CorrectionOff => "Correction off",
             Status::Bypassed => "Bypassed",
-            // Without live processing nothing is "live"; say what is set.
-            Status::Live if !self.processing_supported => "Correction on",
             Status::Live => "Live",
         });
         parts.join(" · ")
@@ -557,11 +554,11 @@ mod tests {
         assert_eq!(state.status(), Status::CorrectionOff);
         assert_eq!(state.status().glyph(), Glyph::Off);
 
-        // Processing off outranks a stale clip latch.
+        // Not running outranks a stale clip latch.
         state.correction_enabled = true;
         state.clipping = true;
         state.processing = false;
-        assert_eq!(state.status(), Status::ProcessingOff);
+        assert_eq!(state.status(), Status::NotRunning);
         assert_eq!(state.status().glyph(), Glyph::Off);
 
         // A missing output outranks everything, as the old attention dot did.
@@ -576,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn platforms_without_live_processing_follow_correction() {
+    fn platforms_without_live_processing_do_not_claim_live() {
         // Unknown device list (Windows/Linux in this slice) and no live tap.
         let mut state = TrayState {
             processing_supported: false,
@@ -584,11 +581,14 @@ mod tests {
             correction_enabled: true,
             ..TrayState::default()
         };
-        assert_eq!(state.status(), Status::Live);
-        state.bypassed = true;
-        assert_eq!(state.status().glyph(), Glyph::Bypass);
+        assert_eq!(state.status(), Status::NotRunning);
+        assert_eq!(state.status().glyph(), Glyph::Off);
         state.correction_enabled = false;
         assert_eq!(state.status().glyph(), Glyph::Off);
+        state.correction_enabled = true;
+        state.processing = true;
+        state.bypassed = true;
+        assert_eq!(state.status().glyph(), Glyph::Bypass);
     }
 
     #[test]
@@ -602,8 +602,9 @@ mod tests {
         state.clipping = false;
         state.correction_enabled = false;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Correction off");
+        state.correction_enabled = true;
         state.processing = false;
-        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Processing off");
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Not running");
         state.active_output = None;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Output missing");
 
@@ -611,7 +612,7 @@ mod tests {
             correction_enabled: true,
             ..TrayState::default()
         };
-        assert_eq!(other.tooltip(), "Neutrafi · Correction on");
+        assert_eq!(other.tooltip(), "Neutrafi · Not running");
     }
 
     #[test]

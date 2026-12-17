@@ -615,6 +615,11 @@ fn plain_status(value: &Value) -> Result<Vec<String>, String> {
     } else {
         "off"
     };
+    let engine_object = value.get("engine").and_then(Value::as_object);
+    let engine_running = engine_object
+        .and_then(|engine| engine.get("running"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let correction = value
         .get("correction")
         .and_then(Value::as_object)
@@ -627,21 +632,21 @@ fn plain_status(value: &Value) -> Result<Vec<String>, String> {
                 .get("bypassed")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let mut text = if enabled { "on" } else { "off" }.to_string();
+            if !enabled {
+                return "off".to_string();
+            }
+            if !engine_running {
+                return "Not running".to_string();
+            }
+            let mut text = "on".to_string();
             if bypassed {
                 text.push_str(" (bypassed)");
             }
             text
         })
         .unwrap_or_else(|| "off".to_string());
-    let engine = value
-        .get("engine")
-        .and_then(Value::as_object)
+    let engine = engine_object
         .map(|engine| {
-            let running = engine
-                .get("running")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
             let rate = engine
                 .get("sampleRate")
                 .and_then(Value::as_f64)
@@ -653,7 +658,7 @@ fn plain_status(value: &Value) -> Result<Vec<String>, String> {
             let message = engine.get("message").and_then(Value::as_str).unwrap_or("");
             format!(
                 "{} - {rate:.0} Hz, {frames} frames - {message}",
-                if running { "running" } else { "stopped" }
+                if engine_running { "running" } else { "stopped" }
             )
         })
         .unwrap_or_else(|| "unknown".to_string());
