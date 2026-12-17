@@ -33,15 +33,14 @@ const KEY_FILE: &str = "remote-key.der";
 
 static INSTALL_PROVIDER: Once = Once::new();
 
-#[allow(deprecated)] // ring is the only provider this build enables
-fn ring_provider() -> CryptoProvider {
-    rustls::crypto::ring::default_provider()
+fn crypto_provider() -> CryptoProvider {
+    rustls::crypto::aws_lc_rs::default_provider()
 }
 
-/// Install the ring crypto provider once per process.
+/// Install the aws-lc-rs crypto provider once per process.
 pub(crate) fn install_crypto_provider() {
     INSTALL_PROVIDER.call_once(|| {
-        let _ = ring_provider().install_default();
+        let _ = crypto_provider().install_default();
     });
 }
 
@@ -139,7 +138,7 @@ impl TlsIdentity {
         install_crypto_provider();
         let certificates = vec![CertificateDer::from(self.cert_der.clone())];
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.key_der.clone()));
-        let config = ServerConfig::builder_with_provider(Arc::new(ring_provider()))
+        let config = ServerConfig::builder_with_provider(Arc::new(crypto_provider()))
             .with_safe_default_protocol_versions()?
             .with_no_client_auth()
             .with_single_cert(certificates, key)
@@ -158,7 +157,7 @@ impl TlsIdentity {
 pub fn pinned_client_config(pin: &str) -> Result<ClientConfig, TlsError> {
     install_crypto_provider();
     let fingerprint = parse_pin(pin)?;
-    let provider = Arc::new(ring_provider());
+    let provider = Arc::new(crypto_provider());
     let verifier = Arc::new(PinnedCertVerifier {
         fingerprint,
         provider: provider.clone(),

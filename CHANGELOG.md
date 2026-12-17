@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Phone connections now use the aws-lc-rs crypto library, so a phone that supports it agrees post-quantum TLS keys with the desktop. Existing pairings keep working.
 - Import correction saves a normal Profile from a room measurement or a finished correction, with stereo left and right filters, a fit difference for finished corrections, and profile JSON, CamillaDSP 4.1 YAML and 32-bit float WAV export at a chosen rate. A saved Profile is not active until you choose Use now.
 - Follow system output switched off now keeps the output you chose in Neutrafi and switches back when the system changes output by itself. It stops after three switch-backs within ten seconds until you choose an output again.
 - Fresh installs start with only the Flat profile active. Existing profiles, including an unchanged Studio room, stay as they are.
