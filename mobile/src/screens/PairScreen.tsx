@@ -16,7 +16,7 @@ export function PairScreen() {
   const { theme } = useTheme();
   const { phase, showPair, pairingError, pair, forget, closePair, desktopName, snapshot, connection } = useApp();
   const [code, setCode] = useState('');
-  const [host, setHost] = useState('192.168.1.24');
+  const [host, setHost] = useState('');
   const [port, setPort] = useState('47931');
   const [fingerprint, setFingerprint] = useState('');
   const [manualOpen, setManualOpen] = useState(false);

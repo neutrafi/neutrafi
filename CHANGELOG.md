@@ -64,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
+- The phone's manual desktop address field starts empty with `192.168.1.24` as its placeholder; the port keeps its real default `47931`.
 - A failed phone pairing now keeps the desktop address, port, certificate pin and open manual part; only the six-digit code is cleared.
 - The phone no longer shows a made-up latency or a fixed re-measure age on Home. The Output card shows the real output name and sample rate, and the re-verify card opens Calibrate.
 - The phone no longer invents survey names, point counts, latency, SNR defaults or permission states. Pair shows the real output and rate or omits the line, Calibrate shows the real survey or resume numbers and otherwise says no measurement is running, the local network row appears only after a live connection, and the camera and local network permission texts say computer instead of Mac.

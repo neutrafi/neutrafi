@@ -124,6 +124,8 @@ describe('PairScreen failed pairing', () => {
     expect(toggle).toBeDefined();
     pressNode(toggle!);
     expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true);
+    expect(inputValue('192.168.1.24')).toBe('');
+    expect(inputValue('47931')).toBe('47931');
     input('192.168.1.24', 'studio.local');
     input('47931', '12345');
     input('sha256:…', 'sha256:abc');
