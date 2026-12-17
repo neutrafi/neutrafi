@@ -16,8 +16,8 @@ typedef struct {
 
 // Rust layout hook: publishes the tap layout before the first callback, or
 // unpublishes it when streams is NULL. Returns 0 when accepted.
-typedef int (*NFAppLayoutFn)(const NFInputStream *streams, uint32_t count, uint32_t app_taps,
-                             double sample_rate);
+typedef int (*NFAppLayoutFn)(const NFInputStream *streams, uint32_t count,
+                             uint32_t device_streams, uint32_t app_taps, double sample_rate);
 // Rust realtime mixer: sums the main tap and every app pair into `mixed`
 // (interleaved stereo) and returns the frame count, 0 for silence.
 typedef uint32_t (*NFAppMixFn)(void *ctx, const AudioBufferList *input, float *mixed,
@@ -31,7 +31,8 @@ void nf_app_taps_clear_plan(void);
 // Create one private stereo tap per staged app and append its aggregate entry.
 int nf_app_taps_create(NSMutableArray *tap_list, char *err, size_t err_len);
 // Wait for the aggregate input layout and publish it; no-op without app taps.
-int nf_app_taps_publish(AudioObjectID aggregate, double sample_rate, char *err, size_t err_len);
+int nf_app_taps_publish(AudioObjectID aggregate, AudioObjectID output, double sample_rate,
+                        char *err, size_t err_len);
 // Destroy the app taps (after the aggregate) and unpublish the layout.
 void nf_app_taps_destroy(void);
 // The mixer for the IOProc, or NULL when no app layout is engaged.

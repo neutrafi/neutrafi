@@ -214,6 +214,7 @@ pub(crate) fn set_tapped(bundles: Vec<String>) {
 pub(crate) unsafe extern "C" fn publish_layout(
     streams: *const InputStream,
     count: u32,
+    device_streams: u32,
     app_taps: u32,
     sample_rate: f64,
 ) -> i32 {
@@ -225,7 +226,12 @@ pub(crate) unsafe extern "C" fn publish_layout(
     if app_taps as usize != lock(&TAPPED).len() {
         return -1;
     }
-    let Some(offsets) = tap_input_offsets(streams, app_taps as usize + 1, sample_rate) else {
+    let Some(offsets) = tap_input_offsets(
+        streams,
+        device_streams as usize,
+        app_taps as usize + 1,
+        sample_rate,
+    ) else {
         return -2;
     };
     let total = streams.iter().map(|stream| stream.channels).sum();
@@ -341,20 +347,29 @@ mod tests {
             sample_rate: 48_000.0,
         };
         set_tapped(strings(&["com.spotify.client"]));
-        let ambiguous = [stream(2), stream(2), stream(2)];
-        assert_ne!(
-            unsafe { publish_layout(ambiguous.as_ptr(), 3, 1, 48_000.0) },
-            0
-        );
+        // The device stream count must match the stream layout.
         let wrong_count = [stream(2), stream(2), stream(2)];
         assert_ne!(
-            unsafe { publish_layout(wrong_count.as_ptr(), 3, 2, 48_000.0) },
+            unsafe { publish_layout(wrong_count.as_ptr(), 3, 0, 1, 48_000.0) },
             0
         );
-        let good = [stream(1), stream(2), stream(2)];
-        assert_eq!(unsafe { publish_layout(good.as_ptr(), 3, 1, 48_000.0) }, 0);
+        // A device stream does not need to look like a tap.
+        let device = [stream(1), stream(2), stream(2)];
+        assert_eq!(
+            unsafe { publish_layout(device.as_ptr(), 3, 1, 1, 48_000.0) },
+            0
+        );
         assert!(SHARED.is_published());
-        assert_eq!(unsafe { publish_layout(std::ptr::null(), 0, 0, 0.0) }, 0);
+        assert_eq!(unsafe { publish_layout(std::ptr::null(), 0, 0, 0, 0.0) }, 0);
+        assert!(!SHARED.is_published());
+        // One loopback device input that looks like a tap, then main and app taps.
+        let good = [stream(2), stream(2), stream(2)];
+        assert_eq!(
+            unsafe { publish_layout(good.as_ptr(), 3, 1, 1, 48_000.0) },
+            0
+        );
+        assert!(SHARED.is_published());
+        assert_eq!(unsafe { publish_layout(std::ptr::null(), 0, 0, 0, 0.0) }, 0);
         assert!(!SHARED.is_published());
         set_tapped(Vec::new());
     }

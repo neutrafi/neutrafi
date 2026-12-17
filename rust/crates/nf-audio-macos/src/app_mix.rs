@@ -60,26 +60,45 @@ pub struct InputStream {
 
 /// Channel offsets of `taps` stereo taps (main first) in the aggregate input.
 ///
-/// The taps are the last `taps` input streams, in tap-list order. `None` when
-/// the layout is incomplete or ambiguous: an earlier (device) input stream
-/// that looks like a tap could be attributed to an application, so the whole
-/// layout is rejected instead.
+/// The output device contributes `device_streams` input streams first, in the
+/// aggregate's own order; the taps are the trailing `taps` streams in tap-list
+/// order. The count must match exactly so a device stream that looks like a
+/// tap (a loopback device's stereo float input, for example) is not mistaken
+/// for an application.
+///
+/// Core Audio sample-rate-converts tap streams to the aggregate's rate before
+/// calling the IOProc: on this Mac a 48 kHz tap inside a 96 kHz aggregate
+/// delivered 512-frame callbacks every 5.33 ms with the source tone unchanged.
+/// The aggregate callback rate is therefore authoritative, while the taps must
+/// agree with each other on their reported native format.
 pub fn tap_input_offsets(
     streams: &[InputStream],
+    device_streams: usize,
     taps: usize,
     sample_rate: f64,
 ) -> Option<Vec<u32>> {
-    if taps == 0 || streams.len() < taps {
+    if taps == 0 || !sample_rate.is_finite() || sample_rate <= 0.0 {
+        return None;
+    }
+    if streams.len() != device_streams.checked_add(taps)? {
         return None;
     }
     let looks_like_tap = |stream: &InputStream| {
         stream.channels == 2
             && stream.float32 != 0
             && stream.sample_rate.is_finite()
-            && (stream.sample_rate - sample_rate).abs() < 0.5
+            && stream.sample_rate > 0.0
     };
-    let split = streams.len() - taps;
-    if streams[..split].iter().any(looks_like_tap) || !streams[split..].iter().all(looks_like_tap) {
+    let split = device_streams;
+    let tap_streams = &streams[split..];
+    if !tap_streams.iter().all(looks_like_tap) {
+        return None;
+    }
+    let tap_rate = tap_streams[0].sample_rate;
+    if tap_streams
+        .iter()
+        .any(|stream| (stream.sample_rate - tap_rate).abs() >= 0.5)
+    {
         return None;
     }
     let mut offset = 0_u32;
@@ -558,26 +577,70 @@ mod tests {
     fn taps_are_the_trailing_streams_in_list_order() {
         // A 6-channel device input, then the main tap and two app taps.
         let streams = [stream(6), stream(2), stream(2), stream(2)];
-        assert_eq!(tap_input_offsets(&streams, 3, RATE), Some(vec![6, 8, 10]));
+        assert_eq!(
+            tap_input_offsets(&streams, 1, 3, RATE),
+            Some(vec![6, 8, 10])
+        );
     }
 
     #[test]
-    fn ambiguous_or_incomplete_input_layouts_are_rejected() {
-        // A stereo float device input could be mistaken for a tap.
+    fn device_inputs_that_look_like_taps_use_their_known_count() {
+        // A loopback device contributes one stereo float input stream first.
+        let one_device = [stream(2), stream(2), stream(2)];
+        assert_eq!(tap_input_offsets(&one_device, 1, 2, RATE), Some(vec![2, 4]));
+        // Two device input streams first, then the main and one app tap.
+        let two_device = [stream(2), stream(2), stream(2), stream(2)];
+        assert_eq!(tap_input_offsets(&two_device, 2, 2, RATE), Some(vec![4, 6]));
+        // A non-stereo device input still shifts the tap offsets.
+        let mono_device = [stream(1), stream(2), stream(2)];
         assert_eq!(
-            tap_input_offsets(&[stream(2), stream(2), stream(2)], 2, RATE),
+            tap_input_offsets(&mono_device, 1, 2, RATE),
+            Some(vec![1, 3])
+        );
+    }
+
+    #[test]
+    fn count_mismatches_are_rejected() {
+        // One device input, two expected taps, but only one tap present.
+        assert_eq!(tap_input_offsets(&[stream(2), stream(2)], 1, 2, RATE), None);
+        // One extra stream beyond N plus taps.
+        let extra = [stream(2), stream(2), stream(2), stream(2)];
+        assert_eq!(tap_input_offsets(&extra, 1, 2, RATE), None);
+        // N was too small, so the leading stereo device stream would be read as a tap.
+        assert_eq!(tap_input_offsets(&extra, 0, 2, RATE), None);
+        // Zero taps or zero aggregate rate never publishes a layout.
+        assert_eq!(tap_input_offsets(&[stream(2)], 0, 0, RATE), None);
+        assert_eq!(tap_input_offsets(&[stream(2), stream(2)], 0, 1, 0.0), None);
+    }
+
+    #[test]
+    fn tap_rate_is_the_taps_own_rate_and_all_taps_must_agree() {
+        // Core Audio resamples a 48 kHz tap into a 96 kHz aggregate callback.
+        let resampled = [stream(2), stream(2), stream(2)];
+        assert_eq!(
+            tap_input_offsets(&resampled, 1, 2, 96_000.0),
+            Some(vec![2, 4])
+        );
+        // The tap streams must agree with each other on their native rate.
+        let mut disagree = stream(2);
+        disagree.sample_rate = 44_100.0;
+        assert_eq!(
+            tap_input_offsets(&[stream(2), stream(2), disagree], 1, 2, RATE),
             None
         );
-        // The app tap stream has not appeared yet.
-        assert_eq!(tap_input_offsets(&[stream(2)], 2, RATE), None);
-        // A trailing stream at another rate or not float is not a tap.
-        let mut slow = stream(2);
-        slow.sample_rate = 44_100.0;
-        assert_eq!(tap_input_offsets(&[stream(2), slow], 2, RATE), None);
+        // Non-finite or non-positive tap rates are never taps.
+        let mut bad = stream(2);
+        bad.sample_rate = 0.0;
+        assert_eq!(tap_input_offsets(&[stream(2), bad], 1, 1, RATE), None);
+        bad.sample_rate = f64::NAN;
+        assert_eq!(tap_input_offsets(&[stream(2), bad], 1, 1, RATE), None);
+        // A trailing stream that is not stereo float32 is not a tap.
         let mut int = stream(2);
         int.float32 = 0;
-        assert_eq!(tap_input_offsets(&[stream(2), int], 2, RATE), None);
-        assert_eq!(tap_input_offsets(&[stream(2)], 0, RATE), None);
+        assert_eq!(tap_input_offsets(&[stream(2), int], 1, 1, RATE), None);
+        let mut mono = stream(1);
+        mono.float32 = 1;
+        assert_eq!(tap_input_offsets(&[stream(2), mono], 1, 1, RATE), None);
     }
 
     #[test]

@@ -131,7 +131,7 @@ struct CallbackContext {
     mixer: AppMixer,
 }
 
-type LayoutFn = unsafe extern "C" fn(*const InputStream, u32, u32, f64) -> i32;
+type LayoutFn = unsafe extern "C" fn(*const InputStream, u32, u32, u32, f64) -> i32;
 type MixFn = unsafe extern "C" fn(*mut c_void, *const AudioBufferList, *mut f32, u32) -> u32;
 
 unsafe extern "C" {

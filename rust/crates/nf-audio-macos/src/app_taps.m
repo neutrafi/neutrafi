@@ -123,10 +123,31 @@ static uint32_t read_input_streams(AudioObjectID device, NFInputStream *out, uin
     return count;
 }
 
-int nf_app_taps_publish(AudioObjectID aggregate, double sample_rate, char *err, size_t err_len) {
+// Input stream count of the output device itself. Its streams come first in
+// the aggregate before the tap streams, and a loopback device such as
+// BlackHole may carry stereo float input streams that look like taps.
+static int read_input_stream_count(AudioObjectID device, uint32_t *out) {
+    AudioObjectPropertyAddress address = {
+        kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain
+    };
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(device, &address, 0, NULL, &size) != noErr) return -1;
+    if (size % sizeof(AudioObjectID) != 0) return -1;
+    *out = (uint32_t)(size / sizeof(AudioObjectID));
+    return 0;
+}
+
+int nf_app_taps_publish(AudioObjectID aggregate, AudioObjectID output, double sample_rate,
+                        char *err, size_t err_len) {
     if (g_app_tap_count == 0) return 0;
     if (!g_layout || !g_mix) {
         app_error(err, err_len, "no application tap mixer");
+        return -1;
+    }
+    uint32_t device_streams = 0;
+    if (read_input_stream_count(output, &device_streams) != 0 ||
+        device_streams > NF_MAX_INPUT_STREAMS) {
+        app_error(err, err_len, "cannot read output device input streams");
         return -1;
     }
     // The aggregate can report alive before its tap streams appear, so poll
@@ -134,7 +155,8 @@ int nf_app_taps_publish(AudioObjectID aggregate, double sample_rate, char *err, 
     NFInputStream streams[NF_MAX_INPUT_STREAMS];
     for (int attempt = 0; attempt < 200; attempt++) {
         const uint32_t count = read_input_streams(aggregate, streams, NF_MAX_INPUT_STREAMS);
-        if (count > 0 && g_layout(streams, count, g_app_tap_count, sample_rate) == 0) {
+        if (count > 0 &&
+            g_layout(streams, count, device_streams, g_app_tap_count, sample_rate) == 0) {
             g_engaged = true;
             return 0;
         }
@@ -151,7 +173,7 @@ void nf_app_taps_destroy(void) {
     }
     g_app_tap_count = 0;
     if (g_layout) {
-        g_layout(NULL, 0, 0, 0);
+        g_layout(NULL, 0, 0, 0, 0);
     }
 }
 

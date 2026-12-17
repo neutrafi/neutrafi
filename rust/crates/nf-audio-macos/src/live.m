@@ -342,7 +342,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
         return -8;
     }
     // Published once, before the IOProc exists; rejected layouts fail the start.
-    if (nf_app_taps_publish(aggregate, actual_rate, err, err_len) != 0) {
+    if (nf_app_taps_publish(aggregate, output, actual_rate, err, err_len) != 0) {
         cleanup_pipeline();
         return -14;
     }
