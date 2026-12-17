@@ -523,32 +523,6 @@ fn limiter_finalize(value: f32) -> f32 {
 /// Tone layout crossfade length, matching the correction bypass ramp.
 const TONE_CROSSFADE_MS: f32 = 10.0;
 
-fn put_tone_retired(engine: Box<EqEngine>, retired: &mut [Option<Box<EqEngine>>; 4]) {
-    if let Some(slot) = retired.iter_mut().find(|slot| slot.is_none()) {
-        *slot = Some(engine);
-    }
-}
-
-fn put_tone_box(
-    engine: Box<EqEngine>,
-    retired: &mut [Option<Box<EqEngine>>; 4],
-    slot: &mut Option<Box<EqEngine>>,
-) {
-    if slot.is_none() {
-        *slot = Some(engine);
-    } else {
-        put_tone_retired(engine, retired);
-    }
-}
-
-fn drain_tone_retired(retired: &mut [Option<Box<EqEngine>>; 4], slot: &mut Option<Box<EqEngine>>) {
-    if slot.is_none() {
-        if let Some(engine) = retired.iter_mut().find_map(Option::take) {
-            *slot = Some(engine);
-        }
-    }
-}
-
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
@@ -556,11 +530,10 @@ pub struct LiveChain {
     tone_consumer: Consumer<TonePacket>,
     live_rate: Arc<AtomicU32>,
     tone: Box<EqEngine>,
+    /// The engine the last tone change replaced. It fades out while
+    /// `tone_mix < 1`, then stays parked until the next packet carries it back
+    /// to the control thread, so the audio thread never frees an engine.
     tone_previous: Option<Box<EqEngine>>,
-    tone_pending: Option<(Box<EqEngine>, ChainHeadroom)>,
-    /// Retired engines wait here until a tone packet slot can carry them back
-    /// to the control thread for dropping; the audio thread never frees.
-    tone_retired: [Option<Box<EqEngine>>; 4],
     tone_mix: f32,
     tone_fade_buffer: Vec<f32>,
     seen_seq: u64,
@@ -588,8 +561,6 @@ impl LiveChain {
             live_rate: runtime.live_rate,
             tone: runtime.tone,
             tone_previous: None,
-            tone_pending: None,
-            tone_retired: core::array::from_fn(|_| None),
             tone_mix: 1.0,
             tone_fade_buffer: Vec::new(),
             seen_seq: 0,
@@ -622,8 +593,6 @@ impl LiveChain {
             }
         }
         self.tone_previous = None;
-        self.tone_pending = None;
-        self.tone_retired = core::array::from_fn(|_| None);
         self.tone_mix = 1.0;
         // Tell the control side the real rate so its next publish matches.
         self.live_rate.store(rate, Ordering::Release);
@@ -641,48 +610,38 @@ impl LiveChain {
     fn adopt_published(&mut self) {
         let bank = *self.correction_consumer.read();
         self.correction.set_bank_if_newer(bank);
-        // Only adopt a packet whose engine matches the running rate, and take
-        // its headroom with it. A mismatched packet is skipped whole (seq not
-        // advanced) so tone and headroom stay consistent and a later matching
-        // packet is still adopted.
-        let mut adopted = None;
-        {
-            let packet = self.tone_consumer.read();
-            if packet.seq != self.seen_seq {
-                if let Some(new) = packet.engine.as_ref() {
-                    if new.sample_rate() == self.tone.sample_rate() {
-                        self.seen_seq = packet.seq;
-                        let headroom = packet.headroom;
-                        let incoming = packet.engine.take().expect("engine checked above");
-                        adopted = Some((incoming, headroom));
-                    }
-                }
-            }
-        }
-        if let Some((incoming, headroom)) = adopted {
-            self.accept_tone(incoming, headroom);
+        // A packet that arrives during a fade waits in the triple buffer; the
+        // newest one is adopted once the fade ends. Only adopt a packet whose
+        // engine matches the running rate, and take its headroom with it. A
+        // mismatched packet is skipped whole (seq not advanced) so tone and
+        // headroom stay consistent and a later matching packet is still adopted.
+        if self.tone_mix < 1.0 {
+            return;
         }
         let packet = self.tone_consumer.read();
-        drain_tone_retired(&mut self.tone_retired, &mut packet.engine);
-    }
-
-    fn accept_tone(&mut self, mut incoming: Box<EqEngine>, headroom: ChainHeadroom) {
-        if self.tone_mix < 1.0 {
-            // Keep only the newest pending engine while the current fade runs.
-            if let Some((replaced, _)) = self.tone_pending.replace((incoming, headroom)) {
-                put_tone_retired(replaced, &mut self.tone_retired);
-            }
+        if packet.seq == self.seen_seq {
             return;
         }
-        self.headroom = headroom;
-        if incoming.adopt_state_from(&mut self.tone) {
-            let old = std::mem::replace(&mut self.tone, incoming);
-            put_tone_retired(old, &mut self.tone_retired);
+        let Some(new) = packet.engine.as_ref() else {
+            return;
+        };
+        if new.sample_rate() != self.tone.sample_rate() {
             return;
         }
-        let old = std::mem::replace(&mut self.tone, incoming);
-        self.tone_previous = Some(old);
-        self.tone_mix = 0.0;
+        let Some(mut incoming) = packet.engine.take() else {
+            return;
+        };
+        self.seen_seq = packet.seq;
+        self.headroom = packet.headroom;
+        // The emptied slot carries the parked engine back to the control
+        // thread, which frees it.
+        packet.engine = self.tone_previous.take();
+        // Same layout: the state carries over and no fade is needed.
+        let fade = !incoming.adopt_state_from(&mut self.tone);
+        self.tone_previous = Some(std::mem::replace(&mut self.tone, incoming));
+        if fade {
+            self.tone_mix = 0.0;
+        }
     }
 
     /// Apps -> Correction (with per-branch headroom) -> tone -> Check ->
@@ -752,18 +711,6 @@ impl LiveChain {
             }
         } else {
             let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
-        }
-        if self.tone_mix >= 1.0 && self.tone_previous.is_some() {
-            if let Some(old) = self.tone_previous.take() {
-                let packet = self.tone_consumer.read();
-                put_tone_box(old, &mut self.tone_retired, &mut packet.engine);
-            }
-            if let Some((engine, headroom)) = self.tone_pending.take() {
-                let old = std::mem::replace(&mut self.tone, engine);
-                self.tone_previous = Some(old);
-                self.tone_mix = 0.0;
-                self.headroom = headroom;
-            }
         }
     }
 
