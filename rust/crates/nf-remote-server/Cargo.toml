@@ -33,3 +33,4 @@ tokio-tungstenite = { version = "0.30", default-features = false, features = ["h
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 sha2.workspace = true
 base64 = "0.22"
+proptest = "1"

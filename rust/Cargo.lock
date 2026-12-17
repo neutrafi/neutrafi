@@ -3152,6 +3152,7 @@ name = "nf-apo"
 version = "0.1.0"
 dependencies = [
  "nf-eq",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3202,6 +3203,7 @@ name = "nf-devices"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3225,6 +3227,7 @@ dependencies = [
  "nf-apo",
  "nf-eq",
  "nf-profile",
+ "proptest",
  "serde",
  "sha2",
  "thiserror 2.0.21",
@@ -3242,6 +3245,7 @@ dependencies = [
  "nih_plug_egui",
  "png",
  "pollster",
+ "proptest",
  "rfd",
  "serde",
  "serde_json",
@@ -3255,6 +3259,7 @@ version = "0.1.0"
 dependencies = [
  "nf-eq",
  "nf-target",
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3264,6 +3269,7 @@ dependencies = [
 name = "nf-remote-proto"
 version = "0.1.0"
 dependencies = [
+ "proptest",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3279,6 +3285,7 @@ dependencies = [
  "if-addrs",
  "mdns-sd",
  "nf-remote-proto",
+ "proptest",
  "rcgen",
  "rustls",
  "serde",
