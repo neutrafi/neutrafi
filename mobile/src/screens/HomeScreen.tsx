@@ -82,6 +82,7 @@ export function HomeScreen() {
   const controlsEnabled = connection === 'connected'
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- close the picker when the desktop disconnects, once per transition
     if (!controlsEnabled) setPicker(null)
   }, [controlsEnabled])
 

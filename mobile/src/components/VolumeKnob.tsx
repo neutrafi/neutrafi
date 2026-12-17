@@ -62,6 +62,7 @@ export function VolumeKnob({
 
   const panResponder = useMemo(
     () =>
+      // eslint-disable-next-line react-hooks/refs -- PanResponder callbacks run on touch events, not during render
       PanResponder.create({
         onStartShouldSetPanResponder: () => !disabled,
         onMoveShouldSetPanResponder: () => !disabled,

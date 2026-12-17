@@ -897,13 +897,6 @@ function FineTuneSlider({
   const shown = dragging ? dragValue : value
   const fraction = (clampFineTune(shown) + 6) / 12
 
-  useEffect(() => {
-    if (!dragging) {
-      dragRef.current = value
-      setDragValue(value)
-    }
-  }, [dragging, value])
-
   const valueAt = (x: number): number => {
     const trackWidth = widthRef.current
     if (trackWidth <= 0) return value
@@ -1378,7 +1371,7 @@ export function RemoteSurveyView({
   const data = asRecord(view.data)
   const title = asString(data.title)
   const bodyText = maybeString(data.body)
-  let body: React.ReactNode = null
+  let body: React.ReactNode
   switch (view.view) {
     case 'setup_confirm':
       body = (

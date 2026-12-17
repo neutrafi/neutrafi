@@ -124,9 +124,7 @@ export function AppStateProvider({
   /** Test seam: inject a session over a fake transport. */
   session?: RemoteSession
 }) {
-  const sessionRef = useRef<RemoteSession | null>(injectedSession ?? null)
-  if (!sessionRef.current) sessionRef.current = createSession()
-  const session = sessionRef.current
+  const [session] = useState<RemoteSession>(() => injectedSession ?? createSession())
   const captureBackendRef = useRef<CaptureBackend | null>(null)
 
   const [phase, setPhase] = useState<Phase>('boot')
@@ -140,14 +138,14 @@ export function AppStateProvider({
     setOnline(next)
   }, [])
   const reconnectAttemptRef = useRef<() => Promise<ReconnectResult>>(async () => 'stopped')
-  const reconnectorRef = useRef<Reconnector | null>(null)
-  if (reconnectorRef.current === null) {
-    reconnectorRef.current = new Reconnector(
-      () => reconnectAttemptRef.current(),
-      (connecting) => setReconnecting(connecting),
-    )
-  }
-  const reconnector = reconnectorRef.current
+  const [reconnector] = useState(
+    // eslint-disable-next-line react-hooks/refs -- Reconnector invokes attempt from events, not during render
+    () =>
+      new Reconnector(
+        () => reconnectAttemptRef.current(),
+        (connecting) => setReconnecting(connecting),
+      ),
+  )
   const [tab, setTabState] = useState<Tab>('home')
   const [snapshot, setSnapshot] = useState<State | null>(null)
   const [desktopName, setDesktopName] = useState('')
@@ -340,41 +338,13 @@ export function AppStateProvider({
           return
       }
     })
-  }, [clearPairing, markOnline, session])
+  }, [applyRemote, clearPairing, markOnline, session, setResume])
 
   useEffect(() => session.onClose(() => handleDisconnect()), [handleDisconnect, session])
 
   useEffect(() => onAppForeground(() => reconnector.foreground()), [reconnector])
 
   useEffect(() => () => reconnector.stop(), [reconnector])
-
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      try {
-        const [storedToken, storedName] = await Promise.all([
-          SecureStore.getItemAsync(TOKEN_KEY),
-          SecureStore.getItemAsync(DESKTOP_KEY),
-        ])
-        if (cancelled) return
-        if (!storedToken) {
-          pairedRef.current = false
-          setPhase('pair')
-          return
-        }
-        pairedRef.current = true
-        setDesktopName(storedName ?? '')
-        setPhase('connecting')
-        reconnector.start()
-        await reconnector.reconnectNow()
-      } catch {
-        if (!cancelled) setPhase('pair')
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [reconnector])
 
   const rememberPairing = useCallback(
     async (
@@ -410,12 +380,12 @@ export function AppStateProvider({
   const reconnectAttempt = useCallback(async (): Promise<ReconnectResult> => {
     if (!pairedRef.current) return 'stopped'
     const generation = pairingGenerationRef.current
-    let storedToken: string | null = null
-    let storedSession: string | null = null
-    let storedHost: string | null = null
-    let storedPort: string | null = null
-    let storedPin: string | null = null
-    let storedDemo: string | null = null
+    let storedToken: string | null
+    let storedSession: string | null
+    let storedHost: string | null
+    let storedPort: string | null
+    let storedPin: string | null
+    let storedDemo: string | null
     try {
       ;[storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo] =
         await Promise.all([
@@ -428,6 +398,11 @@ export function AppStateProvider({
         ])
     } catch {
       storedToken = null
+      storedSession = null
+      storedHost = null
+      storedPort = null
+      storedPin = null
+      storedDemo = null
     }
     if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
     // The demo desktop has no address and no certificate.
@@ -473,7 +448,37 @@ export function AppStateProvider({
       return 'failed'
     }
   }, [clearPairing, markOnline, rememberPairing, session])
-  reconnectAttemptRef.current = reconnectAttempt
+  useEffect(() => {
+    reconnectAttemptRef.current = reconnectAttempt
+  }, [reconnectAttempt])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const [storedToken, storedName] = await Promise.all([
+          SecureStore.getItemAsync(TOKEN_KEY),
+          SecureStore.getItemAsync(DESKTOP_KEY),
+        ])
+        if (cancelled) return
+        if (!storedToken) {
+          pairedRef.current = false
+          setPhase('pair')
+          return
+        }
+        pairedRef.current = true
+        setDesktopName(storedName ?? '')
+        setPhase('connecting')
+        reconnector.start()
+        await reconnector.reconnectNow()
+      } catch {
+        if (!cancelled) setPhase('pair')
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [reconnector])
 
   const pair = useCallback(
     async (options: PairOptions) => {
@@ -559,7 +564,7 @@ export function AppStateProvider({
     if (result === 'failed') {
       setNotice('Could not reach your desktop. Check it is on the same local network.')
     }
-  }, [handleDisconnect, reconnector, session])
+  }, [handleDisconnect, reconnector])
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next)
@@ -796,7 +801,7 @@ export function AppStateProvider({
     setCaptureRequest(null)
     applyRemote({ type: 'leave' })
     setTabState('home')
-  }, [clearCaptureTimer])
+  }, [applyRemote, clearCaptureTimer])
 
   const nextPoint = useCallback(() => {
     setCaptureResult(null)
@@ -820,7 +825,7 @@ export function AppStateProvider({
     setCaptureProgress(0)
     applyRemote({ type: 'leave' })
     setTabState('home')
-  }, [clearCaptureTimer, session])
+  }, [applyRemote, clearCaptureTimer, session])
 
   const profiles = snapshot?.profiles ?? []
   const activeProfile = profiles.find((profile) => profile.id === snapshot?.activeProfileId) ?? null

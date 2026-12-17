@@ -153,7 +153,9 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
           label="Scan QR code"
           variant="secondary"
           height={48}
-          onPress={start}
+          onPress={() => {
+            void start()
+          }}
           style={{ alignSelf: 'stretch', marginTop: 4 }}
         />
         {cameraError ? (
