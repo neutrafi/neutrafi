@@ -73,7 +73,7 @@ export interface Theme {
     backdrop: string;
     card: GlassLayer;
     control: GlassLayer;
-    /** Tab bar, sheets and overlays: denser, because there is no blur behind it. */
+    /** Tab bar, sheets and overlays: opaque, because there is no blur behind them. */
     bar: GlassLayer;
     well: { color: string; shadow: string };
     accentFill: string;
@@ -164,7 +164,7 @@ const BASE = {
     base: '#000000', backdropTop: '#101010', backdropBottom: '#000000',
     cardTop: 0.1, cardBot: 0.04, ctrlTop: 0.2, ctrlBot: 0.08,
     edgeTop: 0.42, edgeBot: 0.08,
-    barTop: '#1F1F1F', barBot: '#121212', barA: 0.95,
+    barTop: '#1F1F1F', barBot: '#121212',
     track: '#FFFFFF', trackA: 0.14,
     good: '#30D158', warn: '#FFD60A', bad: '#FF453A',
     live: '#4ADE80', warning: '#FFD60A', danger: '#FF8A80',
@@ -176,7 +176,7 @@ const BASE = {
     base: '#FFFFFF', backdropTop: '#FFFFFF', backdropBottom: '#EBEBEB',
     cardTop: 0.82, cardBot: 0.5, ctrlTop: 0.96, ctrlBot: 0.7,
     edgeTop: 1, edgeBot: 0.4,
-    barTop: '#FFFFFF', barBot: '#F5F5F5', barA: 0.95,
+    barTop: '#FFFFFF', barBot: '#F5F5F5',
     track: '#000000', trackA: 0.08,
     good: '#248A3D', warn: '#C26A00', bad: '#D70015',
     live: '#1D7A35', warning: '#8A5A00', danger: '#C41A1A',
@@ -248,8 +248,8 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
         shadow: `${lift(1)}, ${spec(0.8)}`,
       },
       bar: {
-        color: 'transparent',
-        fill: vgrad(alpha(b.barTop, b.barA), alpha(b.barBot, b.barA)),
+        color: b.barBot,
+        fill: vgrad(b.barTop, b.barBot),
         rim: rim(1),
         shadow: `${lift(3)}, ${spec(1)}`,
       },

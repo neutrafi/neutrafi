@@ -19,6 +19,16 @@ describe('Liquid Glass tokens', () => {
     expect(makeTheme('light').color.base).toBe('#FFFFFF');
   });
 
+  it('keeps the tab bar and picker sheet fills opaque in both modes', () => {
+    for (const mode of modes) {
+      const bar = makeTheme(mode).glass.bar;
+      expect(bar.fill).not.toMatch(/[0-9A-F]{8}\b/);
+      expect(bar.color).toMatch(/^#[0-9A-F]{6}$/);
+    }
+    expect(makeTheme('dark').glass.bar.fill).toBe('linear-gradient(180deg, #1F1F1F, #121212)');
+    expect(makeTheme('light').glass.bar.fill).toBe('linear-gradient(180deg, #FFFFFF, #F5F5F5)');
+  });
+
   it('keeps the on knob visible on the white Graphite accent and light elsewhere', () => {
     expect(makeTheme('dark', 'Graphite').glass.thumbOn).toContain('#3A3A3A');
     expect(makeTheme('dark', 'Blue').glass.thumbOn).toContain('#FFFFFF');
