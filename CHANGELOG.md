@@ -57,6 +57,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Apply saves, turns on and checks the new filter at your seat by itself. If it measures worse than your previous filter, the previous one is kept unless you choose the new one, and All set shows the re-measure reminder before the survey closes.
 - Room measurements with the phone play a short click before and after each sweep. The desktop uses the clicks to measure and undo the phone's clock drift, and shows no drift warning when the clicks corrected it.
 - The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
+- The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
 
 ### Fixed
 

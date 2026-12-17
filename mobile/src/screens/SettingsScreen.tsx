@@ -20,8 +20,10 @@ import {
 import { PROTOCOL_VERSION } from '../protocol/types';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
+import { ACCENTS, DEFAULT_ACCENT, type AccentName } from '../theme/tokens';
 
 const APP_VERSION = '1.0.0';
+const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[];
 
 function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
   const { theme } = useTheme();
@@ -33,7 +35,7 @@ function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
 }
 
 export function SettingsScreen() {
-  const { theme } = useTheme();
+  const { theme, accentName, setAccent } = useTheme();
   const { desktopName, connection, forget, reconnect, snapshot, notice, clearNotice } = useApp();
   const [licencesOpen, setLicencesOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
@@ -63,7 +65,7 @@ export function SettingsScreen() {
         <View style={{ gap: 6 }}>
           <Eyebrow>Paired desktop</Eyebrow>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>{desktopName}</Text>
+            <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>{desktopName || 'Desktop'}</Text>
             <StatusBadge label={connection === 'connected' ? 'Connected' : 'Offline'} tone={connection === 'connected' ? 'live' : 'neutral'} />
           </View>
           <Meta>
@@ -100,6 +102,42 @@ export function SettingsScreen() {
         </Pressable>
       ) : null}
 
+      <Card style={{ gap: 12 }}>
+        <SectionTitle>Appearance</SectionTitle>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+          {ACCENT_NAMES.map((name) => {
+            const selected = name === accentName;
+            const color = ACCENTS[name][theme.mode][0];
+            const isDefault = name === DEFAULT_ACCENT;
+            return (
+              <Pressable
+                key={name}
+                accessibilityRole="button"
+                accessibilityLabel={isDefault ? `${name} accent (default)` : `${name} accent`}
+                accessibilityState={{ selected }}
+                onPress={() => setAccent(name)}
+                style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 16,
+                    backgroundColor: color,
+                    borderWidth: selected ? 2 : 1,
+                    borderColor: selected ? theme.color.ink : theme.color.border,
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+          {accentName}
+          {accentName === DEFAULT_ACCENT ? ' (default)' : ''}
+        </Text>
+      </Card>
+
       <Card style={{ gap: 6 }}>
         <Eyebrow>Licence</Eyebrow>
         <SectionTitle>MIT / Apache-2.0</SectionTitle>
@@ -125,7 +163,7 @@ export function SettingsScreen() {
           <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>No account · no telemetry · no uploads</Text>
         </View>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          The phone never processes or uploads desktop audio. App theme follows your phone.
+          The phone never processes or uploads desktop audio. App light and dark follow your phone; accent is set above.
         </Body>
       </Card>
 
@@ -183,7 +221,7 @@ export function SettingsScreen() {
               events.
             </Body>
             <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
-              Control covers volume, mute, Correction, hold-to-bypass, profiles and state snapshots. Survey capture is 48 kHz mono f32 in chunks with
+              Control covers volume, mute, Correction, hold-to-bypass, profiles, outputs and state snapshots. Survey capture is 48 kHz mono f32 in chunks with
               sequence numbers and SHA-256. There is no cloud, account or telemetry path.
             </Body>
             <Card style={{ gap: 6 }}>
