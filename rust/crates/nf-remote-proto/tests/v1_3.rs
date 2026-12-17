@@ -238,4 +238,13 @@ fn bad_mic_frames_are_rejected() {
         samples: vec![0.0; 4_801],
     };
     assert!(MicFrame::decode(&too_long.encode()).is_err());
+    let overflow = MicFrame {
+        stream_no: 1,
+        final_frame: false,
+        first_sample: u64::MAX,
+        captured_at_unix_ms: 0,
+        samples: vec![0.0; 1],
+    };
+    assert!(MicFrame::decode(&overflow.encode()).is_err());
+    assert_eq!(overflow.next_first_sample(), u64::MAX);
 }

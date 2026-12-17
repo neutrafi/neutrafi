@@ -397,6 +397,9 @@ impl MicFrame {
         if count > MAX_MIC_FRAME_SAMPLES as usize {
             return Err(invalid("frame", "has more than 4800 samples"));
         }
+        if first_sample.checked_add(count as u64).is_none() {
+            return Err(invalid("frame", "sample index overflows"));
+        }
         if count == 0 && !final_frame {
             return Err(invalid("frame", "is empty but not final"));
         }
@@ -419,6 +422,6 @@ impl MicFrame {
 
     /// Sample index the next frame must start at.
     pub fn next_first_sample(&self) -> u64 {
-        self.first_sample + self.samples.len() as u64
+        self.first_sample.saturating_add(self.samples.len() as u64)
     }
 }
