@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Monitor Correction plugin meter now shows signal for legacy stored corrections while Correction is off or bypassed; the bypassed audio stays bit-exact.
 - A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
 - An imported impulse response or REW export shows and saves its own file name as the source, instead of a temporary or `pasted-rew-export.txt` name.
 - Remote rejects a malformed phone microphone frame whose sample index would overflow.

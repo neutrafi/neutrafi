@@ -852,7 +852,14 @@ impl MonitorProcessor {
     ) {
         let correction_bypassed = settings.bypass || !settings.correction_enabled;
         if self.full_chain_bypass && correction_bypassed {
-            self.meter.record_silence();
+            let frames = left.len().min(right.len());
+            let mut peak_l = 0.0_f32;
+            let mut peak_r = 0.0_f32;
+            for frame in 0..frames {
+                peak_l = peak_l.max(left[frame].abs());
+                peak_r = peak_r.max(right[frame].abs());
+            }
+            self.meter.record(peak_l, peak_r);
             return;
         }
 
@@ -1294,6 +1301,42 @@ mod tests {
 
         assert_eq!(bits(&left), original_left);
         assert_eq!(bits(&right), original_right);
+    }
+
+    #[test]
+    fn legacy_bypass_meter_shows_the_peak_and_leaves_audio_bit_exact() {
+        use crate::test_alloc::assert_no_alloc;
+
+        for settings in [
+            MonitorSettings {
+                bypass: true,
+                ..MonitorSettings::default()
+            },
+            MonitorSettings {
+                correction_enabled: false,
+                ..MonitorSettings::default()
+            },
+        ] {
+            let mut processor = MonitorProcessor::new(48_000);
+            processor.set_banks(BankSet::new(
+                CorrectionCoreBank::flat(48_000),
+                ToneBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("tone bank"),
+                true,
+            ));
+            let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
+            let mut right = vec![-0.1, 0.25, -0.5, 0.75, -3.0];
+            let original_left = bits(&left);
+            let original_right = bits(&right);
+
+            assert_no_alloc(|| processor.process_block(&mut left, &mut right, &settings));
+
+            assert_eq!(bits(&left), original_left);
+            assert_eq!(bits(&right), original_right);
+            let (peak_l, peak_r) = processor.meter().peaks();
+            assert_eq!(peak_l, 0.75);
+            assert_eq!(peak_r, 3.0);
+            assert!(peak_l > 0.0 && peak_r > 0.0);
+        }
     }
 
     #[test]
