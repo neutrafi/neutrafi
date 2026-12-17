@@ -1,7 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOptionalAppearance } from '@/components/AppearanceProvider'
-import { isTauri } from '@/lib/api'
+import { invokeReal, isTauri } from '@/lib/api'
 import {
   headerInsets,
   previewChromeState,
@@ -74,7 +74,14 @@ export function WindowControls() {
   const [tauriChrome, setTauriChrome] = useState<WindowChromeState | null>(null)
   const [maximized, setMaximized] = useState(false)
   const [focused, setFocused] = useState(true)
+  const [snapState, setSnapState] = useState<'idle' | 'hover' | 'pressed'>('idle')
+  const maximizeRef = useRef<HTMLButtonElement | null>(null)
   const chrome = isTauri ? tauriChrome : preview
+  const snapActive =
+    isTauri &&
+    frame === 'win' &&
+    chrome?.title_bar === 'neutrafi' &&
+    (chrome.left.includes('maximize') || chrome.right.includes('maximize'))
 
   useEffect(() => {
     if (!frame || !isTauri) return
@@ -125,6 +132,76 @@ export function WindowControls() {
       cleanups.forEach((off) => off())
     }
   }, [frame])
+
+  // The Windows 11 snap picker is a native child window over the maximize
+  // button. Keep it on the button's CSS-pixel rectangle, and remove it when
+  // the button is hidden or the system title bar is in use.
+  useLayoutEffect(() => {
+    if (!isTauri || frame !== 'win') return
+    if (!snapActive) {
+      void invokeReal('snap_picker_set_rect', { rect: null }).catch(() => {})
+      return
+    }
+    let disposed = false
+    let last = ''
+    const update = () => {
+      if (disposed) return
+      const button = maximizeRef.current
+      if (!button || !button.isConnected) return
+      const box = button.getBoundingClientRect()
+      const rect = { x: box.left, y: box.top, width: box.width, height: box.height }
+      const key = `${rect.x},${rect.y},${rect.width},${rect.height}`
+      if (key === last) return
+      last = key
+      void invokeReal('snap_picker_set_rect', { rect }).catch(() => {})
+    }
+    update()
+    let observer: ResizeObserver | null = null
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(update)
+      if (maximizeRef.current) observer.observe(maximizeRef.current)
+      observer.observe(document.documentElement)
+      observer.observe(document.body)
+    }
+    const onResize = () => update()
+    window.addEventListener('resize', onResize)
+    const frameId = requestAnimationFrame(update)
+    return () => {
+      disposed = true
+      cancelAnimationFrame(frameId)
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+      void invokeReal('snap_picker_set_rect', { rect: null }).catch(() => {})
+    }
+  }, [frame, snapActive, chrome])
+
+  useEffect(() => {
+    if (!snapActive) return
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    void import('@tauri-apps/api/event')
+      .then(({ listen }) =>
+        listen<string>('window://snap-state', (event) => {
+          if (disposed) return
+          setSnapState(
+            event.payload === 'hover' || event.payload === 'pressed' ? event.payload : 'idle',
+          )
+        }),
+      )
+      .then((off) => {
+        if (disposed) {
+          off()
+          return
+        }
+        unlisten = off
+        setSnapState('idle')
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [snapActive])
 
   useLayoutEffect(() => {
     const root = document.documentElement
@@ -187,9 +264,11 @@ export function WindowControls() {
         return (
           <button
             key={kind}
+            ref={kind === 'maximize' ? maximizeRef : undefined}
             type="button"
             className="nf-window-control"
             data-window-control={kind}
+            data-snap={kind === 'maximize' && snapActive ? snapState : undefined}
             aria-label={label}
             title={label}
             tabIndex={-1}

@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Monitor Correction plugin profile picker has Load file… to load a hand-edited correction JSON file from the system file dialog. The background worker reads and validates it, the header shows the file's name, and an invalid file keeps the last good correction with the parser's line and column in the red notice.
 - The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
 - The phone has an Appearance card in Settings with the seven accent colours as round swatches. The choice is stored on the phone, applies at once, survives a restart without a colour jump and is independent of the desktop's accent; Graphite stays the default.
+- On Windows 11, hovering the maximise button for a moment opens the snap layouts picker over it. Choose a layout to snap the window into that zone, or click the button to maximise and restore as before.
 
 ### Changed
 

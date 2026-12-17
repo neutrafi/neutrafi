@@ -924,7 +924,9 @@ html {
   right: 0;
 }
 
-.nf-window-controls[data-frame='win'] .nf-window-control:hover {
+.nf-window-controls[data-frame='win'] .nf-window-control:hover,
+.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='hover'],
+.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='pressed'] {
   background: color-mix(in srgb, var(--nf-color-text-primary) 7%, transparent);
 }
 

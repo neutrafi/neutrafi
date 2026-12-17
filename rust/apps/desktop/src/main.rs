@@ -27,6 +27,8 @@ mod profile_store;
 mod remote_commands;
 mod room_commands;
 mod shortcuts;
+#[cfg(target_os = "windows")]
+mod snap_picker;
 mod tray;
 mod volume_control;
 mod window_chrome;
@@ -818,6 +820,8 @@ fn run_gui(hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             get_state,
             window_chrome::window_chrome_state,
+            #[cfg(target_os = "windows")]
+            snap_picker::snap_picker_set_rect,
             app_icons::app_icon,
             set_settings,
             apply_apo,
