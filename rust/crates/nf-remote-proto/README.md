@@ -25,7 +25,7 @@ cargo test -p nf-remote-proto
 
 The tests read every fixture under `docs/protocol/examples/`, parse it through
 the typed model, check the v1 value ranges and assert that serialising produces
-the identical JSON value. The fixture set must cover all 19 message types.
+the identical JSON value. The fixture set must cover all 29 message types.
 
 ## API tour
 
@@ -52,8 +52,8 @@ Key types:
 | `Hello`, `HelloAck` | `hello`, `hello_ack` | client identity, auth methods, capabilities |
 | `Auth`, `AuthOk` | `auth`, `auth_ok` | pairing token/code/session token; one-time pairing token |
 | `Ack`, `ErrorPayload` | `ack`, `error` | `replyTo` correlation and stable `ErrorCode` |
-| `State` | `state` | volume 0–100, mute, correction, bypass, profiles, output, headroom, survey |
-| `SetVolume`, `SetMute`, `SetCorrection`, `BypassHold`, `BypassRelease`, `SwitchProfile` | control | exact command semantics in §9 |
+| `State` | `state` | volume 0–100, mute, correction, bypass, profiles, output, outputs (up to 32), headroom, survey |
+| `SetVolume`, `SetMute`, `SetCorrection`, `BypassHold`, `BypassRelease`, `SwitchProfile`, `SwitchOutput` | control | exact command semantics in §9 |
 | `SurveyJoin`, `PositionGuidance`, `CaptureRequest`, `CaptureUpload`, `CaptureResult`, `SurveyEnded` | survey | 48 kHz mono f32le chunks; sequence + SHA-256 |
 
 `Message::validate()` checks the protocol name, version, message id charset,
