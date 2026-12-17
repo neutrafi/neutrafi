@@ -1,11 +1,7 @@
-# Version updates are paused while the repository is private:
-# `open-pull-requests-limit: 0` stops Dependabot from opening pull requests.
-# Delete every `open-pull-requests-limit: 0` line when the repository goes public.
 version: 2
 updates:
   - package-ecosystem: cargo
     directory: /rust
-    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     groups:
@@ -14,7 +10,6 @@ updates:
 
   - package-ecosystem: npm
     directory: /rust/ui
-    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     groups:
@@ -23,7 +18,6 @@ updates:
 
   - package-ecosystem: npm
     directory: /mobile
-    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     groups:
@@ -42,7 +36,6 @@ updates:
 
   - package-ecosystem: github-actions
     directory: /
-    open-pull-requests-limit: 0
     schedule:
       interval: weekly
     groups:
