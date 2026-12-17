@@ -23,7 +23,7 @@ use neutrafi_desktop::survey_session::{
 use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
     OutputInfo, ProfileKind, ProfileSummary as RemoteProfileSummary, RemoteActionId, RemoteView,
-    RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole,
+    RemoteViewId, State as RemoteState, SurveyEndReason, SurveyRole, MAX_STATE_OUTPUTS,
 };
 use nf_remote_server::{
     profile_not_available, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
@@ -173,6 +173,9 @@ type VolumeEventSink = Arc<dyn Fn(&VolumeChange) + Send + Sync>;
 /// live stage, publish a new bank and emit the desktop's correction event.
 #[derive(Clone)]
 struct DesktopRemoteBackend {
+    /// Present in the desktop app so `switch_output` can use the Outputs page
+    /// path and its profile, fallback and saved-output rules.
+    app: Option<AppHandle>,
     store: ProfileStore,
     surveys: Arc<SurveyHub>,
     correction: Arc<Mutex<CorrectionControl>>,
@@ -183,6 +186,7 @@ struct DesktopRemoteBackend {
 
 impl DesktopRemoteBackend {
     fn new(
+        app: Option<AppHandle>,
         store: ProfileStore,
         surveys: Arc<SurveyHub>,
         correction: Arc<Mutex<CorrectionControl>>,
@@ -191,6 +195,7 @@ impl DesktopRemoteBackend {
         volume_events: Option<VolumeEventSink>,
     ) -> Self {
         Self {
+            app,
             store,
             surveys,
             correction,
@@ -213,6 +218,22 @@ impl DesktopRemoteBackend {
         Ok(())
     }
 
+    /// One output as the phone shows it. None when it falls outside the
+    /// protocol's ranges, since an invalid `state` cannot be sent.
+    fn output_from_device(device: &nf_devices::AudioDevice) -> Option<OutputInfo> {
+        let output = OutputInfo {
+            sample_rate_hz: device.nominal_sample_rate.round() as u32,
+            channels: u16::try_from(device.output_channels).ok()?,
+            device_id: device.uid.clone(),
+            name: device.name.clone(),
+        };
+        let fits = (1..=256).contains(&output.device_id.len())
+            && (1..=128).contains(&output.name.len())
+            && (8_000..=384_000).contains(&output.sample_rate_hz)
+            && (1..=32).contains(&output.channels);
+        fits.then_some(output)
+    }
+
     /// The default output as the phone shows it. Absent when there is none or
     /// it falls outside the protocol's ranges, since an invalid `state` cannot
     /// be sent.
@@ -224,17 +245,22 @@ impl DesktopRemoteBackend {
             .ok()?
             .into_iter()
             .find(|device| device.uid == uid)?;
-        let output = OutputInfo {
-            sample_rate_hz: device.nominal_sample_rate.round() as u32,
-            channels: u16::try_from(device.output_channels).ok()?,
-            device_id: device.uid,
-            name: device.name,
+        Self::output_from_device(&device)
+    }
+
+    /// Switchable outputs in the desktop's listing order. The Outputs page
+    /// hides inputs and non-stereo outputs; entries that do not fit the
+    /// protocol are left out and the list is capped at 32.
+    fn outputs(&self) -> Vec<OutputInfo> {
+        let Ok(devices) = self.devices.list_devices() else {
+            return Vec::new();
         };
-        let fits = (1..=256).contains(&output.device_id.len())
-            && (1..=128).contains(&output.name.len())
-            && (8_000..=384_000).contains(&output.sample_rate_hz)
-            && (1..=32).contains(&output.channels);
-        fits.then_some(output)
+        devices
+            .iter()
+            .filter(|device| device.is_output() && device.alive && device.output_channels >= 2)
+            .filter_map(Self::output_from_device)
+            .take(MAX_STATE_OUTPUTS)
+            .collect()
     }
 
     fn correction(&self) -> Result<std::sync::MutexGuard<'_, CorrectionControl>, BackendError> {
@@ -303,6 +329,7 @@ impl RemoteBackend for DesktopRemoteBackend {
                 })
                 .collect(),
             output: self.output(),
+            outputs: Some(self.outputs()),
             headroom_db,
             survey: None,
             updated_at: None,
@@ -377,6 +404,28 @@ impl RemoteBackend for DesktopRemoteBackend {
         };
         self.emit_correction(&snapshot);
         Ok(())
+    }
+
+    fn switch_output(&self, device_id: &str) -> Result<(), BackendError> {
+        let app = self.app.as_ref().ok_or_else(|| {
+            BackendError::not_available("This desktop cannot switch outputs in this session.")
+        })?;
+        // Same path as picking an output in the Outputs page: the profile
+        // bound to the device, saved last choice and fallback rules apply.
+        crate::device_commands::select_output_blocking(
+            app,
+            self.store.clone(),
+            device_id.to_string(),
+        )
+        .map(|_| ())
+        .map_err(|error| {
+            if error.code == "outputs.device_not_found" || error.code == "outputs.device_missing" {
+                return nf_remote_server::output_not_available(device_id);
+            }
+            let mut unavailable = BackendError::not_available(error.message);
+            unavailable.details = Some(serde_json::json!({ "deviceId": device_id }));
+            unavailable
+        })
     }
 
     fn join_survey(
@@ -848,6 +897,7 @@ pub async fn remote_enable(
         let _ = volume_app.emit(VOLUME_EVENT, change);
     });
     let backend = Arc::new(DesktopRemoteBackend::new(
+        Some(app.clone()),
         store,
         manager.surveys.clone(),
         correction,
@@ -1685,6 +1735,7 @@ mod tests {
         };
         (
             DesktopRemoteBackend::new(
+                None,
                 store,
                 SurveyHub::new(root.join("app-data")),
                 Arc::clone(&control),
@@ -1738,6 +1789,47 @@ mod tests {
         let state = backend.state();
         assert_eq!(state.volume, 74.0);
         assert!(!state.mute, "a key step unmutes, like macOS");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn state_lists_switchable_outputs_in_device_order() {
+        let (root, store) = temp_store();
+        let mut main = sample_output("main", "Main Output");
+        main.is_default_output = true;
+        let mut phones = sample_output("phones", "Headphones");
+        phones.nominal_sample_rate = 44_100.0;
+        let mut input = sample_output("input", "USB Mic");
+        input.kind = nf_devices::DeviceKind::Input;
+        input.output_channels = 0;
+        input.input_channels = 2;
+        let mut mono = sample_output("mono", "Mono Out");
+        mono.output_channels = 1;
+        let mut gone = sample_output("gone", "Gone");
+        gone.alive = false;
+        let mut long_name = sample_output("long", "Long");
+        long_name.name = "x".repeat(129);
+        let devices = FakeBackend::with_devices(vec![main, phones, input, mono, gone, long_name]);
+        let (backend, _, _, _) = backend_with_devices(&root, store, devices);
+
+        let state = backend.state();
+        assert_eq!(
+            state
+                .output
+                .as_ref()
+                .map(|output| output.device_id.as_str()),
+            Some("main")
+        );
+        let outputs = state.outputs.expect("output list");
+        assert_eq!(
+            outputs
+                .iter()
+                .map(|output| output.device_id.as_str())
+                .collect::<Vec<_>>(),
+            ["main", "phones"]
+        );
+        assert_eq!(outputs[1].sample_rate_hz, 44_100);
+        assert_eq!(outputs[1].channels, 2);
         let _ = fs::remove_dir_all(root);
     }
 

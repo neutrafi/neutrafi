@@ -56,10 +56,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Results show the left and right averages, each spot as a faint line with the spread across spots, room modes, RT60 and the arrival and level differences between the speakers. A spot is left out of the average only when you untick it. Strength shows Gentle, Normal and Strong as cards with their limits beside the predicted curve.
 - Apply saves, turns on and checks the new filter at your seat by itself. If it measures worse than your previous filter, the previous one is kept unless you choose the new one, and All set shows the re-measure reminder before the survey closes.
 - Room measurements with the phone play a short click before and after each sweep. The desktop uses the clicks to measure and undo the phone's clock drift, and shows no drift warning when the clicks corrected it.
+- The phone can switch the desktop's output from the Output card on Home. The picker lists the same outputs as the desktop Outputs page in the same order and switches through the same path, including profile bindings and output fallback. It needs protocol v1.5 on both sides; older desktops keep the card read-only.
 
 ### Fixed
 
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
+- The phone no longer shows a made-up latency or a fixed re-measure age on Home. The Output card shows the real output name and sample rate, and the re-verify card opens Calibrate.
 - The phone now notices a lost connection: it shows Offline, stops a running capture or survey, clears held bypass and disables controls while offline. It reconnects automatically after 1, 2, 5, 10, then every 20 s in the foreground, at once on returning to the foreground or pressing Reconnect, and both sides keep quiet sockets alive with a 10 s ping and a 30 s silence timeout.
 - The protocol privacy section now says phone captures are deconvoluted and kept as impulse-response WAV and JSON files for 30 days, clearable in Settings, Privacy.
 - Settings Reconnect now connects again with the saved pairing instead of opening the pair screen, and the protocol panel says discovery is not built into the app; phone copy says desktop instead of Mac.

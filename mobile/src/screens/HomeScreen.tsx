@@ -57,6 +57,7 @@ export function HomeScreen() {
   const { theme } = useTheme();
   const {
     snapshot,
+    capabilities,
     connection,
     desktopName,
     activeProfile,
@@ -69,14 +70,15 @@ export function HomeScreen() {
     bypassHold,
     bypassRelease,
     switchProfile,
+    switchOutput,
     openPair,
     setTab,
   } = useApp();
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<'profile' | 'output' | null>(null);
   const controlsEnabled = connection === 'connected';
 
   useEffect(() => {
-    if (!controlsEnabled) setPickerOpen(false);
+    if (!controlsEnabled) setPicker(null);
   }, [controlsEnabled]);
 
   if (!snapshot) {
@@ -99,6 +101,21 @@ export function HomeScreen() {
   const correctionOn = snapshot.correctionEnabled;
   const bypassed = snapshot.bypassed;
   const profileName = activeProfile?.name ?? 'No profile';
+  const outputs = snapshot.outputs ?? [];
+  const output = snapshot.output;
+  const outputSwitching = controlsEnabled && capabilities.includes('switch_output') && outputs.length > 1;
+  const profileRows = profiles.map((profile) => ({
+    id: profile.id,
+    name: profile.name,
+    detail: profile.kind === 'speaker' ? 'Speaker & room' : profile.kind === 'headphone' ? 'Headphone' : 'No correction',
+    active: profile.id === snapshot.activeProfileId,
+  }));
+  const outputRows = outputs.map((item) => ({
+    id: item.deviceId,
+    name: item.name,
+    detail: `${Math.round(item.sampleRateHz / 1000)} kHz`,
+    active: item.deviceId === output?.deviceId,
+  }));
 
   return (
     <Screen>
@@ -106,7 +123,7 @@ export function HomeScreen() {
         <View style={{ gap: 2, flex: 1 }}>
           <Title>Home</Title>
           <Meta numberOfLines={1}>
-            {desktopName || 'Studio Mac'} · {snapshot.output?.name ?? 'No output'} · {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
+            {desktopName || 'Desktop'} · {snapshot.output?.name ?? 'No output'} · {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
           </Meta>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -138,7 +155,7 @@ export function HomeScreen() {
           accessibilityLabel={`Active profile ${profileName}. Change profile.`}
           accessibilityState={{ disabled: !controlsEnabled }}
           disabled={!controlsEnabled}
-          onPress={() => controlsEnabled && setPickerOpen(true)}
+          onPress={() => controlsEnabled && setPicker('profile')}
           style={[
             glass(theme.glass.control, theme.radius.full),
             {
@@ -218,15 +235,22 @@ export function HomeScreen() {
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <MetricCard label="Safety" value={`${snapshot.headroomDb >= 0 ? '' : '−'}${Math.abs(snapshot.headroomDb).toFixed(1)} dB`} note="headroom" />
-        <MetricCard label="Latency" value="2.1 ms" note="local" />
+        <MetricCard
+          label="Output"
+          value={output?.name ?? 'No output'}
+          note={output ? `${Math.round(output.sampleRateHz / 1000)} kHz` : '—'}
+          onPress={() => setPicker('output')}
+          disabled={!outputSwitching}
+          accessibilityLabel={`Output ${output?.name ?? 'No output'}. Change output.`}
+        />
       </View>
 
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, gap: 2 }}>
           <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Re-verify this room</Text>
-          <Text style={{ color: theme.color.inkSecondary, fontSize: 13 }}>41 days since the last sweep.</Text>
+          <Text style={{ color: theme.color.inkSecondary, fontSize: 13 }}>Start a measurement on the desktop, then join from here.</Text>
         </View>
-        <Button label="Verify" height={44} onPress={() => setTab('calibrate')} style={{ paddingHorizontal: 20 }} />
+        <Button label="Open" height={44} onPress={() => setTab('calibrate')} style={{ paddingHorizontal: 20 }} />
       </Card>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
@@ -235,11 +259,21 @@ export function HomeScreen() {
       </View>
 
       <ProfilePicker
-        visible={pickerOpen}
-        profiles={profiles}
-        activeProfileId={snapshot.activeProfileId}
+        visible={picker === 'profile'}
+        title="Profile"
+        subtitle="Switches output, correction and target together."
+        rows={profileRows}
         onSelect={switchProfile}
-        onClose={() => setPickerOpen(false)}
+        onClose={() => setPicker(null)}
+        disabled={!controlsEnabled}
+      />
+      <ProfilePicker
+        visible={picker === 'output'}
+        title="Output"
+        subtitle="Switches the desktop's playback output."
+        rows={outputRows}
+        onSelect={switchOutput}
+        onClose={() => setPicker(null)}
         disabled={!controlsEnabled}
       />
     </Screen>

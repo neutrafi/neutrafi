@@ -1,0 +1,9 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-016",
+  "type": "switch_output",
+  "payload": {
+    "deviceId": "dev_headphones"
+  }
+}

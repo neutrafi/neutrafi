@@ -38,7 +38,8 @@
         "survey_mic",
         "remote_actions",
         "mic_stream",
-        "motion"
+        "motion",
+        "switch_output"
       ]
     },
     "authMethod": {
@@ -792,6 +793,14 @@
             }
           ]
         },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/outputInfo"
+          },
+          "minItems": 0,
+          "maxItems": 32
+        },
         "headroomDb": {
           "type": "number",
           "minimum": -24,
@@ -897,6 +906,20 @@
       },
       "required": [
         "profileId"
+      ]
+    },
+    "switchOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "deviceId"
       ]
     },
     "surveyJoin": {
@@ -1787,6 +1810,34 @@
         }
       }
     },
+    "message_switch_output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "switch_output"
+        },
+        "payload": {
+          "$ref": "#/$defs/switchOutput"
+        }
+      }
+    },
     "message_survey_join": {
       "type": "object",
       "additionalProperties": false,
@@ -2257,6 +2308,9 @@
     },
     {
       "$ref": "#/$defs/message_switch_profile"
+    },
+    {
+      "$ref": "#/$defs/message_switch_output"
     },
     {
       "$ref": "#/$defs/message_survey_join"

@@ -30,6 +30,20 @@
       "sampleRateHz": 48000,
       "channels": 2
     },
+    "outputs": [
+      {
+        "deviceId": "AppleUSBAudioEngine:RME:Babyface:Pro",
+        "name": "Main Output",
+        "sampleRateHz": 48000,
+        "channels": 2
+      },
+      {
+        "deviceId": "AppleUSBAudioEngine:Sennheiser:HD 600:Headphones",
+        "name": "Headphones",
+        "sampleRateHz": 44100,
+        "channels": 2
+      }
+    ],
     "headroomDb": 4.5,
     "survey": {
       "surveyId": "srv_room01",

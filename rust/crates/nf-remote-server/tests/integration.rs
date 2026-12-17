@@ -7,14 +7,14 @@ use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
 use nf_remote_proto::{
     CaptureReady, CaptureRequest, CaptureResult, CaptureUpload, ErrorCode, Guidance,
-    GuidanceAction, MapPoint, MapSeat, MapSpeaker, Message, MessageBody, MicFrame, PointStatus,
-    PositionGuidance, ProfileKind, ProfileSummary, SampleEncoding, SetVolume, State, StreamPurpose,
-    SurveyEndReason, SurveyRole, SurveyStatus, Uncertainty, CAPTURE_SAMPLE_RATE_HZ,
-    PROTOCOL_VERSION,
+    GuidanceAction, MapPoint, MapSeat, MapSpeaker, Message, MessageBody, MicFrame, OutputInfo,
+    PointStatus, PositionGuidance, ProfileKind, ProfileSummary, SampleEncoding, SetVolume, State,
+    StreamPurpose, SurveyEndReason, SurveyRole, SurveyStatus, SwitchOutput, Uncertainty,
+    CAPTURE_SAMPLE_RATE_HZ, PROTOCOL_VERSION,
 };
 use nf_remote_server::{
-    pinned_client_config, BackendError, CaptureOutcome, CapturedPoint, MicStreamChunk,
-    RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
+    output_not_available, pinned_client_config, BackendError, CaptureOutcome, CapturedPoint,
+    MicStreamChunk, RemoteBackend, RemoteServer, RemoteServerConfig, ServerError, SurveySession,
 };
 use sha2::{Digest, Sha256};
 use std::net::SocketAddr;
@@ -80,6 +80,20 @@ impl TestBackend {
                     },
                 ],
                 output: None,
+                outputs: Some(vec![
+                    OutputInfo {
+                        device_id: "dev-a".to_string(),
+                        name: "Main Output".to_string(),
+                        sample_rate_hz: 48_000,
+                        channels: 2,
+                    },
+                    OutputInfo {
+                        device_id: "dev-b".to_string(),
+                        name: "Headphones".to_string(),
+                        sample_rate_hz: 44_100,
+                        channels: 2,
+                    },
+                ]),
                 headroom_db: 4.5,
                 survey: None,
                 updated_at: None,
@@ -158,6 +172,22 @@ impl RemoteBackend for TestBackend {
             .lock()
             .unwrap()
             .push(format!("switch_profile:{profile_id}"));
+        Ok(())
+    }
+
+    fn switch_output(&self, device_id: &str) -> Result<(), BackendError> {
+        let mut state = self.state.lock().unwrap();
+        let output = state
+            .outputs
+            .as_ref()
+            .and_then(|outputs| outputs.iter().find(|output| output.device_id == device_id))
+            .cloned()
+            .ok_or_else(|| output_not_available(device_id))?;
+        state.output = Some(output);
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("switch_output:{device_id}"));
         Ok(())
     }
 
@@ -553,6 +583,9 @@ async fn pair_control_and_three_chunk_capture_round_trip() {
             assert!(ack
                 .auth_methods
                 .contains(&nf_remote_proto::AuthMethod::PairingToken));
+            assert!(ack
+                .capabilities
+                .contains(&nf_remote_proto::Capability::SwitchOutput));
         }
         other => panic!("expected hello_ack, got {other:?}"),
     }
@@ -1421,6 +1454,155 @@ async fn live_count_follows_authenticated_sockets_only() {
     // The unauthenticated socket is still open and still uncounted.
     assert_eq!(server.live_connections().connections, 0);
     drop(unauthenticated);
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn switch_output_switches_and_reports_list_changes() {
+    use nf_remote_proto::{Auth, AuthMethod, Capability, Hello, Platform};
+    let (server, backend, dir) = start_server("switch-output").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let mut phone = connect(&server, &server.pin()).await.expect("connect");
+    send(
+        &mut phone,
+        "h-1",
+        MessageBody::Hello(Hello {
+            client_name: "Output Phone".to_string(),
+            client_version: "1.0.0".to_string(),
+            platform: Platform::Other,
+            capabilities: vec![Capability::Control, Capability::SwitchOutput],
+        }),
+    )
+    .await;
+    match receive(&mut phone).await.body {
+        MessageBody::HelloAck(ack) => {
+            assert!(ack.capabilities.contains(&Capability::SwitchOutput));
+        }
+        other => panic!("expected hello_ack, got {other:?}"),
+    }
+    send(
+        &mut phone,
+        "a-1",
+        MessageBody::Auth(Auth {
+            method: AuthMethod::PairingToken,
+            token: Some(ticket.token),
+            code: None,
+            device_name: Some("Output Phone".to_string()),
+        }),
+    )
+    .await;
+    match receive(&mut phone).await.body {
+        MessageBody::AuthOk(ack) => {
+            assert!(ack.capabilities.contains(&Capability::SwitchOutput));
+        }
+        other => panic!("expected auth_ok, got {other:?}"),
+    }
+    match receive(&mut phone).await.body {
+        MessageBody::State(state) => {
+            assert_eq!(state.outputs.as_ref().map(|outputs| outputs.len()), Some(2));
+        }
+        other => panic!("expected state, got {other:?}"),
+    }
+
+    // Success: ack, then a state with the new output and the same list.
+    send(
+        &mut phone,
+        "s-1",
+        MessageBody::SwitchOutput(SwitchOutput {
+            device_id: "dev-b".to_string(),
+        }),
+    )
+    .await;
+    let ack = receive_ack(&mut phone, "switch_output").await;
+    assert!(matches!(ack.body, MessageBody::Ack(_)));
+    match receive_type(&mut phone, "state").await.body {
+        MessageBody::State(state) => {
+            let output = state.output.expect("switched output");
+            assert_eq!(output.device_id, "dev-b");
+            assert_eq!(
+                state
+                    .outputs
+                    .unwrap()
+                    .iter()
+                    .map(|output| output.device_id.as_str())
+                    .collect::<Vec<_>>(),
+                ["dev-a", "dev-b"]
+            );
+        }
+        other => panic!("expected state, got {other:?}"),
+    }
+    assert!(backend.calls().contains(&"switch_output:dev-b".to_string()));
+
+    // Unknown device: error, no change, no backend call.
+    send(
+        &mut phone,
+        "s-2",
+        MessageBody::SwitchOutput(SwitchOutput {
+            device_id: "dev-gone".to_string(),
+        }),
+    )
+    .await;
+    match receive(&mut phone).await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::NotAvailable);
+            assert!(error.retryable);
+            assert_eq!(error.reply_to.as_deref(), Some("s-2"));
+            assert_eq!(
+                error
+                    .details
+                    .as_ref()
+                    .and_then(|details| details.get("deviceId"))
+                    .and_then(|value| value.as_str()),
+                Some("dev-gone")
+            );
+        }
+        other => panic!("expected error, got {other:?}"),
+    }
+    assert_eq!(
+        backend
+            .state
+            .lock()
+            .unwrap()
+            .output
+            .as_ref()
+            .map(|output| output.device_id.as_str()),
+        Some("dev-b")
+    );
+    assert!(!backend
+        .calls()
+        .contains(&"switch_output:dev-gone".to_string()));
+
+    // A list change on the desktop reaches the phone as a fresh state.
+    backend.state.lock().unwrap().outputs = Some(vec![
+        OutputInfo {
+            device_id: "dev-b".to_string(),
+            name: "Headphones".to_string(),
+            sample_rate_hz: 44_100,
+            channels: 2,
+        },
+        OutputInfo {
+            device_id: "dev-c".to_string(),
+            name: "Desk Speakers".to_string(),
+            sample_rate_hz: 48_000,
+            channels: 2,
+        },
+    ]);
+    server.publish_state();
+    match receive_type(&mut phone, "state").await.body {
+        MessageBody::State(state) => {
+            let outputs = state.outputs.expect("outputs list");
+            assert_eq!(
+                outputs
+                    .iter()
+                    .map(|output| output.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["Headphones", "Desk Speakers"]
+            );
+        }
+        other => panic!("expected state, got {other:?}"),
+    }
+
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }

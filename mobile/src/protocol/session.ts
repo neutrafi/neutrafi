@@ -201,7 +201,7 @@ export class NetworkSession implements RemoteSession {
     this.streamUnsubscribe =
       transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ?? null
 
-    const capabilities: Capability[] = ['control', 'survey_mic', 'remote_actions']
+    const capabilities: Capability[] = ['control', 'survey_mic', 'remote_actions', 'switch_output']
     if (transport.canStreamMic?.()) capabilities.push('mic_stream')
     const hello: Hello = {
       clientName: deviceName.slice(0, 64),

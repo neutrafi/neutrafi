@@ -361,7 +361,7 @@ exists beyond the `auth` result.
 | `clientName` | string | yes | User-visible phone name, 1–64 chars. |
 | `clientVersion` | string | yes | App version, 1–32 chars. |
 | `platform` | `"ios"` \| `"android"` \| `"other"` | yes | |
-| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
+| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` \| `"switch_output"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
 
 #### `auth`
 
@@ -462,6 +462,23 @@ Activates an existing profile. Unknown ids are `not_available` and do not
 change the active profile. Switching profiles may change `output`,
 `correctionEnabled` and the active correction as a side effect; the resulting
 `state` shows all of it.
+
+#### `switch_output`
+
+Since v1.5; only when `switch_output` is in the session's capabilities.
+
+```json
+{ "deviceId": "dev_headphones" }
+```
+
+Switches the desktop's default output to a device in `state.outputs`. It uses
+the same permission, control rate limit, `ack`, error handling and `state`
+publish as `switch_profile`. The desktop applies it on the same path as
+choosing an output in its Outputs page: the device's bound Profile, the saved
+last chosen output and the fallback rules behave the same. Unknown, vanished
+or disconnected devices are `not_available` (retryable, with `deviceId` in
+`details`), change nothing and the phone shows the message. An older desktop
+answers `unknown_message`; an older phone never sends it.
 
 #### `survey_join`
 
@@ -592,7 +609,7 @@ advertises the capability in `hello` nor sends `motion_state`.
 | `desktopName` | string | yes | Same value for display; retained separately for future multi-server use. |
 | `protocolVersion` | integer | yes | Exactly `1`. |
 | `authMethods` | array of auth method names | yes | Advertised methods. |
-| `capabilities` | array of capabilities | yes | Server-side support. |
+| `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5. |
 
 #### `auth_ok`
 
@@ -626,9 +643,9 @@ advertises the capability in `hello` nor sends `motion_state`.
 
 Full authoritative snapshot. Broadcast after auth, after every accepted
 mutation, after a volume or mute change made on the desktop (volume keys, menu
-bar, desktop volume controls), and at most every **500 ms** while values are
-settling; intermediate values are coalesced. `seq` increases by one per emitted
-snapshot.
+bar, desktop volume controls), after the output list or default output changes
+on the desktop, and at most every **500 ms** while values are settling;
+intermediate values are coalesced. `seq` increases by one per emitted snapshot.
 
 | Field | Type | Required | Notes |
 |---|---|---|---|
@@ -640,6 +657,7 @@ snapshot.
 | `activeProfileId` | string \| absent | no | `null`/absent means no profile. |
 | `profiles` | array | yes | At least 0; entries `{id, name, kind, correctionEnabled}`. `kind` is `"speaker"`, `"headphone"` or `"none"`. |
 | `output` | object \| absent | no | `{deviceId, name, sampleRateHz, channels}`. Absent means no output/permission. |
+| `outputs` | array | no | Up to 32 switchable outputs, same shape as `output`, in desktop Outputs page order with hidden entries left out. Absent on older desktops. |
 | `headroomDb` | number | yes | Current safety headroom, −24…24 dB. Negative means the limiter is engaged. |
 | `survey` | object \| absent | no | `{surveyId, pointIndex, pointCount, role}` while joined. |
 | `updatedAt` | RFC 3339 string | no | Desktop clock; display only. |
@@ -976,6 +994,7 @@ Sweep captures keep using `capture_request` / `capture_upload`.
 | `bypass_hold` | momentary A/B | `bypassed = true` only while held | Set `correctionEnabled = false` |
 | `bypass_release` | momentary A/B | restores pre-hold Correction | Enable Correction that was off |
 | `switch_profile` | active profile | profile + side effects in one snapshot | Partially apply a profile |
+| `switch_output` | default output | output + profile binding side effects in one snapshot | Change the set of outputs |
 | `survey_join` | survey | `survey` in state | Start capture without `capture_request` |
 | `capture_ready` | survey point | desktop starts sweep playback | Change control state |
 | `capture_upload` | survey point | no control state | Upload desktop audio |
@@ -1157,7 +1176,9 @@ remote support.
 
 * Server state is authoritative; the phone is a thin client.
 * The mobile app's `src/protocol/` mirrors the schema. The mock server in
-  `src/protocol/mockServer.ts` exercises every screen without a desktop.
+  `src/protocol/mockServer.ts` covers volume, profiles, output switching and a
+  simple survey without a desktop. The step-by-step remote-view measurement
+  needs a real desktop.
 * Rust types live in `rust/crates/nf-remote-proto` under
   `MIT OR Apache-2.0`; the desktop may use them without affecting the phone's
   licence.
@@ -1176,3 +1197,4 @@ remote support.
 | 1.4 | 2026-12-17 | Additive: client message `forget_device` with empty payload so Forget removes the pairing on both sides; desktop forgetting drops sessions and closes the device's connection, and a forgotten `pairing_token` is refused with `pairing_invalid` (§4.4, §7.1). |
 | 1.4 | 2026-12-17 | Additive: client message `survey_leave` with empty payload so the phone leaves the survey without closing its connection; the desktop ends the mic stream and cancels a pending capture (§7.1, §8.2). |
 | 1.4 | 2026-12-17 | Keepalive and reconnect: desktop pings every 10 s and closes after 30 s without inbound frames; phone shows Offline/Connecting and reconnects at 1, 2, 5, 10, then 20 s, clearing only on explicit token refusal (§6, §8.2, §11.3). |
+| 1.5 | 2026-12-17 | Additive: optional `state.outputs` list (at most 32 entries), capability `switch_output`, and client message `switch_output` to switch the desktop default output on the same path as its Outputs page. No wire-major change; older peers ignore it (§7.1, §7.2). |

@@ -94,6 +94,7 @@ fn fixtures_cover_every_message_type() {
         "survey_ended",
         "survey_join",
         "survey_leave",
+        "switch_output",
         "switch_profile",
     ]
     .into_iter()
@@ -204,6 +205,7 @@ fn accepts_a_representative_state() {
         active_profile_id: Some("prf_studio".into()),
         profiles: Vec::new(),
         output: None,
+        outputs: None,
         headroom_db: 4.5,
         survey: None,
         updated_at: None,
@@ -256,4 +258,43 @@ fn capture_request_optional_output_route_is_validated() {
     assert!(Message::parse_json(&json.to_string()).is_err());
     json["payload"]["outputRoute"] = serde_json::json!([1024]);
     assert!(Message::parse_json(&json.to_string()).is_err());
+}
+
+#[test]
+fn state_outputs_list_is_optional_and_validated() {
+    let path = examples_dir().join("state.json");
+    let mut json: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    let original = json.clone();
+    let parsed = Message::parse_json(&json.to_string()).unwrap();
+    assert_eq!(serde_json::to_value(parsed).unwrap(), original);
+
+    json["payload"].as_object_mut().unwrap().remove("outputs");
+    let parsed = Message::parse_json(&json.to_string()).unwrap();
+    assert!(serde_json::to_value(parsed).unwrap()["payload"]
+        .get("outputs")
+        .is_none());
+
+    let output = original["payload"]["outputs"][0].clone();
+    json["payload"]["outputs"] = serde_json::Value::Array(vec![output; 33]);
+    assert!(Message::parse_json(&json.to_string()).is_err());
+
+    let mut invalid = original.clone();
+    invalid["payload"]["outputs"][0]["name"] = serde_json::json!("");
+    assert!(Message::parse_json(&invalid.to_string()).is_err());
+}
+
+#[test]
+fn switch_output_validates_a_device_id() {
+    let mut payload = serde_json::from_str::<Value>(
+        &fs::read_to_string(examples_dir().join("switch_output.json")).unwrap(),
+    )
+    .unwrap();
+    let parsed = Message::parse_json(&payload.to_string()).unwrap();
+    assert_eq!(parsed.body.type_name(), "switch_output");
+    assert_eq!(serde_json::to_value(parsed).unwrap(), payload);
+
+    payload["payload"]["deviceId"] = serde_json::json!("");
+    assert!(Message::parse_json(&payload.to_string()).is_err());
+    payload["payload"]["deviceId"] = serde_json::json!("x".repeat(257));
+    assert!(Message::parse_json(&payload.to_string()).is_err());
 }

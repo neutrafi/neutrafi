@@ -69,6 +69,7 @@ impl TestBackend {
                 active_profile_id: None,
                 profiles: vec![],
                 output: None,
+                outputs: None,
                 headroom_db: 4.5,
                 survey: None,
                 updated_at: None,

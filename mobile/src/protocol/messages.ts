@@ -84,7 +84,7 @@ function optionalRecord(value: unknown, path: string): JsonObject | undefined {
 }
 
 const PLATFORMS: readonly Platform[] = ['ios', 'android', 'other'];
-const CAPABILITIES: readonly Capability[] = ['control', 'survey_mic', 'remote_actions', 'mic_stream', 'motion'];
+const CAPABILITIES: readonly Capability[] = ['control', 'survey_mic', 'remote_actions', 'mic_stream', 'motion', 'switch_output'];
 const AUTH_METHODS: readonly AuthMethod[] = ['pairing_token', 'pairing_code', 'session_token'];
 const ERROR_CODES: readonly ErrorCode[] = [
   'unsupported_version',
@@ -324,6 +324,11 @@ function validatePayload(type: MessageType, payload: unknown): void {
       );
       const output = optionalRecord(p.output, `${path}.output`);
       if (output) validateOutput(output, `${path}.output`);
+      if (p.outputs !== undefined) {
+        const outputs = arrayValue(p.outputs, `${path}.outputs`);
+        if (outputs.length > 32) fail(`${path}.outputs`, 'expected at most 32 outputs');
+        outputs.forEach((entry, index) => validateOutput(entry, `${path}.outputs[${index}]`));
+      }
       numberValue(p.headroomDb, `${path}.headroomDb`);
       const survey = optionalRecord(p.survey, `${path}.survey`);
       if (survey) validateSurveyStatus(survey, `${path}.survey`);
@@ -353,6 +358,12 @@ function validatePayload(type: MessageType, payload: unknown): void {
     case 'switch_profile': {
       const p = record(payload, path);
       stringValue(p.profileId, `${path}.profileId`);
+      return;
+    }
+    case 'switch_output': {
+      const p = record(payload, path);
+      const deviceId = stringValue(p.deviceId, `${path}.deviceId`);
+      if (deviceId.length > 256) fail(`${path}.deviceId`, 'expected at most 256 characters');
       return;
     }
     case 'survey_join': {
@@ -591,6 +602,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'bypass_release',
   'forget_device',
   'switch_profile',
+  'switch_output',
   'survey_join',
   'survey_leave',
   'capture_ready',

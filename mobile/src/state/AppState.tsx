@@ -6,13 +6,13 @@ import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '..
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client';
 import { makeMessage } from '../protocol/messages';
 import { assertLocalHost } from '../protocol/pairing';
-import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume';
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session';
 import { onAppForeground } from './foreground';
 import { Reconnector, type ReconnectResult } from './reconnect';
 import type {
+  Capability,
   CaptureRequest,
   CaptureResult,
   PositionGuidance,
@@ -54,6 +54,8 @@ interface AppContextValue {
   connection: ConnectionState;
   desktopName: string;
   snapshot: State | null;
+  /** Effective capabilities from the last `auth_ok`. */
+  capabilities: Capability[];
   showPair: boolean;
   openPair: () => void;
   closePair: () => void;
@@ -92,6 +94,7 @@ interface AppContextValue {
   bypassHold: () => void;
   bypassRelease: () => void;
   switchProfile: (profileId: string) => void;
+  switchOutput: (deviceId: string) => void;
 
   profiles: ProfileSummary[];
   activeProfile: ProfileSummary | null;
@@ -135,7 +138,8 @@ export function AppStateProvider({
   const reconnector = reconnectorRef.current;
   const [tab, setTabState] = useState<Tab>('home');
   const [snapshot, setSnapshot] = useState<State | null>(null);
-  const [desktopName, setDesktopName] = useState(MOCK_DESKTOP_NAME);
+  const [desktopName, setDesktopName] = useState('');
+  const [capabilities, setCapabilitiesState] = useState<Capability[]>([]);
   const [showPair, setShowPair] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -199,7 +203,8 @@ export function AppStateProvider({
       captureBackendRef.current = null;
       session.disconnect();
       setSnapshot(null);
-      setDesktopName(MOCK_DESKTOP_NAME);
+      setDesktopName('');
+      setCapabilitiesState([]);
       setShowPair(false);
       setPhase('pair');
       setPairingError(reason);
@@ -258,6 +263,7 @@ export function AppStateProvider({
       switch (event.type) {
         case 'auth_ok':
           setDesktopName(event.payload.desktop.name);
+          setCapabilitiesState(event.payload.capabilities);
           setResume(event.payload.resume ?? null);
           markOnline(true);
           setNotice(null);
@@ -289,6 +295,7 @@ export function AppStateProvider({
           setSurveyView('ended');
           setCaptureRequest(null);
           setGuidance(null);
+          setResume(null);
           applyRemote({ type: 'leave' });
           return;
         case 'remote_view':
@@ -341,7 +348,7 @@ export function AppStateProvider({
           return;
         }
         pairedRef.current = true;
-        setDesktopName(storedName ?? MOCK_DESKTOP_NAME);
+        setDesktopName(storedName ?? '');
         setPhase('connecting');
         reconnector.start();
         await reconnector.reconnectNow();
@@ -564,6 +571,13 @@ export function AppStateProvider({
     [nextId, session],
   );
 
+  const switchOutput = useCallback(
+    (deviceId: string) => {
+      session.send(makeMessage(nextId('m'), 'switch_output', { deviceId }));
+    },
+    [nextId, session],
+  );
+
   const sendRemoteAction = useCallback(
     (action: RemoteAction) => {
       session.send(makeMessage(nextId('m'), 'remote_action', action));
@@ -665,7 +679,7 @@ export function AppStateProvider({
         setSurveyView('capturing');
         captureTimer.current = setInterval(() => {
           setCaptureProgress((value) => Math.min(100, value + 5));
-        }, 400);
+        }, Math.max(20, request.durationMs / 20));
         return;
       }
       void uploadNetworkCapture(request);
@@ -786,6 +800,7 @@ export function AppStateProvider({
     connection,
     desktopName,
     snapshot,
+    capabilities,
     showPair,
     openPair,
     closePair,
@@ -816,6 +831,7 @@ export function AppStateProvider({
     bypassHold,
     bypassRelease,
     switchProfile,
+    switchOutput,
     profiles,
     activeProfile,
     notice,

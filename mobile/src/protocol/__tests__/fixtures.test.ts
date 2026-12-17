@@ -77,6 +77,7 @@ describe('NFRP v1 fixtures', () => {
       'survey_ended',
       'survey_join',
       'survey_leave',
+      'switch_output',
       'switch_profile',
     ];
     expect([...seen].sort()).toEqual([...expected].sort());
@@ -100,6 +101,30 @@ describe('NFRP v1 fixtures', () => {
       /expected neutrafi.remote/,
     );
     expect(() => parseMessage('not json')).toThrow(/invalid JSON/);
+  });
+
+  test('accepts and validates an optional state outputs list', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'state.json'), 'utf8'));
+    const outputs = fixture.payload.outputs;
+    expect(Array.isArray(outputs)).toBe(true);
+    expect(outputs.length).toBeLessThanOrEqual(32);
+    expect(validate(fixture)).toBe(true);
+
+    delete fixture.payload.outputs;
+    expect(validate(fixture)).toBe(true);
+    expect(parseMessage(JSON.stringify(fixture)).payload).not.toHaveProperty('outputs');
+
+    fixture.payload.outputs = Array.from({ length: 33 }, () => ({ ...outputs[0] }));
+    expect(validate(fixture)).toBe(false);
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputs/);
+  });
+
+  test('switch_output requires a device id', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'switch_output.json'), 'utf8'));
+    expect(validate(fixture)).toBe(true);
+    fixture.payload.deviceId = '';
+    expect(validate(fixture)).toBe(false);
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/deviceId/);
   });
 
   test('rejects a malformed capture hash', () => {

@@ -68,6 +68,8 @@ pub use v1_3::{
 pub const PROTOCOL_NAME: &str = "neutrafi.remote";
 /// Current wire schema version.
 pub const PROTOCOL_VERSION: u32 = 1;
+/// Largest number of entries in an optional `state.outputs` list.
+pub const MAX_STATE_OUTPUTS: usize = 32;
 /// Mandatory capture sample rate in v1.
 pub const CAPTURE_SAMPLE_RATE_HZ: u32 = 48_000;
 /// Mandatory capture channel count in v1.
@@ -110,6 +112,7 @@ pub enum MessageBody {
     BypassRelease(BypassRelease),
     ForgetDevice(ForgetDevice),
     SwitchProfile(SwitchProfile),
+    SwitchOutput(SwitchOutput),
     SurveyJoin(SurveyJoin),
     SurveyLeave(SurveyLeave),
     PositionGuidance(PositionGuidance),
@@ -144,6 +147,7 @@ impl MessageBody {
             Self::BypassRelease(_) => "bypass_release",
             Self::ForgetDevice(_) => "forget_device",
             Self::SwitchProfile(_) => "switch_profile",
+            Self::SwitchOutput(_) => "switch_output",
             Self::SurveyJoin(_) => "survey_join",
             Self::SurveyLeave(_) => "survey_leave",
             Self::PositionGuidance(_) => "position_guidance",
@@ -215,6 +219,7 @@ impl Message {
             MessageBody::BypassHold(_) | MessageBody::BypassRelease(_) => Ok(()),
             MessageBody::ForgetDevice(_) => Ok(()),
             MessageBody::SwitchProfile(command) => command.validate(),
+            MessageBody::SwitchOutput(command) => command.validate(),
             MessageBody::SurveyJoin(join) => join.validate(),
             MessageBody::SurveyLeave(_) => Ok(()),
             MessageBody::PositionGuidance(guidance) => guidance.validate(),
@@ -598,6 +603,10 @@ pub struct State {
     /// Current output, or absent when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<OutputInfo>,
+    /// Switchable outputs in the desktop Outputs page order, when the desktop
+    /// reports them (v1.5). Absent on older desktops.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outputs: Option<Vec<OutputInfo>>,
     /// Safety headroom in dB; negative means the limiter is engaged.
     pub headroom_db: f64,
     /// Active survey status, when joined.
@@ -620,6 +629,17 @@ impl State {
         }
         if let Some(output) = &self.output {
             output.validate()?;
+        }
+        if let Some(outputs) = &self.outputs {
+            if outputs.len() > MAX_STATE_OUTPUTS {
+                return Err(invalid(
+                    "outputs",
+                    &format!("must have at most {MAX_STATE_OUTPUTS} entries"),
+                ));
+            }
+            for output in outputs {
+                output.validate()?;
+            }
         }
         if let Some(survey) = &self.survey {
             survey.validate()?;
@@ -766,6 +786,24 @@ pub struct SwitchProfile {
 impl SwitchProfile {
     fn validate(&self) -> Result<(), ProtocolError> {
         validate_message_id(&self.profile_id)
+    }
+}
+
+/// `switch_output`. The desktop switches its default output on the same path
+/// as choosing one in its Outputs page; additive in wire v1.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitchOutput {
+    /// Device id from `state.outputs`.
+    pub device_id: String,
+}
+
+impl SwitchOutput {
+    fn validate(&self) -> Result<(), ProtocolError> {
+        if self.device_id.is_empty() || self.device_id.len() > 256 {
+            return Err(invalid("deviceId", "must be 1..=256 characters"));
+        }
+        Ok(())
     }
 }
 
@@ -1267,6 +1305,8 @@ pub enum Capability {
     MicStream,
     /// The phone reports when it is held still (v1.3).
     Motion,
+    /// The phone may switch the desktop output (v1.5).
+    SwitchOutput,
 }
 
 /// Deserialize a capability list, ignoring names this build does not know

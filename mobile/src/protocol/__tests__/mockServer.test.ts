@@ -64,6 +64,19 @@ describe('MockServer', () => {
     expect(state.correctionEnabled).toBe(false);
   });
 
+  test('switches outputs and rejects an unknown one', async () => {
+    await server.connect({ demo: true });
+    const state = last(ofType(events, 'state')).payload;
+    expect(state.outputs?.length).toBeGreaterThan(1);
+    const other = state.outputs!.find((output) => output.deviceId !== state.output?.deviceId)!;
+    server.send(makeMessage('c-1', 'switch_output', { deviceId: other.deviceId }));
+    expect(last(ofType(events, 'state')).payload.output?.deviceId).toBe(other.deviceId);
+    expect(last(ofType(events, 'ack')).payload.requestType).toBe('switch_output');
+    server.send(makeMessage('c-2', 'switch_output', { deviceId: 'mock:missing' }));
+    expect(last(ofType(events, 'error')).payload.code).toBe('not_available');
+    expect(last(ofType(events, 'state')).payload.output?.deviceId).toBe(other.deviceId);
+  });
+
   test('switches profiles and rejects an unknown one', async () => {
     await server.connect({ demo: true });
     server.send(makeMessage('c-1', 'switch_profile', { profileId: 'prf_hd600' }));

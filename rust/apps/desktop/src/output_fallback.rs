@@ -604,6 +604,8 @@ impl Driver for AppDriver {
         }
         if output || profile || volume {
             let _ = self.app.emit(crate::device_commands::DEVICE_EVENT, ());
+            // The phone mirrors the desktop's output list and active output.
+            crate::remote_commands::publish_state();
         }
         if volume {
             crate::volume_control::emit_current(&self.app, None);
@@ -647,6 +649,9 @@ pub fn user_chose(app: &AppHandle) {
         crate::volume_control::emit_current(app, None);
     }
     crate::tray::refresh(app);
+    // A user output choice is mirrored to connected phones with the same
+    // path as picking an output in the Outputs page.
+    crate::remote_commands::publish_state();
 }
 
 /// A user message from system or UI unmute: forget a Neutrafi mute.

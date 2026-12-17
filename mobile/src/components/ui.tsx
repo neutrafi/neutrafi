@@ -413,6 +413,9 @@ export function MetricCard({
   tone,
   level,
   style,
+  onPress,
+  disabled = false,
+  accessibilityLabel,
 }: {
   label: string;
   value: string;
@@ -421,13 +424,18 @@ export function MetricCard({
   /** 0..1: draws a level meter under the value. */
   level?: number;
   style?: StyleProp<ViewStyle>;
+  onPress?: () => void;
+  disabled?: boolean;
+  accessibilityLabel?: string;
 }) {
   const { theme } = useTheme();
-  return (
-    <View style={[glass(theme.glass.card, theme.radius.tile), { flex: 1, padding: 12, minHeight: 72, gap: 4 }, style]}>
+  const surface = [glass(theme.glass.card, theme.radius.tile), { flex: 1, padding: 12, minHeight: 72, gap: 4 }, style];
+  const content = (
+    <>
       <Eyebrow>{label}</Eyebrow>
       <Text
         numberOfLines={1}
+        ellipsizeMode="tail"
         style={{
           color: tone ?? theme.color.ink,
           fontFamily: theme.font.sans,
@@ -440,8 +448,23 @@ export function MetricCard({
       </Text>
       {level !== undefined ? <Meter value={level} height={5} /> : null}
       {note ? <Meta style={{ fontSize: 11, lineHeight: 14 }}>{note}</Meta> : null}
-    </View>
+    </>
   );
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? `${label} ${value}`}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={disabled ? undefined : onPress}
+        style={({ pressed }) => [surface, { opacity: disabled ? 0.45 : pressed ? 0.85 : 1 }]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+  return <View style={surface}>{content}</View>;
 }
 
 export function WarningCard({

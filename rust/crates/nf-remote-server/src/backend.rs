@@ -39,6 +39,12 @@ pub trait RemoteBackend: Send + Sync + 'static {
     /// Activate an existing profile atomically.
     fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError>;
 
+    /// Switch the desktop's default output to an existing device, on the same
+    /// path as choosing an output in the desktop Outputs page (v1.5).
+    fn switch_output(&self, _device_id: &str) -> Result<(), BackendError> {
+        Err(output_not_available(_device_id))
+    }
+
     /// Join the active survey, or the named one, as the authenticated
     /// `device_id`. The backend decides whether that phone may take part (for
     /// a resumed survey, only a phone paired to it). Default: no survey support.
@@ -222,5 +228,12 @@ impl BackendError {
 pub fn profile_not_available(profile_id: &str) -> BackendError {
     let mut error = BackendError::not_available("That profile is no longer on this desktop.");
     error.details = Some(serde_json::json!({ "profileId": profile_id }));
+    error
+}
+
+/// The requested output is unknown, disconnected or cannot be switched to.
+pub fn output_not_available(device_id: &str) -> BackendError {
+    let mut error = BackendError::not_available("That output is no longer on this desktop.");
+    error.details = Some(serde_json::json!({ "deviceId": device_id }));
     error
 }

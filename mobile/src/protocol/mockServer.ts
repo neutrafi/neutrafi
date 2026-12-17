@@ -69,6 +69,26 @@ export class MockServer {
       sampleRateHz: 48000,
       channels: 2,
     },
+    outputs: [
+      {
+        deviceId: 'mock:main-output',
+        name: 'Main Output',
+        sampleRateHz: 48000,
+        channels: 2,
+      },
+      {
+        deviceId: 'mock:headphones',
+        name: 'Headphones',
+        sampleRateHz: 44100,
+        channels: 2,
+      },
+      {
+        deviceId: 'mock:desk-speakers',
+        name: 'Desk Speakers',
+        sampleRateHz: 48000,
+        channels: 2,
+      },
+    ],
     headroomDb: 4.5,
     updatedAt: new Date().toISOString(),
   };
@@ -90,6 +110,7 @@ export class MockServer {
       ...this.state,
       profiles: this.state.profiles.map((profile) => ({ ...profile })),
       output: this.state.output ? { ...this.state.output } : undefined,
+      outputs: this.state.outputs?.map((output) => ({ ...output })),
       survey: this.state.survey ? { ...this.state.survey } : undefined,
     };
   }
@@ -103,7 +124,7 @@ export class MockServer {
         desktopName: MOCK_DESKTOP_NAME,
         protocolVersion: PROTOCOL_VERSION,
         authMethods: ['pairing_token', 'pairing_code', 'session_token'],
-        capabilities: ['control', 'survey_mic'],
+        capabilities: ['control', 'survey_mic', 'switch_output'],
       }),
     );
     this.emit(
@@ -112,7 +133,14 @@ export class MockServer {
         pairingToken: MOCK_PAIRING_TOKEN,
         expiresInSec: 600,
         desktop: { name: MOCK_DESKTOP_NAME, appVersion: '2.4.0-mock' },
-        capabilities: ['control', 'survey_mic'],
+        capabilities: ['control', 'survey_mic', 'switch_output'],
+        resume: {
+          surveyId: SURVEY_ID,
+          pointIndex: START_POINT,
+          pointCount: POINT_COUNT,
+          capturedPointIds: [],
+          active: true,
+        },
       }),
     );
     this.emit(this.event('state', this.snapshot()));
@@ -169,6 +197,17 @@ export class MockServer {
         }
         this.state.activeProfileId = profile.id;
         this.state.correctionEnabled = profile.correctionEnabled;
+        this.ack(message);
+        this.publishState();
+        return;
+      }
+      case 'switch_output': {
+        const output = this.state.outputs?.find((item) => item.deviceId === message.payload.deviceId);
+        if (!output) {
+          this.error(message.id, 'not_available', 'That output is no longer on this desktop.', true);
+          return;
+        }
+        this.state.output = { ...output };
         this.ack(message);
         this.publishState();
         return;
@@ -362,6 +401,7 @@ export class MockServer {
       ...this.state,
       profiles: this.state.profiles.map((profile) => ({ ...profile })),
       output: this.state.output ? { ...this.state.output } : undefined,
+      outputs: this.state.outputs?.map((output) => ({ ...output })),
       survey: this.state.survey ? { ...this.state.survey } : undefined,
     };
   }

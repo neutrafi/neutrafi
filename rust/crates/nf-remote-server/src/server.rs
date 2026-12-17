@@ -28,7 +28,8 @@ use nf_remote_proto::{
     CaptureRequest, CaptureUpload, DesktopInfo, ErrorCode, ErrorPayload, Hello, HelloAck, Message,
     MessageBody, MicFrame, MicStreamRequest, MicStreamStop, MotionState, PositionUpdate,
     RemoteAction, RemoteView, SampleEncoding, SetCorrection, SetMute, SetVolume, State,
-    StreamPurpose, SurveyJoin, SurveyRole, SurveyStatus, SwitchProfile, PROTOCOL_VERSION,
+    StreamPurpose, SurveyJoin, SurveyRole, SurveyStatus, SwitchOutput, SwitchProfile,
+    PROTOCOL_VERSION,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -1084,6 +1085,7 @@ impl RemoteServer {
                 Capability::RemoteActions,
                 Capability::MicStream,
                 Capability::Motion,
+                Capability::SwitchOutput,
             ],
         };
         if self
@@ -1384,6 +1386,16 @@ impl RemoteServer {
                     &id,
                     &request_type,
                     self.inner.backend.switch_profile(&profile_id),
+                )
+                .await
+            }
+            MessageBody::SwitchOutput(SwitchOutput { device_id }) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.switch_output(&device_id),
                 )
                 .await
             }
@@ -2348,6 +2360,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::BypassRelease(_)
             | MessageBody::ForgetDevice(_)
             | MessageBody::SwitchProfile(_)
+            | MessageBody::SwitchOutput(_)
             | MessageBody::SurveyJoin(_)
             | MessageBody::SurveyLeave(_)
             | MessageBody::CaptureReady(_)
@@ -2366,6 +2379,7 @@ fn session_capabilities(client: &[Capability]) -> Vec<Capability> {
         Capability::RemoteActions,
         Capability::MicStream,
         Capability::Motion,
+        Capability::SwitchOutput,
     ] {
         if client.contains(&optional) {
             capabilities.push(optional);
@@ -2391,6 +2405,7 @@ fn is_known_type(value: &str) -> bool {
             | "bypass_release"
             | "forget_device"
             | "switch_profile"
+            | "switch_output"
             | "survey_join"
             | "survey_leave"
             | "position_guidance"

@@ -13,7 +13,7 @@ export const CAPTURE_CHANNELS = 1;
 
 export type ProtocolVersion = typeof PROTOCOL_VERSION;
 export type Platform = 'ios' | 'android' | 'other';
-export type Capability = 'control' | 'survey_mic' | 'remote_actions' | 'mic_stream' | 'motion';
+export type Capability = 'control' | 'survey_mic' | 'remote_actions' | 'mic_stream' | 'motion' | 'switch_output';
 export type AuthMethod = 'pairing_token' | 'pairing_code' | 'session_token';
 export type ProfileKind = 'speaker' | 'headphone' | 'none';
 export type PointStatus = 'pending' | 'current' | 'captured';
@@ -129,6 +129,7 @@ export interface State {
   activeProfileId?: string;
   profiles: ProfileSummary[];
   output?: OutputInfo;
+  outputs?: OutputInfo[];
   headroomDb: number;
   survey?: SurveyStatus;
   updatedAt?: string;
@@ -148,6 +149,9 @@ export type BypassRelease = Record<string, never>;
 export type ForgetDevice = Record<string, never>;
 export interface SwitchProfile {
   profileId: string;
+}
+export interface SwitchOutput {
+  deviceId: string;
 }
 
 export interface SurveyJoin {
@@ -390,6 +394,7 @@ export type BypassHoldMessage = Envelope<'bypass_hold', BypassHold>;
 export type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>;
 export type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>;
 export type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>;
+export type SwitchOutputMessage = Envelope<'switch_output', SwitchOutput>;
 export type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>;
 export type SurveyLeaveMessage = Envelope<'survey_leave', SurveyLeave>;
 export type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>;
@@ -420,6 +425,7 @@ export type Message =
   | BypassReleaseMessage
   | ForgetDeviceMessage
   | SwitchProfileMessage
+  | SwitchOutputMessage
   | SurveyJoinMessage
   | SurveyLeaveMessage
   | PositionGuidanceMessage
@@ -450,6 +456,7 @@ export type ClientMessage = Extract<
       | 'bypass_release'
       | 'forget_device'
       | 'switch_profile'
+      | 'switch_output'
       | 'survey_join'
       | 'survey_leave'
       | 'capture_ready'

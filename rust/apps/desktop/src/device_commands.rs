@@ -972,6 +972,26 @@ where
     output_command_with_store(app, profiles.inner().clone(), change).await
 }
 
+fn finish_output_change<F>(
+    app: &AppHandle,
+    profiles: &ProfileStore,
+    change: F,
+) -> Result<OutputsState, CommandError>
+where
+    F: FnOnce(&DeviceService, &mut DeviceSettings, &ProfileStore) -> Result<(), CommandError>,
+{
+    let path = device_settings_path(app)?;
+    let config = crate::config::manager(app);
+    let _guard = settings_guard();
+    let outputs_config = config.config().outputs;
+    let mut settings = DeviceSettings::load(&path)?;
+    change(service(), &mut settings, profiles)?;
+    reconcile_group_playback(app, service(), &mut settings);
+    let state = build_outputs_state(service(), &mut settings, profiles, &outputs_config)?;
+    settings.save(&path)?;
+    Ok(state)
+}
+
 async fn output_command_with_store<F>(
     app: AppHandle,
     profiles: ProfileStore,
@@ -982,20 +1002,9 @@ where
         + Send
         + 'static,
 {
-    let path = device_settings_path(&app)?;
-    let config = crate::config::manager(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = settings_guard();
-        let outputs_config = config.config().outputs;
-        let mut settings = DeviceSettings::load(&path)?;
-        change(service(), &mut settings, &profiles)?;
-        reconcile_group_playback(&app, service(), &mut settings);
-        let state = build_outputs_state(service(), &mut settings, &profiles, &outputs_config)?;
-        settings.save(&path)?;
-        Ok(state)
-    })
-    .await
-    .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
+    tauri::async_runtime::spawn_blocking(move || finish_output_change(&app, &profiles, change))
+        .await
+        .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
 }
 
 pub(crate) async fn outputs_state_for(
@@ -1038,18 +1047,28 @@ fn select_output_in_change(
     Ok(())
 }
 
+/// Select an output on the current thread, on the same path as the Outputs
+/// page and the phone's `switch_output`. Blocking.
+pub(crate) fn select_output_blocking(
+    app: &AppHandle,
+    profiles: ProfileStore,
+    id: String,
+) -> Result<OutputsState, CommandError> {
+    let state = finish_output_change(app, &profiles, move |service, settings, profiles| {
+        select_output_in_change(service, settings, profiles, &id)
+    })?;
+    crate::output_fallback::user_chose(app);
+    Ok(state)
+}
+
 pub(crate) async fn select_output(
     app: AppHandle,
     profiles: ProfileStore,
     id: String,
 ) -> Result<OutputsState, CommandError> {
-    let state =
-        output_command_with_store(app.clone(), profiles, move |service, settings, profiles| {
-            select_output_in_change(service, settings, profiles, &id)
-        })
-        .await?;
-    crate::output_fallback::user_chose(&app);
-    Ok(state)
+    tauri::async_runtime::spawn_blocking(move || select_output_blocking(&app, profiles, id))
+        .await
+        .map_err(|error| CommandError::internal(format!("device worker failed: {error}")))?
 }
 
 /// Automatic fallback switch: same output path without counting as a user choice.
@@ -2367,6 +2386,8 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
                 if let Err(error) = event_app.emit(DEVICE_EVENT, latest) {
                     eprintln!("device event emit failed: {error}");
                 }
+                // Connected phones follow output list and default changes.
+                crate::remote_commands::publish_state();
             },
             move || crate::output_fallback::reconcile_stable(&reconcile_app),
             crate::output_fallback::survey_running,
