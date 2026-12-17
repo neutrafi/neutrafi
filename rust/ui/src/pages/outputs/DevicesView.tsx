@@ -99,16 +99,22 @@ export function DevicesView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2">
-            <Switch
-              id="follow-system-output"
-              checked={state.followSystemOutput}
-              onCheckedChange={(enabled) => void run(() => setFollowSystemOutput(enabled))}
-              aria-label="Follow system output"
-            />
-            <label htmlFor="follow-system-output" className="text-[12.5px]">
-              Follow system output
-            </label>
+          <div>
+            <div className="flex items-center gap-2">
+              <Switch
+                id="follow-system-output"
+                checked={state.followSystemOutput}
+                onCheckedChange={(enabled) => void run(() => setFollowSystemOutput(enabled))}
+                aria-label="Follow system output"
+              />
+              <label htmlFor="follow-system-output" className="text-[12.5px]">
+                Follow system output
+              </label>
+            </div>
+            <p className="nf-meta mt-1 max-w-[280px] leading-4">
+              When off, Neutrafi keeps the output you chose and switches back if the system changes
+              it.
+            </p>
           </div>
           <Button type="button" variant="secondary" size="sm" onClick={() => void scan()}>
             <RefreshCw

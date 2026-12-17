@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Follow system output switched off now keeps the output you chose in Neutrafi and switches back when the system changes output by itself. It stops after three switch-backs within ten seconds until you choose an output again.
 - Fresh installs start with only the Flat profile active. Existing profiles, including an unchanged Studio room, stay as they are.
 - The Compare note stays on this computer when you leave the screen and comes back the next time. Clear the field to empty it.
 - On Windows, Alt+Shift with the volume keys changes the volume in 1 % steps.

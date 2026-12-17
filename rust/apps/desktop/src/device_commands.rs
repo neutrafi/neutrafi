@@ -1182,10 +1182,12 @@ pub async fn outputs_set_follow_system(
     profiles: State<'_, ProfileStore>,
     enabled: bool,
 ) -> Result<OutputsState, CommandError> {
-    save_outputs_pref(app, profiles, move |outputs| {
+    let state = save_outputs_pref(app, profiles, move |outputs| {
         outputs.follow_system_output = enabled;
     })
-    .await
+    .await?;
+    crate::output_fallback::follow_system_changed(enabled);
+    Ok(state)
 }
 
 #[tauri::command]

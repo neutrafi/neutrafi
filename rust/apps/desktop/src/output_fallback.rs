@@ -14,6 +14,10 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// Tauri event carrying one plain-text output fallback notice.
 pub const OUTPUT_NOTICE_EVENT: &str = "output://notice";
+const FOLLOW_BACK_LIMIT: usize = 3;
+const FOLLOW_BACK_WINDOW: Duration = Duration::from_secs(10);
+const FOLLOW_BACK_STOPPED: &str =
+    "The system keeps changing outputs. Neutrafi stopped switching back until you choose an output.";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutputInfo {
@@ -137,6 +141,40 @@ pub fn decide(input: &DecisionInput<'_>) -> Option<Action> {
             });
         }
         return None;
+    }
+
+    if !input.preferences.follow_system_output {
+        if let Some(chosen) = input.previous {
+            if let Some(output) = after_output(chosen) {
+                let returned = input.lost == Some(chosen) && before_output(chosen).is_none();
+                if returned {
+                    if input.preferences.return_when_reappears {
+                        return Some(Action::Switch {
+                            target_id: chosen.to_string(),
+                            target_name: output.name.clone(),
+                            unmute: None,
+                            notice: format!(
+                                "{} is back. Now playing through {}.",
+                                output.name, output.name
+                            ),
+                        });
+                    }
+                    return forget_unmuted(input);
+                }
+                if input.current_after != Some(chosen) {
+                    return Some(Action::Switch {
+                        target_id: chosen.to_string(),
+                        target_name: output.name.clone(),
+                        unmute: None,
+                        notice: format!(
+                            "The system changed the output. Now playing through {}.",
+                            output.name
+                        ),
+                    });
+                }
+                return forget_unmuted(input);
+            }
+        }
     }
 
     if lost_just_now {
@@ -367,6 +405,37 @@ pub struct WatcherState {
     previous: Option<String>,
     pending_lost: Option<String>,
     muted_by_us: Option<String>,
+    follow_system_output: Option<bool>,
+    follow_switch_backs: Vec<Instant>,
+    follow_suspended: bool,
+}
+
+impl WatcherState {
+    fn reset_follow_guard(&mut self) {
+        self.follow_switch_backs.clear();
+        self.follow_suspended = false;
+    }
+
+    fn note_user_choice(&mut self, fresh: Option<Observation>, follow_system: bool) {
+        self.reset_follow_guard();
+        self.follow_system_output = Some(follow_system);
+        let old_current = self
+            .baseline
+            .as_ref()
+            .and_then(|baseline| baseline.current.clone());
+        if let Some(fresh) = fresh {
+            if follow_system {
+                if fresh.current != old_current {
+                    if let Some(old) = old_current {
+                        self.previous = Some(old);
+                    }
+                }
+            } else {
+                self.previous = fresh.current.clone();
+            }
+            self.baseline = Some(fresh);
+        }
+    }
 }
 
 /// A change between two outputs that were there all along is the user's own
@@ -428,7 +497,15 @@ pub fn reconcile_state(
     let Some(after) = observe(service) else {
         return false;
     };
-    let user_chose_since = infer_user_chose(&before, &after);
+    if state.follow_system_output != Some(preferences.follow_system_output) {
+        state.follow_system_output = Some(preferences.follow_system_output);
+        state.reset_follow_guard();
+        if !preferences.follow_system_output {
+            state.previous = after.current.clone().or_else(|| before.current.clone());
+            state.pending_lost = None;
+        }
+    }
+    let user_chose_since = preferences.follow_system_output && infer_user_chose(&before, &after);
     let newly_lost = before
         .current
         .as_deref()
@@ -456,6 +533,31 @@ pub fn reconcile_state(
         return changed;
     }
 
+    let switch_back = !preferences.follow_system_output
+        && matches!(
+            &action,
+            Some(Action::Switch { target_id, .. })
+                if state.previous.as_deref() == Some(target_id.as_str())
+        );
+    let mut switch_back_at = None;
+    let mut execute_action = true;
+    if switch_back {
+        let now = Instant::now();
+        state
+            .follow_switch_backs
+            .retain(|at| now.duration_since(*at) < FOLLOW_BACK_WINDOW);
+        if state.follow_suspended {
+            execute_action = false;
+        } else if state.follow_switch_backs.len() >= FOLLOW_BACK_LIMIT {
+            state.follow_suspended = true;
+            driver.notice(FOLLOW_BACK_STOPPED);
+            execute_action = false;
+        } else {
+            switch_back_at = Some(now);
+        }
+    }
+    let action = if execute_action { action } else { None };
+
     let mut output_changed = false;
     let mut profile_changed = false;
     let mut volume_changed = false;
@@ -472,6 +574,9 @@ pub fn reconcile_state(
             }
             match driver.switch_output(service, &target_id) {
                 Ok(changed) => {
+                    if let Some(at) = switch_back_at {
+                        state.follow_switch_backs.push(at);
+                    }
                     // Moved up the list: the lost output must not pull it down.
                     if newly_lost.is_none() && before.output(&target_id).is_none() {
                         state.pending_lost = None;
@@ -536,7 +641,7 @@ pub fn reconcile_state(
         }
     }
     let old_current = before.current.clone();
-    if fresh.current != old_current {
+    if preferences.follow_system_output && fresh.current != old_current {
         if let Some(old) = old_current {
             state.previous = Some(old);
         }
@@ -620,10 +725,32 @@ impl Driver for AppDriver {
     }
 }
 
+/// Remember the current output when Follow system output turns off, or clear
+/// the switch-back guard on any change of the preference.
+pub fn follow_system_changed(enabled: bool) {
+    let service = service();
+    let mut state = state();
+    state.follow_system_output = Some(enabled);
+    state.reset_follow_guard();
+    if !enabled {
+        state.pending_lost = None;
+    }
+    if let Some(fresh) = observe(service) {
+        if !enabled {
+            state.previous = fresh.current.clone();
+        }
+        state.baseline = Some(fresh);
+    }
+}
+
 /// Record an explicit user output choice: end a pending return and release a
 /// silence mute Neutrafi owns, then resynchronise the watcher baseline.
 pub fn user_chose(app: &AppHandle) {
     let service = service();
+    let follow_system = crate::config::manager(app)
+        .config()
+        .outputs
+        .follow_system_output;
     let mut volume_changed = false;
     {
         let mut state = state();
@@ -631,18 +758,7 @@ pub fn user_chose(app: &AppHandle) {
         if let Some(owned) = state.muted_by_us.clone() {
             release_mute(&mut state, service, &owned, &mut volume_changed);
         }
-        let old_current = state
-            .baseline
-            .as_ref()
-            .and_then(|baseline| baseline.current.clone());
-        if let Some(fresh) = observe(service) {
-            if fresh.current != old_current {
-                if let Some(old) = old_current {
-                    state.previous = Some(old);
-                }
-            }
-            state.baseline = Some(fresh);
-        }
+        state.note_user_choice(observe(service), follow_system);
     }
     let _ = app.emit(crate::device_commands::DEVICE_EVENT, ());
     if volume_changed {
@@ -1453,5 +1569,128 @@ mod tests {
             .unwrap()
             .iter()
             .any(|message| message.contains("Desk B connected")));
+    }
+
+    fn follow_off() -> OutputsConfig {
+        OutputsConfig {
+            follow_system_output: false,
+            ..OutputsConfig::default()
+        }
+    }
+
+    #[test]
+    fn follow_system_on_leaves_system_changes_alone() {
+        let (fake, service, mut state) = fake_with(&[("dev-a", "Desk A"), ("dev-b", "Desk B")]);
+        let preferences = OutputsConfig::default();
+        let mut driver = FakeDriver::default();
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-b"));
+        assert!(driver.notices.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn follow_system_off_switches_back_to_the_chosen_output() {
+        let (fake, service, mut state) = fake_with(&[("dev-a", "Desk A"), ("dev-b", "Desk B")]);
+        let preferences = follow_off();
+        let mut driver = FakeDriver::default();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
+
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
+        assert_eq!(state.follow_switch_backs.len(), 1);
+        assert!(driver
+            .notices
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|message| message.contains("The system changed the output")));
+
+        // The switch Neutrafi made itself is the new baseline.
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(state.follow_switch_backs.len(), 1);
+        assert_eq!(state.previous.as_deref(), Some("dev-a"));
+    }
+
+    #[test]
+    fn follow_system_off_uses_fallback_when_chosen_is_gone() {
+        let (fake, service, mut state) = fake_with(&[("dev-a", "Desk A"), ("dev-b", "Desk B")]);
+        let preferences = follow_off();
+        let mut driver = FakeDriver::default();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+
+        fake.remove_device("dev-a");
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-b"));
+        assert_eq!(state.previous.as_deref(), Some("dev-a"));
+
+        // Return is off: the chosen output coming back does not switch.
+        fake.add_device(sample_output("dev-a", "Desk A"));
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-b"));
+
+        // Return is on: it switches back when the chosen output reappears.
+        let (fake, service, mut state) = fake_with(&[("dev-a", "Desk A"), ("dev-b", "Desk B")]);
+        let mut preferences = follow_off();
+        preferences.return_when_reappears = true;
+        let mut driver = FakeDriver::default();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        fake.remove_device("dev-a");
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        fake.add_device(sample_output("dev-a", "Desk A"));
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
+    }
+
+    #[test]
+    fn follow_system_off_stops_after_three_switch_backs_and_one_notice() {
+        let (fake, service, mut state) = fake_with(&[("dev-a", "Desk A"), ("dev-b", "Desk B")]);
+        let preferences = follow_off();
+        let mut driver = FakeDriver::default();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+
+        for _ in 0..3 {
+            fake.set_default_output("dev-b").unwrap();
+            reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+            assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
+        }
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-b"));
+        let stopped = driver
+            .notices
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|message| message.contains("stopped switching back"))
+            .count();
+        assert_eq!(stopped, 1);
+
+        // Further system changes stay stopped and do not repeat the notice.
+        fake.set_default_output("dev-a").unwrap();
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-b"));
+        assert_eq!(
+            driver
+                .notices
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|message| message.contains("stopped switching back"))
+                .count(),
+            1
+        );
+
+        // A new choice by the person resets the guard.
+        fake.set_default_output("dev-a").unwrap();
+        state.note_user_choice(observe(&service), false);
+        fake.set_default_output("dev-b").unwrap();
+        reconcile_state(&mut state, &service, &preferences, false, &mut driver);
+        assert_eq!(fake.default_output_uid().unwrap().as_deref(), Some("dev-a"));
     }
 }

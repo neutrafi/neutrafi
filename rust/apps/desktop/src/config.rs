@@ -1277,6 +1277,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::osd::set_enabled(config.hud.osd);
     crate::remote_commands::apply_config(app, config.remote.enabled);
     crate::window_chrome::apply(app, &config.window);
+    crate::output_fallback::follow_system_changed(config.outputs.follow_system_output);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
     if snapshot.error.is_none() {
