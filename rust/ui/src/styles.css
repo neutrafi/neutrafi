@@ -933,13 +933,25 @@ html {
 }
 
 .nf-window-controls[data-frame='win'] .nf-window-control:hover,
-.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='hover'],
-.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='pressed'] {
+.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='hover'] {
   background: color-mix(in srgb, var(--nf-color-text-primary) 7%, transparent);
+}
+
+/* A press reads as a stronger tint than a hover, like a native caption
+   button: :active for the HTML button (Windows 10), data-snap when the snap
+   picker owns the press (Windows 11). */
+.nf-window-controls[data-frame='win'] .nf-window-control:active,
+.nf-window-controls[data-frame='win'] .nf-window-control[data-snap='pressed'] {
+  background: color-mix(in srgb, var(--nf-color-text-primary) 12%, transparent);
 }
 
 .nf-window-controls[data-frame='win'] .nf-window-control[data-window-control='close']:hover {
   background: #c42b1c;
+  color: #ffffff;
+}
+
+.nf-window-controls[data-frame='win'] .nf-window-control[data-window-control='close']:active {
+  background: #a4261a;
   color: #ffffff;
 }
 
