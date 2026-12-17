@@ -1597,6 +1597,8 @@ pub struct LevelCheckResult {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    /// Full band and band levels for the raw meter.
+    pub bands: nf_room::BandLevels,
 }
 
 /// Play a short pink-noise burst and report input RMS, peak and SNR.
@@ -1682,6 +1684,7 @@ fn run_level_check(
     }
     let noise_floor_dbfs = rms_opt(&recorded[..pre_roll]);
     let burst = &recorded[pre_roll..pre_roll + burst_frames];
+    let bands = nf_room::band_levels(&recorded[..pre_roll], burst, config.sample_rate);
     let burst_rms = rms_opt(burst).unwrap_or(-120.0);
     let peak = burst
         .iter()
@@ -1694,6 +1697,7 @@ fn run_level_check(
         noise_floor_dbfs,
         snr_db,
         clipped: peak >= CLIP_LEVEL,
+        bands,
     })
 }
 
@@ -2006,6 +2010,8 @@ mod tests {
         assert!((result.rms_dbfs + 20.0).abs() < 1.5, "{result:?}");
         assert!(!result.clipped);
         assert_eq!(result.noise_floor_dbfs, Some(-120.0));
+        assert!((result.bands.full.rms_dbfs - result.rms_dbfs).abs() < 1e-4);
+        assert!(result.bands.mid.rms_dbfs > -40.0, "{:?}", result.bands);
         assert_eq!(hook.suspend_count(), 1);
         assert_eq!(hook.restore_count(), 1);
     }

@@ -38,6 +38,7 @@
 #![forbid(unsafe_code)]
 
 pub mod analysis;
+pub mod bands;
 pub mod convergence;
 pub mod design;
 pub mod fft;
@@ -61,6 +62,7 @@ pub use analysis::{
     schroeder_edc_db, window_direct_sound, AnalysisError, BandSnr, DirectSound, IrAnalysis,
     MagnitudeSpectrum, Rt60Band, Rt60Result, BAND_SNR_MIN_DB,
 };
+pub use bands::{band_levels, BandLevel, BandLevels};
 pub use convergence::{spatial_convergence, Convergence, ConvergenceError};
 pub use design::{
     band_poles_inside_unit_circle, design_filter, deviation_metrics, predicted_correction_db,

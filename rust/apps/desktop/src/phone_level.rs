@@ -17,6 +17,7 @@ pub struct PhoneLevel {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    pub bands: nf_room::BandLevels,
 }
 
 /// Collects phone stream samples for a level check. Off until started.
@@ -119,6 +120,7 @@ pub fn reading(noise: &[f32], heard: &[f32], window: usize) -> Option<PhoneLevel
         noise_floor_dbfs,
         snr_db: noise_floor_dbfs.map(|floor| (rms - floor).clamp(-20.0, 120.0)),
         clipped: peak >= CLIP_LEVEL,
+        bands: nf_room::band_levels(noise, burst, SAMPLE_RATE_HZ as u32),
     })
 }
 
@@ -155,6 +157,8 @@ mod tests {
         );
         assert!(level.snr_db.unwrap() > 40.0, "snr {:?}", level.snr_db);
         assert!(!level.clipped);
+        assert_eq!(level.bands.full.noise_floor_dbfs, level.noise_floor_dbfs);
+        assert!(level.bands.mid.noise_floor_dbfs.is_some());
     }
 
     #[test]

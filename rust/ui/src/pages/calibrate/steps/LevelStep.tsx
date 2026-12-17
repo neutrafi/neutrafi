@@ -140,8 +140,13 @@ const AFTER: Record<
   },
 }
 
-/** The raw meter bands the level check reports on; the rest show “—”. */
-const RAW_BANDS = ['Full band', '20–200 Hz', '200 Hz–2 kHz', '2–20 kHz'] as const
+/** The raw meter bands the level check reports on. */
+const RAW_BANDS = [
+  { key: 'full', label: 'Full band' },
+  { key: 'low', label: '20–200 Hz' },
+  { key: 'mid', label: '200 Hz–2 kHz' },
+  { key: 'high', label: '2–20 kHz' },
+] as const
 
 const LEVEL_SCENARIOS: ReadonlyArray<{ value: LevelState; label: string }> = [
   { value: 'too-quiet', label: 'Too quiet' },
@@ -471,11 +476,16 @@ function StepBadge({ index, state }: { index: number; state: 'done' | 'current' 
 }
 
 function RawMeter({ reading }: { reading: LevelReading }) {
-  const rows = RAW_BANDS.map((band, index) =>
-    index === 0
-      ? [band, reading.levelDb.toFixed(1), '—', reading.noiseFloorDb.toFixed(0)]
-      : [band, '—', '—', '—'],
-  )
+  const bands = reading.bands
+  const rows = RAW_BANDS.map(({ key, label }) => {
+    const band = bands?.[key]
+    return [
+      label,
+      band ? band.rmsDbfs.toFixed(1) : '—',
+      band ? band.peakDbfs.toFixed(1) : '—',
+      band && band.noiseFloorDbfs !== null ? band.noiseFloorDbfs.toFixed(0) : '—',
+    ]
+  })
   return (
     <table className="w-full text-[12px]">
       <thead>

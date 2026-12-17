@@ -1297,6 +1297,7 @@ pub struct PhoneLevelDto {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    pub bands: nf_room::BandLevels,
 }
 
 /// Check the level with the phone's mic stream. Needs live locating, whose
@@ -1381,6 +1382,7 @@ fn phone_level_check_blocking(
         noise_floor_dbfs: level.noise_floor_dbfs,
         snr_db: level.snr_db,
         clipped: level.clipped,
+        bands: level.bands,
     })
 }
 

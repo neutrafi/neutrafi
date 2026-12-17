@@ -37,12 +37,27 @@ export interface MeasureOutput {
   outputChannels: number
 }
 
+export interface BandLevel {
+  rmsDbfs: number
+  peakDbfs: number
+  noiseFloorDbfs: number | null
+}
+
+export interface LevelBands {
+  full: BandLevel
+  low: BandLevel
+  mid: BandLevel
+  high: BandLevel
+}
+
 export interface MeasureLevelCheck {
   rmsDbfs: number
   peakDbfs: number
   noiseFloorDbfs: number | null
   snrDb: number | null
   clipped: boolean
+  /** Raw meter levels; absent only from older payloads. */
+  bands?: LevelBands
 }
 
 export interface MeasureProgress {
@@ -242,17 +257,25 @@ export function setMockLevelScenario(scenario: MockLevelScenario): void {
   mockLevelScenario = scenario
 }
 
-function mockLevelResult(): MeasureLevelCheck {
-  switch (mockLevelScenario) {
-    case 'too-quiet':
-      return { rmsDbfs: -51.4, peakDbfs: -38.0, noiseFloorDbfs: -68, snrDb: 16.6, clipped: false }
-    case 'clipping':
-      return { rmsDbfs: -0.4, peakDbfs: 0.4, noiseFloorDbfs: -62, snrDb: 61.6, clipped: true }
-    case 'noisy':
-      return { rmsDbfs: -21.4, peakDbfs: -11.0, noiseFloorDbfs: -38, snrDb: 16.6, clipped: false }
-    default:
-      return { rmsDbfs: -18.2, peakDbfs: -8.4, noiseFloorDbfs: -64, snrDb: 45.8, clipped: false }
+function mockBands(rmsDbfs: number, peakDbfs: number, noiseFloorDbfs: number): LevelBands {
+  return {
+    full: { rmsDbfs, peakDbfs, noiseFloorDbfs },
+    low: { rmsDbfs: rmsDbfs - 1.6, peakDbfs: peakDbfs - 2.1, noiseFloorDbfs: noiseFloorDbfs + 6 },
+    mid: { rmsDbfs: rmsDbfs - 2.7, peakDbfs: peakDbfs - 3.3, noiseFloorDbfs: noiseFloorDbfs - 2 },
+    high: { rmsDbfs: rmsDbfs - 5.4, peakDbfs: peakDbfs - 5.8, noiseFloorDbfs: noiseFloorDbfs - 6 },
   }
+}
+
+function mockLevelResult(): MeasureLevelCheck {
+  const base =
+    mockLevelScenario === 'too-quiet'
+      ? { rmsDbfs: -51.4, peakDbfs: -38.0, noiseFloorDbfs: -68, snrDb: 16.6, clipped: false }
+      : mockLevelScenario === 'clipping'
+        ? { rmsDbfs: -0.4, peakDbfs: 0.4, noiseFloorDbfs: -62, snrDb: 61.6, clipped: true }
+        : mockLevelScenario === 'noisy'
+          ? { rmsDbfs: -21.4, peakDbfs: -11.0, noiseFloorDbfs: -38, snrDb: 16.6, clipped: false }
+          : { rmsDbfs: -18.2, peakDbfs: -8.4, noiseFloorDbfs: -64, snrDb: 45.8, clipped: false }
+  return { ...base, bands: mockBands(base.rmsDbfs, base.peakDbfs, base.noiseFloorDbfs) }
 }
 
 function mockMagnitude(): Array<{ hz: number; db: number }> {

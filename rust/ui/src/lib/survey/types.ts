@@ -1,6 +1,6 @@
 import type { RoomConvergence } from '@/lib/roomApi'
 import type { ResponsePoint, RoomTarget } from '@/types'
-import type { MeasureBandSnr, MeasureInputDevice } from '@/lib/measureApi'
+import type { LevelBands, MeasureBandSnr, MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
 
@@ -486,6 +486,7 @@ export interface LevelReading {
   levelDb: number
   noiseFloorDb: number
   snrDb: number
+  bands?: LevelBands
   clipping: string
   driftMs: number
   title: string

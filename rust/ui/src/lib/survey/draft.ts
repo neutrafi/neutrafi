@@ -21,12 +21,22 @@ export const MIN_SPOTS = 5
 /** The survey offers no more spots after this many. */
 export const MAX_SPOTS = 15
 
+function defaultBands(levelDb: number, noiseFloorDb: number) {
+  return {
+    full: { rmsDbfs: levelDb, peakDbfs: levelDb + 5.3, noiseFloorDbfs: noiseFloorDb },
+    low: { rmsDbfs: levelDb - 1.6, peakDbfs: levelDb + 3.2, noiseFloorDbfs: noiseFloorDb + 6 },
+    mid: { rmsDbfs: levelDb - 2.7, peakDbfs: levelDb + 2.6, noiseFloorDbfs: noiseFloorDb - 2 },
+    high: { rmsDbfs: levelDb - 5.4, peakDbfs: levelDb + 0.1, noiseFloorDbfs: noiseFloorDb - 6 },
+  }
+}
+
 export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
   'too-quiet': {
     state: 'too-quiet',
     levelDb: -51.4,
     noiseFloorDb: -68,
     snrDb: 16.6,
+    bands: defaultBands(-51.4, -68),
     clipping: 'none',
     driftMs: 0.4,
     title: 'The mic hears almost nothing.',
@@ -37,6 +47,7 @@ export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
     levelDb: -18.2,
     noiseFloorDb: -64,
     snrDb: 46,
+    bands: defaultBands(-18.2, -64),
     clipping: 'none',
     driftMs: 0.3,
     title: 'Room is quiet enough.',
@@ -47,6 +58,7 @@ export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
     levelDb: 0.4,
     noiseFloorDb: -62,
     snrDb: 62.4,
+    bands: defaultBands(0.4, -62),
     clipping: '12 samples',
     driftMs: 0.4,
     title: 'The input is clipping.',
@@ -57,6 +69,7 @@ export const LEVEL_READINGS: Record<LevelState, LevelReading> = {
     levelDb: -21.4,
     noiseFloorDb: -38,
     snrDb: 16.6,
+    bands: defaultBands(-21.4, -38),
     clipping: 'none',
     driftMs: 0.5,
     title: 'Noise is too high below 120 Hz.',

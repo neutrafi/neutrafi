@@ -210,6 +210,7 @@ pub struct LevelCheckDto {
     pub noise_floor_dbfs: Option<f32>,
     pub snr_db: Option<f32>,
     pub clipped: bool,
+    pub bands: nf_room::BandLevels,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -950,6 +951,7 @@ impl From<LevelCheckResult> for LevelCheckDto {
             noise_floor_dbfs: result.noise_floor_dbfs,
             snr_db: result.snr_db,
             clipped: result.clipped,
+            bands: result.bands,
         }
     }
 }

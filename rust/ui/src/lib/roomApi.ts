@@ -1321,6 +1321,7 @@ function levelReadingFrom(check: MeasureLevelCheck): LevelReading {
     levelDb: check.rmsDbfs,
     noiseFloorDb,
     snrDb,
+    bands: check.bands,
     driftMs: 0,
     clipping: check.clipped ? 'input clipped' : 'none',
   }

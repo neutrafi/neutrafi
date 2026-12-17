@@ -345,10 +345,16 @@ describe('LevelStep result cards', () => {
     expect(screen.getByText('The room is noisy')).toBeInTheDocument()
   })
 
-  it('fills what the reading provides in the raw meter and marks the rest “—”', async () => {
+  it('shows every measured raw meter value', async () => {
     const user = userEvent.setup()
+    const bands = {
+      full: { rmsDbfs: -22.4, peakDbfs: -17.1, noiseFloorDbfs: -64 },
+      low: { rmsDbfs: -24.0, peakDbfs: -19.2, noiseFloorDbfs: -58 },
+      mid: { rmsDbfs: -25.1, peakDbfs: -20.4, noiseFloorDbfs: -66 },
+      high: { rmsDbfs: -27.8, peakDbfs: -22.9, noiseFloorDbfs: -70 },
+    }
     const { finishCheck } = harness({
-      result: reading({ state: 'good', levelDb: -22.4, noiseFloorDb: -64 }),
+      result: reading({ state: 'good', levelDb: -22.4, noiseFloorDb: -64, bands }),
     })
     await walkToResult(user, finishCheck)
     await user.click(screen.getByText('Advanced · Raw meter'))
@@ -357,11 +363,39 @@ describe('LevelStep result cards', () => {
     expect(meter).toHaveTextContent('RMS (dBFS)')
     expect(meter).toHaveTextContent('Peak (dBFS)')
     expect(meter).toHaveTextContent('Noise floor (dBFS)')
-    expect(meter).toHaveTextContent('Full band')
-    expect(meter).toHaveTextContent('-22.4')
-    expect(meter).toHaveTextContent('-64')
-    expect(meter).toHaveTextContent('20–200 Hz')
-    expect(meter).toHaveTextContent('200 Hz–2 kHz')
-    expect(meter).toHaveTextContent('2–20 kHz')
+    for (const row of [
+      ['Full band', '-22.4', '-17.1', '-64'],
+      ['20–200 Hz', '-24.0', '-19.2', '-58'],
+      ['200 Hz–2 kHz', '-25.1', '-20.4', '-66'],
+      ['2–20 kHz', '-27.8', '-22.9', '-70'],
+    ]) {
+      const cells = within(meter).getByText(row[0]).closest('tr')?.querySelectorAll('td')
+      expect(Array.from(cells ?? []).map((cell) => cell.textContent)).toEqual(row)
+    }
+  })
+
+  it('keeps a dash for a raw meter value that was not measured', async () => {
+    const user = userEvent.setup()
+    const bands = {
+      full: { rmsDbfs: -22.4, peakDbfs: -17.1, noiseFloorDbfs: null },
+      low: { rmsDbfs: -24.0, peakDbfs: -19.2, noiseFloorDbfs: -58 },
+      mid: { rmsDbfs: -25.1, peakDbfs: -20.4, noiseFloorDbfs: -66 },
+      high: { rmsDbfs: -27.8, peakDbfs: -22.9, noiseFloorDbfs: -70 },
+    }
+    const { finishCheck } = harness({
+      result: reading({ state: 'good', levelDb: -22.4, noiseFloorDb: -64, bands }),
+    })
+    await walkToResult(user, finishCheck)
+    await user.click(screen.getByText('Advanced · Raw meter'))
+    const cells = within(screen.getByTestId('level-raw-meter'))
+      .getByText('Full band')
+      .closest('tr')
+      ?.querySelectorAll('td')
+    expect(Array.from(cells ?? []).map((cell) => cell.textContent)).toEqual([
+      'Full band',
+      '-22.4',
+      '-17.1',
+      '—',
+    ])
   })
 })
