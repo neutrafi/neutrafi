@@ -505,8 +505,8 @@ export function HardwareCheck() {
       <CheckCard id="sweep" title={ORDER[1].title} hint={ORDER[1].hint} result={results.sweep}>
         {host !== null && !audioChecksAvailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
-            The hardware check plays audio through Core Audio, so sweep playback and loopback run
-            on macOS.
+            The hardware check plays audio through Core Audio, so sweep playback and loopback run on
+            macOS.
           </PlatformNote>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -577,8 +577,8 @@ export function HardwareCheck() {
       >
         {host !== null && !audioChecksAvailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
-            The hardware check plays audio through Core Audio, so sweep playback and loopback run
-            on macOS.
+            The hardware check plays audio through Core Audio, so sweep playback and loopback run on
+            macOS.
           </PlatformNote>
         )}
         <div className="mt-3 flex flex-wrap items-end gap-3">

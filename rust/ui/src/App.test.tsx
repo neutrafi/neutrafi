@@ -41,7 +41,9 @@ describe('App', () => {
     render(<App />)
     await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
     fireEvent.click(screen.getByTestId('audio-start'))
-    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on'))
+    await waitFor(() =>
+      expect(screen.getByTestId('status-badge')).toHaveTextContent('Correction on'),
+    )
     expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'live')
   })
 

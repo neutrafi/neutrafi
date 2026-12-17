@@ -58,7 +58,9 @@ describe('settings panels', () => {
     render(<PermissionsPanel />)
     expect(await screen.findByTestId('permission-system-audio')).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.getByTestId('permission-system-audio')).toHaveTextContent('Not applicable on this system'),
+      expect(screen.getByTestId('permission-system-audio')).toHaveTextContent(
+        'Not applicable on this system',
+      ),
     )
     expect(screen.getByTestId('permission-system-audio').parentElement).toHaveTextContent(
       'Correction cannot run on this system yet.',

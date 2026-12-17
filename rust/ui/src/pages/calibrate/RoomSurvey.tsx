@@ -175,7 +175,8 @@ export function RoomSurvey({
   // confirm it, until the wizard is finished or left. Its joined state drives
   // `state.phone`, so live locating and phone captures follow the phone; the
   // pairing sheet opens once, after Setup, when no phone has joined yet.
-  const demo = mode === 'demo' || state.demo === true || state.draft.name === 'Demo room (simulated)'
+  const demo =
+    mode === 'demo' || state.demo === true || state.draft.name === 'Demo room (simulated)'
   const phoneMic = state.draft.setup.micSource === 'phone'
   const pair = state.draft.setup.outputPair ?? 0
   const phoneSessionError = usePhoneSurveySession(

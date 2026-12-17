@@ -12,7 +12,11 @@ interface CorrectionControlsProps {
 }
 
 /** The one status word for the correction state; "on" needs audio really running. */
-export function correctionStatusWord(enabled: boolean, bypassed: boolean, running: boolean): string {
+export function correctionStatusWord(
+  enabled: boolean,
+  bypassed: boolean,
+  running: boolean,
+): string {
   if (!enabled) return 'Correction off'
   if (!running) return 'Not running'
   return bypassed ? 'Bypassed' : 'Correction on'

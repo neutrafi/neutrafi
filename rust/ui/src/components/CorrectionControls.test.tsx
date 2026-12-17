@@ -35,7 +35,9 @@ describe('CorrectionControls', () => {
     await waitFor(() =>
       expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Not running'),
     )
-    expect(screen.getByTestId('correction-status')).toHaveClass('text-[var(--nf-color-feedback-warning)]')
+    expect(screen.getByTestId('correction-status')).toHaveClass(
+      'text-[var(--nf-color-feedback-warning)]',
+    )
     await startAudio()
     await waitFor(() =>
       expect(screen.getByTestId('correction-status')).toHaveTextContent(

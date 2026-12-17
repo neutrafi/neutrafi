@@ -51,7 +51,7 @@ export function micRow(input: {
   phoneApproved: boolean
 }): MicRowModel {
   const { micSource, deviceName, knownMic, activeFile, phoneName, phoneApproved } = input
-  const name = micSource === 'phone' ? (phoneName ?? 'Your phone') : (deviceName || 'No input')
+  const name = micSource === 'phone' ? (phoneName ?? 'Your phone') : deviceName || 'No input'
   if (activeFile) {
     return {
       name,

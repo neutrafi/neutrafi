@@ -165,9 +165,10 @@ export function PhoneCalibrationPanel({
   return (
     <Panel title="Calibrate this phone" right={`${done} of ${PHONE_CALIBRATION_TAKES} takes`}>
       <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-        A measurement mic on this computer can calibrate the phone, so correction covers the full range.
-        Put the mic&apos;s capsule at the listening spot and record. Then hold the phone&apos;s
-        microphone where the capsule was and record again. Repeat {PHONE_CALIBRATION_TAKES} times.
+        A measurement mic on this computer can calibrate the phone, so correction covers the full
+        range. Put the mic&apos;s capsule at the listening spot and record. Then hold the
+        phone&apos;s microphone where the capsule was and record again. Repeat{' '}
+        {PHONE_CALIBRATION_TAKES} times.
       </p>
       {!referenceInput ? (
         <Hint warn>Connect a measurement mic to this computer to calibrate the phone.</Hint>
