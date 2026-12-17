@@ -26,6 +26,7 @@ Run the checks for every area you changed. The work is done when all of them pas
 - Phone app, in `mobile/`: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`.
 - Website, in `site/`: `npm run typecheck`, `npm run build`.
 - Dependencies, in `rust/`: `cargo deny check`.
+- License boundary, at repository root: `python3 -I rust/scripts/check-license-boundary.py`.
 
 Run `npm run build` in `rust/ui` before workspace clippy or build: the desktop crate embeds `rust/ui/dist`. `rust/scripts/test-all.sh` runs the Rust and UI checks in one go.
 
