@@ -155,6 +155,12 @@ fn held_key() -> Option<Key> {
         .held
 }
 
+/// Alt+Shift turns a volume-key step from 2 % to 1 %, as on macOS.
+fn fine_from_state(alt: i16, shift: i16) -> bool {
+    const DOWN: u16 = 0x8000;
+    alt as u16 & DOWN != 0 && shift as u16 & DOWN != 0
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MediaKeysStatus {
@@ -400,6 +406,7 @@ mod platform {
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_MENU, VK_SHIFT};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
         HC_ACTION, KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_QUIT, WM_SYSKEYDOWN,
@@ -423,8 +430,11 @@ mod platform {
                 let down = wparam == WM_KEYDOWN as WPARAM || wparam == WM_SYSKEYDOWN as WPARAM;
                 // Windows has no repeat flag here: a key-down while held is a repeat.
                 let repeat = down && held_key() == Some(key);
-                // shortcut: no fine step on Windows; add one with GetAsyncKeyState if asked.
-                if dispatch(KeyEvent { key, down, repeat }, false) {
+                let fine =
+                    super::fine_from_state(unsafe { GetAsyncKeyState(VK_MENU as i32) }, unsafe {
+                        GetAsyncKeyState(VK_SHIFT as i32)
+                    });
+                if dispatch(KeyEvent { key, down, repeat }, fine) {
                     return 1;
                 }
             }
@@ -591,6 +601,14 @@ mod tests {
             .is_some());
         // Repeats are swallowed even when throttled.
         assert!(keys.handle(press(Key::Up, true), false, at(1390)).0);
+    }
+
+    #[test]
+    fn alt_and_shift_together_select_the_fine_step() {
+        assert!(fine_from_state(-32768, -32768));
+        assert!(!fine_from_state(0, -32768));
+        assert!(!fine_from_state(-32768, 0));
+        assert!(!fine_from_state(0, 0));
     }
 
     #[test]

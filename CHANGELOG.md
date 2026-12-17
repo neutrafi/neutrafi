@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- On Windows, Alt+Shift with the volume keys changes the volume in 1 % steps.
 - The volume display fades out over 200 ms after its 1.5 s hold instead of disappearing at once, and a new volume change shows it again at full strength. It still does not fade when the system asks for reduced motion.
 - Windows and Linux use the app header as their title bar with our own minimise, maximise and close buttons, or keep the system title bar; `[window]` in `config.toml` and Settings › Appearance choose the title bar and whether the buttons sit on the left, right or follow the desktop.
 - The Monitor Correction plugin editor footer shows a status dot, the latency reported to the host and an amber Bypassed state when bypass is active; Appearance names the selected accent and marks Graphite as Default; the response graph grid uses 6 dB steps; sliders show their label, track and value in one row instead of running across the panel. The plugin also ignores a relative `XDG_DATA_HOME` when locating desktop profiles.
