@@ -1,6 +1,7 @@
 import type { KeyboardEvent } from 'react'
 import { Switch } from '@/components/ui/switch'
 import { useCorrection } from '@/hooks/useCorrection'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { cn } from '@/lib/utils'
 
@@ -31,10 +32,12 @@ export function CorrectionControls({
   const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
     useCorrection()
   const { audio, busy, error, start } = useSystemAudio()
+  const perms = useHostPermissions()
+  const canRun = perms?.liveCorrection !== false
 
   const onSwitch = (next: boolean) => {
     setEnabled(next)
-    if (next && !audio.running) void start()
+    if (next && !audio.running && canRun) void start()
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -166,23 +169,29 @@ export function CorrectionControls({
 
       {compact && statusLine}
 
-      {pathIdle && (
+      {pathIdle && perms !== null && (
         <p
           className={cn(
             'font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]',
             !compact && 'mt-1 text-[11px]',
           )}
         >
-          {error ? 'Audio failed · ' : compact ? 'Audio idle · ' : 'System audio idle · '}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void start()}
-            data-testid="audio-start"
-            className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
-          >
-            {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
-          </button>
+          {!canRun ? (
+            'Correction cannot run on this system yet.'
+          ) : (
+            <>
+              {error ? 'Audio failed · ' : compact ? 'Audio idle · ' : 'System audio idle · '}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void start()}
+                data-testid="audio-start"
+                className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
+              >
+                {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
+              </button>
+            </>
+          )}
         </p>
       )}
 

@@ -1,6 +1,10 @@
 import { afterTest, micGainKind, micSensitivityDb, seatSplDb } from '@/lib/levelPrompts'
 import { loadMicLibrary } from '@/lib/micLibrary'
-import { MOCK_INPUT_DEVICES, isLiveMeasurementAvailable } from '@/lib/measureApi'
+import {
+  MOCK_INPUT_DEVICES,
+  ROOM_MEASUREMENT_UNAVAILABLE,
+  isLiveMeasurementAvailable,
+} from '@/lib/measureApi'
 import type { RoomAnalysis } from '@/lib/roomApi'
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
@@ -160,11 +164,11 @@ export function stopRule(state: SurveyState): {
   }
 }
 
-export function continueHint(state: SurveyState): string | null {
+export function continueHint(state: SurveyState, measurementAvailable = true): string | null {
   if (state.busy) return 'Working…'
   switch (currentStep(state).id) {
     case 'setup':
-      return setupHint(state) ?? micHint(state)
+      return setupHint(state, measurementAvailable) ?? micHint(state)
     case 'levels': {
       // Continue once the level is accepted: a good result, or the user kept
       // going on a noisy room, which marks the reading with the canned good
@@ -208,8 +212,9 @@ export function continueHint(state: SurveyState): string | null {
   }
 }
 
-function setupHint(state: SurveyState): string | null {
+function setupHint(state: SurveyState, measurementAvailable: boolean): string | null {
   const phone = state.draft.setup.micSource === 'phone'
+  if (!measurementAvailable) return ROOM_MEASUREMENT_UNAVAILABLE
   if (!phone) {
     if (state.permissionBusy || state.devicesBusy) return 'Checking the audio devices…'
     if (state.permission !== 'authorized') {

@@ -30,12 +30,14 @@ export function SurveyStepBody({
   onCancel,
   onRefine,
   onPairPhone,
+  measurementAvailable = true,
 }: {
   state: SurveyState
   engine: SurveyEngine
   onCancel: () => void
   onRefine?: () => void
   onPairPhone?: () => void
+  measurementAvailable?: boolean
 }) {
   switch (state.stepIndex) {
     case STEP_INDEX.speakers:
@@ -63,7 +65,7 @@ export function SurveyStepBody({
     default:
       return (
         <div className="space-y-4">
-          <SetupStep state={state} engine={engine} />
+          <SetupStep state={state} engine={engine} measurementAvailable={measurementAvailable} />
           {state.draft.setup.micSource !== 'phone' && <MicStep state={state} engine={engine} />}
         </div>
       )

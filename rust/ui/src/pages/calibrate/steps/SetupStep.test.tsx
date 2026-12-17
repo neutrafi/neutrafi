@@ -116,6 +116,14 @@ describe('Confirm your setup', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('says room measurement is unavailable instead of waiting for microphone access', () => {
+    const state = setupState()
+    const engine = createMockSurveyEngine({ persist: false })
+    render(<SetupStep state={state} engine={engine} measurementAvailable={false} />)
+    expect(screen.getByText(/Room measurement needs macOS 14.2 or newer/)).toBeInTheDocument()
+    expect(screen.queryByTestId('permission-status')).not.toBeInTheDocument()
+  })
+
   it('shows the What happens next card and the seat notice', () => {
     renderSetup(setupState())
 

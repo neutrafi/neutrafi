@@ -33,6 +33,7 @@ import {
   usePublishRemoteView,
   useRemoteActions,
 } from '@/hooks/useRemoteView'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
 import {
@@ -81,6 +82,8 @@ export function RoomSurvey({
     }),
   )
   const state = useSyncExternalStore(engine.subscribe, engine.getState, engine.getState)
+  const host = useHostPermissions()
+  const measurementAvailable = host?.liveCorrection !== false
   const tracking = useLiveTrackingSession(
     liveLocating(state),
     state.draft.setup.outputSwapped,
@@ -210,7 +213,7 @@ export function RoomSurvey({
   const stepNumber = state.stepIndex + 1
   const heading = stepHeading(state)
   const primary = primaryAction(state, tracking.running && tracking.grille !== null)
-  const hint = continueHint(state)
+  const hint = continueHint(state, measurementAvailable)
   const phoneTile = phoneMic && state.stepIndex > STEP_INDEX.setup && state.status === 'active'
 
   const runPrimary = () => {
@@ -325,6 +328,7 @@ export function RoomSurvey({
               onCancel={() => setCancelOpen(true)}
               onRefine={onRefine}
               onPairPhone={() => setPhoneOpen(true)}
+              measurementAvailable={measurementAvailable}
             />
           </LiveTrackingProvider>
 
@@ -406,7 +410,11 @@ export function RoomSurvey({
           <Button
             size="sm"
             onClick={runPrimary}
-            disabled={primary.disabled || (primary.action === 'next' && !canContinue(state))}
+            disabled={
+              primary.disabled ||
+              (primary.action === 'next' && !canContinue(state)) ||
+              (!measurementAvailable && state.stepIndex <= STEP_INDEX.measure)
+            }
             data-testid="survey-primary"
           >
             {primary.label}

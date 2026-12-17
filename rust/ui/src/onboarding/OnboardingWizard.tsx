@@ -9,6 +9,7 @@ import {
   permissionLabel,
   type HostPermissions,
 } from '@/lib/hostApi'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
@@ -28,6 +29,12 @@ function messageOf(error: unknown): string {
 export function OnboardingWizard() {
   const [step, setStep] = useState(0)
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
+  const host = useHostPermissions()
+  const canMeasure = host?.liveCorrection !== false
+
+  useEffect(() => {
+    if (host?.liveCorrection === false && choice === 'measure') setChoice('skip')
+  }, [choice, host])
 
   const finish = (after?: () => void) => {
     closeWizard()
@@ -97,8 +104,8 @@ export function OnboardingWizard() {
       </ol>
       {step === 0 && <OutputStep />}
       {step === 1 && <PermissionsStep />}
-      {step === 2 && <CorrectionStep choice={choice} onChoice={setChoice} />}
-      {step === 3 && <FinishStep choice={choice} onFinish={finish} />}
+      {step === 2 && <CorrectionStep choice={choice} onChoice={setChoice} canMeasure={canMeasure} />}
+      {step === 3 && <FinishStep choice={choice} canMeasure={canMeasure} onFinish={finish} />}
     </AccessibleDialog>
   )
 }
@@ -208,8 +215,9 @@ function PermissionsStep() {
   return (
     <div data-testid="wizard-step-permissions" className="flex flex-col gap-3">
       <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-        The microphone is only used when you measure your room. System audio access lets Neutrafi
-        correct what other apps play. Neither is recorded or uploaded.
+        {perms?.liveCorrection === false
+          ? 'Correction cannot run on this system yet, so there is no audio access prompt to complete here. Nothing is recorded or uploaded.'
+          : 'The microphone is only used when you measure your room. System audio access lets Neutrafi correct what other apps play. Neither is recorded or uploaded.'}
       </p>
       {isHostSimulated() && (
         <p className="nf-meta">Browser preview: these statuses are simulated.</p>
@@ -231,7 +239,7 @@ function PermissionsStep() {
             </p>
           </div>
           <div className="flex gap-2">
-            {perms?.microphone === 'notDetermined' && (
+            {perms?.liveCorrection !== false && perms?.microphone === 'notDetermined' && (
               <Button size="sm" onClick={() => void allow()} disabled={busy}>
                 Allow microphone
               </Button>
@@ -249,8 +257,9 @@ function PermissionsStep() {
           <div>
             <p className="text-[13px] font-medium">System audio</p>
             <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
-              Your system asks the first time Neutrafi starts correcting. It cannot be checked
-              before that.
+              {perms?.liveCorrection === false
+                ? 'Correction cannot run on this system yet.'
+                : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
             </p>
           </div>
           {perms?.canOpenSettings && (
@@ -285,14 +294,23 @@ const CHOICES: ReadonlyArray<{ id: CorrectionChoice; label: string; hint: string
 function CorrectionStep({
   choice,
   onChoice,
+  canMeasure,
 }: {
   choice: CorrectionChoice
   onChoice: (choice: CorrectionChoice) => void
+  canMeasure: boolean
 }) {
+  const choices = canMeasure ? CHOICES : CHOICES.filter((item) => item.id !== 'measure')
   return (
     <div data-testid="wizard-step-correction">
+      {!canMeasure && (
+        <p className="nf-note mb-3 px-3 py-2 text-[12px] leading-[18px]" data-tone="warning">
+          Room measurement needs macOS 14.2 or newer in this build. You can try the demo room in
+          Calibrate, or import a headphone profile.
+        </p>
+      )}
       <div role="radiogroup" aria-label="How to correct your sound" className="flex flex-col gap-2">
-        {CHOICES.map((item) => (
+        {choices.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -321,9 +339,11 @@ function CorrectionStep({
 
 function FinishStep({
   choice,
+  canMeasure,
   onFinish,
 }: {
   choice: CorrectionChoice
+  canMeasure: boolean
   onFinish: (after?: () => void) => void
 }) {
   return (
@@ -332,7 +352,9 @@ function FinishStep({
         {choice === 'measure' && 'Next: Calibrate, where you can start a room measurement.'}
         {choice === 'headphones' && 'Next: Calibrate, where you can import a headphone profile.'}
         {choice === 'skip' &&
-          'Nothing else is needed. Correction can be added any time from Calibrate.'}
+          (canMeasure
+            ? 'Nothing else is needed. Correction can be added any time from Calibrate.'
+            : 'Nothing else is needed. You can try the demo room in Calibrate.')}
       </p>
       <div className="nf-tile !rounded-[14px] p-4">
         <p className="text-[13px] font-medium">Optional</p>

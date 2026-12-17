@@ -3,6 +3,7 @@ import {
   DRAFT_STORAGE_KEY,
   STEP_INDEX,
   SURVEY_STEPS,
+  continueHint,
   createDraft,
   createInitialState,
   hasUnresumableDraft,
@@ -63,6 +64,13 @@ describe('one adaptive survey flow', () => {
     expect(stepPath(state.draft)).toHaveLength(SURVEY_STEPS.length)
     expect(state.draft.area).toBe('seat')
     expect(state.draft.points).toHaveLength(15)
+  })
+
+  it('blocks setup with the system reason when measurement is unavailable', () => {
+    const state = start()
+    expect(continueHint(state, false)).toBe(
+      'Room measurement needs macOS 14.2 or newer in this build.',
+    )
   })
 
   it('keeps Levels for a phone microphone', () => {

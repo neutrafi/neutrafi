@@ -76,7 +76,7 @@ export function PermissionsPanel() {
           label="Microphone"
           action={
             <>
-              {perms?.microphone === 'notDetermined' && (
+              {perms?.liveCorrection !== false && perms?.microphone === 'notDetermined' && (
                 <Button size="sm" onClick={() => void allow()} disabled={busy}>
                   Allow microphone
                 </Button>
@@ -88,16 +88,23 @@ export function PermissionsPanel() {
           <span data-testid="permission-microphone">
             {perms ? permissionLabel(perms.microphone) : 'Checking…'}
           </span>
-          {' · '}Used only while you measure your room.
+          {' · '}
+          {perms?.liveCorrection === false
+            ? 'Room measurement needs macOS 14.2 or newer in this build.'
+            : 'Used only while you measure your room.'}
         </Row>
         <Row label="System audio capture" action={settingsButton('systemAudio')}>
           <span data-testid="permission-system-audio">
             {perms ? permissionLabel(perms.systemAudio) : 'Checking…'}
           </span>
           {' · '}
-          {perms?.platform === 'macos'
-            ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
-            : 'Needed to correct the sound other apps play.'}
+          {perms === null
+            ? 'Checking…'
+            : perms.liveCorrection === false
+              ? 'Correction cannot run on this system yet.'
+              : perms.platform === 'macos'
+                ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
+                : 'Needed to correct the sound other apps play.'}
         </Row>
       </SettingsCard>
       {error && (

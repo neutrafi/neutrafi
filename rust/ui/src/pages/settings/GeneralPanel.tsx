@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { getConfig, openConfigFile, subscribeConfigChanges } from '@/lib/configApi'
 import type { ConfigSnapshot } from '@/lib/configTypes'
@@ -13,6 +14,7 @@ import { VolumeKeysRow } from './VolumeKeysRow'
 /** General: system audio, setup, volume keys, login item and preferences. */
 export function GeneralPanel() {
   const systemAudio = useSystemAudio()
+  const perms = useHostPermissions()
   const [reminderMonths, setReminderMonths, reminderError] = useReminderMonths()
   return (
     <SettingsPanel id="general" title="General">
@@ -31,9 +33,13 @@ export function GeneralPanel() {
             </Button>
           }
         >
-          {systemAudio.audio.running
-            ? 'Neutrafi is applying Correction to your Mac’s sound. Stop it to hear the original sound.'
-            : 'System audio is idle. Start it from Correction on Home.'}
+          {perms === null
+            ? 'Checking system audio…'
+            : perms.liveCorrection === false
+              ? 'Correction cannot run on this system yet.'
+              : systemAudio.audio.running
+                ? 'Neutrafi is applying Correction to your Mac’s sound. Stop it to hear the original sound.'
+                : 'System audio is idle. Start it from Correction on Home.'}
         </Row>
         <Row
           label="Setup guide"

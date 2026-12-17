@@ -33,6 +33,8 @@ pub struct HostPermissions {
     pub platform: String,
     /// True when `host_open_system_settings` can open a privacy pane here.
     pub can_open_settings: bool,
+    /// Live correction and room measurement need macOS 14.2 or newer in this build.
+    pub live_correction: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -181,7 +183,43 @@ pub fn host_permissions() -> HostPermissions {
         system_audio,
         platform: platform_name().to_string(),
         can_open_settings: cfg!(any(target_os = "macos", windows)),
+        live_correction: live_correction_supported(),
     }
+}
+
+fn version_at_least(version: &str, major: u32, minor: u32) -> bool {
+    let mut parts = version.trim().split('.');
+    let parsed_major = parts.next().and_then(|part| part.parse::<u32>().ok());
+    let parsed_minor = parts
+        .next()
+        .and_then(|part| part.parse::<u32>().ok())
+        .unwrap_or(0);
+    match parsed_major {
+        Some(value) if value != major => value > major,
+        Some(_) => parsed_minor >= minor,
+        None => false,
+    }
+}
+
+fn macos_version() -> Option<String> {
+    if cfg!(target_os = "macos") {
+        std::process::Command::new("/usr/bin/sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .filter(|output| output.status.success())
+            .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+            .filter(|version| !version.is_empty())
+    } else {
+        None
+    }
+}
+
+/// Read once: the tray and toggles ask often, and the OS version cannot change.
+fn live_correction_supported() -> bool {
+    static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SUPPORTED
+        .get_or_init(|| macos_version().is_some_and(|version| version_at_least(&version, 14, 2)))
 }
 
 /// Deep link target for an OS privacy pane. `None` means "not supported here".
@@ -347,5 +385,14 @@ mod tests {
         if cfg!(target_os = "macos") {
             assert!(settings_link("microphone").is_some());
         }
+    }
+
+    #[test]
+    fn macos_version_gate_accepts_14_2_and_newer() {
+        assert!(version_at_least("14.2", 14, 2));
+        assert!(version_at_least("14.2.1", 14, 2));
+        assert!(version_at_least("15.0", 14, 2));
+        assert!(!version_at_least("14.1.9", 14, 2));
+        assert!(!version_at_least("unknown", 14, 2));
     }
 }

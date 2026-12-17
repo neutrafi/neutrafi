@@ -12,6 +12,7 @@ import { AboutPanel } from './AboutPanel'
 import { GeneralPanel } from './GeneralPanel'
 import { HudPanel } from './HudPanel'
 import { PluginPanel, hasPluginConflict } from './PluginPanel'
+import { PermissionsPanel } from './PermissionsPanel'
 import { PrivacyPanel } from './PrivacyPanel'
 import { SettingsPage } from '@/pages/SettingsPage'
 
@@ -50,6 +51,20 @@ describe('settings panels', () => {
     expect(await screen.findByTestId('about-version')).toHaveTextContent('0.1.0')
     expect(screen.getByTestId('about-licence')).toHaveTextContent('AGPL-3.0-only')
     expect(screen.getByTestId('about-third-party').children.length).toBeGreaterThan(0)
+  })
+
+  it('Permissions says Correction cannot run on Linux without an audio prompt', async () => {
+    window.history.replaceState({}, '', '/?platform=linux')
+    render(<PermissionsPanel />)
+    expect(await screen.findByTestId('permission-system-audio')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId('permission-system-audio')).toHaveTextContent('Not applicable on this system'),
+    )
+    expect(screen.getByTestId('permission-system-audio').parentElement).toHaveTextContent(
+      'Correction cannot run on this system yet.',
+    )
+    expect(screen.queryByText(/asks the first time/)).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
   })
 
   it('HUD describes the compact bar and turns the OSD off', async () => {

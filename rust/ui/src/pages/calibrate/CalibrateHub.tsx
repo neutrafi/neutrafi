@@ -24,6 +24,7 @@ import { defaultMic, loadMicLibrary } from '@/lib/micLibrary'
 import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibrateMock'
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 
 export type CalibrateRoute =
   | 'hub'
@@ -87,6 +88,8 @@ function TextButton({
  * and the two tiles stay one click from Headphones and the IR import.
  */
 export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: CalibrateHubProps) {
+  const host = useHostPermissions()
+  const canMeasure = host?.liveCorrection !== false
   const [discardOpen, setDiscardOpen] = useState(false)
   const [discardError, setDiscardError] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
@@ -115,7 +118,9 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const refinable = profile?.profileId ? loadRefineRecord(profile.profileId) !== null : false
 
   const subtitle = !measured
-    ? 'Measure your speakers and room. Correction then aims for a target you choose.'
+    ? canMeasure
+      ? 'Measure your speakers and room. Correction then aims for a target you choose.'
+      : 'Try the demo room, or import a headphone profile.'
     : stale
       ? 'The last check didn’t pass. Re-verify, or measure again.'
       : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
@@ -176,8 +181,9 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   Calibrate speakers
                 </h2>
                 <p className="mt-2 max-w-[560px] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-                  Hold the mic at each speaker, set your level, then measure a few spots around your
-                  seat.
+                  {canMeasure
+                    ? 'Hold the mic at each speaker, set your level, then measure a few spots around your seat.'
+                    : 'Room measurement needs macOS 14.2 or newer in this build.'}
                 </p>
               </div>
               <div className="px-6 pt-5">
@@ -210,10 +216,12 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 </ul>
               </div>
               <div className="mt-auto px-6 pb-5 pt-6">
-                <Button onClick={() => onNavigate('survey')}>
-                  <AudioWaveform className="h-4 w-4" aria-hidden="true" />
-                  Calibrate speakers
-                </Button>
+                {canMeasure ? (
+                  <Button onClick={() => onNavigate('survey')}>
+                    <AudioWaveform className="h-4 w-4" aria-hidden="true" />
+                    Calibrate speakers
+                  </Button>
+                ) : null}
                 <p className="mt-3 text-[12px] leading-[18px] text-[var(--nf-color-text-tertiary)]">
                   Your current Correction stays on until you apply a new one.
                 </p>
@@ -437,7 +445,13 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 one.
               </p>
               <div className="mt-auto flex flex-wrap items-center gap-3 pt-4">
-                <Button onClick={() => onNavigate('survey')}>Start measurement</Button>
+                {canMeasure ? (
+                  <Button onClick={() => onNavigate('survey')}>Start measurement</Button>
+                ) : (
+                  <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
+                    Room measurement needs macOS 14.2 or newer in this build.
+                  </p>
+                )}
               </div>
             </section>
           </div>

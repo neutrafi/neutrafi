@@ -1,5 +1,6 @@
 import pkg from '../../package.json'
 import { invokeReal, isTauri } from './api'
+import { resolvePlatform } from './platform'
 
 /**
  * Host-level facts for Settings and onboarding: app info, OS permission
@@ -31,6 +32,7 @@ export interface HostPermissions {
   systemAudio: PermissionState
   platform: string
   canOpenSettings: boolean
+  liveCorrection: boolean
 }
 
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
@@ -75,12 +77,14 @@ export async function hostAppInfo(): Promise<HostInfo> {
 
 export async function hostPermissions(): Promise<HostPermissions> {
   if (isTauri) return invokeReal<HostPermissions>('host_permissions')
+  const platform = resolvePlatform()
   const asked = query().get('mockMic') as PermissionState | null
   return {
-    microphone: mockMic ?? asked ?? 'notDetermined',
-    systemAudio: 'unknown',
-    platform: 'browser preview',
-    canOpenSettings: true,
+    microphone: platform === 'mac' ? (mockMic ?? asked ?? 'notDetermined') : 'unsupported',
+    systemAudio: platform === 'mac' ? 'unknown' : 'unsupported',
+    platform: platform === 'mac' ? 'macos' : platform === 'win' ? 'windows' : 'linux',
+    canOpenSettings: platform === 'mac' || platform === 'win',
+    liveCorrection: platform === 'mac',
   }
 }
 

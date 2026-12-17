@@ -48,6 +48,28 @@ describe('onboarding', () => {
     expect(getOnboarding().wizardDone).toBe(true)
   })
 
+  it('on Linux the wizard offers headphones and skip, not room measurement', async () => {
+    window.history.replaceState({}, '', '/?platform=linux')
+    const user = userEvent.setup()
+    render(<OnboardingHost />)
+    openWizard()
+    await user.click(await screen.findByRole('radio', { name: /Main Output/ }))
+    await user.click(screen.getByTestId('wizard-next'))
+    expect(await screen.findByTestId('wizard-step-permissions')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByTestId('wizard-step-permissions')).not.toHaveTextContent(
+        /Your system asks/,
+      ),
+    )
+    await user.click(screen.getByTestId('wizard-next'))
+    const step = await screen.findByTestId('wizard-step-correction')
+    expect(step).toHaveTextContent('Room measurement needs macOS 14.2 or newer in this build.')
+    expect(screen.queryByRole('radio', { name: /Measure my room/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Import a headphone profile/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip for now/ })).toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('skipping counts as seen', async () => {
     const user = userEvent.setup()
     render(<OnboardingHost />)

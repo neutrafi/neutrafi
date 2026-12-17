@@ -16,6 +16,7 @@ import * as api from '@/lib/api'
 import { MIC_FILES, type MicSource } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
 /* ------------------------------------------------------------------ */
@@ -163,7 +164,11 @@ const NEXT_STEPS: ReadonlyArray<[string, string]> = [
   ['Choose a target and listen', 'Compare before and after.'],
 ]
 
-export function SetupStep({ state, engine }: StepProps) {
+export function SetupStep({
+  state,
+  engine,
+  measurementAvailable = true,
+}: StepProps & { measurementAvailable?: boolean }) {
   const { draft } = state
   const authorized = state.permission === 'authorized'
   const denied = state.permission === 'denied' || state.permission === 'restricted'
@@ -214,6 +219,17 @@ export function SetupStep({ state, engine }: StepProps) {
 
   const timing = TIMING_COPY[draft.setup.timing] ?? TIMING_COPY.none
   const pair = draft.setup.outputPair ?? 0
+
+  if (!measurementAvailable) {
+    return (
+      <Panel title="Room measurement">
+        <p className="text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
+          {ROOM_MEASUREMENT_UNAVAILABLE} You can try the demo room or import a headphone profile
+          from Calibrate.
+        </p>
+      </Panel>
+    )
+  }
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
+import * as api from './lib/api'
 import { getConfig } from './lib/configApi'
 import { resetMockBackend } from './lib/mock'
 import { STORAGE_KEY } from './lib/theme'
@@ -60,6 +61,20 @@ describe('App', () => {
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
     expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /)
+  })
+
+  it('saves the Correction switch on Linux without offering to start audio', async () => {
+    window.history.replaceState({}, '', '/?platform=linux')
+    render(<App />)
+    const toggle = await screen.findByRole('switch', { name: 'Correction' })
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
+    expect(screen.getByText('Correction cannot run on this system yet.')).toBeInTheDocument()
+    expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(false))
+    fireEvent.click(toggle)
+    await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(true))
+    window.history.replaceState({}, '', '/')
   })
 
   it('persists appearance in the config file and keeps a first-paint cache', async () => {

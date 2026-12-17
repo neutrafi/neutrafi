@@ -560,6 +560,10 @@ export function normalizeMeasureError(error: unknown): ApiError {
   return new ApiError({ code: 'measure.error', message: String(error) })
 }
 
+/** Why room measurement is unavailable on this system. */
+export const ROOM_MEASUREMENT_UNAVAILABLE =
+  'Room measurement needs macOS 14.2 or newer in this build.'
+
 /** Human copy for every measurement failure the wizard can hit. */
 export function measureErrorCopy(error: unknown): string {
   const apiError = normalizeMeasureError(error)
@@ -578,7 +582,7 @@ export function measureErrorCopy(error: unknown): string {
     case 'measure.backend':
       return `The audio device could not be used: ${apiError.message}`
     case 'measure.unsupported':
-      return 'Live room measurement needs macOS 14.2 or newer in this build.'
+      return ROOM_MEASUREMENT_UNAVAILABLE
     case 'measure.overflow':
     case 'measure.capture_short':
       return 'The capture dropped frames. Close other audio apps and retry this position.'

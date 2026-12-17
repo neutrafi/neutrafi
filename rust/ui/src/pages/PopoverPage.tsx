@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useClipped } from '@/hooks/useClip'
 import { CorrectionProvider, useCorrection, useCorrectionStage } from '@/hooks/useCorrection'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
@@ -470,10 +471,12 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
   const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
     useCorrection()
   const { audio, busy, error, start } = useSystemAudio()
+  const perms = useHostPermissions()
+  const canRun = perms?.liveCorrection !== false
 
   const onSwitch = (next: boolean) => {
     setEnabled(next)
-    if (next && !audio.running) void start()
+    if (next && !audio.running && canRun) void start()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== ' ' && event.key !== 'Enter') return
@@ -531,18 +534,24 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
         />
       </div>
 
-      {enabled && !audio.running && (
+      {enabled && !audio.running && perms !== null && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
-          {error ? 'Audio failed · ' : 'Audio idle · '}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void start()}
-            data-testid="audio-start"
-            className="font-semibold text-foreground hover:underline disabled:opacity-60"
-          >
-            {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
-          </button>
+          {!canRun ? (
+            'Correction cannot run on this system yet.'
+          ) : (
+            <>
+              {error ? 'Audio failed · ' : 'Audio idle · '}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void start()}
+                data-testid="audio-start"
+                className="font-semibold text-foreground hover:underline disabled:opacity-60"
+              >
+                {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
+              </button>
+            </>
+          )}
         </p>
       )}
 
