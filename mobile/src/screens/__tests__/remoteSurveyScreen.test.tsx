@@ -1,4 +1,4 @@
-import React, { act } from 'react'
+import { act } from 'react'
 import { createRoot, type Root, type TestNode } from 'test-renderer'
 
 import { themes } from '../../theme/tokens'

@@ -1,4 +1,3 @@
-import React from 'react'
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
 
 // The two-cycle sine of the app mark, scaled to 56 % of the tile like the
