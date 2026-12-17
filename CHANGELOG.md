@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
 - An imported impulse response or REW export shows and saves its own file name as the source, instead of a temporary or `pasted-rew-export.txt` name.
 - Remote rejects a malformed phone microphone frame whose sample index would overflow.
 - The import page accepts REW text exports and microphone calibration files with a third phase column, as REW writes them. The phase column is ignored.

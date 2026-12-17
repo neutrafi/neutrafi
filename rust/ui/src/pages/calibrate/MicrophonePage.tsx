@@ -60,8 +60,10 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
       }
       const result = parseMicCalibration(text, file.name)
       if (result.ok) {
+        // Hash first: Save appears with the calibration and must not save without it.
+        const hash = await micFileSha256(text).catch(() => null)
         setCalibration(result.calibration)
-        setSha256(await micFileSha256(text).catch(() => null))
+        setSha256(hash)
         setOrientation(result.calibration.orientation ?? 0)
         setErrors([])
       } else {
