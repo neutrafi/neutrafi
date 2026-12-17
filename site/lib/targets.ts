@@ -43,7 +43,7 @@ const W = 240;
 const H = 90;
 const R = 10; // ±10 dB
 
-export function targetPath(fn: (f: number) => number): string {
+function targetPath(fn: (f: number) => number): string {
   const ref = fn(1000);
   let d = '';
   for (let i = 0; i <= 120; i++) {

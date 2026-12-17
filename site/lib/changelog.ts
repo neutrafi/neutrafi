@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-export type ChangelogKind = 'ADDED' | 'CHANGED' | 'FIXED';
+type ChangelogKind = 'ADDED' | 'CHANGED' | 'FIXED';
 
 export type ChangelogEntry = {
   kind: ChangelogKind;
@@ -31,7 +31,7 @@ function firstSentence(text: string): string {
  * Reads the Unreleased section from ../CHANGELOG.md at build time.
  * Throws when the section or one of the three headings is missing.
  */
-export function getUnreleased(): Record<Section, string[]> {
+function getUnreleased(): Record<Section, string[]> {
   const changelogPath = join(process.cwd(), '..', 'CHANGELOG.md');
   const source = readFileSync(changelogPath, 'utf8');
   const lines = source.split(/\r?\n/);
