@@ -1,0 +1,11 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "entry": [
+    "index.ts",
+    "App.tsx",
+    "src/**/__tests__/**/*.test.{ts,tsx}",
+    "modules/neutrafi-pinned-ws/index.ts"
+  ],
+  "project": ["App.tsx", "index.ts", "src/**/*.{ts,tsx}", "modules/neutrafi-pinned-ws/index.ts"],
+  "ignoreDependencies": ["expo-system-ui"]
+}
