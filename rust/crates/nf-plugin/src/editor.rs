@@ -66,6 +66,7 @@ pub fn create_editor(
         control,
         meter,
         gui_context: None,
+        restore_size_pending: false,
         sample_rate,
         applied_appearance: appearance,
         appearance,
@@ -132,6 +133,9 @@ pub struct EditorState {
     meter: Arc<MeterState>,
     /// Set by `NiceEguiApp::build` while an editor window is open.
     gui_context: Option<GuiContext>,
+    /// True until the first frame of each editor open has compared the saved
+    /// window size with the current baseview window.
+    restore_size_pending: bool,
     sample_rate: u32,
     applied_appearance: AppearanceSettings,
     appearance: AppearanceSettings,
@@ -162,11 +166,22 @@ impl NiceEguiApp for EditorState {
         install_fonts(&egui_ctx);
         self.apply_style(&egui_ctx);
         self.gui_context = Some(nice_gui_ctx);
+        self.restore_size_pending = true;
         Ok(())
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut nice_plug_egui::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut nice_plug_egui::Frame) {
         let ctx = ui.ctx().clone();
+        let window_size = frame.baseview_window().size();
+        let current_size =
+            rounded_logical_size(window_size.logical.width, window_size.logical.height);
+        if let Some(size) = self.take_initial_resize(current_size) {
+            // Queue the resize for egui-baseview: it resizes the baseview
+            // window (which calls `resized` and notifies the nice-plug host
+            // resize callback) after this frame returns. Resizing from `build`
+            // would re-enter `resized` while the app lock is held.
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        }
         self.apply_style_if_needed(&ctx);
         let snapshot = match self.snapshot.lock() {
             Ok(guard) => guard.clone(),
@@ -192,17 +207,47 @@ impl NiceEguiApp for EditorState {
     }
 
     fn resized(&mut self, new_size: nice_plug_egui::baseview::WindowSize) {
-        let width = new_size.logical.width.round().clamp(0.0, u32::MAX as f64) as u32;
-        let height = new_size.logical.height.round().clamp(0.0, u32::MAX as f64) as u32;
-        self.params.editor_state.set_size((width, height));
+        let size = rounded_logical_size(new_size.logical.width, new_size.logical.height);
+        self.record_resize(size);
     }
 
     fn editor_closed(&mut self) {
         self.gui_context = None;
+        self.restore_size_pending = false;
     }
 }
 
+fn rounded_logical_size(width: f64, height: f64) -> (u32, u32) {
+    (
+        width.round().clamp(0.0, u32::MAX as f64) as u32,
+        height.round().clamp(0.0, u32::MAX as f64) as u32,
+    )
+}
+
+fn restored_window_size(saved: (u32, u32), current: (u32, u32)) -> Option<Vec2> {
+    (saved != current).then(|| Vec2::new(saved.0 as f32, saved.1 as f32))
+}
+
 impl EditorState {
+    /// Return a viewport size command once per editor open when the saved
+    /// editor size differs from the window baseview opened with.
+    /// Saves a new window size, except before the saved size is restored: the
+    /// window reports its opening size (macOS also on its first scale update)
+    /// before the first frame, and that must not replace the saved size.
+    fn record_resize(&mut self, size: (u32, u32)) {
+        if !self.restore_size_pending {
+            self.params.editor_state.set_size(size);
+        }
+    }
+
+    fn take_initial_resize(&mut self, current_size: (u32, u32)) -> Option<Vec2> {
+        if !self.restore_size_pending {
+            return None;
+        }
+        self.restore_size_pending = false;
+        restored_window_size(self.params.editor_state.size(), current_size)
+    }
+
     fn apply_style_if_needed(&mut self, ctx: &egui::Context) {
         let appearance = self.params.appearance();
         self.appearance = appearance;
@@ -2425,6 +2470,7 @@ mod tests {
                 control,
                 meter: Arc::new(MeterState::new()),
                 gui_context: None,
+                restore_size_pending: false,
                 sample_rate: 48_000,
                 applied_appearance: appearance,
                 appearance,
@@ -2478,6 +2524,32 @@ mod tests {
             });
         });
         output.drop_without_applying_deltas();
+    }
+
+    #[test]
+    fn editor_restores_saved_size_only_once_when_it_differs() {
+        let (mut state, _commands) = test_state();
+        state.params.editor_state.set_size((900, 600));
+        state.restore_size_pending = true;
+        // The opening size reported before the first frame keeps the saved size.
+        state.record_resize((760, 480));
+        assert_eq!(state.params.editor_state.size(), (900, 600));
+
+        assert_eq!(rounded_logical_size(899.6, 600.4), (900, 600));
+        assert_eq!(
+            state.take_initial_resize((760, 480)),
+            Some(Vec2::new(900.0, 600.0))
+        );
+        assert_eq!(state.take_initial_resize((760, 480)), None);
+        // After the restore, resizes are saved again.
+        state.record_resize((900, 600));
+        state.record_resize((820, 540));
+        assert_eq!(state.params.editor_state.size(), (820, 540));
+        state.params.editor_state.set_size((900, 600));
+
+        state.restore_size_pending = true;
+        assert_eq!(state.take_initial_resize((900, 600)), None);
+        assert_eq!(state.take_initial_resize((760, 480)), None);
     }
 
     #[test]
