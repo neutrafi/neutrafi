@@ -548,6 +548,8 @@ pub struct RoomMicSummary {
     pub correction: Vec<RoomPoint>,
     /// `response` or `correction`.
     pub polarity: String,
+    /// Lowercase hex SHA-256 of the calibration file's text.
+    pub sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1969,6 +1971,7 @@ fn mic_summary(text: &str) -> Result<RoomMicSummary, RoomCommandError> {
             nf_room::MicPolarity::Response => "response".to_string(),
             nf_room::MicPolarity::Correction => "correction".to_string(),
         },
+        sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
     })
 }
 
@@ -3641,6 +3644,8 @@ mod tests {
         assert!(summary.sensitivity_dbfs_at_94_db.is_none());
         assert!(summary.sens_factor_db.is_some());
         assert!(summary.min_hz <= 1_000.0 && summary.max_hz >= 1_000.0);
+        assert_eq!(summary.sha256.len(), 64);
+        assert!(summary.sha256.bytes().all(|byte| byte.is_ascii_hexdigit()));
         let reference = summary
             .correction
             .iter()

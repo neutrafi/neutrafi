@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseMicCalibration } from '@/lib/micFile'
+import { micFileSha256, parseMicCalibration } from '@/lib/micFile'
 
 const VALID = `# UMIK-1 serial 7012345, 90 degrees
 # Sensitivity: -38.0 dB
@@ -76,5 +76,11 @@ describe('parseMicCalibration', () => {
     if (!result.ok) return
     expect(result.calibration.polarity).toBe('inverted')
     expect(result.calibration.model).toBe('Test mic')
+  })
+
+  it('hashes the calibration text as lowercase SHA-256 hex', async () => {
+    expect(await micFileSha256('abc')).toBe(
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    )
   })
 })

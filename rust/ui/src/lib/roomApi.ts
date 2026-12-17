@@ -21,7 +21,12 @@ import {
   type MeasureLevelCheck,
   type MeasureTake,
 } from './measureApi'
-import { parseMicCalibration, type MicCalibration, type MicOrientation } from './micFile'
+import {
+  micFileSha256,
+  parseMicCalibration,
+  type MicCalibration,
+  type MicOrientation,
+} from './micFile'
 import { loadMicLibrary } from './micLibrary'
 import { testLevelDbfs } from './levelPrompts'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
@@ -118,6 +123,8 @@ export interface RoomMicSummary {
   points: RoomPoint[]
   correction: RoomPoint[]
   polarity: 'response' | 'correction'
+  /** Lowercase hex SHA-256 of the calibration file text. */
+  sha256: string
 }
 
 export interface RoomCapsInput extends RoomCaps {
@@ -1090,6 +1097,7 @@ export async function roomMicImport(text: string): Promise<RoomMicSummary> {
       db: -(point.db - reference.db),
     })),
     polarity: 'response',
+    sha256: await micFileSha256(text),
   }
 }
 

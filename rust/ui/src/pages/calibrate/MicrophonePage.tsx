@@ -3,13 +3,20 @@ import { AlertTriangle, ArrowLeft, Check, FileText, Mic, Trash2, Upload } from '
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import {
+  micFileSha256,
   parseMicCalibration,
   readTextFile,
   type MicCalibration,
   type MicOrientation,
   type MicParseError,
 } from '@/lib/micFile'
-import { addMic, loadMicLibrary, removeMic, setDefaultMic } from '@/lib/micLibrary'
+import {
+  addMic,
+  loadMicLibrary,
+  removeMic,
+  setDefaultMic,
+  type SavedMic,
+} from '@/lib/micLibrary'
 import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
 
@@ -19,6 +26,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
   const [library, setLibrary] = useState(loadMicLibrary)
   const [calibration, setCalibration] = useState<MicCalibration | null>(null)
   const [rawText, setRawText] = useState('')
+  const [sha256, setSha256] = useState<string | null>(null)
   const [errors, setErrors] = useState<MicParseError[]>([])
   const [fileName, setFileName] = useState('')
   const [orientation, setOrientation] = useState<MicOrientation>(0)
@@ -41,10 +49,12 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
           const summary = await roomMicImport(text)
           const calibration = micCalibrationFromSummary(summary, file.name, text)
           setCalibration(calibration)
+          setSha256(summary.sha256)
           setOrientation(calibration.orientation ?? 0)
           setErrors([])
         } catch (error) {
           setCalibration(null)
+          setSha256(null)
           setErrors([
             {
               line: error instanceof ApiError ? (error.line ?? 1) : 1,
@@ -57,14 +67,17 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
       const result = parseMicCalibration(text, file.name)
       if (result.ok) {
         setCalibration(result.calibration)
+        setSha256(await micFileSha256(text).catch(() => null))
         setOrientation(result.calibration.orientation ?? 0)
         setErrors([])
       } else {
         setCalibration(null)
+        setSha256(null)
         setErrors(result.errors)
       }
     } catch {
       setCalibration(null)
+      setSha256(null)
       setErrors([{ line: 1, message: 'That file could not be read as text.' }])
     }
   }
@@ -92,11 +105,13 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
         points: calibration.pointCount,
         fileName: calibration.fileName,
         calibrationText: rawText,
+        sha256: sha256 ?? undefined,
       }),
     )
     setCalibration(null)
     setFileName('')
     setRawText('')
+    setSha256(null)
   }
 
   return (
@@ -289,6 +304,7 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   setErrors([])
                   setFileName('')
                   setRawText('')
+                  setSha256(null)
                 }}
               >
                 Cancel
@@ -337,8 +353,10 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   </p>
                   <p className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     {mic.fileName}
+                    {mic.sha256 ? ` · SHA-256 ${mic.sha256.slice(0, 4)}…${mic.sha256.slice(-4)}` : ''}
                   </p>
                 </div>
+                <SavedMicCurve mic={mic} />
                 <Button
                   variant="secondary"
                   size="xs"
@@ -364,6 +382,27 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
           the default does not rewrite them.
         </p>
       </section>
+    </div>
+  )
+}
+
+
+function SavedMicCurve({ mic }: { mic: SavedMic }) {
+  const points = useMemo(() => {
+    const parsed = parseMicCalibration(mic.calibrationText, mic.fileName)
+    return parsed.ok ? parsed.calibration.points : []
+  }, [mic.calibrationText, mic.fileName])
+  if (points.length < 2) return null
+  return (
+    <div className="h-11 w-[160px] shrink-0" data-testid="mic-row-curve">
+      <ResponseCurve
+        response={points}
+        height={44}
+        compact
+        showLegend={false}
+        showNodes={false}
+        ariaLabel={`${mic.model} calibration response`}
+      />
     </div>
   )
 }

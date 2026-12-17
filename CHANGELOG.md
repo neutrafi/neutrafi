@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Saved microphone calibration files show their curve and the first and last characters of the file's SHA-256 hash. Older saved entries without a hash still show.
 - Settings › HUD turns the volume display off or on. The preference is `osd` under `[hud]` in `config.toml`, on by default, and applies live.
 - First public alpha: system-wide EQ, headphone correction, room correction with the phone as the measurement microphone, profiles, the Monitor Correction plugin (CLAP, VST3, AUv2) and the phone companion. See the README for details.
 - The profile chip shows how long ago a room profile was measured. Settings › General sets a re-measure reminder (off, 1, 3 or 6 months; 3 by default), and Home shows it when it falls due.

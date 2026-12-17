@@ -33,11 +33,42 @@ describe('MicrophonePage saved mics', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save microphone' }))
     expect(await screen.findByText('UMIK-1')).toBeInTheDocument()
 
+    expect(screen.getByTestId('mic-row-curve')).toBeInTheDocument()
+    expect(screen.getByText(/SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
+
     view.unmount()
 
     renderPage()
     expect(await screen.findByText('UMIK-1')).toBeInTheDocument()
-    expect(screen.getByText('umik-1_90deg.txt')).toBeInTheDocument()
+    expect(screen.getByTestId('mic-row-curve')).toBeInTheDocument()
+    expect(screen.getByText(/umik-1_90deg\.txt · SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Default' })).toBeInTheDocument()
+  })
+
+  it('still reads an older saved mic without a hash', async () => {
+    localStorage.setItem(
+      'neutrafi.mics.v1',
+      JSON.stringify({
+        mics: [
+          {
+            id: 'old-1',
+            model: 'Old Mic',
+            serial: null,
+            orientation: null,
+            sensitivityDb: null,
+            range: 'Relative only',
+            points: 2,
+            fileName: 'old.txt',
+            calibrationText: VALID,
+            addedAt: '2025-01-01T00:00:00.000Z',
+          },
+        ],
+        defaultId: 'old-1',
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText('Old Mic')).toBeInTheDocument()
+    expect(screen.queryByText(/SHA-256/)).toBeNull()
+    expect(screen.getByTestId('mic-row-curve')).toBeInTheDocument()
   })
 })

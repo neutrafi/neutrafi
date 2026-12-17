@@ -16,6 +16,8 @@ export interface SavedMic {
   fileName: string
   /** The raw file text, needed to re-import it later. */
   calibrationText: string
+  /** Lowercase hex SHA-256 of the file; older entries have none. */
+  sha256?: string
   /** ISO date */
   addedAt: string
 }
