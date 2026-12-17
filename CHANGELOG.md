@@ -72,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
+- Tab tooltips show Ctrl+1 to Ctrl+7 on Linux and Windows instead of Command shortcuts.
 - The desktop app says `this computer` instead of `this Mac` in profile, pairing, calibration, level, measurement and remote text on every system, shows the online pairing step as `Open Neutrafi Remote on the phone`, and says `System follows your system setting` in Settings.
 - Room modes and RT60 bands on the Results step use the same rounded Hz and kHz format as the other frequency labels.
 - The demo room skips the seat verification, says so, and finishes with Done instead of trying a live sweep, and its exit dialog no longer mentions a sweep.

@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent } from 'react'
+import { osFromUserAgent } from '@/lib/theme'
 import { cn } from '@/lib/utils'
 
 export type AppTabId = 'home' | 'calibrate' | 'sound' | 'check' | 'apps' | 'outputs' | 'settings'
@@ -6,17 +7,16 @@ export type AppTabId = 'home' | 'calibrate' | 'sound' | 'check' | 'apps' | 'outp
 export interface AppTab {
   id: AppTabId
   label: string
-  shortcut: string
 }
 
 export const APP_TABS: ReadonlyArray<AppTab> = [
-  { id: 'home', label: 'Home', shortcut: '⌘1' },
-  { id: 'calibrate', label: 'Calibrate', shortcut: '⌘2' },
-  { id: 'sound', label: 'EQ', shortcut: '⌘3' },
-  { id: 'check', label: 'Check', shortcut: '⌘4' },
-  { id: 'apps', label: 'Apps', shortcut: '⌘5' },
-  { id: 'outputs', label: 'Outputs', shortcut: '⌘6' },
-  { id: 'settings', label: 'Settings', shortcut: '⌘7' },
+  { id: 'home', label: 'Home' },
+  { id: 'calibrate', label: 'Calibrate' },
+  { id: 'sound', label: 'EQ' },
+  { id: 'check', label: 'Check' },
+  { id: 'apps', label: 'Apps' },
+  { id: 'outputs', label: 'Outputs' },
+  { id: 'settings', label: 'Settings' },
 ]
 
 interface TabBarProps {
@@ -76,7 +76,7 @@ export function TabBar({ active, onChange, className, idPrefix = 'app' }: TabBar
             aria-selected={selected}
             aria-controls="main-content"
             tabIndex={selected ? 0 : -1}
-            title={`${tab.label} (${tab.shortcut})`}
+            title={`${tab.label} (${osFromUserAgent(navigator.userAgent) === 'mac' ? '⌘' : 'Ctrl+'}${index + 1})`}
             className="nf-tab"
             onClick={() => onChange(tab.id)}
             onKeyDown={(event) => onKeyDown(event, index)}

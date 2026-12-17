@@ -43,6 +43,28 @@ describe('TabBar', () => {
     ])
   })
 
+  it('shows Command shortcuts on macOS and Ctrl shortcuts on Linux and Windows', () => {
+    const original = navigator.userAgent
+    const setAgent = (value: string) =>
+      Object.defineProperty(navigator, 'userAgent', { value, configurable: true })
+    setAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_2)')
+    const { unmount } = render(<TabBar active="home" onChange={() => {}} />)
+    expect(screen.getByRole('tab', { name: 'Home' })).toHaveAttribute('title', 'Home (⌘1)')
+    unmount()
+    setAgent('Mozilla/5.0 (X11; Linux x86_64)')
+    const linux = render(<TabBar active="home" onChange={() => {}} />)
+    expect(screen.getByRole('tab', { name: 'Home' })).toHaveAttribute('title', 'Home (Ctrl+1)')
+    expect(screen.getByRole('tab', { name: 'Settings' })).toHaveAttribute(
+      'title',
+      'Settings (Ctrl+7)',
+    )
+    linux.unmount()
+    setAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')
+    render(<TabBar active="home" onChange={() => {}} />)
+    expect(screen.getByRole('tab', { name: 'Home' })).toHaveAttribute('title', 'Home (Ctrl+1)')
+    setAgent(original)
+  })
+
   it('calls onChange when a tab is clicked', () => {
     const onChange = vi.fn()
     render(<TabBar active="home" onChange={onChange} />)
