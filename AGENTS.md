@@ -23,7 +23,7 @@ Run the checks for every area you changed. The work is done when all of them pas
 
 - Rust, in `rust/`: `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.
 - Desktop UI, in `rust/ui`: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`. Add `npm run test:e2e` when a user flow changes.
-- Phone app, in `mobile/`: `npm run typecheck`, `npm test`.
+- Phone app, in `mobile/`: `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm test`.
 - Website, in `site/`: `npm run typecheck`, `npm run build`.
 - Dependencies, in `rust/`: `cargo deny check`.
 

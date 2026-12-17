@@ -14,7 +14,7 @@ Look for issues labelled `good first issue` or `help wanted` if you want a place
 
 Build and test as described in BUILDING.md. Run `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, and the checks for the UI (`rust/ui`) and the phone app (`mobile/`) before submitting changes. Read REALTIME_AUDIO.md before editing any audio callback or DSP.
 
-`rust/scripts/test-all.sh` runs the Rust and UI checks in one go. For the phone app run `npm run typecheck` and `npm test` in `mobile/`. Dependency licenses and advisories are checked with `cargo deny check` in `rust/`.
+`rust/scripts/test-all.sh` runs the Rust and UI checks in one go. For the phone app run `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm test` in `mobile/`. Dependency licenses and advisories are checked with `cargo deny check` in `rust/`.
 
 ## Pull requests
 

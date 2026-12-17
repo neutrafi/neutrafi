@@ -1,0 +1,11 @@
+node_modules
+dist
+.expo
+android
+ios
+modules/**/android
+modules/**/ios
+package-lock.json
+patches
+assets
+*.tsbuildinfo
