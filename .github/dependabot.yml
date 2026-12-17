@@ -7,6 +7,12 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    # Tauri still uses windows 0.62; window handles passed to it must match.
+    ignore:
+      - dependency-name: "windows"
+        versions: [">=0.63"]
+      - dependency-name: "windows-core"
+        versions: [">=0.63"]
 
   - package-ecosystem: npm
     directory: /rust/ui
@@ -15,6 +21,13 @@ updates:
     groups:
       ui:
         patterns: ["*"]
+    # typescript-eslint supports TypeScript below 6.1 only, and Tailwind 4
+    # needs a migration to its new CSS model. Lift these when that is done.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /mobile
@@ -34,6 +47,9 @@ updates:
       - dependency-name: "react-dom"
       - dependency-name: "react-native"
       - dependency-name: "react-native-*"
+      # typescript-eslint supports TypeScript below 6.1 only.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
