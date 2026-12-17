@@ -273,10 +273,13 @@ pub struct TruePeakLimiter {
     gain: f32,
     release: f32,
     frame: usize,
-    deque_index: [usize; LIMITER_RING_LEN],
-    deque_gain: [f32; LIMITER_RING_LEN],
-    deque_head: usize,
-    deque_len: usize,
+    /// Gain each output frame needs, indexed by frame modulo the ring. Only
+    /// the frames from now to the end of the lookahead are read.
+    required: [f32; LIMITER_RING_LEN],
+    /// `1 / (d + 1)`, so the attack ramp multiplies instead of dividing.
+    reciprocal: [f32; LIMITER_RING_LEN],
+    /// Last frame with a requirement below unity; past it the scan is skipped.
+    limit_until: usize,
 }
 
 /// Lookahead samples for the limiter at `sample_rate`: the 1.5 ms target,
@@ -310,10 +313,9 @@ impl TruePeakLimiter {
             gain: 1.0,
             release: 0.0,
             frame: 0,
-            deque_index: [0; LIMITER_RING_LEN],
-            deque_gain: [1.0; LIMITER_RING_LEN],
-            deque_head: 0,
-            deque_len: 0,
+            required: [1.0; LIMITER_RING_LEN],
+            reciprocal: core::array::from_fn(|d| 1.0 / (d + 1) as f32),
+            limit_until: 0,
         };
         limiter.prepare(sample_rate);
         limiter
@@ -339,8 +341,8 @@ impl TruePeakLimiter {
             0.0
         };
         self.frame = 0;
-        self.deque_head = 0;
-        self.deque_len = 0;
+        self.required = [1.0; LIMITER_RING_LEN];
+        self.limit_until = 0;
     }
 
     /// Total latency added by the lookahead line, in samples.
@@ -369,27 +371,6 @@ impl TruePeakLimiter {
         peak
     }
 
-    fn push_requirement(&mut self, index: usize, required: f32) {
-        while self.deque_len > 0 {
-            let back = (self.deque_head + self.deque_len - 1) & LIMITER_RING_MASK;
-            if self.deque_gain[back] <= required {
-                break;
-            }
-            self.deque_len -= 1;
-        }
-        let slot = (self.deque_head + self.deque_len) & LIMITER_RING_MASK;
-        self.deque_index[slot] = index;
-        self.deque_gain[slot] = required;
-        self.deque_len += 1;
-    }
-
-    fn pop_expired(&mut self, frame: usize) {
-        while self.deque_len > 0 && self.deque_index[self.deque_head] < frame {
-            self.deque_head = (self.deque_head + 1) & LIMITER_RING_MASK;
-            self.deque_len -= 1;
-        }
-    }
-
     /// Process interleaved stereo samples in place. Real-time safe.
     pub fn process(&mut self, samples: &mut [f32]) {
         for frame in samples.chunks_exact_mut(2) {
@@ -405,44 +386,54 @@ impl TruePeakLimiter {
             } else {
                 1.0
             };
+            // The detected point lies between the output frames `scheduled - 1`
+            // and `scheduled`, so both must be down to the required gain.
             let scheduled = self.frame + self.effective_lookahead;
-            self.push_requirement(scheduled, required);
-            self.pop_expired(self.frame);
-
-            let (desired, distance) = if self.deque_len > 0 {
-                let front = self.deque_head;
-                (
-                    self.deque_gain[front],
-                    self.deque_index[front].saturating_sub(self.frame),
-                )
-            } else {
-                (1.0, 0)
-            };
-            let previous = self.gain;
-            if desired < previous {
-                if distance == 0 {
-                    self.gain = desired;
-                } else {
-                    let step = (previous - desired) / distance as f32;
-                    self.gain = (previous - step).max(desired);
-                }
-            } else if desired > previous {
-                let mut next = previous + (desired - previous) * self.release;
-                if next == previous {
-                    next = desired;
-                }
-                next = next.min(desired);
-                if desired >= 1.0 && next > 0.99999 {
-                    next = 1.0;
-                }
-                self.gain = next;
+            self.required[scheduled & LIMITER_RING_MASK] = required;
+            let before = &mut self.required[(scheduled - 1) & LIMITER_RING_MASK];
+            *before = before.min(required);
+            if required < 1.0 {
+                self.limit_until = scheduled;
             }
+
+            // Every requirement ahead gets its own linear ramp that lands on
+            // time; the lowest of those ramps wins. Following only the deepest
+            // requirement would let an earlier, shallower peak through.
+            let previous = self.gain;
+            let mut next = previous;
+            let mut floor = 1.0_f32;
+            if self.frame <= self.limit_until {
+                for d in 0..=self.effective_lookahead {
+                    let wanted = self.required[(self.frame + d) & LIMITER_RING_MASK];
+                    floor = floor.min(wanted);
+                    if wanted < previous {
+                        let ramp = if d == 0 {
+                            wanted
+                        } else {
+                            previous - (previous - wanted) * self.reciprocal[d]
+                        };
+                        next = next.min(ramp);
+                    }
+                }
+            }
+            if next >= previous && floor > previous {
+                // Release toward the lowest gain still needed ahead.
+                let mut up = previous + (floor - previous) * self.release;
+                if up == previous {
+                    up = floor;
+                }
+                if floor >= 1.0 && up > 0.99999 {
+                    up = 1.0;
+                }
+                next = up.min(floor);
+            }
+            self.gain = next;
 
             let read_pos = (pos + LIMITER_RING_LEN - self.lookahead) & LIMITER_RING_MASK;
             let out_left = self.delay[0][read_pos] * self.gain;
             let out_right = self.delay[1][read_pos] * self.gain;
-            frame[0] = limiter_finalize(out_left);
-            frame[1] = limiter_finalize(out_right);
+            frame[0] = safety_clip(out_left);
+            frame[1] = safety_clip(out_right);
             self.pos = (pos + 1) & LIMITER_RING_MASK;
             self.frame += 1;
         }
@@ -502,19 +493,6 @@ fn bessel_i0(x: f64) -> f64 {
 fn limiter_sanitize(value: f32) -> f32 {
     if value.is_finite() && !value.is_subnormal() {
         value
-    } else {
-        0.0
-    }
-}
-
-#[inline]
-fn limiter_finalize(value: f32) -> f32 {
-    if value.is_finite() {
-        if value.is_subnormal() {
-            0.0
-        } else {
-            value
-        }
     } else {
         0.0
     }
@@ -1034,6 +1012,28 @@ mod tests {
         for (delayed, original) in output[lookahead * 2..].iter().zip(input.iter()) {
             assert_eq!(delayed.to_bits(), original.to_bits());
         }
+    }
+
+    #[test]
+    fn limiter_catches_a_smaller_peak_just_before_a_larger_one() {
+        // The larger peak arrives while the gain is still ramping toward the
+        // smaller one's requirement, with a shallower slope of its own.
+        let mut limiter = TruePeakLimiter::new(48_000.0);
+        let lookahead = limiter.lookahead_samples();
+        let mut samples = vec![0.0_f32; 4_000 * 2];
+        for (frame, amplitude) in [(1_000, 1.2_f32), (1_060, 1.25)] {
+            samples[frame * 2] = amplitude;
+            samples[frame * 2 + 1] = amplitude;
+        }
+        limiter.process(&mut samples);
+        for frame in [1_000, 1_060] {
+            let out = samples[(frame + lookahead) * 2].abs();
+            assert!(
+                out <= LIMITER_CEILING,
+                "peak at frame {frame} came out at {out}, ceiling {LIMITER_CEILING}"
+            );
+        }
+        assert!(samples.iter().all(|sample| sample.abs() <= LIMITER_CEILING));
     }
 
     #[test]
