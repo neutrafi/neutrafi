@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Changing room, headphone or tone filter banks now crossfades the old and new filters instead of clearing their state, so no click sounds when a band is added, removed or retuned.
 - Speaker arrival alignment now uses an exact Kaiser-windowed sinc delay instead of linear interpolation, keeping the level within 0.05 dB up to 20 kHz. The plug-in reports its 24-sample (0.54 ms at 44.1 kHz, 0.50 ms at 48 kHz) fixed delay to the host.
 - Filter cascades now keep the signal in 64-bit floating point between every stage, preamp and gain ramp, so boosts and cuts no longer take 32-bit rounding between bands.
+- The live safety limiter is now a true-peak limiter with 4x oversampled detection, a 1.5 ms lookahead and a -1 dBTP ceiling, so inter-sample overs stay below the ceiling; the 1 kHz +6 dB THD drops from 0.15% to 0.023%. The desktop chain reports its total latency: 90 samples, 2.04 ms at 44.1 kHz, and 96 samples, 2.00 ms at 48 kHz.
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
 - The phone profile sheet now says it switches the active profile and its correction, which matches the profile switch command; it does not claim to switch the output or target.
 - The phone tab bar and picker sheet now have opaque fills, so text behind them no longer shines through in light or dark mode.

@@ -99,6 +99,8 @@ struct AudioStatus {
     running: bool,
     sample_rate: f64,
     buffer_frames: u32,
+    latency_samples: usize,
+    latency_ms: f32,
     message: String,
 }
 
@@ -345,10 +347,18 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
     match live.as_ref() {
         Some(session) => {
             let info = session.info();
+            let latency_samples = live_chain::chain_latency_samples(info.sample_rate);
+            let latency_ms = if info.sample_rate > 0.0 {
+                latency_samples as f32 / info.sample_rate as f32 * 1_000.0
+            } else {
+                0.0
+            };
             Ok(AudioStatus {
                 running: session.is_running(),
                 sample_rate: info.sample_rate,
                 buffer_frames: info.buffer_frames,
+                latency_samples,
+                latency_ms,
                 message: if nf_audio_macos::app_taps_degraded() {
                     "System audio is routed through Neutrafi. Per-app levels are off: the app taps could not start."
                 } else {
@@ -361,6 +371,8 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
             running: false,
             sample_rate: 0.0,
             buffer_frames: 0,
+            latency_samples: 0,
+            latency_ms: 0.0,
             message: "Preview only — start system audio to apply EQ to playback.".to_string(),
         }),
     }
@@ -494,6 +506,8 @@ fn audio_status_for(state: &AppState) -> Result<AudioStatus, String> {
             running: false,
             sample_rate: 0.0,
             buffer_frames: 0,
+            latency_samples: 0,
+            latency_ms: 0.0,
             message: "Live system audio is implemented for macOS in this slice.".to_string(),
         })
     }

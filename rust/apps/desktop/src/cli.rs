@@ -656,8 +656,17 @@ fn plain_status(value: &Value) -> Result<Vec<String>, String> {
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             let message = engine.get("message").and_then(Value::as_str).unwrap_or("");
+            let latency_ms = engine
+                .get("latencyMs")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let latency = if latency_ms > 0.0 {
+                format!(" - {latency_ms:.1} ms latency")
+            } else {
+                String::new()
+            };
             format!(
-                "{} - {rate:.0} Hz, {frames} frames - {message}",
+                "{} - {rate:.0} Hz, {frames} frames{latency} - {message}",
                 if engine_running { "running" } else { "stopped" }
             )
         })

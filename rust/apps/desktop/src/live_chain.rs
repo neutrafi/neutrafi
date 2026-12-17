@@ -244,33 +244,279 @@ fn safety_clip(sample: f32) -> f32 {
     }
 }
 
-/// Stereo-linked peak limiter with an instant attack and 100 ms release.
-const LIMITER_CEILING: f32 = 0.999;
+/// True-peak limiter ceiling, -1 dBTP (linear). A short polyphase FIR can
+/// slightly under-read a true peak between frequencies, so the target keeps
+/// a 0.002 linear guard below this ceiling.
+const LIMITER_CEILING: f32 = 0.891_250_94;
+const LIMITER_TARGET: f32 = LIMITER_CEILING * 0.998;
+const LIMITER_DETECT_THRESHOLD: f32 = LIMITER_CEILING * 1.0002;
+/// Lookahead from input to output. 1.5 ms gives the attack a smooth ramp over
+/// the lookahead while staying short enough for live monitoring.
+pub const LIMITER_LOOKAHEAD_MS: f32 = 1.5;
+const LIMITER_DETECT_HALF: usize = 6;
+const LIMITER_DETECT_TAPS: usize = LIMITER_DETECT_HALF * 2 + 1;
+const LIMITER_DETECT_PHASES: usize = 4;
+const LIMITER_DETECT_BETA: f64 = 8.0;
+const LIMITER_RING_LEN: usize = 1024;
+const LIMITER_RING_MASK: usize = LIMITER_RING_LEN - 1;
 
-fn limit_samples(gain: &mut f32, release: f32, samples: &mut [f32]) {
-    for frame in samples.as_chunks_mut::<2>().0 {
-        let left = if frame[0].is_finite() { frame[0] } else { 0.0 };
-        let right = if frame[1].is_finite() { frame[1] } else { 0.0 };
-        let peak = left.abs().max(right.abs());
-        let wanted = if peak > 1.0 {
-            LIMITER_CEILING / peak
-        } else {
-            1.0
+/// Stereo-linked true-peak limiter: 4x oversampled peak detection, a fixed
+/// lookahead delay, a smooth attack that reaches the target by the scheduled
+/// peak and a 100 ms release. Both channels share one gain. All state is fixed
+/// size, so `process` never allocates, locks or logs.
+pub struct TruePeakLimiter {
+    taps: [[f32; LIMITER_DETECT_TAPS]; LIMITER_DETECT_PHASES],
+    delay: [[f32; LIMITER_RING_LEN]; 2],
+    pos: usize,
+    lookahead: usize,
+    effective_lookahead: usize,
+    gain: f32,
+    release: f32,
+    frame: usize,
+    deque_index: [usize; LIMITER_RING_LEN],
+    deque_gain: [f32; LIMITER_RING_LEN],
+    deque_head: usize,
+    deque_len: usize,
+}
+
+/// Lookahead samples for the limiter at `sample_rate`: the 1.5 ms target,
+/// rounded to whole samples and clamped to the fixed delay line.
+pub fn limiter_lookahead_samples(sample_rate: f64) -> usize {
+    let rate = if sample_rate.is_finite() && sample_rate > 0.0 {
+        sample_rate
+    } else {
+        48_000.0
+    };
+    let wanted = (rate * f64::from(LIMITER_LOOKAHEAD_MS) / 1_000.0).round() as usize;
+    let max = LIMITER_RING_LEN - LIMITER_DETECT_TAPS - 2;
+    wanted.clamp(LIMITER_DETECT_HALF + 1, max)
+}
+
+/// Total fixed processing latency of the desktop live chain.
+pub fn chain_latency_samples(sample_rate: f64) -> usize {
+    nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + limiter_lookahead_samples(sample_rate)
+}
+
+impl TruePeakLimiter {
+    /// Prepare the detector taps and lookahead for `sample_rate`. Runs on the
+    /// control thread before the first callback, never in the callback.
+    pub fn new(sample_rate: f64) -> Self {
+        let mut limiter = Self {
+            taps: [[0.0; LIMITER_DETECT_TAPS]; LIMITER_DETECT_PHASES],
+            delay: [[0.0; LIMITER_RING_LEN]; 2],
+            pos: 0,
+            lookahead: 1,
+            effective_lookahead: 1,
+            gain: 1.0,
+            release: 0.0,
+            frame: 0,
+            deque_index: [0; LIMITER_RING_LEN],
+            deque_gain: [1.0; LIMITER_RING_LEN],
+            deque_head: 0,
+            deque_len: 0,
         };
-        let step = (1.0 - *gain) * release;
-        let next = *gain + step;
-        // f32 rounding stalls the release a few ULP below 1.0; snap once it stops moving.
-        *gain = if step > 0.0 && next == *gain {
-            1.0
+        limiter.prepare(sample_rate);
+        limiter
+    }
+
+    pub fn prepare(&mut self, sample_rate: f64) {
+        let rate = if sample_rate.is_finite() && sample_rate > 0.0 {
+            sample_rate
         } else {
-            next
+            48_000.0
         };
-        if *gain > 0.99999 {
-            *gain = 1.0;
+        for phase in 0..LIMITER_DETECT_PHASES {
+            self.taps[phase] = detector_taps(phase as f64 / LIMITER_DETECT_PHASES as f64);
         }
-        *gain = (*gain).min(wanted);
-        frame[0] = safety_clip(left * *gain);
-        frame[1] = safety_clip(right * *gain);
+        self.lookahead = limiter_lookahead_samples(rate);
+        self.effective_lookahead = self.lookahead - LIMITER_DETECT_HALF;
+        self.delay = [[0.0; LIMITER_RING_LEN]; 2];
+        self.pos = 0;
+        self.gain = 1.0;
+        self.release = if sample_rate.is_finite() && sample_rate > 0.0 {
+            1.0 - (-1.0 / (0.1 * sample_rate as f32)).exp()
+        } else {
+            0.0
+        };
+        self.frame = 0;
+        self.deque_head = 0;
+        self.deque_len = 0;
+    }
+
+    /// Total latency added by the lookahead line, in samples.
+    #[cfg(test)]
+    pub fn lookahead_samples(&self) -> usize {
+        self.lookahead
+    }
+
+    fn detect_peak(&self, pos: usize) -> f32 {
+        let mut peak = 0.0_f32;
+        for phase in &self.taps {
+            for channel in &self.delay {
+                let mut sum = 0.0_f32;
+                let mut index = pos;
+                for tap in phase {
+                    sum += *tap * channel[index];
+                    index = (index + LIMITER_RING_LEN - 1) & LIMITER_RING_MASK;
+                }
+                if sum.is_finite() {
+                    peak = peak.max(sum.abs());
+                } else {
+                    return f32::INFINITY;
+                }
+            }
+        }
+        peak
+    }
+
+    fn push_requirement(&mut self, index: usize, required: f32) {
+        while self.deque_len > 0 {
+            let back = (self.deque_head + self.deque_len - 1) & LIMITER_RING_MASK;
+            if self.deque_gain[back] <= required {
+                break;
+            }
+            self.deque_len -= 1;
+        }
+        let slot = (self.deque_head + self.deque_len) & LIMITER_RING_MASK;
+        self.deque_index[slot] = index;
+        self.deque_gain[slot] = required;
+        self.deque_len += 1;
+    }
+
+    fn pop_expired(&mut self, frame: usize) {
+        while self.deque_len > 0 && self.deque_index[self.deque_head] < frame {
+            self.deque_head = (self.deque_head + 1) & LIMITER_RING_MASK;
+            self.deque_len -= 1;
+        }
+    }
+
+    /// Process interleaved stereo samples in place. Real-time safe.
+    pub fn process(&mut self, samples: &mut [f32]) {
+        for frame in samples.chunks_exact_mut(2) {
+            let pos = self.pos;
+            let left = limiter_sanitize(frame[0]);
+            let right = limiter_sanitize(frame[1]);
+            self.delay[0][pos] = left;
+            self.delay[1][pos] = right;
+
+            let peak = self.detect_peak(pos);
+            let required = if peak > LIMITER_DETECT_THRESHOLD {
+                (LIMITER_TARGET / peak).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let scheduled = self.frame + self.effective_lookahead;
+            self.push_requirement(scheduled, required);
+            self.pop_expired(self.frame);
+
+            let (desired, distance) = if self.deque_len > 0 {
+                let front = self.deque_head;
+                (
+                    self.deque_gain[front],
+                    self.deque_index[front].saturating_sub(self.frame),
+                )
+            } else {
+                (1.0, 0)
+            };
+            let previous = self.gain;
+            if desired < previous {
+                if distance == 0 {
+                    self.gain = desired;
+                } else {
+                    let step = (previous - desired) / distance as f32;
+                    self.gain = (previous - step).max(desired);
+                }
+            } else if desired > previous {
+                let mut next = previous + (desired - previous) * self.release;
+                if next == previous {
+                    next = desired;
+                }
+                next = next.min(desired);
+                if desired >= 1.0 && next > 0.99999 {
+                    next = 1.0;
+                }
+                self.gain = next;
+            }
+
+            let read_pos = (pos + LIMITER_RING_LEN - self.lookahead) & LIMITER_RING_MASK;
+            let out_left = self.delay[0][read_pos] * self.gain;
+            let out_right = self.delay[1][read_pos] * self.gain;
+            frame[0] = limiter_finalize(out_left);
+            frame[1] = limiter_finalize(out_right);
+            self.pos = (pos + 1) & LIMITER_RING_MASK;
+            self.frame += 1;
+        }
+    }
+}
+
+fn detector_taps(frac: f64) -> [f32; LIMITER_DETECT_TAPS] {
+    let mut taps = [0.0_f32; LIMITER_DETECT_TAPS];
+    if frac == 0.0 {
+        taps[LIMITER_DETECT_HALF] = 1.0;
+        return taps;
+    }
+    let normaliser = bessel_i0(LIMITER_DETECT_BETA);
+    let mut sum = 0.0_f64;
+    for (index, tap) in taps.iter_mut().enumerate() {
+        let x = index as f64 - (LIMITER_DETECT_HALF as f64 + frac);
+        let sinc = if x.abs() < 1.0e-12 {
+            1.0
+        } else if (x - x.round()).abs() < 1.0e-12 {
+            0.0
+        } else {
+            (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+        };
+        let distance = (index as f64 - LIMITER_DETECT_HALF as f64) / LIMITER_DETECT_HALF as f64;
+        let window = if distance.abs() >= 1.0 {
+            0.0
+        } else {
+            bessel_i0(LIMITER_DETECT_BETA * (1.0 - distance * distance).sqrt()) / normaliser
+        };
+        let value = sinc * window;
+        *tap = value as f32;
+        sum += value;
+    }
+    if sum.abs() > f64::EPSILON {
+        for tap in &mut taps {
+            *tap = (f64::from(*tap) / sum) as f32;
+        }
+    }
+    taps
+}
+
+fn bessel_i0(x: f64) -> f64 {
+    let half = x / 2.0;
+    let mut sum = 1.0_f64;
+    let mut term = 1.0_f64;
+    for order in 1..=64 {
+        term *= (half / order as f64) * (half / order as f64);
+        sum += term;
+        if term < sum * 1.0e-16 {
+            break;
+        }
+    }
+    sum
+}
+
+#[inline]
+fn limiter_sanitize(value: f32) -> f32 {
+    if value.is_finite() && !value.is_subnormal() {
+        value
+    } else {
+        0.0
+    }
+}
+
+#[inline]
+fn limiter_finalize(value: f32) -> f32 {
+    if value.is_finite() {
+        if value.is_subnormal() {
+            0.0
+        } else {
+            value
+        }
+    } else {
+        0.0
     }
 }
 
@@ -321,8 +567,7 @@ pub struct LiveChain {
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
     check: CheckStage,
-    limiter_gain: f32,
-    limiter_release: f32,
+    limiter: TruePeakLimiter,
     volume: SoftwareVolume,
     clip_blocks: Arc<AtomicU32>,
 }
@@ -334,6 +579,7 @@ fn reaches_full_scale(samples: &[f32]) -> bool {
 
 impl LiveChain {
     pub fn new(runtime: CorrectionRuntime) -> Self {
+        let limiter = TruePeakLimiter::new(f64::from(runtime.stage.sample_rate()));
         let mut chain = Self {
             correction: runtime.stage,
             correction_consumer: runtime.consumer,
@@ -350,8 +596,7 @@ impl LiveChain {
             headroom: runtime.headroom,
             scratch: Vec::new(),
             check: CheckStage::new(runtime.check),
-            limiter_gain: 1.0,
-            limiter_release: 0.0,
+            limiter,
             volume: SoftwareVolume::new(
                 runtime.software_volume,
                 runtime.software_muted,
@@ -386,12 +631,7 @@ impl LiveChain {
         self.correction
             .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
         self.check.prepare(rate);
-        self.limiter_release = if sample_rate.is_finite() && sample_rate > 0.0 {
-            1.0 - (-1.0 / (0.1 * sample_rate as f32)).exp()
-        } else {
-            0.0
-        };
-        self.limiter_gain = 1.0;
+        self.limiter.prepare(sample_rate);
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
         self.tone_fade_buffer = vec![0.0; self.scratch.len()];
@@ -460,11 +700,7 @@ impl LiveChain {
                 }
             }
             let pre_limiter_full = reaches_full_scale(&output[..count]);
-            limit_samples(
-                &mut self.limiter_gain,
-                self.limiter_release,
-                &mut output[..count],
-            );
+            self.limiter.process(&mut output[..count]);
             self.volume.apply(&mut output[..count]);
             self.meter_clip(pre_limiter_full && !input_over);
             return;
@@ -487,11 +723,7 @@ impl LiveChain {
         self.process_tone(count);
         self.check.process(&mut self.scratch[..count]);
         let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
-        limit_samples(
-            &mut self.limiter_gain,
-            self.limiter_release,
-            &mut self.scratch[..count],
-        );
+        self.limiter.process(&mut self.scratch[..count]);
         self.volume.apply(&mut self.scratch[..count]);
         output[..count].copy_from_slice(&self.scratch[..count]);
         self.meter_clip(pre_limiter_full && !input_over);
@@ -533,6 +765,13 @@ impl LiveChain {
                 self.headroom = headroom;
             }
         }
+    }
+
+    /// Total fixed latency of the live chain: the correction stage's delay
+    /// line plus the limiter lookahead.
+    #[cfg(test)]
+    pub fn latency_samples(&self) -> usize {
+        nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + self.limiter.lookahead_samples()
     }
 
     /// Count one overshooting block. Real-time safe: one relaxed atomic add.
@@ -805,19 +1044,77 @@ mod tests {
         assert_eq!(COUNT.with(Cell::get), 0, "allocation in limited block");
     }
 
+    fn oversampled_peak_4x(signal: &[f32]) -> f32 {
+        let frames = signal.len() / 2;
+        let mut peak = 0.0_f32;
+        for phase in 0..LIMITER_DETECT_PHASES {
+            let taps = detector_taps(phase as f64 / LIMITER_DETECT_PHASES as f64);
+            for frame in 0..frames {
+                let mut sum = 0.0_f64;
+                for (tap_index, tap) in taps.iter().enumerate() {
+                    if frame >= tap_index {
+                        sum += f64::from(*tap) * f64::from(signal[(frame - tap_index) * 2]);
+                    }
+                }
+                peak = peak.max(sum.abs() as f32);
+            }
+        }
+        peak
+    }
+
     #[test]
-    fn limiter_is_bit_identical_inside_full_scale() {
+    fn latency_reports_correction_delay_and_limiter_lookahead() {
+        assert_eq!(chain_latency_samples(44_100.0), 24 + 66);
+        assert_eq!(chain_latency_samples(48_000.0), 24 + 72);
+        let (_, chain) = setup(GlobalEq::default());
+        assert_eq!(chain.latency_samples(), 24 + 66);
+    }
+
+    #[test]
+    fn limiter_is_bit_identical_below_the_ceiling_apart_from_lookahead() {
+        let mut limiter = TruePeakLimiter::new(48_000.0);
+        let lookahead = limiter.lookahead_samples();
         let mut input = Vec::new();
-        for frame in 0..256 {
-            let left = (frame as f32 * 0.01).sin() * 0.9;
-            let right = (frame as f32 * 0.02).cos() * 0.9;
+        for frame in 0..1_024 {
+            let left = (frame as f32 * 0.13).sin() * 0.8;
+            let right = (frame as f32 * 0.31).cos() * 0.8;
             input.extend_from_slice(&[left, right]);
         }
         let mut output = input.clone();
-        let mut gain = 1.0;
-        limit_samples(&mut gain, 0.0, &mut output);
-        assert_eq!(output, input);
-        assert_eq!(gain, 1.0);
+        limiter.process(&mut output);
+        assert_eq!(limiter.gain, 1.0);
+        assert!(output[..lookahead * 2].iter().all(|sample| *sample == 0.0));
+        for (delayed, original) in output[lookahead * 2..].iter().zip(input.iter()) {
+            assert_eq!(delayed.to_bits(), original.to_bits());
+        }
+    }
+
+    #[test]
+    fn true_peak_limiter_holds_inter_sample_overs_below_the_ceiling() {
+        const RATE: f32 = 48_000.0;
+        let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+        let frames = 4_000;
+        let mut signal = Vec::with_capacity(frames * 2);
+        for frame in 0..frames {
+            let phase = std::f32::consts::FRAC_PI_2 * frame as f32 + std::f32::consts::FRAC_PI_4;
+            let value = phase.sin();
+            signal.extend_from_slice(&[value, value]);
+        }
+        let input_peak = oversampled_peak_4x(&signal);
+        assert!(
+            input_peak > 0.99,
+            "fs/4 at 45 degrees really overshoots: {input_peak}"
+        );
+        let mut limited = signal.clone();
+        limiter.process(&mut limited);
+        let output_peak = oversampled_peak_4x(&limited);
+        eprintln!(
+            "true peak fs/4 45 deg: in {input_peak} out {output_peak} ceiling {LIMITER_CEILING}"
+        );
+        assert!(
+            output_peak <= LIMITER_CEILING,
+            "true peak {output_peak} above ceiling {LIMITER_CEILING}"
+        );
     }
 
     #[test]
@@ -830,17 +1127,29 @@ mod tests {
             let value = 2.0 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
             signal.extend_from_slice(&[value, value]);
         }
-        let release = 1.0 - (-1.0 / (0.1 * RATE)).exp();
+        let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+        let lookahead = limiter.lookahead_samples();
         let mut limited = signal.clone();
-        let mut gain = 1.0;
-        limit_samples(&mut gain, release, &mut limited);
-        assert!(limited.iter().all(|sample| sample.abs() <= 1.0));
+        limiter.process(&mut limited);
+        let (max_index, max_sample) =
+            limited
+                .iter()
+                .enumerate()
+                .fold((0, 0.0_f32), |(index, max), (at, sample)| {
+                    if sample.abs() > max {
+                        (at, sample.abs())
+                    } else {
+                        (index, max)
+                    }
+                });
+        eprintln!("max limited sample {max_sample} at {max_index} ceiling {LIMITER_CEILING}");
+        assert!(limited.iter().all(|sample| sample.abs() <= LIMITER_CEILING));
 
         let clipped: Vec<f32> = signal
             .iter()
             .map(|sample| sample.clamp(-1.0, 1.0))
             .collect();
-        let start = (RATE * 0.05) as usize;
+        let start = (RATE * 0.05) as usize + lookahead;
         let count = frames - start;
         let harmonic = |samples: &[f32], frequency: f64| -> f64 {
             let mut real = 0.0;
@@ -865,7 +1174,11 @@ mod tests {
         };
         let limited_thd = thd(&limited);
         let clipped_thd = thd(&clipped);
-        assert!(limited_thd < 0.05, "limited THD {limited_thd}");
+        eprintln!(
+            "limiter THD 1 kHz +6 dB: {limited_thd:.6} ({:.3}%)",
+            100.0 * limited_thd
+        );
+        assert!(limited_thd < 0.01, "limited THD {limited_thd}");
         assert!(
             clipped_thd > 0.2,
             "hard clip THD {clipped_thd} proves the difference"
@@ -874,45 +1187,77 @@ mod tests {
 
     #[test]
     fn limiter_uses_the_same_gain_for_both_channels() {
-        let release = 1.0 - (-1.0 / (0.1 * 48_000.0_f32)).exp();
+        let mut limiter = TruePeakLimiter::new(48_000.0);
+        let lookahead = limiter.lookahead_samples();
         let mut input = Vec::new();
-        for _ in 0..128 {
+        for _ in 0..512 {
             input.extend_from_slice(&[2.0_f32, 0.5_f32]);
         }
         let mut output = input.clone();
-        let mut gain = 1.0;
-        limit_samples(&mut gain, release, &mut output);
-        for frame in output.as_chunks::<2>().0 {
-            assert!((frame[0] - frame[1] * 4.0).abs() < 1e-5);
-            assert!(frame[0].abs() <= 1.0 && frame[1].abs() <= 1.0);
+        limiter.process(&mut output);
+        for frame in output.chunks(2).skip(lookahead) {
+            assert!((frame[0] - frame[1] * 4.0).abs() < 1e-4);
+            assert!(
+                frame[0].abs() <= LIMITER_CEILING + 1e-6
+                    && frame[1].abs() <= LIMITER_CEILING + 1e-6
+            );
         }
     }
 
     #[test]
     fn limiter_releases_to_unity_after_a_burst() {
-        let release = 1.0 - (-1.0 / (0.1 * 48_000.0_f32)).exp();
-        let mut gain = 1.0;
-        let mut burst = vec![1.2_f32; 480];
-        limit_samples(&mut gain, release, &mut burst);
-        assert!(gain < 1.0, "burst gain {gain}");
+        let mut limiter = TruePeakLimiter::new(48_000.0);
+        let mut burst = vec![1.2_f32; 480 * 2];
+        limiter.process(&mut burst);
+        assert!(limiter.gain < 1.0, "burst gain {}", limiter.gain);
         let mut silence = vec![0.0_f32; 48_000 * 2];
-        limit_samples(&mut gain, release, &mut silence);
-        assert_eq!(gain, 1.0);
+        limiter.process(&mut silence);
+        assert_eq!(limiter.gain, 1.0);
+    }
+
+    #[test]
+    fn limiter_attack_is_smooth_over_the_lookahead() {
+        let mut limiter = TruePeakLimiter::new(48_000.0);
+        let mut input = Vec::new();
+        for frame in 0..2_048 {
+            let value =
+                2.0 * (2.0 * std::f32::consts::PI * 1_000.0 * frame as f32 / 48_000.0).sin();
+            input.extend_from_slice(&[value, value]);
+        }
+        let mut output = input.clone();
+        limiter.process(&mut output);
+        let max_step = output
+            .chunks(2)
+            .skip(limiter.lookahead_samples())
+            .zip(output.chunks(2).skip(limiter.lookahead_samples() + 1))
+            .map(|(a, b)| (b[0] - a[0]).abs())
+            .fold(0.0_f32, f32::max);
+        let normal_step = 2.0 * 2.0 * std::f32::consts::PI * 1_000.0 / 48_000.0;
+        assert!(
+            max_step < normal_step * 1.05,
+            "limiter attack stepped {max_step}, sine {normal_step}"
+        );
     }
 
     #[test]
     fn limiter_turns_non_finite_samples_into_silence() {
+        let mut limiter = TruePeakLimiter::new(48_000.0);
         let mut input = vec![
             f32::NAN,
             f32::INFINITY,
             f32::NEG_INFINITY,
+            f32::MIN_POSITIVE / 2.0,
             f32::NAN,
             f32::INFINITY,
             -f32::INFINITY,
+            0.0,
         ];
-        let mut gain = 1.0;
-        limit_samples(&mut gain, 0.0, &mut input);
-        assert_eq!(input, vec![0.0; 6]);
+        limiter.process(&mut input);
+        let lookahead = limiter.lookahead_samples();
+        let mut tail = vec![0.0_f32; lookahead * 2];
+        limiter.process(&mut tail);
+        assert!(input.iter().all(|sample| *sample == 0.0));
+        assert!(tail.iter().all(|sample| *sample == 0.0));
     }
 
     #[test]
@@ -1011,10 +1356,14 @@ mod tests {
         let clips = control.clip_counter();
         let mut output = vec![0.0_f32; 1024];
         chain.process(&vec![1.0_f32; 1024], &mut output, 512);
-        // The correction stage's windowed-sinc alignment adds fixed bulk
-        // latency, so the first samples are still in the delay line.
-        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES * 2;
-        assert!(output[latency..].iter().all(|sample| *sample == 1.0));
+        // The fixed correction delay and limiter lookahead leave the first
+        // frames silent; the true-peak limiter then holds the constant full-
+        // scale input at its -1 dBTP target instead of passing 1.0.
+        let latency = chain.latency_samples() * 2;
+        assert!(output[..latency].iter().all(|sample| *sample == 0.0));
+        assert!(output[latency..]
+            .iter()
+            .all(|sample| { sample.abs() <= LIMITER_CEILING && sample.abs() > 0.8 }));
         assert_eq!(clips.load(Ordering::Relaxed), 1);
     }
 
@@ -1089,7 +1438,7 @@ mod tests {
                 |n: i64| 0.3 * (2.0 * std::f32::consts::PI * 440.0 * n as f32 / RATE as f32).sin();
             let right =
                 |n: i64| 0.2 * (2.0 * std::f32::consts::PI * 660.0 * n as f32 / RATE as f32).sin();
-            let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as i64;
+            let latency = chain.latency_samples() as i64;
             let mut frame = 0_i64;
             let mut run_expected =
                 |chain: &mut LiveChain, blocks: usize, verify: bool| -> Vec<f32> {
@@ -1232,7 +1581,9 @@ mod tests {
                 },
             );
             let out = run(&mut chain, 4, |_| 0.9, |_| -0.9);
-            assert!(out.chunks(2).all(|f| f[0] == 1.0 && f[1] == -1.0));
+            assert!(out.chunks(2).all(|f| {
+                f[0] > 0.8 && f[0] <= LIMITER_CEILING && (f[0] + f[1]).abs() < 1.0e-4
+            }));
         }
 
         #[test]

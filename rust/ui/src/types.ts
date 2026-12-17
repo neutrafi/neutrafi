@@ -50,6 +50,8 @@ export interface AudioStatus {
   running: boolean
   sampleRate: number
   bufferFrames: number
+  latencySamples?: number
+  latencyMs?: number
   message: string
 }
 
