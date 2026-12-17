@@ -59,7 +59,7 @@ describe('theme math', () => {
   })
 
   it('keeps every preset label legible as large text and every accent visible on the surface', () => {
-    // Approved values (FigCraft page 28 Liquid Glass, "Highlight colour" board). Some light and
+    // Approved values (Liquid Glass "Highlight colour" board). Some light and
     // dark label pairs sit under 4.5:1 (Blue light 4.02:1), which the design marks
     // AA large-only, so the guard is 3:1 here, not 4.5:1.
     for (const preset of ACCENT_PRESETS) {

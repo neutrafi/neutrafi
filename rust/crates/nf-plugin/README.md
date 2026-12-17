@@ -38,7 +38,7 @@ Apache-2.0, egui-baseview MIT, baseview MIT OR Apache-2.0) is pinned in
 larger style/animation tree for a panel that does not need it.
 `nih_plug_egui` itself is ISC, like nih-plug.
 
-The layout follows `design/figcraft/pages/35-lg-plugin.mjs`: header (wordmark,
+The layout is a header (wordmark,
 desktop-profile picker, Correction switch, hold-to-bypass, output meter and
 latency badge), an optional warning strip, the response graph, one control
 panel, and a footer naming CLAP · VST3 · AU. Text is drawn in Inter and

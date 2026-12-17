@@ -45,20 +45,5 @@ Inter and JetBrains Mono are self-hosted, both under the SIL Open Font License
 
 ## Landing images
 
-The landing page is designed on the "Web · Landing" page of the FigCraft file in
-the private design repository (`design/figcraft/pages/60-web-landing.mjs`). The
-product shots in `public/landing/` are exported from its "Web / Landing / Assets"
-board at 2×. After changing the app's look, rebuild the design file and export
-them again from the repository root:
-
-```sh
-node design/figcraft/build.mjs --no-render
-for n in window popover phone; do for m in dark light; do
-  ~/.dsh/crafts/bin/figcraft-cli export design/Neutrafi.figcraft --page "Web · Landing" \
-    --node "Web asset / $n-$m" --scale 2 --format webp --out site/public/landing/$n-$m.webp
-done; done
-for n in plugin phone-target-dark phone-target-light; do
-  ~/.dsh/crafts/bin/figcraft-cli export design/Neutrafi.figcraft --page "Web · Landing" \
-    --node "Web asset / $n" --scale 2 --format webp --out site/public/landing/$n.webp
-done
-```
+The product shots in `public/landing/` are exported at 2× from the landing
+design. Export them again after changing the app's look.

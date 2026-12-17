@@ -264,7 +264,7 @@ const ICON_BUTTON =
   'inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--nf-color-text-secondary)] transition-colors hover:bg-[var(--nf-color-action-ghost-bg-hover)] hover:text-foreground'
 
 /**
- * Layout follows drawPopover in design/figcraft/pages/28-liquid-glass.mjs:
+ * Layout follows the Liquid Glass popover design:
  * header, full-width profile capsule, output line, knob beside the
  * correction column, the room strip and the signal-path footer.
  */

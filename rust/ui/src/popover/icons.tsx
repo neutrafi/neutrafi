@@ -1,5 +1,5 @@
 /**
- * Glyphs from design/icons/svg (filled, compiled by design/icons/build-icons.mjs).
+ * Filled glyphs from the Neutrafi icon set.
  * The design renders an icon across its whole box, so the 24-unit grid is
  * cropped to its 20-unit live area. Re-copy a path when its icon changes.
  */

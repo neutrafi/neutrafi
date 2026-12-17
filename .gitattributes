@@ -8,7 +8,6 @@
 *.ico binary
 *.woff2 binary
 *.wav binary
-*.figcraft binary
 
 # Vendored upstream code: keep it out of GitHub language stats.
 rust/third_party/** linguist-vendored

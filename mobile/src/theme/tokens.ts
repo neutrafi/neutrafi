@@ -1,9 +1,8 @@
 /**
  * Liquid Glass mobile tokens.
  *
- * Values are copied from `design/figcraft/pages/28-liquid-glass.mjs` (BASE,
- * ACCENTS, card / capsule / edge / lift / spec / glow recipes) and the board
- * `design/figcraft/pages/36-lg-mobile.mjs`. Text greys and status text colours
+ * Values follow the Liquid Glass design: base colours, accents and the card /
+ * capsule / edge / lift / spec / glow recipes, with the mobile layout. Text greys and status text colours
  * are the AA-safe values the desktop app ships. The companion app owns its
  * implementation and does not link GPL code; see `NOTICE`. Sizes follow the
  * 390 × 844 design reference and the 44 pt minimum touch target.

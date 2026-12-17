@@ -12,7 +12,6 @@ Instructions for coding agents working in this repository. CONTRIBUTING.md is th
 
 ## Repository boundaries
 
-- `design/` is a separate private repository (neutrafi/neutrafi-design) that this repository ignores. Commit design work inside `design/`, in its own history.
 - `rust/crates/nf-remote-proto` and `mobile/` are MIT OR Apache-2.0. Everything else is AGPL-3.0-only. Keep AGPL code out of the permissive parts.
 - `rust/third_party/` holds vendored, patched dependencies. Change them only when the task is about them.
 - The working tree may hold the maintainer's uncommitted edits. Leave unrelated changes as they are and out of your commits.
@@ -34,7 +33,7 @@ Claim device compatibility, latency or audio quality only from a measurement on 
 
 ## Website and docs
 
-- `site/` is the Next.js and Fumadocs website. FigCraft pages 60 (landing) and 61 (docs) in `design/` are its design source; change them first when the layout changes.
+- `site/` is the Next.js and Fumadocs website.
 - Show every UI flow a guide page explains with a clip of the real UI: add `rust/ui/clips/<name>.clip.ts`, zoom in with `zoomTo` on each control the reader must find, run `npm run clips` in `rust/ui`, and embed `<Clip name="<name>" caption="…" />`. Re-record a clip in the same change that alters its flow.
 - Show a concept that has no UI flow with a motion graphic, such as `<SignalFlow active="…" />`.
 - Write each guide task as `<Steps>`, and wrap on-screen labels in `<Ui>`, copied verbatim from `rust/ui/src`.

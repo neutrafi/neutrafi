@@ -30,9 +30,8 @@ account, cloud relay or telemetry.
 | `modules/neutrafi-pinned-ws/` | Local Expo module: Swift/Kotlin pinned TLS + PCM capture |
 | `src/theme/` | Liquid Glass mobile tokens (light + dark, system) |
 
-Screens follow the `110-mobile` design page in the private design repository:
-390 × 844 reference, 44 pt targets, bottom tabs **Home / Calibrate / Settings**,
-no AR. The phone follows its own light/dark setting.
+Screens use a 390 × 844 reference, 44 pt targets and bottom tabs
+**Home / Calibrate / Settings**, with no AR. The phone follows its own light/dark setting.
 
 ## Run
 
@@ -94,7 +93,7 @@ examples and reference code are MIT OR Apache-2.0. The Rust crate
 licence. JSON fixtures in `docs/protocol/examples/` are validated by **both**
 the Rust tests and this app's Jest suite (AJV + typed round-trip).
 
-Design-token values are transcribed from `design/system/tokens.json`; see
+Design-token values are transcribed from the Neutrafi design tokens; see
 [`NOTICE`](NOTICE). No GPL code or third-party correction data is copied.
 
 ## Tests

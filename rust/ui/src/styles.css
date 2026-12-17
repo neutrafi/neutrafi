@@ -5,8 +5,7 @@
 /* ==========================================================================
    Neutrafi design tokens — chosen direction: A "Liquid Glass" (refined)
    --------------------------------------------------------------------------
-   Source: design/figcraft/pages/28-liquid-glass.mjs (BASE, ACCENTS, ELEVATION,
-   edge, spec) and _glass.mjs (direction A radii). Light and dark
+   Light and dark
    are peers; JS (lib/theme.ts › applyAppearance) sets data-theme, data-mode
    and writes the contrast roles and accent on :root before first paint.
 
@@ -1049,7 +1048,7 @@ h3 {
   font-family: var(--nf-font-display);
 }
 
-/* Neutrafi wordmark: JetBrains Mono Medium, -2 % tracking (design/brand/README.md). */
+/* Neutrafi wordmark: JetBrains Mono Medium, -2 % tracking. */
 .nf-wordmark {
   font-family: var(--nf-font-brand);
   font-weight: 500;
@@ -1816,7 +1815,6 @@ textarea {
 }
 
 /* --- Popover/OSD (Liquid Glass parity) --- */
-/* drawPopover and drawOsd in design/figcraft/pages/28-liquid-glass.mjs. */
 
 /* The OSD red is BASE.danger: #FF453A dark (the meter clip red), #D70015 light. */
 :root {

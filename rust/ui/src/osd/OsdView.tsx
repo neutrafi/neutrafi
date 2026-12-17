@@ -21,7 +21,7 @@ export function speakerWaves(level: number): number {
   return 3
 }
 
-// Geometry from design/icons/src/volume-3.svg and mute.svg. The filled style
+// Geometry from the volume-3 and mute icons. The filled style
 // is reproduced directly: the cone is solid with its 1.75 outline, waves and
 // the cross are 2 px round lines.
 const CONE =
@@ -33,7 +33,7 @@ const WAVES = [
 ]
 
 /**
- * The design's volume and mute glyphs (design/icons), 20 px, cropped to the
+ * The design's volume and mute glyphs, 20 px, cropped to the
  * 20-unit live area as the design renders them.
  */
 function SpeakerIcon({ level, muted }: { level: number; muted: boolean }) {

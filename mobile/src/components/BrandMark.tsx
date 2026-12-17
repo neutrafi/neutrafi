@@ -1,13 +1,13 @@
 import React from 'react';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
-// The two-cycle sine of design/icons/svg/app-mark.svg, scaled to 56 % of the
-// tile like design/brand/logo/svg/favicon.svg.
+// The two-cycle sine of the app mark, scaled to 56 % of the tile like the
+// favicon.
 const CURVE =
   'M5.28 12 C5.84 10.16 6.4 8.48 6.96 8.48 C7.52 8.48 8.08 10.16 8.64 12 C9.2 13.84 9.76 15.52 10.32 15.52 C10.88 15.52 11.44 13.84 12 12 C12.56 10.16 13.12 8.48 13.68 8.48 C14.24 8.48 14.8 10.16 15.36 12 C15.92 13.84 16.48 15.52 17.04 15.52 C17.6 15.52 18.16 13.84 18.72 12';
 
 /**
- * The Neutrafi app icon at UI size (design/brand/README.md): the white sine
+ * The Neutrafi app icon at UI size: the white sine
  * over a cyan fade on the near-black tile. It keeps its own colours in every
  * theme and accent.
  */

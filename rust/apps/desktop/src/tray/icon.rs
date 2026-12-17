@@ -1,7 +1,7 @@
 //! Tray icon pixels, drawn at runtime so no extra assets ship.
 //!
-//! macOS: the Neutrafi logo curve (`design/icons/svg/menubar-template.svg`;
-//! same path as `design/icons/svg/app-mark.svg`) with
+//! macOS: the Neutrafi logo curve (the menu-bar template, the same path as
+//! the app mark) with
 //! the status dot top-right (drawStatusCard: Live green, Bypass amber, Clip
 //! red, Off dimmed without a dot). A template image cannot carry the dot
 //! colour, so this is a colour image whose ink follows the menu bar: dark ink
@@ -116,8 +116,8 @@ pub fn app_icon_rgba(base: &[u8], width: u32, height: u32, glyph: Glyph) -> Vec<
     rgba
 }
 
-/// The Neutrafi logo curve (`design/icons/svg/menubar-template.svg`, same path
-/// as `design/icons/svg/app-mark.svg`) as a polyline in menu-bar pixels.
+/// The Neutrafi logo curve (the menu-bar template, the same path as the app
+/// mark) as a polyline in menu-bar pixels.
 fn waveform_points() -> Vec<(f32, f32)> {
     const SEGMENTS: [[(f32, f32); 4]; 8] = [
         [(3.0, 12.0), (3.75, 9.53), (4.5, 7.29), (5.25, 7.29)],

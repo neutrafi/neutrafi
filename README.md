@@ -35,8 +35,6 @@ cd ui && npm ci && npm run tauri:dev
 
 [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
 
-Design sources (the FigCraft design file, design tokens, icon set and brand assets) live in the private `neutrafi/neutrafi-design` repository. Maintainers clone it into `design/`, which this repository ignores; paths such as `design/icons/svg/app-mark.svg` in code comments refer to that checkout.
-
 ## License
 
 Copyright © 2026 Neutrafi contributors. Licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). The protocol crate `nf-remote-proto` and the mobile companion are MIT OR Apache-2.0.

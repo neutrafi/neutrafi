@@ -9,8 +9,8 @@ this app is permissively licensed so it can ship on the App Store.
 
 Reused project material
 -----------------------
-Colour, spacing, radius and type-size values were transcribed from
-`design/system/tokens.json` (direction B "Daylight Studio"). Those design
+Colour, spacing, radius and type-size values were transcribed from the
+Neutrafi design tokens (direction B "Daylight Studio"). Those design
 tokens are Neutrafi project material and are reused here by their owner.
 No desktop source code was copied.
 

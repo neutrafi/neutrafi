@@ -1,13 +1,11 @@
 //! Liquid Glass theme for the plugin editor.
 //!
-//! Values follow `design/figcraft/pages/28-liquid-glass.mjs` (BASE and
-//! ACCENTS) and the desktop app's `rust/ui/src/lib/theme.ts`: dark and light
+//! Values follow the desktop app's `rust/ui/src/lib/theme.ts`: dark and light
 //! peers, a user-selectable accent from the seven Liquid Glass presets
 //! (Graphite default), and a continuous 0–100 contrast slider that
 //! interpolates text, border and surface tokens toward the High Contrast Pro
 //! endpoint. egui has no backdrop blur, so the glass is drawn opaque: a
-//! vertical gradient, a 1 px rim and a top highlight. The board for this
-//! editor is `design/figcraft/pages/35-lg-plugin.mjs`; the plugin is dark by
+//! vertical gradient, a 1 px rim and a top highlight. The plugin is dark by
 //! default (platform rule: plugins live in dark DAWs).
 //!
 //! The accent derivation contract is unchanged from the Daylight Studio
@@ -22,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use nih_plug_egui::egui::Color32;
 
-/// Accent presets from `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`.
+/// Accent presets, matching `ACCENT_PRESETS` in `rust/ui/src/lib/theme.ts`.
 ///
 /// Stored by its serde name in the `editor-appearance` plugin state. Sessions
 /// saved with a Daylight Studio preset that no longer exists load as the

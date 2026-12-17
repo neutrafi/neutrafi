@@ -1,8 +1,6 @@
 # Neutrafi — interface system
 
-**Direction:** Liquid Glass. Source of truth:
-[`DESIGN_SYSTEM.md`](../../design/system/DESIGN_SYSTEM.md) and the FigCraft
-design file (`design/Neutrafi.figcraft`, built from `design/figcraft/pages`).
+**Direction:** Liquid Glass.
 
 **Surface:** one top-tab application shell. There is no sidebar. The shell is
 `Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
@@ -24,8 +22,7 @@ bar above the header.
 **Modes.** Light and dark are authored peers and follow
 `prefers-color-scheme` when the preference is `system`. The preference is stored
 as `data-theme="system|light|dark"`; `data-mode="light|dark"` is the resolved
-value used by CSS. Every token lives in [`src/styles.css`](src/styles.css);
-`design/system/tokens.json` and `tokens.css` are generated from it.
+value used by CSS. Every token lives in [`src/styles.css`](src/styles.css).
 
 **Glass.** Window, card, control, accent pill and recessed track layers, with
 lit rims, a specular line and layered shadows (see the header of
@@ -36,7 +33,7 @@ sets the window-glass amount, and a native checkerboard keeps the browser mock
 readable.
 
 **Accent.** Runtime derivation lives in [`src/lib/theme.ts`](src/lib/theme.ts).
-Seven presets match `ACCENTS` in `design/figcraft/pages/28-liquid-glass.mjs`:
+Seven presets:
 Graphite (default; white in dark mode and `#111111` in light mode), Blue,
 Indigo, Violet, Pink, Amber and Teal, each with exact per-mode values. A custom colour is adjusted to ≥ 4.5:1 text-on-accent and
 ≥ 3:1 against the surface. The public runtime names are `--accent`,

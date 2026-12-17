@@ -8,7 +8,3 @@ __pycache__/
 
 # Local hardware test captures (large WAV and log files), kept out of git.
 /TestResults/
-
-# Design sources live in the private neutrafi/neutrafi-design repository,
-# cloned here as its own Git checkout.
-/design/
