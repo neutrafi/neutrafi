@@ -9,6 +9,8 @@ export const THIRD_PARTY: ReadonlyArray<{ name: string; licence: string; used: s
   { name: 'clap-wrapper', licence: 'MIT', used: 'Wraps the plugin as VST3 and AU' },
   { name: 'VST3 SDK (3.8 or newer)', licence: 'MIT', used: 'VST3 plugin format' },
   { name: 'AudioUnitSDK', licence: 'Apache-2.0', used: 'AU plugin format' },
+  { name: 'Inter', licence: 'OFL-1.1', used: 'Plugin editor text' },
+  { name: 'JetBrains Mono', licence: 'OFL-1.1', used: 'Plugin editor wordmark and numbers' },
 ]
 
 export function AboutPanel() {

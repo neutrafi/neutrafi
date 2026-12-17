@@ -78,6 +78,7 @@ pub fn create_editor(
         state.egui_state.clone(),
         state,
         |ctx, state| {
+            install_fonts(ctx);
             state.apply_style(ctx);
         },
         |ctx, setter, state| {
@@ -102,6 +103,40 @@ pub fn create_editor(
             }
         },
     )
+}
+
+/// Editor fonts: Inter for text, JetBrains Mono for the wordmark, numbers and
+/// overline labels. The built-in egui fonts stay as fallback for symbols the
+/// two bundled faces lack.
+fn font_definitions() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "Inter Regular".to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/Inter-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "JetBrains Mono Regular".to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!(
+            "../assets/fonts/JetBrainsMono-Regular.ttf"
+        ))),
+    );
+    fonts
+        .families
+        .entry(FontFamily::Proportional)
+        .or_default()
+        .insert(0, "Inter Regular".to_owned());
+    fonts
+        .families
+        .entry(FontFamily::Monospace)
+        .or_default()
+        .insert(0, "JetBrains Mono Regular".to_owned());
+    fonts
+}
+
+fn install_fonts(ctx: &egui::Context) {
+    ctx.set_fonts(font_definitions());
 }
 
 struct EditorState {
@@ -2330,6 +2365,44 @@ mod tests {
     }
 
     #[test]
+    fn editor_fonts_cover_drawn_symbols_with_builtin_fallbacks() {
+        let fonts = font_definitions();
+        let proportional = fonts
+            .families
+            .get(&FontFamily::Proportional)
+            .expect("proportional family");
+        let monospace = fonts
+            .families
+            .get(&FontFamily::Monospace)
+            .expect("monospace family");
+        assert_eq!(
+            proportional.first().map(String::as_str),
+            Some("Inter Regular")
+        );
+        assert_eq!(
+            monospace.first().map(String::as_str),
+            Some("JetBrains Mono Regular")
+        );
+        assert!(proportional.iter().any(|name| name == "Ubuntu-Light"));
+        assert!(monospace.iter().any(|name| name == "Hack"));
+
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts);
+        let symbols = "\u{2192}\u{00B7}\u{2212}\u{2026}\u{00B1}\u{00D7}\u{2713}";
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            ctx.fonts(|fonts| {
+                for family in [FontFamily::Proportional, FontFamily::Monospace] {
+                    let font_id = FontId::new(12.0, family.clone());
+                    assert!(
+                        fonts.has_glyphs(&font_id, symbols),
+                        "missing glyph in {family:?}"
+                    );
+                }
+            });
+        });
+    }
+
+    #[test]
     fn single_panel_renders_at_default_and_minimum_sizes() {
         let dummy = DummyGui;
         let setter = ParamSetter::new(&dummy);
@@ -2860,6 +2933,7 @@ mod tests {
                 state.snapshot = Arc::new(Mutex::new(realistic_snapshot()));
                 let snapshot = state.snapshot.lock().expect("snapshot").clone();
                 let ctx = egui::Context::default();
+                ctx.set_fonts(font_definitions());
                 state.apply_style(&ctx);
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),

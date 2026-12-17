@@ -41,7 +41,10 @@ larger style/animation tree for a panel that does not need it.
 The layout follows `design/figcraft/pages/35-lg-plugin.mjs`: header (wordmark,
 desktop-profile picker, Correction switch, hold-to-bypass, output meter and
 latency badge), an optional warning strip, the response graph, one control
-panel, and a footer naming CLAP · VST3 · AU. The graph draws the
+panel, and a footer naming CLAP · VST3 · AU. Text is drawn in Inter and
+monospace wordmark, numbers and overline labels in JetBrains Mono, both
+bundled in `assets/fonts/` with egui's built-in fonts kept as glyph fallback.
+The graph draws the
 correction-only response, the selected target, their sum (the applied bank)
 and the ±2.4 dB target band. It is computed by the profile worker, never in
 `process()`.
@@ -475,6 +478,8 @@ licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.
   Apache-2.0; GL and windowing transitives are pinned in `rust/Cargo.lock`
 - CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys` — MIT
 - AudioUnitSDK — Apache-2.0
+- Inter and JetBrains Mono - OFL-1.1; the bundled `assets/fonts/*-OFL.txt`
+  texts sit beside the font files
 - `vst3-sys` (GPL-3.0) — **not linked**
 
 **VST is a trademark of Steinberg Media Technologies GmbH.** No VST logo is

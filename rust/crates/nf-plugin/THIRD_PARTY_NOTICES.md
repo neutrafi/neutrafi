@@ -18,6 +18,8 @@ licensed stack:
 | [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) | AudioUnitSDK-1.1.0 | Apache-2.0 | AUv2 wrapper only |
 | [`{fmt}`](https://github.com/fmtlib/fmt) | vendored in clap-wrapper | MIT | clap-wrapper formatting |
 | [PreSonus plugin extensions](https://github.com/fenderdigital/presonus-plugin-extension) | vendored in clap-wrapper | Public domain | clap-wrapper VST3 gain-reduction extension |
+| [Inter](https://github.com/rsms/inter) | 4.1 (`assets/fonts/Inter-Regular.ttf`) | OFL-1.1 | Editor text |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | 2.304 (`assets/fonts/JetBrainsMono-Regular.ttf`) | OFL-1.1 | Editor wordmark, numbers and overline labels |
 
 `vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
 `default-features = false` and this crate does not implement `Vst3Plugin`.
@@ -97,6 +99,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## OFL-1.1 - Inter, JetBrains Mono
+
+Inter is Copyright (c) 2016 The Inter Project Authors
+(https://github.com/rsms/inter). JetBrains Mono is Copyright 2020 The JetBrains
+Mono Project Authors (https://github.com/JetBrains/JetBrainsMono). Both fonts
+are licensed under the SIL Open Font License, Version 1.1. The full licence
+texts sit beside the bundled font files at
+`assets/fonts/Inter-OFL.txt` and `assets/fonts/JetBrainsMono-OFL.txt`.
 
 ## Apache-2.0 — AudioUnitSDK
 
