@@ -314,6 +314,7 @@ describe('mock survey engine', () => {
     expect(state.demo).toBe(true)
     expect(state.verification).toBeNull()
     expect(state.accepted).toBe(true)
+    expect(continueHint(state)).toBeNull()
     expect(state.status).toBe('active')
     engine.dispose()
   })
