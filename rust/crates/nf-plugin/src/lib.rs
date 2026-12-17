@@ -30,6 +30,8 @@ mod profile;
 mod snapshot;
 mod target;
 #[cfg(test)]
+mod test_alloc;
+#[cfg(test)]
 mod test_support;
 mod theme;
 

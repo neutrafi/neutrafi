@@ -29,6 +29,8 @@ mod room_commands;
 mod shortcuts;
 #[cfg(target_os = "windows")]
 mod snap_picker;
+#[cfg(test)]
+mod test_alloc;
 mod tray;
 mod volume_control;
 mod window_chrome;

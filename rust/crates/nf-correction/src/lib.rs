@@ -30,6 +30,8 @@ pub mod chain;
 mod night;
 mod settings;
 mod stage;
+#[cfg(test)]
+mod test_alloc;
 mod triple;
 
 /// Minimum supported sample rate, matching `nf_eq::EqEngine`.

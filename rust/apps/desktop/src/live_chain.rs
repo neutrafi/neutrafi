@@ -757,44 +757,9 @@ impl LiveChain {
 mod tests {
     use super::*;
     use crate::correction_commands::CorrectionControl;
+    use crate::test_alloc::assert_no_alloc;
+    use nf_correction::{CorrectionSettings, CorrectionSource};
     use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
-    use std::alloc::{GlobalAlloc, Layout, System};
-    use std::cell::Cell;
-
-    /// Counts allocator calls made by the current thread while armed.
-    struct CountingAlloc;
-
-    thread_local! {
-        static ARMED: Cell<bool> = const { Cell::new(false) };
-        static COUNT: Cell<usize> = const { Cell::new(0) };
-    }
-
-    fn note() {
-        let _ = ARMED.try_with(|armed| {
-            if armed.get() {
-                let _ = COUNT.try_with(|count| count.set(count.get() + 1));
-            }
-        });
-    }
-
-    // SAFETY: forwards to the system allocator unchanged.
-    unsafe impl GlobalAlloc for CountingAlloc {
-        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-            note();
-            unsafe { System.alloc(layout) }
-        }
-        unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-            note();
-            unsafe { System.dealloc(ptr, layout) }
-        }
-        unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-            note();
-            unsafe { System.realloc(ptr, layout, new_size) }
-        }
-    }
-
-    #[global_allocator]
-    static ALLOCATOR: CountingAlloc = CountingAlloc;
 
     const RATE: u32 = 44_100;
 
@@ -1000,19 +965,304 @@ mod tests {
                 tone.parametric.bands.clear();
             }
             control.set_tone(tone);
-            COUNT.with(|c| c.set(0));
-            ARMED.with(|a| a.set(true));
-            chain.process(&input, &mut output, 512);
-            ARMED.with(|a| a.set(false));
-            assert_eq!(COUNT.with(Cell::get), 0, "allocation in update {i}");
+            assert_no_alloc(|| chain.process(&input, &mut output, 512));
         }
 
         let loud = vec![2.0_f32; 1024];
-        COUNT.with(|c| c.set(0));
-        ARMED.with(|a| a.set(true));
-        chain.process(&loud, &mut output, 512);
-        ARMED.with(|a| a.set(false));
-        assert_eq!(COUNT.with(Cell::get), 0, "allocation in limited block");
+        assert_no_alloc(|| chain.process(&loud, &mut output, 512));
+    }
+
+    fn alloc_signal_blocks(count: usize, burst_block: Option<usize>) -> Vec<Vec<f32>> {
+        (0..count)
+            .map(|block| {
+                let mut samples = vec![0.0_f32; 1024];
+                for frame in 0..512 {
+                    let index = block * 512 + frame;
+                    let t = index as f32 / RATE as f32;
+                    let mut left = 0.98 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+                    let mut right = 0.95 * (2.0 * std::f32::consts::PI * 1499.0 * t + 0.5).sin();
+                    if burst_block == Some(block) && (128..384).contains(&frame) {
+                        left = if (frame / 8) % 2 == 0 { 2.0 } else { -2.0 };
+                        right = -left;
+                    }
+                    samples[frame * 2] = left;
+                    samples[frame * 2 + 1] = right;
+                }
+                samples
+            })
+            .collect()
+    }
+
+    fn chain_with_correction() -> (CorrectionControl, LiveChain) {
+        let mut control = CorrectionControl::default();
+        control
+            .set_settings(CorrectionSettings {
+                enabled: true,
+                source: CorrectionSource::Room,
+                bands: vec![
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 80.0,
+                        gain_db: 4.0,
+                        q: 2.0,
+                        channel: Channel::Both,
+                    },
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 4_000.0,
+                        gain_db: -6.0,
+                        q: 3.0,
+                        channel: Channel::Both,
+                    },
+                ],
+                preamp_db: 0.0,
+            })
+            .expect("correction settings");
+        control.set_tone(peak_tone(3.0));
+        let runtime = control.prepare_session(RATE).expect("session");
+        let mut chain = LiveChain::new(runtime);
+        chain.prepare(f64::from(RATE), 512);
+        (control, chain)
+    }
+
+    fn warm_chain(chain: &mut LiveChain) {
+        let warm = vec![0.1_f32; 1024];
+        let mut output = vec![0.0_f32; 1024];
+        for _ in 0..8 {
+            chain.process(&warm, &mut output, 512);
+        }
+    }
+
+    #[test]
+    fn live_chain_steady_state_does_not_allocate_or_free() {
+        let (_control, mut chain) = chain_with_correction();
+        warm_chain(&mut chain);
+        let blocks = alloc_signal_blocks(4, Some(3));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            for block in &blocks {
+                chain.process(block, &mut output, 512);
+            }
+        });
+        assert!(chain.limiter.gain < 1.0, "burst should drive the limiter");
+        assert!(output.iter().all(|sample| sample.is_finite()));
+    }
+
+    #[test]
+    fn correction_bank_published_mid_stream_does_not_allocate_or_free() {
+        let (mut control, mut chain) = setup(GlobalEq::default());
+        warm_chain(&mut chain);
+        let initial_build = chain.correction.bank().build_id();
+        control
+            .set_settings(CorrectionSettings {
+                enabled: true,
+                source: CorrectionSource::Headphone,
+                bands: vec![
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 120.0,
+                        gain_db: 6.0,
+                        q: 1.0,
+                        channel: Channel::Both,
+                    },
+                    ParametricBand {
+                        enabled: true,
+                        kind: FilterKind::Peaking,
+                        frequency_hz: 5_000.0,
+                        gain_db: -6.0,
+                        q: 3.0,
+                        channel: Channel::Right,
+                    },
+                ],
+                preamp_db: 0.0,
+            })
+            .expect("settings");
+        let blocks = alloc_signal_blocks(4, Some(3));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            for block in &blocks {
+                chain.process(block, &mut output, 512);
+            }
+        });
+        assert_ne!(chain.correction.bank().build_id(), initial_build);
+        assert_eq!(chain.correction.bank().stage_count(), 2);
+    }
+
+    #[test]
+    fn tone_layout_change_and_handback_do_not_allocate_or_free() {
+        let (mut control, mut chain) = setup(GlobalEq::default());
+        warm_chain(&mut chain);
+        let mut layout_tone = GlobalEq::default();
+        layout_tone.parametric.bands = vec![
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 120.0,
+                gain_db: 6.0,
+                q: 1.0,
+                channel: Channel::Both,
+            },
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 5_000.0,
+                gain_db: -6.0,
+                q: 3.0,
+                channel: Channel::Right,
+            },
+        ];
+        control.set_tone(layout_tone);
+        let first_blocks = alloc_signal_blocks(1, Some(0));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            chain.process(&first_blocks[0], &mut output, 512);
+        });
+        assert_eq!(chain.tone.stage_count(), 2);
+        assert!(chain.tone_previous.is_some());
+        assert_eq!(chain.tone_mix, 1.0);
+
+        let mut same_layout = GlobalEq::default();
+        same_layout.parametric.bands = vec![
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 120.0,
+                gain_db: 9.0,
+                q: 1.0,
+                channel: Channel::Both,
+            },
+            ParametricBand {
+                enabled: true,
+                kind: FilterKind::Peaking,
+                frequency_hz: 5_000.0,
+                gain_db: -3.0,
+                q: 3.0,
+                channel: Channel::Right,
+            },
+        ];
+        control.set_tone(same_layout);
+        let next_blocks = alloc_signal_blocks(2, Some(1));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            for block in &next_blocks {
+                chain.process(block, &mut output, 512);
+            }
+        });
+        assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 9.0);
+        assert!(chain.tone_previous.is_some());
+        assert!(
+            chain.tone_consumer.read().engine.is_some(),
+            "the parked engine should be handed back through the next packet"
+        );
+    }
+
+    #[test]
+    fn same_layout_tone_update_does_not_allocate_or_free() {
+        let (mut control, mut chain) = setup(peak_tone(3.0));
+        warm_chain(&mut chain);
+        control.set_tone(peak_tone(6.0));
+        let blocks = alloc_signal_blocks(3, Some(2));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            for block in &blocks {
+                chain.process(block, &mut output, 512);
+            }
+        });
+        assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 6.0);
+        assert_eq!(chain.tone_mix, 1.0);
+        assert!(chain.tone_previous.is_some());
+    }
+
+    #[test]
+    fn limiter_ceiling_change_does_not_allocate_or_free() {
+        let mut control = CorrectionControl::default();
+        let ceiling = control.limiter_ceiling_flag();
+        let runtime = control.prepare_session(RATE).expect("session");
+        let mut chain = LiveChain::new(runtime);
+        chain.prepare(f64::from(RATE), 512);
+        warm_chain(&mut chain);
+        ceiling.store((-6.0_f32).to_bits(), Ordering::Relaxed);
+        let blocks = alloc_signal_blocks(4, Some(1));
+        let mut output = vec![0.0_f32; 1024];
+        assert_no_alloc(|| {
+            for block in &blocks {
+                chain.process(block, &mut output, 512);
+            }
+        });
+        let limit = limiter_ceiling_gain(-6.0);
+        assert!(
+            output
+                .iter()
+                .all(|sample| sample.is_finite() && sample.abs() <= limit + 1e-5),
+            "a -6 dB ceiling must bound the output"
+        );
+        assert!(chain.limiter.gain < 1.0);
+    }
+
+    #[test]
+    fn oversized_fail_open_path_does_not_allocate_or_free() {
+        let (_control, mut chain) = setup(GlobalEq::default());
+        warm_chain(&mut chain);
+        let frames = 5_000;
+        let mut input = vec![0.0_f32; frames * 2];
+        for frame in 0..frames {
+            let t = frame as f32 / RATE as f32;
+            let mut left = 0.98 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+            let mut right = 0.95 * (2.0 * std::f32::consts::PI * 1499.0 * t + 0.5).sin();
+            if (2_000..3_000).contains(&frame) {
+                left = if (frame / 8) % 2 == 0 { 2.0 } else { -2.0 };
+                right = -left;
+            }
+            input[frame * 2] = left;
+            input[frame * 2 + 1] = right;
+        }
+        let mut output = vec![0.0_f32; frames * 2];
+        assert!(frames * 2 > chain.scratch.len());
+        assert_no_alloc(|| {
+            for _ in 0..2 {
+                chain.process(&input, &mut output, frames);
+            }
+        });
+        assert!(chain.limiter.gain < 1.0);
+        assert!(output
+            .iter()
+            .all(|sample| sample.is_finite() && sample.abs() <= 1.0 + 1e-5));
+    }
+
+    #[test]
+    fn true_peak_limiter_process_does_not_allocate_or_free() {
+        let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+        limiter.set_ceiling_dbfs(-3.0);
+        let ceiling = limiter_ceiling_gain(-3.0);
+        let mut warm = vec![2.0_f32; 1024];
+        for _ in 0..2 {
+            limiter.process(&mut warm);
+        }
+        let mut blocks: Vec<Vec<f32>> = (0..4)
+            .map(|block| {
+                let mut samples = vec![0.0_f32; 1024];
+                for frame in 0..512 {
+                    let index = block * 512 + frame;
+                    let t = index as f32 / RATE as f32;
+                    samples[frame * 2] = 2.0 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+                    samples[frame * 2 + 1] = 2.0 * (2.0 * std::f32::consts::PI * 1499.0 * t).sin();
+                }
+                samples
+            })
+            .collect();
+        assert_no_alloc(|| {
+            for block in &mut blocks {
+                limiter.process(block);
+            }
+        });
+        assert!(limiter.gain < 1.0);
+        assert!(blocks
+            .iter()
+            .flatten()
+            .all(|sample| { sample.is_finite() && sample.abs() <= ceiling + 1e-5 }));
     }
 
     fn oversampled_peak_4x(signal: &[f32]) -> f32 {
@@ -1333,11 +1583,7 @@ mod tests {
 
         // A limited input past full scale stays under full scale and is not counted.
         let loud = vec![1.2_f32; 1024];
-        COUNT.with(|c| c.set(0));
-        ARMED.with(|a| a.set(true));
-        chain.process(&loud, &mut output, 512);
-        ARMED.with(|a| a.set(false));
-        assert_eq!(COUNT.with(Cell::get), 0);
+        assert_no_alloc(|| chain.process(&loud, &mut output, 512));
         assert!(!reaches_full_scale(&output));
         assert_eq!(clips.load(Ordering::Relaxed), 0);
 
@@ -1690,16 +1936,14 @@ mod tests {
                 },
                 CheckSettings::default(),
             ];
-            for (i, settings) in changes.into_iter().enumerate() {
+            for settings in changes {
                 check(&mut control, settings);
-                COUNT.with(|c| c.set(0));
-                ARMED.with(|a| a.set(true));
                 // Enough blocks to fade out, swap and fade in.
-                for _ in 0..8 {
-                    chain.process(&input, &mut output, 512);
-                }
-                ARMED.with(|a| a.set(false));
-                assert_eq!(COUNT.with(Cell::get), 0, "allocation in change {i}");
+                assert_no_alloc(|| {
+                    for _ in 0..8 {
+                        chain.process(&input, &mut output, 512);
+                    }
+                });
             }
         }
 

@@ -2803,4 +2803,150 @@ mod tests {
             left[left.len() - 1]
         );
     }
+
+    const ALLOC_RATE: u32 = 48_000;
+    const ALLOC_FRAMES: usize = 512;
+
+    fn alloc_stereo_blocks(
+        count: usize,
+        burst_block: Option<usize>,
+    ) -> (Vec<Vec<f32>>, Vec<Vec<f32>>) {
+        let mut left_blocks = Vec::with_capacity(count);
+        let mut right_blocks = Vec::with_capacity(count);
+        for block in 0..count {
+            let mut left = vec![0.0_f32; ALLOC_FRAMES];
+            let mut right = vec![0.0_f32; ALLOC_FRAMES];
+            for frame in 0..ALLOC_FRAMES {
+                let index = block * ALLOC_FRAMES + frame;
+                let t = index as f32 / ALLOC_RATE as f32;
+                let mut l = 0.98 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+                let mut r = 0.95 * (2.0 * std::f32::consts::PI * 1499.0 * t + 0.5).sin();
+                if burst_block == Some(block) && (128..384).contains(&frame) {
+                    l = if (frame / 8) % 2 == 0 { 2.0 } else { -2.0 };
+                    r = -l;
+                }
+                left[frame] = l;
+                right[frame] = r;
+            }
+            left_blocks.push(left);
+            right_blocks.push(right);
+        }
+        (left_blocks, right_blocks)
+    }
+
+    fn warm_processor(processor: &mut MonitorProcessor, settings: &MonitorSettings) {
+        let mut left = vec![0.1_f32; ALLOC_FRAMES];
+        let mut right = vec![-0.1_f32; ALLOC_FRAMES];
+        for _ in 0..8 {
+            left.fill(0.1);
+            right.fill(-0.1);
+            processor.process_block(&mut left, &mut right, settings);
+        }
+    }
+
+    #[test]
+    fn steady_block_processing_does_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let banks = merged_banks(ALLOC_RATE, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+        let mut processor = MonitorProcessor::new(ALLOC_RATE);
+        processor.set_banks(banks);
+        let settings = MonitorSettings::default();
+        warm_processor(&mut processor, &settings);
+        let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(4, Some(1));
+        assert_no_alloc(|| {
+            for (left, right) in left_blocks.iter_mut().zip(right_blocks.iter_mut()) {
+                processor.process_block(left, right, &settings);
+            }
+        });
+    }
+
+    #[test]
+    fn tone_bank_changes_do_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let rate = ALLOC_RATE;
+        let correction = CorrectionCoreBank::flat(rate);
+        let flat = ToneBank::flat(rate);
+        let tone_b = ToneBank::from_settings(rate, &peaking(1_000.0, 6.0)).expect("tone b");
+        let mut eq_c = peaking(1_000.0, -6.0);
+        eq_c.parametric.bands.push(ParametricBand {
+            enabled: true,
+            kind: FilterKind::Peaking,
+            frequency_hz: 4_000.0,
+            gain_db: 3.0,
+            q: 2.0,
+            channel: Channel::Right,
+        });
+        let tone_c = ToneBank::from_settings(rate, &eq_c).expect("tone c");
+        let banks_b = BankSet::new(correction, tone_b, false);
+        let banks_c = BankSet::new(correction, tone_c, false);
+
+        let mut processor = MonitorProcessor::new(rate);
+        processor.set_banks(BankSet::new(correction, flat, false));
+        let settings = MonitorSettings::default();
+        warm_processor(&mut processor, &settings);
+        let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(6, Some(1));
+        assert_no_alloc(|| {
+            processor.set_banks(banks_b);
+            processor.process_block(
+                &mut left_blocks[0][..200],
+                &mut right_blocks[0][..200],
+                &settings,
+            );
+            processor.set_banks(banks_c);
+            for (left, right) in left_blocks[1..]
+                .iter_mut()
+                .zip(right_blocks[1..].iter_mut())
+            {
+                processor.process_block(left, right, &settings);
+            }
+        });
+        assert_eq!(processor.tone_bank().build_id(), tone_c.build_id());
+        assert_eq!(processor.tone_bank().stage_count(), 2);
+    }
+
+    #[test]
+    fn correction_bank_change_does_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let rate = ALLOC_RATE;
+        let tone = ToneBank::flat(rate);
+        let flat_correction = CorrectionCoreBank::flat(rate);
+        let mut processor = MonitorProcessor::new(rate);
+        processor.set_banks(BankSet::new(flat_correction, tone, false));
+        let settings = MonitorSettings::default();
+        warm_processor(&mut processor, &settings);
+
+        let correction = CorrectionCoreBank::from_settings(
+            rate,
+            &nf_correction::CorrectionSettings {
+                enabled: true,
+                source: nf_correction::CorrectionSource::Room,
+                bands: vec![ParametricBand {
+                    enabled: true,
+                    kind: FilterKind::Peaking,
+                    frequency_hz: 1_000.0,
+                    gain_db: 6.0,
+                    q: 1.0,
+                    channel: Channel::Both,
+                }],
+                preamp_db: 0.0,
+            },
+        )
+        .expect("correction bank");
+        let banks = BankSet::new(correction, tone, false);
+        let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(4, Some(1));
+        assert_no_alloc(|| {
+            processor.set_banks(banks);
+            for (left, right) in left_blocks.iter_mut().zip(right_blocks.iter_mut()) {
+                processor.process_block(left, right, &settings);
+            }
+        });
+        assert_eq!(
+            processor.correction_bank().build_id(),
+            correction.build_id()
+        );
+        assert_eq!(processor.correction_bank().stage_count(), 1);
+    }
 }

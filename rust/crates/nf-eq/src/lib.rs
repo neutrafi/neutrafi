@@ -9,6 +9,8 @@
 use serde::{Deserialize, Serialize};
 
 pub mod headroom;
+#[cfg(test)]
+mod test_alloc;
 
 pub const GRAPHIC_BAND_COUNT: usize = 10;
 pub const MAX_PARAMETRIC_BANDS: usize = 16;
@@ -1156,5 +1158,69 @@ mod tests {
         assert!((freqs[0] - 20.0).abs() < 0.01);
         assert!((freqs[4] - 20_000.0).abs() < 0.1);
         assert!(freqs.windows(2).all(|w| w[1] > w[0]));
+    }
+
+    const ALLOC_RATE: u32 = 48_000;
+    const ALLOC_FRAMES: usize = 512;
+
+    fn alloc_signal_blocks(count: usize, burst_block: Option<usize>) -> Vec<Vec<f32>> {
+        (0..count)
+            .map(|block| {
+                let mut samples = vec![0.0_f32; ALLOC_FRAMES * 2];
+                for frame in 0..ALLOC_FRAMES {
+                    let index = block * ALLOC_FRAMES + frame;
+                    let t = index as f32 / ALLOC_RATE as f32;
+                    let mut left = 0.98 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+                    let mut right = 0.95 * (2.0 * std::f32::consts::PI * 1499.0 * t + 0.5).sin();
+                    if burst_block == Some(block) && (128..384).contains(&frame) {
+                        left = if (frame / 8) % 2 == 0 { 2.0 } else { -2.0 };
+                        right = -left;
+                    }
+                    samples[frame * 2] = left;
+                    samples[frame * 2 + 1] = right;
+                }
+                samples
+            })
+            .collect()
+    }
+
+    #[test]
+    fn steady_processing_does_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let mut eq = param(FilterKind::Peaking, 1_000.0, 6.0, 1.0);
+        eq.graphic.bands_db[4] = -3.0;
+        let mut engine = engine(eq);
+        let mut warm = alloc_signal_blocks(4, None);
+        for block in &mut warm {
+            engine.process_interleaved(block).expect("warm");
+        }
+        let mut blocks = alloc_signal_blocks(4, Some(1));
+        assert_no_alloc(|| {
+            for block in &mut blocks {
+                engine.process_interleaved(block).expect("process");
+            }
+        });
+    }
+
+    #[test]
+    fn adopting_a_same_layout_engine_does_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let mut current = engine(param(FilterKind::Peaking, 1_000.0, 3.0, 1.0));
+        let mut warm = alloc_signal_blocks(4, None);
+        for block in &mut warm {
+            current.process_interleaved(block).expect("warm");
+        }
+        let mut incoming = engine(param(FilterKind::Peaking, 1_000.0, 9.0, 1.0));
+        let mut blocks = alloc_signal_blocks(3, Some(1));
+        assert_no_alloc(|| {
+            assert!(incoming.adopt_state_from(&mut current));
+            for block in &mut blocks {
+                incoming
+                    .process_interleaved(block)
+                    .expect("adopted process");
+            }
+        });
     }
 }
