@@ -247,7 +247,7 @@ fn safety_clip(sample: f32) -> f32 {
 const LIMITER_CEILING: f32 = 0.999;
 
 fn limit_samples(gain: &mut f32, release: f32, samples: &mut [f32]) {
-    for frame in samples.chunks_exact_mut(2) {
+    for frame in samples.as_chunks_mut::<2>().0 {
         let left = if frame[0].is_finite() { frame[0] } else { 0.0 };
         let right = if frame[1].is_finite() { frame[1] } else { 0.0 };
         let peak = left.abs().max(right.abs());
@@ -707,7 +707,7 @@ mod tests {
         let mut output = input.clone();
         let mut gain = 1.0;
         limit_samples(&mut gain, release, &mut output);
-        for frame in output.chunks_exact(2) {
+        for frame in output.as_chunks::<2>().0 {
             assert!((frame[0] - frame[1] * 4.0).abs() < 1e-5);
             assert!(frame[0].abs() <= 1.0 && frame[1].abs() <= 1.0);
         }
