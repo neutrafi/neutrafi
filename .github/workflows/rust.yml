@@ -152,6 +152,41 @@ jobs:
       - name: Test
         run: cargo test --manifest-path rust/Cargo.toml --workspace --locked
 
+  msrv:
+    name: msrv / Rust 1.90
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.90"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - name: Build frontend (embedded by the desktop app)
+        working-directory: rust/ui
+        run: npm ci && npm run build
+      - name: Check workspace on MSRV
+        working-directory: rust
+        run: cargo +1.90 check --workspace --all-targets --locked
+
   deny:
     name: cargo-deny (licenses, advisories, sources)
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
