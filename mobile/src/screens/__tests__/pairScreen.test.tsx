@@ -1,4 +1,4 @@
-import React, { act } from 'react'
+import { act } from 'react'
 import { createRoot, type TestInstance } from 'test-renderer'
 import * as SecureStore from 'expo-secure-store'
 
