@@ -108,6 +108,8 @@ pub fn compile_correction_json(sample_rate: u32, json: &str) -> Result<ToneBank,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::*;
+    use proptest::prelude::*;
 
     #[test]
     fn default_document_is_flat_and_round_trips() {
@@ -185,5 +187,33 @@ mod tests {
                 nf_eq::EqError::InvalidGraphicBandCount(3)
             ))
         ));
+    }
+
+    fn valid_bare_eq_json() -> String {
+        serde_json::to_string(&GlobalEq {
+            preamp_db: -3.0,
+            ..GlobalEq::default()
+        })
+        .expect("serialize GlobalEq")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn correction_parser_never_panics_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..400)) {
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = parse_correction_json(&text);
+        }
+
+        #[test]
+        fn correction_parser_never_panics_on_mutated_document(text in mutated_text(default_correction_json())) {
+            let _ = parse_correction_json(&text);
+        }
+
+        #[test]
+        fn correction_parser_never_panics_on_mutated_bare_eq(text in mutated_text(valid_bare_eq_json())) {
+            let _ = parse_correction_json(&text);
+        }
     }
 }

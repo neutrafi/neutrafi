@@ -1460,6 +1460,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
+    use crate::test_support::*;
+    use proptest::prelude::*;
+
     use nf_eq::{Channel, FilterKind, ParametricBand};
     use nf_profile::{
         Correction, HeadphoneCorrectionKind, LatencyMode, OutputBinding, Safety, TargetRef, Tone,
@@ -2593,5 +2596,28 @@ mod tests {
         );
         assert_eq!(base(&[("XDG_DATA_HOME", "data")]).as_deref(), None);
         assert_eq!(base(&[]).as_deref(), None);
+    }
+
+    fn valid_selection_json() -> String {
+        serde_json::to_string(&ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("prf_studio".to_string()),
+        })
+        .expect("selection JSON")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn selection_from_json_never_panics_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = ProfileSelection::from_json(&text);
+        }
+
+        #[test]
+        fn selection_from_json_never_panics_on_mutated_sample(text in mutated_text(valid_selection_json())) {
+            let _ = ProfileSelection::from_json(&text);
+        }
     }
 }

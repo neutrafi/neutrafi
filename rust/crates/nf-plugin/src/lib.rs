@@ -29,6 +29,8 @@ mod processor;
 mod profile;
 mod snapshot;
 mod target;
+#[cfg(test)]
+mod test_support;
 mod theme;
 
 use std::sync::atomic::{AtomicBool, Ordering};
