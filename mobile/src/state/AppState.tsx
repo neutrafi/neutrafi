@@ -7,6 +7,7 @@ import { isPairingRefused, isPairingRefusedCode } from '../protocol/client';
 import { makeMessage } from '../protocol/messages';
 import { assertLocalHost } from '../protocol/pairing';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
+import { phoneName } from '../protocol/deviceName';
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume';
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session';
 import { onAppForeground } from './foreground';
@@ -505,7 +506,7 @@ export function AppStateProvider({
       session.disconnect();
       markOnline(false);
       try {
-        const info = await session.connect({ ...options, code, deviceName: 'Neutrafi Remote' });
+        const info = await session.connect({ ...options, code, deviceName: phoneName() });
         if (generation !== pairingGenerationRef.current) {
           session.disconnect();
           return false;

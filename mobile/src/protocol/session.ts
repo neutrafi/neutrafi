@@ -18,6 +18,7 @@ import {
   MockServer,
 } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
+import { phoneName } from './deviceName'
 import { assertLocalHost } from './pairing'
 import type {
   AckMessage,
@@ -174,7 +175,7 @@ export class NetworkSession implements RemoteSession {
     }
     const token = options.token ?? this.pairingToken
     const sessionToken = options.sessionToken ?? this.sessionToken
-    const deviceName = options.deviceName ?? 'Neutrafi Remote'
+    const deviceName = (options.deviceName ?? phoneName()).slice(0, 64)
     const auth = token
       ? ({ method: 'pairing_token', token, deviceName } as const)
       : options.code

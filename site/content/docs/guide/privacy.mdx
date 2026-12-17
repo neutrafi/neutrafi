@@ -143,6 +143,7 @@ From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) a
 ### Local network only
 
 - The phone uses WebSocket over TLS on the local network.
+- While Remote is on, the computer's name is visible on the local network.
 - Pairing uses a QR payload that carries the desktop certificate fingerprint.
 - The phone pins that certificate before the handshake completes.
 - Forget removes the pairing on both sides and the saved pin.

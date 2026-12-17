@@ -875,7 +875,7 @@ pub async fn remote_enable(
 
     let store = store.inner().clone();
     let mut config = RemoteServerConfig::new(manager.data_dir.clone());
-    config.desktop_name = app.package_info().name.clone();
+    config.desktop_name = computer_name();
     config.app_version = app.package_info().version.to_string();
     config.advertised_host = None;
     let correction = Arc::clone(&state.correction);
@@ -1569,7 +1569,7 @@ pub fn remote_devices_revoke(app: AppHandle, id: String) -> Result<RemoteDevices
 
 fn status_for(
     server: Option<Arc<RemoteServer>>,
-    app: &AppHandle,
+    _app: &AppHandle,
 ) -> Result<RemoteStatus, RemoteError> {
     if let Some(server) = server {
         let info = server.info();
@@ -1594,7 +1594,7 @@ fn status_for(
         Ok(RemoteStatus {
             enabled: false,
             running: false,
-            desktop_name: app.package_info().name.clone(),
+            desktop_name: computer_name(),
             pin: None,
             port: None,
             host: None,
@@ -1638,6 +1638,30 @@ fn pairing_view(server: &RemoteServer, ticket: nf_remote_server::PairingTicket) 
         expires_at_ms: ticket.expires_at_ms,
         expires_in_sec: ticket.expires_in_sec,
     }
+}
+
+/// The computer's name as the phone and mDNS advertise it, within the
+/// protocol's 128-character desktop name limit. Falls back to Neutrafi.
+pub(crate) fn computer_name_from(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Neutrafi".to_string();
+    }
+    let mut end = trimmed.len().min(128);
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    let fitted = trimmed[..end].trim();
+    if fitted.is_empty() {
+        "Neutrafi".to_string()
+    } else {
+        fitted.to_string()
+    }
+}
+
+pub(crate) fn computer_name() -> String {
+    let raw = gethostname::gethostname().to_string_lossy().into_owned();
+    computer_name_from(&raw)
 }
 
 #[cfg(test)]
@@ -1790,6 +1814,18 @@ mod tests {
         assert_eq!(state.volume, 74.0);
         assert!(!state.mute, "a key step unmutes, like macOS");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn computer_name_fits_the_protocol_limit_and_falls_back() {
+        assert_eq!(computer_name_from("  Study-Mac  "), "Study-Mac");
+        assert_eq!(computer_name_from("   "), "Neutrafi");
+        let long = format!("{}-{}", "a".repeat(120), "b".repeat(30));
+        let fitted = computer_name_from(&long);
+        assert!(fitted.len() <= 128);
+        assert_eq!(fitted, format!("{}-{}", "a".repeat(120), "bbbbbbb"));
+        assert!(!computer_name().is_empty());
+        assert!(computer_name().len() <= 128);
     }
 
     #[test]

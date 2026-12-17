@@ -3105,6 +3105,7 @@ dependencies = [
  "clap",
  "futures-channel",
  "futures-util",
+ "gethostname",
  "global-hotkey",
  "gtk",
  "hound",

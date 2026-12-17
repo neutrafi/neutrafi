@@ -59,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Apply saves, turns on and checks the new filter at your seat by itself. If it measures worse than your previous filter, the previous one is kept unless you choose the new one, and All set shows the re-measure reminder before the survey closes.
 - Room measurements with the phone play a short click before and after each sweep. The desktop uses the clicks to measure and undo the phone's clock drift, and shows no drift warning when the clicks corrected it.
 - The phone guide and README now say the demo covers volume, profiles, outputs and a simple measurement, while the step-by-step guided measurement needs a real desktop. They describe switching the output and the phone's Appearance accent card.
+- The desktop tells the phone and mDNS the computer's name instead of Neutrafi, and the phone reports its model instead of Neutrafi Remote. Privacy copy says the computer's name is visible on the local network while Remote is on.
 - One phone build can show the demo desktop and connect to a real desktop. The real transport is the default when the native `neutrafi-pinned-ws` module is in the build, Expo Go says that build can only show the demo, Try the demo desktop works in every build, and six digits are a real pairing code when the real transport is present. A restart reopens the demo in demo mode and reconnects to the desktop after a real pairing.
 
 ### Fixed

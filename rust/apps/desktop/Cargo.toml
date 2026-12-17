@@ -35,6 +35,7 @@ nf-devices = { path = "../../crates/nf-devices" }
 tauri-plugin-dialog = { version = "2", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-autostart = "2"
 global-hotkey = "0.11"
+gethostname = "1"
 base64 = "0.22"
 
 [target.'cfg(target_os = "linux")'.dependencies]
