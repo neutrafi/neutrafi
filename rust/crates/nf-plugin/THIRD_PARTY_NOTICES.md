@@ -20,7 +20,7 @@ licensed stack:
 | [PreSonus plugin extensions](https://github.com/fenderdigital/presonus-plugin-extension) | vendored in clap-wrapper | Public domain | clap-wrapper VST3 gain-reduction extension |
 | [Inter](https://github.com/rsms/inter) | 4.1 (`assets/fonts/Inter-Regular.ttf`) | OFL-1.1 | Editor text |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | 2.304 (`assets/fonts/JetBrainsMono-Regular.ttf`) | OFL-1.1 | Editor wordmark, numbers and overline labels |
-| [rfd](https://github.com/PolyMeilex/rfd) | 0.17.2 | MIT | Native file dialog for Load file… |
+| [rfd](https://github.com/PolyMeilex/rfd) | 0.18.0 | MIT | Native file dialog for Load file… |
 
 `vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
 `default-features = false` and this crate does not implement `Vst3Plugin`.
