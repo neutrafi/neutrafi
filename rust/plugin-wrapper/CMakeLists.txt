@@ -1,13 +1,13 @@
 # Neutrafi Monitor Correction — VST3 and AUv2 wrappers.
 #
-# The plugin itself is a CLAP built by nih-plug (see rust/crates/nf-plugin).
+# The plugin itself is a CLAP built with nice-plug (see rust/crates/nf-plugin).
 # This project only wraps that already-built .clap:
 #
-#   CLAP (nih-plug, ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)
+#   CLAP (nice-plug, ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)
 #
 # That is the stack used by the wrapper build.
-# nih-plug's own VST3 exporter is deliberately not used: it links vst3-sys
-# (GPL-3.0) and would duplicate the wrapper path.
+# nice-plug's native VST3 exporter is deliberately left off; wrapping the CLAP
+# with clap-wrapper keeps one tested wrapper path by choice.
 #
 # Configure from the repository's rust/ directory:
 #

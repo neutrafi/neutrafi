@@ -6,13 +6,15 @@ licensed stack:
 
 | Component | Version pinned here | Licence | How it is used |
 |---|---|---|---|
-| [nih-plug](https://github.com/robbert-vdh/nih-plug) | git `de421011f41a6d10fc8c7a6084e4f4dee0143683`, **vendored and patched** under `rust/third_party/nih-plug/` | ISC | CLAP wrapper and parameter framework |
-| [`nih_plug_egui`](https://github.com/robbert-vdh/nih-plug/tree/master/nih_plug_egui) | same pinned revision | ISC | egui editor adapter |
-| [egui / epaint](https://github.com/emilk/egui) | 0.31.1 | MIT OR Apache-2.0 | Editor widgets and painting |
-| [`egui-baseview`](https://github.com/BillyDM/egui-baseview) | git `ec70c3fe6b2f070dcacbc22924431edbe24bd1c0` | MIT | egui window integration |
-| [baseview](https://github.com/RustAudio/baseview) | git `9a0b42c09d712777b2edb4c5e0cb6baf21e988f0` | MIT OR Apache-2.0 | Parented editor window |
-| [glow](https://github.com/grovesNL/glow) | 0.16.0 | MIT OR Apache-2.0 | OpenGL backend used by egui-baseview |
-| [CLAP](https://github.com/free-audio/clap) | 1.2.10 (wrapper) / 1.2.2 ABI via nih-plug's `clap-sys` | MIT | C ABI |
+| [nice-plug](https://codeberg.org/RustAudio/nice-plug) | 0.4.2 (crates.io) | ISC | CLAP wrapper and parameter framework |
+| [nice-plug-core / nice-plug-derive / nice-log](https://codeberg.org/RustAudio/nice-plug) | 0.4.2 / 0.1.2 / 0.3.1 (crates.io) | ISC | nice-plug support crates |
+| [`nice-plug-egui`](https://codeberg.org/RustAudio/nice-plug) | 0.6.0 (crates.io) | ISC | egui editor adapter |
+| [`nice-plug-xtask`](https://codeberg.org/RustAudio/nice-plug) | 0.1.1 (crates.io) | ISC | CLAP bundle helper (build tool only) |
+| [egui / epaint](https://github.com/emilk/egui) | 0.37.0 | MIT OR Apache-2.0 | Editor widgets and painting |
+| [`egui-baseview`](https://github.com/RustAudio/egui-baseview) | 0.9.0 (crates.io) | MIT | egui window integration |
+| [baseview](https://github.com/RustAudio/baseview) | 0.4.2 (crates.io) | MIT OR Apache-2.0 | Parented editor window |
+| [glow](https://github.com/grovesNL/glow) | 0.17.0 | MIT OR Apache-2.0 | OpenGL backend used by egui-baseview |
+| [CLAP](https://github.com/free-audio/clap) | 1.2.10 (wrapper) / ABI via nice-plug's `clap-sys` 0.5.0 | MIT | C ABI |
 | [clap-wrapper](https://github.com/free-audio/clap-wrapper) | v0.17.0 | MIT | CLAP → VST3 / AUv2 |
 | [VST3 SDK](https://github.com/steinbergmedia/vst3sdk) | v3.8.0_build_66 (3.8.0) | MIT | VST3 wrapper only |
 | [AudioUnitSDK](https://github.com/apple/AudioUnitSDK) | AudioUnitSDK-1.1.0 | Apache-2.0 | AUv2 wrapper only |
@@ -21,25 +23,19 @@ licensed stack:
 | [Inter](https://github.com/rsms/inter) | 4.1 (`assets/fonts/Inter-Regular.ttf`) | OFL-1.1 | Editor text |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | 2.304 (`assets/fonts/JetBrainsMono-Regular.ttf`) | OFL-1.1 | Editor wordmark, numbers and overline labels |
 | [rfd](https://github.com/PolyMeilex/rfd) | 0.18.0 | MIT | Native file dialog for Load file… |
+| [tracing-subscriber](https://github.com/tokio-rs/tracing) | 0.3.24 | MIT | Logging dispatch enabled by nice-plug's `tracing-subscriber` feature |
 
-`vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
-`default-features = false` and this crate does not implement `Vst3Plugin`.
-`nf-eq`, `nf-profile` and `nf-target` are the workspace's own
+The native nice-plug VST3 exporter is **not** linked: `nice-plug` is built with
+`default-features = false`, the `vst3` feature stays off, and this crate does
+not implement `Vst3Plugin`. VST3 and AUv2 are produced by clap-wrapper from the
+CLAP. `nf-eq`, `nf-profile` and `nf-target` are the workspace's own
 AGPL-3.0-only crates.
 
-## Modifications to nih-plug
+nice-plug 0.4.2 is used from crates.io without local patches. Upstream 0.4.0
+includes the malformed-state length protection and the host parameter rescan
+after a state change. egui 0.37 is used from crates.io unchanged.
 
-Neutrafi vendors only the `nih_plug` crate and its `nih_plug_derive` path
-dependency from the pinned revision. Two local changes in
-`src/wrapper/clap/wrapper.rs` fix CLAP state loading: the state length prefix is
-capped and read in bounded chunks before allocation, and a successful state
-load requests a host parameter rescan. The exact diff, provenance and update
-procedure are in
-[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
-All other vendored files are unchanged; the upstream ISC licence text is
-reproduced below and in `rust/third_party/nih-plug/LICENSE`.
-
-## ISC — nih-plug
+## ISC — nice-plug
 
 ```text
 ISC License
@@ -76,6 +72,7 @@ Copyright holders of the MIT-licensed components:
 - `clap-sys`: Copyright (c) 2021 Micah Johnston and contributors
 - rfd: Copyright (c) 2022 Bartłomiej Maryńczak
 - egui/epaint: Copyright (c) 2018-2024 Emil Ernerfeldt and contributors
+- tracing-subscriber: Copyright (c) 2019 Tokio Contributors
 - egui-baseview: Copyright (c) 2022 Billy Messenger
 - baseview: Copyright (c) 2015-2022 RustAudio contributors
 - glow: Copyright (c) 2018 Joshua Groves and contributors

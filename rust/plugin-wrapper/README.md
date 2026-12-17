@@ -1,7 +1,7 @@
 # VST3 + AUv2 wrappers
 
 This directory contains only the `clap-wrapper` build. The plugin itself is
-`rust/crates/nf-plugin`, a nih-plug CLAP.
+`rust/crates/nf-plugin`, a nice-plug CLAP.
 
 ```sh
 cd ..

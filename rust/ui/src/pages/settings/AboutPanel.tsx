@@ -5,7 +5,7 @@ import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 /** Components shipped with, or built into, Neutrafi, with their licences. */
 const THIRD_PARTY: ReadonlyArray<{ name: string; licence: string; used: string }> = [
-  { name: 'nih-plug', licence: 'ISC', used: 'Plugin framework (bundled)' },
+  { name: 'nice-plug', licence: 'ISC', used: 'Plugin framework (bundled)' },
   { name: 'clap-wrapper', licence: 'MIT', used: 'Wraps the plugin as VST3 and AU' },
   { name: 'VST3 SDK (3.8 or newer)', licence: 'MIT', used: 'VST3 plugin format' },
   { name: 'AudioUnitSDK', licence: 'Apache-2.0', used: 'AU plugin format' },

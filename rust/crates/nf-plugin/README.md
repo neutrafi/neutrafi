@@ -1,8 +1,8 @@
 # Neutrafi Monitor Correction
 
 `nf-plugin` is the DAW monitor-correction plugin: a stereo CLAP built on
-[nih-plug](https://github.com/robbert-vdh/nih-plug) that reuses the filter model
-and RBJ coefficients from [`nf-eq`](../nf-eq/src/lib.rs).
+[nice-plug](https://codeberg.org/RustAudio/nice-plug) 0.4 from crates.io that
+reuses the filter model and RBJ coefficients from [`nf-eq`](../nf-eq/src/lib.rs).
 
 The public product name is **Neutrafi Monitor Correction**. It intentionally
 contains no "VST": VST3 is a descriptive format name only, and no VST logo is
@@ -12,31 +12,32 @@ used. AAX and JUCE are out of scope for v1.
 
 | Format | How it is produced | Status |
 |---|---|---|
-| **CLAP** | Native `nih_export_clap!` | Built and validated |
+| **CLAP** | Native `nice_export_clap!` | Built and validated |
 | **VST3** | `clap-wrapper` v0.17.0 over the CLAP, VST3 SDK 3.8.0 | Built and pluginval-clean |
 | **AUv2** | `clap-wrapper` v0.17.0 over the CLAP, AudioUnitSDK 1.1.0 | Built and `auval`-clean |
 | AAX / AUv3 / standalone | — | Out of v1 scope |
 
-nih-plug's **native VST3 export is deliberately disabled**. That exporter links
-`vst3-sys` (GPL-3.0) and would duplicate the wrapper path. The shipping stack
-is: nih-plug (ISC) → CLAP → clap-wrapper (MIT) → VST3 SDK ≥ 3.8.0 (MIT) and
-AudioUnitSDK (Apache-2.0). `nih_plug` is therefore declared with
-`default-features = false` in `Cargo.toml`.
+nice-plug's **native VST3 export is deliberately disabled**: the `vst3`
+feature stays off and the clap-wrapper path is kept by choice. The shipping
+stack is: nice-plug (ISC) → CLAP → clap-wrapper (MIT) → VST3 SDK ≥ 3.8.0 (MIT)
+and AudioUnitSDK (Apache-2.0). `nice-plug` is declared with
+`default-features = false` and enables only the `editor` and
+`tracing-subscriber` features in `Cargo.toml`.
 
 ## Editor
 
 The plugin has a single-panel, resizable editor (decision 12) built with
-**`nih_plug_egui`** from the same pinned nih-plug revision. The window opens at
+**`nice-plug-egui`** 0.6.0 from crates.io and egui 0.37. The window opens at
 760 × 480 and can be resized down to 600 × 360; it never scrolls horizontally.
 
-**Why egui and not Vizia.** Both adapters live in the pinned nih-plug
-repository and both are permissively licensed. egui was chosen because the
-response graph is custom immediate-mode painting, egui needs no external style
-runtime or asset bundle, and its dependency tree (egui/epaint MIT OR
-Apache-2.0, egui-baseview MIT, baseview MIT OR Apache-2.0) is pinned in
-`rust/Cargo.lock` and builds offline once fetched. Vizia would add a much
-larger style/animation tree for a panel that does not need it.
-`nih_plug_egui` itself is ISC, like nih-plug.
+**Why egui and not Iced.** Both adapters live in the nice-plug repository and
+both are permissively licensed. egui was chosen because the response graph is
+custom immediate-mode painting, egui needs no external style runtime or asset
+bundle, and its dependency tree (egui/epaint MIT OR Apache-2.0, egui-baseview
+MIT, baseview MIT OR Apache-2.0) is pinned in `rust/Cargo.lock` and builds
+offline once fetched. Iced
+would add a much larger style/animation tree for a panel that does not need
+it. `nice-plug-egui` itself is ISC, like nice-plug.
 
 The layout is a header (wordmark,
 desktop-profile picker, Correction switch, hold-to-bypass, output meter and
@@ -158,9 +159,9 @@ At 0 % topology 1 is the uncorrected input and topology 2 is the corrected
 signal; at 100 % the two differ only by the pre-split merged-gain approximation.
 
 Every save writes the persisted field `processing-topology` (currently `2`).
-Sessions saved before the field existed have no key; nih-plug leaves the field
+Sessions saved before the field existed have no key; nice-plug leaves the field
 at its default, so they load as topology 2. Topology 1 cannot be recovered from
-saved state: the `profile-settings` and `correction-json` keys and the nih-plug
+saved state: the `profile-settings` and `correction-json` keys and the nice-plug
 state `version` (which is `P::VERSION`, `0.1.0` in every build) are the same
 before and after the split. No migration is attempted, so pre-split sessions
 with partial dry/wet keep rendering as topology 2.
@@ -168,7 +169,7 @@ with partial dry/wet keep rendering as topology 2.
 ## Correction state
 
 There is no "path" parameter. The correction is a portable JSON document stored
-with the plugin state (nih-plug `#[persist = "correction-json"]`), so a session
+with the plugin state (nice-plug `#[persist = "correction-json"]`), so a session
 reopens on another machine without sidecar files. The default is flat. A
 document looks like this:
 
@@ -290,7 +291,7 @@ warn when systemwide is active on another device. It is documented at the top
 of `src/profile.rs`. `outputDeviceUid` is parsed and exposed in the
 status/editor snapshot, but is not matched yet.
 
-**Host-visible text.** nih-plug has no arbitrary read-only text parameter, so
+**Host-visible text.** nice-plug has no arbitrary read-only text parameter, so
 the profile name, state, warnings and error detail are exposed through
 `MonitorCorrection::profile_status()` and the editor snapshot, not as a host
 parameter. The worker publishes them when they change.
@@ -397,42 +398,27 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 77 passed, 1 ignored (headless PNG render) (correction/tone split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
+| `cargo test -p nf-plugin` | 137 passed, 2 ignored (headless PNG render, release-only stress sweep) (correction/tone split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --all-targets -- -D warnings` | clean (also fixed the pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98) |
-| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | **34 passed, 0 failed, 0 warnings, 10 skipped** (was 30 / 4 / 10 before the vendored nih-plug patches) |
+| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | last run before the nice-plug port: **34 passed, 0 failed, 0 warnings, 10 skipped** |
 | `pluginval --validate ".../Neutrafi Monitor Correction.vst3" --strictness-level 5 --skip-gui-tests` | SUCCESS |
 | `auval -v aufx mcor OpVo` | AU VALIDATION SUCCEEDED after the deep ad-hoc signature; manufacturer `OpVo`, subtype `mcor`, type `aufx` |
 
-The four previously failing `clap-validator` tests now pass:
-
-- `state-reproducibility-basic`, `-binary` and `-buffered` pass because the
-  patched `ext_state_load` posts `Task::RescanParamValues` after a successful
-  state load.
-- `state-invalid-random` passes because the patched `ext_state_load` rejects a
-  length prefix above 64 MiB and reads the payload in bounded chunks instead of
-  trusting it for `Vec::with_capacity()`.
-
 ### State load safety
 
-The fixes live in the vendored nih-plug copy under
-`rust/third_party/nih-plug/` (upstream ISC, pinned to
-`de421011f41a6d10fc8c7a6084e4f4dee0143683`), wired through the `[patch]` section
-in `rust/Cargo.toml`:
+The CLAP state-loading protections are upstream in nice-plug 0.4.0:
 
-1. `Wrapper::ext_state_load` validates the 8-byte length prefix against
-   `MAX_STATE_BYTES` (64 MiB) and reads the payload in 64 KiB chunks. CLAP
-   streams have no size query, so the chunked read also prevents a corrupt but
-   in-range prefix from allocating the full buffer before any bytes arrive.
-2. After a successful `set_state_inner`, it schedules
-   `Task::RescanParamValues` so hosts invalidate their cached parameter values.
+1. `Wrapper::ext_state_load` rejects a length prefix above `MAX_STATE_BYTES`
+   (256 MiB) and uses `try_reserve_exact`, so a malformed stream cannot force
+   an unbounded allocation.
+2. `Wrapper::set_state_inner` posts `Task::StateChanged`, whose CLAP handler
+   calls `host_params.rescan(CLAP_PARAM_RESCAN_VALUES)` so hosts invalidate
+   their cached parameter values.
 
-The exact diff, provenance, omitted upstream crates (~1.1 MiB vendored of a
-6.7 MiB checkout) and the update procedure are in
-[`rust/third_party/nih-plug/PATCHES.md`](../../third_party/nih-plug/PATCHES.md).
-This crate also keeps its own defense-in-depth caps: `correction.rs` rejects correction JSON
-above 64 KiB and `profile.rs` rejects profile selection JSON above 4 KiB and
-profile documents above 1 MiB before parsing.
+This crate also keeps its own defense-in-depth caps: `correction.rs` rejects
+correction JSON above 64 KiB and `profile.rs` rejects profile selection JSON
+above 4 KiB and profile documents above 1 MiB before parsing.
 
 The 10 skipped tests are for MIDI/note/GUI features this effect does not
 implement.
@@ -467,7 +453,7 @@ implement.
 - No built-in correction/headphone profiles; v1 is import-only.
 - Wrappers are macOS-only in this build; no universal binary, notarisation or
   installer. The CLAP itself is portable.
-- AAX and JUCE are intentionally absent; nih-plug's `vst3-sys` exporter is
+- AAX and JUCE are intentionally absent; nice-plug's native VST3 exporter is
   intentionally not built.
 - AU/VST3 wrappers need a deep ad-hoc (or Developer ID) signature on current
   macOS.
@@ -477,16 +463,18 @@ implement.
 The plugin is **AGPL-3.0-only**, like the rest of Neutrafi. Third-party
 licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md):
 
-- nih-plug and `nih_plug_egui` — ISC, from the same pinned revision; `nih_plug`
-  is **vendored and locally patched** at `rust/third_party/nih-plug` (see
-  `PATCHES.md`); the ISC notice is included in `THIRD_PARTY_NOTICES.md`
-- egui / epaint — MIT OR Apache-2.0; egui-baseview, baseview — MIT / MIT OR
-  Apache-2.0; GL and windowing transitives are pinned in `rust/Cargo.lock`
-- CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys`, rfd - MIT
+- nice-plug, nice-plug-core, nice-plug-derive, nice-log, `nice-plug-egui` and
+  `nice-plug-xtask` — ISC, from crates.io; the ISC notice is included in
+  `THIRD_PARTY_NOTICES.md`
+- egui / epaint 0.37 — MIT OR Apache-2.0; egui-baseview 0.9, baseview 0.4 —
+  MIT / MIT OR Apache-2.0; GL and windowing transitives are pinned in
+  `rust/Cargo.lock`
+- CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys`, rfd,
+  tracing-subscriber - MIT
 - AudioUnitSDK — Apache-2.0
 - Inter and JetBrains Mono - OFL-1.1; the bundled `assets/fonts/*-OFL.txt`
   texts sit beside the font files
-- `vst3-sys` (GPL-3.0) — **not linked**
+- The native nice-plug VST3 exporter — **not linked**
 
 **VST is a trademark of Steinberg Media Technologies GmbH.** No VST logo is
 used and "VST3" appears only as a descriptive format name.
