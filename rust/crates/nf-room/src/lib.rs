@@ -73,7 +73,8 @@ pub use image_source::{
     SPEED_OF_SOUND_M_S,
 };
 pub use import::{
-    import_rew_file, import_wav_ir, parse_rew_text, ImportError, ImportedIr, RewExport,
+    import_rew_file, import_wav_channels, import_wav_ir, parse_rew_text, ImportError, ImportedIr,
+    ImportedWav, RewExport,
 };
 pub use loudness::{k_weighting_db, loudness_offset_db, pink_loudness_db, LoudnessError};
 pub use mic::{MicCalibration, MicError, MicPoint, MicPolarity};

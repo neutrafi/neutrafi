@@ -23,6 +23,24 @@ pub struct ImportedIr {
     pub duration_s: f64,
 }
 
+/// Longest WAV accepted for import.
+pub const MAX_WAV_SECONDS: f64 = 60.0;
+
+/// A mono or stereo WAV file imported without normalisation.
+#[derive(Clone, Debug)]
+pub struct ImportedWav {
+    /// Native sample rate from the file.
+    pub sample_rate: u32,
+    /// One sample vector per channel, in file channel order.
+    pub channels: Vec<Vec<f64>>,
+    /// File name only; absolute paths are not stored in profiles.
+    pub source: String,
+    /// Largest absolute sample (no normalisation was applied).
+    pub peak: f64,
+    /// Duration in seconds.
+    pub duration_s: f64,
+}
+
 /// One point of a REW text export.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RewPoint {
@@ -60,6 +78,30 @@ impl RewExport {
 /// Integer PCM is scaled by `2^(bits-1)`; IEEE float is used as-is. Multichannel
 /// files, unsupported sample formats and empty files are rejected.
 pub fn import_wav_ir(path: impl AsRef<Path>) -> Result<ImportedIr, ImportError> {
+    let imported = import_wav_channels(path)?;
+    if imported.channels.len() != 1 {
+        return Err(ImportError::NotMono(imported.channels.len() as u16));
+    }
+    let samples = imported
+        .channels
+        .into_iter()
+        .next()
+        .expect("checked one channel");
+    Ok(ImportedIr {
+        sample_rate: imported.sample_rate,
+        samples,
+        source: imported.source,
+        peak: imported.peak,
+        duration_s: imported.duration_s,
+    })
+}
+
+/// Read a mono or stereo WAV file into per-channel sample vectors.
+///
+/// Integer PCM is scaled by `2^(bits-1)`; IEEE float is used as-is. More than
+/// two channels, unsupported sample formats, empty files and non-finite
+/// samples are rejected.
+pub fn import_wav_channels(path: impl AsRef<Path>) -> Result<ImportedWav, ImportError> {
     let path = path.as_ref();
     let source = path
         .file_name()
@@ -68,10 +110,14 @@ pub fn import_wav_ir(path: impl AsRef<Path>) -> Result<ImportedIr, ImportError> 
         .to_string();
     let reader = hound::WavReader::open(path)?;
     let spec = reader.spec();
-    if spec.channels != 1 {
-        return Err(ImportError::NotMono(spec.channels));
+    if spec.channels == 0 || spec.channels > 2 {
+        return Err(ImportError::TooManyChannels(spec.channels));
     }
-    let samples: Vec<f64> = match (spec.sample_format, spec.bits_per_sample) {
+    // Read whole into memory: refuse a long file (a music track picked by mistake) up front.
+    if f64::from(reader.duration()) > f64::from(spec.sample_rate) * MAX_WAV_SECONDS {
+        return Err(ImportError::TooLong(MAX_WAV_SECONDS));
+    }
+    let interleaved = match (spec.sample_format, spec.bits_per_sample) {
         (hound::SampleFormat::Float, 32) => read_scaled::<f32>(reader, 1.0)?,
         (hound::SampleFormat::Int, bits @ 1..=32) => {
             let scale = 2.0_f64.powi(i32::from(bits) - 1);
@@ -81,22 +127,31 @@ pub fn import_wav_ir(path: impl AsRef<Path>) -> Result<ImportedIr, ImportError> 
             return Err(ImportError::UnsupportedSampleFormat { format, bits });
         }
     };
-    if samples.is_empty() {
+    if interleaved.is_empty() {
         return Err(ImportError::EmptyWav);
     }
-    if samples.iter().any(|sample| !sample.is_finite()) {
+    if interleaved.iter().any(|sample| !sample.is_finite()) {
         return Err(ImportError::NonFiniteWav);
     }
-    let peak = samples
+    let channel_count = usize::from(spec.channels);
+    if interleaved.len() % channel_count != 0 {
+        return Err(ImportError::IncompleteFrame);
+    }
+    let mut channels: Vec<Vec<f64>> = vec![Vec::new(); channel_count];
+    for (index, sample) in interleaved.iter().enumerate() {
+        channels[index % channel_count].push(*sample);
+    }
+    let peak = interleaved
         .iter()
         .map(|sample| sample.abs())
         .fold(0.0, f64::max);
-    Ok(ImportedIr {
+    let frames = interleaved.len() / channel_count;
+    Ok(ImportedWav {
         sample_rate: spec.sample_rate,
-        duration_s: samples.len() as f64 / f64::from(spec.sample_rate),
-        samples,
+        channels,
         source,
         peak,
+        duration_s: frames as f64 / f64::from(spec.sample_rate),
     })
 }
 
@@ -240,6 +295,8 @@ pub enum ImportError {
     Wav(#[from] hound::Error),
     #[error("expected a mono WAV impulse response (got {0} channels)")]
     NotMono(u16),
+    #[error("expected a mono or stereo WAV impulse response (got {0} channels)")]
+    TooManyChannels(u16),
     #[error("unsupported WAV sample format {format:?} with {bits} bits")]
     UnsupportedSampleFormat {
         format: hound::SampleFormat,
@@ -249,6 +306,10 @@ pub enum ImportError {
     EmptyWav,
     #[error("WAV file contains a non-finite sample")]
     NonFiniteWav,
+    #[error("WAV file has an incomplete sample frame")]
+    IncompleteFrame,
+    #[error("WAV file is longer than {0} s; an impulse response is a few seconds")]
+    TooLong(f64),
     #[error("unsupported format: {0}")]
     UnsupportedFormat(String),
     #[error("response file needs at least 2 points (got {0})")]
@@ -389,6 +450,30 @@ mod tests {
             writer.finalize().unwrap();
         }
         assert!(matches!(import_wav_ir(&path), Err(ImportError::NotMono(2))));
+        std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn rejects_a_wav_longer_than_the_limit() {
+        let path = temp_path("long");
+        {
+            // 61 s at 100 Hz keeps the file tiny.
+            let spec = hound::WavSpec {
+                channels: 1,
+                sample_rate: 100,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            };
+            let mut writer = hound::WavWriter::create(&path, spec).unwrap();
+            for _ in 0..6_100 {
+                writer.write_sample(0_i16).unwrap();
+            }
+            writer.finalize().unwrap();
+        }
+        assert!(matches!(
+            import_wav_channels(&path),
+            Err(ImportError::TooLong(limit)) if limit == MAX_WAV_SECONDS
+        ));
         std::fs::remove_file(&path).unwrap();
     }
 
