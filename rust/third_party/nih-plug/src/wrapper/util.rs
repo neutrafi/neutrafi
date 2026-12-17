@@ -99,17 +99,11 @@ pub fn clamp_output_event_timing(timing: u32, total_buffer_len: u32) -> u32 {
 }
 
 /// Set up the logger so that the `nih_*!()` logging and assertion macros log output to a
-/// centralized location and panics also get written there. By default this logs to STDERR. If a
-/// Windows debugger is attached, then messages will be sent there instead. This uses
-/// [NIH-log](https://github.com/robbert-vdh/nih-log). See the readme there for more information.
+/// centralized location and panics also get written there. By default this logs to STDERR.
 ///
-/// In short, NIH-log's behavior can be controlled by setting the `NIH_LOG` environment variable to:
-///
-/// - `stderr`, in which case the log output always gets written to STDERR.
-/// - `windbg` (only on Windows), in which case the output always gets logged using
-///   `OutputDebugString()`.
-/// - A file path, in which case the output gets appended to the end of that file which will be
-///   created if necessary.
+/// Neutrafi: this uses `env_logger` instead of NIH-log, which depends on the unmaintained `atty`.
+/// Setting the `NIH_LOG` environment variable to a file path appends the output to that file,
+/// which will be created if necessary. `NIH_LOG=stderr` or an unset variable logs to STDERR.
 pub fn setup_logger() {
     let log_level = if cfg!(debug_assertions) {
         log::LevelFilter::Trace
@@ -117,22 +111,28 @@ pub fn setup_logger() {
         log::LevelFilter::Info
     };
 
-    let logger_builder = nih_log::LoggerBuilder::new(log_level)
-        .filter_module("cosmic_text::buffer")
-        .filter_module("cosmic_text::shape")
-        .filter_module("selectors::matching");
-
-    // Always show the module in debug builds, makes it clearer where messages are coming from and
-    // it helps set up filters
-    #[cfg(debug_assertions)]
-    let logger_builder = logger_builder.always_show_module_path();
+    let mut logger_builder = env_logger::Builder::new();
+    logger_builder
+        .filter_level(log_level)
+        .filter_module("cosmic_text::buffer", log::LevelFilter::Off)
+        .filter_module("cosmic_text::shape", log::LevelFilter::Off)
+        .filter_module("selectors::matching", log::LevelFilter::Off);
 
     // In release builds there are some more logging messages from libraries that are not relevant
     // to the end user that can be filtered out
     #[cfg(not(debug_assertions))]
-    let logger_builder = logger_builder.filter_module("cosmic_text::font::system::std");
+    logger_builder.filter_module("cosmic_text::font::system::std", log::LevelFilter::Off);
 
-    let logger_set = logger_builder.build_global().is_ok();
+    if let Some(path) = std::env::var_os("NIH_LOG").filter(|path| path != "stderr") {
+        match std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            Ok(file) => {
+                logger_builder.target(env_logger::Target::Pipe(Box::new(file)));
+            }
+            Err(err) => eprintln!("Could not open the NIH_LOG file {path:?}: {err}"),
+        }
+    }
+
+    let logger_set = logger_builder.try_init().is_ok();
     if logger_set {
         log_panics();
     }

@@ -14,7 +14,7 @@ upstream [`LICENSE`](LICENSE) is included unchanged.
 | Crates vendored | `nih_plug` (this directory) and path dependency `nih_plug_derive/` |
 | Not vendored | `nih_plug_egui`, `nih_plug_iced`, `nih_plug_vizia`, `nih_plug_xtask`, `cargo_nih_plug`, `xtask`, `plugins/`, examples, CI and lockfile |
 | Vendored size | ~1.1 MiB (73 files) |
-| Local changes | `src/wrapper/clap/wrapper.rs` (two fixes below) and `Cargo.toml` (drop the upstream `[workspace]` and `[profile.*]` sections so this crate can be a workspace member) |
+| Local changes | `src/wrapper/clap/wrapper.rs` (two fixes below), `src/wrapper/util.rs` (logger below) and `Cargo.toml` (drop the upstream `[workspace]` and `[profile.*]` sections so this crate can be a workspace member) |
 
 `rust/xtask` still consumes `nih_plug_xtask` from the pinned git revision; that
 crate contains no state-loading code. The local replacement is wired in
@@ -47,6 +47,15 @@ state extension did not. The validator's `state-reproducibility-*` tests failed
 with cached values that changed "without a rescan request".
 
 The fix posts `Task::RescanParamValues` after a successful `set_state_inner`.
+
+## Fix 3 — log with env_logger instead of NIH-log
+
+Upstream logs through `nih_log` 0.3.1, which depends on `atty`. `atty` is
+unmaintained and has an unaligned-read advisory with no patched release
+(RUSTSEC-2021-0145). `setup_logger()` now builds an `env_logger` logger with
+the same level and module filters. Output goes to STDERR, or is appended to the
+file `NIH_LOG` names. The `windbg` target of NIH-log is gone, and module paths
+are always shown.
 
 ## Exact diff
 
@@ -128,5 +137,5 @@ The fix posts `Task::RescanParamValues` after a successful `set_state_inner`.
 1. Fetch the new upstream revision and copy `src/`, `nih_plug_derive/`,
    `Cargo.toml` and `LICENSE` into this directory.
 2. Remove `[workspace]` and the `[profile.*]` sections from `Cargo.toml`.
-3. Re-apply the two edits above (or rebase the upstream PR).
+3. Re-apply the edits above (or rebase the upstream PR).
 4. Run `cargo test -p nf-plugin`, both validator suites, and update this file.

@@ -54,7 +54,8 @@ clap-sys = {  git = "https://github.com/micahrj/clap-sys.git", rev = "25d7f53fdb
 crossbeam = "0.8"
 log = { version = "0.4", features = ["std", "release_max_level_info"] }
 midi-consts = "0.1"
-nih_log = "0.3.1"
+# Neutrafi: env_logger replaces nih_log, which depends on the unmaintained atty.
+env_logger = { version = "0.11", default-features = false }
 parking_lot = "0.12"
 raw-window-handle = "0.5"
 serde = { version = "1.0", features = ["derive"] }
