@@ -123,8 +123,9 @@ export function AppShell({
         Skip to main content
       </a>
 
-      {/* On macOS the title bar is transparent (titleBarStyle Overlay): the
-          header is the drag area and makes room for the traffic lights. */}
+      {/* On macOS the transparent title bar overlays the header: the header
+          is the drag area and makes room for the real traffic lights. The
+          system title bar sits above the header instead, with no inset. */}
       <header className="nf-titlebar shrink-0 px-5 pt-3" data-tauri-drag-region>
         {/* Tabs centre on the row between the traffic lights and the right
             edge (design 28: window centre + 40) and give way to the tools. */}

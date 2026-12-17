@@ -76,14 +76,24 @@ describe('header and preview helpers', () => {
       left: 86,
       right: 118,
     })
+    expect(headerInsets('mac', ['close', 'minimize', 'maximize'], [])).toEqual({
+      left: 96,
+      right: 20,
+    })
+    expect(headerInsets('mac', [], ['minimize', 'maximize', 'close'])).toEqual({
+      left: 20,
+      right: 96,
+    })
+    expect(headerInsets('mac', [], [])).toEqual({ left: 20, right: 20 })
   })
 
-  it('only shows a preview frame with ?frame=win|linux and never on macOS', () => {
+  it('uses the overlay frame on macOS only inside the desktop app', () => {
     expect(resolveFrameTarget(false, 'linux', 'main', '')).toBeNull()
     expect(resolveFrameTarget(false, 'linux', 'main', '?platform=win')).toBeNull()
     expect(resolveFrameTarget(false, 'linux', 'main', '?frame=win')).toBe('win')
     expect(resolveFrameTarget(false, 'linux', 'main', '?frame=linux')).toBe('linux')
-    expect(resolveFrameTarget(true, 'mac', 'main', '?frame=win')).toBeNull()
+    expect(resolveFrameTarget(true, 'mac', 'main', '?frame=win')).toBe('mac')
+    expect(resolveFrameTarget(true, 'mac', 'popover', '')).toBeNull()
     expect(resolveFrameTarget(true, 'win', 'main', '')).toBe('win')
     expect(resolveFrameTarget(true, 'linux', 'main', '')).toBe('linux')
     expect(resolveFrameTarget(true, 'linux', 'popover', '')).toBeNull()

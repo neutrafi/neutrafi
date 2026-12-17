@@ -161,15 +161,45 @@ describe('WindowControls', () => {
 
   it('renders nothing on macOS and in the plain browser preview', async () => {
     setup('mac')
-    render(<WindowControls />)
+    await renderControls()
     expect(screen.queryByRole('button')).toBeNull()
-    expect(chromeApi.getWindowChromeState).not.toHaveBeenCalled()
+    expect(chromeApi.getWindowChromeState).toHaveBeenCalled()
+    expect(document.documentElement.dataset.frame).toBeUndefined()
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-left')).toBe('20px')
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-right')).toBe(
+      '96px',
+    )
 
     cleanup()
     state.isTauri = false
     setup('linux')
     render(<WindowControls />)
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('reserves the side with the buttons on macOS and clears both for the system title bar', async () => {
+    setup('mac')
+    chromeApi.getWindowChromeState.mockResolvedValue(
+      stateFor(['close', 'minimize', 'maximize'], []),
+    )
+    await renderControls()
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-left')).toBe('96px')
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-right')).toBe(
+      '20px',
+    )
+
+    cleanup()
+    chromeApi.getWindowChromeState.mockResolvedValue({
+      title_bar: 'system' as const,
+      policy: 'left' as const,
+      left: [],
+      right: [],
+    })
+    await renderControls()
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-left')).toBe('20px')
+    expect(document.documentElement.style.getPropertyValue('--nf-titlebar-inset-right')).toBe(
+      '20px',
+    )
   })
 
   it('shows the preview frame from ?frame= with buttons that do nothing', () => {

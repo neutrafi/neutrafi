@@ -128,7 +128,17 @@ export function WindowControls() {
 
   useLayoutEffect(() => {
     const root = document.documentElement
-    if (!frame || !chrome || chrome.title_bar !== 'neutrafi') return
+    if (!frame || !chrome) return
+    if (frame === 'mac') {
+      const insets = headerInsets(frame, chrome.left, chrome.right)
+      root.style.setProperty('--nf-titlebar-inset-left', `${insets.left}px`)
+      root.style.setProperty('--nf-titlebar-inset-right', `${insets.right}px`)
+      return () => {
+        root.style.removeProperty('--nf-titlebar-inset-left')
+        root.style.removeProperty('--nf-titlebar-inset-right')
+      }
+    }
+    if (chrome.title_bar !== 'neutrafi') return
     root.dataset.frame = frame
     root.dataset.windowFocused = focused ? 'true' : 'false'
     root.dataset.windowMaximized = maximized ? 'true' : 'false'
@@ -144,7 +154,7 @@ export function WindowControls() {
     }
   }, [frame, chrome, maximized, focused])
 
-  if (!frame || !chrome || chrome.title_bar !== 'neutrafi') return null
+  if (!frame || !chrome || frame === 'mac' || chrome.title_bar !== 'neutrafi') return null
   if (chrome.left.length === 0 && chrome.right.length === 0) return null
 
   const act = (kind: WindowButtonId) => {

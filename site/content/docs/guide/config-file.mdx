@@ -64,7 +64,7 @@ priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builti
 | `title_bar` | `"neutrafi"` | `"neutrafi"`, `"system"` |
 | `buttons` | `"auto"` | `"auto"`, `"left"`, `"right"` |
 
-`"neutrafi"` draws Neutrafi's own title bar on Windows and Linux; `"system"` keeps the operating system's title bar and hides our buttons. `buttons` places minimise, maximise and close: `"left"` or `"right"` puts all three on that side, and `"auto"` puts them on the right on Windows and follows the desktop's `gtk-decoration-layout` on Linux (minimise, maximise, close on the right when unset). On the left the close button is the one nearest the corner. `buttons` has no effect while `title_bar = "system"`. Changes from this file or Settings › Appearance apply at once; macOS keeps its current title bar for now.
+`"neutrafi"` uses the app header as the title bar: on Windows and Linux it draws our own minimise, maximise and close buttons, and on macOS the real window buttons sit inside the header. `"system"` keeps the operating system's title bar and hides our buttons. `buttons` places minimise, maximise and close: `"left"` or `"right"` puts all three on that side, and `"auto"` puts them on the left on macOS, on the right on Windows and follows the desktop's `gtk-decoration-layout` on Linux (minimise, maximise, close on the right when unset). On the left the close button is the one nearest the corner; on the right it is nearest the right corner. On macOS `"right"` keeps the real buttons in the mirrored order, so close is nearest the right corner. `buttons` has no effect while `title_bar = "system"`. Changes from this file or the Appearance page in Settings apply at once.
 
 ### `[volume_keys]`
 

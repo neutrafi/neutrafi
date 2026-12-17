@@ -17,7 +17,9 @@ and the tab capsule stays centred between the brand and the tools. `[window]`
 with `title_bar = "neutrafi" | "system"` and `buttons = "auto" | "left" | "right"`
 chooses our title bar or the system one and the button side; `auto` follows
 `gtk-decoration-layout` on Linux, `title_bar = "system"` restores today's
-Windows and Linux header, and macOS keeps its Overlay title bar for now.
+header on Windows and Linux, and macOS uses its real Overlay title bar with
+the real window buttons on the left or mirrored on the right, or a system title
+bar above the header.
 
 **Modes.** Light and dark are authored peers and follow
 `prefers-color-scheme` when the preference is `system`. The preference is stored

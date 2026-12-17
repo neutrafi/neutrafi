@@ -3,7 +3,7 @@ import { resolvePreviewFrame } from './platform'
 import type { TitleBarValue, WindowButtonsValue, WindowConfig } from './configTypes'
 
 export type WindowButtonId = 'minimize' | 'maximize' | 'close'
-export type WindowChromeFrame = FramePlatform
+export type WindowChromeFrame = FramePlatform | 'mac'
 
 export interface WindowChromeState {
   title_bar: TitleBarValue
@@ -70,7 +70,7 @@ export function resolveFrameTarget(
 ): WindowChromeFrame | null {
   if (!tauri) return resolvePreviewFrame(search)
   if (view !== 'main') return null
-  return os === 'win' || os === 'linux' ? os : null
+  return os === 'win' || os === 'linux' || os === 'mac' ? os : null
 }
 
 function parsePolicy(value: string | null): WindowButtonsValue {
@@ -102,6 +102,14 @@ export function headerInsets(
   left: ReadonlyArray<WindowButtonId>,
   right: ReadonlyArray<WindowButtonId>,
 ): { left: number; right: number } {
+  if (frame === 'mac') {
+    // The header already has 20 px padding. Three traffic lights and the gap
+    // or two take 76 px more; with no buttons on a side the free side stays.
+    return {
+      left: left.length > 0 ? 96 : 20,
+      right: right.length > 0 ? 96 : 20,
+    }
+  }
   const reserve = (count: number, side: 'left' | 'right') => {
     if (count === 0) return side === 'left' ? 16 : 20
     if (frame === 'win') return count * 46 + 12

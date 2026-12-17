@@ -818,15 +818,18 @@ html {
 }
 
 /* macOS main window: the traffic lights sit inside the header row (Overlay
-   title bar); the brand starts 24 px after them (design 28: x 96). */
+   title bar); the brand starts 24 px after them (design 28: x 96). With
+   buttons on the right the row reserves the right side and uses the free left
+   side; with the system title bar the insets are 20 px and the row is flush. */
 :root[data-os='mac'][data-glass='native'][data-view='main'] .nf-titlebar-row {
-  padding-left: 76px;
+  margin-left: calc(var(--nf-titlebar-inset-left, 96px) - 20px);
+  margin-right: calc(var(--nf-titlebar-inset-right, 20px) - 20px);
 }
 
 /* Windows and Linux own title bar (design 38): 48 px on Windows, 46 px on
-   Linux. data-frame is set only while title_bar = "neutrafi", so the system
-   title bar and macOS keep the header exactly as it is today. The signal strip
-   below is untouched; the row reserves the insets from the side or sides used. */
+   Linux. data-frame is set only while title_bar = "neutrafi" on Windows and
+   Linux; macOS uses its own inset rule above. The signal strip below is
+   untouched; the row reserves the insets from the side or sides used. */
 :root[data-frame] .nf-titlebar {
   padding-top: 0;
 }

@@ -1,16 +1,13 @@
 //! The main window's title bar preferences: one place that turns the
 //! `[window]` config into window decorations and the button layout the UI
-//! draws. macOS title bar behaviour is a separate task; its branch here is a
-//! deliberate no-op.
+//! draws. On macOS the window owns the real traffic lights; the other systems
+//! draw the buttons in the page.
 
 use crate::config::{TitleBarMode, WindowButtons, WindowConfig};
 use serde::{Deserialize, Serialize};
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-use tauri::Emitter;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// The main window has its own button layout that the UI reads and listens to.
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub const WINDOW_CHROME_EVENT: &str = "window://chrome";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,7 +146,6 @@ fn state_for(config: &WindowConfig, gtk_layout: Option<&str>) -> WindowChromeSta
     }
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn emit_state(app: &AppHandle) {
     let config = crate::config::manager(app).config().window;
     let state = state_for(&config, current_gtk_layout().as_deref());
@@ -237,9 +233,30 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
     }
     #[cfg(target_os = "macos")]
     {
-        // macOS keeps its current title bar for now. The real macOS title bar
-        // behaviour is built in a separate task; this is the one place it will go.
-        let _ = (window, config);
+        let system = config.title_bar == TitleBarMode::System;
+        let right = !system && config.buttons == WindowButtons::Right;
+        let apply = move |window: tauri::WebviewWindow, system: bool, right: bool| {
+            extern "C" {
+                fn nf_window_chrome_apply(
+                    window: *mut std::ffi::c_void,
+                    system_title_bar: bool,
+                    buttons_right: bool,
+                );
+            }
+            match window.ns_window() {
+                Ok(pointer) => unsafe { nf_window_chrome_apply(pointer, system, right) },
+                Err(error) => eprintln!("Could not update the main window title bar: {error}"),
+            }
+        };
+        extern "C" {
+            fn nf_window_chrome_is_main() -> bool;
+        }
+        if unsafe { nf_window_chrome_is_main() } {
+            apply(window.clone(), system, right);
+        } else {
+            let _ = app.run_on_main_thread(move || apply(window.clone(), system, right));
+        }
+        emit_state(app);
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {

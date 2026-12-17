@@ -254,7 +254,8 @@ function AppearancePanel() {
               </div>
             }
           >
-            Use Neutrafi&apos;s own title bar, or the one your operating system draws.
+            Use Neutrafi&apos;s own title bar, with the window buttons in the header, or the one
+            your operating system draws.
           </Row>
 
           <Row
