@@ -156,7 +156,8 @@ test('runs the simulated demo room through nf-room and saves it', async ({ page 
   await expect(page.getByTestId('design-room')).toContainText('Deviation 100–300 Hz')
   await expect(page.getByTestId('survey-primary')).toBeEnabled()
   await continueTo(page, 'Listen')
-  await continueTo(page, 'Apply')
+  await page.getByTestId('survey-primary').click()
+  await expect(page.getByRole('heading', { level: 1, name: 'All set', exact: true })).toBeVisible()
   await expect(page.getByText('Demo room (simulated)', { exact: true }).first()).toBeVisible()
   await expect(page.getByTestId('demo-verification-skipped')).toContainText(
     'Verification is skipped because the demo room has no seat.',
