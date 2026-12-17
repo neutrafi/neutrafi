@@ -34,6 +34,8 @@ mod test_alloc;
 mod tray;
 mod volume_control;
 mod window_chrome;
+#[cfg(target_os = "windows")]
+mod window_edge;
 mod wired_tracking;
 
 use correction_commands::CorrectionControl;

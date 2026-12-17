@@ -224,8 +224,20 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
     {
         let decorated = config.title_bar == TitleBarMode::System;
         #[cfg(target_os = "windows")]
-        if let Err(error) = window.set_decorations(decorated) {
-            eprintln!("Could not update the main window title bar: {error}");
+        {
+            if let Err(error) = window.set_decorations(decorated) {
+                eprintln!("Could not update the main window title bar: {error}");
+            }
+            // The system title bar keeps Windows' own frame and tao's
+            // undecorated shadow. Our own title bar turns that shadow off:
+            // tao only reserves the invisible resize ring while it is on,
+            // and nothing paints the ring, so the desktop shows through an
+            // 11 px gap around the page. The DWM frame in window_edge then
+            // draws the shadow back outside the window.
+            if let Err(error) = window.set_shadow(decorated) {
+                eprintln!("Could not update the main window shadow: {error}");
+            }
+            crate::window_edge::apply(&window, decorated);
         }
         #[cfg(target_os = "linux")]
         apply_linux_chrome(app, &window, decorated);

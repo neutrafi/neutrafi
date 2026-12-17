@@ -120,3 +120,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A resumed survey draws the measuring rings around the seat that was measured, not at their default positions.
 - After the phone reconnects, live locating keeps the speakers it found and does not ask for the grille holds again.
 - A phone survey no longer picks up the default measurement mic's calibration file.
+- On Windows our own title bar no longer leaves an 11 px see-through gap around the window: the page runs to the window edge, the drop shadow stays outside it and the Mica backdrop behind the page is unchanged.
