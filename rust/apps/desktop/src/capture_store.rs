@@ -334,7 +334,10 @@ fn valid_id(id: &str) -> bool {
 }
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Snapshot used by tests and diagnostics.

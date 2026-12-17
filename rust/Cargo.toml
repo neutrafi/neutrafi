@@ -39,7 +39,7 @@ thiserror = "2"
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 hound = "3"
-sha2 = "0.10"
+sha2 = "0.11"
 nf-eq = { path = "crates/nf-eq" }
 nf-apo = { path = "crates/nf-apo" }
 nf-target = { path = "crates/nf-target" }
