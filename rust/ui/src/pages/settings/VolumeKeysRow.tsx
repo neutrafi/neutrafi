@@ -6,7 +6,7 @@ import { hostOpenSystemSettings } from '@/lib/hostApi'
 import { getMediaKeysStatus, setMediaKeysEnabled, type MediaKeysStatus } from '@/lib/volumeApi'
 import { Row, messageOf } from './SettingsParts'
 
-export function volumeKeysText(status: MediaKeysStatus): string {
+function volumeKeysText(status: MediaKeysStatus): string {
   if (!status.enabled) return 'Off. The volume keys use the system volume and display.'
   if (status.active) return 'On. The volume keys change Neutrafi’s volume and show its display.'
   if (!status.trusted)

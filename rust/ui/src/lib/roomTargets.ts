@@ -14,13 +14,13 @@ import type { ResponsePoint, RoomTarget, RoomTargetPreset } from '@/types'
 export const FINE_TUNE_RANGE_DB = { min: -6, max: 6 } as const
 export const FINE_TUNE_STEP_DB = 0.5
 /** `nf_target::room::DEFAULT_ADAPTIVE_SLOPE` and `ADAPTIVE_SLOPE_RANGE`. */
-export const DEFAULT_ADAPTIVE_SLOPE = -0.7
+const DEFAULT_ADAPTIVE_SLOPE = -0.7
 const ADAPTIVE_SLOPE_RANGE = { min: -1.2, max: -0.3 } as const
 /** `nf_profile::MAX_SAVED_ROOM_TARGETS` and `MAX_SAVED_ROOM_TARGET_NAME_CHARS`. */
 export const MAX_SAVED_TARGETS = 16
 export const MAX_SAVED_TARGET_NAME_CHARS = 64
 
-export const DEFAULT_ROOM_PRESET: RoomTargetPreset = 'livingRoomWarm'
+const DEFAULT_ROOM_PRESET: RoomTargetPreset = 'livingRoomWarm'
 
 /** Card names for labels outside the library (the step meta), from the copy sheet. */
 const PRESET_NAMES: Record<RoomTargetPreset, string> = {

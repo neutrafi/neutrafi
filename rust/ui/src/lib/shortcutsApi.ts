@@ -1,6 +1,6 @@
 import { call, isTauri } from './api'
 
-export interface ShortcutEntry {
+interface ShortcutEntry {
   keys: string
   command: string
   trigger: string
@@ -13,7 +13,7 @@ export interface ShortcutsState {
   shortcuts: ShortcutEntry[]
 }
 
-export const SHORTCUTS_EVENT = 'shortcuts://changed'
+const SHORTCUTS_EVENT = 'shortcuts://changed'
 
 export function getShortcutsState(): Promise<ShortcutsState> {
   return call<ShortcutsState>('shortcuts_state')

@@ -7,7 +7,7 @@
  */
 import type { CheckSettings } from '../types'
 
-export type TranslationProvenance = 'built-in' | 'your-file'
+type TranslationProvenance = 'built-in' | 'your-file'
 
 export interface TranslationDevice {
   id: string

@@ -33,7 +33,7 @@ export const SHORTCUT_CHOICES: ReadonlyArray<ShortcutChoiceOption> = [
   { value: 'open', label: 'Open Neutrafi' },
 ]
 
-export interface ShortcutTarget {
+interface ShortcutTarget {
   id: string
   name: string
 }
@@ -129,12 +129,12 @@ function splitCommand(text: string): string[] | null {
   return words
 }
 
-export interface ParsedShortcutCommand {
+interface ParsedShortcutCommand {
   choice: ShortcutChoice
   target?: string
 }
 
-export function parseShortcutCommand(command: string): ParsedShortcutCommand | null {
+function parseShortcutCommand(command: string): ParsedShortcutCommand | null {
   const words = splitCommand(command)
   if (!words || words.length === 0) return null
   if (words.length === 1 && words[0] === 'open') return { choice: 'open' }

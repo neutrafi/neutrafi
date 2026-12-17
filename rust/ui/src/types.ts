@@ -19,7 +19,7 @@ export interface GraphicEq {
   bandsDb: number[]
 }
 
-export interface ParametricEq {
+interface ParametricEq {
   enabled: boolean
   bands: ParametricBand[]
 }
@@ -79,13 +79,13 @@ export interface TargetShape {
   earGainDb: number
 }
 
-export interface TargetRef {
+interface TargetRef {
   preset: ProfileTargetPreset
   params?: TargetParams
   shape?: TargetShape
 }
 
-export interface Tone {
+interface Tone {
   target: TargetRef
   userEq: GlobalEq
 }
@@ -133,7 +133,7 @@ export interface RoomTarget {
   custom?: CustomCurve
 }
 
-export type Correction =
+type Correction =
   | { mode: 'none' }
   | ({ mode: 'headphone' } & HeadphoneCorrection)
   | {
@@ -151,7 +151,7 @@ export type Correction =
       savedTargets?: { name: string; target: RoomTarget }[]
     }
 
-export type CorrectionSource = 'none' | 'room' | 'headphone'
+type CorrectionSource = 'none' | 'room' | 'headphone'
 
 /** Editable document for the dedicated Correction stage. */
 export interface CorrectionSettings {
@@ -183,9 +183,9 @@ export interface CorrectionSnapshot {
 }
 
 /** Channel routing of the temporary Check stage (check_commands.rs). */
-export type CheckMix = 'stereo' | 'mono' | 'left' | 'right'
+type CheckMix = 'stereo' | 'mono' | 'left' | 'right'
 
-export type CheckDevice =
+type CheckDevice =
   | { kind: 'builtIn'; id: string }
   /** Equalizer APO filter text, kept only in memory. */
   | { kind: 'file'; name: string; text: string }
@@ -207,22 +207,22 @@ export interface CheckSnapshot {
   matchDb: number
 }
 
-export interface OutputBinding {
+interface OutputBinding {
   platform: string
   deviceUid: string
   sampleRate: number
   channelMap: string[]
 }
 
-export interface Safety {
+interface Safety {
   headroomDb: number
   autoGain: boolean
   limiterCeilingDbfs: number
 }
 
-export type LatencyMode = 'zeroLatency' | 'balanced' | 'linearPhase'
+type LatencyMode = 'zeroLatency' | 'balanced' | 'linearPhase'
 
-export interface ProvenanceEntry {
+interface ProvenanceEntry {
   source: string
   licence: string
   retrievedAt: string
@@ -325,10 +325,9 @@ export interface RemoteSurveyCapture {
   capturedAtMs: number
 }
 
-export type RemoteCapturePhase =
-  'pending' | 'ready' | 'playing' | 'uploading' | 'captured' | 'failed'
+type RemoteCapturePhase = 'pending' | 'ready' | 'playing' | 'uploading' | 'captured' | 'failed'
 
-export type RemoteSurveyPointStatus = 'pending' | 'current' | 'captured'
+type RemoteSurveyPointStatus = 'pending' | 'current' | 'captured'
 
 export interface RemoteSurveyPoint {
   id: string
@@ -370,7 +369,7 @@ export interface RemoteSurveySnapshot {
 }
 
 /** A recording that could not be reloaded after a restart. */
-export interface RemoteSurveyRestoreFailure {
+interface RemoteSurveyRestoreFailure {
   position: string
   channel: string
   reason: string
@@ -399,7 +398,7 @@ export type EqFileFormat = 'apo' | 'rew' | 'autoEq' | 'graphicEq' | 'csv'
 /** Formats the EQ tab's Export menu writes. */
 export type EqExportFormat = 'apo' | 'autoEq' | 'graphicEq' | 'csv'
 
-export type EqLibraryKind = 'my' | 'imported'
+type EqLibraryKind = 'my' | 'imported'
 
 /** A saved ("My EQ") or imported EQ in the EQ tab's library rail. */
 export interface EqLibraryEntry {
@@ -425,7 +424,7 @@ export interface EqLibraryDraft {
   eq: GlobalEq
 }
 
-export interface EqSkippedLine {
+interface EqSkippedLine {
   line: number
   command: string
   reason: string

@@ -12,7 +12,7 @@ export const RING_RADIUS_M = 0.08
 /** A sweep the mic moved across by more than this is measured again (C4 stillness spread). */
 export const MOVED_LIMIT_M = 0.02
 /** Below this bass SNR (30–300 Hz) a take counts as noisy (W9). */
-export const BASS_SNR_MIN_DB = 20
+const BASS_SNR_MIN_DB = 20
 
 export interface Point2 {
   x: number

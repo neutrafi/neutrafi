@@ -12,7 +12,7 @@ import type {
   VerificationResult,
 } from './types'
 
-export const SURVEY_FREQUENCIES: ReadonlyArray<number> = Array.from({ length: 48 }, (_, index) =>
+const SURVEY_FREQUENCIES: ReadonlyArray<number> = Array.from({ length: 48 }, (_, index) =>
   Number((20 * 1000 ** (index / 47)).toFixed(2)),
 )
 

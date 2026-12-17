@@ -91,8 +91,8 @@ export const ACCENT_PRESETS: ReadonlyArray<AccentPreset> = [
 export const DEFAULT_ACCENT = ACCENT_PRESETS[0].hex
 /** Old defaults saved by earlier installs: Daylight Studio, then the old Graphite. */
 const LEGACY_DEFAULT_ACCENTS = ['#1E5AC8', '#3A3A3C']
-export const WHITE = '#FFFFFF'
-export const INK_DARK = '#111111'
+const WHITE = '#FFFFFF'
+const INK_DARK = '#111111'
 export const STORAGE_KEY = 'neutrafi.appearance.v1'
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
@@ -123,7 +123,7 @@ export const SURFACE_BY_MODE: Record<ResolvedTheme, string> = {
 }
 
 /** Text, border and surface roles interpolated by the contrast slider. */
-export const CONTRAST_ROLES = [
+const CONTRAST_ROLES = [
   'surface.base',
   'surface.window',
   'surface.raised',
@@ -178,7 +178,7 @@ export const GLASS_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> =
 }
 
 /** High Contrast Pro (dirI) values, mirrored from directions-extra.json. */
-export const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
+const DIRI_TOKENS: Record<ResolvedTheme, Record<ContrastRole, string>> = {
   light: {
     'surface.base': '#FFFFFF',
     'surface.window': '#FFFFFF',
@@ -256,7 +256,7 @@ export function parseHex(hex: string): Rgb | null {
   }
 }
 
-export function toHex(rgb: Rgb): string {
+function toHex(rgb: Rgb): string {
   const channel = (value: number) =>
     Math.round(clamp(value, 0, 255))
       .toString(16)
@@ -318,7 +318,7 @@ function srgbToLinear(channel: number): number {
 }
 
 /** WCAG 2.x relative luminance. */
-export function relativeLuminance(hex: string): number {
+function relativeLuminance(hex: string): number {
   const rgb = parseHex(hex)
   if (!rgb) return 0
   return 0.2126 * srgbToLinear(rgb.r) + 0.7152 * srgbToLinear(rgb.g) + 0.0722 * srgbToLinear(rgb.b)
@@ -393,11 +393,6 @@ export function findAccentPreset(hex: string): AccentPreset | undefined {
   return ACCENT_PRESETS.find((item) =>
     [item.light, item.dark].some((value) => normalizeHex(value) === normalized),
   )
-}
-
-/** Resolve the per-theme seed for a preset; custom hexes pass through. */
-export function accentSeedFor(hex: string, mode: ResolvedTheme): string {
-  return findAccentPreset(hex)?.[mode] ?? hex
 }
 
 /** A custom colour, adjusted to >=4.5:1 on-accent text and >=3:1 vs the surface. */

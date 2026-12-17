@@ -4,7 +4,7 @@ import type { TrackingState } from '@/lib/trackingApi'
 import { RING_RADIUS_M } from '@/lib/autoCapture'
 import { cn } from '@/lib/utils'
 
-export interface HeatZone {
+interface HeatZone {
   x: number
   y: number
   radius: number

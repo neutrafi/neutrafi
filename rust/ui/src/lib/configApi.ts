@@ -1,7 +1,7 @@
 import { call, isTauri } from './api'
 import type { ConfigSnapshot } from './configTypes'
 
-export const CONFIG_EVENT = 'config://changed'
+const CONFIG_EVENT = 'config://changed'
 
 export type ConfigSection =
   'appearance' | 'general' | 'outputs' | 'volume_keys' | 'apps' | 'hud' | 'window' | 'shortcuts'

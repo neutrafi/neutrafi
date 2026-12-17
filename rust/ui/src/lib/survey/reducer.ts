@@ -43,18 +43,6 @@ import {
 } from './selectors'
 import { buildAnalysis, buildDesign, buildVerification } from './curves'
 
-export function cloneDraft(draft: SurveyDraft): SurveyDraft {
-  return {
-    ...draft,
-    setup: { ...draft.setup },
-    anchors: [...draft.anchors],
-    points: draft.points.map((point) => ({ ...point })),
-    targetValues: { ...draft.targetValues },
-    roomTarget: { ...draft.roomTarget, fineTune: { ...draft.roomTarget.fineTune } },
-    correction: { ...draft.correction },
-  }
-}
-
 function makeProfile(state: SurveyState): SavedRoomProfile {
   const active = activePoints(state).length
   return {

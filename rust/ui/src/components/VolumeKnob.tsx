@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { cn } from '@/lib/utils'
 import { wheelSteps } from '@/lib/wheel'
 
-export type VolumeKnobSize = 'sm' | 'md' | 'lg'
+type VolumeKnobSize = 'sm' | 'md' | 'lg'
 
 export interface VolumeKnobProps {
   value: number

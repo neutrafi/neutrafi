@@ -232,7 +232,7 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
 }
 
 /** The demo mic ids are gone; only a real import or the flat default remains. */
-export function normalizeMicId(micId: string | undefined): string {
+function normalizeMicId(micId: string | undefined): string {
   return micId === 'imported' || micId === 'native' ? micId : 'native'
 }
 

@@ -4,7 +4,7 @@ import { hostAppInfo, hostOpenUrl, isHostSimulated, type HostInfo } from '@/lib/
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 /** Components shipped with, or built into, Neutrafi, with their licences. */
-export const THIRD_PARTY: ReadonlyArray<{ name: string; licence: string; used: string }> = [
+const THIRD_PARTY: ReadonlyArray<{ name: string; licence: string; used: string }> = [
   { name: 'nih-plug', licence: 'ISC', used: 'Plugin framework (bundled)' },
   { name: 'clap-wrapper', licence: 'MIT', used: 'Wraps the plugin as VST3 and AU' },
   { name: 'VST3 SDK (3.8 or newer)', licence: 'MIT', used: 'VST3 plugin format' },

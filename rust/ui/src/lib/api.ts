@@ -18,7 +18,6 @@ import type {
   RemoteStatus,
   RemoteSurveyResume,
   RemoteSurveyStatus,
-  ResponsePoint,
   TargetParams,
   TargetShape,
   UiState,
@@ -94,9 +93,6 @@ export const exportApo = (): Promise<string> => call<string>('export_apo')
 
 export const reset = (): Promise<UiState> => call<UiState>('reset')
 
-export const previewResponse = (frequencies: number[]): Promise<number[]> =>
-  call<number[]>('preview_response', { frequencies })
-
 export const audioStatus = (): Promise<AudioStatus> => call<AudioStatus>('audio_status')
 
 export const startAudio = (): Promise<AudioStatus> => call<AudioStatus>('start_audio')
@@ -135,9 +131,6 @@ export const targetSample = (
   points: number[],
   shape?: TargetShape,
 ): Promise<number[]> => call<number[]>('target_sample', { params, points, shape })
-
-export const headphoneImport = (path: string, name: string): Promise<HeadphoneCorrection> =>
-  call<HeadphoneCorrection>('headphone_import', { path, name })
 
 export const headphoneImportText = (text: string, name: string): Promise<HeadphoneCorrection> =>
   call<HeadphoneCorrection>('headphone_import_text', { text, name })
@@ -224,7 +217,7 @@ export const remoteSurveyCapture = (request: PhoneCaptureRequest): Promise<Measu
 export const remoteSurveyCaptureCancel = (): Promise<void> =>
   call<void>('remote_survey_capture_cancel')
 
-export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList, ResponsePoint }
+export type { GlobalEq, HeadphoneCorrection, Profile, ProfileList }
 
 export const eqLibraryList = (): Promise<EqLibraryEntry[]> =>
   call<EqLibraryEntry[]>('eq_library_list')

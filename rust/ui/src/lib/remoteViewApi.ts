@@ -43,7 +43,7 @@ export interface RemoteActionNotice {
   value?: unknown
 }
 
-export const REMOTE_ACTION_EVENT = 'remote://action'
+const REMOTE_ACTION_EVENT = 'remote://action'
 
 /**
  * Show a survey step on the paired phone. The desktop ignores it while Remote

@@ -4,7 +4,7 @@
  */
 import type { RemoteSurveyStatus } from '@/types'
 
-export type PhoneResumeTone = 'live' | 'waiting' | 'warning'
+type PhoneResumeTone = 'live' | 'waiting' | 'warning'
 
 export interface PhoneResumeNotice {
   tone: PhoneResumeTone

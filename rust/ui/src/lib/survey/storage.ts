@@ -4,7 +4,7 @@ import type { SavedRoomProfile, SurveyDraft } from './types'
 export const DRAFT_STORAGE_KEY = 'neutrafi.survey.draft.v1'
 const PROFILE_STORAGE_KEY = 'neutrafi.survey.room-profile.v1'
 const DRAFT_CLEARED_KEY = 'neutrafi.survey.draft-cleared.v1'
-export const REFINE_STORAGE_KEY = 'neutrafi.survey.refine.v1'
+const REFINE_STORAGE_KEY = 'neutrafi.survey.refine.v1'
 function readJson<T>(key: string): T | null {
   if (typeof window === 'undefined') return null
   try {
@@ -48,16 +48,6 @@ export function clearSavedDraft(): void {
     window.localStorage.setItem(DRAFT_CLEARED_KEY, '1')
   } catch {
     /* ignore */
-  }
-}
-
-/** True when the user finished or discarded the last measurement. */
-export function wasDraftCleared(): boolean {
-  if (typeof window === 'undefined') return false
-  try {
-    return window.localStorage.getItem(DRAFT_CLEARED_KEY) === '1'
-  } catch {
-    return false
   }
 }
 
@@ -105,15 +95,6 @@ export function loadRoomProfile(): SavedRoomProfile | null {
 
 export function saveRoomProfile(profile: SavedRoomProfile): void {
   writeJson(PROFILE_STORAGE_KEY, profile)
-}
-
-export function clearRoomProfile(): void {
-  if (typeof window === 'undefined') return
-  try {
-    window.localStorage.removeItem(PROFILE_STORAGE_KEY)
-  } catch {
-    /* ignore */
-  }
 }
 
 export function formatAge(timestamp: number, now = Date.now()): string {

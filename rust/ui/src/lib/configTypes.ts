@@ -1,7 +1,7 @@
 /** Types and defaults for the user preferences file (`config.toml`). */
-export type ThemeValue = 'system' | 'light' | 'dark'
-export type DensityValue = 'comfortable' | 'compact'
-export type FallbackValue = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
+type ThemeValue = 'system' | 'light' | 'dark'
+type DensityValue = 'comfortable' | 'compact'
+type FallbackValue = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
 export type TitleBarValue = 'neutrafi' | 'system'
 export type WindowButtonsValue = 'auto' | 'left' | 'right'
 
@@ -15,7 +15,7 @@ export const DEFAULT_WINDOW_CONFIG: WindowConfig = {
   buttons: 'auto',
 }
 
-export interface AppearanceConfig {
+interface AppearanceConfig {
   theme: ThemeValue
   accent: string
   contrast: number
@@ -23,12 +23,12 @@ export interface AppearanceConfig {
   transparency: number
 }
 
-export interface GeneralConfig {
+interface GeneralConfig {
   reminder_months: number
   launch_at_login: boolean
 }
 
-export interface HudConfig {
+interface HudConfig {
   osd: boolean
 }
 
@@ -37,27 +37,27 @@ export interface PriorityOutput {
   id?: string
 }
 
-export interface OutputsConfig {
+interface OutputsConfig {
   follow_system_output: boolean
   fallback: FallbackValue
   priority: PriorityOutput[]
   return_when_reappears: boolean
 }
 
-export interface VolumeKeysConfig {
+interface VolumeKeysConfig {
   enabled: boolean
 }
 
-export interface RemoteConfig {
+interface RemoteConfig {
   enabled: boolean
 }
 
-export interface ExcludedApp {
+interface ExcludedApp {
   name: string
   identifier: string
 }
 
-export interface AppsConfig {
+interface AppsConfig {
   ducking: boolean
   duck_level: number
   talk_apps: string[]
@@ -93,7 +93,7 @@ export interface ConfigSnapshot {
   warnings: ConfigProblem[]
 }
 
-export const DEFAULT_TALK_APPS = [
+const DEFAULT_TALK_APPS = [
   'us.zoom.xos',
   'com.apple.FaceTime',
   'com.microsoft.teams2',

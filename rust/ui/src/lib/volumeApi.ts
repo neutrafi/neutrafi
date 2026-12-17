@@ -20,9 +20,9 @@ export interface MediaKeysStatus {
   platform: string
 }
 
-export const VOLUME_EVENT = 'volume://changed'
+const VOLUME_EVENT = 'volume://changed'
 /** The OSD starts fading its content before the window hides. */
-export const OSD_FADE_EVENT = 'volume://fade'
+const OSD_FADE_EVENT = 'volume://fade'
 
 /** Subscribe to the OSD fade start. */
 export async function subscribeOsdFade(onFade: () => void): Promise<() => void> {

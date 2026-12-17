@@ -55,7 +55,7 @@ export function sameEq(left: GlobalEq, right: GlobalEq): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-export function fileStem(name: string): string {
+function fileStem(name: string): string {
   return name.replace(/\.[^.]+$/, '').trim() || name
 }
 

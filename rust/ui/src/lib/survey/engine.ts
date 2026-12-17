@@ -44,7 +44,7 @@ import { buildAnalysis, buildDesign } from './curves'
 import { normalizePermission, surveyReducer } from './reducer'
 import type { SurveyAction } from './reducer'
 
-export interface SurveyProviderInput {
+interface SurveyProviderInput {
   draft: SurveyDraft
   /** A refine replaces this saved room profile instead of creating one. */
   profileId?: string

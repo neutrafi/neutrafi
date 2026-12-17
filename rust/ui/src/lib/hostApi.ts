@@ -15,7 +15,7 @@ import { resolvePlatform } from './platform'
  */
 
 // TODO(owner): confirm the public source URL (AGPL §13)
-export const SOURCE_URL = 'https://github.com/neutrafi/neutrafi'
+const SOURCE_URL = 'https://github.com/neutrafi/neutrafi'
 
 export type PermissionState =
   'authorized' | 'denied' | 'restricted' | 'notDetermined' | 'unknown' | 'unsupported'
@@ -37,9 +37,9 @@ export interface HostPermissions {
 
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 
-export type PluginFormat = 'AU' | 'VST3' | 'CLAP'
+type PluginFormat = 'AU' | 'VST3' | 'CLAP'
 
-export interface PluginInstall {
+interface PluginInstall {
   format: PluginFormat
   path: string
   scope: 'user' | 'system'

@@ -57,7 +57,7 @@ interface Item {
   skip?: () => void
 }
 
-export function buildChecklist(
+function buildChecklist(
   facts: Facts,
   flags: { outputConfirmed: boolean; pluginSkipped: boolean; phoneSkipped: boolean },
   go: (tab: AppTabId, section?: Parameters<typeof navigateTo>[1]) => void,

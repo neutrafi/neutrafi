@@ -35,11 +35,11 @@ export type AfterTestCase =
   | 'good'
 
 /** Test sound and sweep level before anything clipped. */
-export const TEST_LEVEL_DBFS = -20
+const TEST_LEVEL_DBFS = -20
 /** How far one clipped check lowers the test level. */
-export const TEST_LEVEL_STEP_DB = 6
+const TEST_LEVEL_STEP_DB = 6
 /** Quietest test level; below it the bass would drown in room noise. */
-export const TEST_LEVEL_FLOOR_DBFS = -32
+const TEST_LEVEL_FLOOR_DBFS = -32
 
 /** The level the test sound and every sweep play at, in dBFS. */
 export function testLevelDbfs(draft: Pick<SurveyDraft, 'setup'>): number {

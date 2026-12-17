@@ -12,8 +12,8 @@ export interface WindowChromeState {
   right: WindowButtonId[]
 }
 
-export const WINDOW_BUTTONS_RIGHT: ReadonlyArray<WindowButtonId> = ['minimize', 'maximize', 'close']
-export const WINDOW_BUTTONS_LEFT: ReadonlyArray<WindowButtonId> = ['close', 'minimize', 'maximize']
+const WINDOW_BUTTONS_RIGHT: ReadonlyArray<WindowButtonId> = ['minimize', 'maximize', 'close']
+const WINDOW_BUTTONS_LEFT: ReadonlyArray<WindowButtonId> = ['close', 'minimize', 'maximize']
 
 function parseSide(side: string): WindowButtonId[] {
   const buttons: WindowButtonId[] = []
@@ -129,8 +129,4 @@ export function chromeStateForConfig(
   }
   const { left, right } = layoutFor(frame, config.buttons, gtkLayout)
   return { title_bar: 'neutrafi', policy: config.buttons, left, right }
-}
-
-export function isWindowButton(value: unknown): value is WindowButtonId {
-  return value === 'minimize' || value === 'maximize' || value === 'close'
 }

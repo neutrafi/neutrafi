@@ -9,7 +9,7 @@ import {
 import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 
-export type MasterVolumeMode = 'hardware' | 'software'
+type MasterVolumeMode = 'hardware' | 'software'
 
 export interface MasterVolume {
   /** 0–100, or null while loading or when the output reports no level. */

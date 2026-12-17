@@ -64,7 +64,7 @@ function minus(text: string): string {
   return text.replace('-', '−')
 }
 
-export function importLabel(preview: EqImport): string {
+function importLabel(preview: EqImport): string {
   const parts: string[] = []
   if (preview.filterCount > 0) {
     parts.push(`${preview.filterCount} ${preview.filterCount === 1 ? 'filter' : 'filters'}`)

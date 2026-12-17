@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Button, type ButtonProps } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export interface MenuItem {
+interface MenuItem {
   label: string
   onSelect: () => void
   danger?: boolean

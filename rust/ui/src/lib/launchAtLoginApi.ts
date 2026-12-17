@@ -5,7 +5,7 @@ export interface LaunchAtLoginStatus {
   error: string | null
 }
 
-export const LAUNCH_AT_LOGIN_EVENT = 'launch_at_login://changed'
+const LAUNCH_AT_LOGIN_EVENT = 'launch_at_login://changed'
 
 export function getLaunchAtLoginStatus(): Promise<LaunchAtLoginStatus> {
   return call<LaunchAtLoginStatus>('launch_at_login_status')

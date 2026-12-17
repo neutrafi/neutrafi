@@ -36,7 +36,7 @@ function normalizeStatus(label: string): string {
   return label
 }
 
-export function SignalStrip({
+function SignalStrip({
   active = true,
   sampleRate = 48000,
   notice,

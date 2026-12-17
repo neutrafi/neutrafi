@@ -3,7 +3,7 @@ import { access, mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { expect, type Locator, type Page } from '@playwright/test'
+import { type Locator, type Page } from '@playwright/test'
 
 const execFileAsync = promisify(execFile)
 
@@ -230,13 +230,6 @@ export async function clickLike(
   await page.waitForTimeout(opts.postMs ?? 600)
 }
 
-export async function holdLike(page: Page, locator: Locator, ms: number): Promise<void> {
-  await glide(page, locator)
-  await page.mouse.down()
-  await page.waitForTimeout(ms)
-  await page.mouse.up()
-}
-
 export async function typeLike(locator: Locator, text: string): Promise<void> {
   await locator.pressSequentially(text, { delay: 70 })
 }
@@ -355,5 +348,3 @@ export async function record(page: Page, name: string, body: () => Promise<void>
     await rm(framesDir, { recursive: true, force: true })
   }
 }
-
-export { expect }

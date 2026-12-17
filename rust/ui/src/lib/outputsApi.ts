@@ -21,7 +21,7 @@ export type { PriorityOutput }
  */
 export type OutputsScenario =
   'default' | 'empty' | 'loading' | 'error' | 'missing' | 'group-error' | 'survey'
-export type Transport =
+type Transport =
   | 'usb'
   | 'builtin'
   | 'hdmi'
@@ -34,12 +34,12 @@ export type Transport =
   | 'firewire'
   | 'pci'
   | 'unknown'
-export type DeviceKind = 'output' | 'input'
-export type VolumeCapability = 'hardware' | 'software' | 'read-only' | 'none'
+type DeviceKind = 'output' | 'input'
+type VolumeCapability = 'hardware' | 'software' | 'read-only' | 'none'
 export type RouteMode = 'stereo' | 'swap' | 'mono' | 'left' | 'right'
 export type FallbackPolicy = 'system' | 'priority' | 'builtin' | 'previous' | 'silence'
 
-export interface DeviceCapabilities {
+interface DeviceCapabilities {
   volume: boolean
   mute: boolean
   sampleRate: boolean
@@ -78,7 +78,7 @@ export interface OutputRoute {
   unavailable?: boolean
 }
 
-export interface GroupDestination {
+interface GroupDestination {
   routeId: string
   muted: boolean
   trimDb: number
@@ -95,12 +95,12 @@ export interface OutputGroup {
   notice?: string
 }
 
-export interface ProfileChoice {
+interface ProfileChoice {
   id: string
   name: string
 }
 
-export interface OutputsCapabilities {
+interface OutputsCapabilities {
   defaultOutput: boolean
   sampleRateChange: boolean
   volume: boolean
@@ -138,7 +138,7 @@ export interface RouteDraft {
   balance: number
 }
 
-export class OutputsApiError extends Error {
+class OutputsApiError extends Error {
   readonly code: string
 
   constructor(code: string, message: string) {
@@ -149,7 +149,7 @@ export class OutputsApiError extends Error {
 }
 
 export const SAMPLE_RATES = [44_100, 48_000, 88_200, 96_000, 192_000] as const
-export const PROFILES: ProfileChoice[] = [
+const PROFILES: ProfileChoice[] = [
   { id: 'studio', name: 'Studio room' },
   { id: 'flat', name: 'Flat' },
   { id: 'headphones', name: 'Headphones' },
@@ -357,7 +357,7 @@ let store: OutputsState | null = null
 let storeScenario: OutputsScenario = 'default'
 let firstLoadFailed = false
 
-export function outputsScenario(search?: string): OutputsScenario {
+function outputsScenario(search?: string): OutputsScenario {
   const query = search ?? (typeof window === 'undefined' ? '' : window.location.search)
   const value = new URLSearchParams(query).get('outputs')
   switch (value) {

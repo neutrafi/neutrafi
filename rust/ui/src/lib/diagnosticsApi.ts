@@ -8,7 +8,7 @@ import { mockInvoke } from './mock'
 
 export type CheckStatus = 'pass' | 'fail' | 'skipped' | 'notRun'
 
-export interface VolumeRow {
+interface VolumeRow {
   levelPercent: number
   writable: boolean
   path: string
@@ -28,7 +28,7 @@ export interface DeviceRow {
   volume: VolumeRow | null
 }
 
-export interface VolumeProbe {
+interface VolumeProbe {
   status: CheckStatus
   detail: string
   originalPercent: number | null
@@ -53,7 +53,7 @@ export interface SweepOutcome {
   durationMs: number
 }
 
-export interface ChannelArrival {
+interface ChannelArrival {
   directDelayMs: number
   loopbackDelayMs: number | null
   snrDb: number | null
@@ -71,12 +71,6 @@ export interface LoopbackCheck {
   latencyMs: number | null
   arrivalDifferenceMs: number | null
   warnings: string[]
-}
-
-export interface CrossfadeResult {
-  completed: boolean
-  settleMs: number
-  maxError: number
 }
 
 export interface CorrectionCheck {

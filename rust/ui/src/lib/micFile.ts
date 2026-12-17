@@ -9,14 +9,14 @@
  * problem so the import screen can show it.
  */
 
-export interface MicCalibrationPoint {
+interface MicCalibrationPoint {
   hz: number
   db: number
 }
 
 export type MicOrientation = 0 | 30 | 90
 
-export type MicPolarity = 'measured' | 'inverted' | 'ambiguous'
+type MicPolarity = 'measured' | 'inverted' | 'ambiguous'
 
 export interface MicCalibration {
   model: string

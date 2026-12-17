@@ -106,30 +106,6 @@ export function suggestedPoint(state: SurveyState): SurveyPoint | null {
   return state.draft.points.find((point) => !point.captured && !point.skipped) ?? null
 }
 
-export function suggestionCopy(state: SurveyState): { title: string; reason: string } {
-  const captured = capturedPoints(state).length
-  const next = suggestedPoint(state)
-  if (!next) {
-    return {
-      title: 'Coverage is enough',
-      reason: 'Every suggested point is captured. Analyse the field model.',
-    }
-  }
-  if (captured === 0) {
-    return {
-      title: 'Start at the seat.',
-      reason: 'The first point is the reference and cannot be skipped.',
-    }
-  }
-  return {
-    title: `Move to ${next.note ?? `point ${next.label}`}.`,
-    reason:
-      captured < 4
-        ? 'Least certain area · ±2.9 dB at 80–160 Hz'
-        : 'Tightens 40–120 Hz without adding points elsewhere.',
-  }
-}
-
 /** Captured spots against the planned layout. */
 export function spotProgress(state: SurveyState): {
   captured: number

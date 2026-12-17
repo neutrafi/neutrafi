@@ -1,7 +1,7 @@
 import { invokeReal, isTauri } from './api'
 import type { WindowChromeState } from './windowChrome'
 
-export const WINDOW_CHROME_EVENT = 'window://chrome'
+const WINDOW_CHROME_EVENT = 'window://chrome'
 
 export async function getWindowChromeState(): Promise<WindowChromeState> {
   return invokeReal<WindowChromeState>('window_chrome_state')

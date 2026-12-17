@@ -165,7 +165,7 @@ export function applyTargetValues(
   }
 }
 
-export function suggestedCorrectionHeadroom(correction: HeadphoneCorrection): number {
+function suggestedCorrectionHeadroom(correction: HeadphoneCorrection): number {
   let maxBoost = 0
   for (const band of correction.bands) {
     if (band.enabled && ['peaking', 'lowShelf', 'highShelf'].includes(band.kind)) {

@@ -80,7 +80,7 @@ export interface RoomConvergence {
 
 export type RoomAnalysis = SurveyRoomAnalysis & { convergence?: RoomConvergence | null }
 export type RoomDesignResult = SurveyRoomDesign
-export type RoomCaps = SurveyRoomCaps
+type RoomCaps = SurveyRoomCaps
 
 /** A complete room target, matching `nf_target::room::RoomTarget` (T2). */
 export type RoomTargetSpec = RoomTarget
@@ -125,11 +125,6 @@ export interface RoomMicSummary {
   polarity: 'response' | 'correction'
   /** Lowercase hex SHA-256 of the calibration file text. */
   sha256: string
-}
-
-export interface RoomCapsInput extends RoomCaps {
-  maxBoostDb: number
-  maxCutDb: number
 }
 
 export interface RoomDesignRequest {
@@ -372,7 +367,7 @@ export async function roomImportIrFile(file: File): Promise<RoomAnalysis> {
 }
 
 /** Simulate one of the synthetic shoebox presets. */
-export async function roomSimulate(preset: string): Promise<RoomAnalysis> {
+async function roomSimulate(preset: string): Promise<RoomAnalysis> {
   if (isTauri) {
     return invokeRoom<RoomAnalysis>('room_simulate', { preset })
   }
@@ -1459,7 +1454,7 @@ function savedFromResult(
 }
 
 /** The level check through the phone's mic stream (desktop only; needs live locating). */
-export async function roomPhoneLevelCheck(request: {
+async function roomPhoneLevelCheck(request: {
   outputChannel: number | null
   levelDbfs: number
   sampleRate: number

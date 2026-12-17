@@ -13,7 +13,7 @@ const STORED_HZ = { min: 10, max: 24_000 } as const
 const STORED_MAX_ABS_DB = 30
 
 /** What the editor lets a point reach. */
-export const EDIT_HZ = { min: 20, max: 20_000 } as const
+const EDIT_HZ = { min: 20, max: 20_000 } as const
 export const EDIT_MAX_ABS_DB = 12
 export const KEY_STEP_DB = 0.5
 /** Neighbouring points stay at least this far apart, in octaves. */
@@ -32,7 +32,7 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
 }
 
-export function clampDb(db: number): number {
+function clampDb(db: number): number {
   if (!Number.isFinite(db)) return 0
   return Math.round(clamp(db, -EDIT_MAX_ABS_DB, EDIT_MAX_ABS_DB) * 10) / 10
 }

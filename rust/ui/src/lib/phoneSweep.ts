@@ -14,7 +14,7 @@ export interface SweepStarted {
 }
 
 /** Progress stops short of done: the upload still follows the sweep. */
-export const SWEEP_PROGRESS_CAP = 0.95
+const SWEEP_PROGRESS_CAP = 0.95
 
 /** Fraction 0..SWEEP_PROGRESS_CAP of a sweep that started at `startedAt` (ms). */
 export function sweepProgress(startedAt: number, durationMs: number, now: number): number {
@@ -50,7 +50,7 @@ export async function followPhoneSweep(
 }
 
 /** Subscribe to the desktop's sweep-started events; never fires in a browser. */
-export async function onSweepStarted(cb: (event: SweepStarted) => void): Promise<() => void> {
+async function onSweepStarted(cb: (event: SweepStarted) => void): Promise<() => void> {
   if (!isTauri) return () => undefined
   return listen<SweepStarted>('remote-survey:sweep-started', (event) => cb(event.payload))
 }

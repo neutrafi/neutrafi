@@ -26,8 +26,8 @@ export interface NavigateDetail {
   path?: string
 }
 
-export const VERIFY_PATH = '/calibrate/verify'
-export const MEASURE_PATH = '/calibrate/survey?mode=new'
+const VERIFY_PATH = '/calibrate/verify'
+const MEASURE_PATH = '/calibrate/survey?mode=new'
 
 /** Where Verify goes: verification for a saved room profile, otherwise a measurement. */
 export function calibrateActionPath(hasRoom: boolean): string {

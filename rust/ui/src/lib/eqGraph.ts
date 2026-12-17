@@ -29,12 +29,6 @@ export interface Size {
 
 export type Field = 'frequencyHz' | 'gainDb' | 'q'
 
-export const FIELD_LABEL: Record<Field, string> = {
-  frequencyHz: 'Frequency',
-  gainDb: 'Gain',
-  q: 'Q',
-}
-
 const FIELD_RANGE: Record<Field, [number, number]> = {
   frequencyHz: [EQ_LIMITS.freqMin, EQ_LIMITS.freqMax],
   gainDb: [EQ_LIMITS.gainMin, EQ_LIMITS.gainMax],
@@ -45,7 +39,7 @@ export function fieldRange(field: Field): [number, number] {
   return FIELD_RANGE[field]
 }
 
-export function clampNumber(value: number, low: number, high: number): number {
+function clampNumber(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 

@@ -27,7 +27,7 @@ export function defaultUiState(): UiState {
   }
 }
 
-export function clamp(value: number, low: number, high: number): number {
+function clamp(value: number, low: number, high: number): number {
   return Math.min(high, Math.max(low, value))
 }
 

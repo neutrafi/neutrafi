@@ -28,9 +28,6 @@ export interface PairingSheetProps {
   onClose: () => void
 }
 
-/** Backwards-compatible alias for the survey variant's props. */
-export type PhoneHandoffProps = PairingSheetProps
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }

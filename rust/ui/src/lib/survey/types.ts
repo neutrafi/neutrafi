@@ -19,14 +19,14 @@ export const SURVEY_STEPS = [
 ] as const
 
 export type SurveyStepId = (typeof SURVEY_STEPS)[number]['id']
-export type SurveyStatus = 'idle' | 'active' | 'finished'
+type SurveyStatus = 'idle' | 'active' | 'finished'
 export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 'verify' | null
 /** Where the person listens; it sets the planned spot layout. */
 export type SurveyArea = 'seat' | 'sofa'
 /** Where the measurement microphone is: an input on this computer or the paired phone. */
 export type MicSource = 'device' | 'phone'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
-export type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
+type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
 export type VerificationOutcome = 'pass' | 'marginal' | 'fail'
 export type SurveyChannel = 'left' | 'right' | 'both'
 export type SurveyChannelMode = 'stereo' | 'both'
@@ -110,7 +110,7 @@ export interface ImportedMicInfo {
   maxHz: number
 }
 
-export interface SurveyWarning {
+interface SurveyWarning {
   code: string
   message: string
 }
@@ -166,7 +166,7 @@ export interface CaptureSummary {
 export type CaptureProblem = 'moved' | 'clipped' | 'noisy'
 
 /** The spot whose capture was rejected, and how many times in a row. */
-export interface CaptureRetry {
+interface CaptureRetry {
   pointId: string
   label: string
   reason: CaptureProblem
@@ -247,7 +247,7 @@ export function channelDelayFor(delay: number | null | undefined, enabled: boole
   return { left: active ? Math.max(0, -delay) : 0, right: active ? Math.max(0, delay) : 0 }
 }
 
-export interface SoundingMode {
+interface SoundingMode {
   hz: number
   gainDb: number
   q: number
@@ -325,7 +325,7 @@ export interface SurveyRoomChannelAnalysis {
 }
 
 /** One designed channel. */
-export interface SurveyRoomChannelDesign {
+interface SurveyRoomChannelDesign {
   channel: string
   bands: SurveyRoomBand[]
   measured: ResponsePoint[]
@@ -339,7 +339,7 @@ export interface SurveyRoomChannelDesign {
   directDelayMs: number | null
 }
 
-export interface SurveyRoomChannelDesigns {
+interface SurveyRoomChannelDesigns {
   left: SurveyRoomChannelDesign
   right: SurveyRoomChannelDesign
   levelMatchDb: number | null
@@ -439,7 +439,7 @@ export interface CorrectionDesign {
   room?: SurveyRoomDesign
 }
 
-export interface VerificationRow {
+interface VerificationRow {
   label: string
   before: string
   after: string

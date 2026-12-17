@@ -10,8 +10,8 @@ import { exclusionsNote, resolvePlatform, supportsExclusions, type Platform } fr
  * `?platform=mac|win|linux`).
  */
 export type AppsScenario = 'default' | 'empty' | 'loading' | 'error' | 'permission'
-export type AppStatus = 'active' | 'waiting' | 'excluded' | 'no-tap'
-export type AppsPermission = 'granted' | 'denied'
+type AppStatus = 'active' | 'waiting' | 'excluded' | 'no-tap'
+type AppsPermission = 'granted' | 'denied'
 
 export interface AppLevel {
   id: string
@@ -48,7 +48,7 @@ export interface RunningApp {
   color: string
 }
 
-export interface AppsCapabilities {
+interface AppsCapabilities {
   /** Per-app gain is only true when the live engine can apply it. */
   perAppVolume: boolean
   perAppMute: boolean
@@ -84,7 +84,7 @@ export interface AddAppInput {
   color?: string
 }
 
-export class AppsApiError extends Error {
+class AppsApiError extends Error {
   readonly code: string
 
   constructor(code: string, message: string) {
@@ -187,7 +187,7 @@ let store: AppsState | null = null
 let storeScenario: AppsScenario = 'default'
 let firstLoadFailed = false
 
-export function appsScenario(search?: string): AppsScenario {
+function appsScenario(search?: string): AppsScenario {
   const query = search ?? (typeof window === 'undefined' ? '' : window.location.search)
   const value = new URLSearchParams(query).get('apps')
   switch (value) {

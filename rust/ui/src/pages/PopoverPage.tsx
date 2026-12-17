@@ -55,7 +55,7 @@ export function popoverStatus(
   return { label: 'Live', tone: 'live' }
 }
 
-export const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
+const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
 
 /** Which stages change the sound right now, apart from the output itself. */
 export interface StageActivity {

@@ -8,11 +8,11 @@
  */
 export type Platform = 'mac' | 'win' | 'linux'
 
-export const PLATFORM_QUERY = 'platform'
+const PLATFORM_QUERY = 'platform'
 
 /** The window frame shown in the browser preview (`?frame=win|linux`). */
 export type FramePlatform = 'win' | 'linux'
-export const FRAME_QUERY = 'frame'
+const FRAME_QUERY = 'frame'
 
 export function parseFrame(value: string | null | undefined): FramePlatform | null {
   switch ((value ?? '').trim().toLowerCase()) {

@@ -26,18 +26,18 @@ export interface MeasureInputDevice {
   isDefault: boolean
 }
 
-export interface MeasurePermission {
+interface MeasurePermission {
   /** `notDetermined`, `denied`, `restricted`, `authorized` or `unknown`. */
   status: string
   authorized: boolean
 }
 
-export interface MeasureOutput {
+interface MeasureOutput {
   uid: string
   outputChannels: number
 }
 
-export interface BandLevel {
+interface BandLevel {
   rmsDbfs: number
   peakDbfs: number
   noiseFloorDbfs: number | null
@@ -60,7 +60,7 @@ export interface MeasureLevelCheck {
   bands?: LevelBands
 }
 
-export interface MeasureProgress {
+interface MeasureProgress {
   jobId: string
   /** `preparing`, `recording`, `deconvolving`, `analyzing` or `done`. */
   stage: string
@@ -70,7 +70,7 @@ export interface MeasureProgress {
   message: string
 }
 
-export interface MeasureLevel {
+interface MeasureLevel {
   jobId: string
   rmsDbfs: number
   peakDbfs: number
@@ -107,7 +107,7 @@ export interface MeasureTake {
   magnitude: Array<{ hz: number; db: number }>
 }
 
-export interface MeasureWarning {
+interface MeasureWarning {
   code: string
   message: string
 }
@@ -151,13 +151,13 @@ export interface MeasureDone {
   bandSnr?: MeasureBandSnr | null
 }
 
-export interface MeasureErrorPayload {
+interface MeasureErrorPayload {
   jobId: string
   code: string
   message: string
 }
 
-export interface MeasureStartRequest {
+interface MeasureStartRequest {
   outputUid: string
   outputChannel?: number
   outputRoute?: number[]
@@ -184,7 +184,7 @@ export interface MeasureStartRequest {
   }
 }
 
-export interface MeasureLevelCheckRequest {
+interface MeasureLevelCheckRequest {
   outputUid: string
   outputChannel?: number
   inputUid: string
@@ -194,7 +194,7 @@ export interface MeasureLevelCheckRequest {
   burstS?: number
 }
 
-export interface MeasureHandlers {
+interface MeasureHandlers {
   onProgress?: (progress: MeasureProgress) => void
   onLevel?: (level: MeasureLevel) => void
 }
@@ -246,7 +246,7 @@ export const MOCK_INPUT_DEVICES: ReadonlyArray<MeasureInputDevice> = [
   },
 ]
 
-export const MOCK_OUTPUT: MeasureOutput = { uid: 'mock-system-output', outputChannels: 2 }
+const MOCK_OUTPUT: MeasureOutput = { uid: 'mock-system-output', outputChannels: 2 }
 
 export type MockLevelScenario = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 
@@ -591,7 +591,7 @@ export function measureErrorCopy(error: unknown): string {
   }
 }
 
-export function createMeasurementClient(): MeasurementClient {
+function createMeasurementClient(): MeasurementClient {
   return isTauri ? new TauriMeasurementClient() : new BrowserMeasurementClient()
 }
 

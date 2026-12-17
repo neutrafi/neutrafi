@@ -15,7 +15,7 @@ import { isTauri } from './api'
 export type TrackingState = 'ok' | 'searching' | 'lost'
 
 /** The live dot on the floor plan. */
-export interface TrackingDot {
+interface TrackingDot {
   xM: number
   yM: number
   /** 1-sigma radius in metres. */

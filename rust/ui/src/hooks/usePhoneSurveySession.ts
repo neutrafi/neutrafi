@@ -4,7 +4,7 @@ import type { SurveyEngine } from '@/lib/survey'
 import type { RemoteSurveyStatus } from '@/types'
 
 /** How often the joined phone's state is read while the session runs. */
-export const PHONE_POLL_MS = 1_000
+const PHONE_POLL_MS = 1_000
 
 export interface PhoneSurveyStart {
   draftId: string
