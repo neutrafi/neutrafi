@@ -31,10 +31,7 @@ export function OnboardingWizard() {
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
   const host = useHostPermissions()
   const canMeasure = host?.liveCorrection !== false
-
-  useEffect(() => {
-    if (host?.liveCorrection === false && choice === 'measure') setChoice('skip')
-  }, [choice, host])
+  const effectiveChoice = !canMeasure && choice === 'measure' ? 'skip' : choice
 
   const finish = (after?: () => void) => {
     closeWizard()
@@ -58,10 +55,12 @@ export function OnboardingWizard() {
       )}
       {last ? (
         <Button
-          onClick={() => finish(choice === 'skip' ? undefined : () => navigateTo('calibrate'))}
+          onClick={() =>
+            finish(effectiveChoice === 'skip' ? undefined : () => navigateTo('calibrate'))
+          }
           data-testid="wizard-finish"
         >
-          {choice === 'skip' ? 'Done' : 'Done, take me there'}
+          {effectiveChoice === 'skip' ? 'Done' : 'Done, take me there'}
         </Button>
       ) : (
         <Button onClick={() => setStep(step + 1)} data-testid="wizard-next">
@@ -104,8 +103,12 @@ export function OnboardingWizard() {
       </ol>
       {step === 0 && <OutputStep />}
       {step === 1 && <PermissionsStep />}
-      {step === 2 && <CorrectionStep choice={choice} onChoice={setChoice} canMeasure={canMeasure} />}
-      {step === 3 && <FinishStep choice={choice} canMeasure={canMeasure} onFinish={finish} />}
+      {step === 2 && (
+        <CorrectionStep choice={effectiveChoice} onChoice={setChoice} canMeasure={canMeasure} />
+      )}
+      {step === 3 && (
+        <FinishStep choice={effectiveChoice} canMeasure={canMeasure} onFinish={finish} />
+      )}
     </AccessibleDialog>
   )
 }

@@ -66,7 +66,12 @@ describe('onboarding', () => {
     expect(step).toHaveTextContent('Room measurement needs macOS 14.2 or newer in this build.')
     expect(screen.queryByRole('radio', { name: /Measure my room/ })).not.toBeInTheDocument()
     expect(screen.getByRole('radio', { name: /Import a headphone profile/ })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: /Skip for now/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Skip for now/ })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    )
+    await user.click(screen.getByTestId('wizard-next'))
+    expect(screen.getByTestId('wizard-finish')).toHaveTextContent(/^Done$/)
     window.history.replaceState({}, '', '/')
   })
 
