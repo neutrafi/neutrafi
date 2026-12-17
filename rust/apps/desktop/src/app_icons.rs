@@ -162,7 +162,13 @@ fn adler32(bytes: &[u8]) -> u32 {
 fn cache_file_name(identifier: &str) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(identifier.as_bytes());
-    format!("{digest:x}.png")
+    format!(
+        "{}.png",
+        digest
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    )
 }
 
 // ---------------------------------------------------------------------------

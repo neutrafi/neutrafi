@@ -2274,7 +2274,10 @@ fn mic_summary(text: &str) -> Result<RoomMicSummary, RoomCommandError> {
             nf_room::MicPolarity::Response => "response".to_string(),
             nf_room::MicPolarity::Correction => "correction".to_string(),
         },
-        sha256: format!("{:x}", Sha256::digest(text.as_bytes())),
+        sha256: Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
     })
 }
 

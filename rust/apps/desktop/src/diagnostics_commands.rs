@@ -1096,7 +1096,10 @@ pub(crate) fn synthetic_ir(length: usize) -> Vec<f64> {
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Save one synthetic capture under `root`, reopen the store as if the app had
