@@ -34,7 +34,7 @@ jobs:
           workspaces: rust
       - name: Test plugin IPC and correction crates
         working-directory: rust
-        run: cargo test -p nf-plugin -p nf-correction -p nf-eq
+        run: cargo test -p nf-plugin -p nf-correction -p nf-eq --locked
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -48,4 +48,4 @@ jobs:
         run: npm run build
       - name: Check desktop app
         working-directory: rust
-        run: cargo check -p neutrafi-desktop
+        run: cargo check -p neutrafi-desktop --locked
