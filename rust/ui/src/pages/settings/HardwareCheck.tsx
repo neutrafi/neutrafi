@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { save } from '@tauri-apps/plugin-dialog'
+import { PlatformNote } from '@/components/apps/PlatformNote'
 import { Button } from '@/components/ui/button'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { isTauri } from '@/lib/api'
 import * as diag from '@/lib/diagnosticsApi'
 import type {
@@ -234,6 +236,8 @@ function SelectField({
 }
 
 export function HardwareCheck() {
+  const host = useHostPermissions()
+  const audioChecksAvailable = host?.platform === 'macos'
   const [results, setResults] = useState<Results>({})
   const [busy, setBusy] = useState<CheckId | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -499,6 +503,12 @@ export function HardwareCheck() {
       </CheckCard>
 
       <CheckCard id="sweep" title={ORDER[1].title} hint={ORDER[1].hint} result={results.sweep}>
+        {host !== null && !audioChecksAvailable && (
+          <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
+            The hardware check plays audio through Core Audio, so sweep playback and loopback run
+            on macOS.
+          </PlatformNote>
+        )}
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <SelectField
             label="Output device"
@@ -511,7 +521,7 @@ export function HardwareCheck() {
               <Button
                 variant="secondary"
                 size="sm"
-                disabled={!sweepOutputUid || audioBusy}
+                disabled={!audioChecksAvailable || !sweepOutputUid || audioBusy}
                 onClick={() => void playSweep(choice.route)}
               >
                 Play {choice.label.toLowerCase()}
@@ -526,6 +536,7 @@ export function HardwareCheck() {
                   <Button
                     variant="ghost"
                     size="xs"
+                    disabled={!audioChecksAvailable}
                     aria-label={`I heard it on ${choice.label.toLowerCase()}`}
                     onClick={() => answerSweep(choice.route, true)}
                   >
@@ -534,6 +545,7 @@ export function HardwareCheck() {
                   <Button
                     variant="ghost"
                     size="xs"
+                    disabled={!audioChecksAvailable}
                     aria-label={`Didn't hear it on ${choice.label.toLowerCase()}`}
                     onClick={() => answerSweep(choice.route, false)}
                   >
@@ -555,12 +567,20 @@ export function HardwareCheck() {
           <Button
             size="sm"
             onClick={() => void runLoopback()}
-            disabled={busy !== null || !loopbackInputUid || !loopbackOutputUid}
+            disabled={
+              !audioChecksAvailable || busy !== null || !loopbackInputUid || !loopbackOutputUid
+            }
           >
             Run
           </Button>
         }
       >
+        {host !== null && !audioChecksAvailable && (
+          <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
+            The hardware check plays audio through Core Audio, so sweep playback and loopback run
+            on macOS.
+          </PlatformNote>
+        )}
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <SelectField
             label="Measurement input"

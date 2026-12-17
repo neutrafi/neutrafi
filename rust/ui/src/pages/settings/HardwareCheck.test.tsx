@@ -88,6 +88,19 @@ describe('HardwareCheck', () => {
     expect(within(cardFor('sweep')).getByTestId('check-status')).toHaveTextContent('Pass')
   })
 
+  it('disables sweep playback and loopback on Linux with the platform note', async () => {
+    window.history.replaceState({}, '', '/?platform=linux')
+    render(<HardwareCheck />)
+    await waitFor(() =>
+      expect(within(cardFor('sweep')).getByText(/Core Audio/)).toBeInTheDocument(),
+    )
+    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play left' })).toBeDisabled()
+    expect(within(cardFor('sweep')).getByRole('button', { name: 'Play both' })).toBeDisabled()
+    expect(within(cardFor('loopback')).getByRole('button', { name: 'Run' })).toBeDisabled()
+    expect(within(cardFor('loopback')).getByText(/Core Audio/)).toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('keeps the check level at or below -12 dBFS and rejects louder requests', async () => {
     render(<HardwareCheck />)
     const slider = screen.getByRole('slider', { name: 'Check level' })

@@ -66,7 +66,7 @@ test('shows the v2 window chrome on the setup step', async ({ page }) => {
   await expect(page.getByTestId('survey-phase-apply')).toContainText('Listen & apply')
 })
 
-test('a wired mic measures on the Mac without a phone hand-off', async ({ page }) => {
+test('a wired mic measures on the computer without a phone hand-off', async ({ page }) => {
   await startSurvey(page)
   // Setup → Speakers → Levels → Area.
   await continueTo(page, 'Find your speakers')
