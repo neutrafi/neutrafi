@@ -37,12 +37,13 @@ test('guides a fixed-gain mic: volume, then the test, then the result', async ({
   await expect(page.getByTestId('level-result')).toHaveAttribute('data-case', 'good')
   await expect(page.getByTestId('level-result')).toContainText('Your level is good for measuring.')
 
-  // Advanced keeps the raw meter; bands the check does not measure show “—”.
+  // Advanced keeps the raw meter; every band reports its measured values.
   await page.getByText('Advanced · Raw meter').click()
   const meter = page.getByTestId('level-raw-meter')
   await expect(meter).toContainText('Full band')
   await expect(meter).toContainText('20–200 Hz')
-  await expect(meter).toContainText('—')
+  await expect(meter).toContainText('-18.2')
+  await expect(meter).not.toContainText('—')
 
   await continueTo(page, 'Where do you listen?')
 })
