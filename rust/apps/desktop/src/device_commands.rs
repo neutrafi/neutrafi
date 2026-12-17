@@ -3454,7 +3454,7 @@ mod tests {
         });
         settings
             .device_profiles
-            .insert("dev-a".to_string(), Some("studio-room".to_string()));
+            .insert("dev-a".to_string(), Some("flat".to_string()));
         settings.save(&path).expect("save");
         let loaded = DeviceSettings::load(&path).expect("load");
         assert_eq!(loaded.routes.len(), 1);
@@ -3465,7 +3465,7 @@ mod tests {
                 .cloned()
                 .flatten()
                 .as_deref(),
-            Some("studio-room")
+            Some("flat")
         );
 
         fs::write(&path, "not json").expect("corrupt");
@@ -3506,10 +3506,7 @@ mod tests {
         );
         assert!(state.capabilities.default_output);
         assert_eq!(state.capabilities.group_playback, cfg!(target_os = "macos"));
-        assert!(state
-            .profiles
-            .iter()
-            .any(|profile| profile.id == "studio-room"));
+        assert!(state.profiles.iter().any(|profile| profile.id == "flat"));
     }
 
     #[test]
@@ -3547,7 +3544,7 @@ mod tests {
         .expect("state");
         settings
             .device_profiles
-            .insert("dev-b".to_string(), Some("studio-room".to_string()));
+            .insert("dev-b".to_string(), Some("flat".to_string()));
         let route_b = settings
             .routes
             .iter()
@@ -3560,10 +3557,7 @@ mod tests {
             service.backend().default_output_uid().unwrap().as_deref(),
             Some("dev-b")
         );
-        assert_eq!(
-            profiles.list().unwrap().active_id.as_deref(),
-            Some("studio-room")
-        );
+        assert_eq!(profiles.list().unwrap().active_id.as_deref(), Some("flat"));
         assert_eq!(settings.active_route_id.as_deref(), Some(route_b.as_str()));
     }
 

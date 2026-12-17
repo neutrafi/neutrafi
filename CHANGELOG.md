@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Fresh installs start with only the Flat profile active. Existing profiles, including an unchanged Studio room, stay as they are.
 - The Compare note stays on this computer when you leave the screen and comes back the next time. Clear the field to empty it.
 - On Windows, Alt+Shift with the volume keys changes the volume in 1 % steps.
 - The volume display fades out over 200 ms after its 1.5 s hold instead of disappearing at once, and a new volume change shows it again at full strength. It still does not fade when the system asks for reduced motion.

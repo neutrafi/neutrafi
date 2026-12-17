@@ -4,9 +4,8 @@
 //!
 //! ```text
 //! profiles/
-//!   studio-room.json
 //!   flat.json
-//!   active.json        # { "id": "studio-room" }
+//!   active.json        # { "id": "flat" }
 //! ```
 //!
 //! The store is deliberately small and synchronous. Tauri commands run these
@@ -92,17 +91,12 @@ impl ProfileStore {
         &self.root
     }
 
-    /// Create the directory, two starter profiles and an active pointer on a
-    /// fresh install. Existing files are never overwritten.
+    /// Create the directory, the Flat profile and an active pointer on a fresh
+    /// install. Existing files are never overwritten.
     pub fn ensure_seeded(&self) -> Result<(), StoreError> {
         self.ensure_root()?;
         let list = self.list()?;
         if list.profiles.is_empty() {
-            self.save(&seed_profile(
-                "studio-room",
-                "Studio room",
-                TargetPreset::Preference,
-            ))?;
             self.save(&seed_profile("flat", "Flat", TargetPreset::Flat))?;
         }
         let list = self.list()?;
@@ -377,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn seeds_studio_room_and_flat_with_studio_room_active() {
+    fn seeds_only_flat_active_and_keeps_existing_studio_room() {
         let (_temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
 
@@ -387,18 +381,27 @@ mod tests {
             .iter()
             .map(|profile| profile.id.as_str())
             .collect();
-        assert_eq!(ids, vec!["flat", "studio-room"]);
-        assert_eq!(list.active_id.as_deref(), Some("studio-room"));
-        assert!(store.root().join("studio-room.json").exists());
+        assert_eq!(ids, vec!["flat"]);
+        assert_eq!(list.active_id.as_deref(), Some("flat"));
+        assert!(store.root().join("flat.json").exists());
+        assert!(!store.root().join("studio-room.json").exists());
         assert!(store.root().join(ACTIVE_FILE).exists());
 
-        let studio = store.get("studio-room").expect("studio room");
-        assert_eq!(studio.tone.target.preset, TargetPreset::Preference);
         let flat = store.get("flat").expect("flat");
         assert_eq!(flat.tone.target.preset, TargetPreset::Flat);
 
         // Seeding twice is a no-op, not a duplicate.
         store.ensure_seeded().expect("seed again");
+        assert_eq!(store.list().expect("list").profiles.len(), 1);
+
+        // An existing install keeps an unchanged Studio room.
+        let studio = seed_profile("studio-room", "Studio room", TargetPreset::Preference);
+        store.save(&studio).expect("existing studio room");
+        store.ensure_seeded().expect("reseed existing install");
+        assert_eq!(
+            store.get("studio-room").expect("studio kept").name,
+            "Studio room"
+        );
         assert_eq!(store.list().expect("list").profiles.len(), 2);
     }
 
@@ -407,7 +410,7 @@ mod tests {
         let (_temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
 
-        let mut profile = store.get("studio-room").expect("studio room");
+        let mut profile = store.get("flat").expect("flat");
         profile.id = "my-room".to_string();
         profile.name = "My treated room".to_string();
         profile.tone.target =
@@ -438,7 +441,7 @@ mod tests {
         assert!(matches!(store.get("my-room"), Err(StoreError::NotFound(_))));
         assert_eq!(
             store.list().expect("list").active_id.as_deref(),
-            Some("studio-room")
+            Some("flat")
         );
     }
 
@@ -466,10 +469,7 @@ mod tests {
     fn missing_or_corrupt_active_pointer_is_treated_as_none() {
         let (_temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
-        assert_eq!(
-            store.active_id().expect("pointer").as_deref(),
-            Some("studio-room")
-        );
+        assert_eq!(store.active_id().expect("pointer").as_deref(), Some("flat"));
 
         fs::write(store.root().join(ACTIVE_FILE), "not json").expect("write pointer");
         assert!(store.active_id().expect("corrupt pointer").is_none());
@@ -487,20 +487,17 @@ mod tests {
             store.activate("missing"),
             Err(StoreError::NotFound(_))
         ));
-        assert_eq!(
-            store.active_id().expect("pointer").as_deref(),
-            Some("studio-room")
-        );
+        assert_eq!(store.active_id().expect("pointer").as_deref(), Some("flat"));
     }
 
     #[test]
     fn export_and_import_round_trip_a_profile() {
         let (temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
-        let path = temp.path.join("Studio room.json");
-        store.export("studio-room", &path).expect("export");
+        let path = temp.path.join("Flat.json");
+        store.export("flat", &path).expect("export");
         let imported = read_import(&path).expect("import");
-        assert_eq!(imported, store.get("studio-room").expect("studio room"));
+        assert_eq!(imported, store.get("flat").expect("flat"));
         assert!(matches!(
             store.export("missing", &path),
             Err(StoreError::NotFound(_))
@@ -545,27 +542,24 @@ mod tests {
             Err(StoreError::Import(message)) if message.starts_with("Could not read the file")
         ));
         // Nothing was written to the store.
-        assert_eq!(store.list().expect("list").profiles.len(), 2);
+        assert_eq!(store.list().expect("list").profiles.len(), 1);
     }
 
     #[test]
     fn create_never_replaces_an_existing_profile() {
         let (_temp, store) = temp_store();
         store.ensure_seeded().expect("seed");
-        let mut copy = store.get("studio-room").expect("studio room");
+        let mut copy = store.get("flat").expect("flat");
         copy.name = "Imported".to_string();
         assert!(matches!(
             store.create(&copy),
-            Err(StoreError::Exists(id)) if id == "studio-room"
+            Err(StoreError::Exists(id)) if id == "flat"
         ));
-        assert_eq!(store.get("studio-room").expect("kept").name, "Studio room");
+        assert_eq!(store.get("flat").expect("kept").name, "Flat");
 
-        copy.id = "studio-room-2".to_string();
+        copy.id = "flat-2".to_string();
         store.create(&copy).expect("create under a free id");
-        assert_eq!(
-            store.get("studio-room-2").expect("created").name,
-            "Imported"
-        );
+        assert_eq!(store.get("flat-2").expect("created").name, "Imported");
 
         copy.id = "../escape".to_string();
         assert!(matches!(store.create(&copy), Err(StoreError::InvalidId(_))));

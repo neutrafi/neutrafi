@@ -492,10 +492,7 @@ mod tests {
             status.contains("\"systemwideCorrectionActive\":true"),
             "{status}"
         );
-        assert!(
-            status.contains("\"activeProfileId\":\"studio-room\""),
-            "{status}"
-        );
+        assert!(status.contains("\"activeProfileId\":\"flat\""), "{status}");
 
         writeln!(writer, "{{\"type\":\"subscribe\"}}").expect("subscribe");
         writer.flush().expect("flush");
@@ -519,7 +516,7 @@ mod tests {
         let events = rig.events.lock().expect("events");
         assert_eq!(events.len(), 1);
         assert!(!events[0].systemwide_correction_active);
-        assert_eq!(events[0].active_profile_id.as_deref(), Some("studio-room"));
+        assert_eq!(events[0].active_profile_id.as_deref(), Some("flat"));
         drop(events);
         drop(server);
     }
@@ -641,7 +638,7 @@ mod tests {
         loop {
             if let Some(status) = client.snapshot().status {
                 assert!(status.systemwide_correction_active);
-                assert_eq!(status.active_profile_id.as_deref(), Some("studio-room"));
+                assert_eq!(status.active_profile_id.as_deref(), Some("flat"));
                 break;
             }
             assert!(

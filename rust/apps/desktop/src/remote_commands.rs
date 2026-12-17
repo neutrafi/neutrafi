@@ -2162,7 +2162,7 @@ mod tests {
     #[test]
     fn backend_switches_profiles_and_applies_their_correction() {
         let (root, store) = temp_store();
-        let mut headphone = store.get("studio-room").unwrap();
+        let mut headphone = store.get("flat").unwrap();
         headphone.id = "headphone-test".to_string();
         headphone.name = "Headphone test".to_string();
         headphone.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
@@ -2185,14 +2185,14 @@ mod tests {
 
         let (backend, control, events) = backend_with_correction(&root, store);
         let before = backend.state();
-        assert_eq!(before.active_profile_id.as_deref(), Some("studio-room"));
+        assert_eq!(before.active_profile_id.as_deref(), Some("flat"));
         assert_eq!(
             before
                 .profiles
                 .iter()
-                .find(|profile| profile.id == "studio-room")
+                .find(|profile| profile.id == "flat")
                 .map(|profile| profile.kind),
-            Some(ProfileKind::Speaker)
+            Some(ProfileKind::None)
         );
 
         backend.switch_profile("flat").unwrap();
