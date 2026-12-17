@@ -48,6 +48,23 @@ describe('parseMicCalibration', () => {
     expect(result.errors[0].message).toContain('below the previous')
   })
 
+  it('ignores a phase column, as REW exports have', () => {
+    const parsed = parseMicCalibration(
+      '* Freq(Hz) SPL(dB) Phase(degrees)\n20 -1.5 12.0\n1000 0 -3\n20000 -2 40',
+      'rew.txt',
+    )
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) return
+    expect(parsed.calibration.points.map((point) => [point.hz, point.db])).toEqual([
+      [20, -1.5],
+      [1000, 0],
+      [20000, -2],
+    ])
+
+    const tooMany = parseMicCalibration('20 -1 0 9\n1000 0 0 9', 'mic.txt')
+    expect(tooMany.ok).toBe(false)
+  })
+
   it('reports malformed data rows and fewer than two points', () => {
     const malformed = parseMicCalibration('20 -0.5\n100\n300 0.1', 'mic.txt')
     expect(malformed.ok).toBe(false)

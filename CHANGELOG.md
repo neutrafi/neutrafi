@@ -68,6 +68,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The import page accepts REW text exports and microphone calibration files with a third phase column, as REW writes them. The phase column is ignored.
 - Paired to a real desktop, the phone app now reads the desktop's capabilities and survey resume hint. The output card switches outputs instead of staying disabled, and an unfinished survey resumes at the right point.
 - On macOS, Correction on an output that has its own inputs, such as an audio interface or BlackHole, no longer plays that device's input or silence instead of system audio when no app has its own level.
 - The live macOS tap leaves out Neutrafi's own output, so system audio is no longer re-captured, fed back or muted while Correction runs.

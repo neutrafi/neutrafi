@@ -2,7 +2,8 @@
  * Microphone calibration file parser.
  *
  * Vendor files are plain text: an optional header block and two columns of
- * Hz / dB, separated by whitespace, comma or semicolon. The parser is strict
+ * Hz / dB, plus an optional phase column that is ignored (as in REW exports and
+ * the Rust parsers), separated by whitespace, comma or semicolon. The parser is strict
  * about the things an EQ engine cannot repair (NaN, duplicate or non-monotonic
  * frequency points, fewer than two points) and reports the source line for each
  * problem so the import screen can show it.
@@ -101,7 +102,7 @@ function modelFromFileName(fileName: string): string {
 }
 
 function looksNumericRow(values: string[]): boolean {
-  if (values.length !== 2) return false
+  if (values.length !== 2 && values.length !== 3) return false
   return values.every((value) => NUMBER.test(value))
 }
 
@@ -135,7 +136,7 @@ export function parseMicCalibration(text: string, fileName = 'calibration.txt'):
       if (startsNumeric) {
         errors.push({
           line: lineNumber,
-          message: `Expected two columns (Hz and dB), found ${columns.length}.`,
+          message: `Expected Hz and dB columns, with an optional phase column, found ${columns.length}.`,
         })
       } else {
         headerLines.push(line)
