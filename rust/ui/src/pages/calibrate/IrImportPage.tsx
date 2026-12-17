@@ -311,7 +311,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
             <p className="nf-notice mt-3 flex items-start gap-2 px-3.5 py-2.5 text-[11px] leading-4">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {isTauri
-                ? 'The desktop app analyses and saves room profiles on this Mac. Applying an imported impulse response live is not available yet.'
+                ? 'The desktop app analyses and saves room profiles on this computer. Applying an imported impulse response live is not available yet.'
                 : 'Browser preview shows mock analysis. In the desktop app the same screen calls room_import_ir.'}
             </p>
             <div className="mt-3 flex flex-wrap items-center gap-2">

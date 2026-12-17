@@ -110,7 +110,7 @@ export function RemoteDevices() {
               Phone remote &amp; measurement mic
             </h2>
             <p className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-              Off by default. When on, your phone can control this Mac and act as a measurement
+              Off by default. When on, your phone can control this computer and act as a measurement
               microphone over your home network. No account, no cloud, and no audio is sent to the
               phone.
             </p>
@@ -154,7 +154,7 @@ export function RemoteDevices() {
           </dl>
 
           <p className="mt-3 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
-            This Mac listens on your local network only, announced as{' '}
+            This computer listens on your local network only, announced as{' '}
             <span className="font-mono">_neutrafi._tcp</span>. The phone checks the fingerprint in
             the QR code before sending anything.
           </p>

@@ -86,7 +86,7 @@ describe('ProfileManagerSheet import and export', () => {
     expect(original).toEqual(seedProfiles().find((profile) => profile.id === 'studio-room'))
   })
 
-  it('imports a profile from another Mac under its own id', async () => {
+  it('imports a profile from another computer under its own id', async () => {
     const user = userEvent.setup()
     const studio = seedProfiles()[0]
     mockWriteProfileFile(

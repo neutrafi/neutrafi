@@ -200,7 +200,7 @@ export function PairingSheet({
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
-        copy: 'The phone joined. It records each spot when this Mac asks, so you can close this sheet.',
+        copy: 'The phone joined. It records each spot when this computer asks, so you can close this sheet.',
         label: 'Paired',
         spin: false,
       }
@@ -210,7 +210,7 @@ export function PairingSheet({
         icon: Check,
         color: 'var(--nf-color-feedback-live)',
         title: 'Phone connected',
-        copy: 'Your phone is paired with this Mac. You can close this sheet.',
+        copy: 'Your phone is paired with this computer. You can close this sheet.',
         label: 'Paired',
         spin: false,
       }
@@ -232,7 +232,7 @@ export function PairingSheet({
         icon: Loader2,
         color: 'var(--nf-accent-ink)',
         title: isTauri ? 'Phone connected' : 'Pixel 8 connected',
-        copy: 'The phone is connected to this Mac and waiting to join the measurement.',
+        copy: 'The phone is connected to this computer and waiting to join the measurement.',
         label: 'Connected',
         spin: true,
       }
@@ -389,7 +389,7 @@ export function PairingSheet({
               className="mt-1 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
             >
               {surveyMode
-                ? 'The phone records every sweep this Mac plays. Positions and recordings stay on your local network. A phone paired before joins from its Calibrate tab without a code.'
+                ? 'The phone records every sweep this computer plays. Positions and recordings stay on your local network. A phone paired before joins from its Calibrate tab without a code.'
                 : 'Turns Remote on if needed, then shows a one-use code. Same Wi-Fi only; there is no cloud relay or account.'}
             </p>
           </div>
@@ -435,10 +435,10 @@ export function PairingSheet({
             </Button>
             <ol className="mt-3 space-y-1.5">
               {[
-                'On the phone: Calibrate → Pair with desktop',
+                'Open Neutrafi Remote on the phone',
                 'Type the code or scan the QR',
                 surveyMode
-                  ? 'Hold the phone at ear height; this Mac leads each capture'
+                  ? 'Hold the phone at ear height; this computer leads each capture'
                   : 'The phone appears under Paired phones',
               ].map((step, index) => (
                 <li key={step} className="flex items-center gap-2.5 text-[12px] leading-4">

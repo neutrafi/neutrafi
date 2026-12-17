@@ -135,7 +135,7 @@ describe('PhoneCalibrationPanel', () => {
     renderPanel({ state: phoneState({ inputs: [] }) })
 
     expect(
-      screen.getByText('Connect a measurement mic to this Mac to calibrate the phone.'),
+      screen.getByText('Connect a measurement mic to this computer to calibrate the phone.'),
     ).toBeInTheDocument()
   })
 })

@@ -243,7 +243,7 @@ function setupHint(state: SurveyState, measurementAvailable: boolean): string | 
   return null
 }
 
-/** The microphone panel only shows for a mic on this Mac. */
+/** The microphone panel only shows for a mic on this computer. */
 function micHint(state: SurveyState): string | null {
   if (state.draft.setup.micSource === 'phone') return null
   return state.draft.micId || state.draft.importedMic ? null : 'Choose a microphone file.'

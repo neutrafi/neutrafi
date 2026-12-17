@@ -255,7 +255,7 @@ describe('MeasureStep without live locating', () => {
     )
     const card = screen.getByTestId('phone-disconnected')
     expect(card).toHaveTextContent('The phone is your mic, so measuring is paused.')
-    expect(screen.queryByText('Continue on Mac')).not.toBeInTheDocument()
+    expect(screen.queryByText('Continue on computer')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
     expect(pair).toHaveBeenCalledTimes(1)
   })

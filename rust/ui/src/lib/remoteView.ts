@@ -50,7 +50,7 @@ export function remoteFollows(state: SurveyState): boolean {
 
 /**
  * Live locating runs from finding the speakers until measuring ends, with a
- * joined phone streaming its mic or a wired mic on this Mac (positions guide only).
+ * joined phone streaming its mic or a wired mic on this computer (positions guide only).
  */
 export function liveLocating(state: SurveyState, tauri = isTauri): boolean {
   const setup = state.draft.setup
@@ -268,7 +268,7 @@ export function surveyRemoteView(
         actions: ['remove_spot'],
         data: {
           title: 'Results',
-          body: 'Open Neutrafi on your desktop for the graphs.',
+          body: 'Open Neutrafi on your computer for the graphs.',
           lines,
           spots: captured.map((point) => ({
             pointId: point.id,
@@ -300,7 +300,7 @@ export function surveyRemoteView(
               selected: !custom,
             },
           ]
-      // A custom curve is edited on the Mac; the phone shows it as the choice.
+      // A custom curve is edited on the computer; the phone shows it as the choice.
       const cards = custom
         ? [
             {
@@ -359,7 +359,7 @@ export function surveyRemoteView(
   }
 }
 
-/** Continue, when the Mac's Continue would move on now. */
+/** Continue, when the computer's Continue would move on now. */
 function continueAction(state: SurveyState): RemoteActionId[] {
   return state.busy === null && canContinue(state) ? ['continue'] : []
 }
@@ -541,7 +541,7 @@ export function runRemoteAction(
       engine.finishEarly()
       return true
     case 'continue':
-      // Target and strength move on like the Mac's Continue; other steps have their own.
+      // Target and strength move on like the computer's Continue; other steps have their own.
       if (state.stepIndex !== STEP_INDEX.target && state.stepIndex !== STEP_INDEX.strength) {
         return false
       }

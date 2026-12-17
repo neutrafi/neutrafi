@@ -203,11 +203,11 @@ export function QrSheet({ state, code, onPair, onFail, onClose, onContinue }: Qr
             <p className="nf-eyebrow">Pairing code</p>
             <p className="font-mono text-[30px] font-semibold leading-9 tabular-nums">{code}</p>
             <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-              Open Neutrafi on your phone, then choose <strong>Pair with desktop</strong>.
+              Open Neutrafi Remote on the phone, then enter this pairing code.
             </p>
             <ol className="mt-3 space-y-1.5">
               {[
-                'On the phone: Calibrate → Pair with desktop',
+                'Open Neutrafi Remote on the phone',
                 'Type the pairing code, or scan the QR',
                 'Point the phone at the seat and keep it still',
               ].map((step, index) => (

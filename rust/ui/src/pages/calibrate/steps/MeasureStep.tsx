@@ -520,7 +520,7 @@ export function MeasureStep({
             phoneDropped
               ? 'The phone is your mic, so measuring is paused. Open Neutrafi Remote to reconnect. Measured spots are saved.'
               : state.draft.setup.micSource === 'phone'
-                ? 'The phone is still your mic. Keep going here on your Mac with numbered spots, or reconnect. Measured spots are saved.'
+                ? 'The phone is still your mic. Keep going here on your computer with numbered spots, or reconnect. Measured spots are saved.'
                 : 'Keep going with numbered spots, or restart locating. Measured spots are saved.'
           }
         >
@@ -533,7 +533,7 @@ export function MeasureStep({
           ) : (
             <>
               <Button size="sm" onClick={() => setOnMac(true)}>
-                Continue on Mac
+                Continue on computer
               </Button>
               <Button variant="secondary" size="sm" onClick={() => tracking?.restart()}>
                 Reconnect

@@ -185,7 +185,7 @@ function AppearancePanel() {
             </div>
             {saveErrorFor('theme', 'appearance')}
             <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-              System follows prefers-color-scheme ({mode})
+              System follows your system setting ({mode})
             </p>
           </div>
 

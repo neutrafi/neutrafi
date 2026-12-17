@@ -99,7 +99,7 @@ describe('followPhone', () => {
     expect(liveLocating(onSpeakers(), true)).toBe(true)
   })
 
-  it('turns live locating on for a wired mic on this Mac', () => {
+  it('turns live locating on for a wired mic on this computer', () => {
     const engine = createMockSurveyEngine()
     engine.startSurvey()
     const state = engine.getState()

@@ -88,7 +88,7 @@ export function applyTrackingNotice(
 /**
  * Live locating for a survey, kept while `active` is true. It starts the
  * clicks and the mic stream, and stops them when `active` turns false or
- * the survey screen closes. `wired` streams a wired mic on this Mac instead
+ * the survey screen closes. `wired` streams a wired mic on this computer instead
  * of the phone's. `swapped` plays the left clicks on the right output
  * channel and back, after the person swaps the channels. `outputPair` is the
  * first output channel of the speakers.

@@ -141,7 +141,7 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
   return (
     <AccessibleDialog
       title="Manage profiles"
-      description="Rename, copy, export or delete your profiles, or import one saved on another Mac. Use the profile menu to switch."
+      description="Rename, copy, export or delete your profiles, or import one saved on another computer. Use the profile menu to switch."
       onClose={onClose}
       testId="manage-profiles"
       widthClass="max-w-[560px]"

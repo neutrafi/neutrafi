@@ -38,7 +38,7 @@ export function GeneralPanel() {
             : perms.liveCorrection === false
               ? 'Correction cannot run on this system yet.'
               : systemAudio.audio.running
-                ? 'Neutrafi is applying Correction to your Mac’s sound. Stop it to hear the original sound.'
+                ? "Neutrafi is applying Correction to your computer's sound. Stop it to hear the original sound."
                 : 'System audio is idle. Start it from Correction on Home.'}
         </Row>
         <Row

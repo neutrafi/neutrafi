@@ -23,7 +23,7 @@ export type SurveyStatus = 'idle' | 'active' | 'finished'
 export type SurveyBusy = 'level' | 'capture' | 'analysis' | 'design' | 'save' | 'verify' | null
 /** Where the person listens; it sets the planned spot layout. */
 export type SurveyArea = 'seat' | 'sofa'
-/** Where the measurement microphone is: an input on this Mac or the paired phone. */
+/** Where the measurement microphone is: an input on this computer or the paired phone. */
 export type MicSource = 'device' | 'phone'
 export type LevelState = 'too-quiet' | 'good' | 'clipping' | 'noisy'
 export type PhoneState = 'closed' | 'waiting' | 'paired' | 'failed'
@@ -89,7 +89,7 @@ export interface SurveySetup {
   timing: TimingReference
   timingTested: boolean
   timingMessage: string
-  /** `phone` skips the Mac microphone and level steps; defaults to `device`. */
+  /** `phone` skips the computer microphone and level steps; defaults to `device`. */
   micSource?: MicSource
   /**
    * Level of the test sound and of every sweep, in dBFS; -20 when absent.

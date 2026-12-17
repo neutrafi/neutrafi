@@ -16,6 +16,7 @@ describe('PhoneHandoff', () => {
     render(<PhoneHandoff name="Studio room" pointCount={9} onClose={onClose} />)
 
     expect(await screen.findByTestId('phone-handoff-code')).toHaveTextContent('428 137')
+    expect(screen.getByText('Open Neutrafi Remote on the phone')).toBeInTheDocument()
     expect(await screen.findByText('Waiting for your phone…')).toBeInTheDocument()
     expect(screen.queryByTestId('phone-handoff-count')).not.toBeInTheDocument()
 

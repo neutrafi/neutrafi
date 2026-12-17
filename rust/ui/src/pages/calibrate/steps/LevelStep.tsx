@@ -58,7 +58,7 @@ const PROMPTS: Record<
   volume: {
     eyebrow: 'Sit at your main seat',
     title: 'Set your speakers to the volume you usually listen at.',
-    body: 'Use your Mac volume and any knob on your amplifier. Neutrafi measures at the level you listen.',
+    body: "Use your computer's volume and any knob on your amplifier. Neutrafi measures at the level you listen.",
     Icon: Volume2,
     tone: 'neutral',
   },
@@ -201,7 +201,7 @@ export function LevelStep({ state, engine }: StepProps) {
   const micNote = kind === 'interface' ? micName : `${micName} · fixed gain`
   const rowCurrent = prompt === 'volume' ? 0 : prompt === 'gain' ? 1 : prompt === 'test' ? 2 : 3
   const rows = [
-    { label: 'Listening volume', sub: 'Mac volume and amplifier', skipped: false },
+    { label: 'Listening volume', sub: 'Computer volume and amplifier', skipped: false },
     {
       label: 'Mic gain',
       sub: kind === 'interface' ? 'Interface mics only' : 'Skipped: this mic has fixed gain',
