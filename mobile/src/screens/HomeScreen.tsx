@@ -261,7 +261,7 @@ export function HomeScreen() {
       <ProfilePicker
         visible={picker === 'profile'}
         title="Profile"
-        subtitle="Switches output, correction and target together."
+        subtitle="Switches the active profile and its correction."
         rows={profileRows}
         onSelect={switchProfile}
         onClose={() => setPicker(null)}

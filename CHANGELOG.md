@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
+- The phone profile sheet now says it switches the active profile and its correction, which matches the profile switch command; it does not claim to switch the output or target.
 - The phone tab bar and picker sheet now have opaque fills, so text behind them no longer shines through in light or dark mode.
 - Phone pairing instructions now name Settings > Remote devices > Pair a phone on the desktop, and the manual certificate field asks for the long code under Settings > Remote devices > Details.
 - The phone's manual desktop address field starts empty with `192.168.1.24` as its placeholder; the port keeps its real default `47931`.
