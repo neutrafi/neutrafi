@@ -10,13 +10,7 @@ import {
   type MicOrientation,
   type MicParseError,
 } from '@/lib/micFile'
-import {
-  addMic,
-  loadMicLibrary,
-  removeMic,
-  setDefaultMic,
-  type SavedMic,
-} from '@/lib/micLibrary'
+import { addMic, loadMicLibrary, removeMic, setDefaultMic, type SavedMic } from '@/lib/micLibrary'
 import { micCalibrationFromSummary, roomMicImport } from '@/lib/roomApi'
 import { ApiError, isTauri } from '@/lib/api'
 
@@ -353,7 +347,9 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
                   </p>
                   <p className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
                     {mic.fileName}
-                    {mic.sha256 ? ` · SHA-256 ${mic.sha256.slice(0, 4)}…${mic.sha256.slice(-4)}` : ''}
+                    {mic.sha256
+                      ? ` · SHA-256 ${mic.sha256.slice(0, 4)}…${mic.sha256.slice(-4)}`
+                      : ''}
                   </p>
                 </div>
                 <SavedMicCurve mic={mic} />
@@ -385,7 +381,6 @@ export function MicrophonePage({ onBack }: { onBack: () => void }) {
     </div>
   )
 }
-
 
 function SavedMicCurve({ mic }: { mic: SavedMic }) {
   const points = useMemo(() => {

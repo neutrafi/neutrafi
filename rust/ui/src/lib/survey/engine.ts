@@ -705,11 +705,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       commit({ type: 'setRoomTarget', target, customName })
     },
     async saveTargetAs(name) {
-      const result = saveRoomTargetAs(
-        state.draft.savedTargets ?? [],
-        name,
-        state.draft.roomTarget,
-      )
+      const result = saveRoomTargetAs(state.draft.savedTargets ?? [], name, state.draft.roomTarget)
       if (!result.ok) throw new Error(result.error)
       commit({ type: 'savedTargets', list: result.list })
     },

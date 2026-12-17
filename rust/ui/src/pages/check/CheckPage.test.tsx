@@ -75,9 +75,7 @@ describe('Check tab wiring', () => {
     await openCheck('Open Compare')
     const note = await screen.findByLabelText('Check note')
     fireEvent.change(note, { target: { value: 'Warm bass, thin highs' } })
-    expect(JSON.parse(localStorage.getItem(COMPARE_NOTE_KEY) ?? '""')).toBe(
-      'Warm bass, thin highs',
-    )
+    expect(JSON.parse(localStorage.getItem(COMPARE_NOTE_KEY) ?? '""')).toBe('Warm bass, thin highs')
     fireEvent.click(screen.getByRole('button', { name: 'Check' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Open Compare' }))
     expect(screen.getByLabelText('Check note')).toHaveValue('Warm bass, thin highs')
