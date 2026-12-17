@@ -328,10 +328,70 @@ impl ImportError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::*;
     use proptest::prelude::*;
     use std::io::Write;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const REW: &str = include_str!("../../../fixtures/room/rew/synthetic-response.txt");
+    static NEXT_WAV: AtomicUsize = AtomicUsize::new(0);
+
+    fn proptest_wav_path() -> std::path::PathBuf {
+        let mut path = std::env::temp_dir();
+        path.push(format!(
+            "nf-room-proptest-{}-{}.wav",
+            std::process::id(),
+            NEXT_WAV.fetch_add(1, Ordering::Relaxed)
+        ));
+        path
+    }
+
+    fn exercise_wav_bytes(bytes: &[u8]) {
+        let path = proptest_wav_path();
+        std::fs::write(&path, bytes).expect("write temporary WAV");
+        let _ = import_wav_channels(&path);
+        let _ = import_wav_ir(&path);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    fn wav_header_only(spec: hound::WavSpec) -> Vec<u8> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        let writer = hound::WavWriter::new(&mut cursor, spec).expect("WAV writer");
+        writer.finalize().expect("finalize header");
+        cursor.into_inner()
+    }
+
+    fn valid_float_wav() -> Vec<u8> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        };
+        let mut writer = hound::WavWriter::new(&mut cursor, spec).expect("float WAV");
+        for sample in [0.0_f32, 0.25, -0.5, 0.1] {
+            writer.write_sample(sample).expect("float sample");
+        }
+        writer.finalize().expect("float WAV finalize");
+        cursor.into_inner()
+    }
+
+    fn valid_int_stereo_wav() -> Vec<u8> {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 44_100,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut writer = hound::WavWriter::new(&mut cursor, spec).expect("int WAV");
+        for sample in [0_i16, i16::MAX / 2, i16::MIN, 1000] {
+            writer.write_sample(sample).expect("int sample");
+        }
+        writer.finalize().expect("int WAV finalize");
+        cursor.into_inner()
+    }
 
     #[test]
     fn parses_rew_export_with_phase() {
@@ -478,10 +538,42 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
         #[test]
         fn random_text_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..256)) {
             let text = String::from_utf8_lossy(&bytes);
             let _ = parse_rew_text(&text);
+        }
+
+        #[test]
+        fn mutated_rew_export_never_panics(text in mutated_text(REW)) {
+            let _ = parse_rew_text(&text);
+        }
+
+        #[test]
+        fn random_wav_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..400)) {
+            exercise_wav_bytes(&bytes);
+        }
+
+        #[test]
+        fn mutated_float_wav_never_panics(bytes in mutated_bytes(valid_float_wav())) {
+            exercise_wav_bytes(&bytes);
+        }
+
+        #[test]
+        fn mutated_int_stereo_wav_never_panics(bytes in mutated_bytes(valid_int_stereo_wav())) {
+            exercise_wav_bytes(&bytes);
+        }
+
+        #[test]
+        fn header_only_wav_never_panics(bytes in mutated_bytes(wav_header_only(hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        }))) {
+            exercise_wav_bytes(&bytes);
         }
 
         #[test]

@@ -293,6 +293,7 @@ impl MicError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::*;
     use proptest::prelude::*;
 
     const UMIK: &str = include_str!("../../../fixtures/room/mic/synthetic-umik-90.txt");
@@ -361,6 +362,21 @@ mod tests {
     }
 
     proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn arbitrary_calibration_text_never_panics(bytes in prop::collection::vec(any::<u8>(), 0..300)) {
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = MicCalibration::parse(&text);
+            let _ = MicCalibration::parse_with_polarity(&text, MicPolarity::Correction);
+        }
+
+        #[test]
+        fn mutated_calibration_never_panics(text in mutated_text(UMIK)) {
+            let _ = MicCalibration::parse(&text);
+            let _ = MicCalibration::parse_with_polarity(&text, MicPolarity::Correction);
+        }
+
         #[test]
         fn generated_files_parse_without_panicking(values in prop::collection::vec(-20.0f64..20.0, 2..20)) {
             let mut text = String::from("Sens Factor =1.5dB, SERNO: 42\n");

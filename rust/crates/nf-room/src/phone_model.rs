@@ -199,6 +199,8 @@ pub enum PhoneCompensationError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::*;
+    use proptest::prelude::*;
 
     fn entry(model_id: &str, approved: bool) -> PhoneCompensation {
         PhoneCompensation {
@@ -315,5 +317,37 @@ mod tests {
             table(vec![too_loud]).validate(),
             Err(PhoneCompensationError::InvalidPoint { .. })
         ));
+    }
+
+    fn valid_table_json() -> String {
+        serde_json::to_string(&table(vec![entry("iPhone15,2", true)])).expect("table JSON")
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn from_json_never_panics_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..400)) {
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = PhoneCompensationTable::from_json(&text);
+        }
+
+        #[test]
+        fn from_json_never_panics_on_random_json(value in json_value(3)) {
+            let _ = PhoneCompensationTable::from_json(&value.to_string());
+        }
+
+        #[test]
+        fn from_json_never_panics_on_mutated_table(text in mutated_text(valid_table_json())) {
+            let _ = PhoneCompensationTable::from_json(&text);
+        }
+
+        #[test]
+        fn from_json_never_panics_on_mutated_table_fields(seed in prop::collection::vec(any::<u8>(), 0..64)) {
+            let mut value: serde_json::Value =
+                serde_json::from_str(&valid_table_json()).expect("phone table JSON");
+            mutate_json_value(&mut value, &seed);
+            let _ = PhoneCompensationTable::from_json(&value.to_string());
+        }
     }
 }

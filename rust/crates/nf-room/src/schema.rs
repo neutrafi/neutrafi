@@ -558,6 +558,8 @@ fn validate_sha256(field: &'static str, sha256: &str) -> Result<(), RoomProfileE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::*;
+    use proptest::prelude::*;
 
     fn synthetic_profile() -> RoomProfile {
         RoomProfile {
@@ -736,5 +738,34 @@ mod tests {
         let mut profile = synthetic_profile();
         profile.filter.preamp_db = f32::INFINITY;
         assert!(profile.validate().is_err());
+    }
+
+    const ROOM: &str = include_str!("../../../fixtures/room/profile/example-room-profile.json");
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn from_json_never_panics_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..500)) {
+            let text = String::from_utf8_lossy(&bytes);
+            let _ = RoomProfile::from_json(&text);
+        }
+
+        #[test]
+        fn from_json_never_panics_on_random_json(value in json_value(3)) {
+            let _ = RoomProfile::from_json(&value.to_string());
+        }
+
+        #[test]
+        fn from_json_never_panics_on_mutated_fixture(text in mutated_text(ROOM)) {
+            let _ = RoomProfile::from_json(&text);
+        }
+
+        #[test]
+        fn from_json_never_panics_on_mutated_fixture_fields(seed in prop::collection::vec(any::<u8>(), 0..64)) {
+            let mut value: Value = serde_json::from_str(ROOM).expect("room profile fixture");
+            mutate_json_value(&mut value, &seed);
+            let _ = RoomProfile::from_json(&value.to_string());
+        }
     }
 }

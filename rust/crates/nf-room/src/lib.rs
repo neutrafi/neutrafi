@@ -53,6 +53,8 @@ pub mod phone_transfer;
 pub mod scenario;
 pub mod schema;
 pub mod sweep;
+#[cfg(test)]
+mod test_support;
 mod text;
 pub mod timing;
 
