@@ -88,9 +88,9 @@ export function DesignStep({ state, engine }: StepProps) {
     if (state.design) void engine.designCorrection()
   }
   const micName =
-    state.draft.importedMic?.model ??
-    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
-    state.draft.setup.input ??
+    state.draft.importedMic?.model ||
+    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ||
+    state.draft.setup.input ||
     '—'
   const micValue =
     micName === '—'

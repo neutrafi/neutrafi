@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
+- A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
 - The desktop app no longer closes by itself a moment after it starts on Linux.
 - On macOS a connected Monitor Correction plugin no longer keeps the desktop app busy all the time.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.

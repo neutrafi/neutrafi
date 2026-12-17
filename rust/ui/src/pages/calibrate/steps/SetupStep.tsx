@@ -50,7 +50,7 @@ export function micRow(input: {
   phoneApproved: boolean
 }): MicRowModel {
   const { micSource, deviceName, knownMic, activeFile, phoneName, phoneApproved } = input
-  const name = micSource === 'phone' ? (phoneName ?? 'Your phone') : (deviceName ?? 'No input')
+  const name = micSource === 'phone' ? (phoneName ?? 'Your phone') : (deviceName || 'No input')
   if (activeFile) {
     return {
       name,
@@ -200,7 +200,7 @@ export function SetupStep({ state, engine }: StepProps) {
   const importedActive = draft.micId === 'imported' && imported !== null
   const row = micRow({
     micSource: draft.setup.micSource ?? 'device',
-    deviceName: selectedDevice?.name ?? draft.setup.input,
+    deviceName: selectedDevice?.name || draft.setup.input || null,
     knownMic: selectedDevice ? knownMicFromName(selectedDevice.name) : null,
     activeFile: importedActive ? imported : null,
     phoneName,

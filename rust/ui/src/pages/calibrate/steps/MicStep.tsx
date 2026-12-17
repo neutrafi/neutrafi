@@ -101,6 +101,7 @@ export function useMicImport(state: SurveyState, engine: SurveyEngine): MicImpor
     )
       return
     const selected = state.inputs.filter((device) => device.uid === state.draft.setup.inputUid)
+    if (selected.length === 0) return
     const fallback =
       guessSetup(selected.length ? selected : state.inputs, library).savedMic ?? defaultMic(library)
     if (!fallback || isPhoneCalibration(fallback.calibrationText)) return

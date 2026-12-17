@@ -197,7 +197,7 @@ export function LevelStep({ state, engine }: StepProps) {
   }
 
   const showingResult = prompt === 'result' && result !== null
-  const micName = state.draft.setup.input || 'Microphone'
+  const micName = state.draft.setup.input || 'No input'
   const micNote = kind === 'interface' ? micName : `${micName} · fixed gain`
   const rowCurrent = prompt === 'volume' ? 0 : prompt === 'gain' ? 1 : prompt === 'test' ? 2 : 3
   const rows = [

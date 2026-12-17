@@ -1,4 +1,4 @@
-import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
+import { MOCK_INPUT_DEVICES, isLiveMeasurementAvailable } from '@/lib/measureApi'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { DEFAULT_STRENGTH, STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
@@ -154,6 +154,7 @@ export function strengthCorrection(
 
 export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
   const now = Date.now()
+  const live = isLiveMeasurementAvailable()
   return {
     version: 2,
     id: makeId(),
@@ -164,20 +165,35 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
     area: 'seat',
     micId: 'native',
     orientation: 0,
-    setup: {
-      input: MOCK_INPUT_DEVICES[0].name,
-      output: 'System output',
-      inputUid: MOCK_INPUT_DEVICES[0].uid,
-      outputUid: 'mock-system-output',
-      outputChannels: 2,
-      outputPair: 0,
-      sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
-      inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
-      channelMode: 'stereo',
-      timing: 'loopback',
-      timingTested: true,
-      timingMessage: 'Reference heard on both channels · 3.1 ms',
-    },
+    setup: live
+      ? {
+          input: '',
+          output: '',
+          inputUid: '',
+          outputUid: '',
+          outputChannels: 0,
+          outputPair: 0,
+          sampleRate: 0,
+          inputChannels: 0,
+          channelMode: 'stereo',
+          timing: 'loopback',
+          timingTested: false,
+          timingMessage: '',
+        }
+      : {
+          input: MOCK_INPUT_DEVICES[0].name,
+          output: 'System output',
+          inputUid: MOCK_INPUT_DEVICES[0].uid,
+          outputUid: 'mock-system-output',
+          outputChannels: 2,
+          outputPair: 0,
+          sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
+          inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
+          channelMode: 'stereo',
+          timing: 'loopback',
+          timingTested: true,
+          timingMessage: 'Reference heard on both channels · 3.1 ms',
+        },
     anchors: ['left', 'right'],
     points: makePoints('seat'),
     finishedEarly: false,
@@ -218,6 +234,31 @@ export function createDemoDraft(base: SurveyDraft = createDraft()): SurveyDraft 
 /** The demo mic ids are gone; only a real import or the flat default remains. */
 export function normalizeMicId(micId: string | undefined): string {
   return micId === 'imported' || micId === 'native' ? micId : 'native'
+}
+
+function isMockUid(uid: unknown): boolean {
+  return typeof uid === 'string' && uid.startsWith('mock-')
+}
+
+/** Stored drafts from the browser mock must not bring the fake mic or timing back. */
+function stripStoredMocks(setup: SurveySetup): SurveySetup {
+  const inputMock = isMockUid(setup.inputUid)
+  const outputMock = isMockUid(setup.outputUid)
+  if (!inputMock && !outputMock) return setup
+  return {
+    ...setup,
+    ...(inputMock
+      ? {
+          input: '',
+          inputUid: '',
+          sampleRate: 0,
+          inputChannels: 0,
+          timingTested: false,
+          timingMessage: '',
+        }
+      : {}),
+    ...(outputMock ? { output: '', outputUid: '', outputChannels: 0, outputPair: 0 } : {}),
+  }
 }
 
 /** Fill fields added after a draft was saved, so resume never blocks on `undefined`. */
@@ -281,7 +322,11 @@ export function migrateDraft(raw: unknown): SurveyDraft | null {
   const stored = raw as Record<string, unknown>
   if (typeof stored.id !== 'string' || !Array.isArray(stored.points)) return null
   if (stored.version === 2)
-    return { ...(stored as unknown as SurveyDraft), micId: normalizeMicId(stored.micId as string) }
+    return {
+      ...(stored as unknown as SurveyDraft),
+      setup: stripStoredMocks((stored as unknown as SurveyDraft).setup),
+      micId: normalizeMicId(stored.micId as string),
+    }
   if (stored.version !== 1) return null
   let step: SurveyStepId | undefined
   if (stored.step !== undefined) {
@@ -302,6 +347,7 @@ export function migrateDraft(raw: unknown): SurveyDraft | null {
     area: 'sofa',
     step,
     micId: normalizeMicId(stored.micId as string),
+    setup: stripStoredMocks((rest as unknown as SurveyDraft).setup),
     correction: { strength: DEFAULT_STRENGTH, ...correction } as CorrectionSettings,
   }
 }

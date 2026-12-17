@@ -47,9 +47,9 @@ export function AnalysisStep({ state, engine }: StepProps) {
     .map((spot) => spot.magnitude)
   const spread = spotSpread(spotCurves)
   const micName =
-    state.draft.importedMic?.model ??
-    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
-    state.draft.setup.input ??
+    state.draft.importedMic?.model ||
+    state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ||
+    state.draft.setup.input ||
     '—'
   const micValue =
     micName === '—'
