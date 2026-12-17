@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getVolume,
+  subscribeOsdFade,
   subscribeVolumeChanges,
   volumePathLabel,
   type VolumeChange,
@@ -68,13 +69,22 @@ function SpeakerIcon({ level, muted }: { level: number; muted: boolean }) {
  */
 export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
   const [volume, setVolume] = useState<VolumeChange | null>(initial)
+  const [fading, setFading] = useState(false)
 
   useEffect(() => {
     let off: (() => void) | undefined
+    let offFade: (() => void) | undefined
     let cancelled = false
-    void subscribeVolumeChanges(setVolume).then((unlisten) => {
+    void subscribeVolumeChanges((next) => {
+      setFading(false)
+      setVolume(next)
+    }).then((unlisten) => {
       if (cancelled) unlisten()
       else off = unlisten
+    })
+    void subscribeOsdFade(() => setFading(true)).then((unlisten) => {
+      if (cancelled) unlisten()
+      else offFade = unlisten
     })
     void getVolume()
       .then((current) => {
@@ -84,6 +94,7 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
     return () => {
       cancelled = true
       off?.()
+      offFade?.()
     }
   }, [])
 
@@ -100,7 +111,7 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
       role="status"
       aria-label={volume.muted ? 'Volume muted' : `Volume ${percent} percent`}
       data-testid="osd"
-      className="nf-glass flex h-screen w-screen items-start gap-3 rounded-full pl-[11px] pr-[17px] text-foreground"
+      className={`nf-glass flex h-screen w-screen items-start gap-3 rounded-full pl-[11px] pr-[17px] text-foreground transition-opacity duration-200 ease-out motion-reduce:transition-none ${fading ? 'opacity-0 motion-reduce:opacity-100' : ''}`}
     >
       <span
         className={

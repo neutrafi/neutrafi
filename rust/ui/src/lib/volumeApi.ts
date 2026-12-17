@@ -21,6 +21,19 @@ export interface MediaKeysStatus {
 }
 
 export const VOLUME_EVENT = 'volume://changed'
+/** The OSD starts fading its content before the window hides. */
+export const OSD_FADE_EVENT = 'volume://fade'
+
+/** Subscribe to the OSD fade start. */
+export async function subscribeOsdFade(onFade: () => void): Promise<() => void> {
+  if (!isTauri) return () => {}
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    return await listen(OSD_FADE_EVENT, () => onFade())
+  } catch {
+    return () => {}
+  }
+}
 
 /** Subscribe to volume changes from every source (keys, knob, other windows). */
 export async function subscribeVolumeChanges(

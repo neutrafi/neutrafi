@@ -1,11 +1,17 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getVolume, subscribeVolumeChanges, type VolumeChange } from '@/lib/volumeApi'
+import {
+  getVolume,
+  subscribeOsdFade,
+  subscribeVolumeChanges,
+  type VolumeChange,
+} from '@/lib/volumeApi'
 import { OsdView, barFill, speakerWaves } from './OsdView'
 
 vi.mock('@/lib/volumeApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/volumeApi')>()),
   getVolume: vi.fn(),
+  subscribeOsdFade: vi.fn(),
   subscribeVolumeChanges: vi.fn(),
 }))
 
@@ -23,9 +29,16 @@ function fill(): string {
 
 describe('OsdView', () => {
   let emit: (next: VolumeChange) => void = () => {}
+  let fade: () => void = () => {}
 
   beforeEach(() => {
     vi.mocked(getVolume).mockReset().mockResolvedValue(null)
+    vi.mocked(subscribeOsdFade)
+      .mockReset()
+      .mockImplementation(async (onFade) => {
+        fade = onFade
+        return () => {}
+      })
     vi.mocked(subscribeVolumeChanges)
       .mockReset()
       .mockImplementation(async (onChange) => {
@@ -75,5 +88,18 @@ describe('OsdView', () => {
     expect(screen.getByTestId('osd-percent')).toHaveTextContent('Muted')
     expect(screen.getByRole('status')).toHaveAccessibleName('Volume muted')
     expect(fill()).toBe('none')
+  })
+
+  it('fades out on the backend fade event and returns to full on a new volume change', async () => {
+    render(<OsdView initial={change()} />)
+    await waitFor(() => expect(subscribeOsdFade).toHaveBeenCalled())
+    const status = screen.getByRole('status')
+    expect(status).not.toHaveClass('opacity-0')
+
+    act(() => fade())
+    expect(status).toHaveClass('opacity-0')
+
+    act(() => emit(change({ level: 0.6 })))
+    expect(status).not.toHaveClass('opacity-0')
   })
 })

@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::OnceLock;
 use std::time::Duration;
 use tauri::{
-    App, AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
+    App, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, WindowEvent,
 };
 
@@ -17,6 +17,9 @@ const HEIGHT: f64 = 64.0;
 /// Gap between the OSD and the bottom of the monitor's work area, logical px.
 const BOTTOM_GAP: f64 = 90.0;
 const HIDE_AFTER: Duration = Duration::from_millis(1500);
+/// The view fades its content over this time before the window hides.
+pub const FADE_EVENT: &str = "volume://fade";
+const FADE_AFTER: Duration = Duration::from_millis(200);
 
 static POKE: OnceLock<Sender<()>> = OnceLock::new();
 
@@ -81,6 +84,12 @@ pub fn install(app: &App) -> tauri::Result<()> {
                         Err(RecvTimeoutError::Timeout) => break,
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
+                }
+                let _ = handle.emit(FADE_EVENT, ());
+                match receiver.recv_timeout(FADE_AFTER) {
+                    Ok(()) => continue,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return,
                 }
                 hide(&handle);
             }
