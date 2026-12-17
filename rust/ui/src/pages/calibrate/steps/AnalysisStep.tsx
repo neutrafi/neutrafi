@@ -12,6 +12,11 @@ const SPREAD_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 15%, tran
 /* Step 7 — Analysis                                                  */
 /* ------------------------------------------------------------------ */
 
+/** Frequencies use the same Hz/kHz rounding as Home. */
+function formatFrequency(hz: number): string {
+  return hz < 1000 ? `${Math.round(hz)} Hz` : `${(hz / 1000).toFixed(hz < 10000 ? 1 : 0)} kHz`
+}
+
 /** "Right 0.12 ms later" from a signed arrival difference, left minus right. */
 function arrivalText(delayMatchMs: number | null | undefined): string {
   if (delayMatchMs == null || !Number.isFinite(delayMatchMs)) return '—'
@@ -113,7 +118,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
                     className="nf-badge !h-5 !px-2 !text-[10.5px]"
                     data-tone="warning"
                   >
-                    {mode.hz} Hz · {mode.gainDb >= 0 ? '+' : '−'}
+                    {formatFrequency(mode.hz)} · {mode.gainDb >= 0 ? '+' : '−'}
                     {Math.abs(mode.gainDb).toFixed(1)} dB
                   </span>
                 ))
@@ -152,7 +157,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
                       key={band.centerHz}
                       className="rounded-full bg-[var(--nf-color-surface-sunken)] px-2 py-0.5 font-mono text-[11px] text-[var(--nf-color-text-secondary)]"
                     >
-                      {band.centerHz} Hz ·{' '}
+                      {formatFrequency(band.centerHz)} ·{' '}
                       {band.rt60S === null ? '—' : `${band.rt60S.toFixed(2)} s`}
                     </span>
                   ))}

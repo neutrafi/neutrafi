@@ -72,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
+- Room modes and RT60 bands on the Results step use the same rounded Hz and kHz format as the other frequency labels.
 - The demo room skips the seat verification, says so, and finishes with Done instead of trying a live sweep, and its exit dialog no longer mentions a sweep.
 - On systems without the live engine or room measurement, the app says so plainly instead of offering Start or a room measurement that cannot run, and Setup no longer waits for microphone access.
 - The header status pill, signal strip, popover, tray tooltip and `neutrafi status` show `Not running` in the warning tone whenever Correction is switched on but system audio is not running.

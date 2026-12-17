@@ -60,6 +60,41 @@ describe('AnalysisStep', () => {
     expect(screen.getByText('Unticked spots are left out of the average.')).toBeInTheDocument()
   })
 
+  it('formats room mode and RT60 band frequencies', () => {
+    const draft = draftWithSpots()
+    const base = buildAnalysis(draft)
+    const { state, engine } = analysisState({
+      analysis: {
+        ...base,
+        modes: [{ hz: 105.57062305369517, gainDb: 3.2, q: 4 }],
+        room: {
+          analysisId: 'analysis-test',
+          kind: 'simulated',
+          source: 'test',
+          sampleRate: 48_000,
+          directDelaySamples: null,
+          directDelayMs: null,
+          direct: null,
+          snrDb: null,
+          rt60: null,
+          rt60Bands: [{ centerHz: 1000.4, t20S: null, t30S: null, rt60S: 0.31 }],
+          magnitude: [],
+          modes: [],
+          irAvailable: false,
+          notes: [],
+        },
+      },
+    })
+    render(
+      <AppearanceProvider>
+        <AnalysisStep state={state} engine={engine} />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByText(/106 Hz/)).toBeInTheDocument()
+    expect(screen.getByText(/1\.0 kHz/)).toBeInTheDocument()
+    expect(screen.queryByText(/105\.570623/)).not.toBeInTheDocument()
+  })
+
   it('shows each spot and the spread across spots', () => {
     const { state, engine } = analysisState()
     render(
