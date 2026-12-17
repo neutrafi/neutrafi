@@ -1,6 +1,3 @@
 {
-  "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["next.config.mjs", "source.config.ts", "app/**/*.{ts,tsx}"],
-  "project": ["app/**/*.{ts,tsx}", "components/**/*.tsx", "lib/**/*.{ts,tsx}", "*.{ts,mjs}"],
-  "ignoreDependencies": ["tailwindcss"]
+  "$schema": "https://unpkg.com/knip@5/schema.json"
 }
