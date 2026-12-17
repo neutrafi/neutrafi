@@ -41,7 +41,7 @@ neutrafi volume get
 neutrafi volume get --json
 ```
 
-`status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `1` instead of starting it.
+`status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `1` instead of starting it. When Correction is switched on but system audio is not running, the Correction line says `Not running` and `correction on` prints the same state; on systems without the live engine the switch choice is still saved.
 
 ## Switch output
 

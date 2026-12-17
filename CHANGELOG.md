@@ -72,6 +72,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
 - Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
 - A new room survey in the desktop app starts without a made-up microphone, output or timing test, and a draft saved with mock devices resumes without them.
+- `neutrafi status` and `neutrafi correction` report `Not running` when the switch is on without the live audio path, and on systems without an engine the Correction command still saves the choice.
 - On Linux the output list refreshes by itself after PipeWire or PulseAudio restarts: the device monitor reconnects with a 1 s to 30 s backoff and sends a change event.
 - The hardware check disables sweep playback and loopback on Linux and Windows and says they need macOS, instead of failing when pressed.
 - Tab tooltips show Ctrl+1 to Ctrl+7 on Linux and Windows instead of Command shortcuts.

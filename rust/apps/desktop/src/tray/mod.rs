@@ -209,7 +209,7 @@ struct RouteView {
 
 async fn gather(app: &AppHandle) -> TrayState {
     let mut state = TrayState {
-        processing_supported: cfg!(target_os = "macos"),
+        processing_supported: crate::host_commands::live_correction_supported(),
         ..TrayState::default()
     };
 
@@ -553,7 +553,10 @@ fn toggle_correction(app: &AppHandle) {
     };
     match crate::correction_commands::set_correction_enabled(app, enabled) {
         Ok(_) => {
-            if enabled && cfg!(target_os = "macos") && !crate::live_tap_running(&state) {
+            if enabled
+                && crate::host_commands::live_correction_supported()
+                && !crate::live_tap_running(&state)
+            {
                 spawn_processing(app, true);
             }
         }

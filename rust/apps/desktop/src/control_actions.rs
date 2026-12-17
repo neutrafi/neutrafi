@@ -558,7 +558,10 @@ async fn correction_action(
     let snapshot = crate::correction_commands::set_correction_enabled(app, enabled)
         .map_err(|message| CommandError::new("correction.invalid", message))?;
     // Correction is only heard while system audio runs: start it, as the tray does.
-    if enabled && cfg!(target_os = "macos") && !crate::live_tap_running(&app.state::<AppState>()) {
+    if enabled
+        && crate::host_commands::live_correction_supported()
+        && !crate::live_tap_running(&app.state::<AppState>())
+    {
         crate::start_audio(app.clone(), app.state())
             .await
             .map_err(|message| CommandError::new("audio.start", message))?;
@@ -566,6 +569,7 @@ async fn correction_action(
     Ok(json!({
         "enabled": snapshot.settings.enabled,
         "bypassed": snapshot.bypassed,
+        "running": crate::live_tap_running(&app.state::<AppState>()),
     }))
 }
 

@@ -216,7 +216,7 @@ fn macos_version() -> Option<String> {
 }
 
 /// Read once: the tray and toggles ask often, and the OS version cannot change.
-fn live_correction_supported() -> bool {
+pub(crate) fn live_correction_supported() -> bool {
     static SUPPORTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *SUPPORTED
         .get_or_init(|| macos_version().is_some_and(|version| version_at_least(&version, 14, 2)))

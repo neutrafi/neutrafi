@@ -757,7 +757,17 @@ fn plain_correction_change(value: &Value) -> Result<Vec<String>, String> {
         .get("bypassed")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let mut text = format!("Correction: {}", if enabled { "on" } else { "off" });
+    let running = value
+        .get("running")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if !enabled {
+        return Ok(vec!["Correction: off".to_string()]);
+    }
+    if !running {
+        return Ok(vec!["Correction: Not running".to_string()]);
+    }
+    let mut text = "Correction: on".to_string();
     if bypassed {
         text.push_str(" (bypassed)");
     }
@@ -1144,6 +1154,49 @@ mod tests {
             Some(PathBuf::from("/Applications/Neutrafi.app"))
         );
         assert_eq!(bundle_path(Path::new("/tmp/target/debug/neutrafi")), None);
+    }
+
+    #[test]
+    fn plain_status_uses_not_running_when_the_engine_is_stopped() {
+        let stopped = serde_json::json!({
+            "version": "0.1.0",
+            "correction": { "enabled": true, "bypassed": false },
+            "engine": { "running": false, "sampleRate": 0.0, "bufferFrames": 0, "message": "stopped" }
+        });
+        let lines = plain_status(&stopped).expect("plain status");
+        assert!(
+            lines.iter().any(|line| line == "Correction: Not running"),
+            "{lines:?}"
+        );
+        let running = serde_json::json!({
+            "version": "0.1.0",
+            "correction": { "enabled": true, "bypassed": true },
+            "engine": { "running": true, "sampleRate": 48000.0, "bufferFrames": 256, "message": "ok" }
+        });
+        let lines = plain_status(&running).expect("plain status");
+        assert!(
+            lines.iter().any(|line| line == "Correction: on (bypassed)"),
+            "{lines:?}"
+        );
+    }
+
+    #[test]
+    fn correction_change_reports_switch_and_path_separately() {
+        let off = serde_json::json!({ "enabled": false, "bypassed": false, "running": false });
+        assert_eq!(
+            plain_correction_change(&off).unwrap(),
+            vec!["Correction: off"]
+        );
+        let idle = serde_json::json!({ "enabled": true, "bypassed": false, "running": false });
+        assert_eq!(
+            plain_correction_change(&idle).unwrap(),
+            vec!["Correction: Not running"]
+        );
+        let on = serde_json::json!({ "enabled": true, "bypassed": false, "running": true });
+        assert_eq!(
+            plain_correction_change(&on).unwrap(),
+            vec!["Correction: on"]
+        );
     }
 
     #[test]
