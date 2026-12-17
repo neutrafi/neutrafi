@@ -72,8 +72,9 @@ The module is linked automatically from `modules/`
 * **Pinned TLS.** The QR payload carries `fp=sha256:<64 hex>`; the native side
   hashes the DER leaf certificate and compares it in constant time before the
   WebSocket handshake can complete. A mismatch rejects with `pin_mismatch`; the
-  app must be re-paired. Manual six-digit entry also needs the pin shown under
-  **Settings → Remote devices** on the desktop (copy it, or scan the QR).
+  app must be re-paired. Manual six-digit entry also needs the long code under
+  **Settings > Remote devices > Details** on the desktop (copy it, or scan the
+  QR).
 * **48 kHz mono float32 capture.** `AudioRecord`/`AVAudioEngine` records the
   requested `capture_request.durationMs`, returns little-endian f32 base64, and
   `src/protocol/capture.ts` splits it into protocol chunks with a SHA-256 per

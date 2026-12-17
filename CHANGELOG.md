@@ -64,6 +64,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
+- Phone pairing instructions now name Settings > Remote devices > Pair a phone on the desktop, and the manual certificate field asks for the long code under Settings > Remote devices > Details.
 - The phone's manual desktop address field starts empty with `192.168.1.24` as its placeholder; the port keeps its real default `47931`.
 - A failed phone pairing now keeps the desktop address, port, certificate pin and open manual part; only the six-digit code is cleared.
 - The phone no longer shows a made-up latency or a fixed re-measure age on Home. The Output card shows the real output name and sample rate, and the re-verify card opens Calibrate.

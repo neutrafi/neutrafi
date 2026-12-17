@@ -7,7 +7,7 @@ import { BrandMark } from '../components/BrandMark';
 import { CodeInput } from '../components/CodeInput';
 import { QrScannerCard } from '../components/QrScannerCard';
 import { backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
-import { REAL_TRANSPORT_AVAILABLE, TRANSPORT_MODE } from '../config';
+import { REAL_TRANSPORT_AVAILABLE } from '../config';
 import { parsePairUri } from '../protocol/pairing';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
@@ -145,7 +145,7 @@ export function PairScreen() {
               <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
               {REAL_TRANSPORT_AVAILABLE ? (
                 <>
-                  <Body muted>Open Neutrafi on your desktop and choose Pair phone.</Body>
+                  <Body muted>Open Neutrafi on your desktop: Settings &gt; Remote devices &gt; Pair a phone.</Body>
 
                   <QrScannerCard onScanned={onScanned} />
                   {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}
@@ -230,9 +230,7 @@ export function PairScreen() {
                         style={[field, { fontSize: 12 }]}
                       />
                       <Meta>
-                        {TRANSPORT_MODE === 'pinned'
-                          ? 'Required for the real transport: the leaf SHA-256 shown in Settings → Remote devices on the desktop. A scanned QR fills it in.'
-                          : 'Required when you run a development build with the pinned transport; the demo desktop does not use it.'}
+                        The long code under Settings &gt; Remote devices &gt; Details on the desktop. Scanning the QR code fills it in.
                       </Meta>
                     </Card>
                   ) : null}
@@ -240,7 +238,7 @@ export function PairScreen() {
               ) : null}
 
               {REAL_TRANSPORT_AVAILABLE ? (
-                <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi → Settings → Pair phone.</Meta>
+                <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi, then Settings &gt; Remote devices &gt; Pair a phone.</Meta>
               ) : null}
               <Meta style={{ textAlign: 'center' }}>Local protocol v1 · 1.0.0 · MIT / Apache-2.0</Meta>
             </>

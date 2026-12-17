@@ -493,7 +493,7 @@ export function AppStateProvider({
         !options.token
       ) {
         setPairingError(
-          'Enter the desktop certificate pin (sha256:…) shown under Settings → Remote devices.',
+          'Enter the long code under Settings > Remote devices > Details on the desktop.',
         );
         return false;
       }

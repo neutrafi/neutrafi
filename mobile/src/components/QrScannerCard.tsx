@@ -104,7 +104,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
       </View>
       <View style={{ alignItems: 'center', gap: 8, marginTop: 14 }}>
         <Body style={{ textAlign: 'center', fontWeight: '600', fontSize: 15 }}>Scan the code on your desktop</Body>
-        <Meta style={{ textAlign: 'center' }}>Open Neutrafi → Settings → Pair phone</Meta>
+        <Meta style={{ textAlign: 'center' }}>Settings &gt; Remote devices &gt; Pair a phone</Meta>
         <Button label="Scan QR code" variant="secondary" height={48} onPress={start} style={{ alignSelf: 'stretch', marginTop: 4 }} />
         {cameraError ? <Meta style={{ color: theme.color.warning, textAlign: 'center' }}>{cameraError}</Meta> : null}
         {permission && !permission.granted && permission.canAskAgain === false && !cameraError ? (
