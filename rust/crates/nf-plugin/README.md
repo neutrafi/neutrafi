@@ -205,7 +205,13 @@ profiles** (import-only).
 
 The profile selection (`storedCorrection`, `followActiveDesktop`, or `fixed`
 plus an optional profile id) is persisted as a second, size-capped JSON document
-(`#[persist = "profile-settings"]`, 4 KiB limit). `storedCorrection` is the
+(`#[persist = "profile-settings"]`, 4 KiB limit). The profile picker's
+**Load file…** entry opens the system file dialog; the background worker
+reads and validates a JSON correction file (1 MB read cap, the stored-correction
+parser's own limit and validation still apply), then stores the document in
+`correction-json`, the basename in `correction-file` and switches to
+`storedCorrection`. An invalid file keeps the last good correction and shows
+the parser error, with line and column, in the editor's red notice. `storedCorrection` is the
 default, so sessions created before profile loading keep their exact correction.
 A stored document is published as one legacy tone bank with a bit-exact
 Correction switch; profile modes split the correction into the dedicated
@@ -476,7 +482,7 @@ licences and notice texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.
   `PATCHES.md`); the ISC notice is included in `THIRD_PARTY_NOTICES.md`
 - egui / epaint — MIT OR Apache-2.0; egui-baseview, baseview — MIT / MIT OR
   Apache-2.0; GL and windowing transitives are pinned in `rust/Cargo.lock`
-- CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys` — MIT
+- CLAP, clap-wrapper, VST3 SDK ≥ 3.8.0, `{fmt}`, `clap-sys`, rfd - MIT
 - AudioUnitSDK — Apache-2.0
 - Inter and JetBrains Mono - OFL-1.1; the bundled `assets/fonts/*-OFL.txt`
   texts sit beside the font files

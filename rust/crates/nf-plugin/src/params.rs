@@ -114,6 +114,12 @@ pub struct PluginParams {
     #[persist = "profile-settings"]
     pub profile_settings: Mutex<String>,
 
+    /// File name of the correction loaded with Load file… in the editor.
+    /// Empty when no file was loaded; saved so the header shows it again after
+    /// the project reopens.
+    #[persist = "correction-file"]
+    pub correction_file: Mutex<String>,
+
     /// Which target curve to apply and the Preference bass/tilt amounts.
     #[id = "target"]
     pub target_mode: EnumParam<TargetMode>,
@@ -232,6 +238,7 @@ impl Default for PluginParams {
             .with_step_size(0.1),
             correction_json: Mutex::new(default_correction_json()),
             profile_settings: Mutex::new(ProfileSelection::default().to_json()),
+            correction_file: Mutex::new(String::new()),
             appearance: Mutex::new(AppearanceSettings::default()),
             editor_state: EguiState::from_size(760, 480),
             processing_topology: Mutex::new(PROCESSING_TOPOLOGY_VERSION),
@@ -289,6 +296,34 @@ impl PluginParams {
         match self.correction_json.lock() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// File name saved with the loaded correction, if any.
+    pub fn correction_file_name(&self) -> Option<String> {
+        let name = match self.correction_file.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// Store a validated correction read from a file and switch to the stored
+    /// correction mode. Worker thread only; the caller has already parsed and
+    /// compiled the document.
+    pub fn set_loaded_correction(&self, json: &str, file_name: &str) {
+        let settings = ProfileSelection::default().to_json();
+        match self.correction_json.lock() {
+            Ok(mut guard) => *guard = json.to_string(),
+            Err(poisoned) => *poisoned.into_inner() = json.to_string(),
+        }
+        match self.correction_file.lock() {
+            Ok(mut guard) => *guard = file_name.to_string(),
+            Err(poisoned) => *poisoned.into_inner() = file_name.to_string(),
+        }
+        match self.profile_settings.lock() {
+            Ok(mut guard) => *guard = settings.clone(),
+            Err(poisoned) => *poisoned.into_inner() = settings.clone(),
         }
     }
 
@@ -458,6 +493,31 @@ mod profile_state_tests {
         };
         assert!(params.set_profile_selection(&selection).is_err());
         assert_eq!(params.profile_selection(), ProfileSelection::default());
+    }
+
+    #[test]
+    fn stored_correction_and_file_name_round_trip_through_plugin_state() {
+        let params = PluginParams::default();
+        params.set_loaded_correction(r#"{"enabled":true,"preampDb":-3.0}"#, "room-fix.json");
+
+        let fields = params.serialize_fields();
+        assert!(fields.contains_key("correction-file"));
+        assert!(fields.contains_key("profile-settings"));
+
+        let restored = PluginParams::default();
+        restored.deserialize_fields(&fields);
+        assert_eq!(
+            restored.correction_file_name().as_deref(),
+            Some("room-fix.json")
+        );
+        assert_eq!(
+            restored.correction_json_string(),
+            r#"{"enabled":true,"preampDb":-3.0}"#
+        );
+        assert_eq!(
+            restored.profile_selection().mode,
+            ProfileMode::StoredCorrection
+        );
     }
 
     #[test]

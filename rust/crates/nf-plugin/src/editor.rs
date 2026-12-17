@@ -283,6 +283,28 @@ impl EditorState {
         }
     }
 
+    /// Open the system's file dialog. macOS wants it created on this thread, but
+    /// nothing may wait here: the host keeps sending frames while the dialog is
+    /// open, and baseview panics when a frame arrives inside another one.
+    fn load_file_dialog(&self) {
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter("Correction JSON", &["json"])
+            .set_title("Load correction file")
+            .pick_file();
+        let control = self.control.clone();
+        std::thread::spawn(move || {
+            let Some(file) = pollster::block_on(dialog) else {
+                return;
+            };
+            if !control.load_file(file.path().to_path_buf()) {
+                nih_plug::log::warn!(
+                    "Neutrafi Monitor Correction: profile worker is not running; \
+                     the correction file was not loaded"
+                );
+            }
+        });
+    }
+
     fn apply_profile_choice(&mut self, choice: ProfileChoice) {
         let selection = match choice {
             ProfileChoice::Stored => ProfileSelection::default(),
@@ -507,7 +529,8 @@ fn draw_header(
     );
 
     let mut choice = None;
-    let current = current_profile_label(snapshot);
+    let mut load_file = false;
+    let current = current_profile_label(state, snapshot);
     egui::ComboBox::from_id_salt("nf-profile-picker")
         .width(if compact { 138.0 } else { 176.0 })
         .selected_text(RichText::new(current).size(11.0).color(theme.text))
@@ -545,9 +568,16 @@ fn draw_header(
                     choice = Some(ProfileChoice::Fixed(profile.id.clone()));
                 }
             }
+            ui.separator();
+            if ui.selectable_label(false, "Load file…").clicked() {
+                load_file = true;
+            }
         });
     if let Some(choice) = choice {
         state.apply_profile_choice(choice);
+    }
+    if load_file {
+        state.load_file_dialog();
     }
 
     // Correction capsule: switch, state and hold-to-bypass, like the
@@ -708,9 +738,12 @@ fn systemwide_active(state: &EditorState, snapshot: &EditorSnapshot) -> bool {
         .unwrap_or(snapshot.status.systemwide_correction)
 }
 
-fn current_profile_label(snapshot: &EditorSnapshot) -> String {
+fn current_profile_label(state: &EditorState, snapshot: &EditorSnapshot) -> String {
     match snapshot.status.selection.mode {
-        ProfileMode::StoredCorrection => "Stored correction".to_string(),
+        ProfileMode::StoredCorrection => state
+            .params
+            .correction_file_name()
+            .unwrap_or_else(|| "Stored correction".to_string()),
         ProfileMode::FollowActiveDesktop => snapshot
             .status
             .profile_name
@@ -2453,6 +2486,25 @@ mod tests {
         assert_eq!(text, "Correction active · local only");
         assert_eq!(tone, FooterTone::Active);
         assert_eq!(status_dot_color(tone, &theme), theme.live);
+    }
+
+    #[test]
+    fn stored_correction_header_shows_the_loaded_file_name() {
+        let (state, _commands) = test_state();
+        let mut snapshot = EditorSnapshot::default();
+        assert_eq!(
+            current_profile_label(&state, &snapshot),
+            "Stored correction"
+        );
+
+        state
+            .params
+            .set_loaded_correction(r#"{"enabled":true}"#, "studio-fix.json");
+        assert_eq!(current_profile_label(&state, &snapshot), "studio-fix.json");
+
+        snapshot.status.selection.mode = ProfileMode::FollowActiveDesktop;
+        snapshot.status.profile_name = Some("Desktop active".to_string());
+        assert_eq!(current_profile_label(&state, &snapshot), "Desktop active");
     }
 
     #[test]

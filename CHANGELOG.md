@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A new website, built with Next.js and Fumadocs, in light and dark: a landing page in the app's Liquid Glass style with targets, the plugin and phone, project status, what's new and an FAQ, and documentation with step-by-step guide pages that show clips recorded from the real app, troubleshooting, a glossary and developer pages.
 - The Apps page lists every app playing sound, pinned apps and apps with a saved level or mute, updates live and has no limit of 8. Apps can be pinned or hidden, app levels can boost up to 200 percent on macOS (150 on Linux, 100 on Windows), and Linux and Windows use the system mixer.
 - Per-app volume and mute on Linux and Windows, using PipeWire's, PulseAudio's or Windows' own volume mixer. Every stream of an app follows one level, with up to 150 % on Linux and 100 % on Windows.
+- The Monitor Correction plugin profile picker has Load file… to load a hand-edited correction JSON file from the system file dialog. The background worker reads and validates it, the header shows the file's name, and an invalid file keeps the last good correction with the parser's line and column in the red notice.
 
 ### Changed
 
@@ -42,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On Windows, Alt+Shift with the volume keys changes the volume in 1 % steps.
 - The volume display fades out over 200 ms after its 1.5 s hold instead of disappearing at once, and a new volume change shows it again at full strength. It still does not fade when the system asks for reduced motion.
 - Windows and Linux use the app header as their title bar with our own minimise, maximise and close buttons, or keep the system title bar; `[window]` in `config.toml` and Settings › Appearance choose the title bar and whether the buttons sit on the left, right or follow the desktop.
+- On Linux the desktop app's dialogs use the XDG desktop portal instead of GTK, matching the plugin's file dialog.
 - The Monitor Correction plugin editor uses Inter for text and JetBrains Mono for the wordmark, numbers and overline labels.
 - The Monitor Correction plugin editor footer shows a status dot, the latency reported to the host and an amber Bypassed state when bypass is active; Appearance names the selected accent and marks Graphite as Default; the response graph grid uses 6 dB steps; sliders show their label, track and value in one row instead of running across the panel. The plugin also ignores a relative `XDG_DATA_HOME` when locating desktop profiles.
 - The phone's target fine-tune uses sliders, the speakers step draws the speaker being asked about, and a rejected spot shows its measure status dot in the warning colour.

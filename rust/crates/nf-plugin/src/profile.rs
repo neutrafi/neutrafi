@@ -92,6 +92,8 @@ pub const MAX_PROFILE_SETTINGS_BYTES: usize = 4 * 1024;
 pub const MAX_PROFILE_JSON_BYTES: usize = 1024 * 1024;
 /// Upper bound for `active.json`.
 pub const MAX_ACTIVE_JSON_BYTES: usize = 16 * 1024;
+/// Upper bound for a correction JSON file loaded from disk.
+pub const MAX_CORRECTION_FILE_BYTES: usize = 1024 * 1024;
 /// Maximum profile id length accepted from plugin state or `active.json`.
 pub const MAX_PROFILE_ID_LEN: usize = 64;
 /// How often the worker re-reads the desktop pointer in follow/fixed mode.
@@ -734,6 +736,16 @@ fn read_capped(path: &Path, max: usize) -> Result<String, ProfileLoadError> {
     })
 }
 
+/// Read and validate one correction file on the worker thread. The reader cap
+/// applies before parsing; the stored-correction parser keeps its own limit
+/// and validation.
+fn read_correction_file(path: &Path, sample_rate: u32) -> Result<String, String> {
+    let text = read_capped(path, MAX_CORRECTION_FILE_BYTES).map_err(|error| error.to_string())?;
+    let eq = parse_correction_json(&text).map_err(|error| error.to_string())?;
+    ToneBank::from_settings(sample_rate, &eq).map_err(|error| error.to_string())?;
+    Ok(text)
+}
+
 /// A load request handed to the background worker.
 #[derive(Debug, Clone)]
 pub struct WorkerRequest {
@@ -830,6 +842,7 @@ pub struct ProfileRuntime {
     last_good: Option<LoadedProfile>,
     preview: CurvePreview,
     revision: u64,
+    file_load_error: Option<String>,
 }
 
 impl ProfileRuntime {
@@ -841,6 +854,7 @@ impl ProfileRuntime {
             last_good: None,
             preview: CurvePreview::flat(),
             revision: 0,
+            file_load_error: None,
         }
     }
 
@@ -851,7 +865,26 @@ impl ProfileRuntime {
 
     /// Current status.
     pub fn status(&self) -> ProfileStatus {
-        self.status.clone()
+        let mut status = self.status.clone();
+        if let Some(detail) = &self.file_load_error {
+            status.state = ProfileRuntimeState::Error;
+            status.detail = detail.clone();
+            status.revision = self.revision;
+        }
+        status
+    }
+
+    /// Show the last Load file… failure as the current error. The last good
+    /// bank stays published, and polling keeps the notice until a command
+    /// clears it.
+    pub fn report_file_error(&mut self, detail: String) {
+        self.revision += 1;
+        self.file_load_error = Some(detail);
+    }
+
+    /// Clear a latched file-load error after a new load or profile change.
+    pub fn clear_file_error(&mut self) {
+        self.file_load_error = None;
     }
 
     /// Build the editor snapshot from the last completed refresh.
@@ -863,7 +896,7 @@ impl ProfileRuntime {
     ) -> EditorSnapshot {
         let mut snapshot = EditorSnapshot::for_sample_rate(sample_rate);
         snapshot.revision = self.revision;
-        snapshot.status = self.status.clone();
+        snapshot.status = self.status();
         snapshot.profiles = profiles;
         snapshot.target_mode = target.mode;
         snapshot.target_label = target.label().to_string();
@@ -1126,6 +1159,8 @@ impl ProfileRuntime {
 
 enum WorkerCommand {
     Load(WorkerRequest),
+    /// Read and validate one correction file on the worker thread.
+    LoadFile(PathBuf),
     /// Rebuild from `PluginParams` on the worker thread.
     Reload,
     Shutdown,
@@ -1154,6 +1189,12 @@ impl ProfileUpdateHandle {
     /// target changes; no request JSON is built on the GUI thread.
     pub fn reload(&self) -> bool {
         self.command_tx.send(WorkerCommand::Reload).is_ok()
+    }
+
+    /// Ask the worker to read and validate a correction file picked in the
+    /// editor. File I/O and parsing stay off the GUI and audio threads.
+    pub fn load_file(&self, path: PathBuf) -> bool {
+        self.command_tx.send(WorkerCommand::LoadFile(path)).is_ok()
     }
 }
 
@@ -1271,6 +1312,7 @@ fn worker_loop(
     use std::sync::atomic::Ordering;
 
     let mut runtime = ProfileRuntime::new(initial.selection.clone());
+    let initial_sample_rate = initial.sample_rate;
     process_request(
         &mut runtime,
         initial.clone(),
@@ -1301,6 +1343,7 @@ fn worker_loop(
     loop {
         match command_rx.recv_timeout(PROFILE_POLL_INTERVAL) {
             Ok(WorkerCommand::Load(request)) => {
+                runtime.clear_file_error();
                 runtime.set_selection(request.selection.clone());
                 process_request(
                     &mut runtime,
@@ -1312,7 +1355,43 @@ fn worker_loop(
                 current_request = Some(request);
                 reload.store(false, Ordering::Release);
             }
+            Ok(WorkerCommand::LoadFile(path)) => {
+                let sample_rate = current_request
+                    .as_ref()
+                    .map(|request| request.sample_rate)
+                    .unwrap_or(initial_sample_rate);
+                match read_correction_file(&path, sample_rate) {
+                    Ok(json) => {
+                        let file_name = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.display().to_string());
+                        params.set_loaded_correction(&json, &file_name);
+                        runtime.clear_file_error();
+                        rebuild(&mut runtime, &mut current_request, &mut producer);
+                        reload.store(false, Ordering::Release);
+                    }
+                    Err(error) => {
+                        let file_name = path
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| path.display().to_string());
+                        runtime.report_file_error(format!(
+                            "Could not load correction file \"{file_name}\": {error}; keeping the last good correction"
+                        ));
+                        let current_status = runtime.status();
+                        if let Ok(mut slot) = status.lock() {
+                            *slot = current_status.clone();
+                        }
+                        if let Ok(mut slot) = snapshot.lock() {
+                            slot.revision = current_status.revision;
+                            slot.status = current_status;
+                        }
+                    }
+                }
+            }
             Ok(WorkerCommand::Reload) => {
+                runtime.clear_file_error();
                 rebuild(&mut runtime, &mut current_request, &mut producer);
                 reload.store(false, Ordering::Release);
             }
@@ -1578,6 +1657,55 @@ mod tests {
         assert!(runtime.refresh(48_000, &json, None).is_some());
         assert!(runtime.refresh(48_000, "not json", None).is_none());
         assert_eq!(runtime.status().state, ProfileRuntimeState::Error);
+    }
+
+    #[test]
+    fn a_file_load_error_keeps_the_last_good_bank_and_survives_polling() {
+        let json = crate::correction::default_correction_json();
+        let mut runtime = ProfileRuntime::new(ProfileSelection::default());
+        assert!(runtime.refresh(48_000, &json, None).is_some());
+        runtime.report_file_error("bad file at line 2 column 4".to_string());
+        assert_eq!(runtime.status().state, ProfileRuntimeState::Error);
+        assert_eq!(runtime.status().detail, "bad file at line 2 column 4");
+
+        // A later refresh still builds the last good correction, but the
+        // latched error stays visible until a command clears it.
+        assert!(runtime.refresh(48_000, &json, None).is_some());
+        assert_eq!(runtime.status().state, ProfileRuntimeState::Error);
+        assert_eq!(runtime.status().detail, "bad file at line 2 column 4");
+
+        runtime.clear_file_error();
+        assert_eq!(
+            runtime.status().state,
+            ProfileRuntimeState::StoredCorrection
+        );
+    }
+
+    #[test]
+    fn correction_file_reader_caps_size_and_reports_parser_position() {
+        let temp = TempDir::new();
+        let valid = temp.path().join("valid.json");
+        let eq = GlobalEq {
+            preamp_db: -3.0,
+            ..GlobalEq::default()
+        };
+        let text = serde_json::to_string(&eq).expect("serialise");
+        fs::write(&valid, &text).expect("write valid file");
+        assert_eq!(
+            read_correction_file(&valid, 48_000).expect("valid correction loads"),
+            text
+        );
+
+        let bad = temp.path().join("bad.json");
+        fs::write(&bad, "{\n  \"enabled\": true,\n  broken\n").expect("write bad file");
+        let error = read_correction_file(&bad, 48_000).expect_err("bad JSON must fail");
+        assert!(error.contains("line 3"), "{error}");
+        assert!(error.contains("column"), "{error}");
+
+        let huge = temp.path().join("huge.json");
+        fs::write(&huge, vec![b' '; MAX_CORRECTION_FILE_BYTES + 1]).expect("write huge file");
+        let error = read_correction_file(&huge, 48_000).expect_err("oversized file must fail");
+        assert!(error.contains("1048576"), "{error}");
     }
 
     #[test]
@@ -2157,6 +2285,101 @@ mod tests {
             consumer.read().build_id(),
             first_build,
             "an unchanged profile must not be republished by polling"
+        );
+        worker.stop();
+    }
+
+    #[test]
+    fn background_worker_loads_a_correction_file_and_keeps_the_last_good_one() {
+        let temp = TempDir::new();
+        let good = temp.path().join("good.json");
+        let eq = GlobalEq {
+            preamp_db: -4.0,
+            ..GlobalEq::default()
+        };
+        let good_text = serde_json::to_string(&eq).expect("serialise");
+        fs::write(&good, &good_text).expect("write good file");
+        let bad = temp.path().join("bad.json");
+        fs::write(&bad, "{\n  \"enabled\": true,\n  broken\n").expect("write bad file");
+
+        let (producer, mut consumer) = nf_correction::triple_buffer(BankSet::flat(48_000));
+        let (control, commands) = profile_worker_channel();
+        let editor_control = control.clone();
+        let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(48_000)));
+        let params = Arc::new(PluginParams::default());
+        let mut worker = ProfileWorker::start(
+            WorkerRequest {
+                sample_rate: 48_000,
+                selection: ProfileSelection::default(),
+                fallback_correction_json: crate::correction::default_correction_json(),
+                profiles_dir: Some(temp.path().to_path_buf()),
+                target: TargetSettings::default(),
+            },
+            producer,
+            control,
+            commands,
+            Arc::clone(&snapshot),
+            Arc::clone(&params),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        );
+        let status = worker.status();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let current = status.lock().expect("status lock").clone();
+            if current.state == ProfileRuntimeState::StoredCorrection {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "initial load timed out: {current:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+
+        assert!(editor_control.load_file(good.clone()));
+        let expected_preamp = 10.0_f32.powf(-4.0 / 20.0);
+        loop {
+            let loaded = params.correction_file_name().as_deref() == Some("good.json");
+            let preamp = consumer.read().tone.preamp_linear();
+            if loaded && (preamp - expected_preamp).abs() < 1e-4 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "correction file load timed out: {loaded}, preamp {preamp}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(params.correction_json_string(), good_text);
+        assert_eq!(
+            params.profile_selection().mode,
+            ProfileMode::StoredCorrection
+        );
+
+        // A broken file must not replace the last good correction; the red
+        // notice gets the parser's line and column.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(editor_control.load_file(bad));
+        loop {
+            let current = snapshot.lock().expect("snapshot lock").status.clone();
+            if current.state == ProfileRuntimeState::Error {
+                assert!(current.detail.contains("Could not load correction file"));
+                assert!(current.detail.contains("line 3"), "{}", current.detail);
+                assert!(current.detail.contains("column"), "{}", current.detail);
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "error status timed out: {current:?}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(params.correction_file_name().as_deref(), Some("good.json"));
+        assert_eq!(params.correction_json_string(), good_text);
+        let preamp = consumer.read().tone.preamp_linear();
+        assert!(
+            (preamp - expected_preamp).abs() < 1e-4,
+            "last good bank changed: {preamp}"
         );
         worker.stop();
     }

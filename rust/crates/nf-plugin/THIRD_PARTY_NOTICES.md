@@ -20,6 +20,7 @@ licensed stack:
 | [PreSonus plugin extensions](https://github.com/fenderdigital/presonus-plugin-extension) | vendored in clap-wrapper | Public domain | clap-wrapper VST3 gain-reduction extension |
 | [Inter](https://github.com/rsms/inter) | 4.1 (`assets/fonts/Inter-Regular.ttf`) | OFL-1.1 | Editor text |
 | [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) | 2.304 (`assets/fonts/JetBrainsMono-Regular.ttf`) | OFL-1.1 | Editor wordmark, numbers and overline labels |
+| [rfd](https://github.com/PolyMeilex/rfd) | 0.17.2 | MIT | Native file dialog for Load file… |
 
 `vst3-sys` (GPL-3.0) is **not** linked: `nih_plug` is built with
 `default-features = false` and this crate does not implement `Vst3Plugin`.
@@ -73,6 +74,7 @@ Copyright holders of the MIT-licensed components:
 - VST3 SDK: Copyright (c) 2025 Steinberg Media Technologies GmbH
 - `{fmt}`: Copyright (c) 2012-present, Victor Zverovich and {fmt} contributors
 - `clap-sys`: Copyright (c) 2021 Micah Johnston and contributors
+- rfd: Copyright (c) 2022 Bartłomiej Maryńczak
 - egui/epaint: Copyright (c) 2018-2024 Emil Ernerfeldt and contributors
 - egui-baseview: Copyright (c) 2022 Billy Messenger
 - baseview: Copyright (c) 2015-2022 RustAudio contributors
