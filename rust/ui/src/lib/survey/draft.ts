@@ -189,6 +189,7 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
       latency: 'minimum',
       matchLevel: false,
       alignArrival: null,
+      rangeHz: null,
     },
     ...overrides,
   }

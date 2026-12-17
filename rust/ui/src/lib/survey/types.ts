@@ -231,6 +231,8 @@ export interface CorrectionSettings {
   matchLevel: boolean
   /** Design up to 10 kHz with a phone that has no calibration file (warned). */
   fullRange?: boolean
+  /** Custom design range in Hz; absent or null follows the microphone. */
+  rangeHz?: { minHz: number; maxHz: number } | null
   /** Null selects the recommended default from the measured arrival difference. */
   alignArrival: boolean | null
 }

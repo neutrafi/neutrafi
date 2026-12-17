@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DesignStep } from './DesignStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import {
@@ -8,6 +8,7 @@ import {
   createMockSurveyEngine,
   strengthCorrection,
   STEP_INDEX,
+  type CorrectionDesign,
   type SurveyState,
 } from '@/lib/survey'
 
@@ -108,5 +109,98 @@ describe('DesignStep', () => {
       'Your mic has a calibration file, so correction covers the full range.',
     )
     expect(screen.getByText('UMIK-1 · calibrated')).toBeInTheDocument()
+  })
+})
+
+describe('DesignStep range', () => {
+  it('commits a valid custom range, validates errors and resets to automatic', async () => {
+    const user = userEvent.setup()
+    const engine = createMockSurveyEngine({ persist: false })
+    const designCorrection = vi.fn().mockResolvedValue(undefined)
+    engine.designCorrection = designCorrection
+    const state: SurveyState = {
+      ...engine.getState(),
+      stepIndex: STEP_INDEX.strength,
+      design: {
+        bands: 4,
+        latencyMs: 2.1,
+        safetyGainDb: -3,
+        maxBoostDb: 3,
+        amount: 100,
+        latency: 'minimum',
+        abstainedHz: null,
+        before: [],
+        after: [],
+        target: [],
+      } as CorrectionDesign,
+    }
+    const view = render(
+      <AppearanceProvider>
+        <DesignStep state={state} engine={engine} />
+      </AppearanceProvider>,
+    )
+    await user.click(screen.getByText('Advanced'))
+
+    const from = screen.getByTestId('range-from')
+    const to = screen.getByTestId('range-to')
+    expect(from).toHaveValue(20)
+    expect(to).toHaveValue(10000)
+
+    fireEvent.change(to, { target: { value: '100' } })
+    expect(designCorrection).not.toHaveBeenCalled()
+    fireEvent.change(to, { target: { value: '1000' } })
+    fireEvent.blur(to)
+    expect(engine.getState().draft.correction.rangeHz).toEqual({ minHz: 20, maxHz: 1000 })
+    expect(designCorrection).toHaveBeenCalledTimes(1)
+    view.rerender(
+      <AppearanceProvider>
+        <DesignStep state={{ ...state, draft: engine.getState().draft }} engine={engine} />
+      </AppearanceProvider>,
+    )
+
+    fireEvent.change(from, { target: { value: '2000' } })
+    fireEvent.blur(from)
+    expect(screen.getByTestId('range-error')).toHaveTextContent(
+      'Range start must be below range end.',
+    )
+    expect(engine.getState().draft.correction.rangeHz).toEqual({ minHz: 20, maxHz: 1000 })
+
+    fireEvent.change(from, { target: { value: '20' } })
+    fireEvent.blur(from)
+    view.rerender(
+      <AppearanceProvider>
+        <DesignStep state={{ ...state, draft: engine.getState().draft }} engine={engine} />
+      </AppearanceProvider>,
+    )
+    await user.click(screen.getByTestId('range-reset'))
+    expect(engine.getState().draft.correction.rangeHz).toBeNull()
+    expect(from).toHaveValue(20)
+    expect(to).toHaveValue(10000)
+    expect(screen.queryByTestId('range-error')).toBeNull()
+    view.rerender(
+      <AppearanceProvider>
+        <DesignStep state={{ ...state, draft: engine.getState().draft }} engine={engine} />
+      </AppearanceProvider>,
+    )
+    expect(screen.getByTestId('range-reset')).toBeDisabled()
+  })
+
+  it('rejects a range wider than a phone microphone without a file', async () => {
+    const user = userEvent.setup()
+    const base = createDraft()
+    const engine = createMockSurveyEngine({
+      persist: false,
+      initialDraft: createDraft({ setup: { ...base.setup, micSource: 'phone' } }),
+    })
+    renderStep(engine)
+    await user.click(screen.getByText('Advanced'))
+    const to = screen.getByTestId('range-to')
+    expect(to).toHaveValue(350)
+    fireEvent.change(to, { target: { value: '1000' } })
+    fireEvent.blur(to)
+    expect(screen.getByTestId('range-error')).toHaveTextContent(
+      'Keep the range within 20–350 Hz for this microphone.',
+    )
+    expect(engine.getState().draft.correction.rangeHz).toBeNull()
   })
 })

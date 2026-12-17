@@ -1,5 +1,5 @@
 import type { LiveTracking } from '@/hooks/useLiveTracking'
-import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from '@/lib/strength'
+import { STRENGTH_PRESETS, correctionRange, micRangeFor, type StrengthPreset } from '@/lib/strength'
 import { rangeText } from '@/lib/filterSummary'
 import { formatTargetDb } from '@/lib/target'
 import {
@@ -334,6 +334,7 @@ export function surveyRemoteView(
     }
     case STEP_INDEX.strength: {
       const range = micRangeFor(draft)
+      const micRange = correctionRange(draft)
       return {
         view: 'strength',
         actions: ['set_strength', ...continueAction(state)],
@@ -347,7 +348,7 @@ export function surveyRemoteView(
           selected: draft.correction.strength,
           ...(range === 'phoneBass'
             ? {
-                rangeNote: `Corrects ${rangeText(MIC_RANGE_HZ[range])}: the bass, where a phone mic is reliable.`,
+                rangeNote: `Corrects ${rangeText(micRange)}: the bass, where a phone mic is reliable.`,
               }
             : {}),
         },

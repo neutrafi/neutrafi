@@ -1,4 +1,4 @@
-import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from '@/lib/strength'
+import { STRENGTH_PRESETS, correctionRange } from '@/lib/strength'
 import { roomPresetName } from '@/lib/roomTargets'
 import { formatTargetDb } from '@/lib/target'
 import type { SurveyState } from '@/lib/survey'
@@ -23,7 +23,7 @@ export function filterRows(state: SurveyState): Array<[string, string]> {
   return [
     ['Target', targetName(state)],
     ['Strength', strengthName(state)],
-    ['Range', rangeText(MIC_RANGE_HZ[micRangeFor(state.draft)])],
+    ['Range', rangeText(correctionRange(state.draft))],
     ['Bands', design ? String(design.bands) : '—'],
     ['Latency', design ? `${design.latencyMs.toFixed(1)} ms` : '—'],
     ['Safety gain', design ? `${formatTargetDb(design.safetyGainDb)} dB` : '—'],

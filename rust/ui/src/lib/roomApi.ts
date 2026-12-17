@@ -31,7 +31,7 @@ import { loadMicLibrary } from './micLibrary'
 import { testLevelDbfs } from './levelPrompts'
 import { roomTargetValues, targetResponseDb, targetResponsePoints } from './target'
 import { saveRoomTargetAs } from './roomTargets'
-import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor } from './strength'
+import { STRENGTH_PRESETS, correctionRange } from './strength'
 import {
   createDemoDraft,
   createMockSurveyEngine,
@@ -1164,7 +1164,7 @@ function targetParamsFor(draft: SurveyDraft) {
 
 function capsFor(draft: SurveyDraft): RoomCaps {
   const settings = draft.correction
-  const range = MIC_RANGE_HZ[micRangeFor(draft)]
+  const range = correctionRange(draft)
   return {
     maxBoostDb: Math.max(0, Math.min(6, Math.min(settings.boostLfDb, settings.boostHfDb))),
     maxCutDb: Math.max(0, Math.min(12, Math.abs(settings.cutDb))),

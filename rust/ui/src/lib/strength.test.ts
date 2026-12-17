@@ -3,8 +3,11 @@ import {
   DEFAULT_STRENGTH,
   MIC_RANGE_HZ,
   STRENGTH_PRESETS,
+  automaticRange,
+  correctionRange,
   micRangeFor,
   strengthCaps,
+  validateCorrectionRange,
 } from './strength'
 
 describe('strength presets', () => {
@@ -57,5 +60,39 @@ describe('micRangeFor', () => {
     expect(micRangeFor(draft('phone', null, true))).toBe('calibrated')
     expect(micRangeFor(draft('phone', { model: 'x' }))).toBe('calibrated')
     expect(micRangeFor(draft('device', null))).toBe('calibrated')
+  })
+})
+
+describe('correction range', () => {
+  const draft = (rangeHz?: { minHz: number; maxHz: number } | null) =>
+    ({
+      setup: { micSource: 'device' },
+      importedMic: null,
+      correction: { rangeHz },
+    }) as unknown as Parameters<typeof correctionRange>[0]
+
+  it('validates the order, 20 Hz to 20 kHz and the microphone range', () => {
+    const calibrated = { minHz: 20, maxHz: 10_000 }
+    expect(validateCorrectionRange({ minHz: 40, maxHz: 8_000 }, calibrated)).toBeNull()
+    expect(validateCorrectionRange({ minHz: 500, maxHz: 500 }, calibrated)).toMatch(/below/)
+    expect(validateCorrectionRange({ minHz: 10, maxHz: 8_000 }, calibrated)).toMatch(/20 Hz/)
+    expect(validateCorrectionRange({ minHz: 40, maxHz: 24_000 }, calibrated)).toMatch(/20 kHz/)
+    expect(validateCorrectionRange({ minHz: 40, maxHz: 12_000 }, calibrated)).toMatch(/microphone/)
+    expect(validateCorrectionRange({ minHz: 20, maxHz: 1_000 }, { minHz: 20, maxHz: 350 })).toMatch(
+      /microphone/,
+    )
+  })
+
+  it('uses a valid custom range and falls back to the microphone range', () => {
+    expect(automaticRange(draft())).toEqual({ minHz: 20, maxHz: 10_000 })
+    expect(correctionRange(draft())).toEqual({ minHz: 20, maxHz: 10_000 })
+    expect(correctionRange(draft({ minHz: 40, maxHz: 4_000 }))).toEqual({
+      minHz: 40,
+      maxHz: 4_000,
+    })
+    expect(correctionRange(draft({ minHz: 40, maxHz: 12_000 }))).toEqual({
+      minHz: 20,
+      maxHz: 10_000,
+    })
   })
 })

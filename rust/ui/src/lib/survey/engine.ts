@@ -717,12 +717,26 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
           (progress) => ({ type: 'designProgress', progress }),
         )
       }
-      const analysis = state.analysis ?? buildAnalysis(state.draft)
-      return runProvider(
-        'design',
-        () => providers.design!(state.draft, analysis),
-        (design) => commit({ type: 'designDone', design }),
-      )
+      const design = (): Promise<void> => {
+        const draft = state.draft
+        const analysis = state.analysis ?? buildAnalysis(draft)
+        return runProvider(
+          'design',
+          () => providers.design!(draft, analysis),
+          (result) => {
+            // Settings changed while this filter was designed: it no longer matches them.
+            if (
+              state.draft.correction !== draft.correction ||
+              state.draft.roomTarget !== draft.roomTarget
+            ) {
+              void design()
+              return
+            }
+            commit({ type: 'designDone', design: result })
+          },
+        )
+      }
+      return design()
     },
     togglePreview(active = true) {
       commit({

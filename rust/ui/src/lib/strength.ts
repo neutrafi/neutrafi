@@ -68,6 +68,47 @@ export function strengthCaps(preset: StrengthPreset, range: MicRange): SurveyRoo
   }
 }
 
+export interface CorrectionRange {
+  minHz: number
+  maxHz: number
+}
+
+/** The range automatic follows for the draft's microphone. */
+export function automaticRange(
+  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
+): CorrectionRange {
+  return MIC_RANGE_HZ[micRangeFor(draft)]
+}
+
+/** Why a custom range is invalid, or null when it fits the microphone. */
+export function validateCorrectionRange(
+  range: CorrectionRange,
+  micRange: CorrectionRange,
+): string | null {
+  if (!Number.isFinite(range.minHz) || !Number.isFinite(range.maxHz)) {
+    return 'Enter both range frequencies in Hz.'
+  }
+  if (range.minHz < 20 || range.maxHz > 20_000) {
+    return 'Range must stay between 20 Hz and 20 kHz.'
+  }
+  if (range.minHz >= range.maxHz) {
+    return 'Range start must be below range end.'
+  }
+  if (range.minHz < micRange.minHz || range.maxHz > micRange.maxHz) {
+    return `Keep the range within ${micRange.minHz}–${micRange.maxHz} Hz for this microphone.`
+  }
+  return null
+}
+
+/** The range the filter designs over: the custom range when valid, else automatic. */
+export function correctionRange(
+  draft: Pick<SurveyDraft, 'setup' | 'importedMic' | 'correction'>,
+): CorrectionRange {
+  const automatic = automaticRange(draft)
+  const custom = draft.correction.rangeHz
+  return custom && validateCorrectionRange(custom, automatic) === null ? custom : automatic
+}
+
 /**
  * Which range a survey designs over: a phone without a calibration file is
  * trusted only in the bass region unless the person switched to full range.

@@ -1576,6 +1576,20 @@ fn design_from_input(
             ),
         ));
     }
+    if !caps_input.min_hz.is_finite()
+        || !caps_input.max_hz.is_finite()
+        || caps_input.min_hz < 20.0
+        || caps_input.max_hz > 20_000.0
+        || caps_input.min_hz >= caps_input.max_hz
+    {
+        return Err(RoomCommandError::new(
+            "room.design.caps",
+            format!(
+                "range must be from below to between 20 and 20000 Hz (got {} to {} Hz)",
+                caps_input.min_hz, caps_input.max_hz
+            ),
+        ));
+    }
     let resolved_caps = caps_input.resolved();
     if points.len() < 8 {
         return Err(RoomCommandError::new(
@@ -4461,6 +4475,48 @@ mod tests {
             .unwrap_err();
             assert_eq!(error.code, "room.design.caps");
         }
+    }
+
+    #[test]
+    fn range_out_of_bounds_or_reversed_is_rejected() {
+        for (min_hz, max_hz) in [
+            (10.0, 1_000.0),
+            (20.0, 24_000.0),
+            (500.0, 500.0),
+            (500.0, 100.0),
+        ] {
+            let error = design_blocking(
+                None,
+                Some(mode_at_80_hz()),
+                flat_target(),
+                Some(RoomCapsInput {
+                    min_hz,
+                    max_hz,
+                    ..RoomCapsInput::default()
+                }),
+                false,
+                None,
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(error.code, "room.design.caps");
+        }
+        let custom = design_blocking(
+            None,
+            Some(mode_at_80_hz()),
+            flat_target(),
+            Some(RoomCapsInput {
+                min_hz: 20.0,
+                max_hz: 2_000.0,
+                ..RoomCapsInput::default()
+            }),
+            false,
+            None,
+            None,
+        )
+        .expect("custom range");
+        assert_eq!(custom.caps.min_hz, 20.0);
+        assert_eq!(custom.caps.max_hz, 2_000.0);
     }
 
     #[test]

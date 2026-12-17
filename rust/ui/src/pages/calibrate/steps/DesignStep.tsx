@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   Panel,
   KV,
@@ -15,7 +16,14 @@ import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { channelDelayFor, mockRoomCurve, strengthCorrection } from '@/lib/survey'
-import { MIC_RANGE_HZ, STRENGTH_PRESETS, micRangeFor, type StrengthPreset } from '@/lib/strength'
+import {
+  MIC_RANGE_HZ,
+  STRENGTH_PRESETS,
+  automaticRange,
+  correctionRange,
+  type StrengthPreset,
+  validateCorrectionRange,
+} from '@/lib/strength'
 
 /* ------------------------------------------------------------------ */
 /* Step 9 — Design                                                    */
@@ -42,7 +50,43 @@ export function DesignStep({ state, engine }: StepProps) {
     (correction.alignArrival ??
       (Math.abs(arrivalDifference) > 0.1 && Math.abs(arrivalDifference) < 20))
   const phoneWithoutFile = state.draft.setup.micSource === 'phone' && !state.draft.importedMic
-  const range = MIC_RANGE_HZ[micRangeFor(state.draft)]
+  const automatic = automaticRange(state.draft)
+  const range = correctionRange(state.draft)
+  const rangeKey = `${range.minHz}-${range.maxHz}`
+  const [rangeEdit, setRangeEdit] = useState<{
+    key: string
+    from: string
+    to: string
+    error: string | null
+  } | null>(null)
+  const rangeFrom = rangeEdit?.key === rangeKey ? rangeEdit.from : String(range.minHz)
+  const rangeTo = rangeEdit?.key === rangeKey ? rangeEdit.to : String(range.maxHz)
+  const rangeError = rangeEdit?.key === rangeKey ? rangeEdit.error : null
+
+  const editRange = (from: string, to: string) =>
+    setRangeEdit({ key: rangeKey, from, to, error: rangeError })
+
+  // Runs on Enter or when a field loses focus, so half-typed numbers design nothing.
+  const commitRange = () => {
+    const next = { minHz: Number(rangeFrom), maxHz: Number(rangeTo) }
+    const error = validateCorrectionRange(next, automatic)
+    setRangeEdit({ key: rangeKey, from: rangeFrom, to: rangeTo, error })
+    if (error !== null || (next.minHz === range.minHz && next.maxHz === range.maxHz)) return
+    const isAutomatic = next.minHz === automatic.minHz && next.maxHz === automatic.maxHz
+    setCorrection({ rangeHz: isAutomatic ? null : next })
+    if (state.design) void engine.designCorrection()
+  }
+
+  const resetRange = () => {
+    setRangeEdit({
+      key: rangeKey,
+      from: String(automatic.minHz),
+      to: String(automatic.maxHz),
+      error: null,
+    })
+    setCorrection({ rangeHz: null })
+    if (state.design) void engine.designCorrection()
+  }
   const micName =
     state.draft.importedMic?.model ??
     state.inputs.find((device) => device.uid === state.draft.setup.inputUid)?.name ??
@@ -168,7 +212,13 @@ export function DesignStep({ state, engine }: StepProps) {
             calibrated={state.draft.importedMic != null}
             fullRange={correction.fullRange === true}
             range={range}
-            onFullRange={(fullRange) => setCorrection({ fullRange })}
+            onFullRange={(fullRange) => {
+              const nextAutomatic = fullRange ? MIC_RANGE_HZ.calibrated : MIC_RANGE_HZ.phoneBass
+              const keepRange =
+                correction.rangeHz != null &&
+                validateCorrectionRange(correction.rangeHz, nextAutomatic) === null
+              setCorrection(keepRange ? { fullRange } : { fullRange, rangeHz: null })
+            }}
           />
           <Details summary="Advanced" testId="strength-advanced">
             <div className="grid grid-cols-3 gap-2">
@@ -283,6 +333,62 @@ export function DesignStep({ state, engine }: StepProps) {
                   onChange={(latency) => setCorrection({ latency })}
                 />
               </div>
+            </div>
+            <div className="mt-3 border-t border-[var(--nf-color-border-subtle)] pt-3">
+              <p className="nf-label text-[11px]">Range</p>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <Input
+                  type="number"
+                  aria-label="Range from in Hz"
+                  min={20}
+                  max={20_000}
+                  step={1}
+                  value={rangeFrom}
+                  onChange={(event) => editRange(event.target.value, rangeTo)}
+                  onBlur={commitRange}
+                  onKeyDown={(event) => event.key === 'Enter' && commitRange()}
+                  className="h-8 w-[100px] font-mono text-[11px]"
+                  data-testid="range-from"
+                />
+                <span className="text-[11px] text-[var(--nf-color-text-secondary)]">to</span>
+                <Input
+                  type="number"
+                  aria-label="Range to in Hz"
+                  min={20}
+                  max={20_000}
+                  step={1}
+                  value={rangeTo}
+                  onChange={(event) => editRange(rangeFrom, event.target.value)}
+                  onBlur={commitRange}
+                  onKeyDown={(event) => event.key === 'Enter' && commitRange()}
+                  className="h-8 w-[100px] font-mono text-[11px]"
+                  data-testid="range-to"
+                />
+                <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
+                  Hz
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={resetRange}
+                  disabled={correction.rangeHz == null}
+                  data-testid="range-reset"
+                >
+                  Reset to automatic
+                </Button>
+              </div>
+              {rangeError && (
+                <p
+                  role="alert"
+                  data-testid="range-error"
+                  className="mt-1 text-[11px] leading-4 text-[var(--nf-color-feedback-danger)]"
+                >
+                  {rangeError}
+                </p>
+              )}
+              <p className="mt-1 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                Automatic follows the mic: calibrated 20 Hz–10 kHz, phone without a file 20–350 Hz.
+              </p>
             </div>
           </Details>
         </Panel>
