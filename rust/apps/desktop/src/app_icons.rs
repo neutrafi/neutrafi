@@ -741,11 +741,11 @@ mod windows_lookup {
         if scanlines == 0 {
             return None;
         }
-        for pixel in pixels.chunks_exact_mut(4) {
+        for pixel in pixels.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
         }
-        if !pixels.chunks_exact(4).any(|pixel| pixel[3] != 0) {
-            for pixel in pixels.chunks_exact_mut(4) {
+        if !pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0) {
+            for pixel in pixels.as_chunks_mut::<4>().0 {
                 pixel[3] = u8::from(pixel[0] != 0 || pixel[1] != 0 || pixel[2] != 0) * 255;
             }
         }

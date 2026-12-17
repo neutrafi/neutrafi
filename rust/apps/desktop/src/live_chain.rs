@@ -368,8 +368,8 @@ impl TruePeakLimiter {
         } else {
             48_000.0
         };
-        for phase in 0..LIMITER_DETECT_PHASES {
-            self.taps[phase] = detector_taps(phase as f64 / LIMITER_DETECT_PHASES as f64);
+        for (phase, taps) in self.taps.iter_mut().enumerate() {
+            *taps = detector_taps(phase as f64 / LIMITER_DETECT_PHASES as f64);
         }
         self.lookahead = limiter_lookahead_samples(rate);
         self.effective_lookahead = self.lookahead - LIMITER_DETECT_HALF;
@@ -414,7 +414,7 @@ impl TruePeakLimiter {
 
     /// Process interleaved stereo samples in place. Real-time safe.
     pub fn process(&mut self, samples: &mut [f32]) {
-        for frame in samples.chunks_exact_mut(2) {
+        for frame in samples.as_chunks_mut::<2>().0 {
             let pos = self.pos;
             let left = limiter_sanitize(frame[0]);
             let right = limiter_sanitize(frame[1]);
