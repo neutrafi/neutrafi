@@ -326,6 +326,7 @@ export async function roomImportIrFile(file: File): Promise<RoomAnalysis> {
       path: null,
       bytes: arrayBufferToBase64(buffer),
       kind,
+      name: file.name,
     })
     lastImportedAnalysis = analysis
     return analysis

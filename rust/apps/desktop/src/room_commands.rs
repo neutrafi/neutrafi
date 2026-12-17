@@ -1119,14 +1119,26 @@ fn load_text(
     }
 }
 
+/// The file's own name without any folder part, for files sent as bytes.
+fn file_name_only(name: Option<String>) -> Option<String> {
+    let name = name?;
+    let only = Path::new(&name).file_name()?.to_str()?;
+    (!only.is_empty()).then(|| only.to_string())
+}
+
 fn import_ir_blocking(
     path: Option<String>,
     bytes: Option<String>,
     kind: String,
+    name: Option<String>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
+    let name = file_name_only(name);
     match kind.trim().to_ascii_lowercase().as_str() {
         "wav" => {
-            let imported = load_wav(path, bytes)?;
+            let mut imported = load_wav(path, bytes)?;
+            if let Some(name) = name {
+                imported.source = name;
+            }
             if imported.channels.len() == 2 {
                 build_stereo_analysis(
                     &imported.channels[0],
@@ -1146,7 +1158,7 @@ fn import_ir_blocking(
         }
         "rew" => {
             let (text, source) = load_text(path, bytes)?;
-            analyze_rew_text(&text, source)
+            analyze_rew_text(&text, name.unwrap_or(source))
         }
         other => Err(RoomCommandError::new(
             "room.import.kind",
@@ -3008,14 +3020,16 @@ fn save_room_profile_blocking(
 
 /// Import a WAV impulse response or a REW text export and analyse it.
 ///
-/// Exactly one of `path` and `bytes` must be supplied. `bytes` is base64.
+/// Exactly one of `path` and `bytes` must be supplied. `bytes` is base64;
+/// `name` is the original file name shown as the source.
 #[tauri::command]
 pub async fn room_import_ir(
     path: Option<String>,
     bytes: Option<String>,
     kind: String,
+    name: Option<String>,
 ) -> Result<RoomAnalysis, RoomCommandError> {
-    tauri::async_runtime::spawn_blocking(move || import_ir_blocking(path, bytes, kind))
+    tauri::async_runtime::spawn_blocking(move || import_ir_blocking(path, bytes, kind, name))
         .await
         .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
 }
@@ -3896,6 +3910,7 @@ mod tests {
             Some(path.to_string_lossy().into_owned()),
             None,
             "wav".to_string(),
+            None,
         )
         .expect("import");
         assert_eq!(analysis.kind, "wav");
@@ -3920,9 +3935,24 @@ mod tests {
         write_ir_sidecar(&path, &impulse, DEFAULT_SAMPLE_RATE).expect("wav");
         let bytes = fs::read(&path).expect("read wav");
         let encoded = base64_encode(&bytes);
-        let analysis =
-            import_ir_blocking(None, Some(encoded), "wav".to_string()).expect("import bytes");
+        let analysis = import_ir_blocking(
+            None,
+            Some(encoded),
+            "wav".to_string(),
+            Some("C:\\Rooms\\living-room.wav".replace('\\', "/")),
+        )
+        .expect("import bytes");
         assert!(analysis.ir_available);
+        assert_eq!(analysis.source, "living-room.wav");
+
+        let rew = import_ir_blocking(
+            None,
+            Some(base64_encode(b"20 -3\n1000 0\n20000 -2\n")),
+            "rew".to_string(),
+            Some("desk.txt".to_string()),
+        )
+        .expect("import rew bytes");
+        assert_eq!(rew.source, "desk.txt");
     }
 
     #[test]
@@ -5195,6 +5225,7 @@ mod tests {
             Some(wav_path.to_string_lossy().to_string()),
             None,
             "wav".to_string(),
+            None,
         )
         .expect("import wav");
         let design = design_blocking_with(
@@ -5236,6 +5267,7 @@ mod tests {
             Some(wav_path.to_string_lossy().to_string()),
             None,
             "wav".to_string(),
+            None,
         )
         .expect("import flat");
         let design = design_blocking_with(
@@ -5358,6 +5390,7 @@ pipeline:
             Some(wav_path.to_string_lossy().to_string()),
             None,
             "wav".to_string(),
+            None,
         )
         .expect("import stereo");
         let channels = analysis.channels.as_ref().expect("stereo channels");
