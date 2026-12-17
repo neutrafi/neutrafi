@@ -9,19 +9,18 @@
 export const PROTOCOL_NAME = 'neutrafi.remote' as const
 export const PROTOCOL_VERSION = 1 as const
 export const CAPTURE_SAMPLE_RATE_HZ = 48_000
-export const CAPTURE_CHANNELS = 1
 
-export type ProtocolVersion = typeof PROTOCOL_VERSION
+type ProtocolVersion = typeof PROTOCOL_VERSION
 export type Platform = 'ios' | 'android' | 'other'
 export type Capability =
   'control' | 'survey_mic' | 'remote_actions' | 'mic_stream' | 'motion' | 'switch_output'
 export type AuthMethod = 'pairing_token' | 'pairing_code' | 'session_token'
-export type ProfileKind = 'speaker' | 'headphone' | 'none'
-export type PointStatus = 'pending' | 'current' | 'captured'
-export type GuidanceAction = 'move' | 'hold' | 'wait' | 'done'
+type ProfileKind = 'speaker' | 'headphone' | 'none'
+type PointStatus = 'pending' | 'current' | 'captured'
+type GuidanceAction = 'move' | 'hold' | 'wait' | 'done'
 export type SurveyEndReason = 'completed' | 'cancelled' | 'desktop_ended'
-export type SurveyRole = 'phone_mic'
-export type SampleEncoding = 'f32le'
+type SurveyRole = 'phone_mic'
+type SampleEncoding = 'f32le'
 export type ErrorCode =
   | 'unsupported_version'
   | 'not_authenticated'
@@ -60,7 +59,7 @@ export interface Auth {
   deviceName?: string
 }
 
-export interface DesktopInfo {
+interface DesktopInfo {
   name: string
   appVersion: string
 }
@@ -107,14 +106,14 @@ export interface ProfileSummary {
   correctionEnabled: boolean
 }
 
-export interface OutputInfo {
+interface OutputInfo {
   deviceId: string
   name: string
   sampleRateHz: number
   channels: number
 }
 
-export interface SurveyStatus {
+interface SurveyStatus {
   surveyId: string
   pointIndex: number
   pointCount: number
@@ -136,30 +135,30 @@ export interface State {
   updatedAt?: string
 }
 
-export interface SetVolume {
+interface SetVolume {
   volume: number
 }
-export interface SetMute {
+interface SetMute {
   mute: boolean
 }
-export interface SetCorrection {
+interface SetCorrection {
   enabled: boolean
 }
-export type BypassHold = Record<string, never>
-export type BypassRelease = Record<string, never>
-export type ForgetDevice = Record<string, never>
-export interface SwitchProfile {
+type BypassHold = Record<string, never>
+type BypassRelease = Record<string, never>
+type ForgetDevice = Record<string, never>
+interface SwitchProfile {
   profileId: string
 }
-export interface SwitchOutput {
+interface SwitchOutput {
   deviceId: string
 }
 
-export interface SurveyJoin {
+interface SurveyJoin {
   surveyId?: string
   role: SurveyRole
 }
-export type SurveyLeave = Record<string, never>
+type SurveyLeave = Record<string, never>
 
 export interface MapPoint {
   id: string
@@ -170,14 +169,14 @@ export interface MapPoint {
   uncertaintyRadiusM?: number
 }
 
-export interface MapSpeaker {
+interface MapSpeaker {
   id: string
   label: string
   xM: number
   yM: number
 }
 
-export interface MapSeat {
+interface MapSeat {
   xM: number
   yM: number
 }
@@ -190,19 +189,19 @@ export interface SurveyMap {
   points: MapPoint[]
 }
 
-export interface Uncertainty {
+interface Uncertainty {
   radiusM: number
   improvedPct?: number
 }
 
-export interface Guidance {
+interface Guidance {
   action: GuidanceAction
   directionDeg?: number
   distanceM?: number
   text: string
 }
 
-export interface LevelReading {
+interface LevelReading {
   dbfs: number
   snrDb: number
   clipping: boolean
@@ -230,7 +229,7 @@ export interface CaptureRequest {
   outputRoute?: number[]
 }
 
-export interface CaptureReady {
+interface CaptureReady {
   surveyId: string
   pointId: string
   capturedAtMs?: number
@@ -247,14 +246,14 @@ export interface CaptureUpload {
   capturedAtMs?: number
 }
 
-export interface CaptureMetrics {
+interface CaptureMetrics {
   snrDb: number
   driftMs: number
   driftPpm?: number
   positionUncertaintyM: number
 }
 
-export interface UncertaintyDelta {
+interface UncertaintyDelta {
   beforeRadiusM: number
   afterRadiusM: number
   improvedPct: number
@@ -276,7 +275,7 @@ export interface CaptureResult {
   responsePreview?: ResponsePoint[]
 }
 
-export interface SurveyEnded {
+interface SurveyEnded {
   surveyId: string
   reason: SurveyEndReason
 }
@@ -333,9 +332,9 @@ export interface RemoteAction {
   value?: Record<string, unknown>
 }
 
-export type StreamPurpose = 'locate' | 'level'
+type StreamPurpose = 'locate' | 'level'
 
-export interface MicStreamRequest {
+interface MicStreamRequest {
   surveyId: string
   /** 1–65535, tags the binary OVS1 frames. */
   streamNo: number
@@ -354,8 +353,8 @@ export interface MicStreamStop {
   reason?: string
 }
 
-export type Tracking = 'ok' | 'searching' | 'lost'
-export type LocateBand = 'a' | 'b' | 'c'
+type Tracking = 'ok' | 'searching' | 'lost'
+type LocateBand = 'a' | 'b' | 'c'
 
 export interface PositionUpdate {
   surveyId: string
@@ -368,12 +367,12 @@ export interface PositionUpdate {
   band?: LocateBand
 }
 
-export interface MotionState {
+interface MotionState {
   surveyId: string
   still: boolean
 }
 
-export interface Envelope<T extends string, P> {
+interface Envelope<T extends string, P> {
   protocol: typeof PROTOCOL_NAME
   version: ProtocolVersion
   id: string
@@ -381,35 +380,35 @@ export interface Envelope<T extends string, P> {
   payload: P
 }
 
-export type HelloMessage = Envelope<'hello', Hello>
-export type HelloAckMessage = Envelope<'hello_ack', HelloAck>
-export type AuthMessage = Envelope<'auth', Auth>
-export type AuthOkMessage = Envelope<'auth_ok', AuthOk>
+type HelloMessage = Envelope<'hello', Hello>
+type HelloAckMessage = Envelope<'hello_ack', HelloAck>
+type AuthMessage = Envelope<'auth', Auth>
+type AuthOkMessage = Envelope<'auth_ok', AuthOk>
 export type AckMessage = Envelope<'ack', Ack>
 export type ErrorMessage = Envelope<'error', ErrorPayload>
-export type StateMessage = Envelope<'state', State>
-export type SetVolumeMessage = Envelope<'set_volume', SetVolume>
-export type SetMuteMessage = Envelope<'set_mute', SetMute>
-export type SetCorrectionMessage = Envelope<'set_correction', SetCorrection>
-export type BypassHoldMessage = Envelope<'bypass_hold', BypassHold>
-export type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>
-export type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>
-export type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>
-export type SwitchOutputMessage = Envelope<'switch_output', SwitchOutput>
-export type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>
-export type SurveyLeaveMessage = Envelope<'survey_leave', SurveyLeave>
-export type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>
-export type CaptureRequestMessage = Envelope<'capture_request', CaptureRequest>
+type StateMessage = Envelope<'state', State>
+type SetVolumeMessage = Envelope<'set_volume', SetVolume>
+type SetMuteMessage = Envelope<'set_mute', SetMute>
+type SetCorrectionMessage = Envelope<'set_correction', SetCorrection>
+type BypassHoldMessage = Envelope<'bypass_hold', BypassHold>
+type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>
+type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>
+type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>
+type SwitchOutputMessage = Envelope<'switch_output', SwitchOutput>
+type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>
+type SurveyLeaveMessage = Envelope<'survey_leave', SurveyLeave>
+type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>
+type CaptureRequestMessage = Envelope<'capture_request', CaptureRequest>
 export type CaptureReadyMessage = Envelope<'capture_ready', CaptureReady>
-export type CaptureUploadMessage = Envelope<'capture_upload', CaptureUpload>
-export type CaptureResultMessage = Envelope<'capture_result', CaptureResult>
-export type SurveyEndedMessage = Envelope<'survey_ended', SurveyEnded>
-export type RemoteViewMessage = Envelope<'remote_view', RemoteView>
-export type RemoteActionMessage = Envelope<'remote_action', RemoteAction>
+type CaptureUploadMessage = Envelope<'capture_upload', CaptureUpload>
+type CaptureResultMessage = Envelope<'capture_result', CaptureResult>
+type SurveyEndedMessage = Envelope<'survey_ended', SurveyEnded>
+type RemoteViewMessage = Envelope<'remote_view', RemoteView>
+type RemoteActionMessage = Envelope<'remote_action', RemoteAction>
 export type MicStreamRequestMessage = Envelope<'mic_stream_request', MicStreamRequest>
-export type MicStreamStopMessage = Envelope<'mic_stream_stop', MicStreamStop>
-export type PositionUpdateMessage = Envelope<'position_update', PositionUpdate>
-export type MotionStateMessage = Envelope<'motion_state', MotionState>
+type MicStreamStopMessage = Envelope<'mic_stream_stop', MicStreamStop>
+type PositionUpdateMessage = Envelope<'position_update', PositionUpdate>
+type MotionStateMessage = Envelope<'motion_state', MotionState>
 
 export type Message =
   | HelloMessage

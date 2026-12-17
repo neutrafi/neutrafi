@@ -17,7 +17,7 @@ import {
 
 type JsonObject = Record<string, unknown>
 
-export class ProtocolParseError extends Error {
+class ProtocolParseError extends Error {
   constructor(
     readonly path: string,
     message: string,

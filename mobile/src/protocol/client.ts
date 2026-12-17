@@ -69,60 +69,6 @@ export function isPairingRefused(error: unknown): boolean {
   return isPairingRefusedCode(code)
 }
 
-/** Browser/React Native WebSocket transport. See the pinning note above. */
-export class WebSocketTransport implements ClientTransport {
-  private socket: WebSocket | null = null
-  private readonly messageHandlers = new Set<(text: string) => void>()
-  private readonly closeHandlers = new Set<(reason: string) => void>()
-
-  constructor(
-    readonly url: string,
-    readonly pinnedFingerprint: string,
-  ) {
-    if (!/^sha256:[0-9a-f]{64}$/.test(pinnedFingerprint)) {
-      throw new Error('A pinned certificate fingerprint is required.')
-    }
-  }
-
-  open(): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const socket = new WebSocket(this.url)
-      this.socket = socket
-      socket.onopen = () => resolve()
-      socket.onerror = () => reject(new Error('Could not open the local WebSocket.'))
-      socket.onclose = (event) => {
-        for (const handler of this.closeHandlers) handler(event.reason || 'closed')
-      }
-      socket.onmessage = (event) => {
-        if (typeof event.data === 'string') {
-          for (const handler of this.messageHandlers) handler(event.data)
-        }
-      }
-    })
-  }
-
-  send(text: string): void {
-    if (!this.socket || this.socket.readyState !== 1)
-      throw new Error('The local socket is not open.')
-    this.socket.send(text)
-  }
-
-  close(): void {
-    this.socket?.close()
-    this.socket = null
-  }
-
-  onMessage(handler: (text: string) => void): () => void {
-    this.messageHandlers.add(handler)
-    return () => this.messageHandlers.delete(handler)
-  }
-
-  onClose(handler: (reason: string) => void): () => void {
-    this.closeHandlers.add(handler)
-    return () => this.closeHandlers.delete(handler)
-  }
-}
-
 interface Waiter<T> {
   type: MessageType
   requestId: string

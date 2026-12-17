@@ -15,7 +15,7 @@ export interface PairIntent {
 }
 
 /** Plain sentence used for an endpoint outside the local network. */
-export const LOCAL_HOST_ERROR =
+const LOCAL_HOST_ERROR =
   'That desktop address is not on your local network. Use a local address such as 192.168.1.24 or a name ending in .local.'
 
 function parseStrictIpv4(host: string): number[] | null {

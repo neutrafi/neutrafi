@@ -53,7 +53,7 @@ const FORGOTTEN_REASON = 'This desktop no longer lists this phone. Pair it again
 export type Phase = 'boot' | 'pair' | 'connecting' | 'ready'
 export type Tab = 'home' | 'calibrate' | 'settings'
 export type SurveyView = 'idle' | 'position' | 'capturing' | 'result' | 'ended'
-export type ConnectionState = 'connecting' | 'connected' | 'offline'
+type ConnectionState = 'connecting' | 'connected' | 'offline'
 
 interface AppContextValue {
   phase: Phase

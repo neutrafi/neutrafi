@@ -10,7 +10,7 @@ import { Platform } from 'react-native'
 
 import { REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
-import { captureReadyMessage, encodeMessage, makeMessage } from './messages'
+import { captureReadyMessage, makeMessage } from './messages'
 import { MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN, MOCK_SESSION_TOKEN, MockServer } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import { phoneName } from './deviceName'
@@ -22,7 +22,6 @@ import type {
   ClientMessage,
   ErrorMessage,
   Hello,
-  Message,
   MicStreamRequestMessage,
   MicStreamStop,
   ServerEvent,
@@ -493,9 +492,4 @@ export class SwitchableSession implements RemoteSession {
 /** Create the app session: both demo and real desktop when the native module is present. */
 export function createSession(): RemoteSession {
   return new SwitchableSession(REAL_TRANSPORT_AVAILABLE)
-}
-
-/** Serialize a client message for a transport test or a diagnostic log. */
-export function encodeClientMessage(message: Message): string {
-  return encodeMessage(message)
 }

@@ -17,17 +17,6 @@ export type Strength = 'gentle' | 'normal' | 'strong'
 export type Side = 'a' | 'b'
 export type BlindAnswer = 'x' | 'y'
 
-/** Actions the protocol sends without a `value` object. */
-export type PlainRemoteActionId =
-  | 'confirm_setup'
-  | 'start_capture'
-  | 'retry'
-  | 'skip'
-  | 'stop_here'
-  | 'continue'
-  | 'keep_previous'
-  | 'apply'
-
 function base(view: RemoteViewRef, action: RemoteActionId): RemoteAction {
   return { surveyId: view.surveyId, revision: view.revision, action }
 }

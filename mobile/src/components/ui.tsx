@@ -574,7 +574,7 @@ export function Divider() {
   return <View style={{ height: 1, backgroundColor: theme.color.hairline }} />
 }
 
-export const uiStyles = StyleSheet.create({
+const uiStyles = StyleSheet.create({
   screen: {
     flexGrow: 1,
     gap: 16,

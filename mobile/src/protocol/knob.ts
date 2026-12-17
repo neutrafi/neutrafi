@@ -9,9 +9,9 @@
 export const MIN_VOLUME = 0
 export const MAX_VOLUME = 100
 export const KNOB_START_DEG = 135
-export const KNOB_SWEEP_DEG = 270
+const KNOB_SWEEP_DEG = 270
 export const KNOB_END_DEG = KNOB_START_DEG + KNOB_SWEEP_DEG
-export const DRAG_PIXELS_FOR_FULL_RANGE = 200
+const DRAG_PIXELS_FOR_FULL_RANGE = 200
 
 export function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return MIN_VOLUME
@@ -63,8 +63,4 @@ export function stepVolume(value: number, delta: number): number {
 
 export function formatVolume(value: number): string {
   return String(Math.round(clampVolume(value)))
-}
-
-export function formatVolumeDecimal(value: number): string {
-  return (Math.round(clampVolume(value) * 10) / 10).toFixed(1)
 }

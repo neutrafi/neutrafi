@@ -43,9 +43,9 @@ export const TRANSPORT_MODE: TransportMode = resolved.mode
 export const REAL_TRANSPORT_AVAILABLE: boolean = resolved.real
 
 /** NFRP default TCP port from the protocol §3.1. */
-export const DEFAULT_PORT = 47_931
+const DEFAULT_PORT = 47_931
 /** NFRP WebSocket path; the desktop advertises this in the QR/TXT records. */
-export const PROTOCOL_PATH = '/v1'
+const PROTOCOL_PATH = '/v1'
 
 /** Build the WebSocket URL, bracketing bare IPv6 literals. */
 export function websocketUrl(host: string, port = DEFAULT_PORT, path = PROTOCOL_PATH): string {

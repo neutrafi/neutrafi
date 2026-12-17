@@ -120,7 +120,7 @@ function rgb(hex: string): [number, number, number] {
 }
 
 /** Linear mix of two `#RRGGBB` colours; t = 0 gives `a`. */
-export function mixHex(a: string, b: string, t: number): string {
+function mixHex(a: string, b: string, t: number): string {
   const [ar, ag, ab] = rgb(a)
   const [br, bg, bb] = rgb(b)
   const ch = (x: number, y: number) =>
@@ -341,8 +341,8 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
   }
 }
 
-export const lightTheme = makeTheme('light')
-export const darkTheme = makeTheme('dark')
+const lightTheme = makeTheme('light')
+const darkTheme = makeTheme('dark')
 
 export const themes: Record<ThemeMode, Theme> = {
   light: lightTheme,

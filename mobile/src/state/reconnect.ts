@@ -5,7 +5,7 @@
  * Only one connection attempt runs at a time; a foreground event or manual
  * Reconnect cancels the pending wait and tries at once.
  */
-export const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 20_000] as const
+const RECONNECT_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 20_000] as const
 
 export type ReconnectResult = 'ok' | 'refused' | 'failed' | 'missing' | 'stopped'
 
