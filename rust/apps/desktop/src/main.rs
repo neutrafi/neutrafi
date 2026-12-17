@@ -870,6 +870,8 @@ fn run_gui(hidden: bool) {
             room_commands::room_target_export_curve,
             room_commands::room_analyze_captures,
             room_commands::room_release_survey,
+            room_commands::room_export_camilla,
+            room_commands::room_export_wav,
             capture_restore_survey,
             capture_storage_usage,
             capture_storage_clear,
