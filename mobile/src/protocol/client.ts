@@ -133,6 +133,7 @@ interface Waiter<T> {
 export class ProtocolClient {
   private nextId = 0;
   private readonly eventHandlers = new Set<(event: ServerEvent) => void>();
+  private readonly closeHandlers = new Set<(reason: string) => void>();
   private readonly pendingByType = new Map<MessageType, Waiter<unknown>>();
   private readonly pendingById = new Map<string, Waiter<unknown>>();
   private readonly unsubscribers: Array<() => void> = [];
@@ -145,6 +146,7 @@ export class ProtocolClient {
     this.unsubscribers.push(
       transport.onClose((reason) => {
         this.failAll(new Error(`Disconnected: ${reason || 'local socket closed'}`));
+        for (const handler of this.closeHandlers) handler(reason);
       }),
     );
   }
@@ -152,6 +154,11 @@ export class ProtocolClient {
   onEvent(handler: (event: ServerEvent) => void): () => void {
     this.eventHandlers.add(handler);
     return () => this.eventHandlers.delete(handler);
+  }
+
+  onClose(handler: (reason: string) => void): () => void {
+    this.closeHandlers.add(handler);
+    return () => this.closeHandlers.delete(handler);
   }
 
   /** `hello` → `hello_ack` → `auth` → `auth_ok`, with protocol version check. */
@@ -186,6 +193,7 @@ export class ProtocolClient {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     this.transport.close();
     this.failAll(new Error('Client closed.'));
+    this.closeHandlers.clear();
   }
 
   private request<T>(type: MessageType, payload: unknown, timeoutMs = this.timeoutMs): Promise<T> {

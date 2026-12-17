@@ -13,12 +13,14 @@ export function ProfilePicker({
   activeProfileId,
   onSelect,
   onClose,
+  disabled = false,
 }: {
   visible: boolean;
   profiles: ProfileSummary[];
   activeProfileId?: string;
   onSelect: (profileId: string) => void;
   onClose: () => void;
+  disabled?: boolean;
 }) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -39,13 +41,23 @@ export function ProfilePicker({
                 key={profile.id}
                 accessibilityRole="button"
                 accessibilityLabel={`Use profile ${profile.name}`}
-                accessibilityState={{ selected: active }}
+                accessibilityState={{ selected: active, disabled }}
+                disabled={disabled}
                 onPress={() => {
+                  if (disabled) return;
                   onSelect(profile.id);
                   onClose();
                 }}
                 style={[
-                  { minHeight: 56, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
+                  {
+                    minHeight: 56,
+                    paddingHorizontal: 14,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    marginTop: 6,
+                    opacity: disabled ? 0.45 : 1,
+                  },
                   active
                     ? [glass(theme.glass.control, theme.radius.full), rimColor(theme.color.accent), { boxShadow: `${theme.glass.control.shadow}, 0px 4px 18px ${alpha(theme.color.accent, 0.22 * theme.glowK)}` }]
                     : { borderRadius: theme.radius.full },

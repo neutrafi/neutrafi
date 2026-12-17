@@ -10,6 +10,8 @@ import { MOCK_DESKTOP_NAME } from '../protocol/mockServer';
 import { demoPcm, pcmChunk } from '../protocol/pcm';
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume';
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session';
+import { onAppForeground } from './foreground';
+import { Reconnector, type ReconnectResult } from './reconnect';
 import type {
   CaptureRequest,
   CaptureResult,
@@ -99,13 +101,38 @@ interface AppContextValue {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const sessionRef = useRef<RemoteSession | null>(null);
+export function AppStateProvider({
+  children,
+  session: injectedSession,
+}: {
+  children: React.ReactNode;
+  /** Test seam: inject a session over a fake transport. */
+  session?: RemoteSession;
+}) {
+  const sessionRef = useRef<RemoteSession | null>(injectedSession ?? null);
   if (!sessionRef.current) sessionRef.current = createSession();
   const session = sessionRef.current;
   const captureBackendRef = useRef<CaptureBackend | null>(null);
 
   const [phase, setPhase] = useState<Phase>('boot');
+  const [online, setOnline] = useState(false);
+  const onlineRef = useRef(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const pairedRef = useRef(false);
+  const pairingGenerationRef = useRef(0);
+  const markOnline = useCallback((next: boolean) => {
+    onlineRef.current = next;
+    setOnline(next);
+  }, []);
+  const reconnectAttemptRef = useRef<() => Promise<ReconnectResult>>(async () => 'stopped');
+  const reconnectorRef = useRef<Reconnector | null>(null);
+  if (reconnectorRef.current === null) {
+    reconnectorRef.current = new Reconnector(
+      () => reconnectAttemptRef.current(),
+      (connecting) => setReconnecting(connecting),
+    );
+  }
+  const reconnector = reconnectorRef.current;
   const [tab, setTabState] = useState<Tab>('home');
   const [snapshot, setSnapshot] = useState<State | null>(null);
   const [desktopName, setDesktopName] = useState(MOCK_DESKTOP_NAME);
@@ -139,6 +166,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const uploadedPoint = useRef<string | null>(null);
   const messageSeq = useRef(0);
   const captureCancelled = useRef(false);
+  const autoStarted = useRef<CaptureRequest | null>(null);
 
   const nextId = useCallback((prefix: string) => `${prefix}-${(messageSeq.current += 1)}`, []);
 
@@ -160,6 +188,12 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const clearPairing = useCallback(
     async (reason: string | null) => {
+      pairedRef.current = false;
+      pairingGenerationRef.current += 1;
+      reconnector.stop();
+      setReconnecting(false);
+      markOnline(false);
+      captureCancelled.current = true;
       clearCaptureTimer();
       captureBackendRef.current?.cancel();
       captureBackendRef.current = null;
@@ -176,6 +210,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setCaptureResult(null);
       setCaptureProgress(0);
       setResume(null);
+      autoStarted.current = null;
+      uploadedPoint.current = null;
+      requestViewRef.current = null;
       applyRemote({ type: 'leave' });
       try {
         await Promise.all([
@@ -190,8 +227,31 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         // Best effort.
       }
     },
-    [applyRemote, clearCaptureTimer, session, setResume],
+    [applyRemote, clearCaptureTimer, markOnline, reconnector, session, setResume],
   );
+
+  const handleDisconnect = useCallback(() => {
+    if (!onlineRef.current) return;
+    markOnline(false);
+    captureCancelled.current = true;
+    clearCaptureTimer();
+    captureBackendRef.current?.cancel();
+    captureBackendRef.current = null;
+    setCaptureProgress(0);
+    setCaptureRequest(null);
+    setCaptureResult(null);
+    setGuidance(null);
+    setResume(null);
+    setSurveyView('idle');
+    autoStarted.current = null;
+    uploadedPoint.current = null;
+    requestViewRef.current = null;
+    applyRemote({ type: 'leave' });
+    // A hold-to-bypass on the phone is never left shown as active offline.
+    setSnapshot((current) => (current ? { ...current, bypassed: false } : current));
+    setNotice('Desktop disconnected');
+    if (session.mode === 'network' && pairedRef.current) reconnector.start();
+  }, [applyRemote, clearCaptureTimer, markOnline, reconnector, session, setResume]);
 
   useEffect(() => {
     return session.onMessage((event: ServerEvent) => {
@@ -199,6 +259,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         case 'auth_ok':
           setDesktopName(event.payload.desktop.name);
           setResume(event.payload.resume ?? null);
+          markOnline(true);
+          setNotice(null);
           setPhase('ready');
           return;
         case 'state':
@@ -256,48 +318,33 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           return;
       }
     });
-  }, [clearPairing, session]);
+  }, [clearPairing, markOnline, session]);
+
+  useEffect(() => session.onClose(() => handleDisconnect()), [handleDisconnect, session]);
+
+  useEffect(() => onAppForeground(() => reconnector.foreground()), [reconnector]);
+
+  useEffect(() => () => reconnector.stop(), [reconnector]);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [storedToken, storedSession, storedName, storedHost, storedPort, storedPin] =
-          await Promise.all([
-            SecureStore.getItemAsync(TOKEN_KEY),
-            SecureStore.getItemAsync(SESSION_KEY),
-            SecureStore.getItemAsync(DESKTOP_KEY),
-            SecureStore.getItemAsync(HOST_KEY),
-            SecureStore.getItemAsync(PORT_KEY),
-            SecureStore.getItemAsync(PIN_KEY),
-          ]);
+        const [storedToken, storedName] = await Promise.all([
+          SecureStore.getItemAsync(TOKEN_KEY),
+          SecureStore.getItemAsync(DESKTOP_KEY),
+        ]);
         if (cancelled) return;
-        if (storedToken) {
-          setDesktopName(storedName ?? MOCK_DESKTOP_NAME);
-          setPhase('connecting');
-          const port = storedPort ? Number(storedPort) : undefined;
-          try {
-            await session.connect({
-              token: storedToken,
-              sessionToken: storedSession ?? undefined,
-              host: storedHost ?? undefined,
-              port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
-              fingerprint: storedPin ?? undefined,
-            });
-            if (!cancelled) setPhase('ready');
-          } catch (error) {
-            if (cancelled) return;
-            if (isPairingRefused(error)) {
-              await clearPairing(FORGOTTEN_REASON);
-            } else {
-              // A network error keeps the saved token and pin.
-              setPhase('pair');
-              setPairingError('Could not reach your desktop. Check it is on the same local network.');
-            }
-          }
-        } else {
+        if (!storedToken) {
+          pairedRef.current = false;
           setPhase('pair');
+          return;
         }
+        pairedRef.current = true;
+        setDesktopName(storedName ?? MOCK_DESKTOP_NAME);
+        setPhase('connecting');
+        reconnector.start();
+        await reconnector.reconnectNow();
       } catch {
         if (!cancelled) setPhase('pair');
       }
@@ -305,7 +352,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [clearPairing, session]);
+  }, [reconnector]);
 
   const rememberPairing = useCallback(
     async (info: { desktopName: string; pairingToken?: string; sessionToken?: string }, options: PairOptions) => {
@@ -324,6 +371,64 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     },
     [],
   );
+
+  const reconnectAttempt = useCallback(async (): Promise<ReconnectResult> => {
+    if (!pairedRef.current) return 'stopped';
+    const generation = pairingGenerationRef.current;
+    let storedToken: string | null = null;
+    let storedSession: string | null = null;
+    let storedHost: string | null = null;
+    let storedPort: string | null = null;
+    let storedPin: string | null = null;
+    try {
+      [storedToken, storedSession, storedHost, storedPort, storedPin] = await Promise.all([
+        SecureStore.getItemAsync(TOKEN_KEY),
+        SecureStore.getItemAsync(SESSION_KEY),
+        SecureStore.getItemAsync(HOST_KEY),
+        SecureStore.getItemAsync(PORT_KEY),
+        SecureStore.getItemAsync(PIN_KEY),
+      ]);
+    } catch {
+      storedToken = null;
+    }
+    if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped';
+    // The demo desktop has no address and no certificate.
+    if (!storedToken || (session.mode === 'network' && (!storedHost || !storedPin))) {
+      await clearPairing(null);
+      return 'missing';
+    }
+    const port = storedPort ? Number(storedPort) : undefined;
+    const options: PairOptions = {
+      token: storedToken,
+      sessionToken: storedSession ?? undefined,
+      host: storedHost ?? undefined,
+      port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
+      fingerprint: storedPin ?? undefined,
+    };
+    try {
+      const info = await session.connect(options);
+      if (generation !== pairingGenerationRef.current || !pairedRef.current) {
+        session.disconnect();
+        return 'stopped';
+      }
+      await rememberPairing(info, options);
+      setDesktopName(info.desktopName);
+      setPhase('ready');
+      markOnline(true);
+      setNotice(null);
+      return 'ok';
+    } catch (error) {
+      if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped';
+      if (isPairingRefused(error)) {
+        await clearPairing(FORGOTTEN_REASON);
+        return 'refused';
+      }
+      setPhase('ready');
+      markOnline(false);
+      return 'failed';
+    }
+  }, [clearPairing, markOnline, rememberPairing, session]);
+  reconnectAttemptRef.current = reconnectAttempt;
 
   const pair = useCallback(
     async (options: PairOptions) => {
@@ -357,73 +462,59 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setPhase('connecting');
+      reconnector.stop();
+      pairingGenerationRef.current += 1;
+      const generation = pairingGenerationRef.current;
+      session.disconnect();
+      markOnline(false);
       try {
         const info = await session.connect({ ...options, code, deviceName: 'Neutrafi Remote' });
+        if (generation !== pairingGenerationRef.current) {
+          session.disconnect();
+          return;
+        }
+        pairedRef.current = true;
         await rememberPairing(info, options);
         setDesktopName(info.desktopName);
+        markOnline(true);
+        setNotice(null);
         setPhase('ready');
         setShowPair(false);
         setTabState('home');
       } catch (error) {
+        if (generation !== pairingGenerationRef.current) return;
+        pairedRef.current = false;
+        markOnline(false);
         setPhase('pair');
         setPairingError(error instanceof Error ? error.message : 'Could not reach that desktop.');
       }
     },
-    [rememberPairing, session],
+    [markOnline, rememberPairing, reconnector, session],
   );
 
   const forget = useCallback(async () => {
+    reconnector.stop();
+    pairedRef.current = false;
+    pairingGenerationRef.current += 1;
+    markOnline(false);
     await session.forget().catch(() => undefined);
     await clearPairing(null);
-  }, [clearPairing, session]);
+  }, [clearPairing, markOnline, reconnector, session]);
 
   const reconnect = useCallback(async () => {
-    let storedToken: string | null = null;
-    let storedSession: string | null = null;
-    let storedHost: string | null = null;
-    let storedPort: string | null = null;
-    let storedPin: string | null = null;
-    try {
-      [storedToken, storedSession, storedHost, storedPort, storedPin] = await Promise.all([
-        SecureStore.getItemAsync(TOKEN_KEY),
-        SecureStore.getItemAsync(SESSION_KEY),
-        SecureStore.getItemAsync(HOST_KEY),
-        SecureStore.getItemAsync(PORT_KEY),
-        SecureStore.getItemAsync(PIN_KEY),
-      ]);
-    } catch {
-      storedToken = null;
-    }
-    if (!storedToken || !storedHost || !storedPin) {
+    if (session.mode === 'mock' || !pairedRef.current) {
       setPairingError(null);
       setShowPair(true);
       return;
     }
-    const port = storedPort ? Number(storedPort) : undefined;
-    const options: PairOptions = {
-      token: storedToken,
-      sessionToken: storedSession ?? undefined,
-      host: storedHost,
-      port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
-      fingerprint: storedPin,
-    };
-    setPhase('connecting');
+    if (onlineRef.current) handleDisconnect();
+    else if (!reconnector.running) reconnector.start();
     setNotice(null);
-    try {
-      const info = await session.connect(options);
-      await rememberPairing(info, options);
-      setDesktopName(info.desktopName);
-      setPhase('ready');
-    } catch (error) {
-      if (isPairingRefused(error)) {
-        await clearPairing(FORGOTTEN_REASON);
-        return;
-      }
-      // A network error never clears the saved pairing or opens the pair screen.
-      setPhase('ready');
+    const result = await reconnector.reconnectNow();
+    if (result === 'failed') {
       setNotice('Could not reach your desktop. Check it is on the same local network.');
     }
-  }, [clearPairing, rememberPairing, session]);
+  }, [handleDisconnect, reconnector, session]);
 
   const setTab = useCallback((next: Tab) => {
     setTabState(next);
@@ -481,8 +572,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const joinSurvey = useCallback(() => {
-    if (phase !== 'ready') return;
+    if (phase !== 'ready' || !onlineRef.current) return;
     const sendJoin = () => {
+      if (phase !== 'ready' || !onlineRef.current) return;
       session.send(
         makeMessage(
           nextId('m'),
@@ -500,7 +592,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
     // Ask before the desktop starts live locating; a refusal still joins and
     // the native mic stream answers permission_denied when asked.
-    void ensureMicPermission().finally(sendJoin);
+    void ensureMicPermission().then(sendJoin, sendJoin);
   }, [nextId, phase, session]);
 
   const uploadNetworkCapture = useCallback(
@@ -511,6 +603,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setSurveyView('position');
         return;
       }
+      if (captureCancelled.current || !onlineRef.current) return;
       const backend = createCaptureBackend();
       captureBackendRef.current = backend;
       setCaptureProgress(0);
@@ -526,6 +619,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         // request duration already includes a margin for this round trip.
         const recording = backend.record(request.durationMs);
         session.captureReady(request);
+        if (captureCancelled.current) {
+          backend.cancel();
+        }
         const samples = await recording;
         clearCaptureTimer();
         captureBackendRef.current = null;
@@ -533,6 +629,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         if (samples.length === 0) throw new Error('The microphone returned no audio.');
         const chunks = buildUploadChunks(samples, request.maxChunkBytes);
         for (const chunk of chunks) {
+          if (captureCancelled.current || !onlineRef.current) return;
           session.send(
             makeMessage(nextId('m'), 'capture_upload', {
               surveyId: request.surveyId,
@@ -550,6 +647,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       } catch (error) {
         clearCaptureTimer();
         captureBackendRef.current = null;
+        if (captureCancelled.current) return;
         setSurveyView('position');
         setCaptureProgress(0);
         setNotice(error instanceof Error ? error.message : 'The capture could not be recorded.');
@@ -583,7 +681,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   // While the desktop leads the measurement through `remote_view`, it decides
   // when to measure (automatic capture or its own Capture button), so each
   // `capture_request` that arrives then starts recording without a tap.
-  const autoStarted = useRef<CaptureRequest | null>(null);
   useEffect(() => {
     const capture = {
       view: requestViewRef.current,
@@ -672,7 +769,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const profiles = snapshot?.profiles ?? [];
   const activeProfile = profiles.find((profile) => profile.id === snapshot?.activeProfileId) ?? null;
-  const connection: ConnectionState = phase === 'ready' && snapshot ? 'connected' : phase === 'connecting' ? 'connecting' : 'offline';
+  const connection: ConnectionState =
+    phase === 'pair' || phase === 'boot'
+      ? 'offline'
+      : phase === 'connecting' || reconnecting
+        ? 'connecting'
+        : online
+          ? 'connected'
+          : 'offline';
 
   const value: AppContextValue = {
     phase,

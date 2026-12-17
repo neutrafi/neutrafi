@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import Dispatch
 import ExpoModulesCore
 import Foundation
 import Security
@@ -147,6 +148,8 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
   private var opened = false
   private var finished = false
   private var pinFailed = false
+  private var pingTimer: DispatchSourceTimer?
+  private var lastActivity = Date()
 
   init(id: String, fingerprint: String, emit: @escaping (String, [String: Any?]) -> Void) {
     self.id = id
@@ -165,6 +168,7 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
     }
     stateLock.lock()
     connectPromise = promise
+    lastActivity = Date()
     stateLock.unlock()
 
     let configuration = URLSessionConfiguration.default
@@ -207,6 +211,7 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
       guard let self else { return }
       switch result {
       case .success(let message):
+        self.touch()
         switch message {
         case .string(let text):
           self.emit("onMessage", ["id": self.id, "data": text])
@@ -230,6 +235,8 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
       return
     }
     finished = true
+    pingTimer?.cancel()
+    pingTimer = nil
     let promise = connectPromise
     connectPromise = nil
     let wasOpened = opened
@@ -254,8 +261,58 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
     opened = true
     let promise = connectPromise
     connectPromise = nil
+    lastActivity = Date()
     stateLock.unlock()
     promise?.resolve(nil)
+    startPingTimer()
+  }
+
+  private func touch() {
+    stateLock.lock()
+    if !finished {
+      lastActivity = Date()
+    }
+    stateLock.unlock()
+  }
+
+  private func startPingTimer() {
+    let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .utility))
+    timer.schedule(deadline: .now() + 10, repeating: 10)
+    timer.setEventHandler { [weak self] in
+      self?.pingTick()
+    }
+    stateLock.lock()
+    if finished || pingTimer != nil {
+      stateLock.unlock()
+      timer.cancel()
+      return
+    }
+    pingTimer = timer
+    stateLock.unlock()
+    timer.resume()
+  }
+
+  private func pingTick() {
+    stateLock.lock()
+    if finished {
+      stateLock.unlock()
+      return
+    }
+    let elapsed = Date().timeIntervalSince(lastActivity)
+    let current = task
+    stateLock.unlock()
+    if elapsed >= 30 {
+      finish(reason: "ping timeout")
+      return
+    }
+    current?.sendPing { [weak self] error in
+      guard let self else { return }
+      if error != nil {
+        self.finish(reason: "ping failed")
+      } else {
+        self.touch()
+      }
+    }
   }
 
   private func rejectOnce(code: String, message: String) {
@@ -264,6 +321,8 @@ private final class PinnedSocket: NSObject, URLSessionWebSocketDelegate {
     connectPromise = nil
     pinFailed = true
     finished = true
+    pingTimer?.cancel()
+    pingTimer = nil
     stateLock.unlock()
     promise?.reject(code, message)
     task?.cancel(with: .policyViolation, reason: nil)

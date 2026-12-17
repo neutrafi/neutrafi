@@ -87,6 +87,7 @@ export function CalibrateScreen() {
   const {
     phase,
     mode,
+    connection,
     snapshot,
     surveyView,
     guidance,
@@ -302,12 +303,22 @@ export function CalibrateScreen() {
 
   // Consent (idle): the desktop has not asked this phone to join yet.
   const mic = micPermissionLabel(micPermission);
+  const canJoin = connection === 'connected';
   return (
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>Calibrate</Title>
         <Meta>Point 1 of 9</Meta>
       </View>
+      {notice ? (
+        <Pressable
+          onPress={clearNotice}
+          style={[tinted(theme, theme.signal.warning, theme.radius.tile), { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }]}
+        >
+          <Dot color={theme.signal.warning} />
+          <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>{notice}</Text>
+        </Pressable>
+      ) : null}
       <Text style={{ color: theme.color.ink, fontSize: 22, lineHeight: 28, fontWeight: '600' }}>Use this phone as the mic</Text>
       <Body muted>
         A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the points; this phone guides you and sends short captures.
@@ -340,7 +351,7 @@ export function CalibrateScreen() {
 
       <Footnote>Captures stay on this phone and your desktop. Nothing is uploaded.</Footnote>
 
-      <Button label="Use anyway" height={52} onPress={joinSurvey} />
+      <Button label="Use anyway" height={52} onPress={joinSurvey} disabled={!canJoin} />
       <Button label="Cancel" variant="secondary" height={48} onPress={() => setTab('home')} />
       <Meta style={{ textAlign: 'center' }}>A calibrated USB mic is always the better source.</Meta>
     </Screen>

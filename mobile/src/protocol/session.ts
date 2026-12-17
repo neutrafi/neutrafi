@@ -20,9 +20,11 @@ import {
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import { assertLocalHost } from './pairing'
 import type {
+  AckMessage,
   Capability,
   CaptureRequest,
   ClientMessage,
+  ErrorMessage,
   Hello,
   Message,
   MicStreamRequestMessage,
@@ -52,6 +54,8 @@ export interface SessionInfo {
 export interface RemoteSession {
   readonly mode: 'mock' | 'network'
   onMessage(handler: (event: ServerEvent) => void): () => void
+  /** Unexpected socket close; intentional disconnect does not call this. */
+  onClose(handler: (reason: string) => void): () => void
   connect(options: PairOptions): Promise<SessionInfo>
   disconnect(): void
   /** Ask the desktop to forget this phone when connected; best effort. */
@@ -71,6 +75,10 @@ export class MockSession implements RemoteSession {
 
   onMessage(handler: (event: ServerEvent) => void): () => void {
     return this.server.onMessage(handler)
+  }
+
+  onClose(_handler: (reason: string) => void): () => void {
+    return () => undefined
   }
 
   async connect(options: PairOptions): Promise<SessionInfo> {
@@ -123,6 +131,7 @@ export class NetworkSession implements RemoteSession {
   private client: ProtocolClient | null = null
   private unsubscribe: (() => void) | null = null
   private readonly handlers = new Set<(event: ServerEvent) => void>()
+  private readonly closeHandlers = new Set<(reason: string) => void>()
   private host = ''
   private port = 47_931
   private fingerprint = ''
@@ -135,6 +144,7 @@ export class NetworkSession implements RemoteSession {
   private streamSeq = 0
   private leaveSeq = 0
   private streamUnsubscribe: (() => void) | null = null
+  private closeUnsubscribe: (() => void) | null = null
 
   constructor(
     private readonly transportFactory: TransportFactory = (url, fingerprint) =>
@@ -144,6 +154,11 @@ export class NetworkSession implements RemoteSession {
   onMessage(handler: (event: ServerEvent) => void): () => void {
     this.handlers.add(handler)
     return () => this.handlers.delete(handler)
+  }
+
+  onClose(handler: (reason: string) => void): () => void {
+    this.closeHandlers.add(handler)
+    return () => this.closeHandlers.delete(handler)
   }
 
   async connect(options: PairOptions): Promise<SessionInfo> {
@@ -182,6 +197,7 @@ export class NetworkSession implements RemoteSession {
       else if (event.type === 'mic_stream_stop') this.stopMicStream(event.payload)
       for (const handler of this.handlers) handler(event)
     })
+    this.closeUnsubscribe = client.onClose((reason) => this.handleClosed(client, reason))
     this.streamUnsubscribe =
       transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ?? null
 
@@ -193,7 +209,13 @@ export class NetworkSession implements RemoteSession {
       platform: Platform.OS === 'ios' ? 'ios' : Platform.OS === 'android' ? 'android' : 'other',
       capabilities,
     }
-    const authOk = await client.connect(hello, auth)
+    let authOk
+    try {
+      authOk = await client.connect(hello, auth)
+    } catch (error) {
+      if (this.client === client) this.disconnect()
+      throw error
+    }
     this.host = host
     this.port = port
     this.fingerprint = fingerprint
@@ -212,11 +234,56 @@ export class NetworkSession implements RemoteSession {
     this.stream = null
     this.streamUnsubscribe?.()
     this.streamUnsubscribe = null
+    this.closeUnsubscribe?.()
+    this.closeUnsubscribe = null
     this.unsubscribe?.()
     this.unsubscribe = null
     this.client?.close()
     this.client = null
     this.transport = null
+  }
+
+  private handleClosed(client: ProtocolClient, reason: string): void {
+    if (this.client !== client) return
+    const transport = this.transport
+    this.transport?.stopMicStream?.()
+    this.stream = null
+    this.client = null
+    this.transport = null
+    this.streamUnsubscribe?.()
+    this.streamUnsubscribe = null
+    this.closeUnsubscribe?.()
+    this.closeUnsubscribe = null
+    this.unsubscribe?.()
+    this.unsubscribe = null
+    if (transport) {
+      try {
+        client.close()
+      } catch {
+        // The socket is already gone.
+      }
+    }
+    for (const handler of this.closeHandlers) handler(reason)
+  }
+
+  private sendNow(message: ClientMessage): void {
+    const client = this.client
+    if (!client) return
+    try {
+      client.sendRaw(message)
+    } catch {
+      this.handleClosed(client, 'send failed')
+    }
+  }
+
+  private replyNow(message: AckMessage | ErrorMessage): void {
+    const client = this.client
+    if (!client) return
+    try {
+      client.reply(message)
+    } catch {
+      this.handleClosed(client, 'send failed')
+    }
   }
 
   async forget(): Promise<void> {
@@ -230,14 +297,12 @@ export class NetworkSession implements RemoteSession {
   }
 
   send(message: ClientMessage): void {
-    if (!this.client) throw new Error('The desktop connection is not open.')
-    this.client.sendRaw(message)
+    this.sendNow(message)
   }
 
   captureReady(request: CaptureRequest): void {
-    if (!this.client) throw new Error('The desktop connection is not open.')
     this.readySeq += 1
-    this.client.sendRaw(captureReadyMessage(`m-ready-${this.readySeq}`, request))
+    this.sendNow(captureReadyMessage(`m-ready-${this.readySeq}`, request))
   }
 
   requestCapture(): void {
@@ -253,11 +318,10 @@ export class NetworkSession implements RemoteSession {
   }
 
   endSurvey(_reason: SurveyEndReason): void {
-    if (!this.client) return
     this.leaveSeq += 1
     // Best effort: an older desktop answers unknown_message and learns of the
     // leave when the socket closes instead.
-    this.client.sendRaw(makeMessage(`m-leave-${this.leaveSeq}`, 'survey_leave', {}))
+    this.sendNow(makeMessage(`m-leave-${this.leaveSeq}`, 'survey_leave', {}))
   }
 
   /** Answer the desktop's `mic_stream_request` (v1.3): start streaming, then ack. */
@@ -272,7 +336,7 @@ export class NetworkSession implements RemoteSession {
       }
       await transport.startMicStream(request.streamNo, request.frameSamples, request.maxSeconds)
       this.stream = { surveyId: request.surveyId, streamNo: request.streamNo }
-      client.reply(
+      this.replyNow(
         makeMessage(this.nextStreamMessageId(), 'ack', {
           replyTo: message.id,
           requestType: 'mic_stream_request',
@@ -281,7 +345,7 @@ export class NetworkSession implements RemoteSession {
       )
     } catch (error) {
       const denied = (error as { code?: unknown }).code === 'permission_denied'
-      client.reply(
+      this.replyNow(
         makeMessage(this.nextStreamMessageId(), 'error', {
           code: denied ? 'permission_denied' : 'not_available',
           message: denied
@@ -306,7 +370,7 @@ export class NetworkSession implements RemoteSession {
     if (!stream || stream.streamNo !== streamNo) return
     this.stream = null
     if (reason !== 'final') {
-      this.client?.sendRaw(
+      this.sendNow(
         makeMessage(this.nextStreamMessageId(), 'mic_stream_stop', {
           surveyId: stream.surveyId,
           streamNo,

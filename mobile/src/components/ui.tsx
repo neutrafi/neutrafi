@@ -302,24 +302,34 @@ export function Toggle({
   value,
   onChange,
   label,
+  disabled = false,
 }: {
   value: boolean;
   onChange: (next: boolean) => void;
   label: string;
+  disabled?: boolean;
 }) {
   const { theme } = useTheme();
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
       onPress={() => onChange(!value)}
       hitSlop={6}
       style={[
         value
           ? { backgroundImage: theme.glass.accentFill, boxShadow: `0px 2px 12px ${alpha(theme.color.accent, 0.45 * theme.glowK)}, inset 0px 1px 2px ${alpha('#000000', 0.2)}` }
           : { backgroundColor: alpha(theme.mode === 'dark' ? '#FFFFFF' : '#000000', theme.mode === 'dark' ? 0.25 : 0.14), boxShadow: theme.glass.well.shadow },
-        { width: 52, height: 32, borderRadius: 16, padding: 2, justifyContent: 'center' },
+        {
+          width: 52,
+          height: 32,
+          borderRadius: 16,
+          padding: 2,
+          justifyContent: 'center',
+          opacity: disabled ? 0.45 : 1,
+        },
       ]}
     >
       <View

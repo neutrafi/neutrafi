@@ -345,11 +345,21 @@ fn guidance(survey_id: &str, point_index: u32) -> PositionGuidance {
 }
 
 async fn start_server(label: &str) -> (Arc<RemoteServer>, Arc<TestBackend>, PathBuf) {
+    start_server_with_keepalive(label, Duration::from_secs(10), Duration::from_secs(30)).await
+}
+
+async fn start_server_with_keepalive(
+    label: &str,
+    ping_interval: Duration,
+    idle_timeout: Duration,
+) -> (Arc<RemoteServer>, Arc<TestBackend>, PathBuf) {
     let dir = temp_dir(label);
     let mut config = RemoteServerConfig::loopback_for_tests(&dir);
     config.desktop_name = "Studio Mac".to_string();
     config.app_version = "0.1.0".to_string();
     config.advertised_host = Some("127.0.0.1".to_string());
+    config.ping_interval = ping_interval;
+    config.idle_timeout = idle_timeout;
     let backend = TestBackend::new();
     let server = RemoteServer::start(config, backend.clone()).await.unwrap();
     (server, backend, dir)
@@ -1087,6 +1097,73 @@ async fn wait_for_close(socket: &mut Socket, limit: Duration) {
     .await
     .is_ok();
     assert!(closed, "socket stayed open past {limit:?}");
+}
+
+#[tokio::test]
+async fn server_pings_a_quiet_connection_at_the_configured_interval() {
+    use nf_remote_proto::Capability;
+    let (server, _backend, _dir) = start_server_with_keepalive(
+        "keepalive-ping",
+        Duration::from_millis(60),
+        Duration::from_secs(5),
+    )
+    .await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut socket, _device_id, _session, _pairing) =
+        pair_phone(&server, &ticket, "Quiet Phone", vec![Capability::Control]).await;
+    let ping = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(WsMessage::Ping(payload))) => break payload,
+                Some(Ok(WsMessage::Close(_))) | Some(Err(_)) | None => {
+                    panic!("connection closed before a ping arrived")
+                }
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .expect("server ping arrived");
+    assert!(ping.is_empty());
+    server.shutdown();
+}
+
+#[tokio::test]
+async fn a_silent_connection_is_closed_after_the_idle_timeout() {
+    use nf_remote_proto::Capability;
+    let (server, backend, _dir) = start_server_with_keepalive(
+        "keepalive-timeout",
+        Duration::from_millis(50),
+        Duration::from_millis(300),
+    )
+    .await;
+    let (mut socket, _session) =
+        joined_phone(&server, vec![Capability::Control, Capability::SurveyMic]).await;
+    assert_eq!(server.joined_phones(), 1);
+    // The test client deliberately stops reading, so tungstenite never sends
+    // a pong and nothing at all arrives from the phone.
+    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if server.joined_phones() == 0
+                && backend
+                    .left
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .any(|survey| survey == "srv_test")
+            {
+                break true;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap_or(false);
+    assert!(closed, "idle connection was not cleaned up");
+    assert_eq!(server.joined_phones(), 0);
+    wait_for_live(&server, 0).await;
+    wait_for_close(&mut socket, Duration::from_secs(1)).await;
+    server.shutdown();
 }
 
 #[tokio::test]

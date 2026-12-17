@@ -25,6 +25,7 @@ import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
@@ -200,6 +201,7 @@ private class PinnedSocket(
     client = OkHttpClient.Builder()
       .sslSocketFactory(sslContext.socketFactory, trustManager)
       .hostnameVerifier { _, _ -> true }
+      .pingInterval(10, TimeUnit.SECONDS)
       .build()
   }
 

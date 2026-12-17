@@ -54,10 +54,6 @@ const MAX_TEXT_BYTES: usize = 256 * 1024;
 const MAX_CAPTURE_BYTES: usize = 128 * 1024;
 /// Capture chunks accepted per second per connection.
 const CAPTURE_CHUNKS_PER_SEC: f64 = 32.0;
-/// Ping cadence. A live phone answers each ping, so any inbound frame counts.
-const PING_INTERVAL: Duration = Duration::from_secs(30);
-/// A connection with no inbound frame for this long is treated as dropped.
-const IDLE_LIMIT: Duration = Duration::from_secs(90);
 /// Silence on an open mic stream before the desktop stops it (protocol v1.3 §5).
 const MIC_STREAM_GAP_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long the desktop waits for the phone to answer a `mic_stream_request`.
@@ -376,8 +372,10 @@ impl RemoteServer {
         let mut view_open = true;
         let mut position_rx = self.inner.position_tx.subscribe();
         let mut position_open = true;
+        let ping_interval = self.inner.config.ping_interval;
+        let idle_timeout = self.inner.config.idle_timeout;
         let mut ping =
-            tokio::time::interval_at(tokio::time::Instant::now() + PING_INTERVAL, PING_INTERVAL);
+            tokio::time::interval_at(tokio::time::Instant::now() + ping_interval, ping_interval);
         ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut stream_check = tokio::time::interval(Duration::from_millis(250));
         stream_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -469,6 +467,11 @@ impl RemoteServer {
                     }
                 }
                 _ = stream_check.tick() => {
+                    if last_heard.elapsed() >= idle_timeout {
+                        // Nothing at all came from the phone: a cable pull or a
+                        // sleeping radio leaves no close frame.
+                        break;
+                    }
                     if self.device_revoked(&connection) {
                         let _ = self
                             .send_error(
@@ -499,8 +502,7 @@ impl RemoteServer {
                     }
                 }
                 _ = ping.tick() => {
-                    if last_heard.elapsed() > IDLE_LIMIT {
-                        // A cable pull or a sleeping radio leaves no close frame.
+                    if last_heard.elapsed() >= idle_timeout {
                         break;
                     }
                     if websocket.send(WsMessage::Ping(Vec::new().into())).await.is_err() {

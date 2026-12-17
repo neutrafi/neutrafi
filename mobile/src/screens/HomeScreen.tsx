@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -73,6 +73,11 @@ export function HomeScreen() {
     setTab,
   } = useApp();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const controlsEnabled = connection === 'connected';
+
+  useEffect(() => {
+    if (!controlsEnabled) setPickerOpen(false);
+  }, [controlsEnabled]);
 
   if (!snapshot) {
     return (
@@ -131,10 +136,21 @@ export function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Active profile ${profileName}. Change profile.`}
-          onPress={() => setPickerOpen(true)}
+          accessibilityState={{ disabled: !controlsEnabled }}
+          disabled={!controlsEnabled}
+          onPress={() => controlsEnabled && setPickerOpen(true)}
           style={[
             glass(theme.glass.control, theme.radius.full),
-            { flex: 1, minHeight: 56, paddingLeft: 18, paddingRight: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
+            {
+              flex: 1,
+              minHeight: 56,
+              paddingLeft: 18,
+              paddingRight: 16,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              opacity: controlsEnabled ? 1 : 0.45,
+            },
           ]}
         >
           <Dot color={theme.color.accent} size={8} />
@@ -149,11 +165,18 @@ export function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={snapshot.mute ? 'Unmute' : 'Mute'}
-          accessibilityState={{ selected: snapshot.mute }}
+          accessibilityState={{ selected: snapshot.mute, disabled: !controlsEnabled }}
+          disabled={!controlsEnabled}
           onPress={() => setMute(!snapshot.mute)}
           style={[
             snapshot.mute ? tinted(theme, theme.signal.danger, 28) : glass(theme.glass.control, 28),
-            { width: 64, height: 56, alignItems: 'center', justifyContent: 'center' },
+            {
+              width: 64,
+              height: 56,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: controlsEnabled ? 1 : 0.45,
+            },
           ]}
         >
           <SpeakerIcon color={snapshot.mute ? theme.color.danger : theme.color.ink} muted={snapshot.mute} />
@@ -163,7 +186,7 @@ export function HomeScreen() {
         </Pressable>
       </View>
 
-      <VolumeKnob value={volume} onChange={setVolume} />
+      <VolumeKnob value={volume} onChange={setVolume} disabled={!controlsEnabled} />
 
       <Card style={{ gap: 12 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -173,18 +196,18 @@ export function HomeScreen() {
               {correctionOn ? `On · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}` : 'Off · normal playback'}
             </Text>
           </View>
-          <Toggle label="Correction" value={correctionOn} onChange={setCorrection} />
+          <Toggle label="Correction" value={correctionOn} onChange={setCorrection} disabled={!controlsEnabled} />
         </View>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Hold to bypass correction"
-          accessibilityState={{ disabled: !correctionOn, selected: bypassed }}
-          disabled={!correctionOn}
+          accessibilityState={{ disabled: !controlsEnabled || !correctionOn, selected: bypassed }}
+          disabled={!controlsEnabled || !correctionOn}
           onPressIn={bypassHold}
           onPressOut={bypassRelease}
           style={({ pressed }) => [
             bypassed || pressed ? tinted(theme, theme.signal.warning, 24) : glass(theme.glass.control, 24),
-            { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: correctionOn ? 1 : 0.5 },
+            { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: controlsEnabled && correctionOn ? 1 : 0.5 },
           ]}
         >
           {bypassed ? <Dot color={theme.signal.warning} /> : null}
@@ -217,6 +240,7 @@ export function HomeScreen() {
         activeProfileId={snapshot.activeProfileId}
         onSelect={switchProfile}
         onClose={() => setPickerOpen(false)}
+        disabled={!controlsEnabled}
       />
     </Screen>
   );

@@ -57,8 +57,8 @@ pub use backend::{
     RemoteBackend, SurveySession,
 };
 pub use config::{
-    BindMode, ConfigError, RemoteServerConfig, DEFAULT_PAIRING_WINDOW, DEFAULT_PATH, DEFAULT_PORT,
-    DEFAULT_SESSION_LIFETIME,
+    BindMode, ConfigError, RemoteServerConfig, DEFAULT_IDLE_TIMEOUT, DEFAULT_PAIRING_WINDOW,
+    DEFAULT_PATH, DEFAULT_PING_INTERVAL, DEFAULT_PORT, DEFAULT_SESSION_LIFETIME,
 };
 pub use live::LiveSnapshot;
 pub use pairing::{PairingManager, PairingTicket, VerifyResult};

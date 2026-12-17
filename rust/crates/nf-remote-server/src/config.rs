@@ -16,6 +16,10 @@ pub const DEFAULT_PATH: &str = "/v1";
 pub const DEFAULT_PAIRING_WINDOW: Duration = Duration::from_secs(120);
 /// Session-token lifetime from the specification (§4.4 / §11.3).
 pub const DEFAULT_SESSION_LIFETIME: Duration = Duration::from_secs(600);
+/// Server WebSocket ping cadence on a quiet connection (§11.3).
+pub const DEFAULT_PING_INTERVAL: Duration = Duration::from_secs(10);
+/// Inbound silence that closes a connection (§11.3).
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How the listener chooses its bind address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +61,10 @@ pub struct RemoteServerConfig {
     pub pairing_window: Duration,
     /// Session-token lifetime.
     pub session_lifetime: Duration,
+    /// WebSocket ping cadence while the connection is quiet.
+    pub ping_interval: Duration,
+    /// Close a connection when no frame at all arrived for this long.
+    pub idle_timeout: Duration,
     /// Host placed in the QR URI. When absent the advertised local address is
     /// used, which is what a phone on the same LAN needs.
     pub advertised_host: Option<String>,
@@ -77,6 +85,8 @@ impl RemoteServerConfig {
             path: DEFAULT_PATH.to_string(),
             pairing_window: DEFAULT_PAIRING_WINDOW,
             session_lifetime: DEFAULT_SESSION_LIFETIME,
+            ping_interval: DEFAULT_PING_INTERVAL,
+            idle_timeout: DEFAULT_IDLE_TIMEOUT,
             advertised_host: None,
         }
     }
@@ -114,6 +124,16 @@ impl RemoteServerConfig {
         {
             return Err(ConfigError::InvalidSessionLifetime);
         }
+        if self.ping_interval < Duration::from_millis(1)
+            || self.ping_interval > Duration::from_secs(3_600)
+        {
+            return Err(ConfigError::InvalidPingInterval);
+        }
+        if self.idle_timeout < Duration::from_millis(1)
+            || self.idle_timeout > Duration::from_secs(3_600)
+        {
+            return Err(ConfigError::InvalidIdleTimeout);
+        }
         Ok(())
     }
 }
@@ -136,6 +156,12 @@ pub enum ConfigError {
     /// Session lifetime outside the protocol range.
     #[error("session lifetime must be between 60 and 86400 seconds")]
     InvalidSessionLifetime,
+    /// Ping interval outside the accepted range.
+    #[error("ping interval must be between 1 ms and 3600 s")]
+    InvalidPingInterval,
+    /// Idle timeout outside the accepted range.
+    #[error("idle timeout must be between 1 ms and 3600 s")]
+    InvalidIdleTimeout,
 }
 
 /// The host a phone should use. Prefers an explicit override, then the bound
