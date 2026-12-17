@@ -239,7 +239,7 @@ export class ProtocolClient {
         this.clearWaiter(waiter);
         waiter.resolve(message.payload);
       }
-      return;
+      // Fall through: listeners read capabilities and the resume hint from auth_ok, as the demo sends it.
     }
     if (message.type === 'ack' || message.type === 'error') {
       const replyTo = message.payload.replyTo;
