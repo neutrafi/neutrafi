@@ -31,6 +31,32 @@ static SERVICE: OnceLock<DeviceService> = OnceLock::new();
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static WATCHER: OnceLock<()> = OnceLock::new();
 static VOLUME_COALESCER: OnceLock<Coalescer<BackendVolumeSink>> = OnceLock::new();
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppActivity {
+    pub identifier: String,
+    pub activity: u32,
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn activity_percent(peak: f32) -> u32 {
+    if !peak.is_finite() || peak <= 0.0 {
+        0
+    } else {
+        (peak.clamp(0.0, 1.0) * 100.0).round() as u32
+    }
+}
+
+fn activity_supported() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        nf_audio_macos::exclusions_supported()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        cfg!(target_os = "windows")
+    }
+}
 
 pub(crate) fn service() -> &'static DeviceService {
     SERVICE.get_or_init(DeviceService::default)
@@ -2572,7 +2598,7 @@ fn build_apps_state(
         // next time the watcher sees it.
         exclusions_applied: exclusions_supported,
         ducking: capability.ducking,
-        activity_meter: false,
+        activity_meter: activity_supported(),
         system_mixer: capability.system_mixer,
         max_level,
         detail: capability.detail.clone(),
@@ -2784,6 +2810,46 @@ pub async fn apps_sync_exclusions(app: AppHandle) -> Result<(), CommandError> {
         let settings = AppsSettings::load(&path)?;
         sync_live_apps(&settings, &config.config().apps);
         Ok(())
+    })
+    .await
+    .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
+}
+
+/// Live per-app activity, polled by the open Apps page. macOS reports only
+/// apps that already have their own tap: tapping more apps for a meter would
+/// rebuild the live session and interrupt the sound.
+#[tauri::command]
+pub async fn apps_activity() -> Result<Vec<AppActivity>, CommandError> {
+    tauri::async_runtime::spawn_blocking(|| {
+        #[cfg(target_os = "macos")]
+        {
+            return Ok(nf_audio_macos::take_app_peaks()
+                .into_iter()
+                .map(|(identifier, peak)| AppActivity {
+                    identifier: identifier.to_lowercase(),
+                    activity: activity_percent(peak),
+                })
+                .collect());
+        }
+        #[cfg(target_os = "windows")]
+        {
+            return service()
+                .backend()
+                .app_activity()
+                .map(|rows| {
+                    rows.into_iter()
+                        .map(|(identifier, activity)| AppActivity {
+                            identifier: identifier.to_lowercase(),
+                            activity: activity.min(100),
+                        })
+                        .collect()
+                })
+                .map_err(CommandError::from);
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        {
+            Ok(Vec::new())
+        }
     })
     .await
     .map_err(|error| CommandError::internal(format!("apps worker failed: {error}")))?
@@ -4354,5 +4420,13 @@ mod tests {
             Some("a")
         );
         assert_eq!(neighbor_output(&[], None, 1), None);
+    }
+    #[test]
+    fn activity_percent_clamps_peaks() {
+        assert_eq!(activity_percent(0.0), 0);
+        assert_eq!(activity_percent(-0.2), 0);
+        assert_eq!(activity_percent(f32::NAN), 0);
+        assert_eq!(activity_percent(0.72), 72);
+        assert_eq!(activity_percent(2.0), 100);
     }
 }

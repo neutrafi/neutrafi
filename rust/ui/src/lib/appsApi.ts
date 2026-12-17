@@ -347,6 +347,21 @@ function newId(prefix: string): string {
   return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
 }
 
+export interface AppActivity {
+  identifier: string
+  /** 0–100 peak activity; not a calibrated level. */
+  activity: number
+}
+
+/** Live activity peaks; apps the host cannot meter are left out. */
+export async function getAppsActivity(): Promise<AppActivity[]> {
+  if (isTauri) return invokeReal<AppActivity[]>('apps_activity')
+  return ensureStore().apps.map((app) => ({
+    identifier: app.identifier.toLowerCase(),
+    activity: app.status === 'waiting' ? 0 : app.activity,
+  }))
+}
+
 export async function getAppsState(): Promise<AppsState> {
   if (isTauri) return invokeReal<AppsState>('apps_state')
   if (!store) resetAppsMock()

@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- App rows show a live activity bar: on Windows for every playing app, on macOS for apps with their own level, mute or ducking role. Linux hides it.
 - The survey Target step has Save as… during a first measurement. Named targets stay in the survey draft and are saved into the room profile that Apply creates.
 - Correction strength Advanced has a custom Range (from and to in Hz) and Reset to automatic. The range is saved with the draft, must stay inside the microphone's range, and redesigns the filter when it changes.
 - The level check's raw meter shows RMS, peak and noise floor for the full band, 20–200 Hz, 200 Hz–2 kHz and 2–20 kHz, for both wired and phone level checks.
@@ -37,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The Compare note stays on this computer when you leave the screen and comes back the next time. Clear the field to empty it.
 - On Windows, Alt+Shift with the volume keys changes the volume in 1 % steps.
 - The volume display fades out over 200 ms after its 1.5 s hold instead of disappearing at once, and a new volume change shows it again at full strength. It still does not fade when the system asks for reduced motion.
 - Windows and Linux use the app header as their title bar with our own minimise, maximise and close buttons, or keep the system title bar; `[window]` in `config.toml` and Settings › Appearance choose the title bar and whether the buttons sit on the left, right or follow the desktop.
@@ -65,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone now offers the `remote_actions` capability, so it receives each measurement step from the desktop and can answer it; a rejected spot now offers Retry and Skip on both sides.
 - Forgetting a paired phone on the desktop now closes its open connection, drops its session tokens and ends any survey or microphone stream it had.
 - Forgetting a phone on either side now removes the pairing on both sides; a phone the desktop forgot clears its token and pin and returns to pairing with a plain reason.
+- Verify in the tray popover starts the room measurement, or opens verification when a room profile is saved, the same as Verify now on Home.
 - The desktop app no longer closes by itself a moment after it starts on Linux.
 - On macOS a connected Monitor Correction plugin no longer keeps the desktop app busy all the time.
 - Room correction no longer adds the headphone 3 kHz ear-gain bump to speaker targets.

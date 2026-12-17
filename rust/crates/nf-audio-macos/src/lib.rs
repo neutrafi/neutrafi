@@ -221,6 +221,12 @@ pub fn set_app_controls(controls: AppControls) {
     }
 }
 
+/// Peaks per tapped app since the last call; empty when no app taps run.
+/// Control side only: the IOProc publishes peaks with atomics.
+pub fn take_app_peaks() -> Vec<(String, f32)> {
+    app_taps::take_peaks()
+}
+
 /// True while the live session wanted per-app taps but the HAL rejected them,
 /// so those apps play through the main tap without their level or mute.
 pub fn app_taps_degraded() -> bool {

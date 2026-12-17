@@ -60,6 +60,12 @@ pub trait DeviceBackend: Send + Sync {
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError>;
 
+    /// Per-app activity peaks in percent for the live app meter. Empty when
+    /// the platform has no cheap source.
+    fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
+        Ok(Vec::new())
+    }
+
     fn process_capability(&self) -> ProcessAudioCapability;
 
     /// Set one app's level in the system's own mixer, in percent. `app` is an

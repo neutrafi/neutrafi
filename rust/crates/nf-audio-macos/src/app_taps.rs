@@ -192,6 +192,15 @@ pub(crate) fn plan_taps(
     plan
 }
 
+/// Peaks per tapped app since the last poll, in slot order. Control side only.
+pub(crate) fn take_peaks() -> Vec<(String, f32)> {
+    let tapped = lock(&TAPPED);
+    let count = SHARED.slot_count().min(tapped.len());
+    (0..count)
+        .map(|slot| (tapped[slot].clone(), SHARED.take_peak(slot)))
+        .collect()
+}
+
 /// Record the slot order for the next pipeline and publish its controls.
 pub(crate) fn set_tapped(bundles: Vec<String>) {
     *lock(&TAPPED) = bundles;

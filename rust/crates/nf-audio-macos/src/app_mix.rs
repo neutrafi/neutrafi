@@ -131,6 +131,8 @@ pub struct AppMixShared {
     offsets: [AtomicU32; MAX_APP_TAPS],
     gains: [AtomicU32; MAX_APP_TAPS],
     talk: [AtomicBool; MAX_APP_TAPS],
+    /// Absolute sample peak per app slot since the last poll; 0 before any.
+    peaks: [AtomicU32; MAX_APP_TAPS],
     ducking: AtomicBool,
     duck_gain: AtomicU32,
 }
@@ -153,6 +155,7 @@ impl AppMixShared {
             offsets: [const { AtomicU32::new(0) }; MAX_APP_TAPS],
             gains: [const { AtomicU32::new(0x3f80_0000) }; MAX_APP_TAPS],
             talk: [const { AtomicBool::new(false) }; MAX_APP_TAPS],
+            peaks: [const { AtomicU32::new(0) }; MAX_APP_TAPS],
             ducking: AtomicBool::new(false),
             duck_gain: AtomicU32::new(0x3f80_0000),
         }
@@ -211,6 +214,20 @@ impl AppMixShared {
         let gain = if muted { 0.0 } else { clamp_app_gain(gain) };
         self.gains[index].store(gain.to_bits(), Ordering::Relaxed);
         self.talk[index].store(talk, Ordering::Relaxed);
+    }
+
+    /// Control-side read: take the peak since the last poll for one slot.
+    /// Atomic swap only; the callback only uses fetch_max.
+    pub fn take_peak(&self, index: usize) -> f32 {
+        if index >= MAX_APP_TAPS {
+            return 0.0;
+        }
+        f32::from_bits(self.peaks[index].swap(0, Ordering::Relaxed))
+    }
+
+    /// Number of app slots in the published layout; control side only.
+    pub(crate) fn slot_count(&self) -> usize {
+        (self.count.load(Ordering::Relaxed) as usize).min(MAX_APP_TAPS)
     }
 
     pub fn set_ducking(&self, enabled: bool, duck_gain: f32) {
@@ -405,6 +422,7 @@ impl AppMixer {
 
         let frames = frames.min(out.len() / 2);
         let mut talk_peak = 0.0_f32;
+        let mut app_peaks = [0.0_f32; MAX_APP_TAPS];
         for frame in 0..frames {
             self.duck += (duck_target - self.duck) * duck_k;
             let mut left = main[0].sample(frame) * self.duck;
@@ -413,6 +431,10 @@ impl AppMixer {
                 self.gains[index] += (targets[index] - self.gains[index]) * self.gain_k;
                 let app_left = apps[index][0].sample(frame);
                 let app_right = apps[index][1].sample(frame);
+                let peak = app_left.abs().max(app_right.abs());
+                if peak > app_peaks[index] {
+                    app_peaks[index] = peak;
+                }
                 let gain = if talk[index] {
                     // Metered before its own gain, so a muted call still ducks.
                     talk_peak = talk_peak.max(app_left.abs()).max(app_right.abs());
@@ -427,6 +449,11 @@ impl AppMixer {
             out[frame * 2 + 1] = right.clamp(-MAX_MIX_MAGNITUDE, MAX_MIX_MAGNITUDE);
         }
 
+        for (index, peak) in app_peaks.iter().enumerate().take(count) {
+            if *peak > 0.0 {
+                shared.peaks[index].fetch_max(peak.to_bits(), Ordering::Relaxed);
+            }
+        }
         for (gain, target) in self.gains.iter_mut().zip(targets).take(count) {
             if (target - *gain).abs() < SNAP {
                 *gain = target;
@@ -822,5 +849,23 @@ mod tests {
             "no published layout, no mix"
         );
         assert!(unsafe { channel_at(std::ptr::null(), 0) }.frames() == 0);
+    }
+    #[test]
+    fn app_peaks_are_lock_free_and_reset_on_poll() {
+        let shared = published(&[2], 4);
+        let main = interleave(&[0.0; 4], &[0.0; 4]);
+        let app = interleave(&[0.4, -0.25, 0.1, 0.0], &[0.2, 0.7, 0.0, 0.0]);
+        let mut mixer = AppMixer::new();
+        let mut out = [0.0; 8];
+        mixer.mix(
+            &shared,
+            [Channel::new(&main, 2, 0), Channel::new(&main, 2, 1)],
+            &[[Channel::new(&app, 2, 0), Channel::new(&app, 2, 1)]],
+            &mut out,
+            4,
+        );
+        assert!((shared.take_peak(0) - 0.7).abs() < 1e-6);
+        assert_eq!(shared.take_peak(0), 0.0);
+        assert_eq!(shared.take_peak(MAX_APP_TAPS), 0.0);
     }
 }

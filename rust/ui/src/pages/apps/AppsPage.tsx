@@ -11,7 +11,9 @@ import { PlatformNote } from '@/components/apps/PlatformNote'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import { subscribeConfigChanges } from '@/lib/configApi'
+import { isTauri } from '@/lib/api'
 import {
+  getAppsActivity,
   getAppsState,
   hideApp,
   pinApp,
@@ -43,6 +45,8 @@ export function AppsPage() {
   const [hiddenOpen, setHiddenOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<AppLevel | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [liveActivity, setLiveActivity] = useState<Record<string, number>>({})
+  const activityMeter = state?.capabilities?.activityMeter === true
   const platform = state?.platform ?? resolvePlatform()
   const platformNote = perAppNote(platform)
 
@@ -121,6 +125,33 @@ export function AppsPage() {
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [refresh])
+
+  useEffect(() => {
+    if (!isTauri || !activityMeter) return
+    let cancelled = false
+    let reading = false
+    const poll = () => {
+      if (reading || document.visibilityState !== 'visible') return
+      reading = true
+      void getAppsActivity()
+        .then((rows) => {
+          if (cancelled) return
+          setLiveActivity(
+            Object.fromEntries(rows.map((row) => [row.identifier.toLowerCase(), row.activity])),
+          )
+        })
+        .catch(() => {})
+        .finally(() => {
+          reading = false
+        })
+    }
+    poll()
+    const timer = window.setInterval(poll, 100)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [activityMeter])
 
   const update = (next: AppsState) => setState(next)
   // The picker lists apps playing right now, so fetch a fresh list on open.
@@ -324,11 +355,18 @@ export function AppsPage() {
                 {state.apps.map((app) => (
                   <AppLevelRow
                     key={app.id}
-                    app={app}
+                    app={{
+                      ...app,
+                      activity: liveActivity[app.identifier.toLowerCase()] ?? app.activity,
+                    }}
                     disabled={levelsDisabled || (capability?.systemMixer === true && !app.playing)}
                     disabledReason={levelsDisabled ? disabledReason : null}
                     supportsExclusions={supportsExclusions(state.platform)}
-                    showActivity={state.capabilities?.activityMeter ?? true}
+                    showActivity={
+                      isTauri
+                        ? app.identifier.toLowerCase() in liveActivity
+                        : (state.capabilities?.activityMeter ?? true)
+                    }
                     maxLevel={maxLevel}
                     onLevelChange={(level) => run(() => setAppLevel(app.id, level))}
                     onMutedChange={(muted) => void run(() => setAppMuted(app.id, muted))}

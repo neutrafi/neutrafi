@@ -10,12 +10,13 @@ use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     Platform, ProcessAudioCapability, Transport,
 };
+use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::thread;
 use windows::core::{implement, Interface, HRESULT, PCWSTR, PWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, S_OK};
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
     eCapture, eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
     EDataFlow, ERole, IAudioClient, IAudioSessionControl, IAudioSessionControl2,
@@ -338,6 +339,7 @@ struct SessionInfo {
     active: bool,
     level: u32,
     muted: bool,
+    peak: f32,
 }
 
 /// Visits every live session on every active render endpoint.
@@ -390,6 +392,11 @@ fn for_each_session(
             let Some(identifier) = file_name(&path) else {
                 continue;
             };
+            let peak = control
+                .cast::<IAudioMeterInformation>()
+                .ok()
+                .and_then(|meter| unsafe { meter.GetPeakValue() }.ok())
+                .unwrap_or(0.0);
             let Ok(volume) = control.cast::<ISimpleAudioVolume>() else {
                 continue;
             };
@@ -409,6 +416,7 @@ fn for_each_session(
                 active: state == AudioSessionStateActive,
                 level: (master.clamp(0.0, 1.0) * 100.0).round() as u32,
                 muted: muted.as_bool(),
+                peak,
             };
             visit(&info, &volume)?;
         }
@@ -582,6 +590,21 @@ impl DeviceBackend for WindowsBackend {
                 Ok(())
             })?;
             Ok(processes)
+        })
+    }
+
+    fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
+        with_enumerator(|enumerator| {
+            let mut peaks = BTreeMap::new();
+            for_each_session(enumerator, |session, _| {
+                let percent = (session.peak.clamp(0.0, 1.0) * 100.0).round() as u32;
+                let entry = peaks
+                    .entry(session.identifier.to_lowercase())
+                    .or_insert(0_u32);
+                *entry = (*entry).max(percent);
+                Ok(())
+            })?;
+            Ok(peaks.into_iter().collect())
         })
     }
 

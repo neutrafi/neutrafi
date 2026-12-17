@@ -955,6 +955,7 @@ fn run_gui(hidden: bool) {
             device_commands::apps_add_exclusion,
             device_commands::apps_remove_exclusion,
             device_commands::apps_sync_exclusions,
+            device_commands::apps_activity,
             tray::tray_popover_hide,
             tray::tray_open_main,
             tray::tray_apply_profile,
