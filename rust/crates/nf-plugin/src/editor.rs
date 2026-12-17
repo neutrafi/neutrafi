@@ -666,7 +666,11 @@ fn draw_header(
 
     if !compact {
         draw_meter(ui, state, theme, 26.0);
-        badge(ui, theme, &latency_text(state, snapshot.sample_rate));
+        badge(
+            ui,
+            theme,
+            &latency_text(snapshot.latency_samples, snapshot.sample_rate),
+        );
     }
 
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1628,10 +1632,13 @@ fn draw_footer(
                             status_dot_color(tone, theme),
                         );
                         ui.label(
-                            RichText::new(latency_text(state, snapshot.sample_rate))
-                                .monospace()
-                                .size(8.0)
-                                .color(theme.text_tertiary),
+                            RichText::new(latency_text(
+                                snapshot.latency_samples,
+                                snapshot.sample_rate,
+                            ))
+                            .monospace()
+                            .size(8.0)
+                            .color(theme.text_tertiary),
                         );
                     },
                 );
@@ -1690,12 +1697,11 @@ fn status_dot_color(tone: FooterTone, theme: &Theme) -> Color32 {
     }
 }
 
-/// The latency shown in the header badge and footer is the value the plugin
-/// reports to the host through `LatencyMode::latency_samples()`.
-fn latency_text(state: &EditorState, sample_rate: u32) -> String {
-    let mode = state.params.latency_mode.value();
+/// The latency shown in the header badge and footer is the active correction
+/// bank's latency, the value the plugin reports to the host.
+fn latency_text(latency_samples: u32, sample_rate: u32) -> String {
     let sample_rate = sample_rate.max(1);
-    let latency_ms = mode.latency_samples() as f32 / sample_rate as f32 * 1000.0;
+    let latency_ms = latency_samples as f32 / sample_rate as f32 * 1000.0;
     format!(
         "{:.1} ms · {:.1} k",
         latency_ms,
@@ -2488,6 +2494,18 @@ mod tests {
     }
 
     #[test]
+    fn latency_text_shows_the_active_bank_latency() {
+        assert_eq!(latency_text(0, 48_000), "0.0 ms · 48.0 k");
+        assert_eq!(
+            latency_text(
+                nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32,
+                48_000
+            ),
+            "0.5 ms · 48.0 k"
+        );
+    }
+
+    #[test]
     fn stored_correction_header_shows_the_loaded_file_name() {
         let (state, _commands) = test_state();
         let mut snapshot = EditorSnapshot::default();
@@ -2887,6 +2905,7 @@ mod tests {
         snapshot.status.profile_id = Some("studio-room".to_string());
         snapshot.status.profile_name = Some("Studio room".to_string());
         snapshot.status.designed_sample_rate = Some(48_000);
+        snapshot.latency_samples = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32;
         snapshot.target_mode = TargetMode::Preference;
         snapshot.target_label = "Preference".to_string();
         snapshot.profiles = vec![

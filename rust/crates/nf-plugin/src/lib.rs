@@ -82,6 +82,9 @@ pub struct MonitorCorrection {
     /// Last target seen by `process()`, to detect host automation cheaply.
     last_target: TargetSettings,
     sample_rate: u32,
+    /// Last latency reported to the host, so process() only calls
+    /// set_latency_samples when the active bank changes it.
+    reported_latency_samples: u32,
 }
 
 impl Default for MonitorCorrection {
@@ -109,6 +112,7 @@ impl Default for MonitorCorrection {
             reload: Arc::new(AtomicBool::new(false)),
             last_target,
             sample_rate,
+            reported_latency_samples: 0,
         }
     }
 }
@@ -124,6 +128,14 @@ impl MonitorCorrection {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
         }
+    }
+
+    /// Latency in samples the host should be told about for the current bank.
+    fn current_latency_samples(&self) -> u32 {
+        self.params
+            .latency_mode
+            .value()
+            .latency_samples(self.processor.latency_samples())
     }
 
     fn profile_request(&self) -> WorkerRequest {
@@ -233,15 +245,17 @@ impl Plugin for MonitorCorrection {
         self.refresh_profile();
 
         // Only the zero-latency mode is implemented; `LatencyMode` reserves
-        // the other choices and still maps to this path. Every mode reports
-        // the correction stage's fixed windowed-sinc delay.
+        // the other choices and still maps to this path. The reported latency
+        // follows the active correction bank: zero without speaker delay.
         let latency_mode = self.params.latency_mode.value();
         if !latency_mode.is_implemented() {
             nih_plug::log::warn!(
                 "Neutrafi Monitor Correction: {latency_mode:?} is reserved; using the zero-latency engine"
             );
         }
-        context.set_latency_samples(latency_mode.latency_samples());
+        let latency_samples = self.current_latency_samples();
+        context.set_latency_samples(latency_samples);
+        self.reported_latency_samples = latency_samples;
         true
     }
 
@@ -255,7 +269,7 @@ impl Plugin for MonitorCorrection {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         // Target controls can be automated by the host or changed by the
         // editor. Detect a change here with plain atomic loads and let the
@@ -273,6 +287,11 @@ impl Plugin for MonitorCorrection {
         let published = *self.consumer.read();
         if published.build_id() != self.processor.banks_build_id() {
             self.processor.set_banks(published);
+            let latency_samples = self.current_latency_samples();
+            if latency_samples != self.reported_latency_samples {
+                context.set_latency_samples(latency_samples);
+                self.reported_latency_samples = latency_samples;
+            }
         }
 
         let slices = buffer.as_slice();
@@ -339,6 +358,12 @@ mod tests {
         );
         let json = status.to_json();
         assert!(json.contains("\"state\":\"loading\""));
+    }
+
+    #[test]
+    fn current_latency_follows_the_active_bank() {
+        let plugin = MonitorCorrection::default();
+        assert_eq!(plugin.current_latency_samples(), 0);
     }
 
     #[test]

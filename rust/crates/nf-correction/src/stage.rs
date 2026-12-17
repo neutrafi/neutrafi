@@ -293,8 +293,11 @@ impl CorrectionStage {
         // Alignment remains active in bypass so A/B compares EQ at matched timing.
         // A Kaiser-windowed sinc gives an exact fractional delay in both
         // channels; both carry the same fixed bulk latency, so their relative
-        // timing stays exact. The previous delay keeps running only during the
-        // short crossfade a delay change needs.
+        // timing stays exact. Without a channel delay the taps are skipped and
+        // the sample passes straight through. The previous delay keeps running
+        // only during the short crossfade a delay change needs; switching
+        // speaker delay on or off therefore changes the stage latency by the
+        // bulk windowed-sinc latency, spread across that crossfade.
         if self.delay_mix >= 1.0 && self.delay_to != self.bank.delay_samples() {
             self.delay_from = self.delay_to;
             self.delay_from_whole = self.delay_to_whole;
@@ -304,22 +307,38 @@ impl CorrectionStage {
             self.delay_to_taps = *self.bank.delay_taps();
             self.delay_mix = 0.0;
         }
+        // A delayed bank uses the taps on both channels, even when one
+        // channel's own delay is zero, so both share the same bulk latency.
+        let new_through_taps = self.delay_to != [0.0; 2];
+        let old_through_taps = self.delay_from != [0.0; 2];
         let mut aligned = [0.0_f64; CHANNELS];
         for (channel, sample) in aligned.iter_mut().enumerate() {
-            self.delay_buffer[channel][self.delay_pos] = sanitize(input[channel]);
-            let new = read_delay(
-                &self.delay_buffer[channel],
-                self.delay_pos,
-                self.delay_to_whole[channel],
-                &self.delay_to_taps[channel],
-            );
-            *sample = if self.delay_mix < 1.0 {
-                let old = read_delay(
+            let sanitized = sanitize(input[channel]);
+            // Keep the history filled even without a delay so a delay switched
+            // on has real samples to read through the taps.
+            self.delay_buffer[channel][self.delay_pos] = sanitized;
+            let direct = f64::from(sanitized);
+            let new = if new_through_taps {
+                read_delay(
                     &self.delay_buffer[channel],
                     self.delay_pos,
-                    self.delay_from_whole[channel],
-                    &self.delay_from_taps[channel],
-                );
+                    self.delay_to_whole[channel],
+                    &self.delay_to_taps[channel],
+                )
+            } else {
+                direct
+            };
+            *sample = if self.delay_mix < 1.0 {
+                let old = if old_through_taps {
+                    read_delay(
+                        &self.delay_buffer[channel],
+                        self.delay_pos,
+                        self.delay_from_whole[channel],
+                        &self.delay_from_taps[channel],
+                    )
+                } else {
+                    direct
+                };
                 old + self.delay_mix * (new - old)
             } else {
                 new
@@ -523,6 +542,29 @@ mod tests {
     }
 
     #[test]
+    fn zero_delay_bank_passes_through_bit_identically_at_index_zero() {
+        let bank = CorrectionBank::flat(48_000);
+        assert_eq!(bank.latency_samples(), 0);
+        let samples_left = [0.0, 1.0, -1.0, 0.123_456_79, -0.25, 1.0e-3, 0.75];
+        let samples_right = [0.5, -0.5, 0.0, 0.333_333_34, -0.875, 1.0, -1.0];
+        let mut left = samples_left;
+        let mut right = samples_right;
+        let mut stage = CorrectionStage::with_bank(bank);
+        stage.process_stereo(&mut left, &mut right, false);
+        for (actual, expected) in left.iter().zip(samples_left) {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+        for (actual, expected) in right.iter().zip(samples_right) {
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+
+        let mut stage = CorrectionStage::with_bank(bank);
+        let response = impulse_response(&mut stage, 16);
+        assert_eq!(response[0], 1.0);
+        assert!(response[1..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
     fn impulse_delay_is_exact_and_windowed() {
         let mut stage = delay_stage(48_000, 2.5);
         let response = impulse_response(&mut stage, 128);
@@ -579,7 +621,13 @@ mod tests {
                 }
                 let denominator = re * re + im * im;
                 let measured = (re_n * re + im_n * im) / denominator;
-                let expected = FRACTIONAL_DELAY_HALF as f64 + f64::from(requested);
+                // Zero requested delay means a bank without speaker delay, so
+                // it passes straight through with no bulk latency.
+                let expected = if requested == 0.0 {
+                    0.0
+                } else {
+                    FRACTIONAL_DELAY_HALF as f64 + f64::from(requested)
+                };
                 assert!(
                     (measured - expected).abs() <= 0.01,
                     "requested {requested}: group delay {measured}, expected {expected}"
@@ -593,12 +641,13 @@ mod tests {
         let bank = CorrectionBank::flat(192_000)
             .with_channel_delay_ms([20.0, 0.0])
             .unwrap();
+        let latency = bank.latency_samples();
         let mut stage = CorrectionStage::with_bank(bank);
         let mut left = vec![0.0; 4_000];
         let mut right = vec![0.0; 4_000];
         left[0] = 1.0;
         stage.process_stereo(&mut left, &mut right, false);
-        let expected = 3_840 + FRACTIONAL_DELAY_HALF;
+        let expected = 3_840 + latency;
         assert!(left[expected] > 0.9999, "centre {}", left[expected]);
         assert!(left[expected - 1].abs() < 1.0e-6);
         assert!(left[expected + 1].abs() < 1.0e-6);
@@ -626,6 +675,28 @@ mod tests {
         );
         stage.process_stereo(&mut left[512..], &mut right[512..], false);
         assert!(left.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.14));
+    }
+
+    #[test]
+    fn removing_delay_crossfades_without_a_step_or_nan() {
+        let delayed = CorrectionBank::flat(48_000)
+            .with_channel_delay_ms([100.0 / 48.0, 0.0])
+            .unwrap();
+        let mut stage = CorrectionStage::with_bank(delayed);
+        let mut left = [0.0; 1024];
+        let mut right = [0.0; 1024];
+        for (i, sample) in left.iter_mut().enumerate() {
+            *sample = (2.0 * std::f32::consts::PI * 997.0 * i as f32 / 48_000.0).sin();
+        }
+        stage.process_stereo(&mut left[..512], &mut right[..512], false);
+        stage.set_bank(CorrectionBank::flat(48_000));
+        stage.process_stereo(&mut left[512..], &mut right[512..], false);
+        assert!(left.iter().all(|sample| sample.is_finite()));
+        assert!(right.iter().all(|sample| sample.is_finite()));
+        assert!(left.windows(2).all(|pair| (pair[1] - pair[0]).abs() < 0.14));
+        assert!(right
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).abs() < 0.14));
     }
 
     #[test]
@@ -851,11 +922,11 @@ mod tests {
             preamp_db: 0.0,
         };
         let bank = CorrectionBank::from_settings(48_000, &settings).expect("bank");
+        let latency = bank.latency_samples();
         let mut stage = CorrectionStage::with_bank(bank);
         assert_eq!(stage.bank().preamp_db(), 0.0);
 
         let frames = 1_024;
-        let latency = FRACTIONAL_DELAY_HALF;
         let mut interleaved = vec![0.0_f32; (frames + 2 * latency) * 2];
         let mut input = vec![0.0_f32; frames * 2];
         for frame in 0..frames {

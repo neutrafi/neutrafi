@@ -335,22 +335,19 @@ mod tests {
 
     #[test]
     fn headroom_gain_ramps_without_steps() {
-        let mut stage =
-            CorrectionStage::with_bank(correction_bank(48_000, &[0.0; GRAPHIC_BAND_COUNT]));
+        let bank = correction_bank(48_000, &[0.0; GRAPHIC_BAND_COUNT]);
+        let latency = bank.latency_samples();
+        assert_eq!(latency, 0, "a bank without speaker delay has no latency");
+        let mut stage = CorrectionStage::with_bank(bank);
         let mut buffer = vec![0.5_f32; 4_800 * 2];
         stage
             .process_interleaved_with_headroom(&mut buffer, false, -6.0, -6.0)
             .unwrap();
         let target = 0.5 * 10.0_f32.powf(-6.0 / 20.0);
-        // Skip the delay line's fixed bulk latency before measuring the ramp.
+        // Skip the bank's latency before measuring the ramp.
         let mut previous: Option<f32> = None;
         let mut largest_step = 0.0_f32;
-        for frame in buffer
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .skip(crate::FRACTIONAL_DELAY_LATENCY_SAMPLES)
-        {
+        for frame in buffer.as_chunks::<2>().0.iter().skip(latency) {
             if let Some(previous) = previous {
                 largest_step = largest_step.max((frame[0] - previous).abs());
             }

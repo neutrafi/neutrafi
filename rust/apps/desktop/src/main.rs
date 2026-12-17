@@ -340,6 +340,11 @@ fn live_tap_running(state: &AppState) -> bool {
 
 #[cfg(target_os = "macos")]
 fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
+    let correction_latency_samples = state
+        .correction
+        .lock()
+        .map(|control| control.latency_samples())
+        .unwrap_or(0);
     let live = state
         .live
         .lock()
@@ -347,7 +352,8 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
     match live.as_ref() {
         Some(session) => {
             let info = session.info();
-            let latency_samples = live_chain::chain_latency_samples(info.sample_rate);
+            let latency_samples =
+                live_chain::chain_latency_samples(info.sample_rate, correction_latency_samples);
             let latency_ms = if info.sample_rate > 0.0 {
                 latency_samples as f32 / info.sample_rate as f32 * 1_000.0
             } else {

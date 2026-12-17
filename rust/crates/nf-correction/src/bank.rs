@@ -12,9 +12,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Upper bound on compiled biquad stages per channel: the designed bands plus the Night shelves.
 pub const MAX_CORRECTION_STAGES: usize = MAX_CORRECTION_BANDS + crate::night::NIGHT_STAGES;
 
-/// Half length of the windowed-sinc fractional delay, and its fixed bulk
-/// latency in samples. 49 taps with a Kaiser window keep the magnitude within
-/// 0.05 dB up to 20 kHz at 44.1 kHz for every fractional part.
+/// Half length of the windowed-sinc fractional delay, and the fixed bulk
+/// latency it adds when a bank has a channel delay. 49 taps with a Kaiser
+/// window keep the magnitude within 0.05 dB up to 20 kHz at 44.1 kHz for every
+/// fractional part. Without a channel delay the stage passes samples straight
+/// through and adds no latency.
 pub const FRACTIONAL_DELAY_HALF: usize = 24;
 pub const FRACTIONAL_DELAY_TAPS: usize = FRACTIONAL_DELAY_HALF * 2 + 1;
 pub const FRACTIONAL_DELAY_LATENCY_SAMPLES: usize = FRACTIONAL_DELAY_HALF;
@@ -268,6 +270,17 @@ impl CorrectionBank {
         }
         self.build_id = next_build_id();
         Ok(self)
+    }
+
+    /// Processing latency in samples this bank adds: zero when both channel
+    /// delays are zero, because the stage then passes samples straight
+    /// through, otherwise the fixed windowed-sinc bulk latency.
+    pub fn latency_samples(&self) -> usize {
+        if self.delay_samples.iter().any(|samples| *samples > 0.0) {
+            FRACTIONAL_DELAY_LATENCY_SAMPLES
+        } else {
+            0
+        }
     }
 
     pub(crate) fn delay_samples(&self) -> [f32; 2] {
@@ -528,6 +541,18 @@ mod tests {
         assert_eq!(bank.stage_count(), 0);
         assert_eq!(bank.preamp_linear(), 1.0);
         assert_eq!(bank.filter_response_db(1_000.0), 0.0);
+    }
+
+    #[test]
+    fn latency_follows_whether_a_channel_delay_is_set() {
+        let flat = CorrectionBank::flat(48_000);
+        assert_eq!(flat.latency_samples(), 0);
+        let zero = flat.with_channel_delay_ms([0.0, 0.0]).expect("zero delay");
+        assert_eq!(zero.latency_samples(), 0);
+        let delayed = flat.with_channel_delay_ms([0.25, 0.0]).expect("left delay");
+        assert_eq!(delayed.latency_samples(), FRACTIONAL_DELAY_LATENCY_SAMPLES);
+        let right = flat.with_channel_delay_ms([0.0, 0.5]).expect("right delay");
+        assert_eq!(right.latency_samples(), FRACTIONAL_DELAY_LATENCY_SAMPLES);
     }
 
     #[test]

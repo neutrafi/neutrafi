@@ -36,6 +36,9 @@ pub struct EditorSnapshot {
     pub revision: u64,
     /// Host sample rate the current bank was compiled for.
     pub sample_rate: u32,
+    /// Latency in samples of the active correction bank: 0 without speaker
+    /// delay, the fixed windowed-sinc bulk latency with it.
+    pub latency_samples: u32,
     /// Loader status, including the double-correction warning flag.
     pub status: ProfileStatus,
     /// Desktop profiles available in the store, sorted by display name.
@@ -65,6 +68,7 @@ impl Default for EditorSnapshot {
         Self {
             revision: 0,
             sample_rate: 48_000,
+            latency_samples: 0,
             status: ProfileStatus::initial(ProfileSelection::default()),
             profiles: Vec::new(),
             target_mode: TargetMode::Profile,

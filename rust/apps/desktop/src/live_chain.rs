@@ -295,9 +295,11 @@ pub fn limiter_lookahead_samples(sample_rate: f64) -> usize {
     wanted.clamp(LIMITER_DETECT_HALF + 1, max)
 }
 
-/// Total fixed processing latency of the desktop live chain.
-pub fn chain_latency_samples(sample_rate: f64) -> usize {
-    nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + limiter_lookahead_samples(sample_rate)
+/// Total processing latency of the desktop live chain: the active correction
+/// bank's latency (0 without speaker delay, 24 with it) plus the limiter
+/// lookahead.
+pub fn chain_latency_samples(sample_rate: f64, correction_latency_samples: usize) -> usize {
+    correction_latency_samples + limiter_lookahead_samples(sample_rate)
 }
 
 impl TruePeakLimiter {
@@ -692,11 +694,11 @@ impl LiveChain {
         }
     }
 
-    /// Total fixed latency of the live chain: the correction stage's delay
-    /// line plus the limiter lookahead.
+    /// Total latency of the live chain: the active correction bank's latency
+    /// plus the limiter lookahead.
     #[cfg(test)]
     pub fn latency_samples(&self) -> usize {
-        nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + self.limiter.lookahead_samples()
+        self.correction.bank().latency_samples() + self.limiter.lookahead_samples()
     }
 
     /// Count one overshooting block. Real-time safe: one relaxed atomic add.
@@ -989,9 +991,17 @@ mod tests {
 
     #[test]
     fn latency_reports_correction_delay_and_limiter_lookahead() {
-        assert_eq!(chain_latency_samples(44_100.0), 24 + 66);
-        assert_eq!(chain_latency_samples(48_000.0), 24 + 72);
-        let (_, chain) = setup(GlobalEq::default());
+        assert_eq!(chain_latency_samples(44_100.0, 0), 66);
+        assert_eq!(chain_latency_samples(44_100.0, 24), 24 + 66);
+        assert_eq!(chain_latency_samples(48_000.0, 0), 72);
+        assert_eq!(chain_latency_samples(48_000.0, 24), 24 + 72);
+
+        let (mut control, mut chain) = setup(GlobalEq::default());
+        assert_eq!(chain.latency_samples(), 66);
+        control.set_channel_delay([1.0, 0.0]).expect("delay");
+        let input = vec![0.0_f32; 1024];
+        let mut output = vec![0.0_f32; 1024];
+        chain.process(&input, &mut output, 512);
         assert_eq!(chain.latency_samples(), 24 + 66);
     }
 

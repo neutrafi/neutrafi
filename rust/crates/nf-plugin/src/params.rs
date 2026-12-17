@@ -20,7 +20,8 @@ use crate::theme::AppearanceSettings;
 /// Only [`LatencyMode::ZeroLatency`] changes processing today. The other two
 /// modes are reserved so hosts and sessions can store the user's choice before
 /// the corresponding engines land; they currently use the same path. Every
-/// mode reports the correction stage's fixed windowed-sinc alignment latency.
+/// mode reports the active correction bank's latency: zero without speaker
+/// delay, the fixed windowed-sinc bulk latency with it.
 #[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum LatencyMode {
     #[id = "zero"]
@@ -32,10 +33,11 @@ pub enum LatencyMode {
 }
 
 impl LatencyMode {
-    /// Latency reported to the host for every mode: the dedicated correction
-    /// stage's fixed fractional-delay latency.
-    pub const fn latency_samples(self) -> u32 {
-        nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
+    /// Latency reported to the host for every mode: the active correction
+    /// bank's latency in samples (0 without speaker delay, 24 with it).
+    pub const fn latency_samples(self, correction_latency_samples: u32) -> u32 {
+        let _ = self;
+        correction_latency_samples
     }
 
     pub const fn is_implemented(self) -> bool {
@@ -431,14 +433,17 @@ mod tests {
     }
 
     #[test]
-    fn only_zero_latency_is_implemented_and_all_report_the_delay_line() {
+    fn only_zero_latency_is_implemented_and_all_report_the_active_bank() {
+        let flat = nf_correction::CorrectionBank::flat(48_000);
+        let delayed = flat.with_channel_delay_ms([1.0, 0.0]).expect("valid delay");
         for mode in [
             LatencyMode::ZeroLatency,
             LatencyMode::Balanced,
             LatencyMode::LinearPhase,
         ] {
+            assert_eq!(mode.latency_samples(flat.latency_samples() as u32), 0);
             assert_eq!(
-                mode.latency_samples(),
+                mode.latency_samples(delayed.latency_samples() as u32),
                 nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
             );
         }

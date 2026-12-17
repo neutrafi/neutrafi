@@ -843,6 +843,9 @@ pub struct ProfileRuntime {
     preview: CurvePreview,
     revision: u64,
     file_load_error: Option<String>,
+    /// Latency of the bank currently published to the audio thread, kept on a
+    /// profile load failure so the editor still shows the last good bank.
+    latency_samples: u32,
 }
 
 impl ProfileRuntime {
@@ -855,6 +858,7 @@ impl ProfileRuntime {
             preview: CurvePreview::flat(),
             revision: 0,
             file_load_error: None,
+            latency_samples: 0,
         }
     }
 
@@ -904,6 +908,7 @@ impl ProfileRuntime {
         snapshot.target_db = self.preview.target_db.clone();
         snapshot.result_db = self.preview.result_db.clone();
         snapshot.max_boost_db = self.preview.max_boost_db;
+        snapshot.latency_samples = self.latency_samples;
         snapshot
     }
 
@@ -991,6 +996,7 @@ impl ProfileRuntime {
                 // Stored documents have no safety block, so automatic headroom
                 // keeps its default (on).
                 let banks = BankSet::new(flat_correction, tone_bank, true);
+                self.latency_samples = banks.correction.latency_samples() as u32;
                 self.preview = CurvePreview::compute(
                     &flat_correction,
                     &tone_bank,
@@ -1087,6 +1093,7 @@ impl ProfileRuntime {
                         };
                         let banks = BankSet::new(correction_bank, tone_bank, false)
                             .with_auto_headroom(loaded.auto_headroom);
+                        self.latency_samples = banks.correction.latency_samples() as u32;
                         self.preview = CurvePreview::compute(
                             &correction_bank,
                             &tone_bank,
@@ -1905,8 +1912,9 @@ mod tests {
         assert_eq!(correction.preamp_db, -3.0);
         let bank = CorrectionCoreBank::from_profile(48_000, &selected).expect("bank");
         assert_eq!(bank.stage_count(), 2);
+        let latency = bank.latency_samples();
+        assert_eq!(latency, nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES);
         let mut stage = nf_correction::CorrectionStage::with_bank(bank);
-        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES;
         let mut left = [0.0; 100];
         let mut right = [0.0; 100];
         left[0] = 1.0;

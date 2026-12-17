@@ -738,6 +738,12 @@ impl MonitorProcessor {
         self.banks_build_id
     }
 
+    /// Processing latency of the active correction bank in samples: 0 without
+    /// speaker delay, the fixed windowed-sinc bulk latency with it.
+    pub fn latency_samples(&self) -> u32 {
+        self.correction.bank().latency_samples() as u32
+    }
+
     /// Adopt a newly published [`BankSet`].
     ///
     /// Called from the audio thread when a fresh publication is observed. Only
@@ -1178,9 +1184,9 @@ mod tests {
         right: &mut [f32],
         settings: &MonitorSettings,
     ) {
-        // One delay length of silence before and after the input: the output
-        // then carries the settled input again, shifted past the fixed line.
-        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES;
+        // Pad by the active bank's latency before and after the input: the
+        // output then carries the settled input again, shifted past the line.
+        let latency = processor.correction_bank().latency_samples();
         let mut shifted_left = vec![0.0_f32; latency];
         shifted_left.extend_from_slice(left);
         shifted_left.extend(std::iter::repeat_n(0.0, latency));
@@ -1482,6 +1488,27 @@ mod tests {
                 "flat correction changed {expected} to {actual}"
             );
         }
+    }
+
+    #[test]
+    fn reported_latency_follows_the_active_bank_delay() {
+        let rate = 48_000;
+        let mut processor = MonitorProcessor::new(rate);
+        assert_eq!(processor.latency_samples(), 0);
+        let delayed = CorrectionCoreBank::flat(rate)
+            .with_channel_delay_ms([1.0, 0.0])
+            .expect("valid delay");
+        assert_eq!(
+            delayed.latency_samples(),
+            nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES
+        );
+        processor.set_banks(BankSet::new(delayed, ToneBank::flat(rate), false));
+        assert_eq!(
+            processor.latency_samples(),
+            nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
+        );
+        processor.set_banks(BankSet::flat(rate));
+        assert_eq!(processor.latency_samples(), 0);
     }
 
     #[test]

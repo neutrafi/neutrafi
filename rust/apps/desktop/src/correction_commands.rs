@@ -148,6 +148,12 @@ impl CorrectionControl {
         Arc::clone(&self.bypassed)
     }
 
+    /// Processing latency of the active correction bank in samples: 0 without
+    /// speaker delay, the fixed windowed-sinc bulk latency with a delay.
+    pub fn latency_samples(&self) -> usize {
+        self.bank.latency_samples()
+    }
+
     /// Clipped-block counter the live chain bumps; the tray watches it.
     pub fn clip_counter(&self) -> Arc<AtomicU32> {
         Arc::clone(&self.clip_blocks)
@@ -350,9 +356,9 @@ impl CorrectionControl {
         let delays = self
             .delay_ms
             .map(|ms| ms * self.sample_rate as f32 / 1_000.0);
+        let bank_latency = self.bank.latency_samples();
         let reference = |frame: usize, channel: usize| -> f32 {
-            let delay =
-                nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + delays[channel].round() as usize;
+            let delay = bank_latency + delays[channel].round() as usize;
             if frame < delay {
                 0.0
             } else {
@@ -893,11 +899,37 @@ mod tests {
         let mut right = [0.0; 100];
         left[0] = 1.0;
         right[0] = 1.0;
+        let latency = runtime.stage.bank().latency_samples();
+        assert_eq!(latency, nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES);
         runtime.stage.process_stereo(&mut left, &mut right, true);
         assert_eq!(left[0], 0.0);
         assert_eq!(right[0], 0.0);
         assert!(left.iter().any(|sample| *sample > 0.0));
-        assert!(right[nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES] > 0.0);
+        assert!(right[latency] > 0.0);
+    }
+
+    #[test]
+    fn reported_latency_follows_the_active_bank_delay() {
+        let mut control = CorrectionControl::default();
+        assert_eq!(control.latency_samples(), 0);
+        let mut profile = room_profile("Room");
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(control.latency_samples(), 0);
+        let runtime = control.prepare_session(48_000).expect("session");
+        assert_eq!(runtime.stage.bank().latency_samples(), 0);
+        control.clear_session();
+
+        let Correction::Room(room) = &mut profile.correction else {
+            panic!("room")
+        };
+        room.channel_delay_ms.left = 1.0;
+        control.apply_profile(&profile).expect("apply");
+        assert_eq!(
+            control.latency_samples(),
+            nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES
+        );
+        control.set_channel_delay([0.0, 0.0]).expect("clear delay");
+        assert_eq!(control.latency_samples(), 0);
     }
 
     #[test]
