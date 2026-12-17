@@ -1,0 +1,102 @@
+name: Code quality
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "mobile/**"
+      - "site/**"
+      - "README.md"
+      - "*.md"
+      - "typos.toml"
+      - ".github/workflows/quality.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "mobile/**"
+      - "site/**"
+      - "README.md"
+      - "*.md"
+      - "typos.toml"
+      - ".github/workflows/quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  knip:
+    name: knip / ${{ matrix.dir }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dir: rust/ui
+            lock: rust/ui/package-lock.json
+          - dir: mobile
+            lock: mobile/package-lock.json
+          - dir: site
+            lock: site/package-lock.json
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ matrix.lock }}
+      - name: Install
+        run: npm ci
+      - name: Find unused files, exports and dependencies
+        run: npm run knip
+
+  rust:
+    name: rust / license boundary + unused dependencies
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-machete@0.7.0
+      - name: License boundary self-test
+        run: python3 -I rust/scripts/check-license-boundary.py --self-test
+      - name: License boundary
+        run: python3 -I rust/scripts/check-license-boundary.py
+      - name: Unused dependencies
+        working-directory: rust
+        run: cargo machete
+
+  docs:
+    name: docs / links + spelling
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Build site for route resolution
+        working-directory: site
+        run: npm ci && npm run build
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
+        with:
+          files: README.md *.md site/content
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress README.md *.md
+      - uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --no-progress --base-url "$GITHUB_WORKSPACE/site/out" site/content
