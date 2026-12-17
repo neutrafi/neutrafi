@@ -1137,8 +1137,10 @@ desktop invalidates a code after one success, five failures, or 120 s.
   survey guidance; it never receives the desktop's playback stream.
 * **Capture stays on the LAN.** PCM goes phone → desktop only and is used for
   the survey. Captures are not uploaded; the app must state this in the survey
-  UI. The desktop may keep measurement results but not raw phone audio after
-  the point is processed, subject to the desktop's own retention setting.
+  UI. The raw phone audio is not stored. The desktop deconvolves the capture
+  to an impulse response, which is always saved as a WAV file with a JSON file
+  beside it. Recordings older than 30 days are removed at start; the user can
+  clear them in Settings, Privacy. There is no retention setting.
 * **Minimal logs.** No tokens, codes, PCM, or full IP addresses in user-facing
   logs. Diagnostics are opt-in and local.
 * **Forget.** Forgetting removes the pairing token on both devices and the
