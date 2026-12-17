@@ -338,7 +338,7 @@ export function CalibrateScreen() {
       <Body muted>
         {surveyReady
           ? 'A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the points; this phone guides you and sends short captures.'
-          : 'No measurement is running. Start one on the desktop, then join from here.'}
+          : 'This phone can be the measurement microphone for a desktop room survey.'}
       </Body>
 
       <WarningCard title="Phone mics are not reference-grade">
