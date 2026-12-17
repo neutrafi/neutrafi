@@ -34,14 +34,14 @@ describe('MicrophonePage saved mics', () => {
     expect(await screen.findByText('UMIK-1')).toBeInTheDocument()
 
     expect(screen.getByTestId('mic-row-curve')).toBeInTheDocument()
-    expect(screen.getByText(/SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
+    expect(await screen.findByText(/SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
 
     view.unmount()
 
     renderPage()
     expect(await screen.findByText('UMIK-1')).toBeInTheDocument()
     expect(screen.getByTestId('mic-row-curve')).toBeInTheDocument()
-    expect(screen.getByText(/umik-1_90deg\.txt · SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
+    expect(await screen.findByText(/umik-1_90deg\.txt · SHA-256 [0-9a-f]{4}/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Default' })).toBeInTheDocument()
   })
 
