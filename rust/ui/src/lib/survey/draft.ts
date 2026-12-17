@@ -242,6 +242,8 @@ function isMockUid(uid: unknown): boolean {
 
 /** Stored drafts from the browser mock must not bring the fake mic or timing back. */
 function stripStoredMocks(setup: SurveySetup): SurveySetup {
+  // Browser preview and tests keep their mock devices; only the desktop app strips them.
+  if (!isLiveMeasurementAvailable()) return setup
   const inputMock = isMockUid(setup.inputUid)
   const outputMock = isMockUid(setup.outputUid)
   if (!inputMock && !outputMock) return setup

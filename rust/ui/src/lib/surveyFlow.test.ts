@@ -66,6 +66,12 @@ describe('one adaptive survey flow', () => {
     expect(state.draft.points).toHaveLength(15)
   })
 
+  it('keeps mock devices when a browser preview draft is migrated', () => {
+    const migrated = migrateDraft(createDraft())
+    expect(migrated?.setup.inputUid).toBe('mock-umik-1')
+    expect(migrated?.setup.outputUid).toBe('mock-system-output')
+  })
+
   it('blocks setup with the system reason when measurement is unavailable', () => {
     const state = start()
     expect(continueHint(state, false)).toBe(
