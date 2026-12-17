@@ -33,6 +33,8 @@ export function PairScreen() {
       host: host.trim(),
       port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined,
       fingerprint: fingerprint.trim() || undefined,
+    }).then((ok) => {
+      if (!ok) setCode('');
     });
   };
 
