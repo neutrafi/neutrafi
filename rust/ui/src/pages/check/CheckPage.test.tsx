@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import App from '@/App'
 import * as api from '@/lib/api'
 import { resetMockBackend } from '@/lib/mock'
+import { COMPARE_NOTE_KEY } from './ComparePage'
 
 async function openCheck(card: 'Open Compare' | 'Open Translation Check') {
   render(<App />)
@@ -67,6 +68,24 @@ describe('Check tab wiring', () => {
     await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(true))
     fireEvent.pointerUp(bypass)
     await waitFor(async () => expect((await api.getCorrection()).bypassed).toBe(false))
+  })
+
+  it('keeps the Compare note locally and can clear it', async () => {
+    localStorage.removeItem(COMPARE_NOTE_KEY)
+    await openCheck('Open Compare')
+    const note = await screen.findByLabelText('Check note')
+    fireEvent.change(note, { target: { value: 'Warm bass, thin highs' } })
+    expect(JSON.parse(localStorage.getItem(COMPARE_NOTE_KEY) ?? '""')).toBe(
+      'Warm bass, thin highs',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Compare' }))
+    expect(screen.getByLabelText('Check note')).toHaveValue('Warm bass, thin highs')
+
+    fireEvent.change(screen.getByLabelText('Check note'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Check' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Compare' }))
+    expect(screen.getByLabelText('Check note')).toHaveValue('')
   })
 
   it('Translation plays the active device, cycles, and clears on exit', async () => {

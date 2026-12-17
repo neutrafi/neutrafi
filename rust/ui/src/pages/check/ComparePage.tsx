@@ -14,13 +14,20 @@ import {
   type CompareSettings,
 } from '@/lib/check'
 import { CheckLiveNote } from '@/pages/check/CheckLiveNote'
+import { readPref, writePref } from '@/lib/uiPrefs'
 import { cn } from '@/lib/utils'
+
+/** The compare note survives leaving the screen; it is never sent or saved in a profile. */
+export const COMPARE_NOTE_KEY = 'neutrafi.check.compareNote.v1'
 
 /** S-CHK-COMPARE — temporary mono, solo, reference level and Correction A/B. */
 export function ComparePage({ onBack }: { onBack: () => void }) {
   const check = useCheck()
   const [referenceDb, setReferenceDb] = useState(DEFAULT_COMPARE_SETTINGS.referenceDb)
-  const [note, setNote] = useState('')
+  const [note, setNote] = useState(() => {
+    const saved = readPref<unknown>(COMPARE_NOTE_KEY, '')
+    return typeof saved === 'string' ? saved : ''
+  })
   const [report, setReport] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -207,7 +214,9 @@ export function ComparePage({ onBack }: { onBack: () => void }) {
             value={note}
             placeholder="What did you hear? (optional)"
             onChange={(event) => {
-              setNote(event.target.value)
+              const next = event.target.value
+              setNote(next)
+              writePref(COMPARE_NOTE_KEY, next)
               setReport(null)
             }}
           />
