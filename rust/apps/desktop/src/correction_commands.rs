@@ -142,6 +142,8 @@ fn with_compare_offset(headroom: ChainHeadroom, offset_db: f32) -> ChainHeadroom
 
 impl CorrectionControl {
     /// Shared bypass flag read by the audio thread.
+    // macOS live sessions call this; the unit tests drive it on every platform.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn bypassed_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.bypassed)
     }
@@ -274,6 +276,7 @@ impl CorrectionControl {
 
     /// Call once the live session has started: picks up the rate the audio
     /// thread settled on and republishes bank, tone and headroom at it.
+    #[cfg(target_os = "macos")]
     pub fn refresh_after_start(&mut self) {
         self.sync_live_rate();
         self.refresh_headroom();
@@ -537,6 +540,8 @@ impl CorrectionControl {
     ///
     /// This creates the triple buffer and keeps the producer on the control
     /// side. The returned consumer belongs to the live processor.
+    // macOS live sessions call this; the unit tests drive it on every platform.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn prepare_session(&mut self, sample_rate: u32) -> Result<CorrectionRuntime, String> {
         self.sample_rate = sample_rate;
         self.live_rate.store(0, Ordering::Release);
@@ -576,6 +581,8 @@ impl CorrectionControl {
 
     /// Drop the audio-thread handoff when the session stops. Any Check
     /// override ends with the session.
+    // macOS live sessions call this; the unit tests drive it on every platform.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn clear_session(&mut self) {
         self.producer = None;
         self.tone_producer = None;

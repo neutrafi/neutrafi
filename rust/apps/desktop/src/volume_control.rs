@@ -20,8 +20,12 @@ use tauri::{AppHandle, Emitter, Manager};
 
 pub const VOLUME_EVENT: &str = "volume://changed";
 /// One volume-key press: 2 %, finer than macOS's 1/16 at the user's request.
+// Volume keys run only on macOS and Windows; the unit tests read these on Linux.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const STEP: f32 = 0.02;
 /// Option+Shift volume-key press: 1 %.
+// Volume keys run only on macOS and Windows; the unit tests read this on Linux.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const FINE_STEP: f32 = 0.01;
 
 /// Payload of `volume://changed` and the volume commands.

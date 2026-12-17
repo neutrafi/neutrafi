@@ -407,6 +407,8 @@ impl CheckControl {
 
     /// Attach to a new live session and return its audio-thread side. An
     /// override set while stopped is compiled at the session rate.
+    // macOS live sessions call this; the unit tests drive it on every platform.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn attach(&mut self, sample_rate: u32, live_rate: Arc<AtomicU32>) -> Consumer<CheckPacket> {
         self.session_rate = sample_rate;
         self.live_rate = Some(live_rate);
@@ -420,6 +422,8 @@ impl CheckControl {
     }
 
     /// The session stopped: the override ends with it.
+    // macOS live sessions call this; the unit tests drive it on every platform.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn detach(&mut self) {
         self.producer = None;
         self.live_rate = None;

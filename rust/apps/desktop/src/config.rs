@@ -1458,7 +1458,7 @@ mod tests {
         let path = temp.path.join("config.toml");
         fs::write(&path, "version = 1\n[hud]\nosd = false\n").unwrap();
         let manager = ConfigManager::open(path.clone());
-        assert!(manager.config().hud.osd == false);
+        assert!(!manager.config().hud.osd);
         manager
             .set_section("hud", &serde_json::json!({ "osd": true }))
             .expect("save");

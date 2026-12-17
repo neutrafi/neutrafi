@@ -33,6 +33,8 @@ use nf_audio_macos::{
     SessionOptions, SweepSpec,
 };
 
+// The capture store is only written by the macOS measurement path.
+#[cfg(target_os = "macos")]
 use crate::capture_store::{CaptureChannel, CaptureStoreError, NewCapture};
 use crate::CommandError;
 
@@ -79,6 +81,8 @@ struct ActiveJob {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct StartRequest {
     pub output_uid: String,
     #[serde(default)]
@@ -115,6 +119,8 @@ pub struct StartRequest {
 /// Survey position/channel a measurement belongs to.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct CaptureTargetRequest {
     pub survey_id: String,
     pub point_id: String,
@@ -124,6 +130,7 @@ pub struct CaptureTargetRequest {
     pub channel: String,
 }
 
+#[cfg(target_os = "macos")]
 impl CaptureTargetRequest {
     fn validate(&self) -> Result<(), CommandError> {
         if self.survey_id.trim().is_empty() || self.point_id.trim().is_empty() {
@@ -148,6 +155,8 @@ impl CaptureTargetRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LevelCheckRequest {
     pub output_uid: String,
     #[serde(default)]
@@ -213,6 +222,7 @@ pub struct LevelCheckDto {
     pub bands: nf_room::BandLevels,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProgressDto {
@@ -224,6 +234,7 @@ pub struct ProgressDto {
     pub message: String,
 }
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LevelDto {
@@ -304,6 +315,7 @@ pub struct DoneDto {
 /// Small capture payload returned to the UI after a stored measurement.
 pub type CaptureSummaryDto = crate::capture_store::CaptureSummary;
 
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorDto {
@@ -738,6 +750,7 @@ fn pump_events(
     clear_active(&job_id);
 }
 
+#[cfg(target_os = "macos")]
 fn band_snr_dto(ir: &[f32], sample_rate: u32) -> Option<BandSnrDto> {
     let ir: Vec<f64> = ir.iter().map(|sample| f64::from(*sample)).collect();
     nf_room::band_snr(&ir, sample_rate).map(|snr| BandSnrDto {

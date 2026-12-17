@@ -15,9 +15,10 @@ use neutrafi_desktop::live_tracking::{
     self, KeptTracking, NoticeSink, TrackingNotice, TrackingSetup, TrackingWorker, TRACKING_EVENT,
 };
 use neutrafi_desktop::survey_link::{self, LinkError};
+#[cfg(target_os = "macos")]
+use neutrafi_desktop::survey_session::PlaybackReport;
 use neutrafi_desktop::survey_session::{
-    CaptureAsk, PhoneCaptureDone, PlaybackReport, SurveyError, SurveyEvent, SurveyHub,
-    SurveySnapshot,
+    CaptureAsk, PhoneCaptureDone, SurveyError, SurveyEvent, SurveyHub, SurveySnapshot,
 };
 use nf_devices::{DeviceBackend, DeviceError};
 use nf_remote_proto::{
@@ -31,7 +32,9 @@ use nf_remote_server::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(target_os = "macos")]
+use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -519,6 +522,7 @@ impl TrackingSession {
     }
 
     /// Like [`Self::end`], returning the locating state when the grille was found.
+    #[cfg(target_os = "macos")]
     fn end_keeping(self, reason: &str) -> Option<KeptTracking> {
         #[cfg(target_os = "macos")]
         if let Some(clicks) = self.clicks {
@@ -1279,6 +1283,8 @@ pub fn room_tracking_stop(app: AppHandle) -> Result<(), RemoteError> {
 /// `room_phone_level_check` input.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct PhoneLevelRequest {
     /// Output channel for the burst; the default output's first when absent.
     pub output_channel: Option<u16>,

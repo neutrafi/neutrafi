@@ -26,8 +26,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(target_os = "macos")]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, State};
 
 #[cfg(target_os = "macos")]
@@ -41,15 +44,24 @@ use nf_audio_macos::{
 use std::sync::mpsc::RecvTimeoutError;
 
 /// Lowest level the check sweeps may play at, in dBFS.
+// macOS hardware checks and the cross-platform unit tests read these limits.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SWEEP_LEVEL_MIN_DBFS: f32 = -60.0;
 /// Highest level the check sweeps may play at. Deliberately far below full scale.
+// macOS hardware checks and the cross-platform unit tests read these limits.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SWEEP_LEVEL_MAX_DBFS: f32 = -12.0;
 /// Largest per-channel arrival difference the Correction "Align arrival times"
 /// control can compensate. Larger values are reported as a warning.
+// macOS hardware checks and the cross-platform unit tests read these limits.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const ARRIVAL_LIMIT_MS: f64 = 20.0;
 /// Below this SNR the arrival timing is not trusted.
+// macOS hardware checks and the cross-platform unit tests read these limits.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const SNR_MIN_DB: f64 = 20.0;
 const CHECK_SAMPLE_RATE: u32 = 48_000;
+#[cfg(target_os = "macos")]
 const CHECK_DURATION_S: f64 = 2.0;
 const VOLUME_STEP: f32 = 0.01;
 const VOLUME_TOLERANCE: f32 = 0.005;
@@ -358,6 +370,8 @@ pub async fn diagnostics_devices(write_test: bool) -> Result<DevicesCheck, Comma
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct SweepRequest {
     pub output_uid: String,
     /// Output channels to carry the sweep: `[left]`, `[right]` or `[left, right]`.
@@ -375,6 +389,8 @@ pub struct SweepOutcome {
     pub duration_ms: u32,
 }
 
+// Only the macOS sweep check calls this; the unit tests cover it everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn validate_sweep_request(request: &SweepRequest) -> Result<(), CommandError> {
     if request.output_uid.trim().is_empty() {
         return Err(CommandError::new(
@@ -508,6 +524,8 @@ fn unsupported() -> CommandError {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LoopbackRequest {
     pub input_uid: String,
     #[serde(default)]
@@ -534,6 +552,8 @@ pub struct ChannelArrival {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+// Built only by the macOS loopback check; tests cover the summary everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct LoopbackVerdict {
     pub status: String,
     pub summary: String,
@@ -556,6 +576,8 @@ pub struct LoopbackCheck {
 }
 
 /// Convert one take's delays (in samples) and metrics into a channel arrival.
+// Only the macOS loopback check calls this; the unit tests cover it everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn arrival_from_samples(
     direct_delay_samples: f64,
     snr_db: Option<f64>,
@@ -581,6 +603,8 @@ pub(crate) fn arrival_from_samples(
 /// Clipping, a signal too quiet to use, or an SNR under [`SNR_MIN_DB`] fails
 /// the check because the timing is not trustworthy. An arrival difference over
 /// [`ARRIVAL_LIMIT_MS`] is a warning: it is a real room or placement property.
+// Only the macOS loopback check calls this; the unit tests cover it everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) -> LoopbackVerdict {
     let latency =
         |arrival: &ChannelArrival| arrival.loopback_delay_ms.unwrap_or(arrival.direct_delay_ms);
@@ -636,6 +660,8 @@ pub(crate) fn summarize_loopback(left: &ChannelArrival, right: &ChannelArrival) 
     }
 }
 
+// Only the macOS loopback check calls this; the unit tests cover it everywhere.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub(crate) fn validate_loopback_request(request: &LoopbackRequest) -> Result<(), CommandError> {
     if request.input_uid.trim().is_empty() || request.output_uid.trim().is_empty() {
         return Err(CommandError::new(

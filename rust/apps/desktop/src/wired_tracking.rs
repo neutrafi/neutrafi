@@ -4,16 +4,23 @@
 //! here weights or selects captures.
 
 use crate::remote_commands::RemoteError;
+#[cfg(target_os = "macos")]
+use neutrafi_desktop::live_tracking::{NoticeSink, TrackingSetup, TRACKING_EVENT};
 use neutrafi_desktop::live_tracking::{
-    NoticeSink, TrackingSetup, TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
-    TRACKING_EVENT,
+    TrackingWorker, DEFAULT_EAR_HEIGHT_M, DEFAULT_SPEAKER_HEIGHT_M,
 };
 use serde::Deserialize;
-use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(target_os = "macos")]
+use std::sync::Arc;
+use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+// Deserialized on every platform; only macOS reads the fields.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub struct WiredTrackingRequest {
     pub output_uid: String,
     pub input_uid: String,
@@ -37,7 +44,9 @@ struct WiredSession {
     /// The click train; `None` while a wired sweep plays.
     #[cfg(target_os = "macos")]
     clicks: Option<nf_audio_macos::measurement::ClickTrainPlayer>,
+    #[cfg(target_os = "macos")]
     channels: [u16; 2],
+    #[cfg(target_os = "macos")]
     sample_rate: u32,
 }
 
@@ -101,35 +110,34 @@ pub fn hold(app: &AppHandle, speaker: usize) -> bool {
 }
 
 /// Clicks stopped for a wired sweep or level check; dropping it restarts them.
+#[cfg(target_os = "macos")]
 pub struct SweepPause {
     app: Option<AppHandle>,
 }
 
 /// Stop the clicks and pause locating while the measurement engine plays.
 /// A no-op guard when no wired session runs.
+#[cfg(target_os = "macos")]
 pub fn pause_for_sweep(app: &AppHandle) -> SweepPause {
-    #[cfg(target_os = "macos")]
-    {
-        let clicks = app.try_state::<WiredTracking>().and_then(|state| {
-            let mut slot = state.0.lock().ok()?;
-            let session = slot.as_mut()?;
-            session.worker.pause();
-            Some(session.clicks.take())
-        });
+    let clicks = app.try_state::<WiredTracking>().and_then(|state| {
+        let mut slot = state.0.lock().ok()?;
+        let session = slot.as_mut()?;
+        session.worker.pause();
+        Some(session.clicks.take())
+    });
+    if let Some(clicks) = clicks {
+        // Stopping joins the click thread; keep it outside the lock.
         if let Some(clicks) = clicks {
-            // Stopping joins the click thread; keep it outside the lock.
-            if let Some(clicks) = clicks {
-                crate::remote_commands::stop_clicks(clicks);
-            }
-            return SweepPause {
-                app: Some(app.clone()),
-            };
+            crate::remote_commands::stop_clicks(clicks);
         }
+        return SweepPause {
+            app: Some(app.clone()),
+        };
     }
-    let _ = app;
     SweepPause { app: None }
 }
 
+#[cfg(target_os = "macos")]
 impl Drop for SweepPause {
     fn drop(&mut self) {
         if let Some(app) = self.app.take() {
@@ -177,9 +185,6 @@ fn resume(app: &AppHandle) {
         (None, Err(_)) => {}
     }
 }
-
-#[cfg(not(target_os = "macos"))]
-fn resume(_app: &AppHandle) {}
 
 /// Start live locating with the wired mic: stream it into a tracking worker
 /// and play the click train on the speaker pair. Progress arrives as

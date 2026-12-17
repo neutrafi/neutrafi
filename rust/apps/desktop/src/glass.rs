@@ -2,7 +2,10 @@
 //! (falling back to Acrylic) on Windows. Linux has no material, so the page
 //! paints solid there. The page side is `data-glass` in `ui/src/lib/theme.ts`.
 
-use tauri::window::{Effect, EffectState, EffectsBuilder};
+#[cfg(target_os = "macos")]
+use tauri::window::EffectState;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use tauri::window::{Effect, EffectsBuilder};
 use tauri::WebviewWindow;
 
 /// Which window is being dressed. Picks the macOS material.

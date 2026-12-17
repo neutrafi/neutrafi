@@ -22,6 +22,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{App, AppHandle, Manager, WindowEvent};
 
+// macOS and Windows have media-key backends; Linux only compiles the unit tests.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Up,
@@ -29,6 +31,8 @@ pub enum Key {
     Mute,
 }
 
+// macOS and Windows have media-key backends; Linux only compiles the unit tests.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyEvent {
     pub key: Key,
@@ -36,6 +40,8 @@ pub struct KeyEvent {
     pub repeat: bool,
 }
 
+// macOS and Windows have media-key backends; Linux only compiles the unit tests.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Step(f32),
@@ -45,6 +51,7 @@ pub enum Action {
 /// Decode the `data1` field of a macOS NX_SYSDEFINED (subtype 8) event.
 /// Returns `None` for every other key (brightness, play/pause, backlight) so
 /// those keep their native behaviour.
+#[cfg(any(target_os = "macos", test))]
 pub fn decode(data1: i64) -> Option<KeyEvent> {
     let key = match (data1 & 0xFFFF_0000) >> 16 {
         0 => Key::Up,   // NX_KEYTYPE_SOUND_UP
@@ -66,6 +73,8 @@ pub fn decode(data1: i64) -> Option<KeyEvent> {
 }
 
 /// Hold and repeat state for media keys.
+// macOS and Windows have media-key backends; Linux only compiles the unit tests.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 #[derive(Default)]
 struct Keys {
     held: Option<Key>,
@@ -75,6 +84,8 @@ struct Keys {
 
 impl Keys {
     /// Returns whether to swallow the event and the action to run, if any.
+    // macOS and Windows have media-key backends; Linux only compiles the unit tests.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     fn handle(&mut self, event: KeyEvent, fine: bool, now: Instant) -> (bool, Option<Action>) {
         if !event.down {
             // Swallow a release only when its press was swallowed: an
@@ -134,6 +145,8 @@ static ACTIONS: OnceLock<Sender<Action>> = OnceLock::new();
 static HOOK: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
 
 /// Called from the tap thread for every volume-key event. Must stay fast.
+// macOS and Windows have media-key backends; Linux only compiles the unit tests.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn dispatch(event: KeyEvent, fine: bool) -> bool {
     if !ENABLED.load(Ordering::Relaxed) {
         return false;
