@@ -874,6 +874,37 @@ fn feature_unit_control(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use proptest::prelude::*;
+
+    fn env_cases(default: u32) -> u32 {
+        std::env::var("PROPTEST_CASES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(default)
+    }
+
+    fn mutated_descriptor(seed: Vec<u8>) -> impl Strategy<Value = Vec<u8>> {
+        (
+            any::<usize>(),
+            any::<u8>(),
+            any::<bool>(),
+            prop::collection::vec(any::<u8>(), 0..=8),
+        )
+            .prop_map(move |(at, byte, truncate, extra)| {
+                let mut bytes = seed.clone();
+                if !bytes.is_empty() {
+                    let index = at % bytes.len();
+                    bytes[index] ^= byte;
+                }
+                if truncate {
+                    let cut = at % (bytes.len() + 1);
+                    bytes.truncate(cut);
+                }
+                let index = at % (bytes.len() + 1);
+                bytes.splice(index..index, extra);
+                bytes
+            })
+    }
 
     /// Audient iD14 MKII configuration descriptor: UAC2, AC interface 0,
     /// Feature Unit 12 (no master, channels 1..4 volume), Extension Unit 54
@@ -1653,5 +1684,30 @@ pub(crate) mod tests {
         let error = session.set_level(&mut transport, 0.5).unwrap_err();
         assert!(error.is_unsupported());
         assert!(transport.requests.is_empty());
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig { cases: env_cases(64), ..ProptestConfig::default() })]
+
+        #[test]
+        fn descriptor_parsers_never_panic_on_arbitrary_bytes(bytes in prop::collection::vec(any::<u8>(), 0..600)) {
+            let topology = parse_topology(&bytes);
+            let _ = topology.playback_path();
+            let _ = parse_range(&bytes);
+        }
+
+        #[test]
+        fn descriptor_parsers_never_panic_on_mutated_descriptors(bytes in mutated_descriptor(id14_descriptor())) {
+            let topology = parse_topology(&bytes);
+            let _ = topology.playback_path();
+            let _ = parse_range(&bytes);
+        }
+
+        #[test]
+        fn descriptor_parsers_never_panic_on_mutated_uac1_descriptors(bytes in mutated_descriptor(uac1_descriptor())) {
+            let topology = parse_topology(&bytes);
+            let _ = topology.playback_path();
+            let _ = parse_range(&bytes);
+        }
     }
 }
