@@ -1,8 +1,5 @@
 name: Rust plugin IPC (Windows)
 
-# Skipped while the repository is private, so no Actions minutes are billed.
-# Runs on push and pull request automatically once the repository is public.
-# "Run workflow" (workflow_dispatch) forces a run.
 on:
   push:
     paths:
@@ -20,7 +17,6 @@ permissions:
 jobs:
   plugin-ipc:
     name: plugin IPC / ${{ matrix.os }}
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:

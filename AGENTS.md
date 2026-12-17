@@ -52,7 +52,3 @@ Claim device compatibility, latency or audio quality only from a measurement on 
 - Fill every section of `.github/pull_request_template.md`. Tick only the checklist items you did.
 - Record AI use in the template's "AI assistance" section, per AI_POLICY.md, and nowhere else in the body.
 - Add a line under `Unreleased` in CHANGELOG.md for every user-facing change, in the same pull request.
-
-## While the repository is private
-
-CI jobs skip and Dependabot opens no pull requests while the repository is private. Keep the `github.event.repository.private` guards in `.github/workflows/` and the `open-pull-requests-limit: 0` lines in `.github/dependabot.yml`. RELEASING.md lists when to remove them.

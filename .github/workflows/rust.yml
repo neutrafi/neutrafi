@@ -1,8 +1,5 @@
 name: Rust global EQ
 
-# Every job is skipped while the repository is private, so no Actions minutes
-# are billed. Once the repository is public, the jobs run on push and pull
-# request automatically. "Run workflow" (workflow_dispatch) forces a run.
 on:
   push:
     paths:
@@ -52,7 +49,6 @@ jobs:
 
   test:
     name: test / ${{ matrix.os }}
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +97,6 @@ jobs:
 
   frontend:
     name: frontend / React + Vite
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -135,7 +130,7 @@ jobs:
   workspace:
     name: workspace clippy + test / macOS
     needs: preflight
-    if: ${{ (!github.event.repository.private || github.event_name == 'workflow_dispatch') && needs.preflight.outputs.macos == 'true' }}
+    if: needs.preflight.outputs.macos == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -163,7 +158,6 @@ jobs:
 
   msrv:
     name: msrv / Rust 1.90
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -200,7 +194,6 @@ jobs:
 
   deny:
     name: cargo-deny (licenses, advisories, sources)
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

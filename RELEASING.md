@@ -4,16 +4,17 @@ Before public release, complete the hardware matrix in DEVICE_COMPATIBILITY.md, 
 
 For each release, move the `Unreleased` entries in CHANGELOG.md under a new version heading, then tag the commit `vX.Y.Z`.
 
-## Making the repository public
+## Repository settings
 
-CI jobs skip themselves while the repository is private and start on their own once it is public. Several GitHub settings need a public repository (or a paid plan), so set them when you flip visibility:
+The repository is public, so CI runs on push and pull request and Dependabot opens grouped weekly update pull requests for Cargo, the UI and mobile npm trees, and `github-actions`. Actions are pinned to full commit SHAs, and `actionlint` and `zizmor` check `.github/workflows`.
 
-1. Run `cargo deny check` in `rust/` and fix every failure, so the first public CI run passes.
-2. Settings → Code security: enable private vulnerability reporting (SECURITY.md links to it), secret scanning and push protection.
-3. Settings → Branches: protect `main`. Require a pull request and the CI checks (`test`, `frontend`, `workspace`, `deny`, `plugin IPC`, `mobile`). Allow administrators to bypass if you still push directly.
-4. Settings → General → Social preview: upload `docs/assets/social-preview.png`.
-5. Set the repository homepage once the site in `site/` is deployed.
-6. Turn Dependabot version updates on: delete every `open-pull-requests-limit: 0` line in `.github/dependabot.yml`.
+GitHub code security has secret scanning and push protection, Dependabot alerts and automated security fixes, private vulnerability reporting, and CodeQL default setup enabled. `cargo deny check` runs in CI on every Rust change.
+
+Still to set on GitHub:
+
+1. Settings → Branches: protect `main`. Require a pull request and the CI checks (`test`, `frontend`, `workspace`, `msrv`, `deny`, `plugin IPC`, `mobile`). Allow administrators to bypass if you still push directly.
+2. Settings → General → Social preview: upload `docs/assets/social-preview.png`.
+3. Set the repository homepage once the site in `site/` is deployed.
 
 ## Desktop app
 

@@ -1,8 +1,5 @@
 name: Mobile companion
 
-# Skipped while the repository is private, so no Actions minutes are billed.
-# Runs on push and pull request automatically once the repository is public.
-# "Run workflow" (workflow_dispatch) forces a run.
 on:
   push:
     paths:
@@ -52,7 +49,6 @@ jobs:
 
   check:
     name: mobile / typecheck + test
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -75,7 +71,6 @@ jobs:
 
   android:
     name: mobile / android build
-    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -104,7 +99,7 @@ jobs:
   ios:
     name: mobile / ios build
     needs: preflight
-    if: ${{ (!github.event.repository.private || github.event_name == 'workflow_dispatch') && needs.preflight.outputs.ios == 'true' }}
+    if: needs.preflight.outputs.ios == 'true'
     runs-on: macos-26
     defaults:
       run:
