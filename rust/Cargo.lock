@@ -3307,7 +3307,6 @@ dependencies = [
  "nf-target",
  "proptest",
  "realfft",
- "rustfft",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
