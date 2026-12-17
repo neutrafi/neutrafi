@@ -4,16 +4,76 @@
 //! ID. The parameter names contain no "VST" trademark, and the product name is
 //! "Neutrafi Monitor Correction".
 
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
-use nih_plug::prelude::*;
-use nih_plug_egui::EguiState;
+use nice_plug::params::persist::PersistentField;
+use nice_plug::prelude::*;
+use serde::{Deserialize, Serialize};
 
 use crate::correction::default_correction_json;
 use crate::processor::SoloMode;
 use crate::profile::ProfileSelection;
 use crate::target::{TargetMode, TargetSettings};
 use crate::theme::AppearanceSettings;
+
+/// Persisted editor window size, stored as `{"size":[width,height]}` in the
+/// `editor-state` plugin-state field. The JSON shape matches the old
+/// old `EguiState` serialization so existing DAW projects load and
+/// save the same state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EditorStateSize {
+    size: (u32, u32),
+}
+
+impl Default for EditorStateSize {
+    fn default() -> Self {
+        Self { size: (760, 480) }
+    }
+}
+
+/// Thread-safe persisted editor size with the old `EguiState` JSON shape.
+#[derive(Debug)]
+pub struct PersistedEditorState {
+    size: Mutex<(u32, u32)>,
+}
+
+impl Default for PersistedEditorState {
+    fn default() -> Self {
+        Self {
+            size: Mutex::new(EditorStateSize::default().size),
+        }
+    }
+}
+
+impl PersistedEditorState {
+    pub fn size(&self) -> (u32, u32) {
+        match self.size.lock() {
+            Ok(guard) => *guard,
+            Err(poisoned) => *poisoned.into_inner(),
+        }
+    }
+
+    pub fn set_size(&self, size: (u32, u32)) {
+        match self.size.lock() {
+            Ok(mut guard) => *guard = size,
+            Err(poisoned) => *poisoned.into_inner() = size,
+        }
+    }
+}
+
+impl<'a> PersistentField<'a, EditorStateSize> for PersistedEditorState {
+    fn set(&self, new_value: EditorStateSize) {
+        self.set_size(new_value.size);
+    }
+
+    fn map<F, R>(&self, f: F) -> R
+    where
+        F: Fn(&EditorStateSize) -> R,
+    {
+        f(&EditorStateSize { size: self.size() })
+    }
+}
 
 /// Latency modes exposed to the host.
 ///
@@ -145,12 +205,12 @@ pub struct PluginParams {
 
     /// Editor size, persisted so reopening a session keeps the user's resize.
     #[persist = "editor-state"]
-    pub editor_state: Arc<EguiState>,
+    pub editor_state: PersistedEditorState,
 
     /// Processing topology the saved session was written with. Written as
     /// [`PROCESSING_TOPOLOGY_VERSION`] on every save.
     ///
-    /// Sessions saved before this field existed have no key. nih-plug leaves
+    /// Sessions saved before this field existed have no key. nice-plug leaves
     /// an absent persisted field at its default, so they load as the current
     /// topology. The pre-split topology cannot be recovered from the state; see
     /// the "Dry/wet topology" section of the plugin README.
@@ -242,7 +302,7 @@ impl Default for PluginParams {
             profile_settings: Mutex::new(ProfileSelection::default().to_json()),
             correction_file: Mutex::new(String::new()),
             appearance: Mutex::new(AppearanceSettings::default()),
-            editor_state: EguiState::from_size(760, 480),
+            editor_state: PersistedEditorState::default(),
             processing_topology: Mutex::new(PROCESSING_TOPOLOGY_VERSION),
         }
     }
@@ -341,7 +401,7 @@ impl PluginParams {
         match ProfileSelection::from_json(&text) {
             Ok(selection) => selection,
             Err(error) => {
-                nih_plug::log::error!(
+                nice_plug::nice_error!(
                     "Neutrafi Monitor Correction: persisted profile settings are invalid \
                      ({error}); using the stored correction instead"
                 );
@@ -647,6 +707,20 @@ mod profile_state_tests {
     fn editor_state_defaults_to_the_designed_panel_size() {
         let params = PluginParams::default();
         assert_eq!(params.editor_state.size(), (760, 480));
+        assert_eq!(
+            params
+                .serialize_fields()
+                .get("editor-state")
+                .map(String::as_str),
+            Some(r#"{"size":[760,480]}"#),
+            "the persisted editor-state JSON keeps its existing shape"
+        );
+
+        params.editor_state.set_size((900, 600));
+        let fields = params.serialize_fields();
+        let restored = PluginParams::default();
+        restored.deserialize_fields(&fields);
+        assert_eq!(restored.editor_state.size(), (900, 600));
     }
 
     #[test]

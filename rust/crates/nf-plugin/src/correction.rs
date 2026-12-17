@@ -25,7 +25,7 @@ pub const CORRECTION_SCHEMA_VERSION: u32 = 1;
 /// A valid document has at most 26 bands (10 graphic + 16 parametric) and is
 /// a few kilobytes at most, so 64 KiB leaves ample headroom while ensuring an
 /// untrusted state blob can never make this parser walk or copy an unbounded
-/// string. This guards our own deserialisation; it cannot guard nih-plug's
+/// string. This guards our own deserialisation; it cannot guard nice-plug's
 /// outer state-length prefix (see the crate README).
 pub const MAX_CORRECTION_JSON_BYTES: usize = 64 * 1024;
 

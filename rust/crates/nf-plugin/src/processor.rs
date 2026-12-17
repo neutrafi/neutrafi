@@ -1,7 +1,7 @@
 //! Allocation-free monitor-correction processing core.
 //!
 //! This module deliberately has no dependency on the plugin host or on
-//! `nih-plug`. The offline tests drive it directly, and the host wrapper in
+//! `nice-plug`. The offline tests drive it directly, and the host wrapper in
 //! [`crate::MonitorCorrection`] only lifts host buffers into channel slices.
 //!
 //! The dedicated room/headphone Correction stage lives in `nf-correction` and

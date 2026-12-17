@@ -37,7 +37,3 @@ multiple-versions = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-
-[sources.allow-org]
-# nih-plug and the plugin crates it pins by git revision.
-github = ["robbert-vdh", "RustAudio", "micahrj", "BillyDM", "nicokoch"]

@@ -206,7 +206,7 @@ pub enum ProfileRuntimeState {
 
 /// Read-only status for the future plugin editor.
 ///
-/// nih-plug has no arbitrary host-visible text parameter, so this lives behind
+/// nice-plug has no arbitrary host-visible text parameter, so this lives behind
 /// [`crate::MonitorCorrection::profile_status`] for the future editor. The
 /// audio thread never reads it.
 #[derive(Debug, Clone, Serialize)]

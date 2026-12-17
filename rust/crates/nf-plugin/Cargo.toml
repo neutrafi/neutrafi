@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-description = "Neutrafi Monitor Correction: a CLAP monitor-correction plugin built on nih-plug"
+description = "Neutrafi Monitor Correction: a CLAP monitor-correction plugin built on nice-plug"
 repository = "https://github.com/neutrafi/neutrafi"
 
 [lib]
@@ -12,8 +12,9 @@ repository = "https://github.com/neutrafi/neutrafi"
 crate-type = ["cdylib", "lib"]
 
 [dependencies]
-nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683", default-features = false }
-nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git", rev = "de421011f41a6d10fc8c7a6084e4f4dee0143683" }
+nice-plug = { version = "0.4", default-features = false, features = ["editor", "tracing-subscriber"] }
+nice-plug-egui = "0.6"
+egui = { version = "0.37", default-features = false, features = ["bytemuck", "default_fonts"] }
 nf-correction = { workspace = true }
 nf-eq = { workspace = true }
 nf-profile = { workspace = true }

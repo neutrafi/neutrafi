@@ -12,12 +12,17 @@
 
 use std::sync::{Arc, Mutex};
 
-use nih_plug::prelude::*;
-use nih_plug_egui::egui::{
+use egui::{
     self, Align, Align2, Color32, CornerRadius, FontFamily, FontId, Frame, Layout, Margin, Pos2,
     Rect, Response, RichText, Sense, Stroke, StrokeKind, Vec2,
 };
-use nih_plug_egui::{create_egui_editor, resizable_window::ResizableWindow, EguiState};
+use nice_plug::context::gui::GuiContext;
+use nice_plug::editor::dpi::LogicalSize;
+use nice_plug::prelude::*;
+use nice_plug_egui::{
+    create_egui_editor, resizable_window::ResizableWindow, EguiEditor, EguiEditorState,
+    EguiNiceSettings, NiceEguiApp, RepaintNotifier,
+};
 
 use crate::ipc::IpcClient;
 use crate::params::{LatencyMode, PluginParams};
@@ -43,15 +48,16 @@ enum NoticeKind {
     Danger,
 }
 
-/// Create the nih-plug editor.
+/// Create the nice-plug editor.
 pub fn create_editor(
     params: Arc<PluginParams>,
     snapshot: Arc<Mutex<EditorSnapshot>>,
     control: ProfileUpdateHandle,
     sample_rate: u32,
     meter: Arc<MeterState>,
-) -> Option<Box<dyn Editor>> {
-    let egui_state = Arc::clone(&params.editor_state);
+    egui_state: Arc<EguiEditorState>,
+    repaint_notifier: RepaintNotifier,
+) -> Option<EguiEditor<EditorState>> {
     let appearance = params.appearance();
     let params_target_mode = params.target_mode.value();
     let state = EditorState {
@@ -59,7 +65,7 @@ pub fn create_editor(
         snapshot,
         control,
         meter,
-        egui_state,
+        gui_context: None,
         sample_rate,
         applied_appearance: appearance,
         appearance,
@@ -74,34 +80,15 @@ pub fn create_editor(
     };
 
     create_egui_editor(
-        state.egui_state.clone(),
+        egui_state,
+        repaint_notifier,
+        EguiNiceSettings::new().with_resize_hint(resize_hint()),
         state,
-        |ctx, state| {
-            install_fonts(ctx);
-            state.apply_style(ctx);
-        },
-        |ctx, setter, state| {
-            state.apply_style_if_needed(ctx);
-            let snapshot = match state.snapshot.lock() {
-                Ok(guard) => guard.clone(),
-                Err(poisoned) => poisoned.into_inner().clone(),
-            };
-            state.sample_rate = snapshot.sample_rate;
-            let egui_state = Arc::clone(&state.egui_state);
-            ResizableWindow::new("nf-plugin-editor")
-                .min_size(Vec2::new(MIN_WIDTH, MIN_HEIGHT))
-                .show(ctx, &egui_state, |ui| {
-                    draw_panel(ui, state, setter, &snapshot);
-                });
-
-            if state.show_appearance {
-                draw_appearance_window(ctx, state);
-            }
-            if state.show_systemwide_help {
-                draw_systemwide_help(ctx, state);
-            }
-        },
     )
+}
+
+fn resize_hint() -> ResizeHint {
+    ResizeHint::resizable().with_min_logical_size(LogicalSize::new(MIN_WIDTH, MIN_HEIGHT))
 }
 
 /// Editor fonts: Inter for text, JetBrains Mono for the wordmark, numbers and
@@ -138,12 +125,13 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
 }
 
-struct EditorState {
+pub struct EditorState {
     params: Arc<PluginParams>,
     snapshot: Arc<Mutex<EditorSnapshot>>,
     control: ProfileUpdateHandle,
     meter: Arc<MeterState>,
-    egui_state: Arc<EguiState>,
+    /// Set by `NiceEguiApp::build` while an editor window is open.
+    gui_context: Option<GuiContext>,
     sample_rate: u32,
     applied_appearance: AppearanceSettings,
     appearance: AppearanceSettings,
@@ -164,6 +152,56 @@ struct EditorState {
     ipc: IpcClient,
 }
 
+impl NiceEguiApp for EditorState {
+    fn build(
+        &mut self,
+        egui_ctx: egui::Context,
+        nice_gui_ctx: GuiContext,
+        _frame: &mut nice_plug_egui::Frame,
+    ) -> Result<(), nice_plug_egui::baseview::HandlerError> {
+        install_fonts(&egui_ctx);
+        self.apply_style(&egui_ctx);
+        self.gui_context = Some(nice_gui_ctx);
+        Ok(())
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut nice_plug_egui::Frame) {
+        let ctx = ui.ctx().clone();
+        self.apply_style_if_needed(&ctx);
+        let snapshot = match self.snapshot.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        };
+        self.sample_rate = snapshot.sample_rate;
+        let Some(gui_context) = self.gui_context.clone() else {
+            return;
+        };
+        let setter = gui_context.param_setter();
+        ResizableWindow::new("nf-plugin-editor")
+            .min_size(Vec2::new(MIN_WIDTH, MIN_HEIGHT))
+            .show(ui, |ui| {
+                draw_panel(ui, self, &setter, &snapshot);
+            });
+
+        if self.show_appearance {
+            draw_appearance_window(&ctx, self);
+        }
+        if self.show_systemwide_help {
+            draw_systemwide_help(&ctx, self);
+        }
+    }
+
+    fn resized(&mut self, new_size: nice_plug_egui::baseview::WindowSize) {
+        let width = new_size.logical.width.round().clamp(0.0, u32::MAX as f64) as u32;
+        let height = new_size.logical.height.round().clamp(0.0, u32::MAX as f64) as u32;
+        self.params.editor_state.set_size((width, height));
+    }
+
+    fn editor_closed(&mut self) {
+        self.gui_context = None;
+    }
+}
+
 impl EditorState {
     fn apply_style_if_needed(&mut self, ctx: &egui::Context) {
         let appearance = self.params.appearance();
@@ -176,7 +214,7 @@ impl EditorState {
 
     fn apply_style(&self, ctx: &egui::Context) {
         let theme = Theme::resolve(self.appearance);
-        let mut style = (*ctx.style()).clone();
+        let mut style = (*ctx.style_of(egui::Theme::Dark)).clone();
         style.text_styles.insert(
             egui::TextStyle::Heading,
             FontId::new(16.0, FontFamily::Proportional),
@@ -260,8 +298,12 @@ impl EditorState {
         visuals.selection.bg_fill = theme.accent_subtle;
         visuals.selection.stroke = Stroke::new(1.0_f32, theme.accent_focus);
         style.visuals = visuals;
-
-        ctx.set_style(style);
+        ctx.set_theme(match theme.mode {
+            ThemeMode::Light => egui::ThemePreference::Light,
+            ThemeMode::Dark => egui::ThemePreference::Dark,
+        });
+        ctx.set_style_of(egui::Theme::Dark, style.clone());
+        ctx.set_style_of(egui::Theme::Light, style);
     }
 
     fn set_appearance(&mut self, appearance: AppearanceSettings) {
@@ -275,7 +317,7 @@ impl EditorState {
         if !self.control.reload() {
             // The worker is not running yet (or has stopped). `initialize()`
             // builds the request from the current params, so this is not fatal.
-            nih_plug::log::warn!(
+            nice_plug::nice_warn!(
                 "Neutrafi Monitor Correction: profile worker is not running; \
                  the change will apply on the next initialize"
             );
@@ -296,7 +338,7 @@ impl EditorState {
                 return;
             };
             if !control.load_file(file.path().to_path_buf()) {
-                nih_plug::log::warn!(
+                nice_plug::nice_warn!(
                     "Neutrafi Monitor Correction: profile worker is not running; \
                      the correction file was not loaded"
                 );
@@ -317,7 +359,7 @@ impl EditorState {
             },
         };
         if let Err(error) = self.params.set_profile_selection(&selection) {
-            nih_plug::log::error!(
+            nice_plug::nice_error!(
                 "Neutrafi Monitor Correction: could not store the profile selection: {error}"
             );
             return;
@@ -1305,7 +1347,7 @@ fn draw_controls(
 #[cfg(test)]
 fn check_column_bounds(ui: &egui::Ui, width: f32) {
     if !ui.ctx().data(|data| {
-        data.get_temp::<bool>(egui::Id::new("check-control-bounds"))
+        data.get_temp::<bool>(egui::Id::unique("check-control-bounds"))
             .unwrap_or(false)
     }) || !ui.is_enabled()
     {
@@ -1314,9 +1356,9 @@ fn check_column_bounds(ui: &egui::Ui, width: f32) {
     let controls = ui.min_rect();
     let column = Rect::from_min_size(
         ui.max_rect().min,
-        Vec2::new(width, ui.ctx().screen_rect().height()),
+        Vec2::new(width, ui.ctx().viewport_rect().height()),
     );
-    let window = ui.ctx().screen_rect();
+    let window = ui.ctx().viewport_rect();
     assert!(
         controls.left() >= column.left() - 0.1 && controls.right() <= column.right() + 0.1,
         "controls {controls:?} exceed column {column:?}"
@@ -1855,7 +1897,7 @@ fn latency_label(mode: LatencyMode) -> &'static str {
 }
 
 const SLIDER_LABEL_WIDTH: f32 = 42.0;
-const SLIDER_VALUE_WIDTH: f32 = 62.0;
+const SLIDER_VALUE_WIDTH: f32 = 70.0;
 
 /// Add a slider with a rail radius of its own. egui draws the fill past the
 /// handle by the corner radius, so the capsule radius of the other widgets
@@ -1964,7 +2006,7 @@ fn draw_appearance_window(ctx: &egui::Context, state: &mut EditorState) {
     let mut open = state.show_appearance;
     let theme = Theme::resolve(state.appearance);
     egui::Window::new("Appearance")
-        .id(egui::Id::new("nf-appearance"))
+        .id(egui::Id::unique("nf-appearance"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -2078,7 +2120,7 @@ fn draw_systemwide_help(ctx: &egui::Context, state: &mut EditorState) {
     let theme = Theme::resolve(state.appearance);
     let ipc = state.ipc.snapshot();
     egui::Window::new("Disable systemwide correction")
-        .id(egui::Id::new("nf-systemwide-help"))
+        .id(egui::Id::unique("nf-systemwide-help"))
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -2173,8 +2215,7 @@ fn gradient_mesh(rect: Rect, radius: f32, top: Color32, bottom: Color32) -> egui
     let mut points = Vec::new();
     egui::epaint::tessellator::path::rounded_rectangle(
         &mut points,
-        rect,
-        egui::epaint::CornerRadiusF32::same(r),
+        egui::epaint::RoundedRect::new(rect, egui::epaint::CornerRadiusF32::same(r)),
     );
     let color_at = |y: f32| {
         crate::theme::mix(
@@ -2339,8 +2380,8 @@ mod glass_tests {
 mod tests {
     use std::collections::BTreeMap;
 
-    use nih_plug::context::PluginApi;
-    use nih_plug::prelude::{GuiContext, ParamPtr, PluginState};
+    use nice_plug::context::PluginApi;
+    use nice_plug::prelude::{GuiContextInner, ParamPtr, PluginState};
 
     use super::*;
     use crate::ipc::{IpcSnapshot, IpcStatus};
@@ -2348,13 +2389,9 @@ mod tests {
 
     struct DummyGui;
 
-    impl GuiContext for DummyGui {
+    impl GuiContextInner for DummyGui {
         fn plugin_api(&self) -> PluginApi {
             PluginApi::Clap
-        }
-
-        fn request_resize(&self) -> bool {
-            false
         }
 
         unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {}
@@ -2372,6 +2409,8 @@ mod tests {
         }
 
         fn set_state(&self, _state: PluginState) {}
+
+        fn request_restart(&self) {}
     }
 
     fn test_state() -> (EditorState, ProfileCommandReceiver) {
@@ -2385,7 +2424,7 @@ mod tests {
                 snapshot: Arc::new(Mutex::new(EditorSnapshot::default())),
                 control,
                 meter: Arc::new(MeterState::new()),
-                egui_state: EguiState::from_size(760, 480),
+                gui_context: None,
                 sample_rate: 48_000,
                 applied_appearance: appearance,
                 appearance,
@@ -2427,8 +2466,8 @@ mod tests {
         let ctx = egui::Context::default();
         ctx.set_fonts(fonts);
         let symbols = "\u{2192}\u{00B7}\u{2212}\u{2026}\u{00B1}\u{00D7}\u{2713}";
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            ctx.fonts(|fonts| {
+        let output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.fonts_mut(|fonts| {
                 for family in [FontFamily::Proportional, FontFamily::Monospace] {
                     let font_id = FontId::new(12.0, family.clone());
                     assert!(
@@ -2438,6 +2477,7 @@ mod tests {
                 }
             });
         });
+        output.drop_without_applying_deltas();
     }
 
     #[test]
@@ -2457,13 +2497,15 @@ mod tests {
                     .target_mode = EnumParam::new("Target", mode);
                 let snapshot = state.snapshot.lock().expect("snapshot").clone();
                 let ctx = egui::Context::default();
-                ctx.data_mut(|data| data.insert_temp(egui::Id::new("check-control-bounds"), true));
+                ctx.data_mut(|data| {
+                    data.insert_temp(egui::Id::unique("check-control-bounds"), true)
+                });
                 let input = egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
                     ..Default::default()
                 };
-                let output = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                let output = ctx.run_ui(input, |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
                         draw_panel(ui, &mut state, &setter, &snapshot);
                     });
                 });
@@ -2471,6 +2513,7 @@ mod tests {
                     !output.shapes.is_empty(),
                     "editor produced no shapes at {width}x{height}"
                 );
+                output.drop_without_applying_deltas();
             }
         }
     }
@@ -2542,11 +2585,12 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760.0, 480.0))),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 draw_target_column(ui, &mut state, &setter, &theme);
             });
         });
+        output.drop_without_applying_deltas();
         assert_eq!(state.target_mode_ui, TargetMode::Profile);
     }
 
@@ -2638,7 +2682,7 @@ mod tests {
         let ctx = egui::Context::default();
         state.apply_style(&ctx);
         // Plugins open dark by default.
-        assert!(ctx.style().visuals.dark_mode);
+        assert!(ctx.style_of(egui::Theme::Dark).visuals.dark_mode);
 
         state.set_appearance(AppearanceSettings {
             theme: ThemeMode::Light,
@@ -2646,7 +2690,7 @@ mod tests {
             contrast: 80.0,
         });
         state.apply_style_if_needed(&ctx);
-        assert!(!ctx.style().visuals.dark_mode);
+        assert!(!ctx.style_of(egui::Theme::Dark).visuals.dark_mode);
         assert_eq!(state.appearance.accent, crate::theme::AccentPreset::Teal);
         assert_eq!(state.appearance.contrast, 80.0);
     }
@@ -2669,12 +2713,13 @@ mod tests {
             )),
             ..Default::default()
         };
-        let output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
                 draw_panel(ui, &mut state, &setter, &snapshot);
             });
         });
         assert!(!output.shapes.is_empty());
+        output.drop_without_applying_deltas();
     }
 
     #[test]
@@ -2693,14 +2738,16 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760.0, 480.0))),
             ..Default::default()
         };
-        let output = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let output = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            egui::CentralPanel::default().show(ui, |ui| {
                 draw_panel(ui, &mut state, &setter, &snapshot);
             });
-            draw_appearance_window(ctx, &mut state);
-            draw_systemwide_help(ctx, &mut state);
+            draw_appearance_window(&ctx, &mut state);
+            draw_systemwide_help(&ctx, &mut state);
         });
         assert!(!output.shapes.is_empty());
+        output.drop_without_applying_deltas();
     }
 
     #[derive(Clone)]
@@ -2714,45 +2761,33 @@ mod tests {
         textures_delta: &egui::TexturesDelta,
         textures: &mut std::collections::HashMap<egui::TextureId, RasterTexture>,
     ) {
-        for (id, delta) in &textures_delta.set {
-            let (pixels, width, height) = match &delta.image {
-                egui::ImageData::Font(font) => {
-                    let pixels = font
-                        .pixels
-                        .iter()
-                        .map(|coverage| {
-                            let alpha = (coverage.clamp(0.0, 1.0) * 255.0).round() as u8;
-                            Color32::from_rgba_unmultiplied(255, 255, 255, alpha)
-                        })
-                        .collect();
-                    (pixels, font.size[0], font.size[1])
-                }
-                egui::ImageData::Color(image) => {
-                    (image.pixels.clone(), image.size[0], image.size[1])
-                }
-            };
-            if let Some(pos) = delta.pos {
-                if let Some(existing) = textures.get_mut(id) {
-                    for row in 0..height {
-                        for column in 0..width {
-                            let x = pos[0] + column;
-                            let y = pos[1] + row;
-                            if x < existing.width && y < existing.height {
-                                existing.pixels[y * existing.width + x] =
-                                    pixels[row * width + column];
+        for (id, deltas) in &textures_delta.set {
+            for delta in deltas {
+                let egui::ImageData::Color(image) = &delta.image;
+                let (pixels, width, height) = (image.pixels.clone(), image.size[0], image.size[1]);
+                if let Some(pos) = delta.pos {
+                    if let Some(existing) = textures.get_mut(id) {
+                        for row in 0..height {
+                            for column in 0..width {
+                                let x = pos[0] + column;
+                                let y = pos[1] + row;
+                                if x < existing.width && y < existing.height {
+                                    existing.pixels[y * existing.width + x] =
+                                        pixels[row * width + column];
+                                }
                             }
                         }
                     }
+                } else {
+                    textures.insert(
+                        *id,
+                        RasterTexture {
+                            width,
+                            height,
+                            pixels,
+                        },
+                    );
                 }
-            } else {
-                textures.insert(
-                    *id,
-                    RasterTexture {
-                        width,
-                        height,
-                        pixels,
-                    },
-                );
             }
         }
     }
@@ -2952,10 +2987,10 @@ mod tests {
         state.apply_style(&ctx);
         let mut rect = Rect::NOTHING;
         let mut value = 100.0_f32;
-        let output = ctx.run(egui::RawInput::default(), |ctx| {
+        let output = ctx.run_ui(egui::RawInput::default(), |ui| {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| {
+                .show(ui, |ui| {
                     rect = slider(
                         ui,
                         egui::Slider::new(&mut value, 0.0..=100.0).show_value(false),
@@ -2968,6 +3003,7 @@ mod tests {
             let right = clipped.shape.visual_bounding_rect().right();
             assert!(right <= rect.right() + 4.0, "{right} past {rect:?}");
         }
+        output.drop_without_applying_deltas();
     }
 
     #[test]
@@ -3009,10 +3045,10 @@ mod tests {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height))),
                     ..Default::default()
                 };
-                let output = ctx.run(input, |ctx| {
+                let mut output = ctx.run_ui(input, |ui| {
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE)
-                        .show(ctx, |ui| {
+                        .show(ui, |ui| {
                             draw_panel(ui, &mut state, &setter, &snapshot);
                         });
                 });
@@ -3034,6 +3070,7 @@ mod tests {
                 write_png(&path, pixel_width, pixel_height, &rgba);
                 assert!(path.is_file());
                 eprintln!("wrote {}", path.display());
+                output.textures_delta.clear();
             }
         }
     }

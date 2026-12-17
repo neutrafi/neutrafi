@@ -15,10 +15,10 @@
 //! derived and re-checked from the adjusted accent. The accent drives the
 //! result curve, switches and the knob arc; status colours never follow it.
 
-use nih_plug::prelude::Enum;
+use nice_plug::prelude::Enum;
 use serde::{Deserialize, Serialize};
 
-use nih_plug_egui::egui::Color32;
+use egui::Color32;
 
 /// Accent presets, matching `ACCENT_PRESETS` in `rust/ui/src/lib/theme.ts`.
 ///

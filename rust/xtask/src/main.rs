@@ -1,24 +1,24 @@
 //! `cargo xtask` entry point.
 //!
-//! NIH-plug's bundler always writes `com.nih-plug.<package>` as the macOS CLAP
-//! bundle identifier and a `1.0.0` version (it has no `bundler.toml` field for
-//! either yet). We fix both after bundling so the shipped bundle carries the
-//! Neutrafi identifier and the crate version, then re-sign it.
+//! nice-plug-xtask's bundler always writes `com.nice-plug.<package>` as the
+//! macOS CLAP bundle identifier and a `1.0.0` version (it has no `bundler.toml`
+//! field for either yet). We fix both after bundling so the shipped bundle
+//! carries the Neutrafi identifier and the crate version, then re-sign it.
 
 #[cfg(target_os = "macos")]
 const BUNDLE_NAME: &str = "Neutrafi Monitor Correction";
 #[cfg(target_os = "macos")]
 const BUNDLE_IDENTIFIER: &str = "com.neutrafi.monitor-correction";
 
-fn main() -> nih_plug_xtask::Result<()> {
+fn main() -> nice_plug_xtask::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    nih_plug_xtask::main_with_args("cargo xtask", args)?;
+    nice_plug_xtask::main_with_args("cargo xtask", args)?;
     fix_macos_bundle_metadata()?;
     Ok(())
 }
 
 #[cfg(target_os = "macos")]
-fn fix_macos_bundle_metadata() -> nih_plug_xtask::Result<()> {
+fn fix_macos_bundle_metadata() -> nice_plug_xtask::Result<()> {
     use std::fs;
     use std::path::Path;
     use std::process::Command;
@@ -32,7 +32,7 @@ fn fix_macos_bundle_metadata() -> nih_plug_xtask::Result<()> {
     let version = env!("CARGO_PKG_VERSION");
     let contents = fs::read_to_string(&plist)?;
     let contents = contents
-        .replace("com.nih-plug.nf-plugin", BUNDLE_IDENTIFIER)
+        .replace("com.nice-plug.nf-plugin", BUNDLE_IDENTIFIER)
         .replace(
             "<string>1.0.0</string>",
             &format!("<string>{version}</string>"),
@@ -54,6 +54,6 @@ fn fix_macos_bundle_metadata() -> nih_plug_xtask::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn fix_macos_bundle_metadata() -> nih_plug_xtask::Result<()> {
+fn fix_macos_bundle_metadata() -> nice_plug_xtask::Result<()> {
     Ok(())
 }

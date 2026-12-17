@@ -12,7 +12,7 @@
 
 use nf_profile::TargetRef;
 use nf_target::{TargetParams, TargetPreset};
-use nih_plug::prelude::Enum;
+use nice_plug::prelude::Enum;
 
 /// Which target curve the plugin should apply.
 #[derive(Enum, Debug, Default, PartialEq, Eq, Clone, Copy)]

@@ -1,6 +1,6 @@
 //! Neutrafi Monitor Correction.
 //!
-//! A stereo CLAP plugin built on [`nih_plug`]. It reuses the `nf-eq` filter
+//! A stereo CLAP plugin built on [`nice_plug`]. It reuses the `nf-eq` filter
 //! model and RBJ coefficients but keeps its own allocation-free filter state so
 //! the audio thread can reset state, flush denormals and survive non-finite
 //! input without touching the heap.
@@ -8,18 +8,19 @@
 //! # Why this crate exports CLAP only
 //!
 //! The plugin deliberately does **not** implement [`Vst3Plugin`] and does not
-//! call `nih_export_vst3!`. nih-plug's native VST3 wrapper depends on
-//! `vst3-sys` (GPL-3.0) and would add a second, separately tested VST3 surface.
-//! The shipping path is:
+//! call `nice_export_vst3!`. The shipping path keeps CLAP only and wraps it
+//! with clap-wrapper by choice, so VST3 and AUv2 stay one tested wrapper layer
+//! instead of a second native wrapper:
 //!
 //! ```text
-//! nf-plugin (CLAP, nih-plug ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)
+//! nf-plugin (CLAP, nice-plug ISC) -> clap-wrapper (MIT) -> VST3 SDK >= 3.8.0 (MIT) / AudioUnitSDK (Apache-2.0)
 //! ```
 //!
-//! The `nih_plug` dependency therefore disables default features (which would
-//! otherwise enable its VST3 wrapper and pull in `vst3-sys`). The VST3 and AU
-//! bundles are built from `rust/plugin-wrapper/CMakeLists.txt`, which wraps the
-//! produced `.clap`.
+//! The `nice-plug` dependency therefore disables default features (which
+//! would otherwise enable its VST3 feature and pull in `vst3-sys`) and enables
+//! only the editor and logging features it uses. The VST3 and AU bundles are
+//! built from `rust/plugin-wrapper/CMakeLists.txt`, which wraps the produced
+//! `.clap`.
 
 mod correction;
 mod editor;
@@ -38,7 +39,9 @@ mod theme;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use nih_plug::prelude::*;
+use nice_plug::editor::dpi::LogicalSize;
+use nice_plug::prelude::*;
+use nice_plug_egui::{EguiEditor, EguiEditorState, RepaintNotifier};
 
 use nf_correction::{triple_buffer, Consumer, Producer};
 use params::PluginParams;
@@ -54,7 +57,7 @@ pub use profile::{
     ProfileLoadError, ProfileMode, ProfileRuntimeState, ProfileSelection, ProfileStatus,
 };
 
-/// The nih-plug plugin instance.
+/// The nice-plug plugin instance.
 ///
 /// Real-time discipline: `process()` performs no allocation, deallocation,
 /// locking, logging or I/O. Profile files are read and converted to a
@@ -87,6 +90,10 @@ pub struct MonitorCorrection {
     /// Last latency reported to the host, so process() only calls
     /// set_latency_samples when the active bank changes it.
     reported_latency_samples: u32,
+    /// Shared editor size and state, created once per plugin instance.
+    egui_state: Arc<EguiEditorState>,
+    /// Realtime-safe repaint wake-up for the editor meter.
+    repaint_notifier: RepaintNotifier,
 }
 
 impl Default for MonitorCorrection {
@@ -100,6 +107,11 @@ impl Default for MonitorCorrection {
         let (profile_control, profile_commands) = profile_worker_channel();
         let snapshot = Arc::new(Mutex::new(EditorSnapshot::for_sample_rate(sample_rate)));
         let last_target = params.target_settings();
+        let editor_size = params.editor_state.size();
+        let egui_state = EguiEditorState::from_size(
+            LogicalSize::new(editor_size.0 as f32, editor_size.1 as f32),
+            1.0,
+        );
 
         Self {
             params,
@@ -115,6 +127,8 @@ impl Default for MonitorCorrection {
             last_target,
             sample_rate,
             reported_latency_samples: 0,
+            egui_state,
+            repaint_notifier: RepaintNotifier::new(),
         }
     }
 }
@@ -122,7 +136,7 @@ impl Default for MonitorCorrection {
 impl MonitorCorrection {
     /// Read-only profile status for the future editor (or diagnostics).
     ///
-    /// nih-plug does not expose arbitrary host-visible text parameters, so the
+    /// nice-plug does not expose arbitrary host-visible text parameters, so the
     /// profile name and warnings are published through this accessor for the
     /// future editor instead of a parameter.
     pub fn profile_status(&self) -> ProfileStatus {
@@ -153,7 +167,7 @@ impl MonitorCorrection {
     /// Ask the background worker to reload, starting it on first use.
     ///
     /// This runs on the control thread during `initialize()` (including the
-    /// re-initialize nih-plug performs after a state load). It never blocks on
+    /// re-initialize nice-plug performs after a state load). It never blocks on
     /// file I/O: the worker does the loading and publishes the bank when it is
     /// ready.
     fn refresh_profile(&mut self) {
@@ -163,7 +177,7 @@ impl MonitorCorrection {
             if worker.update(request) {
                 return;
             }
-            nih_plug::log::error!(
+            nice_plug::nice_error!(
                 "Neutrafi Monitor Correction: the profile loader stopped; keeping the last \
                  published correction"
             );
@@ -219,6 +233,7 @@ impl Plugin for MonitorCorrection {
     const SAMPLE_ACCURATE_AUTOMATION: bool = false;
     const HARD_REALTIME_ONLY: bool = false;
 
+    type Editor = EguiEditor<editor::EditorState>;
     type SysExMessage = ();
     type BackgroundTask = ();
 
@@ -226,21 +241,23 @@ impl Plugin for MonitorCorrection {
         self.params.clone()
     }
 
-    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Box<dyn Editor>> {
+    fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
         crate::editor::create_editor(
             Arc::clone(&self.params),
             Arc::clone(&self.snapshot),
             self.profile_control.clone(),
             self.sample_rate,
             self.processor.meter(),
+            Arc::clone(&self.egui_state),
+            self.repaint_notifier.clone(),
         )
     }
 
-    fn initialize(
+    fn activate(
         &mut self,
         _audio_io_layout: &AudioIOLayout,
         buffer_config: &BufferConfig,
-        context: &mut impl InitContext<Self>,
+        context: &mut impl ActivateContext<Self>,
     ) -> bool {
         self.sample_rate =
             (buffer_config.sample_rate.round() as u32).clamp(MIN_SAMPLE_RATE, MAX_SAMPLE_RATE);
@@ -251,7 +268,7 @@ impl Plugin for MonitorCorrection {
         // follows the active correction bank: zero without speaker delay.
         let latency_mode = self.params.latency_mode.value();
         if !latency_mode.is_implemented() {
-            nih_plug::log::warn!(
+            nice_plug::nice_warn!(
                 "Neutrafi Monitor Correction: {latency_mode:?} is reserved; using the zero-latency engine"
             );
         }
@@ -310,6 +327,7 @@ impl Plugin for MonitorCorrection {
         // are bit-exact pass-through, profiles use the level-matched
         // correction preamp and keep the tone stage running.
         self.processor.process_block(left, right, &settings);
+        self.repaint_notifier.request_repaint();
 
         ProcessStatus::Normal
     }
@@ -334,7 +352,7 @@ impl ClapPlugin for MonitorCorrection {
     ];
 }
 
-nih_export_clap!(MonitorCorrection);
+nice_export_clap!(MonitorCorrection);
 
 #[cfg(test)]
 mod tests {
