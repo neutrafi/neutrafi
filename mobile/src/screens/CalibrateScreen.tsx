@@ -89,6 +89,7 @@ export function CalibrateScreen() {
     mode,
     connection,
     snapshot,
+    resume,
     surveyView,
     guidance,
     remoteView,
@@ -165,7 +166,7 @@ export function CalibrateScreen() {
             color={accepted ? theme.signal.live : theme.signal.warning}
             ink={accepted ? theme.color.live : theme.color.warning}
           />
-          <Title style={{ fontSize: 24, lineHeight: 30, marginTop: 4 }}>{accepted ? `Point ${guidance?.pointIndex ?? ''} captured` : 'Point rejected'}</Title>
+          <Title style={{ fontSize: 24, lineHeight: 30, marginTop: 4 }}>{accepted ? (guidance ? `Point ${guidance.pointIndex} captured` : 'Point captured') : 'Point rejected'}</Title>
           <Meta>
             {accepted
               ? `SNR ${result.metrics.snrDb.toFixed(0)} dB · drift ${result.metrics.driftMs.toFixed(1)} ms`
@@ -209,21 +210,21 @@ export function CalibrateScreen() {
 
   if (surveyView === 'position' || surveyView === 'capturing') {
     const current = guidance?.nextPoint ?? null;
-    const total = guidance?.pointCount ?? 9;
-    const index = guidance?.pointIndex ?? 1;
+    const index = guidance?.pointIndex;
     const capturing = surveyView === 'capturing';
     const waiting = !captureRequest && !capturing;
-    const secondsLeft = Math.max(0, Math.ceil((100 - captureProgress) / 5) * 0.4);
-    const dbfs = guidance?.level?.dbfs ?? -18;
-    const clipping = guidance?.level?.clipping ?? false;
+    const secondsLeft = captureRequest
+      ? Math.max(0, Math.ceil((captureRequest.durationMs * (100 - captureProgress)) / 100000))
+      : null;
+    const level = guidance?.level;
     return (
       <Screen contentStyle={{ gap: 14 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Title>Calibrate</Title>
-          <Meta>{`Point ${index} of ${total}`}</Meta>
+          {guidance ? <Meta>{`Point ${guidance.pointIndex} of ${guidance.pointCount}`}</Meta> : null}
         </View>
         {resumeText ? <Meta>{resumeText}</Meta> : null}
-        <ProgressSegments index={index} count={total} />
+        {guidance ? <ProgressSegments index={guidance.pointIndex} count={guidance.pointCount} /> : null}
 
         {guidance && current ? (
           <TopDownMap
@@ -252,7 +253,7 @@ export function CalibrateScreen() {
         <Card style={{ gap: 8 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
             <View style={{ flex: 1 }}>
-              <SectionTitle>{capturing ? 'Hold the phone still' : guidance?.guidance.text ?? 'Move to the next point'}</SectionTitle>
+              <SectionTitle>{capturing ? 'Hold the phone still' : guidance?.guidance.text ?? 'Waiting for the desktop…'}</SectionTitle>
               <Body muted style={{ marginTop: 3, fontSize: 13, lineHeight: 18 }}>
                 {capturing ? 'Keep it at ear height until the sweep ends.' : 'Keep the mic at ear height and point it at the room.'}
               </Body>
@@ -267,8 +268,10 @@ export function CalibrateScreen() {
           <>
             <Card style={{ gap: 10 }}>
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Capturing point {index}</Text>
-                <Meta>{Math.max(0, Math.round(secondsLeft))} s left</Meta>
+                <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+                  {index !== undefined ? `Capturing point ${index}` : 'Capturing'}
+                </Text>
+                {secondsLeft !== null ? <Meta>{secondsLeft} s left</Meta> : null}
               </View>
               <Meter value={captureProgress / 100} accent height={8} />
               <Meta>{Math.round(captureProgress)} % · nothing leaves this network</Meta>
@@ -279,19 +282,19 @@ export function CalibrateScreen() {
         ) : (
           <>
             <Button label={waiting ? 'Preparing capture…' : 'Capture here'} height={52} onPress={beginCapture} disabled={waiting} />
-            <Meta style={{ textAlign: 'center' }}>Hold still for 8 seconds. Nothing leaves this network.</Meta>
+            <Meta style={{ textAlign: 'center' }}>Hold still while the sweep runs. Nothing leaves this network.</Meta>
           </>
         )}
 
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <MetricCard
             label="Mic level"
-            value={`${signed(dbfs)} dBFS`}
-            level={Math.min(1, Math.max(0, (dbfs + 60) / 60))}
-            note={clipping ? 'clipping' : 'in range'}
-            tone={clipping ? theme.color.danger : undefined}
+            value={level ? `${signed(level.dbfs)} dBFS` : '—'}
+            level={level ? Math.min(1, Math.max(0, (level.dbfs + 60) / 60)) : undefined}
+            note={level ? (level.clipping ? 'clipping' : 'in range') : undefined}
+            tone={level?.clipping ? theme.color.danger : undefined}
           />
-          <MetricCard label="SNR" value={`${guidance?.level?.snrDb ?? 42} dB`} note="quiet enough" />
+          <MetricCard label="SNR" value={level ? `${level.snrDb} dB` : '—'} note={level ? 'quiet enough' : undefined} />
         </View>
 
         <WarningCard title="Phone mics are not reference-grade">
@@ -303,12 +306,24 @@ export function CalibrateScreen() {
 
   // Consent (idle): the desktop has not asked this phone to join yet.
   const mic = micPermissionLabel(micPermission);
-  const canJoin = connection === 'connected';
+  const survey = snapshot.survey;
+  const surveyInfo = survey
+    ? { pointIndex: survey.pointIndex, pointCount: survey.pointCount, active: true }
+    : resume
+      ? { pointIndex: resume.pointIndex, pointCount: resume.pointCount, active: resume.active === true }
+      : null;
+  const surveyReady = surveyInfo?.active === true;
+  const canJoin = connection === 'connected' && surveyReady;
+  const output = snapshot.output;
+  const outputLine = output
+    ? `Connected to ${output.name} · ${Math.round(output.sampleRateHz / 1000)} kHz`
+    : null;
+  const localNetworkProven = mode === 'network' && connection === 'connected';
   return (
     <Screen>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
         <Title>Calibrate</Title>
-        <Meta>Point 1 of 9</Meta>
+        {surveyInfo ? <Meta>{`Point ${surveyInfo.pointIndex} of ${surveyInfo.pointCount}`}</Meta> : null}
       </View>
       {notice ? (
         <Pressable
@@ -321,7 +336,9 @@ export function CalibrateScreen() {
       ) : null}
       <Text style={{ color: theme.color.ink, fontSize: 22, lineHeight: 28, fontWeight: '600' }}>Use this phone as the mic</Text>
       <Body muted>
-        A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the points; this phone guides you and sends short captures.
+        {surveyReady
+          ? 'A desktop survey is ready. You can join it as a remote microphone. The desktop chooses the points; this phone guides you and sends short captures.'
+          : 'No measurement is running. Start one on the desktop, then join from here.'}
       </Body>
 
       <WarningCard title="Phone mics are not reference-grade">
@@ -331,22 +348,38 @@ export function CalibrateScreen() {
       <Card style={{ gap: 6 }}>
         <Eyebrow>Permissions</Eyebrow>
         <PermissionRow label="Microphone" value={mic.value} tone={mic.allowed ? theme.color.live : undefined} />
-        <Divider />
-        <PermissionRow label="Local network" value="Allowed" tone={theme.color.live} />
+        {localNetworkProven ? (
+          <>
+            <Divider />
+            <PermissionRow label="Local network" value="Allowed" tone={theme.color.live} />
+          </>
+        ) : null}
         <Divider />
         <PermissionRow label="Motion" value="Not required" />
       </Card>
 
       <Card style={{ gap: 8 }}>
         <Eyebrow>Desktop survey</Eyebrow>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <Dot color={theme.signal.live} />
-          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Studio room · point 1 of 9</Text>
-        </View>
-        <Meta>Connected to {snapshot.output?.name ?? 'Main Output'} · 2.1 ms</Meta>
-        <View style={{ marginTop: 4 }}>
-          <Meter value={1 / 9} accent />
-        </View>
+        {surveyInfo ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {surveyReady ? <Dot color={theme.signal.live} /> : null}
+              <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+                Point {surveyInfo.pointIndex} of {surveyInfo.pointCount}
+              </Text>
+            </View>
+            {outputLine ? <Meta>{outputLine}</Meta> : null}
+            {surveyReady ? (
+              <View style={{ marginTop: 4 }}>
+                <Meter value={surveyInfo.pointIndex / surveyInfo.pointCount} accent />
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
+            No measurement is running. Start one on the desktop, then join from here.
+          </Body>
+        )}
       </Card>
 
       <Footnote>Captures stay on this phone and your desktop. Nothing is uploaded.</Footnote>

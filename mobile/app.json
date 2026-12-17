@@ -10,9 +10,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.neutrafi.remote",
       "infoPlist": {
-        "NSCameraUsageDescription": "Neutrafi Remote uses the camera only to scan the pairing QR code from your Mac.",
+        "NSCameraUsageDescription": "Neutrafi Remote uses the camera only to scan the pairing QR code from your computer.",
         "NSMicrophoneUsageDescription": "Neutrafi Remote uses the phone microphone only while you join a room survey; captures stay on your local network.",
-        "NSLocalNetworkUsageDescription": "Neutrafi Remote connects to your Mac on the same Wi-Fi network. There is no cloud service.",
+        "NSLocalNetworkUsageDescription": "Neutrafi Remote connects to your computer on the same Wi-Fi network. There is no cloud service.",
         "NSBonjourServices": [
           "_neutrafi._tcp"
         ]
@@ -41,7 +41,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Neutrafi Remote to scan the pairing QR code from your Mac.",
+          "cameraPermission": "Allow Neutrafi Remote to scan the pairing QR code from your computer.",
           "microphonePermission": "Allow Neutrafi Remote to use the phone microphone during a room survey.",
           "recordAudioAndroid": false
         }
