@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The Android phone app now shows Offline at once when the desktop closes the connection (Remote turned off, the app quit). Before, it kept saying Connected for up to 20 seconds.
 - The phone now notices a lost connection: it shows Offline, stops a running capture or survey, clears held bypass and disables controls while offline. It reconnects automatically after 1, 2, 5, 10, then every 20 s in the foreground, at once on returning to the foreground or pressing Reconnect, and both sides keep quiet sockets alive with a 10 s ping and a 30 s silence timeout.
 - The protocol privacy section now says phone captures are deconvoluted and kept as impulse-response WAV and JSON files for 30 days, clearable in Settings, Privacy.
 - Settings Reconnect now connects again with the saved pairing instead of opening the pair screen, and the protocol panel says discovery is not built into the app; phone copy says desktop instead of Mac.

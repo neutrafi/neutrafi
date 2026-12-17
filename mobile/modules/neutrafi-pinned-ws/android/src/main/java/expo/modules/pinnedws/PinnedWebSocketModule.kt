@@ -239,6 +239,11 @@ private class PinnedSocket(
           onClose(error.message ?: "closed")
         }
 
+        // OkHttp reports onClosed only after this side has closed as well.
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+          webSocket.close(1000, null)
+        }
+
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
           onClose(reason.ifBlank { "closed" })
         }
