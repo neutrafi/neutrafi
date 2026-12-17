@@ -1,9 +1,9 @@
-import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useRef, useState } from 'react'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
-import { useTheme } from '../theme/ThemeProvider';
-import { alpha } from '../theme/tokens';
-import { glass, rimColor } from './ui';
+import { useTheme } from '../theme/ThemeProvider'
+import { alpha } from '../theme/tokens'
+import { glass, rimColor } from './ui'
 
 /** Six boxes backed by one hidden numeric input. */
 export function CodeInput({
@@ -11,14 +11,14 @@ export function CodeInput({
   onChange,
   autoFocus = false,
 }: {
-  value: string;
-  onChange: (next: string) => void;
-  autoFocus?: boolean;
+  value: string
+  onChange: (next: string) => void
+  autoFocus?: boolean
 }) {
-  const { theme } = useTheme();
-  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-  const [focused, setFocused] = useState(false);
-  const digits = value.padEnd(6, ' ').slice(0, 6).split('');
+  const { theme } = useTheme()
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null)
+  const [focused, setFocused] = useState(false)
+  const digits = value.padEnd(6, ' ').slice(0, 6).split('')
 
   return (
     <Pressable
@@ -27,7 +27,7 @@ export function CodeInput({
       style={styles.row}
     >
       {digits.map((digit, index) => {
-        const active = focused && index === Math.min(value.length, 5);
+        const active = focused && index === Math.min(value.length, 5)
         return (
           <View
             key={`digit-${index}`}
@@ -43,11 +43,19 @@ export function CodeInput({
                 : null,
             ]}
           >
-            <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 24, fontWeight: '500', fontVariant: ['tabular-nums'] }}>
+            <Text
+              style={{
+                color: theme.color.ink,
+                fontFamily: theme.font.sans,
+                fontSize: 24,
+                fontWeight: '500',
+                fontVariant: ['tabular-nums'],
+              }}
+            >
               {digit.trim()}
             </Text>
           </View>
-        );
+        )
       })}
       <TextInput
         ref={inputRef}
@@ -64,7 +72,7 @@ export function CodeInput({
         accessibilityLabel="Pairing code"
       />
     </Pressable>
-  );
+  )
 }
 
 const styles = StyleSheet.create({
@@ -87,4 +95,4 @@ const styles = StyleSheet.create({
     left: 0,
     bottom: 0,
   },
-});
+})

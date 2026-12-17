@@ -8,7 +8,7 @@
  *
  * See README.md "Development build with the real transport".
  */
-import { isNativeTransportAvailable } from './protocol/native';
+import { isNativeTransportAvailable } from './protocol/native'
 
 export type TransportMode = 'mock' | 'pinned'
 
@@ -19,7 +19,10 @@ export interface ResolvedTransport {
 }
 
 /** Decide the transport from the environment and the native module. */
-export function resolveTransport(env: string | undefined, nativeAvailable: boolean): ResolvedTransport {
+export function resolveTransport(
+  env: string | undefined,
+  nativeAvailable: boolean,
+): ResolvedTransport {
   if (env?.trim().toLowerCase() === 'mock') return { mode: 'mock', real: false }
   return { mode: 'pinned', real: nativeAvailable }
 }

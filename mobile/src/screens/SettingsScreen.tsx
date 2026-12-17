@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState } from 'react'
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
 
-import { BrandMark } from '../components/BrandMark';
+import { BrandMark } from '../components/BrandMark'
 import {
   backdrop,
   Body,
@@ -16,34 +16,40 @@ import {
   SectionTitle,
   StatusBadge,
   Title,
-} from '../components/ui';
-import { PROTOCOL_VERSION } from '../protocol/types';
-import { useApp } from '../state/AppState';
-import { useTheme } from '../theme/ThemeProvider';
-import { ACCENTS, DEFAULT_ACCENT, type AccentName } from '../theme/tokens';
+} from '../components/ui'
+import { PROTOCOL_VERSION } from '../protocol/types'
+import { useApp } from '../state/AppState'
+import { useTheme } from '../theme/ThemeProvider'
+import { ACCENTS, DEFAULT_ACCENT, type AccentName } from '../theme/tokens'
 
-const APP_VERSION = '1.0.0';
-const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[];
+const APP_VERSION = '1.0.0'
+const ACCENT_NAMES = Object.keys(ACCENTS) as AccentName[]
 
 function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
-  const { theme } = useTheme();
+  const { theme } = useTheme()
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={{ minHeight: 44, justifyContent: 'center' }}>
-      <Text style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600' }}>{label} →</Text>
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ minHeight: 44, justifyContent: 'center' }}
+    >
+      <Text style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600' }}>
+        {label} →
+      </Text>
     </Pressable>
-  );
+  )
 }
 
 export function SettingsScreen() {
-  const { theme, accentName, setAccent } = useTheme();
-  const { desktopName, connection, forget, reconnect, snapshot, notice, clearNotice } = useApp();
-  const [licencesOpen, setLicencesOpen] = useState(false);
-  const [protocolOpen, setProtocolOpen] = useState(false);
+  const { theme, accentName, setAccent } = useTheme()
+  const { desktopName, connection, forget, reconnect, snapshot, notice, clearNotice } = useApp()
+  const [licencesOpen, setLicencesOpen] = useState(false)
+  const [protocolOpen, setProtocolOpen] = useState(false)
 
   const forgetCopy =
     connection === 'connected'
       ? 'The pairing token and certificate pin will be deleted from this phone, and the desktop will forget this phone.'
-      : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.';
+      : 'The pairing token and certificate pin will be deleted from this phone. The desktop still lists this phone until you remove it there.'
 
   return (
     <Screen>
@@ -64,9 +70,16 @@ export function SettingsScreen() {
         <Divider />
         <View style={{ gap: 6 }}>
           <Eyebrow>Paired desktop</Eyebrow>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>{desktopName || 'Desktop'}</Text>
-            <StatusBadge label={connection === 'connected' ? 'Connected' : 'Offline'} tone={connection === 'connected' ? 'live' : 'neutral'} />
+          <View
+            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+          >
+            <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+              {desktopName || 'Desktop'}
+            </Text>
+            <StatusBadge
+              label={connection === 'connected' ? 'Connected' : 'Offline'}
+              tone={connection === 'connected' ? 'live' : 'neutral'}
+            />
           </View>
           <Meta>
             {snapshot?.output?.name ?? 'No output'} · local protocol v{PROTOCOL_VERSION}
@@ -106,9 +119,9 @@ export function SettingsScreen() {
         <SectionTitle>Appearance</SectionTitle>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           {ACCENT_NAMES.map((name) => {
-            const selected = name === accentName;
-            const color = ACCENTS[name][theme.mode][0];
-            const isDefault = name === DEFAULT_ACCENT;
+            const selected = name === accentName
+            const color = ACCENTS[name][theme.mode][0]
+            const isDefault = name === DEFAULT_ACCENT
             return (
               <Pressable
                 key={name}
@@ -129,7 +142,7 @@ export function SettingsScreen() {
                   }}
                 />
               </Pressable>
-            );
+            )
           })}
         </View>
         <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
@@ -142,8 +155,8 @@ export function SettingsScreen() {
         <Eyebrow>Licence</Eyebrow>
         <SectionTitle>MIT / Apache-2.0</SectionTitle>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop app stays AGPL-3.0-only. Design token values are reused from the
-          Neutrafi design system.
+          The companion is a separate MIT/Apache-2.0 client. It links no GPL DSP code; the desktop
+          app stays AGPL-3.0-only. Design token values are reused from the Neutrafi design system.
         </Body>
         <LinkRow label="Open source licences" onPress={() => setLicencesOpen(true)} />
       </Card>
@@ -152,7 +165,8 @@ export function SettingsScreen() {
         <Eyebrow>Protocol</Eyebrow>
         <SectionTitle>Local protocol v{PROTOCOL_VERSION}</SectionTitle>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          Versioned and documented. Local-network only: no cloud relay, no account, no telemetry. Pairing tokens stay on this phone.
+          Versioned and documented. Local-network only: no cloud relay, no account, no telemetry.
+          Pairing tokens stay on this phone.
         </Body>
         <LinkRow label="Read the protocol" onPress={() => setProtocolOpen(true)} />
       </Card>
@@ -160,19 +174,31 @@ export function SettingsScreen() {
       <Card tone="live" style={{ gap: 6 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Dot color={theme.signal.live} />
-          <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>No account · no telemetry · no uploads</Text>
+          <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
+            No account · no telemetry · no uploads
+          </Text>
         </View>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          The phone never processes or uploads desktop audio. App light and dark follow your phone; accent is set above.
+          The phone never processes or uploads desktop audio. App light and dark follow your phone;
+          accent is set above.
         </Body>
       </Card>
 
-      <Button label="Open source licences" variant="secondary" height={48} onPress={() => setLicencesOpen(true)} />
+      <Button
+        label="Open source licences"
+        variant="secondary"
+        height={48}
+        onPress={() => setLicencesOpen(true)}
+      />
       <Meta style={{ textAlign: 'center' }}>
         Neutrafi Remote {APP_VERSION} · local protocol v{PROTOCOL_VERSION}
       </Meta>
 
-      <Modal visible={licencesOpen} animationType="slide" onRequestClose={() => setLicencesOpen(false)}>
+      <Modal
+        visible={licencesOpen}
+        animationType="slide"
+        onRequestClose={() => setLicencesOpen(false)}
+      >
         <SafeAreaView style={[backdrop(theme), { flex: 1 }]}>
           <View style={{ padding: 20, paddingBottom: 8 }}>
             <Title style={{ fontSize: 24 }}>Licences</Title>
@@ -183,7 +209,9 @@ export function SettingsScreen() {
               <SectionTitle>Neutrafi Remote</SectionTitle>
               <Meta>MIT OR Apache-2.0</Meta>
               <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop Neutrafi app is licensed AGPL-3.0-only separately; this companion does not link or copy GPL code.
+                See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop
+                Neutrafi app is licensed AGPL-3.0-only separately; this companion does not link or
+                copy GPL code.
               </Body>
             </Card>
             <Card style={{ paddingVertical: 6 }}>
@@ -197,7 +225,14 @@ export function SettingsScreen() {
               ].map(([name, licence], index) => (
                 <View key={name}>
                   {index ? <Divider /> : null}
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', minHeight: 40, alignItems: 'center' }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      minHeight: 40,
+                      alignItems: 'center',
+                    }}
+                  >
                     <Text style={{ color: theme.color.ink, fontSize: 14 }}>{name}</Text>
                     <Meta>{licence}</Meta>
                   </View>
@@ -210,25 +245,31 @@ export function SettingsScreen() {
         </SafeAreaView>
       </Modal>
 
-      <Modal visible={protocolOpen} animationType="slide" onRequestClose={() => setProtocolOpen(false)}>
+      <Modal
+        visible={protocolOpen}
+        animationType="slide"
+        onRequestClose={() => setProtocolOpen(false)}
+      >
         <SafeAreaView style={[backdrop(theme), { flex: 1 }]}>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
             <Title style={{ fontSize: 24 }}>Local protocol v{PROTOCOL_VERSION}</Title>
             <Meta>neutrafi.remote · docs/protocol/LOCAL_PROTOCOL.md</Meta>
             <Body style={{ fontSize: 14, lineHeight: 21 }}>
-              Pairing is a QR code or manual address entry with the six-digit code; mDNS discovery is not built into this app yet. The
-              WebSocket transport is TLS with a pinned certificate fingerprint. Messages are JSON with a version, request ids and server
+              Pairing is a QR code or manual address entry with the six-digit code; mDNS discovery
+              is not built into this app yet. The WebSocket transport is TLS with a pinned
+              certificate fingerprint. Messages are JSON with a version, request ids and server
               events.
             </Body>
             <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
-              Control covers volume, mute, Correction, hold-to-bypass, profiles, outputs and state snapshots. Survey capture is 48 kHz mono f32 in chunks with
-              sequence numbers and SHA-256. There is no cloud, account or telemetry path.
+              Control covers volume, mute, Correction, hold-to-bypass, profiles, outputs and state
+              snapshots. Survey capture is 48 kHz mono f32 in chunks with sequence numbers and
+              SHA-256. There is no cloud, account or telemetry path.
             </Body>
             <Card style={{ gap: 6 }}>
               <Eyebrow>Privacy</Eyebrow>
               <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                LAN only. The phone never receives or processes desktop playback audio and never uploads captures. Captures travel phone → desktop for the
-                survey only.
+                LAN only. The phone never receives or processes desktop playback audio and never
+                uploads captures. Captures travel phone → desktop for the survey only.
               </Body>
             </Card>
             <Button label="Done" height={48} onPress={() => setProtocolOpen(false)} />
@@ -236,5 +277,5 @@ export function SettingsScreen() {
         </SafeAreaView>
       </Modal>
     </Screen>
-  );
+  )
 }

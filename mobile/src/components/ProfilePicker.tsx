@@ -1,16 +1,16 @@
-import React from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React from 'react'
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { useTheme } from '../theme/ThemeProvider';
-import { alpha } from '../theme/tokens';
-import { Body, Dot, glass, Meta, rimColor, SectionTitle } from './ui';
+import { useTheme } from '../theme/ThemeProvider'
+import { alpha } from '../theme/tokens'
+import { Body, Dot, glass, Meta, rimColor, SectionTitle } from './ui'
 
 export interface PickerRow {
-  id: string;
-  name: string;
-  detail: string;
-  active: boolean;
+  id: string
+  name: string
+  detail: string
+  active: boolean
 }
 
 export function ProfilePicker({
@@ -22,28 +22,41 @@ export function ProfilePicker({
   onClose,
   disabled = false,
 }: {
-  visible: boolean;
-  title: string;
-  subtitle?: string;
-  rows: PickerRow[];
-  onSelect: (id: string) => void;
-  onClose: () => void;
-  disabled?: boolean;
+  visible: boolean
+  title: string
+  subtitle?: string
+  rows: PickerRow[]
+  onSelect: (id: string) => void
+  onClose: () => void
+  disabled?: boolean
 }) {
-  const { theme } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { theme } = useTheme()
+  const insets = useSafeAreaInsets()
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <Pressable style={[styles.scrim, { backgroundColor: theme.color.scrim }]} onPress={onClose}>
         <Pressable
-          style={[glass(theme.glass.bar, theme.radius.sheet), styles.sheet, { marginBottom: Math.max(insets.bottom, 8) }]}
+          style={[
+            glass(theme.glass.bar, theme.radius.sheet),
+            styles.sheet,
+            { marginBottom: Math.max(insets.bottom, 8) },
+          ]}
           onPress={(event) => event.stopPropagation()}
         >
-          <View style={{ width: 38, height: 5, borderRadius: 2.5, backgroundColor: theme.color.borderStrong, alignSelf: 'center', marginBottom: 14 }} />
+          <View
+            style={{
+              width: 38,
+              height: 5,
+              borderRadius: 2.5,
+              backgroundColor: theme.color.borderStrong,
+              alignSelf: 'center',
+              marginBottom: 14,
+            }}
+          />
           <SectionTitle>{title}</SectionTitle>
           {subtitle ? <Meta style={{ marginTop: 4, marginBottom: 10 }}>{subtitle}</Meta> : null}
           {rows.map((row) => {
-            const active = row.active;
+            const active = row.active
             return (
               <Pressable
                 key={row.id}
@@ -52,9 +65,9 @@ export function ProfilePicker({
                 accessibilityState={{ selected: active, disabled }}
                 disabled={disabled}
                 onPress={() => {
-                  if (disabled) return;
-                  onSelect(row.id);
-                  onClose();
+                  if (disabled) return
+                  onSelect(row.id)
+                  onClose()
                 }}
                 style={[
                   {
@@ -67,7 +80,13 @@ export function ProfilePicker({
                     opacity: disabled ? 0.45 : 1,
                   },
                   active
-                    ? [glass(theme.glass.control, theme.radius.full), rimColor(theme.color.accent), { boxShadow: `${theme.glass.control.shadow}, 0px 4px 18px ${alpha(theme.color.accent, 0.22 * theme.glowK)}` }]
+                    ? [
+                        glass(theme.glass.control, theme.radius.full),
+                        rimColor(theme.color.accent),
+                        {
+                          boxShadow: `${theme.glass.control.shadow}, 0px 4px 18px ${alpha(theme.color.accent, 0.22 * theme.glowK)}`,
+                        },
+                      ]
                     : { borderRadius: theme.radius.full },
                 ]}
               >
@@ -76,20 +95,25 @@ export function ProfilePicker({
                   <Body style={{ fontWeight: '500' }}>{row.name}</Body>
                   <Meta>{row.detail}</Meta>
                 </View>
-                {active ? <Meta style={{ color: theme.color.accentInk, fontWeight: '600' }}>Active</Meta> : null}
+                {active ? (
+                  <Meta style={{ color: theme.color.accentInk, fontWeight: '600' }}>Active</Meta>
+                ) : null}
               </Pressable>
-            );
+            )
           })}
           <Pressable
             onPress={onClose}
-            style={[glass(theme.glass.control, theme.radius.full), { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 14 }]}
+            style={[
+              glass(theme.glass.control, theme.radius.full),
+              { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 14 },
+            ]}
           >
             <Text style={{ color: theme.color.ink, fontWeight: '600', fontSize: 15 }}>Cancel</Text>
           </Pressable>
         </Pressable>
       </Pressable>
     </Modal>
-  );
+  )
 }
 
 const styles = StyleSheet.create({
@@ -102,4 +126,4 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 24,
   },
-});
+})

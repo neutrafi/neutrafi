@@ -343,7 +343,9 @@ describe('NetworkSession mic stream', () => {
     await session.connect(pair)
     expect(transport.sent[0]).toMatchObject({
       type: 'hello',
-      payload: { capabilities: ['control', 'survey_mic', 'remote_actions', 'switch_output', 'mic_stream'] },
+      payload: {
+        capabilities: ['control', 'survey_mic', 'remote_actions', 'switch_output', 'mic_stream'],
+      },
     })
 
     transport.deliver(streamRequest('s-10', 3))

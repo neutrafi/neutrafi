@@ -6,11 +6,7 @@
  * the mock and keeps every chunk inside `maxChunkBytes` (§8.3, §11.1).
  */
 import { TRANSPORT_MODE } from '../config'
-import {
-  isNativeTransportAvailable,
-  recordPcmBase64,
-  stopPcmRecording,
-} from './native'
+import { isNativeTransportAvailable, recordPcmBase64, stopPcmRecording } from './native'
 import { decodeBase64 } from './pcm'
 import { float32ToBytes, pcmChunk } from './pcm'
 import { CAPTURE_SAMPLE_RATE_HZ } from './types'
@@ -80,10 +76,7 @@ export function float32FromBase64(base64: string): Float32Array {
 }
 
 /** Split captured samples into contiguous protocol chunks. */
-export function buildUploadChunks(
-  samples: Float32Array,
-  maxChunkBytes = 65_536,
-): UploadChunk[] {
+export function buildUploadChunks(samples: Float32Array, maxChunkBytes = 65_536): UploadChunk[] {
   if (samples.length === 0) return []
   const maxSamples = Math.max(1, Math.floor(maxChunkBytes / 4))
   const chunks: UploadChunk[] = []

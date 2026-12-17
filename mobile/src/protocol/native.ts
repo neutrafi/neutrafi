@@ -44,11 +44,7 @@ export function addPinnedListener<T>(event: string, handler: (payload: T) => voi
   return () => subscription.remove()
 }
 
-export function connectPinnedSocket(
-  id: string,
-  url: string,
-  fingerprint: string,
-): Promise<void> {
+export function connectPinnedSocket(id: string, url: string, fingerprint: string): Promise<void> {
   if (!nativeModule) {
     return Promise.reject(
       new Error('The pinned transport is not in this build. Use an Expo development build.'),

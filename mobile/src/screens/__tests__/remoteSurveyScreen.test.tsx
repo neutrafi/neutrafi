@@ -1,98 +1,104 @@
-import React, { act } from 'react';
-import { createRoot, type Root, type TestNode } from 'test-renderer';
+import React, { act } from 'react'
+import { createRoot, type Root, type TestNode } from 'test-renderer'
 
-import { themes } from '../../theme/tokens';
+import { themes } from '../../theme/tokens'
 import type {
   PositionUpdate,
   RemoteAction,
   RemoteActionId,
   RemoteView,
   RemoteViewId,
-} from '../../protocol/types';
-import { RemoteSurveyView } from '../RemoteSurveyScreen';
+} from '../../protocol/types'
+import { RemoteSurveyView } from '../RemoteSurveyScreen'
 
 // React act() wants to know it runs in a test environment.
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 
 interface Tree {
-  texts: string[];
-  labels: string[];
-  adjustables: string[];
+  texts: string[]
+  labels: string[]
+  adjustables: string[]
 }
 
 function flatten(node: TestNode, out: Tree): void {
   if (typeof node === 'string') {
-    out.texts.push(node);
-    return;
+    out.texts.push(node)
+    return
   }
-  const label = node.props.accessibilityLabel;
-  if (typeof label === 'string') out.labels.push(label);
+  const label = node.props.accessibilityLabel
+  if (typeof label === 'string') out.labels.push(label)
   if (node.props.accessibilityRole === 'adjustable' && typeof label === 'string') {
-    out.adjustables.push(label);
+    out.adjustables.push(label)
   }
-  for (const child of node.children) flatten(child, out);
+  for (const child of node.children) flatten(child, out)
 }
 
 function renderView(view: RemoteView, position?: PositionUpdate, captureProgress?: number) {
-  const root: Root = createRoot();
-  const sent: RemoteAction[] = [];
+  const root: Root = createRoot()
+  const sent: RemoteAction[] = []
   act(() => {
     root.render(
       <RemoteSurveyView
         view={view}
         position={position ?? null}
         onAction={(action) => {
-          sent.push(action);
+          sent.push(action)
         }}
         recording={captureProgress !== undefined}
         captureProgress={captureProgress}
       />,
-    );
-  });
-  const tree: Tree = { texts: [], labels: [], adjustables: [] };
-  for (const child of root.container.children) flatten(child, tree);
+    )
+  })
+  const tree: Tree = { texts: [], labels: [], adjustables: [] }
+  for (const child of root.container.children) flatten(child, tree)
   const press = (label: string) => {
-    const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, { includeSelf: true });
-    expect(target.length).toBeGreaterThan(0);
+    const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, {
+      includeSelf: true,
+    })
+    expect(target.length).toBeGreaterThan(0)
     // `onPress` lives on the Pressable fiber, not the host props.
-    let fiber = target[0].unstable_fiber;
+    let fiber = target[0].unstable_fiber
     while (fiber) {
-      const props = fiber.memoizedProps as { onPress?: () => void } | undefined;
+      const props = fiber.memoizedProps as { onPress?: () => void } | undefined
       if (props && typeof props.onPress === 'function') {
         act(() => {
-          props.onPress?.();
-        });
-        return;
+          props.onPress?.()
+        })
+        return
       }
-      fiber = fiber.return as typeof fiber;
+      fiber = fiber.return as typeof fiber
     }
-    throw new Error(`no onPress handler found for ${label}`);
-  };
+    throw new Error(`no onPress handler found for ${label}`)
+  }
   const adjust = (label: string, actionName: 'increment' | 'decrement') => {
-    const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, { includeSelf: true });
-    expect(target.length).toBeGreaterThan(0);
-    let fiber = target[0].unstable_fiber;
+    const target = root.container.queryAll((node) => node.props.accessibilityLabel === label, {
+      includeSelf: true,
+    })
+    expect(target.length).toBeGreaterThan(0)
+    let fiber = target[0].unstable_fiber
     while (fiber) {
       const props = fiber.memoizedProps as
         | { onAccessibilityAction?: (event: { nativeEvent: { actionName: string } }) => void }
-        | undefined;
+        | undefined
       if (props && typeof props.onAccessibilityAction === 'function') {
         act(() => {
-          props.onAccessibilityAction?.({ nativeEvent: { actionName } });
-        });
-        return;
+          props.onAccessibilityAction?.({ nativeEvent: { actionName } })
+        })
+        return
       }
-      fiber = fiber.return as typeof fiber;
+      fiber = fiber.return as typeof fiber
     }
-    throw new Error(`no onAccessibilityAction handler found for ${label}`);
-  };
+    throw new Error(`no onAccessibilityAction handler found for ${label}`)
+  }
   const dotColor = (testID: string): string | undefined => {
-    const target = root.container.queryAll((node) => node.props.testID === testID, { includeSelf: true });
-    expect(target.length).toBeGreaterThan(0);
-    const style = target[0].props.style as Record<string, unknown> | undefined;
-    return typeof style?.backgroundColor === 'string' ? style.backgroundColor : undefined;
-  };
-  return { ...tree, sent, press, adjust, dotColor };
+    const target = root.container.queryAll((node) => node.props.testID === testID, {
+      includeSelf: true,
+    })
+    expect(target.length).toBeGreaterThan(0)
+    const style = target[0].props.style as Record<string, unknown> | undefined
+    return typeof style?.backgroundColor === 'string' ? style.backgroundColor : undefined
+  }
+  return { ...tree, sent, press, adjust, dotColor }
 }
 
 function viewOf(
@@ -101,7 +107,7 @@ function viewOf(
   actions: RemoteActionId[] = [],
   revision = 4,
 ): RemoteView {
-  return { surveyId: 'srv_1', revision, view, actions, data };
+  return { surveyId: 'srv_1', revision, view, actions, data }
 }
 
 const dot: PositionUpdate = {
@@ -111,7 +117,7 @@ const dot: PositionUpdate = {
   uncertaintyM: 0.08,
   tracking: 'ok',
   still: false,
-};
+}
 
 describe('remote survey screens', () => {
   test('setup_confirm draws the rows and Confirm', () => {
@@ -131,14 +137,14 @@ describe('remote survey screens', () => {
         },
         ['confirm_setup'],
       ),
-    );
-    expect(screen.texts).toContain('Calibrate');
-    expect(screen.texts).toContain('Confirm your setup');
-    expect(screen.texts).toContain('Found automatically.');
-    expect(screen.texts).toContain('iPhone 15 Pro');
-    expect(screen.texts).toContain('Audient iD14');
-    expect(screen.labels).toContain('Confirm');
-  });
+    )
+    expect(screen.texts).toContain('Calibrate')
+    expect(screen.texts).toContain('Confirm your setup')
+    expect(screen.texts).toContain('Found automatically.')
+    expect(screen.texts).toContain('iPhone 15 Pro')
+    expect(screen.texts).toContain('Audient iD14')
+    expect(screen.labels).toContain('Confirm')
+  })
 
   test('speakers draws per-side state, spacing and Retry', () => {
     const screen = renderView(
@@ -155,14 +161,14 @@ describe('remote survey screens', () => {
         },
         ['retry'],
       ),
-    );
-    expect(screen.texts).toContain('Find your speakers');
-    expect(screen.texts).toContain('Found');
-    expect(screen.texts).toContain('Listening…');
-    expect(screen.texts).toContain('Speakers are 2.00 m apart');
-    expect(screen.labels).toContain('Retry');
-    expect(screen.labels).toContain('Speaker illustration, asking about the right speaker');
-  });
+    )
+    expect(screen.texts).toContain('Find your speakers')
+    expect(screen.texts).toContain('Found')
+    expect(screen.texts).toContain('Listening…')
+    expect(screen.texts).toContain('Speakers are 2.00 m apart')
+    expect(screen.labels).toContain('Retry')
+    expect(screen.labels).toContain('Speaker illustration, asking about the right speaker')
+  })
 
   test('levels draws the prompt, the meter and Test again', () => {
     const screen = renderView(
@@ -176,13 +182,13 @@ describe('remote survey screens', () => {
         },
         ['retry'],
       ),
-    );
-    expect(screen.texts).toContain('Turn the speakers up a little');
-    expect(screen.texts).toContain('The test was too quiet to measure the bass.');
-    expect(screen.texts).toContain('−38 dBFS');
-    expect(screen.labels).toContain('Test again');
-    expect(screen.labels).not.toContain('Retry');
-  });
+    )
+    expect(screen.texts).toContain('Turn the speakers up a little')
+    expect(screen.texts).toContain('The test was too quiet to measure the bass.')
+    expect(screen.texts).toContain('−38 dBFS')
+    expect(screen.labels).toContain('Test again')
+    expect(screen.labels).not.toContain('Retry')
+  })
 
   test('area draws the two choices and tapping one sends choose_area', () => {
     const screen = renderView(
@@ -207,20 +213,24 @@ describe('remote survey screens', () => {
         },
         ['choose_area'],
       ),
-    );
-    expect(screen.texts).toContain('Just my seat');
-    expect(screen.texts).toContain('Whole sofa');
-    screen.press('Whole sofa');
+    )
+    expect(screen.texts).toContain('Just my seat')
+    expect(screen.texts).toContain('Whole sofa')
+    screen.press('Whole sofa')
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'choose_area', value: { area: 'sofa' } },
-    ]);
-  });
+    ])
+  })
 
   test('measure shows how far the recording is while the phone records', () => {
-    const view = viewOf('measure', { title: 'Measure', status: 'Hold still…', spots: { captured: 2, max: 15 }, rings: [] }, []);
-    expect(renderView(view, undefined, 42).texts).toContain('Recording · 42 %');
-    expect(renderView(view).texts.some((text) => text.startsWith('Recording'))).toBe(false);
-  });
+    const view = viewOf(
+      'measure',
+      { title: 'Measure', status: 'Hold still…', spots: { captured: 2, max: 15 }, rings: [] },
+      [],
+    )
+    expect(renderView(view, undefined, 42).texts).toContain('Recording · 42 %')
+    expect(renderView(view).texts.some((text) => text.startsWith('Recording'))).toBe(false)
+  })
 
   test('measure uses the warning colour for the status dot in the retry state', () => {
     const data = {
@@ -229,14 +239,14 @@ describe('remote survey screens', () => {
       status: 'Spot 6 did not measure cleanly',
       spots: { captured: 5, max: 15 },
       rings: [],
-    };
-    const normal = renderView(viewOf('measure', data, ['skip']), dot);
-    const retry = renderView(viewOf('measure', data, ['retry', 'skip']), dot);
-    expect(normal.dotColor('measure-status-dot')).not.toBe(retry.dotColor('measure-status-dot'));
+    }
+    const normal = renderView(viewOf('measure', data, ['skip']), dot)
+    const retry = renderView(viewOf('measure', data, ['retry', 'skip']), dot)
+    expect(normal.dotColor('measure-status-dot')).not.toBe(retry.dotColor('measure-status-dot'))
     expect([themes.light.signal.warning, themes.dark.signal.warning]).toContain(
       retry.dotColor('measure-status-dot'),
-    );
-  });
+    )
+  })
 
   test('measure draws the map, status, spots counter and the offered buttons', () => {
     const screen = renderView(
@@ -257,17 +267,17 @@ describe('remote survey screens', () => {
         ['skip', 'stop_here'],
       ),
       dot,
-    );
-    expect(screen.texts).toContain('Move to a glowing ring. Hold still inside it to measure.');
-    expect(screen.texts).toContain('Results settling: 0.4 dB change');
-    expect(screen.texts).toContain('5 of up to 15 spots');
-    expect(screen.labels).toContain('Skip spot');
-    expect(screen.labels).toContain('Stop here');
-    expect(screen.labels).not.toContain('Retry');
-    expect(screen.labels).not.toContain('Capture');
-    screen.press('Stop here');
-    expect(screen.sent).toEqual([{ surveyId: 'srv_1', revision: 4, action: 'stop_here' }]);
-  });
+    )
+    expect(screen.texts).toContain('Move to a glowing ring. Hold still inside it to measure.')
+    expect(screen.texts).toContain('Results settling: 0.4 dB change')
+    expect(screen.texts).toContain('5 of up to 15 spots')
+    expect(screen.labels).toContain('Skip spot')
+    expect(screen.labels).toContain('Stop here')
+    expect(screen.labels).not.toContain('Retry')
+    expect(screen.labels).not.toContain('Capture')
+    screen.press('Stop here')
+    expect(screen.sent).toEqual([{ surveyId: 'srv_1', revision: 4, action: 'stop_here' }])
+  })
 
   test('results draws the lines and Remove per spot, Left out for excluded', () => {
     const screen = renderView(
@@ -285,18 +295,18 @@ describe('remote survey screens', () => {
         },
         ['remove_spot'],
       ),
-    );
-    expect(screen.texts).toContain('7 spots measured');
-    expect(screen.texts).toContain('Spot 1 · seat');
-    expect(screen.texts).toContain('Left out');
-    expect(screen.labels).toContain('Remove Spot 1 · seat');
-    expect(screen.labels).toContain('Remove Spot 2');
-    expect(screen.labels).not.toContain('Remove Spot 4');
-    screen.press('Remove Spot 2');
+    )
+    expect(screen.texts).toContain('7 spots measured')
+    expect(screen.texts).toContain('Spot 1 · seat')
+    expect(screen.texts).toContain('Left out')
+    expect(screen.labels).toContain('Remove Spot 1 · seat')
+    expect(screen.labels).toContain('Remove Spot 2')
+    expect(screen.labels).not.toContain('Remove Spot 4')
+    screen.press('Remove Spot 2')
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'remove_spot', value: { pointId: 'pt_2' } },
-    ]);
-  });
+    ])
+  })
 
   test('target draws the cards, fine-tune steppers and add-on toggles', () => {
     const screen = renderView(
@@ -327,50 +337,50 @@ describe('remote survey screens', () => {
         },
         ['pick_target', 'fine_tune', 'set_addon'],
       ),
-    );
-    expect(screen.texts).toContain('Living-room warm');
-    expect(screen.texts).toContain('Saved targets');
-    screen.press('Late evening');
+    )
+    expect(screen.texts).toContain('Living-room warm')
+    expect(screen.texts).toContain('Saved targets')
+    screen.press('Late evening')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'pick_target',
       value: { targetId: 'saved:1' },
-    });
-    expect(screen.texts).toContain('+1.0 dB');
-    expect(screen.texts).toContain('0.0 dB');
-    expect(screen.texts).toContain('Night');
-    expect(screen.texts).toContain('Dialogue');
-    expect(screen.adjustables).toEqual(['Bass', 'Treble']);
-    screen.adjust('Bass', 'increment');
+    })
+    expect(screen.texts).toContain('+1.0 dB')
+    expect(screen.texts).toContain('0.0 dB')
+    expect(screen.texts).toContain('Night')
+    expect(screen.texts).toContain('Dialogue')
+    expect(screen.adjustables).toEqual(['Bass', 'Treble'])
+    screen.adjust('Bass', 'increment')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'fine_tune',
       value: { bassDb: 1.5, trebleDb: 0 },
-    });
-    screen.adjust('Treble', 'decrement');
+    })
+    screen.adjust('Treble', 'decrement')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'fine_tune',
       value: { bassDb: 1, trebleDb: -0.5 },
-    });
-    screen.press('Dialogue');
+    })
+    screen.press('Dialogue')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'set_addon',
       value: { addon: 'dialogue', enabled: true },
-    });
-    screen.press('Natural slope');
+    })
+    screen.press('Natural slope')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'pick_target',
       value: { targetId: 'natural_slope' },
-    });
-  });
+    })
+  })
 
   test('strength draws the choices and the range note when sent', () => {
     const screen = renderView(
@@ -379,26 +389,38 @@ describe('remote survey screens', () => {
         {
           title: 'Correction strength',
           choices: [
-            { strength: 'gentle', label: 'Gentle', description: 'Light correction for a soft touch.' },
-            { strength: 'normal', label: 'Normal', description: 'The usual correction for this room.' },
-            { strength: 'strong', label: 'Strong', description: 'Maximum correction for a dull room.' },
+            {
+              strength: 'gentle',
+              label: 'Gentle',
+              description: 'Light correction for a soft touch.',
+            },
+            {
+              strength: 'normal',
+              label: 'Normal',
+              description: 'The usual correction for this room.',
+            },
+            {
+              strength: 'strong',
+              label: 'Strong',
+              description: 'Maximum correction for a dull room.',
+            },
           ],
           selected: 'normal',
           rangeNote: 'This phone is not in the comparison list.',
         },
         ['set_strength', 'continue'],
       ),
-    );
-    expect(screen.texts).toContain('Gentle');
-    expect(screen.texts).toContain('Strong');
-    expect(screen.texts).toContain('This phone is not in the comparison list.');
-    screen.press('Strong');
-    screen.press('Continue');
+    )
+    expect(screen.texts).toContain('Gentle')
+    expect(screen.texts).toContain('Strong')
+    expect(screen.texts).toContain('This phone is not in the comparison list.')
+    screen.press('Strong')
+    screen.press('Continue')
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'set_strength', value: { strength: 'strong' } },
       { surveyId: 'srv_1', revision: 4, action: 'continue' },
-    ]);
-  });
+    ])
+  })
 
   test('listen draws the A/B toggle and Apply', () => {
     const screen = renderView(
@@ -412,17 +434,17 @@ describe('remote survey screens', () => {
         },
         ['ab_select', 'apply'],
       ),
-    );
-    expect(screen.texts).toContain('Levels matched (−1.8 dB)');
-    expect(screen.texts).toContain('Before');
-    expect(screen.texts).toContain('After');
-    expect(screen.labels).toContain('Apply');
-    expect(screen.labels).not.toContain('I prefer X');
-    screen.press('Before');
+    )
+    expect(screen.texts).toContain('Levels matched (−1.8 dB)')
+    expect(screen.texts).toContain('Before')
+    expect(screen.texts).toContain('After')
+    expect(screen.labels).toContain('Apply')
+    expect(screen.labels).not.toContain('I prefer X')
+    screen.press('Before')
     expect(screen.sent).toEqual([
       { surveyId: 'srv_1', revision: 4, action: 'ab_select', value: { side: 'a' } },
-    ]);
-  });
+    ])
+  })
 
   test('listen with a blind trial draws the round count and the answers', () => {
     const screen = renderView(
@@ -437,18 +459,18 @@ describe('remote survey screens', () => {
         },
         ['ab_select', 'blind_answer'],
       ),
-    );
-    expect(screen.texts).toContain('Round 2 of 5');
-    expect(screen.labels).toContain('I prefer X');
-    expect(screen.labels).toContain('I prefer Y');
-    screen.press('I prefer Y');
+    )
+    expect(screen.texts).toContain('Round 2 of 5')
+    expect(screen.labels).toContain('I prefer X')
+    expect(screen.labels).toContain('I prefer Y')
+    screen.press('I prefer Y')
     expect(screen.sent).toContainEqual({
       surveyId: 'srv_1',
       revision: 4,
       action: 'blind_answer',
       value: { trialId: 'trial_2', answer: 'y' },
-    });
-  });
+    })
+  })
 
   test('apply draws the status steps and no buttons while it runs', () => {
     const screen = renderView(
@@ -457,12 +479,12 @@ describe('remote survey screens', () => {
         body: 'Hold the phone at your main seat. One sweep plays through the new filter.',
         status: 'verifying',
       }),
-    );
-    expect(screen.texts).toContain('Saving');
-    expect(screen.texts).toContain('Activating');
-    expect(screen.texts).toContain('Verifying at the seat');
-    expect(screen.labels).toEqual([]);
-  });
+    )
+    expect(screen.texts).toContain('Saving')
+    expect(screen.texts).toContain('Activating')
+    expect(screen.texts).toContain('Verifying at the seat')
+    expect(screen.labels).toEqual([])
+  })
 
   test('apply with status worse offers Keep previous filter and Use new filter', () => {
     const screen = renderView(
@@ -475,14 +497,14 @@ describe('remote survey screens', () => {
         },
         ['keep_previous', 'apply'],
       ),
-    );
-    expect(screen.texts).toContain('Fail');
-    expect(screen.labels).toContain('Keep previous filter');
-    expect(screen.labels).toContain('Use new filter');
-    expect(screen.labels).not.toContain('Apply');
-    screen.press('Keep previous filter');
-    expect(screen.sent).toEqual([{ surveyId: 'srv_1', revision: 4, action: 'keep_previous' }]);
-  });
+    )
+    expect(screen.texts).toContain('Fail')
+    expect(screen.labels).toContain('Keep previous filter')
+    expect(screen.labels).toContain('Use new filter')
+    expect(screen.labels).not.toContain('Apply')
+    screen.press('Keep previous filter')
+    expect(screen.sent).toEqual([{ surveyId: 'srv_1', revision: 4, action: 'keep_previous' }])
+  })
 
   test('done draws the closing copy and no buttons', () => {
     const screen = renderView(
@@ -490,11 +512,11 @@ describe('remote survey screens', () => {
         title: 'All set',
         body: 'Correction is on for Studio room. Next reminder in 3 months.',
       }),
-    );
-    expect(screen.texts).toContain('All set');
-    expect(screen.texts).toContain('Correction is on for Studio room. Next reminder in 3 months.');
-    expect(screen.labels).toEqual([]);
-  });
+    )
+    expect(screen.texts).toContain('All set')
+    expect(screen.texts).toContain('Correction is on for Studio room. Next reminder in 3 months.')
+    expect(screen.labels).toEqual([])
+  })
 
   test('error draws the desktop message and no buttons', () => {
     const screen = renderView(
@@ -502,9 +524,11 @@ describe('remote survey screens', () => {
         title: 'Measuring paused',
         body: 'Audient iD14 disconnected. Reconnect it to go on. Measured spots are saved.',
       }),
-    );
-    expect(screen.texts).toContain('Measuring paused');
-    expect(screen.texts).toContain('Audient iD14 disconnected. Reconnect it to go on. Measured spots are saved.');
-    expect(screen.labels).toEqual([]);
-  });
-});
+    )
+    expect(screen.texts).toContain('Measuring paused')
+    expect(screen.texts).toContain(
+      'Audient iD14 disconnected. Reconnect it to go on. Measured spots are saved.',
+    )
+    expect(screen.labels).toEqual([])
+  })
+})

@@ -3,27 +3,28 @@
  * next ring (CALIBRATION_WORKFLOW §4). Positions guide only; the tick never
  * starts or weights a capture.
  */
-import * as Haptics from 'expo-haptics';
+import * as Haptics from 'expo-haptics'
 
 export interface TickDot {
-  xM: number;
-  yM: number;
-  tracking?: string;
+  xM: number
+  yM: number
+  tracking?: string
 }
 
 export interface TickRing {
-  xM: number;
-  yM: number;
-  radiusM: number;
-  state: 'next' | 'todo' | 'done';
+  xM: number
+  yM: number
+  radiusM: number
+  state: 'next' | 'todo' | 'done'
 }
 
 /** Whether a tracked dot sits inside one of the next rings. */
 export function insideNextRing(dot: TickDot | null, rings: readonly TickRing[]): boolean {
-  if (!dot || dot.tracking !== 'ok') return false;
+  if (!dot || dot.tracking !== 'ok') return false
   return rings.some(
-    (ring) => ring.state === 'next' && Math.hypot(dot.xM - ring.xM, dot.yM - ring.yM) <= ring.radiusM,
-  );
+    (ring) =>
+      ring.state === 'next' && Math.hypot(dot.xM - ring.xM, dot.yM - ring.yM) <= ring.radiusM,
+  )
 }
 
 /**
@@ -31,10 +32,10 @@ export function insideNextRing(dot: TickDot | null, rings: readonly TickRing[]):
  * because the motor would be heard in the sweep.
  */
 export function shouldTick(wasInside: boolean, inside: boolean, recording: boolean): boolean {
-  return inside && !wasInside && !recording;
+  return inside && !wasInside && !recording
 }
 
 /** One light tick; a phone without haptics stays silent. */
 export function tick(): void {
-  Haptics.selectionAsync().catch(() => {});
+  Haptics.selectionAsync().catch(() => {})
 }

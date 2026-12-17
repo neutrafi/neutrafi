@@ -11,12 +11,7 @@ import { Platform } from 'react-native'
 import { REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
 import { captureReadyMessage, encodeMessage, makeMessage } from './messages'
-import {
-  MOCK_DESKTOP_NAME,
-  MOCK_PAIRING_TOKEN,
-  MOCK_SESSION_TOKEN,
-  MockServer,
-} from './mockServer'
+import { MOCK_DESKTOP_NAME, MOCK_PAIRING_TOKEN, MOCK_SESSION_TOKEN, MockServer } from './mockServer'
 import { PinnedWebSocketTransport } from './pinnedTransport'
 import { phoneName } from './deviceName'
 import { assertLocalHost } from './pairing'
@@ -199,7 +194,8 @@ export class NetworkSession implements RemoteSession {
     })
     this.closeUnsubscribe = client.onClose((reason) => this.handleClosed(client, reason))
     this.streamUnsubscribe =
-      transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ?? null
+      transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ??
+      null
 
     const capabilities: Capability[] = ['control', 'survey_mic', 'remote_actions', 'switch_output']
     if (transport.canStreamMic?.()) capabilities.push('mic_stream')

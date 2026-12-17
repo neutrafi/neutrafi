@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+import React, { useEffect, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import Svg, { Path } from 'react-native-svg'
 
-import { ProfilePicker } from '../components/ProfilePicker';
-import { VolumeKnob } from '../components/VolumeKnob';
+import { ProfilePicker } from '../components/ProfilePicker'
+import { VolumeKnob } from '../components/VolumeKnob'
 import {
   Body,
   Button,
@@ -18,23 +18,27 @@ import {
   tinted,
   Title,
   Toggle,
-} from '../components/ui';
-import { useApp } from '../state/AppState';
-import { useTheme } from '../theme/ThemeProvider';
+} from '../components/ui'
+import { useApp } from '../state/AppState'
+import { useTheme } from '../theme/ThemeProvider'
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
 // Re-copy a path when its icon changes.
-const SETTINGS = 'M11.916 2.962C12.458 2.013 13.365 1.62 14.428 1.867C15.494 2.129 16.122 2.891 16.174 3.978L16.184 4.279C16.205 4.736 16.384 5.069 16.76 5.339L16.877 5.429C17.232 5.688 17.604 5.754 18.051 5.628L18.357 5.551C19.392 5.266 20.313 5.626 20.884 6.55C21.456 7.485 21.362 8.471 20.627 9.279L20.413 9.503C20.111 9.834 20.002 10.2 20.074 10.665L20.091 10.753C20.166 11.237 20.382 11.548 20.789 11.777L21.037 11.916C21.986 12.458 22.38 13.365 22.132 14.428C21.871 15.494 21.108 16.122 20.021 16.174L19.72 16.184C19.263 16.205 18.93 16.384 18.66 16.76L18.57 16.877C18.312 17.232 18.245 17.604 18.372 18.051L18.448 18.357C18.733 19.392 18.373 20.313 17.45 20.884C16.514 21.456 15.528 21.362 14.721 20.627L14.496 20.413C14.165 20.111 13.799 20.002 13.334 20.074L13.246 20.091C12.763 20.166 12.451 20.382 12.222 20.789L12.083 21.037C11.541 21.986 10.634 22.38 9.571 22.132C8.505 21.871 7.877 21.108 7.826 20.021L7.815 19.72C7.794 19.263 7.615 18.93 7.239 18.66L7.122 18.57C6.767 18.312 6.396 18.245 5.948 18.372L5.642 18.448C4.607 18.733 3.686 18.373 3.115 17.45C2.544 16.514 2.637 15.528 3.373 14.721L3.586 14.496C3.888 14.165 3.997 13.799 3.925 13.334L3.909 13.246C3.833 12.763 3.617 12.451 3.211 12.222L2.962 12.083C2.013 11.541 1.62 10.634 1.867 9.571C2.129 8.505 2.891 7.877 3.978 7.826L4.279 7.815C4.736 7.794 5.069 7.615 5.339 7.239L5.429 7.122C5.688 6.767 5.754 6.396 5.628 5.948L5.551 5.642C5.266 4.607 5.626 3.686 6.55 3.115C7.485 2.544 8.471 2.637 9.279 3.373L9.503 3.586C9.834 3.888 10.2 3.997 10.665 3.925L10.753 3.909L10.775 3.905C11.237 3.833 11.548 3.617 11.777 3.211L11.916 2.962ZM12 8.125C9.86 8.125 8.125 9.86 8.125 12C8.125 14.14 9.86 15.875 12 15.875C14.14 15.875 15.875 14.14 15.875 12C15.875 9.86 14.14 8.125 12 8.125Z';
-const VOLUME = 'M10.613 4.773C11.143 4.417 11.824 4.374 12.395 4.659C12.966 4.945 13.34 5.516 13.374 6.153L13.375 17.8C13.34 18.483 12.966 19.054 12.395 19.34C11.824 19.625 11.143 19.582 10.613 19.226C10.585 19.207 10.558 19.187 10.532 19.165L6.677 15.875L4.5 15.875C3.464 15.875 2.625 15.035 2.625 14L2.625 10C2.625 8.964 3.464 8.125 4.5 8.125L6.677 8.125L10.532 4.834C10.558 4.812 10.585 4.792 10.613 4.773ZM17.541 6.045C17.93 5.653 18.563 5.651 18.955 6.04L18.955 6.04C20.542 7.617 21.435 9.762 21.435 12C21.435 14.237 20.542 16.382 18.955 17.959C18.563 18.348 17.93 18.346 17.541 17.954C17.151 17.562 17.153 16.929 17.545 16.54C18.755 15.339 19.435 13.704 19.435 12C19.435 10.295 18.755 8.66 17.545 7.459C17.153 7.07 17.151 6.437 17.541 6.045ZM15.045 8.54C15.436 8.151 16.07 8.153 16.459 8.544C18.36 10.456 18.36 13.543 16.459 15.455C16.07 15.846 15.436 15.848 15.045 15.459C14.653 15.069 14.651 14.436 15.041 14.044C16.166 12.913 16.166 11.086 15.041 9.955C14.651 9.563 14.653 8.93 15.045 8.54Z';
-const MUTE = 'M10.613 4.773C11.143 4.417 11.824 4.374 12.395 4.659C12.966 4.945 13.34 5.516 13.374 6.153L13.375 17.8C13.34 18.483 12.966 19.054 12.395 19.34C11.824 19.625 11.143 19.582 10.613 19.226C10.585 19.207 10.558 19.187 10.532 19.165L6.677 15.875L4.5 15.875C3.464 15.875 2.625 15.035 2.625 14L2.625 10C2.625 8.964 3.464 8.125 4.5 8.125L6.677 8.125L10.532 4.834C10.558 4.812 10.585 4.792 10.613 4.773ZM15.293 9.042C15.683 8.652 16.317 8.652 16.707 9.042L18.25 10.585L19.793 9.042C20.183 8.652 20.817 8.652 21.207 9.042C21.598 9.433 21.598 10.066 21.207 10.457L19.664 12L21.207 13.542C21.598 13.933 21.598 14.566 21.207 14.957C20.817 15.347 20.183 15.347 19.793 14.957L18.25 13.414L16.707 14.957C16.317 15.347 15.683 15.347 15.293 14.957C14.902 14.566 14.902 13.933 15.293 13.542L16.836 12L15.293 10.457C14.902 10.066 14.902 9.433 15.293 9.042Z';
-const CHEVRON_DOWN = 'M16.793 8.793C17.183 8.402 17.817 8.402 18.207 8.793C18.598 9.183 18.598 9.817 18.207 10.207L12.707 15.707C12.317 16.098 11.683 16.098 11.293 15.707L5.793 10.207C5.402 9.817 5.402 9.183 5.793 8.793C6.183 8.402 6.817 8.402 7.207 8.793L7.207 8.793L12 13.586L16.793 8.793Z';
+const SETTINGS =
+  'M11.916 2.962C12.458 2.013 13.365 1.62 14.428 1.867C15.494 2.129 16.122 2.891 16.174 3.978L16.184 4.279C16.205 4.736 16.384 5.069 16.76 5.339L16.877 5.429C17.232 5.688 17.604 5.754 18.051 5.628L18.357 5.551C19.392 5.266 20.313 5.626 20.884 6.55C21.456 7.485 21.362 8.471 20.627 9.279L20.413 9.503C20.111 9.834 20.002 10.2 20.074 10.665L20.091 10.753C20.166 11.237 20.382 11.548 20.789 11.777L21.037 11.916C21.986 12.458 22.38 13.365 22.132 14.428C21.871 15.494 21.108 16.122 20.021 16.174L19.72 16.184C19.263 16.205 18.93 16.384 18.66 16.76L18.57 16.877C18.312 17.232 18.245 17.604 18.372 18.051L18.448 18.357C18.733 19.392 18.373 20.313 17.45 20.884C16.514 21.456 15.528 21.362 14.721 20.627L14.496 20.413C14.165 20.111 13.799 20.002 13.334 20.074L13.246 20.091C12.763 20.166 12.451 20.382 12.222 20.789L12.083 21.037C11.541 21.986 10.634 22.38 9.571 22.132C8.505 21.871 7.877 21.108 7.826 20.021L7.815 19.72C7.794 19.263 7.615 18.93 7.239 18.66L7.122 18.57C6.767 18.312 6.396 18.245 5.948 18.372L5.642 18.448C4.607 18.733 3.686 18.373 3.115 17.45C2.544 16.514 2.637 15.528 3.373 14.721L3.586 14.496C3.888 14.165 3.997 13.799 3.925 13.334L3.909 13.246C3.833 12.763 3.617 12.451 3.211 12.222L2.962 12.083C2.013 11.541 1.62 10.634 1.867 9.571C2.129 8.505 2.891 7.877 3.978 7.826L4.279 7.815C4.736 7.794 5.069 7.615 5.339 7.239L5.429 7.122C5.688 6.767 5.754 6.396 5.628 5.948L5.551 5.642C5.266 4.607 5.626 3.686 6.55 3.115C7.485 2.544 8.471 2.637 9.279 3.373L9.503 3.586C9.834 3.888 10.2 3.997 10.665 3.925L10.753 3.909L10.775 3.905C11.237 3.833 11.548 3.617 11.777 3.211L11.916 2.962ZM12 8.125C9.86 8.125 8.125 9.86 8.125 12C8.125 14.14 9.86 15.875 12 15.875C14.14 15.875 15.875 14.14 15.875 12C15.875 9.86 14.14 8.125 12 8.125Z'
+const VOLUME =
+  'M10.613 4.773C11.143 4.417 11.824 4.374 12.395 4.659C12.966 4.945 13.34 5.516 13.374 6.153L13.375 17.8C13.34 18.483 12.966 19.054 12.395 19.34C11.824 19.625 11.143 19.582 10.613 19.226C10.585 19.207 10.558 19.187 10.532 19.165L6.677 15.875L4.5 15.875C3.464 15.875 2.625 15.035 2.625 14L2.625 10C2.625 8.964 3.464 8.125 4.5 8.125L6.677 8.125L10.532 4.834C10.558 4.812 10.585 4.792 10.613 4.773ZM17.541 6.045C17.93 5.653 18.563 5.651 18.955 6.04L18.955 6.04C20.542 7.617 21.435 9.762 21.435 12C21.435 14.237 20.542 16.382 18.955 17.959C18.563 18.348 17.93 18.346 17.541 17.954C17.151 17.562 17.153 16.929 17.545 16.54C18.755 15.339 19.435 13.704 19.435 12C19.435 10.295 18.755 8.66 17.545 7.459C17.153 7.07 17.151 6.437 17.541 6.045ZM15.045 8.54C15.436 8.151 16.07 8.153 16.459 8.544C18.36 10.456 18.36 13.543 16.459 15.455C16.07 15.846 15.436 15.848 15.045 15.459C14.653 15.069 14.651 14.436 15.041 14.044C16.166 12.913 16.166 11.086 15.041 9.955C14.651 9.563 14.653 8.93 15.045 8.54Z'
+const MUTE =
+  'M10.613 4.773C11.143 4.417 11.824 4.374 12.395 4.659C12.966 4.945 13.34 5.516 13.374 6.153L13.375 17.8C13.34 18.483 12.966 19.054 12.395 19.34C11.824 19.625 11.143 19.582 10.613 19.226C10.585 19.207 10.558 19.187 10.532 19.165L6.677 15.875L4.5 15.875C3.464 15.875 2.625 15.035 2.625 14L2.625 10C2.625 8.964 3.464 8.125 4.5 8.125L6.677 8.125L10.532 4.834C10.558 4.812 10.585 4.792 10.613 4.773ZM15.293 9.042C15.683 8.652 16.317 8.652 16.707 9.042L18.25 10.585L19.793 9.042C20.183 8.652 20.817 8.652 21.207 9.042C21.598 9.433 21.598 10.066 21.207 10.457L19.664 12L21.207 13.542C21.598 13.933 21.598 14.566 21.207 14.957C20.817 15.347 20.183 15.347 19.793 14.957L18.25 13.414L16.707 14.957C16.317 15.347 15.683 15.347 15.293 14.957C14.902 14.566 14.902 13.933 15.293 13.542L16.836 12L15.293 10.457C14.902 10.066 14.902 9.433 15.293 9.042Z'
+const CHEVRON_DOWN =
+  'M16.793 8.793C17.183 8.402 17.817 8.402 18.207 8.793C18.598 9.183 18.598 9.817 18.207 10.207L12.707 15.707C12.317 16.098 11.683 16.098 11.293 15.707L5.793 10.207C5.402 9.817 5.402 9.183 5.793 8.793C6.183 8.402 6.817 8.402 7.207 8.793L7.207 8.793L12 13.586L16.793 8.793Z'
 
 function GearIcon({ color }: { color: string }) {
   return (
     <Svg width={22} height={22} viewBox="0 0 24 24">
       <Path fillRule="evenodd" fill={color} d={SETTINGS} />
     </Svg>
-  );
+  )
 }
 
 function SpeakerIcon({ color, muted }: { color: string; muted: boolean }) {
@@ -42,7 +46,7 @@ function SpeakerIcon({ color, muted }: { color: string; muted: boolean }) {
     <Svg width={22} height={22} viewBox="0 0 24 24">
       <Path fillRule="evenodd" fill={color} d={muted ? MUTE : VOLUME} />
     </Svg>
-  );
+  )
 }
 
 function ChevronDown({ color }: { color: string }) {
@@ -50,11 +54,11 @@ function ChevronDown({ color }: { color: string }) {
     <Svg width={16} height={16} viewBox="0 0 24 24">
       <Path fillRule="evenodd" fill={color} d={CHEVRON_DOWN} />
     </Svg>
-  );
+  )
 }
 
 export function HomeScreen() {
-  const { theme } = useTheme();
+  const { theme } = useTheme()
   const {
     snapshot,
     capabilities,
@@ -73,66 +77,93 @@ export function HomeScreen() {
     switchOutput,
     openPair,
     setTab,
-  } = useApp();
-  const [picker, setPicker] = useState<'profile' | 'output' | null>(null);
-  const controlsEnabled = connection === 'connected';
+  } = useApp()
+  const [picker, setPicker] = useState<'profile' | 'output' | null>(null)
+  const controlsEnabled = connection === 'connected'
 
   useEffect(() => {
-    if (!controlsEnabled) setPicker(null);
-  }, [controlsEnabled]);
+    if (!controlsEnabled) setPicker(null)
+  }, [controlsEnabled])
 
   if (!snapshot) {
     return (
       <Screen>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
+        >
           <Title>Home</Title>
-          <StatusBadge label={connection === 'connecting' ? 'Connecting' : 'Offline'} tone="neutral" />
+          <StatusBadge
+            label={connection === 'connecting' ? 'Connecting' : 'Offline'}
+            tone="neutral"
+          />
         </View>
         <Card style={{ gap: 8 }}>
-          <SectionTitle>{connection === 'connecting' ? 'Connecting to your desktop…' : 'No desktop connected'}</SectionTitle>
+          <SectionTitle>
+            {connection === 'connecting' ? 'Connecting to your desktop…' : 'No desktop connected'}
+          </SectionTitle>
           <Body muted>Open Neutrafi on the same Wi-Fi network, then pair this phone.</Body>
           <Button label="Pair a desktop" height={48} onPress={openPair} style={{ marginTop: 4 }} />
         </Card>
       </Screen>
-    );
+    )
   }
 
-  const volume = snapshot.volume;
-  const correctionOn = snapshot.correctionEnabled;
-  const bypassed = snapshot.bypassed;
-  const profileName = activeProfile?.name ?? 'No profile';
-  const outputs = snapshot.outputs ?? [];
-  const output = snapshot.output;
-  const outputSwitching = controlsEnabled && capabilities.includes('switch_output') && outputs.length > 1;
+  const volume = snapshot.volume
+  const correctionOn = snapshot.correctionEnabled
+  const bypassed = snapshot.bypassed
+  const profileName = activeProfile?.name ?? 'No profile'
+  const outputs = snapshot.outputs ?? []
+  const output = snapshot.output
+  const outputSwitching =
+    controlsEnabled && capabilities.includes('switch_output') && outputs.length > 1
   const profileRows = profiles.map((profile) => ({
     id: profile.id,
     name: profile.name,
-    detail: profile.kind === 'speaker' ? 'Speaker & room' : profile.kind === 'headphone' ? 'Headphone' : 'No correction',
+    detail:
+      profile.kind === 'speaker'
+        ? 'Speaker & room'
+        : profile.kind === 'headphone'
+          ? 'Headphone'
+          : 'No correction',
     active: profile.id === snapshot.activeProfileId,
-  }));
+  }))
   const outputRows = outputs.map((item) => ({
     id: item.deviceId,
     name: item.name,
     detail: `${Math.round(item.sampleRateHz / 1000)} kHz`,
     active: item.deviceId === output?.deviceId,
-  }));
+  }))
 
   return (
     <Screen>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 8,
+        }}
+      >
         <View style={{ gap: 2, flex: 1 }}>
           <Title>Home</Title>
           <Meta numberOfLines={1}>
-            {desktopName || 'Desktop'} · {snapshot.output?.name ?? 'No output'} · {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
+            {desktopName || 'Desktop'} · {snapshot.output?.name ?? 'No output'} ·{' '}
+            {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
           </Meta>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <StatusBadge label={connection === 'connected' ? 'Connected' : 'Offline'} tone={connection === 'connected' ? 'live' : 'neutral'} />
+          <StatusBadge
+            label={connection === 'connected' ? 'Connected' : 'Offline'}
+            tone={connection === 'connected' ? 'live' : 'neutral'}
+          />
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Paired desktop settings"
             onPress={openPair}
-            style={[glass(theme.glass.control, 22), { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }]}
+            style={[
+              glass(theme.glass.control, 22),
+              { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+            ]}
           >
             <GearIcon color={theme.color.inkSecondary} />
           </Pressable>
@@ -142,10 +173,15 @@ export function HomeScreen() {
       {notice ? (
         <Pressable
           onPress={clearNotice}
-          style={[tinted(theme, theme.signal.warning, theme.radius.tile), { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }]}
+          style={[
+            tinted(theme, theme.signal.warning, theme.radius.tile),
+            { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
+          ]}
         >
           <Dot color={theme.signal.warning} />
-          <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>{notice}</Text>
+          <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>
+            {notice}
+          </Text>
         </Pressable>
       ) : null}
 
@@ -172,10 +208,19 @@ export function HomeScreen() {
         >
           <Dot color={theme.color.accent} size={8} />
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+            <Text
+              numberOfLines={1}
+              style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}
+            >
               {profileName}
             </Text>
-            <Meta>{activeProfile?.kind === 'headphone' ? 'Headphone correction' : activeProfile?.kind === 'speaker' ? 'Speaker & room' : 'No correction'}</Meta>
+            <Meta>
+              {activeProfile?.kind === 'headphone'
+                ? 'Headphone correction'
+                : activeProfile?.kind === 'speaker'
+                  ? 'Speaker & room'
+                  : 'No correction'}
+            </Meta>
           </View>
           <ChevronDown color={theme.color.inkTertiary} />
         </Pressable>
@@ -196,8 +241,17 @@ export function HomeScreen() {
             },
           ]}
         >
-          <SpeakerIcon color={snapshot.mute ? theme.color.danger : theme.color.ink} muted={snapshot.mute} />
-          <Text style={{ color: snapshot.mute ? theme.color.danger : theme.color.inkSecondary, fontSize: 11, fontWeight: '600' }}>
+          <SpeakerIcon
+            color={snapshot.mute ? theme.color.danger : theme.color.ink}
+            muted={snapshot.mute}
+          />
+          <Text
+            style={{
+              color: snapshot.mute ? theme.color.danger : theme.color.inkSecondary,
+              fontSize: 11,
+              fontWeight: '600',
+            }}
+          >
             {snapshot.mute ? 'Muted' : 'Mute'}
           </Text>
         </Pressable>
@@ -206,14 +260,25 @@ export function HomeScreen() {
       <VolumeKnob value={volume} onChange={setVolume} disabled={!controlsEnabled} />
 
       <Card style={{ gap: 12 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+        >
           <View style={{ flex: 1 }}>
-            <Text style={{ color: theme.color.ink, fontSize: 16, fontWeight: '600' }}>Correction</Text>
+            <Text style={{ color: theme.color.ink, fontSize: 16, fontWeight: '600' }}>
+              Correction
+            </Text>
             <Text style={{ color: theme.color.inkSecondary, fontSize: 13, marginTop: 2 }}>
-              {correctionOn ? `On · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}` : 'Off · normal playback'}
+              {correctionOn
+                ? `On · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}`
+                : 'Off · normal playback'}
             </Text>
           </View>
-          <Toggle label="Correction" value={correctionOn} onChange={setCorrection} disabled={!controlsEnabled} />
+          <Toggle
+            label="Correction"
+            value={correctionOn}
+            onChange={setCorrection}
+            disabled={!controlsEnabled}
+          />
         </View>
         <Pressable
           accessibilityRole="button"
@@ -223,18 +288,37 @@ export function HomeScreen() {
           onPressIn={bypassHold}
           onPressOut={bypassRelease}
           style={({ pressed }) => [
-            bypassed || pressed ? tinted(theme, theme.signal.warning, 24) : glass(theme.glass.control, 24),
-            { minHeight: 48, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', opacity: controlsEnabled && correctionOn ? 1 : 0.5 },
+            bypassed || pressed
+              ? tinted(theme, theme.signal.warning, 24)
+              : glass(theme.glass.control, 24),
+            {
+              minHeight: 48,
+              flexDirection: 'row',
+              gap: 8,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: controlsEnabled && correctionOn ? 1 : 0.5,
+            },
           ]}
         >
           {bypassed ? <Dot color={theme.signal.warning} /> : null}
-          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>{bypassed ? 'Bypassing · release to restore' : 'Hold to bypass'}</Text>
+          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+            {bypassed ? 'Bypassing · release to restore' : 'Hold to bypass'}
+          </Text>
         </Pressable>
-        <Meta>{correctionOn ? 'Momentary A/B. Correction stays on; release restores it.' : 'Turn Correction on to A/B.'}</Meta>
+        <Meta>
+          {correctionOn
+            ? 'Momentary A/B. Correction stays on; release restores it.'
+            : 'Turn Correction on to A/B.'}
+        </Meta>
       </Card>
 
       <View style={{ flexDirection: 'row', gap: 12 }}>
-        <MetricCard label="Safety" value={`${snapshot.headroomDb >= 0 ? '' : '−'}${Math.abs(snapshot.headroomDb).toFixed(1)} dB`} note="headroom" />
+        <MetricCard
+          label="Safety"
+          value={`${snapshot.headroomDb >= 0 ? '' : '−'}${Math.abs(snapshot.headroomDb).toFixed(1)} dB`}
+          note="headroom"
+        />
         <MetricCard
           label="Output"
           value={output?.name ?? 'No output'}
@@ -247,15 +331,28 @@ export function HomeScreen() {
 
       <Card style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Re-verify this room</Text>
-          <Text style={{ color: theme.color.inkSecondary, fontSize: 13 }}>Start a measurement on the desktop, then join from here.</Text>
+          <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+            Re-verify this room
+          </Text>
+          <Text style={{ color: theme.color.inkSecondary, fontSize: 13 }}>
+            Start a measurement on the desktop, then join from here.
+          </Text>
         </View>
-        <Button label="Open" height={44} onPress={() => setTab('calibrate')} style={{ paddingHorizontal: 20 }} />
+        <Button
+          label="Open"
+          height={44}
+          onPress={() => setTab('calibrate')}
+          style={{ paddingHorizontal: 20 }}
+        />
       </Card>
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+      >
         <Dot color={theme.signal.live} size={6} />
-        <Text style={{ color: theme.color.inkTertiary, fontSize: 12 }}>Local network only · no cloud · no account</Text>
+        <Text style={{ color: theme.color.inkTertiary, fontSize: 12 }}>
+          Local network only · no cloud · no account
+        </Text>
       </View>
 
       <ProfilePicker
@@ -277,5 +374,5 @@ export function HomeScreen() {
         disabled={!controlsEnabled}
       />
     </Screen>
-  );
+  )
 }

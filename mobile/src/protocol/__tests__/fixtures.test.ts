@@ -1,53 +1,53 @@
-import fs from 'fs';
-import path from 'path';
-import Ajv2020 from 'ajv/dist/2020';
-import addFormats from 'ajv-formats';
+import fs from 'fs'
+import path from 'path'
+import Ajv2020 from 'ajv/dist/2020'
+import addFormats from 'ajv-formats'
 
-import { encodeMessage, parseMessage } from '../messages';
-import type { MessageType } from '../types';
+import { encodeMessage, parseMessage } from '../messages'
+import type { MessageType } from '../types'
 
-const ROOT = path.resolve(__dirname, '../../../..');
-const EXAMPLES = path.join(ROOT, 'docs/protocol/examples');
-const SCHEMA = path.join(ROOT, 'docs/protocol/schema.json');
+const ROOT = path.resolve(__dirname, '../../../..')
+const EXAMPLES = path.join(ROOT, 'docs/protocol/examples')
+const SCHEMA = path.join(ROOT, 'docs/protocol/schema.json')
 
 function fixtureFiles(): string[] {
   return fs
     .readdirSync(EXAMPLES)
     .filter((file) => file.endsWith('.json'))
-    .sort();
+    .sort()
 }
 
 describe('NFRP v1 fixtures', () => {
-  const schema = JSON.parse(fs.readFileSync(SCHEMA, 'utf8'));
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  addFormats(ajv);
-  const validate = ajv.compile(schema);
+  const schema = JSON.parse(fs.readFileSync(SCHEMA, 'utf8'))
+  const ajv = new Ajv2020({ allErrors: true, strict: false })
+  addFormats(ajv)
+  const validate = ajv.compile(schema)
 
   test('schema and examples are present', () => {
-    expect(fixtureFiles().length).toBeGreaterThanOrEqual(19);
-  });
+    expect(fixtureFiles().length).toBeGreaterThanOrEqual(19)
+  })
 
   test.each(fixtureFiles())('%s validates against schema.json', (file) => {
-    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, file), 'utf8'));
-    const ok = validate(fixture);
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, file), 'utf8'))
+    const ok = validate(fixture)
     if (!ok) {
-      throw new Error(`${file}: ${JSON.stringify(validate.errors, null, 2)}`);
+      throw new Error(`${file}: ${JSON.stringify(validate.errors, null, 2)}`)
     }
-    expect(ok).toBe(true);
-  });
+    expect(ok).toBe(true)
+  })
 
   test.each(fixtureFiles())('%s round-trips through the typed client', (file) => {
-    const text = fs.readFileSync(path.join(EXAMPLES, file), 'utf8');
-    const parsed = parseMessage(text);
-    const encoded = encodeMessage(parsed);
-    expect(parseMessage(encoded)).toEqual(parsed);
-    expect(JSON.parse(encoded)).toEqual(JSON.parse(text));
-  });
+    const text = fs.readFileSync(path.join(EXAMPLES, file), 'utf8')
+    const parsed = parseMessage(text)
+    const encoded = encodeMessage(parsed)
+    expect(parseMessage(encoded)).toEqual(parsed)
+    expect(JSON.parse(encoded)).toEqual(JSON.parse(text))
+  })
 
   test('every v1 message type has a fixture', () => {
-    const seen = new Set<MessageType>();
+    const seen = new Set<MessageType>()
     for (const file of fixtureFiles()) {
-      seen.add(parseMessage(fs.readFileSync(path.join(EXAMPLES, file), 'utf8')).type);
+      seen.add(parseMessage(fs.readFileSync(path.join(EXAMPLES, file), 'utf8')).type)
     }
     const expected: MessageType[] = [
       'ack',
@@ -79,57 +79,59 @@ describe('NFRP v1 fixtures', () => {
       'survey_leave',
       'switch_output',
       'switch_profile',
-    ];
-    expect([...seen].sort()).toEqual([...expected].sort());
-  });
+    ]
+    expect([...seen].sort()).toEqual([...expected].sort())
+  })
 
   test('accepts and validates an optional desktop output route', () => {
-    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'capture_request.json'), 'utf8'));
-    fixture.payload.outputRoute = [2, 3];
-    expect(validate(fixture)).toBe(true);
-    expect(parseMessage(JSON.stringify(fixture)).payload).toEqual(fixture.payload);
-    fixture.payload.outputRoute = [];
-    expect(validate(fixture)).toBe(false);
-    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputRoute/);
-  });
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'capture_request.json'), 'utf8'))
+    fixture.payload.outputRoute = [2, 3]
+    expect(validate(fixture)).toBe(true)
+    expect(parseMessage(JSON.stringify(fixture)).payload).toEqual(fixture.payload)
+    fixture.payload.outputRoute = []
+    expect(validate(fixture)).toBe(false)
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputRoute/)
+  })
 
   test('rejects a wrong protocol version and a bad envelope', () => {
-    expect(() => parseMessage('{"protocol":"neutrafi.remote","version":2,"id":"c-1","type":"bypass_hold","payload":{}}')).toThrow(
-      /unsupported version/,
-    );
-    expect(() => parseMessage('{"protocol":"other","version":1,"id":"c-1","type":"bypass_hold","payload":{}}')).toThrow(
-      /expected neutrafi.remote/,
-    );
-    expect(() => parseMessage('not json')).toThrow(/invalid JSON/);
-  });
+    expect(() =>
+      parseMessage(
+        '{"protocol":"neutrafi.remote","version":2,"id":"c-1","type":"bypass_hold","payload":{}}',
+      ),
+    ).toThrow(/unsupported version/)
+    expect(() =>
+      parseMessage('{"protocol":"other","version":1,"id":"c-1","type":"bypass_hold","payload":{}}'),
+    ).toThrow(/expected neutrafi.remote/)
+    expect(() => parseMessage('not json')).toThrow(/invalid JSON/)
+  })
 
   test('accepts and validates an optional state outputs list', () => {
-    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'state.json'), 'utf8'));
-    const outputs = fixture.payload.outputs;
-    expect(Array.isArray(outputs)).toBe(true);
-    expect(outputs.length).toBeLessThanOrEqual(32);
-    expect(validate(fixture)).toBe(true);
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'state.json'), 'utf8'))
+    const outputs = fixture.payload.outputs
+    expect(Array.isArray(outputs)).toBe(true)
+    expect(outputs.length).toBeLessThanOrEqual(32)
+    expect(validate(fixture)).toBe(true)
 
-    delete fixture.payload.outputs;
-    expect(validate(fixture)).toBe(true);
-    expect(parseMessage(JSON.stringify(fixture)).payload).not.toHaveProperty('outputs');
+    delete fixture.payload.outputs
+    expect(validate(fixture)).toBe(true)
+    expect(parseMessage(JSON.stringify(fixture)).payload).not.toHaveProperty('outputs')
 
-    fixture.payload.outputs = Array.from({ length: 33 }, () => ({ ...outputs[0] }));
-    expect(validate(fixture)).toBe(false);
-    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputs/);
-  });
+    fixture.payload.outputs = Array.from({ length: 33 }, () => ({ ...outputs[0] }))
+    expect(validate(fixture)).toBe(false)
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputs/)
+  })
 
   test('switch_output requires a device id', () => {
-    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'switch_output.json'), 'utf8'));
-    expect(validate(fixture)).toBe(true);
-    fixture.payload.deviceId = '';
-    expect(validate(fixture)).toBe(false);
-    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/deviceId/);
-  });
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'switch_output.json'), 'utf8'))
+    expect(validate(fixture)).toBe(true)
+    fixture.payload.deviceId = ''
+    expect(validate(fixture)).toBe(false)
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/deviceId/)
+  })
 
   test('rejects a malformed capture hash', () => {
-    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'capture_upload.json'), 'utf8'));
-    fixture.payload.sha256 = 'ABC';
-    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/sha256/);
-  });
-});
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'capture_upload.json'), 'utf8'))
+    fixture.payload.sha256 = 'ABC'
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/sha256/)
+  })
+})

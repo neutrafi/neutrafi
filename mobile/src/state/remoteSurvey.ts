@@ -3,25 +3,25 @@
  * the survey this phone follows. Pure reducer so the message handler stays
  * thin and the revision rules stay testable (LOCAL_PROTOCOL §7).
  */
-import type { CaptureRequest, PositionUpdate, RemoteView } from '../protocol/types';
+import type { CaptureRequest, PositionUpdate, RemoteView } from '../protocol/types'
 
 export interface RemoteSurveyState {
   /** Survey this phone follows; null until the first view or position arrives. */
-  surveyId: string | null;
-  view: RemoteView | null;
-  position: PositionUpdate | null;
+  surveyId: string | null
+  view: RemoteView | null
+  position: PositionUpdate | null
 }
 
 export const initialRemoteSurvey: RemoteSurveyState = {
   surveyId: null,
   view: null,
   position: null,
-};
+}
 
 export type RemoteSurveyEvent =
   | { type: 'view'; view: RemoteView }
   | { type: 'position'; position: PositionUpdate }
-  | { type: 'leave' };
+  | { type: 'leave' }
 
 export function remoteSurveyReducer(
   state: RemoteSurveyState,
@@ -29,34 +29,39 @@ export function remoteSurveyReducer(
 ): RemoteSurveyState {
   switch (event.type) {
     case 'view': {
-      const view = event.view;
+      const view = event.view
       // Views for another survey never reach this phone's screen.
-      if (state.surveyId !== null && view.surveyId !== state.surveyId) return state;
+      if (state.surveyId !== null && view.surveyId !== state.surveyId) return state
       // A newer revision replaces the current view; a delayed old one is dropped.
-      if (state.view && view.surveyId === state.view.surveyId && view.revision < state.view.revision) {
-        return state;
+      if (
+        state.view &&
+        view.surveyId === state.view.surveyId &&
+        view.revision < state.view.revision
+      ) {
+        return state
       }
       return {
         surveyId: view.surveyId,
         view,
         // The dot only belongs to the survey on screen.
-        position: state.position && state.position.surveyId === view.surveyId ? state.position : null,
-      };
+        position:
+          state.position && state.position.surveyId === view.surveyId ? state.position : null,
+      }
     }
     case 'position': {
-      const position = event.position;
-      if (state.surveyId !== null && position.surveyId !== state.surveyId) return state;
-      return { ...state, surveyId: position.surveyId, position };
+      const position = event.position
+      if (state.surveyId !== null && position.surveyId !== state.surveyId) return state
+      return { ...state, surveyId: position.surveyId, position }
     }
     case 'leave':
-      return initialRemoteSurvey;
+      return initialRemoteSurvey
     default:
-      return state;
+      return state
   }
 }
 
 /** Desktop views that lead a capture (LOCAL_PROTOCOL `capture_request`). */
-const LEADING_VIEWS: ReadonlySet<RemoteView['view']> = new Set(['measure', 'apply']);
+const LEADING_VIEWS: ReadonlySet<RemoteView['view']> = new Set(['measure', 'apply'])
 
 /**
  * While the desktop leads the measurement (`remote_view` on Measure or Apply),
@@ -67,16 +72,16 @@ const LEADING_VIEWS: ReadonlySet<RemoteView['view']> = new Set(['measure', 'appl
  * for a tap.
  */
 export function shouldAutoCapture(input: {
-  view: RemoteView | null;
-  request: CaptureRequest | null;
-  capturing: boolean;
-  lastStarted: CaptureRequest | null;
+  view: RemoteView | null
+  request: CaptureRequest | null
+  capturing: boolean
+  lastStarted: CaptureRequest | null
 }): boolean {
   return Boolean(
     input.view &&
-      LEADING_VIEWS.has(input.view.view) &&
-      input.request &&
-      !input.capturing &&
-      input.request !== input.lastStarted,
-  );
+    LEADING_VIEWS.has(input.view.view) &&
+    input.request &&
+    !input.capturing &&
+    input.request !== input.lastStarted,
+  )
 }

@@ -1,63 +1,98 @@
-import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import React, { useState } from 'react'
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
+import { SafeAreaView } from 'react-native-safe-area-context'
+import Svg, { Path } from 'react-native-svg'
 
-import { BrandMark } from '../components/BrandMark';
-import { CodeInput } from '../components/CodeInput';
-import { QrScannerCard } from '../components/QrScannerCard';
-import { backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
-import { REAL_TRANSPORT_AVAILABLE } from '../config';
-import { parsePairUri } from '../protocol/pairing';
-import { useApp } from '../state/AppState';
-import { useTheme } from '../theme/ThemeProvider';
+import { BrandMark } from '../components/BrandMark'
+import { CodeInput } from '../components/CodeInput'
+import { QrScannerCard } from '../components/QrScannerCard'
+import {
+  backdrop,
+  Body,
+  Button,
+  Card,
+  Divider,
+  Dot,
+  Eyebrow,
+  glass,
+  Meta,
+  SectionTitle,
+  StatusBadge,
+  Title,
+  well,
+} from '../components/ui'
+import { REAL_TRANSPORT_AVAILABLE } from '../config'
+import { parsePairUri } from '../protocol/pairing'
+import { useApp } from '../state/AppState'
+import { useTheme } from '../theme/ThemeProvider'
 
 export function PairScreen() {
-  const { theme } = useTheme();
-  const { phase, showPair, pairingError, pair, forget, closePair, desktopName, snapshot, connection } = useApp();
-  const [code, setCode] = useState('');
-  const [host, setHost] = useState('');
-  const [port, setPort] = useState('47931');
-  const [fingerprint, setFingerprint] = useState('');
-  const [manualOpen, setManualOpen] = useState(false);
-  const [scanError, setScanError] = useState<string | null>(null);
-  const paired = phase === 'ready';
-  const desktopLabel = desktopName || 'Desktop';
-  const output = snapshot?.output;
-  const outputLine = output ? `${output.name} · ${Math.round(output.sampleRateHz / 1000)} kHz` : null;
+  const { theme } = useTheme()
+  const {
+    phase,
+    showPair,
+    pairingError,
+    pair,
+    forget,
+    closePair,
+    desktopName,
+    snapshot,
+    connection,
+  } = useApp()
+  const [code, setCode] = useState('')
+  const [host, setHost] = useState('')
+  const [port, setPort] = useState('47931')
+  const [fingerprint, setFingerprint] = useState('')
+  const [manualOpen, setManualOpen] = useState(false)
+  const [scanError, setScanError] = useState<string | null>(null)
+  const paired = phase === 'ready'
+  const desktopLabel = desktopName || 'Desktop'
+  const output = snapshot?.output
+  const outputLine = output
+    ? `${output.name} · ${Math.round(output.sampleRateHz / 1000)} kHz`
+    : null
 
   const connectWithCode = () => {
-    const parsedPort = Number(port);
+    const parsedPort = Number(port)
     void pair({
       code,
       host: host.trim(),
       port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined,
       fingerprint: fingerprint.trim() || undefined,
     }).then((ok) => {
-      if (!ok) setCode('');
-    });
-  };
+      if (!ok) setCode('')
+    })
+  }
 
   const onScanned = (value: string) => {
-    setScanError(null);
+    setScanError(null)
     try {
-      const intent = parsePairUri(value);
-      setHost(intent.host);
-      setPort(String(intent.port));
-      setFingerprint(intent.fingerprint);
+      const intent = parsePairUri(value)
+      setHost(intent.host)
+      setPort(String(intent.port))
+      setFingerprint(intent.fingerprint)
       void pair({
         host: intent.host,
         port: intent.port,
         fingerprint: intent.fingerprint,
         token: intent.token,
-      });
+      })
     } catch (error) {
-      setScanError(error instanceof Error ? error.message : 'That QR code is not valid.');
+      setScanError(error instanceof Error ? error.message : 'That QR code is not valid.')
     }
-  };
+  }
 
   const confirmForget = () => {
-    const connected = connection === 'connected';
+    const connected = connection === 'connected'
     Alert.alert(
       'Forget this desktop?',
       connected
@@ -67,32 +102,58 @@ export function PairScreen() {
         { text: 'Cancel', style: 'cancel' },
         { text: 'Forget', style: 'destructive', onPress: () => void forget() },
       ],
-    );
-  };
+    )
+  }
 
   const confirmPairAnother = () => {
     Alert.alert('Pair another desktop?', 'This removes the saved pairing on this phone first.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Continue', style: 'destructive', onPress: () => void forget() },
-    ]);
-  };
+    ])
+  }
 
-  const field = [well(theme, theme.radius.field), styles.field, { color: theme.color.ink, fontFamily: theme.font.mono }];
+  const field = [
+    well(theme, theme.radius.field),
+    styles.field,
+    { color: theme.color.ink, fontFamily: theme.font.mono },
+  ]
 
   return (
     <SafeAreaView style={[backdrop(theme), { flex: 1 }]} edges={['top', 'left', 'right']}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              minHeight: 44,
+            }}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <BrandMark size={30} />
-              <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>Neutrafi Remote</Text>
+              <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
+                Neutrafi Remote
+              </Text>
             </View>
             {showPair ? (
               <Text
                 accessibilityRole="button"
                 onPress={closePair}
-                style={{ color: theme.color.accentInk, fontSize: 15, fontWeight: '600', paddingVertical: 12, paddingLeft: 12 }}
+                style={{
+                  color: theme.color.accentInk,
+                  fontSize: 15,
+                  fontWeight: '600',
+                  paddingVertical: 12,
+                  paddingLeft: 12,
+                }}
               >
                 Done
               </Text>
@@ -108,7 +169,12 @@ export function PairScreen() {
 
               <Card style={{ gap: 12 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  <View style={[glass(theme.glass.control, 22), { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }]}>
+                  <View
+                    style={[
+                      glass(theme.glass.control, 22),
+                      { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+                    ]}
+                  >
                     <DesktopIcon color={theme.color.ink} />
                   </View>
                   <View style={{ flex: 1 }}>
@@ -116,7 +182,13 @@ export function PairScreen() {
                     {outputLine ? <Meta style={{ marginTop: 2 }}>{outputLine}</Meta> : null}
                   </View>
                   <StatusBadge
-                    label={connection === 'connected' ? 'Connected' : connection === 'connecting' ? 'Connecting' : 'Offline'}
+                    label={
+                      connection === 'connected'
+                        ? 'Connected'
+                        : connection === 'connecting'
+                          ? 'Connecting'
+                          : 'Offline'
+                    }
                     tone={connection === 'connected' ? 'live' : 'neutral'}
                   />
                 </View>
@@ -124,16 +196,29 @@ export function PairScreen() {
                 <Meta>Pairing token stored on this phone. The token never leaves it.</Meta>
               </Card>
 
-              <Button label="Forget this desktop" variant="secondary" height={48} onPress={confirmForget} />
-              <Button label="Pair another desktop" variant="secondary" height={48} onPress={confirmPairAnother} />
+              <Button
+                label="Forget this desktop"
+                variant="secondary"
+                height={48}
+                onPress={confirmForget}
+              />
+              <Button
+                label="Pair another desktop"
+                variant="secondary"
+                height={48}
+                onPress={confirmPairAnother}
+              />
 
               <Card tone="live" style={{ gap: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Dot color={theme.signal.live} />
-                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>Local network only</Text>
+                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
+                    Local network only
+                  </Text>
                 </View>
                 <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                  No account, no cloud relay, no telemetry. The phone never processes or uploads desktop audio.
+                  No account, no cloud relay, no telemetry. The phone never processes or uploads
+                  desktop audio.
                 </Body>
               </Card>
 
@@ -145,10 +230,14 @@ export function PairScreen() {
               <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
               {REAL_TRANSPORT_AVAILABLE ? (
                 <>
-                  <Body muted>Open Neutrafi on your desktop: Settings &gt; Remote devices &gt; Pair a phone.</Body>
+                  <Body muted>
+                    Open Neutrafi on your desktop: Settings &gt; Remote devices &gt; Pair a phone.
+                  </Body>
 
                   <QrScannerCard onScanned={onScanned} />
-                  {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}
+                  {scanError ? (
+                    <Meta style={{ color: theme.color.warning }}>{scanError}</Meta>
+                  ) : null}
 
                   <View style={{ gap: 12 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -164,14 +253,21 @@ export function PairScreen() {
                       disabled={code.length !== 6 || phase === 'connecting'}
                       testID="pair-connect"
                     />
-                    {pairingError ? <Text style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}>{pairingError}</Text> : null}
+                    {pairingError ? (
+                      <Text
+                        style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}
+                      >
+                        {pairingError}
+                      </Text>
+                    ) : null}
                   </View>
                 </>
               ) : (
                 <Card style={{ gap: 6 }}>
                   <Body>This build can only show the demo desktop.</Body>
                   <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                    Use a development build of Neutrafi Remote to pair with Neutrafi on your desktop.
+                    Use a development build of Neutrafi Remote to pair with Neutrafi on your
+                    desktop.
                   </Body>
                 </Card>
               )}
@@ -179,12 +275,20 @@ export function PairScreen() {
               <Card style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Dot color={theme.signal.live} />
-                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>Same Wi-Fi only</Text>
+                  <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
+                    Same Wi-Fi only
+                  </Text>
                 </View>
                 <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
                   No cloud relay, no account. Pairing is explicit and stays on this phone.
                 </Body>
-                <Button label="Try the demo desktop" variant="secondary" height={44} onPress={() => void pair({ demo: true })} style={{ marginTop: 4 }} />
+                <Button
+                  label="Try the demo desktop"
+                  variant="secondary"
+                  height={44}
+                  onPress={() => void pair({ demo: true })}
+                  style={{ marginTop: 4 }}
+                />
               </Card>
 
               {REAL_TRANSPORT_AVAILABLE ? (
@@ -192,7 +296,13 @@ export function PairScreen() {
                   <Text
                     accessibilityRole="button"
                     onPress={() => setManualOpen((open) => !open)}
-                    style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600', paddingVertical: 12, textAlign: 'center' }}
+                    style={{
+                      color: theme.color.accentInk,
+                      fontSize: 14,
+                      fontWeight: '600',
+                      paddingVertical: 12,
+                      textAlign: 'center',
+                    }}
                   >
                     {manualOpen ? 'Hide manual address' : 'Desktop not found? Enter it manually'}
                   </Text>
@@ -230,7 +340,8 @@ export function PairScreen() {
                         style={[field, { fontSize: 12 }]}
                       />
                       <Meta>
-                        The long code under Settings &gt; Remote devices &gt; Details on the desktop. Scanning the QR code fills it in.
+                        The long code under Settings &gt; Remote devices &gt; Details on the
+                        desktop. Scanning the QR code fills it in.
                       </Meta>
                     </Card>
                   ) : null}
@@ -238,26 +349,32 @@ export function PairScreen() {
               ) : null}
 
               {REAL_TRANSPORT_AVAILABLE ? (
-                <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi, then Settings &gt; Remote devices &gt; Pair a phone.</Meta>
+                <Meta style={{ textAlign: 'center' }}>
+                  Desktop offline? Open Neutrafi, then Settings &gt; Remote devices &gt; Pair a
+                  phone.
+                </Meta>
               ) : null}
-              <Meta style={{ textAlign: 'center' }}>Local protocol v1 · 1.0.0 · MIT / Apache-2.0</Meta>
+              <Meta style={{ textAlign: 'center' }}>
+                Local protocol v1 · 1.0.0 · MIT / Apache-2.0
+              </Meta>
             </>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
-  );
+  )
 }
 
 // Filled desktop window icon path (window-mac) from the Neutrafi icon set. Re-copy it when the icon changes.
-const DESKTOP_WINDOW = 'M2.125 7.5C2.125 5.084 4.084 3.125 6.5 3.125L17.5 3.125C19.916 3.125 21.875 5.084 21.875 7.5L21.875 16.5C21.875 18.916 19.916 20.875 17.5 20.875L6.5 20.875C4.084 20.875 2.125 18.916 2.125 16.5L2.125 7.5ZM6.75 5.325C6.046 5.325 5.475 5.896 5.475 6.6C5.475 7.304 6.046 7.875 6.75 7.875C7.454 7.875 8.025 7.304 8.025 6.6C8.025 5.896 7.454 5.325 6.75 5.325ZM9.5 5.325C8.796 5.325 8.225 5.896 8.225 6.6C8.225 7.304 8.796 7.875 9.5 7.875C10.204 7.875 10.775 7.304 10.775 6.6C10.775 5.896 10.204 5.325 9.5 5.325ZM12.25 5.325C11.546 5.325 10.975 5.896 10.975 6.6C10.975 7.304 11.546 7.875 12.25 7.875C12.954 7.875 13.525 7.304 13.525 6.6C13.525 5.896 12.954 5.325 12.25 5.325ZM6.75 8.375C5.438 8.375 4.375 9.438 4.375 10.75L4.375 16.25C4.375 17.562 5.438 18.625 6.75 18.625L17.25 18.625C18.562 18.625 19.625 17.562 19.625 16.25L19.625 10.75C19.625 9.438 18.562 8.375 17.25 8.375L6.75 8.375Z';
+const DESKTOP_WINDOW =
+  'M2.125 7.5C2.125 5.084 4.084 3.125 6.5 3.125L17.5 3.125C19.916 3.125 21.875 5.084 21.875 7.5L21.875 16.5C21.875 18.916 19.916 20.875 17.5 20.875L6.5 20.875C4.084 20.875 2.125 18.916 2.125 16.5L2.125 7.5ZM6.75 5.325C6.046 5.325 5.475 5.896 5.475 6.6C5.475 7.304 6.046 7.875 6.75 7.875C7.454 7.875 8.025 7.304 8.025 6.6C8.025 5.896 7.454 5.325 6.75 5.325ZM9.5 5.325C8.796 5.325 8.225 5.896 8.225 6.6C8.225 7.304 8.796 7.875 9.5 7.875C10.204 7.875 10.775 7.304 10.775 6.6C10.775 5.896 10.204 5.325 9.5 5.325ZM12.25 5.325C11.546 5.325 10.975 5.896 10.975 6.6C10.975 7.304 11.546 7.875 12.25 7.875C12.954 7.875 13.525 7.304 13.525 6.6C13.525 5.896 12.954 5.325 12.25 5.325ZM6.75 8.375C5.438 8.375 4.375 9.438 4.375 10.75L4.375 16.25C4.375 17.562 5.438 18.625 6.75 18.625L17.25 18.625C18.562 18.625 19.625 17.562 19.625 16.25L19.625 10.75C19.625 9.438 18.562 8.375 17.25 8.375L6.75 8.375Z'
 
 function DesktopIcon({ color }: { color: string }) {
   return (
     <Svg width={22} height={22} viewBox="0 0 24 24">
       <Path fillRule="evenodd" fill={color} d={DESKTOP_WINDOW} />
     </Svg>
-  );
+  )
 }
 
 const styles = StyleSheet.create({
@@ -272,4 +389,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     fontSize: 13,
   },
-});
+})

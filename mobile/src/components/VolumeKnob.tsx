@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg';
+import React, { useEffect, useMemo, useRef } from 'react'
+import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native'
+import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, Stop } from 'react-native-svg'
 
-import { useTheme } from '../theme/ThemeProvider';
-import { alpha } from '../theme/tokens';
+import { useTheme } from '../theme/ThemeProvider'
+import { alpha } from '../theme/tokens'
 import {
   applyKnobDrag,
   clampVolume,
@@ -12,30 +12,30 @@ import {
   KNOB_START_DEG,
   stepVolume,
   volumeToAngle,
-} from '../protocol/knob';
-import { glass } from './ui';
+} from '../protocol/knob'
+import { glass } from './ui'
 
 // drawKnob in 28-liquid-glass.mjs: lit arc with round caps, recessed well, raised disc.
-const SIZE = 264;
-const CENTER = SIZE / 2;
-const RADIUS = 114;
-const RING = 0.88;
-const ARC_RADIUS = (RADIUS * (1 + RING)) / 2;
-const ARC_WIDTH = RADIUS * (1 - RING);
-const WELL_RADIUS = RADIUS * 0.8;
-const DISC_RADIUS = RADIUS * 0.7;
-const DOT = 10;
+const SIZE = 264
+const CENTER = SIZE / 2
+const RADIUS = 114
+const RING = 0.88
+const ARC_RADIUS = (RADIUS * (1 + RING)) / 2
+const ARC_WIDTH = RADIUS * (1 - RING)
+const WELL_RADIUS = RADIUS * 0.8
+const DISC_RADIUS = RADIUS * 0.7
+const DOT = 10
 
 function polar(radius: number, degrees: number): { x: number; y: number } {
-  const radians = (degrees * Math.PI) / 180;
-  return { x: CENTER + radius * Math.cos(radians), y: CENTER + radius * Math.sin(radians) };
+  const radians = (degrees * Math.PI) / 180
+  return { x: CENTER + radius * Math.cos(radians), y: CENTER + radius * Math.sin(radians) }
 }
 
 function arcPath(radius: number, startDeg: number, endDeg: number): string {
-  const start = polar(radius, startDeg);
-  const end = polar(radius, endDeg);
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0;
-  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x} ${end.y}`;
+  const start = polar(radius, startDeg)
+  const end = polar(radius, endDeg)
+  const largeArc = endDeg - startDeg > 180 ? 1 : 0
+  return `M ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x} ${end.y}`
 }
 
 export function VolumeKnob({
@@ -43,22 +43,22 @@ export function VolumeKnob({
   onChange,
   disabled = false,
 }: {
-  value: number;
-  onChange: (volume: number) => void;
-  disabled?: boolean;
+  value: number
+  onChange: (volume: number) => void
+  disabled?: boolean
 }) {
-  const { theme } = useTheme();
-  const current = clampVolume(value);
-  const valueRef = useRef(current);
-  const startRef = useRef(current);
-  const onChangeRef = useRef(onChange);
+  const { theme } = useTheme()
+  const current = clampVolume(value)
+  const valueRef = useRef(current)
+  const startRef = useRef(current)
+  const onChangeRef = useRef(onChange)
 
   useEffect(() => {
-    valueRef.current = current;
-  }, [current]);
+    valueRef.current = current
+  }, [current])
   useEffect(() => {
-    onChangeRef.current = onChange;
-  }, [onChange]);
+    onChangeRef.current = onChange
+  }, [onChange])
 
   const panResponder = useMemo(
     () =>
@@ -66,35 +66,42 @@ export function VolumeKnob({
         onStartShouldSetPanResponder: () => !disabled,
         onMoveShouldSetPanResponder: () => !disabled,
         onPanResponderGrant: () => {
-          startRef.current = valueRef.current;
+          startRef.current = valueRef.current
         },
         onPanResponderMove: (_event, gesture) => {
-          const next = applyKnobDrag(startRef.current, gesture.dy);
-          valueRef.current = next;
-          onChangeRef.current(Math.round(next));
+          const next = applyKnobDrag(startRef.current, gesture.dy)
+          valueRef.current = next
+          onChangeRef.current(Math.round(next))
         },
         onPanResponderTerminationRequest: () => false,
       }),
     [disabled],
-  );
+  )
 
-  const dark = theme.mode === 'dark';
-  const angle = volumeToAngle(current);
-  const valueArc = arcPath(ARC_RADIUS, KNOB_START_DEG, Math.max(KNOB_START_DEG + 0.1, angle));
-  const indicator = polar(DISC_RADIUS * 0.72, angle);
-  const glowK = theme.glowK;
+  const dark = theme.mode === 'dark'
+  const angle = volumeToAngle(current)
+  const valueArc = arcPath(ARC_RADIUS, KNOB_START_DEG, Math.max(KNOB_START_DEG + 0.1, angle))
+  const indicator = polar(DISC_RADIUS * 0.72, angle)
+  const glowK = theme.glowK
 
   const stepStyle = ({ pressed }: { pressed: boolean }) => [
     glass(theme.glass.control, 22),
     styles.stepButton,
     { opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
-  ];
+  ]
 
   return (
     <View style={styles.wrap} {...panResponder.panHandlers}>
       <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
         <Defs>
-          <LinearGradient id="knobArc" x1={CENTER - RADIUS} y1={CENTER + RADIUS} x2={CENTER + RADIUS} y2={CENTER - RADIUS} gradientUnits="userSpaceOnUse">
+          <LinearGradient
+            id="knobArc"
+            x1={CENTER - RADIUS}
+            y1={CENTER + RADIUS}
+            x2={CENTER + RADIUS}
+            y2={CENTER - RADIUS}
+            gradientUnits="userSpaceOnUse"
+          >
             <Stop offset="0" stopColor={theme.color.accent2} />
             <Stop offset="1" stopColor={theme.color.accent} />
           </LinearGradient>
@@ -107,12 +114,42 @@ export function VolumeKnob({
             <Stop offset="0.5" stopColor="#000000" stopOpacity={0} />
           </LinearGradient>
         </Defs>
-        <Path d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)} stroke={theme.color.track} strokeWidth={ARC_WIDTH} fill="none" />
-        <Path d={valueArc} stroke={alpha(theme.color.accent, 0.14 * glowK)} strokeWidth={ARC_WIDTH + 12} fill="none" strokeLinecap="round" />
-        <Path d={valueArc} stroke={alpha(theme.color.accent, 0.22 * glowK)} strokeWidth={ARC_WIDTH + 5} fill="none" strokeLinecap="round" />
-        <Path d={valueArc} stroke="url(#knobArc)" strokeWidth={ARC_WIDTH} fill="none" strokeLinecap="round" />
+        <Path
+          d={arcPath(ARC_RADIUS, KNOB_START_DEG, KNOB_END_DEG)}
+          stroke={theme.color.track}
+          strokeWidth={ARC_WIDTH}
+          fill="none"
+        />
+        <Path
+          d={valueArc}
+          stroke={alpha(theme.color.accent, 0.14 * glowK)}
+          strokeWidth={ARC_WIDTH + 12}
+          fill="none"
+          strokeLinecap="round"
+        />
+        <Path
+          d={valueArc}
+          stroke={alpha(theme.color.accent, 0.22 * glowK)}
+          strokeWidth={ARC_WIDTH + 5}
+          fill="none"
+          strokeLinecap="round"
+        />
+        <Path
+          d={valueArc}
+          stroke="url(#knobArc)"
+          strokeWidth={ARC_WIDTH}
+          fill="none"
+          strokeLinecap="round"
+        />
         <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS} fill="url(#knobWell)" />
-        <Circle cx={CENTER} cy={CENTER} r={WELL_RADIUS - 1.5} fill="none" stroke="url(#knobWellShade)" strokeWidth={3} />
+        <Circle
+          cx={CENTER}
+          cy={CENTER}
+          r={WELL_RADIUS - 1.5}
+          fill="none"
+          stroke="url(#knobWellShade)"
+          strokeWidth={3}
+        />
       </Svg>
 
       <View
@@ -120,7 +157,9 @@ export function VolumeKnob({
         style={[
           styles.disc,
           {
-            backgroundImage: dark ? 'linear-gradient(180deg, #3D3D3D, #1D1D1D)' : 'linear-gradient(180deg, #FFFFFF, #E9E9E9)',
+            backgroundImage: dark
+              ? 'linear-gradient(180deg, #3D3D3D, #1D1D1D)'
+              : 'linear-gradient(180deg, #FFFFFF, #E9E9E9)',
             borderTopColor: alpha('#FFFFFF', dark ? 0.38 : 1),
             borderLeftColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
             borderRightColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
@@ -131,16 +170,38 @@ export function VolumeKnob({
         ]}
       />
 
-      <Svg pointerEvents="none" style={StyleSheet.absoluteFill} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
+      <Svg
+        pointerEvents="none"
+        style={StyleSheet.absoluteFill}
+        width={SIZE}
+        height={SIZE}
+        viewBox={`0 0 ${SIZE} ${SIZE}`}
+      >
         <Defs>
           <LinearGradient id="knobSpecular" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor="#FFFFFF" stopOpacity={dark ? 0.2 : 0.9} />
             <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
           </LinearGradient>
         </Defs>
-        <Ellipse cx={CENTER} cy={CENTER - DISC_RADIUS * 0.54} rx={DISC_RADIUS * 0.62} ry={DISC_RADIUS * 0.36} fill="url(#knobSpecular)" />
-        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2 + 5} fill={alpha(theme.color.accent, 0.18 * glowK)} />
-        <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2 + 2} fill={alpha(theme.color.accent, 0.35 * glowK)} />
+        <Ellipse
+          cx={CENTER}
+          cy={CENTER - DISC_RADIUS * 0.54}
+          rx={DISC_RADIUS * 0.62}
+          ry={DISC_RADIUS * 0.36}
+          fill="url(#knobSpecular)"
+        />
+        <Circle
+          cx={indicator.x}
+          cy={indicator.y}
+          r={DOT / 2 + 5}
+          fill={alpha(theme.color.accent, 0.18 * glowK)}
+        />
+        <Circle
+          cx={indicator.x}
+          cy={indicator.y}
+          r={DOT / 2 + 2}
+          fill={alpha(theme.color.accent, 0.35 * glowK)}
+        />
         <Circle cx={indicator.x} cy={indicator.y} r={DOT / 2} fill={theme.color.accent} />
       </Svg>
 
@@ -155,10 +216,29 @@ export function VolumeKnob({
           <Text style={[styles.stepLabel, { color: theme.color.ink }]}>−</Text>
         </Pressable>
         <View pointerEvents="none" style={styles.readout}>
-          <Text style={{ color: theme.color.ink, fontFamily: theme.font.sans, fontSize: 52, lineHeight: 58, fontWeight: '300', letterSpacing: -2, fontVariant: ['tabular-nums'] }}>
+          <Text
+            style={{
+              color: theme.color.ink,
+              fontFamily: theme.font.sans,
+              fontSize: 52,
+              lineHeight: 58,
+              fontWeight: '300',
+              letterSpacing: -2,
+              fontVariant: ['tabular-nums'],
+            }}
+          >
             {formatVolume(current)}
           </Text>
-          <Text style={{ color: theme.color.inkSecondary, fontFamily: theme.font.sans, fontSize: 20, marginLeft: 3 }}>%</Text>
+          <Text
+            style={{
+              color: theme.color.inkSecondary,
+              fontFamily: theme.font.sans,
+              fontSize: 20,
+              marginLeft: 3,
+            }}
+          >
+            %
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -171,7 +251,7 @@ export function VolumeKnob({
         </Pressable>
       </View>
     </View>
-  );
+  )
 }
 
 const styles = StyleSheet.create({
@@ -213,4 +293,4 @@ const styles = StyleSheet.create({
     fontSize: 22,
     lineHeight: 26,
   },
-});
+})

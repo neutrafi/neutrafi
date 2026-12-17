@@ -11,24 +11,24 @@ account, cloud relay or telemetry.
 
 ## What is here
 
-| Path | Purpose |
-|---|---|
-| `App.tsx` | Shell: theme, safe areas, three bottom tabs, pairing modal |
-| `src/screens/PairScreen.tsx` | S-MOB-PAIR: QR scan + 6-digit code, paired state, forget |
-| `src/screens/HomeScreen.tsx` | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles, output picker |
-| `src/screens/CalibrateScreen.tsx` | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result |
-| `src/screens/SettingsScreen.tsx` | Appearance accent card, About, licence, protocol version, privacy |
-| `src/components/` | Liquid Glass UI primitives, knob, map, chart, tab bar |
-| `src/protocol/types.ts` | Typed messages mirroring `docs/protocol/schema.json` |
-| `src/protocol/messages.ts` | Parse/encode + shape validation |
-| `src/protocol/client.ts` | Typed WebSocket client + transport seam |
-| `src/protocol/pinnedTransport.ts` | WebSocket transport over the native pinned-TLS module |
-| `src/protocol/session.ts` | Switchable demo and real desktop session; real is the default with the native module |
-| `src/protocol/capture.ts` | 48 kHz mono f32 microphone capture and chunking |
-| `src/protocol/mockServer.ts` | In-process desktop: handshake, control, output switching, simple survey |
-| `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests |
-| `modules/neutrafi-pinned-ws/` | Local Expo module: Swift/Kotlin pinned TLS + PCM capture |
-| `src/theme/` | Liquid Glass mobile tokens (light + dark, system) |
+| Path                                        | Purpose                                                                                |
+| ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `App.tsx`                                   | Shell: theme, safe areas, three bottom tabs, pairing modal                             |
+| `src/screens/PairScreen.tsx`                | S-MOB-PAIR: QR scan + 6-digit code, paired state, forget                               |
+| `src/screens/HomeScreen.tsx`                | S-MOB-HOME: SVG volume knob, mute, Correction, hold-to-bypass, profiles, output picker |
+| `src/screens/CalibrateScreen.tsx`           | S-MOB-MEASURE / POSITION / RESULT: consent, top-down map, capture, result              |
+| `src/screens/SettingsScreen.tsx`            | Appearance accent card, About, licence, protocol version, privacy                      |
+| `src/components/`                           | Liquid Glass UI primitives, knob, map, chart, tab bar                                  |
+| `src/protocol/types.ts`                     | Typed messages mirroring `docs/protocol/schema.json`                                   |
+| `src/protocol/messages.ts`                  | Parse/encode + shape validation                                                        |
+| `src/protocol/client.ts`                    | Typed WebSocket client + transport seam                                                |
+| `src/protocol/pinnedTransport.ts`           | WebSocket transport over the native pinned-TLS module                                  |
+| `src/protocol/session.ts`                   | Switchable demo and real desktop session; real is the default with the native module   |
+| `src/protocol/capture.ts`                   | 48 kHz mono f32 microphone capture and chunking                                        |
+| `src/protocol/mockServer.ts`                | In-process desktop: handshake, control, output switching, simple survey                |
+| `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests                                                           |
+| `modules/neutrafi-pinned-ws/`               | Local Expo module: Swift/Kotlin pinned TLS + PCM capture                               |
+| `src/theme/`                                | Liquid Glass mobile tokens (light + dark, system)                                      |
 
 Screens use a 390 × 844 reference, 44 pt targets and bottom tabs
 **Home / Calibrate / Settings**, with no AR. The phone follows its own light/dark setting.
@@ -68,13 +68,13 @@ npx expo run:android
 The module is linked automatically from `modules/`
 (`npx expo-modules-autolinking search` shows it). It does two things:
 
-* **Pinned TLS.** The QR payload carries `fp=sha256:<64 hex>`; the native side
+- **Pinned TLS.** The QR payload carries `fp=sha256:<64 hex>`; the native side
   hashes the DER leaf certificate and compares it in constant time before the
   WebSocket handshake can complete. A mismatch rejects with `pin_mismatch`; the
   app must be re-paired. Manual six-digit entry also needs the long code under
   **Settings > Remote devices > Details** on the desktop (copy it, or scan the
   QR).
-* **48 kHz mono float32 capture.** `AudioRecord`/`AVAudioEngine` records the
+- **48 kHz mono float32 capture.** `AudioRecord`/`AVAudioEngine` records the
   requested `capture_request.durationMs`, returns little-endian f32 base64, and
   `src/protocol/capture.ts` splits it into protocol chunks with a SHA-256 per
   chunk. Android requests `RECORD_AUDIO` through React Native; iOS uses the
@@ -105,25 +105,25 @@ npm test
 
 Jest covers:
 
-* every fixture against `docs/protocol/schema.json` with AJV;
-* typed parse → encode → parse round-trips;
-* knob value math (arc mapping, clamping, 200 pt full-range drag, quantisation);
-* SHA-256, base64 and f32le PCM chunk helpers;
-* pairing URI parsing;
-* the mock/network session seam, token selection and pin requirement;
-* native f32 base64 decoding, protocol chunk splitting and WSS URL building;
-* mock control semantics (bypass never disables Correction), output switching and the survey flow.
+- every fixture against `docs/protocol/schema.json` with AJV;
+- typed parse → encode → parse round-trips;
+- knob value math (arc mapping, clamping, 200 pt full-range drag, quantisation);
+- SHA-256, base64 and f32le PCM chunk helpers;
+- pairing URI parsing;
+- the mock/network session seam, token selection and pin requirement;
+- native f32 base64 decoding, protocol chunk splitting and WSS URL building;
+- mock control semantics (bypass never disables Correction), output switching and the survey flow.
 
 ## Known gaps / next steps
 
-* **Real-device verification.** CI builds an Android debug APK on mobile
+- **Real-device verification.** CI builds an Android debug APK on mobile
   changes and an iOS simulator app when iOS-specific files change. The TLS-pin
   path, microphone permission and 48 kHz capture still need verification on
   real hardware; the JS seams (`PinnedWebSocketTransport`,
   `NativeCaptureBackend`, chunking) are unit-tested with fakes.
-* **mDNS/DNS-SD discovery** is specified but not implemented in JS; the QR and
+- **mDNS/DNS-SD discovery** is specified but not implemented in JS; the QR and
   manual host/pin fields are the current paths. A native Bonjour/NSD module is
   the next step.
-* Camera QR scanning requires a physical device / development build; the
+- Camera QR scanning requires a physical device / development build; the
   manual code path is always available.
-* No App Store metadata, EAS config, screenshots or accessibility audit yet.
+- No App Store metadata, EAS config, screenshots or accessibility audit yet.

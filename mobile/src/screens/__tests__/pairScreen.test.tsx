@@ -1,73 +1,76 @@
-import React, { act } from 'react';
-import { createRoot, type TestInstance } from 'test-renderer';
-import * as SecureStore from 'expo-secure-store';
+import React, { act } from 'react'
+import { createRoot, type TestInstance } from 'test-renderer'
+import * as SecureStore from 'expo-secure-store'
 
-import type { RemoteSession } from '../../protocol/session';
-import { AppStateProvider } from '../../state/AppState';
-import { PairScreen } from '../PairScreen';
+import type { RemoteSession } from '../../protocol/session'
+import { AppStateProvider } from '../../state/AppState'
+import { PairScreen } from '../PairScreen'
 
 jest.mock('expo-secure-store', () => {
-  const data = new Map<string, string>();
+  const data = new Map<string, string>()
   return {
     __data: data,
     getItemAsync: jest.fn(async (key: string) => data.get(key) ?? null),
     setItemAsync: jest.fn(async (key: string, value: string) => {
-      data.set(key, value);
+      data.set(key, value)
     }),
     deleteItemAsync: jest.fn(async (key: string) => {
-      data.delete(key);
+      data.delete(key)
     }),
-  };
-});
+  }
+})
 
 jest.mock('../../config', () => ({
   REAL_TRANSPORT_AVAILABLE: true,
   TRANSPORT_MODE: 'pinned',
-}));
+}))
 
 jest.mock('expo-camera', () => ({
   CameraView: () => null,
   useCameraPermissions: jest.fn(() => [null, jest.fn()]),
-}));
+}))
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
 
 async function settle(turns = 12): Promise<void> {
   for (let index = 0; index < turns; index += 1) {
     await act(async () => {
-      await Promise.resolve();
-    });
+      await Promise.resolve()
+    })
   }
 }
 
-function flatten(node: TestInstance, out: Array<Exclude<TestInstance['children'][number], string>>): void {
+function flatten(
+  node: TestInstance,
+  out: Array<Exclude<TestInstance['children'][number], string>>,
+): void {
   for (const child of node.children) {
-    if (typeof child === 'string') continue;
-    out.push(child);
-    flatten(child, out);
+    if (typeof child === 'string') continue
+    out.push(child)
+    flatten(child, out)
   }
 }
 
 function pressNode(node: Exclude<TestInstance['children'][number], string>): void {
-  let fiber = node.unstable_fiber;
+  let fiber = node.unstable_fiber
   while (fiber) {
-    const props = fiber.memoizedProps as { onPress?: () => void } | undefined;
+    const props = fiber.memoizedProps as { onPress?: () => void } | undefined
     if (props && typeof props.onPress === 'function') {
       act(() => {
-        props.onPress?.();
-      });
-      return;
+        props.onPress?.()
+      })
+      return
     }
-    fiber = fiber.return;
+    fiber = fiber.return
   }
-  throw new Error(`no press handler for ${node.type}`);
+  throw new Error(`no press handler for ${node.type}`)
 }
 
 describe('PairScreen failed pairing', () => {
   beforeEach(() => {
-    (SecureStore as unknown as { __data: Map<string, string> }).__data.clear();
-    jest.clearAllMocks();
-  });
+    ;(SecureStore as unknown as { __data: Map<string, string> }).__data.clear()
+    jest.clearAllMocks()
+  })
 
   test('keeps the manual fields open and clears only the six-digit code', async () => {
     const session: RemoteSession = {
@@ -75,7 +78,7 @@ describe('PairScreen failed pairing', () => {
       onMessage: () => () => undefined,
       onClose: () => () => undefined,
       connect: jest.fn(async () => {
-        throw new Error('That pairing code is not valid.');
+        throw new Error('That pairing code is not valid.')
       }),
       disconnect: () => undefined,
       forget: async () => undefined,
@@ -85,73 +88,82 @@ describe('PairScreen failed pairing', () => {
       nextPoint: () => undefined,
       redoPoint: () => undefined,
       endSurvey: () => undefined,
-    };
-    const root = createRoot();
+    }
+    const root = createRoot()
     act(() => {
       root.render(
         <AppStateProvider session={session}>
           <PairScreen />
         </AppStateProvider>,
-      );
-    });
-    await settle();
+      )
+    })
+    await settle()
 
     const snapshot = () => {
-      const nodes: Array<Exclude<TestInstance['children'][number], string>> = [];
-      flatten(root.container, nodes);
-      return nodes;
-    };
+      const nodes: Array<Exclude<TestInstance['children'][number], string>> = []
+      flatten(root.container, nodes)
+      return nodes
+    }
     const input = (placeholder: string, value: string) => {
       const target = snapshot().find(
-        (node) => node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
-      );
-      expect(target).toBeDefined();
+        (node) =>
+          node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
+      )
+      expect(target).toBeDefined()
       act(() => {
-        (target!.props.onChangeText as (next: string) => void)(value);
-      });
-    };
+        ;(target!.props.onChangeText as (next: string) => void)(value)
+      })
+    }
     const inputValue = (placeholder: string): string => {
       const target = snapshot().find(
-        (node) => node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
-      );
-      expect(target).toBeDefined();
-      return String((target!.props.value as unknown) ?? '');
-    };
+        (node) =>
+          node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
+      )
+      expect(target).toBeDefined()
+      return String((target!.props.value as unknown) ?? '')
+    }
 
     const toggle = snapshot().find(
-      (node) => typeof node.props.onPress === 'function' && node.props.children === 'Desktop not found? Enter it manually',
-    );
-    expect(toggle).toBeDefined();
-    pressNode(toggle!);
-    expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true);
-    expect(inputValue('192.168.1.24')).toBe('');
-    expect(inputValue('47931')).toBe('47931');
-    input('192.168.1.24', 'studio.local');
-    input('47931', '12345');
-    input('sha256:…', 'sha256:abc');
+      (node) =>
+        typeof node.props.onPress === 'function' &&
+        node.props.children === 'Desktop not found? Enter it manually',
+    )
+    expect(toggle).toBeDefined()
+    pressNode(toggle!)
+    expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true)
+    expect(inputValue('192.168.1.24')).toBe('')
+    expect(inputValue('47931')).toBe('47931')
+    input('192.168.1.24', 'studio.local')
+    input('47931', '12345')
+    input('sha256:…', 'sha256:abc')
 
     const codeInput = snapshot().find(
-      (node) => node.props.accessibilityLabel === 'Pairing code' && typeof node.props.onChangeText === 'function',
-    );
-    expect(codeInput).toBeDefined();
+      (node) =>
+        node.props.accessibilityLabel === 'Pairing code' &&
+        typeof node.props.onChangeText === 'function',
+    )
+    expect(codeInput).toBeDefined()
     act(() => {
-      (codeInput!.props.onChangeText as (next: string) => void)('428137');
-    });
+      ;(codeInput!.props.onChangeText as (next: string) => void)('428137')
+    })
 
-    const connect = snapshot().find((node) => node.props.testID === 'pair-connect');
-    expect(connect).toBeDefined();
-    pressNode(connect!);
-    await settle();
+    const connect = snapshot().find((node) => node.props.testID === 'pair-connect')
+    expect(connect).toBeDefined()
+    pressNode(connect!)
+    await settle()
 
-    expect(session.connect).toHaveBeenCalled();
-    expect(inputValue('192.168.1.24')).toBe('studio.local');
-    expect(inputValue('47931')).toBe('12345');
-    expect(inputValue('sha256:…')).toBe('sha256:abc');
+    expect(session.connect).toHaveBeenCalled()
+    expect(inputValue('192.168.1.24')).toBe('studio.local')
+    expect(inputValue('47931')).toBe('12345')
+    expect(inputValue('sha256:…')).toBe('sha256:abc')
     expect(
-      snapshot().find((node) => node.props.accessibilityLabel === 'Pairing code' && typeof node.props.onChangeText === 'function')
-        ?.props.value,
-    ).toBe('');
-    expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true);
-    act(() => root.unmount());
-  });
-});
+      snapshot().find(
+        (node) =>
+          node.props.accessibilityLabel === 'Pairing code' &&
+          typeof node.props.onChangeText === 'function',
+      )?.props.value,
+    ).toBe('')
+    expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true)
+    act(() => root.unmount())
+  })
+})

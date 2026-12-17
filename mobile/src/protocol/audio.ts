@@ -12,16 +12,13 @@ import { PermissionsAndroid, Platform } from 'react-native'
 export async function ensureMicPermission(): Promise<boolean> {
   if (Platform.OS === 'android') {
     try {
-      const result = await PermissionsAndroid.request(
-        PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-        {
-          title: 'Microphone for room measurement',
-          message:
-            'Neutrafi Remote uses the phone microphone while you join a room measurement, for spots and live locating.',
-          buttonPositive: 'Allow',
-          buttonNegative: 'Not now',
-        },
-      )
+      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
+        title: 'Microphone for room measurement',
+        message:
+          'Neutrafi Remote uses the phone microphone while you join a room measurement, for spots and live locating.',
+        buttonPositive: 'Allow',
+        buttonNegative: 'Not now',
+      })
       return result === PermissionsAndroid.RESULTS.GRANTED
     } catch {
       return false
