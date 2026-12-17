@@ -45,8 +45,9 @@ export function PrivacyPanel() {
         </Row>
         <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
         <Row label="Phone link">
-          Only when Remote is on, and only on your local network. The computer&apos;s name is visible
-          on the local network while Remote is on.
+          Only when Remote is on, and only on your local network. The computer&apos;s name is
+          visible on the local network while Remote is on, and the local-network port opens at each
+          start while Remote is on.
         </Row>
       </SettingsCard>
 

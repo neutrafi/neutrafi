@@ -70,6 +70,9 @@ pub struct RemoteStatus {
     pub connected_phones: usize,
     /// Paired device ids with at least one open authenticated connection.
     pub connected_device_ids: Vec<String>,
+    /// Why the listener could not start, when it failed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// A paired phone plus whether it has an open authenticated connection.
@@ -540,6 +543,8 @@ struct RemoteManager {
     /// Phone samples for a level check; off unless one runs.
     level_tap: neutrafi_desktop::phone_level::LevelTap,
     on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
+    /// Why the listener could not start, shown in Settings > Remote devices.
+    start_error: Mutex<Option<String>>,
 }
 
 /// Live locating for the active phone survey: the click train, the phone's
@@ -624,7 +629,22 @@ impl RemoteManager {
             on_action: Arc::new(move |notice: &RemoteActionNotice| {
                 let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
             }),
+            start_error: Mutex::new(None),
         }
+    }
+
+    fn error(&self) -> Option<String> {
+        self.start_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn set_error(&self, error: Option<String>) {
+        *self
+            .start_error
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = error;
     }
 
     /// Hand phone mic samples to the tracking session they belong to.
@@ -862,23 +882,29 @@ fn manager(app: &AppHandle) -> Result<Arc<RemoteManager>, RemoteError> {
     Ok(created)
 }
 
-#[tauri::command]
-pub async fn remote_enable(
-    app: AppHandle,
-    store: State<'_, ProfileStore>,
-    state: State<'_, AppState>,
-) -> Result<RemoteStatus, RemoteError> {
-    let manager = manager(&app)?;
-    if let Some(server) = manager.current() {
-        return status_for(Some(server), &app);
+fn server_config_for_launch(
+    enabled: bool,
+    data_dir: PathBuf,
+    desktop_name: String,
+    app_version: String,
+) -> Option<RemoteServerConfig> {
+    if !enabled {
+        return None;
     }
-
-    let store = store.inner().clone();
-    let mut config = RemoteServerConfig::new(manager.data_dir.clone());
-    config.desktop_name = computer_name();
-    config.app_version = app.package_info().version.to_string();
+    let mut config = RemoteServerConfig::new(data_dir);
+    config.desktop_name = desktop_name;
+    config.app_version = app_version;
     config.advertised_host = None;
-    let correction = Arc::clone(&state.correction);
+    Some(config)
+}
+
+async fn start_server(
+    app: &AppHandle,
+    manager: &Arc<RemoteManager>,
+    config: RemoteServerConfig,
+    store: ProfileStore,
+    correction: Arc<Mutex<CorrectionControl>>,
+) -> Result<Arc<RemoteServer>, RemoteError> {
     let event_app = app.clone();
     let events: CorrectionEventSink = Arc::new(move |snapshot: &CorrectionSnapshot| {
         let _ = event_app.emit(CORRECTION_EVENT, snapshot);
@@ -905,26 +931,154 @@ pub async fn remote_enable(
         crate::device_commands::service().backend(),
         Some(volume_events),
     ));
-    let server = RemoteServer::start(config, backend).await?;
-    manager.replace(Some(server.clone()));
-    status_for(Some(server), &app)
+    RemoteServer::start(config, backend)
+        .await
+        .map_err(RemoteError::from)
 }
 
-#[tauri::command]
-pub fn remote_disable(app: AppHandle) -> Result<RemoteStatus, RemoteError> {
-    let manager = manager(&app)?;
+fn stop_remote(manager: &RemoteManager) {
     manager.stop_tracking();
     if let Some(server) = manager.current() {
         server.shutdown();
         manager.replace(None);
     }
-    status_for(None, &app)
+    manager.set_error(None);
+}
+
+/// Last `[remote] enabled` value acted on. Pairing and phone surveys start
+/// Remote without saving it, so a hand edit to another key must not stop them.
+static REMOTE_PREFERENCE: Mutex<Option<bool>> = Mutex::new(None);
+
+/// Record `enabled`; true when it differs from the last value acted on.
+fn preference_changed(last: &Mutex<Option<bool>>, enabled: bool) -> bool {
+    let mut last = last.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    last.replace(enabled) != Some(enabled)
+}
+
+fn set_remote_preference(app: &AppHandle, enabled: bool) -> Result<(), RemoteError> {
+    crate::config::save_section(app, "remote", &crate::config::RemoteConfig { enabled })
+        .map_err(|error| RemoteError::new(error.code, error.message))?;
+    preference_changed(&REMOTE_PREFERENCE, enabled);
+    Ok(())
+}
+
+/// Apply a hand edit to `[remote] enabled` while the app runs. Config reloads
+/// for other keys pass the same value again and change nothing.
+pub fn apply_config(app: &AppHandle, enabled: bool) {
+    if !preference_changed(&REMOTE_PREFERENCE, enabled) {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(error) = sync_remote_config(&app, enabled).await {
+            eprintln!("Neutrafi Remote could not start: {}", error.message);
+        }
+    });
+}
+
+/// Start the LAN listener when `[remote] enabled` is true, including hidden starts.
+pub fn start_on_launch(app: &AppHandle) {
+    let enabled = crate::config::manager(app).config().remote.enabled;
+    if preference_changed(&REMOTE_PREFERENCE, enabled) && enabled {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = sync_remote_config(&app, true).await {
+                eprintln!("Neutrafi Remote could not start: {}", error.message);
+            }
+        });
+    }
+}
+
+async fn sync_remote_config(app: &AppHandle, enabled: bool) -> Result<(), RemoteError> {
+    let manager = manager(app)?;
+    if !enabled {
+        stop_remote(&manager);
+        return Ok(());
+    }
+    if manager.current().is_some() {
+        manager.set_error(None);
+        return Ok(());
+    }
+    let Some(store) = app.try_state::<ProfileStore>() else {
+        return Ok(());
+    };
+    let Some(state) = app.try_state::<AppState>() else {
+        return Ok(());
+    };
+    let store = store.inner().clone();
+    let correction = Arc::clone(&state.correction);
+    let config = server_config_for_launch(
+        true,
+        manager.data_dir.clone(),
+        computer_name(),
+        app.package_info().version.to_string(),
+    )
+    .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
+    match start_server(app, &manager, config, store, correction).await {
+        Ok(server) => {
+            manager.replace(Some(server));
+            manager.set_error(None);
+            Ok(())
+        }
+        Err(error) => {
+            manager.set_error(Some(error.message.clone()));
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn remote_enable(
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
+    remember: Option<bool>,
+) -> Result<RemoteStatus, RemoteError> {
+    if remember.unwrap_or(false) {
+        set_remote_preference(&app, true)?;
+    }
+    let manager = manager(&app)?;
+    if let Some(server) = manager.current() {
+        manager.set_error(None);
+        return status_for(Some(server), &manager, &app);
+    }
+
+    let store = store.inner().clone();
+    let correction = Arc::clone(&state.correction);
+    let config = server_config_for_launch(
+        true,
+        manager.data_dir.clone(),
+        computer_name(),
+        app.package_info().version.to_string(),
+    )
+    .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
+    match start_server(&app, &manager, config, store, correction).await {
+        Ok(server) => {
+            manager.replace(Some(server.clone()));
+            manager.set_error(None);
+            status_for(Some(server), &manager, &app)
+        }
+        Err(error) => {
+            manager.set_error(Some(error.message.clone()));
+            Err(error)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn remote_disable(app: AppHandle, remember: Option<bool>) -> Result<RemoteStatus, RemoteError> {
+    if remember.unwrap_or(false) {
+        set_remote_preference(&app, false)?;
+    }
+    let manager = manager(&app)?;
+    stop_remote(&manager);
+    status_for(None, &manager, &app)
 }
 
 #[tauri::command]
 pub fn remote_status(app: AppHandle) -> Result<RemoteStatus, RemoteError> {
     let manager = manager(&app)?;
-    status_for(manager.current(), &app)
+    status_for(manager.current(), &manager, &app)
 }
 
 #[tauri::command]
@@ -1569,8 +1723,10 @@ pub fn remote_devices_revoke(app: AppHandle, id: String) -> Result<RemoteDevices
 
 fn status_for(
     server: Option<Arc<RemoteServer>>,
+    manager: &RemoteManager,
     _app: &AppHandle,
 ) -> Result<RemoteStatus, RemoteError> {
+    let error = manager.error();
     if let Some(server) = server {
         let info = server.info();
         let pairing = server
@@ -1589,6 +1745,7 @@ fn status_for(
             pairing,
             connected_phones: live.connections,
             connected_device_ids: live.device_ids,
+            error,
         })
     } else {
         Ok(RemoteStatus {
@@ -1603,6 +1760,7 @@ fn status_for(
             pairing: None,
             connected_phones: 0,
             connected_device_ids: Vec::new(),
+            error,
         })
     }
 }
@@ -1616,9 +1774,9 @@ fn survey_status_for(
             let pairing = server
                 .pairing_status()
                 .map(|ticket| pairing_view(&server, ticket));
-            (pairing, status_for(Some(server), app)?)
+            (pairing, status_for(Some(server), manager, app)?)
         }
-        None => (None, status_for(None, app)?),
+        None => (None, status_for(None, manager, app)?),
     };
     Ok(RemoteSurveyStatus {
         active: manager.surveys.is_active(),
@@ -1813,6 +1971,54 @@ mod tests {
         let state = backend.state();
         assert_eq!(state.volume, 74.0);
         assert!(!state.mute, "a key step unmutes, like macOS");
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn only_a_changed_remote_preference_acts() {
+        let last = Mutex::new(None);
+        assert!(preference_changed(&last, false), "first value acts");
+        assert!(
+            !preference_changed(&last, false),
+            "a reload of other keys does not stop Remote"
+        );
+        assert!(preference_changed(&last, true));
+        assert!(!preference_changed(&last, true));
+        assert!(preference_changed(&last, false));
+    }
+
+    #[tokio::test]
+    async fn remote_preference_on_starts_a_listener_at_launch() {
+        let (root, store) = temp_store();
+        let path = root.join("config.toml");
+        fs::write(&path, "[remote]\nenabled = true\n").unwrap();
+        let manager = crate::config::ConfigManager::open(path.clone());
+        assert!(manager.config().remote.enabled);
+        let mut config = server_config_for_launch(
+            manager.config().remote.enabled,
+            root.join("remote"),
+            "Study Mac".to_string(),
+            "0.1.0".to_string(),
+        )
+        .expect("enabled preference asks for a listener");
+        config.port = 0;
+        config.bind = nf_remote_server::BindMode::Loopback;
+        config.bind_addr = Some("127.0.0.1".parse().unwrap());
+        config.advertise = false;
+        let (backend, _, _) = backend_with_correction(&root, store);
+        let server = RemoteServer::start(config, Arc::new(backend))
+            .await
+            .expect("listener starts");
+        assert_eq!(server.info().desktop_name, "Study Mac");
+        assert!(server.local_addr().port() > 0);
+        assert!(server_config_for_launch(
+            false,
+            root.join("remote"),
+            "Study Mac".to_string(),
+            "0.1.0".to_string(),
+        )
+        .is_none());
+        server.shutdown();
         let _ = fs::remove_dir_all(root);
     }
 

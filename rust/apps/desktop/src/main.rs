@@ -728,6 +728,7 @@ fn run_gui(hidden: bool) {
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
             app.manage(store.clone());
+            remote_commands::start_on_launch(app.handle());
             app.manage(wired_tracking::WiredTracking::default());
             app.manage(eq_library_commands::EqLibraryStore::new(
                 app.path().app_data_dir()?.join("eq-library"),

@@ -2188,6 +2188,7 @@ mod tests {
             pairing: None,
             connected_phones: 0,
             connected_device_ids: Vec::new(),
+            error: None,
         };
         assert_eq!(phone_verdict(&off, 0).status, "skipped");
 

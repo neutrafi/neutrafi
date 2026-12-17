@@ -72,6 +72,14 @@ priority = [{ name = "Desk Speakers" }, { name = "Built-in Output", id = "builti
 | --- | --- | --- |
 | `enabled` | `true` | Boolean |
 
+### `[remote]`
+
+| Key | Default | Allowed values |
+| --- | --- | --- |
+| `enabled` | `false` | Boolean. Starts the Remote LAN listener at each app start, including a hidden start |
+
+Turning <Ui>Enable Remote</Ui> on or off in <Ui>Settings</Ui> › <Ui>Remote devices</Ui>, or <Ui>Pair a phone</Ui> when it turns Remote on, saves this value. Starting a phone measurement turns Remote on for that run without saving it.
+
 ### `[apps]`
 
 | Key | Default | Allowed values |
@@ -105,7 +113,7 @@ Queries, `tools` and flags that are not an action are refused; `quit` is allowed
 
 The app reads the file again and saves only the values that changed since it last loaded, so edits already on disk are kept. Comments, key order and unknown keys stay in the file. Settings › General lists unknown keys as a warning, so a typing mistake is easy to spot. Saves are atomic, keep the file's permissions and keep a symlink by writing to its target.
 
-Valid hand edits apply live: the theme changes in every open window, ducking, pinned, hidden and excluded apps reach the Apps list and the audio engine, volume keys and the volume display turn on or off, shortcuts register or unregister, and the login item updates. The app ignores its own writes in the file watcher.
+Valid hand edits apply live: the theme changes in every open window, ducking, pinned, hidden and excluded apps reach the Apps list and the audio engine, volume keys and the volume display turn on or off, shortcuts register or unregister, the login item updates, and Remote starts or stops its LAN listener. The app ignores its own writes in the file watcher.
 
 ## Invalid files
 

@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { resetMockBackend } from '@/lib/mock'
+import { getConfig } from '@/lib/configApi'
+import * as api from '@/lib/api'
+import { mockSetRemoteError, resetMockBackend } from '@/lib/mock'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { RemoteDevices } from '@/pages/settings/RemoteDevices'
 
@@ -52,6 +54,33 @@ describe('RemoteDevices', () => {
     expect(await screen.findByTestId('phone-handoff-code')).toHaveTextContent('428 137')
     await user.click(screen.getByRole('button', { name: 'Done' }))
     expect(await screen.findByText('Remote is on')).toBeInTheDocument()
+  })
+
+  it('remembers Remote from the switch and Pair a phone, not from a survey', async () => {
+    const user = userEvent.setup()
+    await api.remoteEnable()
+    expect((await getConfig()).config.remote.enabled).toBe(false)
+
+    render(<RemoteDevices />)
+    await user.click(screen.getByRole('button', { name: 'Pair a phone' }))
+    await screen.findByTestId('phone-handoff-code')
+    await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(true))
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+
+    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(false))
+    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(true))
+    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(false))
+  })
+
+  it('shows why Remote failed to start at launch', async () => {
+    mockSetRemoteError('Address already in use (os error 98)')
+    render(<RemoteDevices />)
+    expect(await screen.findByTestId('remote-start-error')).toHaveTextContent(
+      'Address already in use (os error 98)',
+    )
   })
 
   it('is reachable from the Settings sub-navigation', () => {

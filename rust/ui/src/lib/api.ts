@@ -173,9 +173,11 @@ export const checkClear = (): Promise<CheckSnapshot> => call<CheckSnapshot>('che
 
 export const remoteStatus = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_status')
 
-export const remoteEnable = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_enable')
+export const remoteEnable = (remember = false): Promise<RemoteStatus> =>
+  call<RemoteStatus>('remote_enable', { remember })
 
-export const remoteDisable = (): Promise<RemoteStatus> => call<RemoteStatus>('remote_disable')
+export const remoteDisable = (remember = false): Promise<RemoteStatus> =>
+  call<RemoteStatus>('remote_disable', { remember })
 
 export const remotePairingStart = (): Promise<RemotePairing> =>
   call<RemotePairing>('remote_pairing_start')

@@ -290,6 +290,8 @@ export interface RemoteStatus {
   connectedPhones: number
   /** Paired device ids with at least one open authenticated connection. */
   connectedDeviceIds: string[]
+  /** Why the listener could not start, when it failed. */
+  error?: string
 }
 
 export interface RemoteDevice {

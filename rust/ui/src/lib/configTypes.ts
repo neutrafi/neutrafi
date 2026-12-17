@@ -48,6 +48,10 @@ export interface VolumeKeysConfig {
   enabled: boolean
 }
 
+export interface RemoteConfig {
+  enabled: boolean
+}
+
 export interface ExcludedApp {
   name: string
   identifier: string
@@ -68,6 +72,7 @@ export interface UserConfig {
   general: GeneralConfig
   outputs: OutputsConfig
   volume_keys: VolumeKeysConfig
+  remote: RemoteConfig
   apps: AppsConfig
   hud: HudConfig
   window: WindowConfig
@@ -115,6 +120,7 @@ export function defaultUserConfig(): UserConfig {
       return_when_reappears: false,
     },
     volume_keys: { enabled: true },
+    remote: { enabled: false },
     apps: {
       ducking: true,
       duck_level: 35,

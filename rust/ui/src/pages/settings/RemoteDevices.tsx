@@ -61,7 +61,7 @@ export function RemoteDevices() {
     setBusy(true)
     setError(null)
     try {
-      const nextStatus = next ? await api.remoteEnable() : await api.remoteDisable()
+      const nextStatus = next ? await api.remoteEnable(true) : await api.remoteDisable(true)
       setStatus(nextStatus)
       const nextDevices = await api.remoteDevicesList()
       setDevices(nextDevices.devices)
@@ -127,6 +127,17 @@ export function RemoteDevices() {
             />
           </label>
         </div>
+
+        {status?.error ? (
+          <p
+            role="alert"
+            data-tone="warning"
+            data-testid="remote-start-error"
+            className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
+          >
+            {status.error}
+          </p>
+        ) : null}
 
         <details className="mt-4">
           <summary className="cursor-pointer select-none text-[11px] font-medium text-[var(--nf-accent-ink)] hover:underline">

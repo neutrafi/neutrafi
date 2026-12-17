@@ -52,6 +52,10 @@ return_when_reappears = false
 [volume_keys]
 enabled = true
 
+[remote]
+# Start Remote with the app and reopen the local-network port.
+enabled = false
+
 [apps]
 ducking = true
 # Duck level, 0 to 100.
@@ -319,6 +323,11 @@ pub struct HudConfig {
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct RemoteConfig {
+    pub enabled: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct WindowConfig {
     pub title_bar: TitleBarMode,
     pub buttons: WindowButtons,
@@ -332,6 +341,7 @@ pub struct UserConfig {
     pub general: GeneralConfig,
     pub outputs: OutputsConfig,
     pub volume_keys: VolumeKeysConfig,
+    pub remote: RemoteConfig,
     pub apps: AppsConfig,
     pub hud: HudConfig,
     pub window: WindowConfig,
@@ -360,6 +370,7 @@ defaults!(OutputsConfig {
     return_when_reappears: false
 });
 defaults!(VolumeKeysConfig { enabled: true });
+defaults!(RemoteConfig { enabled: false });
 defaults!(AppsConfig {
     ducking: true,
     duck_level: 35,
@@ -382,6 +393,7 @@ defaults!(UserConfig {
     general: GeneralConfig::default(),
     outputs: OutputsConfig::default(),
     volume_keys: VolumeKeysConfig::default(),
+    remote: RemoteConfig::default(),
     apps: AppsConfig::default(),
     hud: HudConfig::default(),
     window: WindowConfig::default(),
@@ -1263,6 +1275,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::shortcuts::apply_config(app, &config.shortcuts);
     crate::launch_at_login::apply_config(app, config.general.launch_at_login);
     crate::osd::set_enabled(config.hud.osd);
+    crate::remote_commands::apply_config(app, config.remote.enabled);
     crate::window_chrome::apply(app, &config.window);
 }
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
@@ -1515,6 +1528,35 @@ mod tests {
             assert_eq!(error.line, Some(3));
             assert!(error.message.contains(needle), "{}", error.message);
         }
+    }
+
+    #[test]
+    fn remote_enabled_defaults_off_and_round_trips() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        let manager = ConfigManager::open(path.clone());
+        assert!(!manager.config().remote.enabled);
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(
+            text.contains(
+                "[remote]\n# Start Remote with the app and reopen the local-network port.\nenabled = false"
+            ),
+            "{text}"
+        );
+
+        manager
+            .set_section("remote", &RemoteConfig { enabled: true })
+            .expect("save");
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(
+            saved.contains(
+                "[remote]\n# Start Remote with the app and reopen the local-network port.\nenabled = true"
+            ),
+            "{saved}"
+        );
+        let reloaded = ConfigManager::open(path).snapshot();
+        assert!(reloaded.error.is_none(), "{:?}", reloaded.error);
+        assert!(reloaded.config.remote.enabled);
     }
 
     #[test]

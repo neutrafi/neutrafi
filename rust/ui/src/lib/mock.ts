@@ -55,6 +55,7 @@ let checkSettings: CheckSettings = IDLE_CHECK
 const MOCK_REMOTE_PIN = 'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
 const MOCK_REMOTE_TOKEN = 'mock_pairing_token_0000000000000000000000000'
 let remoteOn = false
+let remoteError: string | null = null
 let remotePairing: RemotePairing | null = null
 let remoteDevices: RemoteDevice[] = seedRemoteDevices()
 let remoteSurvey: RemoteSurveySnapshot | null = null
@@ -93,6 +94,7 @@ function loadMockConfig(): UserConfig {
         general: { ...defaults.general, ...stored.general },
         outputs: { ...defaults.outputs, ...stored.outputs },
         volume_keys: { ...defaults.volume_keys, ...stored.volume_keys },
+        remote: { ...defaults.remote, ...stored.remote },
         apps: { ...defaults.apps, ...stored.apps },
         hud: { ...defaults.hud, ...stored.hud },
         window: { ...defaults.window, ...stored.window },
@@ -139,6 +141,11 @@ export function mockSetShortcutError(keys: string, error: string | null): void {
 /** Test hook: make the preview's login item update fail. */
 export function mockSetLaunchAtLoginError(error: string | null): void {
   mockLaunchAtLoginError = error
+}
+
+/** Test hook: simulate a listener start failure reported by remote_status. */
+export function mockSetRemoteError(error: string | null): void {
+  remoteError = error
 }
 
 const MOCK_SURVEY_POSITIONS: ReadonlyArray<{ xM: number; yM: number; note: string }> = [
@@ -554,6 +561,7 @@ export function resetMockBackend(): void {
   correction = initialCorrection()
   checkSettings = IDLE_CHECK
   remoteOn = false
+  remoteError = null
   remotePairing = null
   remoteDevices = seedRemoteDevices()
   remoteSurvey = null
@@ -630,6 +638,7 @@ function remoteStatus(): RemoteStatus {
       mdns: false,
       connectedPhones: 0,
       connectedDeviceIds: [],
+      ...(remoteError ? { error: remoteError } : {}),
     }
   }
   const live = liveDeviceIds()
@@ -646,6 +655,12 @@ function remoteStatus(): RemoteStatus {
     connectedPhones: live.length,
     connectedDeviceIds: live,
   }
+}
+
+function setMockRemotePreference(enabled: boolean): void {
+  const next = loadMockConfig()
+  next.remote = { ...next.remote, enabled }
+  saveMockConfig(next)
 }
 
 function startRemotePairing(): RemotePairing {
@@ -1052,6 +1067,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
             ...(value as unknown as UserConfig['volume_keys']),
           }
           break
+        case 'remote':
+          next.remote = { ...next.remote, ...(value as unknown as UserConfig['remote']) }
+          break
         case 'apps':
           next.apps = { ...next.apps, ...(value as unknown as UserConfig['apps']) }
           break
@@ -1269,10 +1287,14 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       return mockDiagnostics<T>(command, args)
     case 'remote_enable':
       remoteOn = true
+      remoteError = null
+      if (args?.remember === true) setMockRemotePreference(true)
       return remoteStatus() as T
     case 'remote_disable':
       remoteOn = false
+      remoteError = null
       remotePairing = null
+      if (args?.remember === true) setMockRemotePreference(false)
       return remoteStatus() as T
     case 'remote_pairing_start':
       return startRemotePairing() as T

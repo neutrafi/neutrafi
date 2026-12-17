@@ -87,12 +87,15 @@ export function PairingSheet({
     setError(null)
     try {
       let next = await api.remoteSurveyStatus()
-      if (!next.remote.enabled) {
-        await api.remoteEnable()
+      if (surveyMode) {
+        if (!next.remote.enabled) await api.remoteEnable()
+      } else {
+        await api.remoteEnable(true)
+        next = await api.remoteSurveyStatus()
       }
       if (surveyMode && !next.active) {
         next = await api.remoteSurveyStart(name, pointCount, outputRoute, draftId)
-      } else if (!next.remote.enabled) {
+      } else if (surveyMode && !next.remote.enabled) {
         next = await api.remoteSurveyStatus()
       }
       setStatus(next)
