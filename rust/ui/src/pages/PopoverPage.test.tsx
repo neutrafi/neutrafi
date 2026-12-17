@@ -190,4 +190,13 @@ describe('PopoverPage', () => {
     await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr off/)
   })
+
+  it('Verify opens the measurement directly when no room profile is saved', async () => {
+    window.localStorage.removeItem('neutrafi.survey.room-profile.v1')
+    window.history.replaceState(null, '', '/popover')
+    render(<PopoverPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/calibrate/survey'))
+    expect(window.location.search).toBe('?mode=new')
+  })
 })

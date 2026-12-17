@@ -522,7 +522,7 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
             app_change_result(&state, &target)
         }
         Action::WindowShow => {
-            crate::tray::open_main(app, None, None);
+            crate::tray::open_main(app, None, None, None);
             Ok(Value::Null)
         }
         Action::AppQuit => {

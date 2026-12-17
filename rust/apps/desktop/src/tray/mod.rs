@@ -84,6 +84,8 @@ struct Navigate {
     tab: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     section: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
 pub fn install(app: &App) -> tauri::Result<()> {
@@ -439,8 +441,8 @@ fn on_menu(app: &AppHandle, id: &str) {
         *tray.last.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
     match action {
-        Action::Open => open_main(app, None, None),
-        Action::Settings => open_main(app, Some("settings"), None),
+        Action::Open => open_main(app, None, None, None),
+        Action::Settings => open_main(app, Some("settings"), None, None),
         Action::Quit => request_quit(app),
         Action::Bypass => toggle_bypass(app),
         Action::Correction => toggle_correction(app),
@@ -506,7 +508,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 }
 
 /// Show and focus the main window, optionally on a tab (SET-01, GLB-02).
-pub fn open_main(app: &AppHandle, tab: Option<&str>, section: Option<&str>) {
+pub fn open_main(app: &AppHandle, tab: Option<&str>, section: Option<&str>, path: Option<&str>) {
     hide_popover(app);
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -520,6 +522,7 @@ pub fn open_main(app: &AppHandle, tab: Option<&str>, section: Option<&str>) {
             Navigate {
                 tab: tab.to_string(),
                 section: section.map(str::to_string),
+                path: path.map(str::to_string),
             },
         );
     }
@@ -587,7 +590,7 @@ fn spawn_processing(app: &AppHandle, on: bool) {
             ))
             .show(move |open| {
                 if open {
-                    open_main(&handle, Some("settings"), Some("permissions"));
+                    open_main(&handle, Some("settings"), Some("permissions"), None);
                 }
             });
     });
@@ -817,7 +820,7 @@ fn on_tray_event(app: &AppHandle, event: TrayIconEvent) {
         TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
-        } => open_main(app, None, None),
+        } => open_main(app, None, None, None),
         _ => {}
     }
 }
@@ -945,7 +948,7 @@ pub fn on_run_event(app: &AppHandle, event: RunEvent) {
             crate::output_fallback::unmute_on_exit(app);
         }
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => open_main(app, None, None),
+        RunEvent::Reopen { .. } => open_main(app, None, None, None),
         _ => {}
     }
 }
@@ -960,8 +963,13 @@ pub fn tray_popover_hide(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn tray_open_main(app: AppHandle, tab: Option<String>, section: Option<String>) {
-    open_main(&app, tab.as_deref(), section.as_deref());
+pub fn tray_open_main(
+    app: AppHandle,
+    tab: Option<String>,
+    section: Option<String>,
+    path: Option<String>,
+) {
+    open_main(&app, tab.as_deref(), section.as_deref(), path.as_deref());
 }
 
 #[tauri::command]

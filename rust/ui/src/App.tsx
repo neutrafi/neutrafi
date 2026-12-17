@@ -117,7 +117,7 @@ function MainWindow() {
     const offs: Array<Promise<() => void>> = [
       onTrayEvent(TRAY_EVENTS.profileChanged, () => setProfilesRevision((value) => value + 1)),
       onTrayEvent<NavigateDetail>(TRAY_EVENTS.navigate, (detail) =>
-        navigateTo(detail.tab, detail.section),
+        navigateTo(detail.tab, detail.section, detail.path),
       ),
     ]
     return () => offs.forEach((off) => void off.then((unlisten) => unlisten()))

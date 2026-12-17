@@ -25,13 +25,21 @@ export async function hidePopover(): Promise<void> {
   if (isTauri) await invokeReal<void>('tray_popover_hide')
 }
 
-/** Show the main window, optionally on a tab (Open Neutrafi, Settings, Verify). */
-export async function openMain(tab?: AppTabId, section?: SettingsSectionId): Promise<void> {
+/** Show the main window, optionally on a tab and route (Open Neutrafi, Settings, Verify). */
+export async function openMain(
+  tab?: AppTabId,
+  section?: SettingsSectionId,
+  path?: string,
+): Promise<void> {
   if (isTauri) {
-    await invokeReal<void>('tray_open_main', { tab: tab ?? null, section: section ?? null })
+    await invokeReal<void>('tray_open_main', {
+      tab: tab ?? null,
+      section: section ?? null,
+      path: path ?? null,
+    })
     return
   }
-  if (tab) navigateTo(tab, section)
+  if (tab) navigateTo(tab, section, path)
 }
 
 /**

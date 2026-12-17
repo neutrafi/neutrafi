@@ -26,6 +26,7 @@ import {
   SettingsIcon,
 } from '@/popover/icons'
 import { applyProfile, hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@/popover/trayApi'
+import { calibrateActionPath } from '@/onboarding/navigation'
 import type { GlobalEq, ProfileList, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -389,7 +390,9 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
           </span>
           <Button
             className="h-8 w-[72px] shrink-0 rounded-full px-0"
-            onClick={() => void openMain('calibrate')}
+            onClick={() =>
+              void openMain('calibrate', undefined, calibrateActionPath(room !== null))
+            }
           >
             Verify
           </Button>

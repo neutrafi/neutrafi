@@ -11,6 +11,7 @@ import { useMasterVolume } from '@/hooks/useMasterVolume'
 import * as api from '@/lib/api'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { HomeSetupChecklist } from '@/onboarding/HomeSetupChecklist'
+import { calibrateActionPath, navigateTo } from '@/onboarding/navigation'
 import { approximateResponse, responsePoints } from '@/lib/eq'
 import { GRAPH } from '@/lib/eqGraph'
 import {
@@ -250,7 +251,12 @@ export function HomePage({
                     ? `Room check failed ${formatAge(room.verifiedAt)}`
                     : `Room verified ${formatAge(room.verifiedAt)}`}
               </p>
-              <Button className="shrink-0" onClick={() => onTabChange('calibrate')}>
+              <Button
+                className="shrink-0"
+                onClick={() =>
+                  navigateTo('calibrate', undefined, calibrateActionPath(room !== null))
+                }
+              >
                 Verify now
               </Button>
             </div>

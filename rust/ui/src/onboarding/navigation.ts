@@ -23,10 +23,23 @@ export const NAVIGATE_EVENT = 'neutrafi:navigate'
 export interface NavigateDetail {
   tab: AppTabId
   section?: SettingsSectionId
+  path?: string
 }
 
-export function navigateTo(tab: AppTabId, section?: SettingsSectionId): void {
+export const VERIFY_PATH = '/calibrate/verify'
+export const MEASURE_PATH = '/calibrate/survey?mode=new'
+
+/** Where Verify goes: verification for a saved room profile, otherwise a measurement. */
+export function calibrateActionPath(hasRoom: boolean): string {
+  return hasRoom ? VERIFY_PATH : MEASURE_PATH
+}
+
+export function navigateTo(tab: AppTabId, section?: SettingsSectionId, path?: string): void {
+  if (path && typeof window !== 'undefined') {
+    window.history.pushState(null, '', path)
+    window.dispatchEvent(new Event('popstate'))
+  }
   window.dispatchEvent(
-    new CustomEvent<NavigateDetail>(NAVIGATE_EVENT, { detail: { tab, section } }),
+    new CustomEvent<NavigateDetail>(NAVIGATE_EVENT, { detail: { tab, section, path } }),
   )
 }
