@@ -1,10 +1,10 @@
 import { type StepProps } from './shared'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { CustomTargetEditor } from '@/components/target/CustomTargetEditor'
 import { TargetLibrary } from '@/components/target/TargetLibrary'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
-import { roomPresetName } from '@/lib/roomTargets'
+import { roomPresetName, saveRoomTargetAs } from '@/lib/roomTargets'
 import { mockRoomCurve } from '@/lib/survey'
 
 /* ------------------------------------------------------------------ */
@@ -13,7 +13,16 @@ import { mockRoomCurve } from '@/lib/survey'
 
 export function TargetStep({ state, engine }: StepProps) {
   const { catalog, error } = useRoomTargetCatalog()
-  const savedTargets = useActiveSavedTargets()
+  const activeSaved = useActiveSavedTargets()
+  const draftSaved = state.draft.savedTargets
+  const savedTargets = useMemo(() => {
+    let list = [...activeSaved]
+    for (const entry of draftSaved ?? []) {
+      const result = saveRoomTargetAs(list, entry.name, entry.target)
+      if (result.ok) list = result.list
+    }
+    return list
+  }, [activeSaved, draftSaved])
   const [editing, setEditing] = useState(false)
   const measured = state.analysis?.average ?? mockRoomCurve('average', state.draft.targetValues)
   const target = state.draft.roomTarget
@@ -28,6 +37,7 @@ export function TargetStep({ state, engine }: StepProps) {
         // the target to the room's saved targets when it saves the profile.
         onSave={async (name, custom) => {
           engine.setRoomTarget(custom, name)
+          await engine.saveTargetAs(name)
           setEditing(false)
         }}
         onCancel={() => setEditing(false)}
@@ -42,6 +52,7 @@ export function TargetStep({ state, engine }: StepProps) {
       onTarget={(next) => engine.setRoomTarget(next)}
       measured={measured}
       savedTargets={savedTargets}
+      onSaveAs={(name) => engine.saveTargetAs(name)}
       onCustom={() => setEditing(true)}
       compareChoice={state.draft.compareTarget}
       onCompareChoice={(choice) => engine.setCompareTarget(choice)}

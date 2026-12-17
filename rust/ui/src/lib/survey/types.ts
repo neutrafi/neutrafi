@@ -3,6 +3,7 @@ import type { ResponsePoint, RoomTarget } from '@/types'
 import type { LevelBands, MeasureBandSnr, MeasureInputDevice } from '@/lib/measureApi'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import type { StrengthPreset } from '@/lib/strength'
+import type { SavedRoomTarget } from '@/lib/roomTargets'
 
 export const SURVEY_STEPS = [
   { id: 'setup', label: 'Setup', heading: 'Confirm your setup' },
@@ -214,6 +215,8 @@ export interface SurveyDraft {
   seatAnchor?: { xM: number; yM: number } | null
   /** Name given to a custom target in the survey; saving adds it to the room's saved targets. */
   customTargetName?: string
+  /** Targets named with Save as during the survey; Apply saves them in the new room profile. */
+  savedTargets?: SavedRoomTarget[]
   correction: CorrectionSettings
   /** Calibration file imported during the survey through `room_mic_import`. */
   importedMic?: ImportedMicInfo | null
@@ -597,6 +600,8 @@ export interface SurveyEngine {
   setTargetValues(values: TargetValues): void
   /** `customName` is the name the custom target editor saved it under; other targets clear it. */
   setRoomTarget(target: RoomTarget, customName?: string): void
+  /** Save the current target under a name in the draft, for the profile Apply creates. */
+  saveTargetAs(name: string): Promise<void>
   setCompareTarget(choice: string): void
   setCorrection(patch: Partial<CorrectionSettings>): void
   designCorrection(): Promise<void>

@@ -1,4 +1,5 @@
 import type { MeasureInputDevice } from '@/lib/measureApi'
+import type { SavedRoomTarget } from '@/lib/roomTargets'
 import { presetById } from '@/lib/target'
 import type { TargetPresetId, TargetValues } from '@/lib/target'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
@@ -152,6 +153,7 @@ export type SurveyAction =
   | { type: 'setTargetPreset'; preset: TargetPresetId }
   | { type: 'setTargetValues'; values: TargetValues }
   | { type: 'setRoomTarget'; target: RoomTarget; customName?: string }
+  | { type: 'savedTargets'; list: SavedRoomTarget[] }
   | { type: 'setCompareTarget'; choice: string }
   | { type: 'setCorrection'; patch: Partial<CorrectionSettings> }
   | { type: 'designProgress'; progress: number }
@@ -791,6 +793,8 @@ export function surveyReducer(state: SurveyState, action: SurveyAction): SurveyS
     case 'setCompareTarget':
       // Only what is compared changes; the design stays.
       return withDraft(state, { ...state.draft, compareTarget: action.choice })
+    case 'savedTargets':
+      return withDraft(state, { ...state.draft, savedTargets: action.list })
     case 'setCorrection':
       return withDraft(
         { ...state, design: null, verification: null },

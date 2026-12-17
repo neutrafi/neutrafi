@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -157,5 +157,22 @@ describe('TargetStep', () => {
     const engine = renderStep()
     await userEvent.click(await screen.findByRole('button', { name: 'Movie night' }))
     expect(engine.getState().draft.roomTarget).toEqual(saved.target)
+  })
+})
+
+describe('TargetStep named targets during the survey', () => {
+  it('saves the current target under a name in the draft and shows it', async () => {
+    const engine = renderStep()
+    await screen.findByRole('button', { name: /Living-room warm/ })
+    await userEvent.click(screen.getByRole('button', { name: 'Night' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save as…' }))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Target name' }), 'Movie night')
+    await userEvent.click(screen.getByRole('button', { name: 'Save target' }))
+    await waitFor(() =>
+      expect(engine.getState().draft.savedTargets).toMatchObject([
+        { name: 'Movie night', target: { nightAmount: 1 } },
+      ]),
+    )
+    expect(await screen.findByRole('button', { name: 'Movie night' })).toBeInTheDocument()
   })
 })

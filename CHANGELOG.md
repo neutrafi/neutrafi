@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The survey Target step has Save as… during a first measurement. Named targets stay in the survey draft and are saved into the room profile that Apply creates.
 - Correction strength Advanced has a custom Range (from and to in Hz) and Reset to automatic. The range is saved with the draft, must stay inside the microphone's range, and redesigns the filter when it changes.
 - The level check's raw meter shows RMS, peak and noise floor for the full band, 20–200 Hz, 200 Hz–2 kHz and 2–20 kHz, for both wired and phone level checks.
 - Saved microphone calibration files show their curve and the first and last characters of the file's SHA-256 hash. Older saved entries without a hash still show.

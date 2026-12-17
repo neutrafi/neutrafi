@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api'
+import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
 import { measureErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
 import type { MeasureInputDevice } from '@/lib/measureApi'
@@ -702,6 +703,15 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     setRoomTarget(target, customName) {
       commit({ type: 'setRoomTarget', target, customName })
+    },
+    async saveTargetAs(name) {
+      const result = saveRoomTargetAs(
+        state.draft.savedTargets ?? [],
+        name,
+        state.draft.roomTarget,
+      )
+      if (!result.ok) throw new Error(result.error)
+      commit({ type: 'savedTargets', list: result.list })
     },
     setCompareTarget(choice) {
       commit({ type: 'setCompareTarget', choice })

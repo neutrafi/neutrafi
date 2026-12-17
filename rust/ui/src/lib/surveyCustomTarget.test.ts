@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDraft, createInitialState, surveyReducer, type SurveyAction } from '@/lib/survey'
-import { DEFAULT_ROOM_TARGET } from '@/lib/roomTargets'
+import { DEFAULT_ROOM_TARGET, buildRoomTarget } from '@/lib/roomTargets'
 import * as api from './api'
 import { defaultSettings } from './eq'
 import { keepSurveyCustomTarget } from './roomApi'
@@ -100,5 +100,22 @@ describe('keepSurveyCustomTarget', () => {
     )
     expect(next).toBe(profile)
     expect(saved).not.toHaveBeenCalled()
+  })
+})
+
+describe('draft saved targets', () => {
+  it('writes named targets from the draft into the new room profile', async () => {
+    const saved = vi
+      .spyOn(api, 'profileSave')
+      .mockImplementation(async (profile: Profile) => profile)
+    const warm = buildRoomTarget('livingRoomWarm')
+    const profile = await keepSurveyCustomTarget(
+      roomProfile(),
+      draftWith({ savedTargets: [{ name: 'Weekend', target: warm }] }),
+    )
+    expect(saved).toHaveBeenCalledTimes(1)
+    expect(profile.correction.mode === 'room' ? profile.correction.savedTargets : []).toEqual([
+      { name: 'Weekend', target: warm },
+    ])
   })
 })

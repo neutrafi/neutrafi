@@ -1266,14 +1266,29 @@ export async function keepSurveyCustomTarget(
   profile: Profile,
   draft: SurveyDraft,
 ): Promise<Profile> {
+  if (profile.correction.mode !== 'room') return profile
+  let list = profile.correction.savedTargets ?? []
+  let changed = false
+  for (const entry of draft.savedTargets ?? []) {
+    const result = saveRoomTargetAs(list, entry.name, entry.target)
+    if (result.ok && result.list !== list) {
+      list = result.list
+      changed = true
+    }
+  }
   const name = draft.customTargetName?.trim()
-  if (!name || !draft.roomTarget.custom || profile.correction.mode !== 'room') return profile
-  const result = saveRoomTargetAs(profile.correction.savedTargets ?? [], name, draft.roomTarget)
-  if (!result.ok) return profile
+  if (name && draft.roomTarget.custom) {
+    const result = saveRoomTargetAs(list, name, draft.roomTarget)
+    if (result.ok) {
+      list = result.list
+      changed = true
+    }
+  }
+  if (!changed) return profile
   try {
     return await api.profileSave({
       ...profile,
-      correction: { ...profile.correction, savedTargets: result.list },
+      correction: { ...profile.correction, savedTargets: list },
     })
   } catch {
     return profile
