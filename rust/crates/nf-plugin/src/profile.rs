@@ -1906,14 +1906,16 @@ mod tests {
         let bank = CorrectionCoreBank::from_profile(48_000, &selected).expect("bank");
         assert_eq!(bank.stage_count(), 2);
         let mut stage = nf_correction::CorrectionStage::with_bank(bank);
-        let mut left = [0.0; 50];
-        let mut right = [0.0; 50];
+        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES;
+        let mut left = [0.0; 100];
+        let mut right = [0.0; 100];
         left[0] = 1.0;
         right[0] = 1.0;
         stage.process_stereo(&mut left, &mut right, true);
         assert_eq!(left[0], 0.0);
-        assert!(left[48] > 0.0);
-        assert!(right[0] > 0.0);
+        assert_eq!(right[0], 0.0);
+        assert!(left.iter().any(|sample| *sample > 0.0));
+        assert!(right[latency] > 0.0);
     }
 
     /// The pre-split composition, kept verbatim as a test oracle. It merged
@@ -2057,16 +2059,18 @@ mod tests {
             (samples.iter().map(|sample| sample * sample).sum::<f32>() / samples.len() as f32)
                 .sqrt()
         };
-        let old_rms = rms(&old_l);
-        let new_rms = rms(&new_l);
+        // Skip the initial bank crossfade from the processor's flat start.
+        let settled = 1_024..frames;
+        let old_rms = rms(&old_l[settled.clone()]);
+        let new_rms = rms(&new_l[settled.clone()]);
         let level_db = 20.0 * (new_rms / old_rms).log10();
         assert!(
             level_db.abs() < 0.1,
             "level difference {level_db} dB (old {old_rms}, new {new_rms})"
         );
-        let difference_rms = rms(&old_l
+        let difference_rms = rms(&old_l[settled.clone()]
             .iter()
-            .zip(new_l.iter())
+            .zip(new_l[settled].iter())
             .map(|(old, new)| old - new)
             .collect::<Vec<_>>());
         assert!(

@@ -1011,7 +1011,10 @@ mod tests {
         let clips = control.clip_counter();
         let mut output = vec![0.0_f32; 1024];
         chain.process(&vec![1.0_f32; 1024], &mut output, 512);
-        assert!(output.iter().all(|sample| *sample == 1.0));
+        // The correction stage's windowed-sinc alignment adds fixed bulk
+        // latency, so the first samples are still in the delay line.
+        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES * 2;
+        assert!(output[latency..].iter().all(|sample| *sample == 1.0));
         assert_eq!(clips.load(Ordering::Relaxed), 1);
     }
 
@@ -1082,11 +1085,43 @@ mod tests {
         #[test]
         fn idle_check_is_bit_exact_and_returns_to_it_after_clear() {
             let (mut control, mut chain) = chain_with(GlobalEq::default());
-            let left = sine(440.0, 0.3);
-            let right = sine(660.0, 0.2);
-            let input: Vec<f32> = (0..512).flat_map(|n| [left(n), right(n)]).collect();
-            assert_eq!(run(&mut chain, 1, &left, &right), input);
+            let left =
+                |n: i64| 0.3 * (2.0 * std::f32::consts::PI * 440.0 * n as f32 / RATE as f32).sin();
+            let right =
+                |n: i64| 0.2 * (2.0 * std::f32::consts::PI * 660.0 * n as f32 / RATE as f32).sin();
+            let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as i64;
+            let mut frame = 0_i64;
+            let mut run_expected =
+                |chain: &mut LiveChain, blocks: usize, verify: bool| -> Vec<f32> {
+                    let mut output = vec![0.0_f32; 1_024];
+                    for block in 0..blocks {
+                        let mut input = vec![0.0_f32; 1_024];
+                        for index in 0..512 {
+                            let n = frame + (block * 512 + index) as i64;
+                            input[index * 2] = left(n);
+                            input[index * 2 + 1] = right(n);
+                        }
+                        chain.process(&input, &mut output, 512);
+                    }
+                    let end = frame + blocks as i64 * 512;
+                    let expected: Vec<f32> = (0..512)
+                        .flat_map(|index| {
+                            let n = end - 512 + index as i64 - latency;
+                            [left(n), right(n)]
+                        })
+                        .collect();
+                    frame = end;
+                    if verify {
+                        assert_eq!(output, expected);
+                    }
+                    output
+                };
 
+            // Fill the delay line, then the idle path is exactly the delayed
+            // input apart from the fixed latency.
+            run_expected(&mut chain, 1, false);
+            run_expected(&mut chain, 1, false);
+            run_expected(&mut chain, 1, true);
             check(
                 &mut control,
                 CheckSettings {
@@ -1094,11 +1129,11 @@ mod tests {
                     ..device("phone")
                 },
             );
-            run(&mut chain, 10, &left, &right);
+            let _ = run_expected(&mut chain, 11, false);
             control.check.clear();
             // Ramps are 15 ms; 10 blocks is over 100 ms.
-            run(&mut chain, 10, &left, &right);
-            assert_eq!(run(&mut chain, 1, &left, &right), input);
+            let _ = run_expected(&mut chain, 11, false);
+            run_expected(&mut chain, 1, true);
         }
 
         #[test]

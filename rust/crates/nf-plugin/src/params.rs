@@ -19,8 +19,8 @@ use crate::theme::AppearanceSettings;
 ///
 /// Only [`LatencyMode::ZeroLatency`] changes processing today. The other two
 /// modes are reserved so hosts and sessions can store the user's choice before
-/// the corresponding engines land; they currently use the same zero-latency
-/// path and the plugin reports 0 samples of latency for every mode.
+/// the corresponding engines land; they currently use the same path. Every
+/// mode reports the correction stage's fixed windowed-sinc alignment latency.
 #[derive(Enum, Debug, PartialEq, Eq, Clone, Copy)]
 pub enum LatencyMode {
     #[id = "zero"]
@@ -32,10 +32,10 @@ pub enum LatencyMode {
 }
 
 impl LatencyMode {
-    /// Latency reported to the host for every mode. Zero until a future
-    /// linear-phase mode actually introduces a delay line.
+    /// Latency reported to the host for every mode: the dedicated correction
+    /// stage's fixed fractional-delay latency.
     pub const fn latency_samples(self) -> u32 {
-        0
+        nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
     }
 
     pub const fn is_implemented(self) -> bool {
@@ -431,13 +431,16 @@ mod tests {
     }
 
     #[test]
-    fn only_zero_latency_is_implemented_and_all_report_zero() {
+    fn only_zero_latency_is_implemented_and_all_report_the_delay_line() {
         for mode in [
             LatencyMode::ZeroLatency,
             LatencyMode::Balanced,
             LatencyMode::LinearPhase,
         ] {
-            assert_eq!(mode.latency_samples(), 0);
+            assert_eq!(
+                mode.latency_samples(),
+                nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
+            );
         }
         assert!(LatencyMode::ZeroLatency.is_implemented());
         assert!(!LatencyMode::Balanced.is_implemented());

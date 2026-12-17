@@ -233,8 +233,8 @@ impl Plugin for MonitorCorrection {
         self.refresh_profile();
 
         // Only the zero-latency mode is implemented; `LatencyMode` reserves
-        // the other choices and still maps to this path, so every mode reports
-        // 0 samples of latency.
+        // the other choices and still maps to this path. Every mode reports
+        // the correction stage's fixed windowed-sinc delay.
         let latency_mode = self.params.latency_mode.value();
         if !latency_mode.is_implemented() {
             nih_plug::log::warn!(

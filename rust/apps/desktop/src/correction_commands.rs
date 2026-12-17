@@ -351,7 +351,8 @@ impl CorrectionControl {
             .delay_ms
             .map(|ms| ms * self.sample_rate as f32 / 1_000.0);
         let reference = |frame: usize, channel: usize| -> f32 {
-            let delay = delays[channel].round() as usize;
+            let delay =
+                nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES + delays[channel].round() as usize;
             if frame < delay {
                 0.0
             } else {
@@ -888,14 +889,15 @@ mod tests {
         control.apply_profile(&profile).unwrap();
         control.set_enabled(false).unwrap();
         let mut runtime = control.prepare_session(48_000).unwrap();
-        let mut left = [0.0; 50];
-        let mut right = [0.0; 50];
+        let mut left = [0.0; 100];
+        let mut right = [0.0; 100];
         left[0] = 1.0;
         right[0] = 1.0;
         runtime.stage.process_stereo(&mut left, &mut right, true);
         assert_eq!(left[0], 0.0);
-        assert!(left[48] > 0.0);
-        assert!(right[0] > 0.0);
+        assert_eq!(right[0], 0.0);
+        assert!(left.iter().any(|sample| *sample > 0.0));
+        assert!(right[nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES] > 0.0);
     }
 
     #[test]

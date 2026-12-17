@@ -738,13 +738,14 @@ impl MonitorProcessor {
     /// Called from the audio thread when a fresh publication is observed. Only
     /// the changed half has its filter state cleared; it never allocates.
     pub fn set_banks(&mut self, banks: BankSet) {
+        let first_publish = self.banks_build_id == 0;
         self.sample_rate = banks.sample_rate();
         self.banks_build_id = banks.build_id();
         if banks.correction.build_id() != self.correction.bank().build_id() {
             self.correction.set_bank(banks.correction);
         }
         if banks.tone.build_id() != self.tone.build_id() {
-            if banks.tone.sample_rate() != self.tone.sample_rate() {
+            if first_publish || banks.tone.sample_rate() != self.tone.sample_rate() {
                 self.tone = banks.tone;
                 self.previous_tone = banks.tone;
                 self.reset_tone_states();
@@ -1162,6 +1163,29 @@ mod tests {
         slice.iter().map(|sample| sample.to_bits()).collect()
     }
 
+    /// Process `left`/`right` through the correction stage's fixed delay so the
+    /// settled output lines up with the input again. Tests that do not model
+    /// latency use this to inspect the steady-state samples.
+    fn process_settled(
+        processor: &mut MonitorProcessor,
+        left: &mut [f32],
+        right: &mut [f32],
+        settings: &MonitorSettings,
+    ) {
+        // One delay length of silence before and after the input: the output
+        // then carries the settled input again, shifted past the fixed line.
+        let latency = nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES;
+        let mut shifted_left = vec![0.0_f32; latency];
+        shifted_left.extend_from_slice(left);
+        shifted_left.extend(std::iter::repeat_n(0.0, latency));
+        let mut shifted_right = vec![0.0_f32; latency];
+        shifted_right.extend_from_slice(right);
+        shifted_right.extend(std::iter::repeat_n(0.0, latency));
+        processor.process_block(&mut shifted_left, &mut shifted_right, settings);
+        left.copy_from_slice(&shifted_left[2 * latency..2 * latency + left.len()]);
+        right.copy_from_slice(&shifted_right[2 * latency..2 * latency + right.len()]);
+    }
+
     fn correction_bank(settings: nf_correction::CorrectionSettings) -> CorrectionCoreBank {
         CorrectionCoreBank::from_settings(48_000, &settings).expect("valid correction bank")
     }
@@ -1346,7 +1370,12 @@ mod tests {
         // The automatic headroom preamp applies to both channels even when the
         // band itself is left-only.
         let preamp = processor.correction_bank().preamp_linear();
-        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        process_settled(
+            &mut processor,
+            &mut left,
+            &mut right,
+            &MonitorSettings::default(),
+        );
 
         assert!(
             left.iter()
@@ -1428,7 +1457,12 @@ mod tests {
         let expected_left = left.clone();
         let expected_right = right.clone();
 
-        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        process_settled(
+            &mut processor,
+            &mut left,
+            &mut right,
+            &MonitorSettings::default(),
+        );
 
         for (actual, expected) in left.iter().zip(expected_left.iter()) {
             assert!(
@@ -1457,7 +1491,7 @@ mod tests {
                 ..MonitorSettings::default()
             };
 
-            processor.process_block(&mut left, &mut right, &settings);
+            process_settled(&mut processor, &mut left, &mut right, &settings);
 
             assert!(
                 left.iter().all(|sample| (sample - expected).abs() <= 1e-6),
@@ -1480,7 +1514,7 @@ mod tests {
                 mono: true,
                 ..MonitorSettings::default()
             };
-            processor.process_block(&mut left, &mut right, &settings);
+            process_settled(&mut processor, &mut left, &mut right, &settings);
             let expected = 0.5 * (*l + *r);
             assert!((left[0] - expected).abs() <= 1e-6);
             assert!((right[0] - expected).abs() <= 1e-6);
@@ -1525,18 +1559,28 @@ mod tests {
         );
 
         let mut processor_48k = processor_with(&eq);
-        let mut left_48k = [0.5_f32; 16];
-        let mut right_48k = [0.5_f32; 16];
-        processor_48k.process_block(&mut left_48k, &mut right_48k, &MonitorSettings::default());
+        let mut left_48k = [0.5_f32; 32];
+        let mut right_48k = [0.5_f32; 32];
+        process_settled(
+            &mut processor_48k,
+            &mut left_48k,
+            &mut right_48k,
+            &MonitorSettings::default(),
+        );
 
         let mut processor_96k = MonitorProcessor::new(96_000);
         processor_96k
             .set_sample_rate(96_000, &eq)
             .expect("96 kHz rebuild");
         assert_eq!(processor_96k.sample_rate(), 96_000);
-        let mut left_96k = [0.5_f32; 16];
-        let mut right_96k = [0.5_f32; 16];
-        processor_96k.process_block(&mut left_96k, &mut right_96k, &MonitorSettings::default());
+        let mut left_96k = [0.5_f32; 32];
+        let mut right_96k = [0.5_f32; 32];
+        process_settled(
+            &mut processor_96k,
+            &mut left_96k,
+            &mut right_96k,
+            &MonitorSettings::default(),
+        );
 
         assert_eq!(processor_96k.tone_bank().sample_rate(), 96_000);
         assert_ne!(
@@ -1551,7 +1595,8 @@ mod tests {
         let mut processor = processor_with(&GlobalEq::default());
         let mut left = [0.25_f32];
         let mut right = [0.5_f32];
-        processor.process_block(
+        process_settled(
+            &mut processor,
             &mut left,
             &mut right,
             &MonitorSettings {
@@ -1564,7 +1609,8 @@ mod tests {
 
         let mut left = [0.25_f32];
         let mut right = [0.5_f32];
-        processor.process_block(
+        process_settled(
+            &mut processor,
             &mut left,
             &mut right,
             &MonitorSettings {
@@ -1582,7 +1628,8 @@ mod tests {
         let mut processor = processor_with(&eq);
         let mut left = [0.2_f32; 64];
         let mut right = [0.2_f32; 64];
-        processor.process_block(
+        process_settled(
+            &mut processor,
             &mut left,
             &mut right,
             &MonitorSettings {
@@ -1595,7 +1642,12 @@ mod tests {
         let mut processor = processor_with(&eq);
         let mut left = [0.2_f32; 64];
         let mut right = [0.2_f32; 64];
-        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        process_settled(
+            &mut processor,
+            &mut left,
+            &mut right,
+            &MonitorSettings::default(),
+        );
         assert!(
             left.iter().any(|sample| (*sample - 0.2).abs() > 1e-3),
             "fully wet should apply the correction"
@@ -1651,7 +1703,12 @@ mod tests {
         );
         let mut ours_left = left.clone();
         let mut ours_right = right.clone();
-        ours.process_block(&mut ours_left, &mut ours_right, &MonitorSettings::default());
+        process_settled(
+            &mut ours,
+            &mut ours_left,
+            &mut ours_right,
+            &MonitorSettings::default(),
+        );
 
         let mut interleaved = Vec::with_capacity(frames * 2);
         for frame in 0..frames {
@@ -1726,7 +1783,12 @@ mod tests {
         let mut processor = processor_with(&peaking(1_000.0, 0.0));
         let mut left = vec![0.25_f32; 16];
         let mut right = vec![0.5_f32; 16];
-        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+        process_settled(
+            &mut processor,
+            &mut left,
+            &mut right,
+            &MonitorSettings::default(),
+        );
         let (peak_l, peak_r) = processor.meter().peaks();
         assert!((peak_l - 0.25).abs() < 1e-6);
         assert!((peak_r - 0.5).abs() < 1e-6);
@@ -1991,7 +2053,7 @@ mod tests {
         ] {
             let mut left = input.clone();
             let mut right = input.clone();
-            processor.process_block(&mut left, &mut right, &settings);
+            process_settled(&mut processor, &mut left, &mut right, &settings);
             assert_eq!(bits(&left), bits(&input));
             assert_eq!(bits(&right), bits(&input));
         }

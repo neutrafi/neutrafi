@@ -121,7 +121,7 @@ little as it safely can be, holding Compare may change the level. The gain is
 clamped to −48 dB. It is controlled by the profile's `safety.autoGain` (default
 on); off restores the pre-headroom output level. Only the correction stage's
 own preamp remains when it is off.
-| `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently fall back to zero-latency |
+| `latmod` | Latency mode | ZeroLatency | `Balanced`/`LinearPhase` are reserved and currently use the same engine, which reports a fixed 24-sample delay |
 | `drywet` | Dry/wet | 0…100 %, 100 | 100 % = fully corrected |
 | `mono` | Mono check | off | `0.5 × (L + R)`, same fold-down as `CRealtime` |
 | `solo` | Solo | off | Off / Solo left / Solo right |
@@ -131,13 +131,13 @@ own preamp remains when it is off.
 | `ttreb` | Target treble | 0 dB | Custom 10 kHz shelf, −6…+6 dB |
 
 Every processing control is also a host parameter; the editor is an additional
-front end. The plugin reports **0 samples of latency** in every latency mode
-because room arrival alignment delays only the earlier channel; it introduces no
-additional common host latency. Alignment remains active during correction bypass
-so A/B compares EQ at matched timing. Linear fractional interpolation trades some
-high-frequency attenuation for bounded, stateless tap transitions. The other modes are accepted
-so sessions can store a future choice; selecting them logs one warning during
-initialization and uses the zero-latency path.
+front end. The plugin reports **24 samples of latency** in every latency mode:
+the dedicated correction stage's Kaiser-windowed sinc delay line. Both channels
+carry the same fixed bulk latency, so their relative alignment stays exact, and
+the reported value is 0.54 ms at 44.1 kHz and 0.50 ms at 48 kHz. Alignment
+remains active during correction bypass so A/B compares EQ at matched timing.
+The other modes are accepted so sessions can store a future choice; selecting
+them logs one warning during initialization and uses the same engine.
 
 ## Dry/wet topology
 
@@ -323,8 +323,8 @@ parameter. The worker publishes them when they change.
 - The meter is two `AtomicU32` stores and one `AtomicBool` per block; the
   editor decays and paints it. No `Arc` clone, allocation or lock runs in
   `process()`.
-- `LatencyMode::latency_samples()` always returns 0; `initialize()` calls
-  `context.set_latency_samples(0)`.
+- `LatencyMode::latency_samples()` always returns 24; `initialize()` calls
+  `context.set_latency_samples(24)`.
 
 The shared `nf-correction` triple buffer keeps the fresh flag in the same
 atomic word as the back index. A separate flag has a real
@@ -462,7 +462,7 @@ implement.
   centre can differ from the pre-split merged form by up to ~0.2 dB away from
   the centre because the two stages cascade instead of summing gains.
 - `Balanced` and `LinearPhase` are reserved enum values and currently use the
-  zero-latency engine. Latency is always 0.
+  same engine. Latency is always the correction stage's 24-sample delay.
 - The correction is an IIR bank (`nf-eq` vocabulary), not a convolution engine.
 - No built-in correction/headphone profiles; v1 is import-only.
 - Wrappers are macOS-only in this build; no universal binary, notarisation or

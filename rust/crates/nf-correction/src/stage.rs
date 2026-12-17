@@ -1,6 +1,8 @@
 //! Allocation-free stereo correction stage with ramped bypass.
 
-use crate::bank::{CorrectionBank, MAX_CORRECTION_STAGES};
+use crate::bank::{
+    CorrectionBank, FRACTIONAL_DELAY_HALF, FRACTIONAL_DELAY_TAPS, MAX_CORRECTION_STAGES,
+};
 use crate::settings::CorrectionError;
 
 /// Bypass/enable ramp length. 10 ms is long enough to hide the step at low
@@ -8,7 +10,7 @@ use crate::settings::CorrectionError;
 /// still feels immediate.
 pub const BYPASS_CROSSFADE_MS: f32 = 10.0;
 const CHANNELS: usize = 2;
-const DELAY_LEN: usize = 3842;
+const DELAY_LEN: usize = (crate::MAX_SAMPLE_RATE as usize * 20 / 1_000) + FRACTIONAL_DELAY_TAPS + 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct BiquadState {
@@ -57,6 +59,10 @@ pub struct CorrectionStage {
     delay_pos: usize,
     delay_from: [f32; CHANNELS],
     delay_to: [f32; CHANNELS],
+    delay_from_whole: [usize; CHANNELS],
+    delay_to_whole: [usize; CHANNELS],
+    delay_from_taps: [[f32; FRACTIONAL_DELAY_TAPS]; CHANNELS],
+    delay_to_taps: [[f32; FRACTIONAL_DELAY_TAPS]; CHANNELS],
     delay_mix: f32,
     /// Smoothed whole-chain headroom gain (linear) of each branch: the
     /// corrected side and the bypassed side. They are applied before the
@@ -99,6 +105,10 @@ impl CorrectionStage {
             delay_pos: 0,
             delay_from: bank.delay_samples(),
             delay_to: bank.delay_samples(),
+            delay_from_whole: bank.delay_whole().map(|whole| whole as usize),
+            delay_to_whole: bank.delay_whole().map(|whole| whole as usize),
+            delay_from_taps: *bank.delay_taps(),
+            delay_to_taps: *bank.delay_taps(),
             delay_mix: 1.0,
             head_active: 1.0,
             head_bypass: 1.0,
@@ -139,7 +149,30 @@ impl CorrectionStage {
             self.pending_bank = Some(bank);
             return;
         }
+        let silent = self
+            .states
+            .iter()
+            .all(|pair| pair.iter().all(|state| *state == BiquadState::default()));
+        if silent {
+            // Nothing has run through the old cascade yet (or it is at rest),
+            // so there is no state worth crossfading from.
+            self.adopt_bank_now(bank);
+            return;
+        }
         self.start_bank_fade(bank);
+    }
+
+    fn adopt_bank_now(&mut self, bank: CorrectionBank) {
+        self.sample_rate = bank
+            .sample_rate()
+            .clamp(crate::MIN_SAMPLE_RATE, crate::MAX_SAMPLE_RATE);
+        self.bank = bank;
+        self.old_bank = bank;
+        self.states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        self.old_states = [[BiquadState::default(); CHANNELS]; MAX_CORRECTION_STAGES];
+        self.bank_mix = 1.0;
+        self.pending_bank = None;
+        self.crossfade_step = crossfade_step(self.sample_rate);
     }
 
     fn start_bank_fade(&mut self, bank: CorrectionBank) {
@@ -173,6 +206,10 @@ impl CorrectionStage {
         self.delay_pos = 0;
         self.delay_from = self.bank.delay_samples();
         self.delay_to = self.bank.delay_samples();
+        self.delay_from_whole = self.bank.delay_whole().map(|whole| whole as usize);
+        self.delay_to_whole = self.bank.delay_whole().map(|whole| whole as usize);
+        self.delay_from_taps = *self.bank.delay_taps();
+        self.delay_to_taps = *self.bank.delay_taps();
         self.delay_mix = 1.0;
     }
 
@@ -255,26 +292,39 @@ impl CorrectionStage {
         targets: HeadroomTargets,
     ) -> [f32; CHANNELS] {
         // Alignment remains active in bypass so A/B compares EQ at matched timing.
-        // Linear interpolation is bounded and stateless; unlike a Thiran allpass,
-        // switching taps requires no additional recursive state (at the cost of HF loss).
+        // A Kaiser-windowed sinc gives an exact fractional delay in both
+        // channels; both carry the same fixed bulk latency, so their relative
+        // timing stays exact. The previous delay keeps running only during the
+        // short crossfade a delay change needs.
         if self.delay_mix >= 1.0 && self.delay_to != self.bank.delay_samples() {
             self.delay_from = self.delay_to;
+            self.delay_from_whole = self.delay_to_whole;
+            self.delay_from_taps = self.delay_to_taps;
             self.delay_to = self.bank.delay_samples();
+            self.delay_to_whole = self.bank.delay_whole().map(|whole| whole as usize);
+            self.delay_to_taps = *self.bank.delay_taps();
             self.delay_mix = 0.0;
         }
         let mut aligned = [0.0; CHANNELS];
         for (channel, sample) in aligned.iter_mut().enumerate() {
             self.delay_buffer[channel][self.delay_pos] = sanitize(input[channel]);
-            let read = |delay: f32| {
-                let whole = delay as usize;
-                let frac = delay - whole as f32;
-                let a = (self.delay_pos + DELAY_LEN - whole) % DELAY_LEN;
-                let b = (a + DELAY_LEN - 1) % DELAY_LEN;
-                self.delay_buffer[channel][a] * (1.0 - frac) + self.delay_buffer[channel][b] * frac
+            let new = read_delay(
+                &self.delay_buffer[channel],
+                self.delay_pos,
+                self.delay_to_whole[channel],
+                &self.delay_to_taps[channel],
+            );
+            *sample = if self.delay_mix < 1.0 {
+                let old = read_delay(
+                    &self.delay_buffer[channel],
+                    self.delay_pos,
+                    self.delay_from_whole[channel],
+                    &self.delay_from_taps[channel],
+                );
+                old + self.delay_mix * (new - old)
+            } else {
+                new
             };
-            let old = read(self.delay_from[channel]);
-            let new = read(self.delay_to[channel]);
-            *sample = old + self.delay_mix * (new - old);
         }
         self.delay_pos = (self.delay_pos + 1) % DELAY_LEN;
         self.delay_mix = (self.delay_mix + self.crossfade_step).min(1.0);
@@ -338,6 +388,24 @@ impl CorrectionStage {
         }
         new_output
     }
+}
+
+/// Read one channel through the windowed-sinc delay taps. `whole` integer
+/// samples plus the fixed half-length centre and the stored fractional part.
+#[inline]
+fn read_delay(
+    buffer: &[f32; DELAY_LEN],
+    position: usize,
+    whole: usize,
+    taps: &[f32; FRACTIONAL_DELAY_TAPS],
+) -> f32 {
+    let mut index = (position + DELAY_LEN - whole % DELAY_LEN) % DELAY_LEN;
+    let mut value = 0.0_f32;
+    for tap in taps {
+        value += tap * buffer[index];
+        index = if index == 0 { DELAY_LEN - 1 } else { index - 1 };
+    }
+    value
 }
 
 #[inline]
@@ -418,25 +486,97 @@ mod tests {
         CorrectionStage::with_bank(CorrectionBank::from_settings(48_000, &settings).expect("bank"))
     }
 
-    #[test]
-    fn impulse_delay_and_fractional_interpolation() {
-        let bank = CorrectionBank::flat(48_000)
-            .with_channel_delay_ms([2.5 / 48.0, 0.0])
+    fn delay_stage(sample_rate: u32, delay_samples: f32) -> CorrectionStage {
+        let bank = CorrectionBank::flat(sample_rate)
+            .with_channel_delay_ms([delay_samples * 1_000.0 / sample_rate as f32, 0.0])
             .unwrap();
-        let mut stage = CorrectionStage::with_bank(bank);
-        let mut left = [1.0, 0.0, 0.0, 0.0, 0.0];
-        let mut right = left;
-        stage.process_stereo(&mut left, &mut right, true);
-        assert_eq!(left, [0.0, 0.0, 0.5, 0.5, 0.0]);
-        assert_eq!(right, [1.0, 0.0, 0.0, 0.0, 0.0]);
-        let bank = CorrectionBank::flat(48_000)
-            .with_channel_delay_ms([0.0, 3.0 / 48.0])
-            .unwrap();
-        let mut stage = CorrectionStage::with_bank(bank);
-        let mut left = [1.0, 0.0, 0.0, 0.0, 0.0];
-        let mut right = left;
+        CorrectionStage::with_bank(bank)
+    }
+
+    fn impulse_response(stage: &mut CorrectionStage, length: usize) -> Vec<f32> {
+        let mut left = vec![0.0_f32; length];
+        let mut right = vec![0.0_f32; length];
+        left[0] = 1.0;
         stage.process_stereo(&mut left, &mut right, false);
-        assert_eq!(right, [0.0, 0.0, 0.0, 1.0, 0.0]);
+        left
+    }
+
+    fn response_at(response: &[f32], frequency_hz: f64, sample_rate: f64) -> (f64, f64) {
+        let w = 2.0 * std::f64::consts::PI * frequency_hz / sample_rate;
+        let mut re = 0.0;
+        let mut im = 0.0;
+        for (index, value) in response.iter().enumerate() {
+            let angle = w * index as f64;
+            re += f64::from(*value) * angle.cos();
+            im -= f64::from(*value) * angle.sin();
+        }
+        (re, im)
+    }
+
+    #[test]
+    fn impulse_delay_is_exact_and_windowed() {
+        let mut stage = delay_stage(48_000, 2.5);
+        let response = impulse_response(&mut stage, 128);
+        // Fixed half-length bulk latency plus the requested 2.5 samples.
+        let centre = FRACTIONAL_DELAY_HALF as f32 + 2.5;
+        let peak = (0..response.len())
+            .max_by(|a, b| response[*a].abs().total_cmp(&response[*b].abs()))
+            .unwrap();
+        assert!(
+            (peak as f32 - centre).abs() <= 1.0,
+            "impulse peak {peak}, expected near {centre}"
+        );
+        // Linear interpolation would leave only two non-zero taps; the sinc
+        // tail carries the exact fractional delay.
+        assert!(response.iter().filter(|value| value.abs() > 1.0e-4).count() > 8);
+        let sum: f32 = response.iter().sum();
+        assert!((sum - 1.0).abs() < 1.0e-3, "DC sum {sum}");
+    }
+
+    #[test]
+    fn fractional_delay_has_flat_magnitude_to_20_khz() {
+        let sample_rate = 44_100.0_f64;
+        for fraction in [0.0_f32, 0.25, 0.5, 0.75] {
+            let mut stage = delay_stage(44_100, fraction);
+            let response = impulse_response(&mut stage, 256);
+            for frequency in (0..=400).map(|step| step as f64 * 50.0) {
+                let (re, im) = response_at(&response, frequency, sample_rate);
+                let db = 20.0 * (re * re + im * im).sqrt().log10();
+                assert!(
+                    db.abs() < 0.05,
+                    "fraction {fraction} at {frequency} Hz: {db} dB"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fractional_delay_group_delay_is_exact_at_1_khz() {
+        let sample_rate = 44_100.0_f64;
+        let w = 2.0 * std::f64::consts::PI * 1_000.0 / sample_rate;
+        for fraction in [0.0_f32, 0.25, 0.5, 0.75] {
+            for whole in [0.0_f32, 3.0] {
+                let requested = whole + fraction;
+                let mut stage = delay_stage(44_100, requested);
+                let response = impulse_response(&mut stage, 256);
+                let (re, im) = response_at(&response, 1_000.0, sample_rate);
+                let mut re_n = 0.0;
+                let mut im_n = 0.0;
+                for (index, value) in response.iter().enumerate() {
+                    let angle = w * index as f64;
+                    let value = f64::from(*value);
+                    re_n += index as f64 * value * angle.cos();
+                    im_n -= index as f64 * value * angle.sin();
+                }
+                let denominator = re * re + im * im;
+                let measured = (re_n * re + im_n * im) / denominator;
+                let expected = FRACTIONAL_DELAY_HALF as f64 + f64::from(requested);
+                assert!(
+                    (measured - expected).abs() <= 0.01,
+                    "requested {requested}: group delay {measured}, expected {expected}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -445,13 +585,14 @@ mod tests {
             .with_channel_delay_ms([20.0, 0.0])
             .unwrap();
         let mut stage = CorrectionStage::with_bank(bank);
-        let mut left = vec![0.0; 3842];
-        let mut right = vec![0.0; 3842];
+        let mut left = vec![0.0; 4_000];
+        let mut right = vec![0.0; 4_000];
         left[0] = 1.0;
         stage.process_stereo(&mut left, &mut right, false);
-        assert_eq!(left[3839], 0.0);
-        assert_eq!(left[3840], 1.0);
-        assert_eq!(left[3841], 0.0);
+        let expected = 3_840 + FRACTIONAL_DELAY_HALF;
+        assert!(left[expected] > 0.9999, "centre {}", left[expected]);
+        assert!(left[expected - 1].abs() < 1.0e-6);
+        assert!(left[expected + 1].abs() < 1.0e-6);
         assert!(CorrectionBank::flat(48_000)
             .with_channel_delay_ms([20.1, 0.0])
             .is_err());

@@ -342,17 +342,26 @@ mod tests {
             .process_interleaved_with_headroom(&mut buffer, false, -6.0, -6.0)
             .unwrap();
         let target = 0.5 * 10.0_f32.powf(-6.0 / 20.0);
-        let mut previous = 0.5_f32;
+        // Skip the delay line's fixed bulk latency before measuring the ramp.
+        let mut previous: Option<f32> = None;
         let mut largest_step = 0.0_f32;
-        for frame in buffer.as_chunks::<2>().0 {
-            largest_step = largest_step.max((frame[0] - previous).abs());
-            previous = frame[0];
+        for frame in buffer
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .skip(crate::FRACTIONAL_DELAY_LATENCY_SAMPLES)
+        {
+            if let Some(previous) = previous {
+                largest_step = largest_step.max((frame[0] - previous).abs());
+            }
+            previous = Some(frame[0]);
         }
         assert!(
             largest_step <= 0.5 / 480.0 + 1e-6,
             "stepped by {largest_step}"
         );
-        assert!((previous - target).abs() < 1e-4, "settled at {previous}");
+        let settled = previous.expect("a frame");
+        assert!((settled - target).abs() < 1e-4, "settled at {settled}");
     }
 
     /// Every stress case, rate and played branch, each with its own headroom:
