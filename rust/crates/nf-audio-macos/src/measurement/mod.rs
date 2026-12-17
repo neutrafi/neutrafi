@@ -567,7 +567,7 @@ impl MeasureConfig {
             ("tail", self.tail_s),
             ("gap", self.gap_s),
         ] {
-            if !value.is_finite() || value < 0.0 || value > 60.0 {
+            if !(0.0..=60.0).contains(&value) {
                 return Err(MeasureError::InvalidConfig(format!(
                     "{name} must be finite and between 0 and 60 s"
                 )));

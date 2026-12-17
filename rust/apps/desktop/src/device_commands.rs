@@ -2844,17 +2844,17 @@ pub async fn apps_activity() -> Result<Vec<AppActivity>, CommandError> {
     tauri::async_runtime::spawn_blocking(|| {
         #[cfg(target_os = "macos")]
         {
-            return Ok(nf_audio_macos::take_app_peaks()
+            Ok(nf_audio_macos::take_app_peaks()
                 .into_iter()
                 .map(|(identifier, peak)| AppActivity {
                     identifier: identifier.to_lowercase(),
                     activity: activity_percent(peak),
                 })
-                .collect());
+                .collect())
         }
         #[cfg(target_os = "windows")]
         {
-            return service()
+            service()
                 .backend()
                 .app_activity()
                 .map(|rows| {
@@ -2865,7 +2865,7 @@ pub async fn apps_activity() -> Result<Vec<AppActivity>, CommandError> {
                         })
                         .collect()
                 })
-                .map_err(CommandError::from);
+                .map_err(CommandError::from)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {

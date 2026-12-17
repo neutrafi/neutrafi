@@ -14,6 +14,8 @@ use std::time::Duration;
 
 #[cfg(windows)]
 #[path = "../../../crates/nf-plugin/src/ipc_windows.rs"]
+// Shared with the plugin, which uses `default_path`; the desktop does not.
+#[allow(dead_code)]
 mod windows_transport;
 
 /// Largest JSON line either endpoint accepts, including the newline.
