@@ -23,7 +23,7 @@ account, cloud relay or telemetry.
 | `src/protocol/messages.ts` | Parse/encode + shape validation |
 | `src/protocol/client.ts` | Typed WebSocket client + transport seam |
 | `src/protocol/pinnedTransport.ts` | WebSocket transport over the native pinned-TLS module |
-| `src/protocol/session.ts` | Mock/network session switch (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT`) |
+| `src/protocol/session.ts` | Switchable demo and real desktop session; real is the default with the native module |
 | `src/protocol/capture.ts` | 48 kHz mono f32 microphone capture and chunking |
 | `src/protocol/mockServer.ts` | In-process desktop: handshake, control, output switching, simple survey |
 | `src/protocol/{sha256,pcm,knob,pairing}.ts` | Pure helpers with unit tests |
@@ -46,33 +46,24 @@ npm test                    # jest-expo, no watchman needed
 npx expo start              # Expo Go on a phone, or a development build
 ```
 
-`npx expo start` needs a development build for the camera module; Expo Go
-includes expo-camera on iOS/Android. On a simulator without a camera, use the
-manual six-digit code.
+`npx expo start` in Expo Go has no native module, so that build can only show the demo desktop and the Pair screen says so. A development or release build contains the native module and uses the real transport by default. Camera QR scanning needs a physical device or development build; on a simulator without a camera, use the manual six-digit code.
 
-The app works **without a desktop** by default: the `MockServer` completes the
-handshake, mirrors a realistic state snapshot with three outputs, switches
-volume, mute, Correction, profiles and outputs, and runs a simple nine-point
-survey. It does not show the desktop-led step-by-step measurement: that needs a
-real desktop. On the Pair screen, tap **Try the demo desktop** or enter any six
-digits. The mock pairing token is stored with Expo SecureStore (Keychain /
-Keystore) so a relaunch keeps the paired state; **Forget** removes it. The
-accent colour chosen in Settings is stored separately and keeps its value
-across pairing changes.
+One build does both: tap **Try the demo desktop** to run the in-process `MockServer` in any build, and **Forget** or pairing a real desktop leaves the demo again. The demo completes the handshake, mirrors a realistic state snapshot with three outputs, switches volume, mute, Correction, profiles and outputs, and runs a simple nine-point survey. It does not show the desktop-led step-by-step measurement: that needs a real desktop. Six digits are always a real pairing code when the module is present; only in the forced demo-only mode (`EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock`) is the demo the only choice. The mock pairing token is stored with Expo SecureStore (Keychain / Keystore) so a restart in demo mode opens the demo again; a restart after a real pairing connects to the real desktop. **Forget** removes the stored pairing. The accent colour chosen in Settings is stored separately and keeps its value across pairing changes.
 
 ## Development build with the real transport
 
-The default `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` never opens a socket and
-never asks for the microphone. To talk to a real desktop you need a development
-build because the pinned transport and the microphone capture live in the local
-Expo module `modules/neutrafi-pinned-ws/` (Swift `URLSessionWebSocketTask` on
-iOS, Kotlin `OkHttp` + `AudioRecord` on Android):
+The real transport is the default whenever the native module
+`modules/neutrafi-pinned-ws/` is in the build. It lives there because the pinned
+transport and microphone capture need Swift `URLSessionWebSocketTask` on iOS and
+Kotlin `OkHttp` + `AudioRecord` on Android. Expo Go has no native module and can
+only show the demo desktop. `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` forces that
+demo-only mode for tests and scripts:
 
 ```sh
 cd mobile
 npx expo prebuild --clean                  # generates ios/ and android/ once
-EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:ios
-EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo run:android
+npx expo run:ios
+npx expo run:android
 ```
 
 The module is linked automatically from `modules/`

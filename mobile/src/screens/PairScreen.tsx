@@ -7,7 +7,7 @@ import { BrandMark } from '../components/BrandMark';
 import { CodeInput } from '../components/CodeInput';
 import { QrScannerCard } from '../components/QrScannerCard';
 import { backdrop, Body, Button, Card, Divider, Dot, Eyebrow, glass, Meta, SectionTitle, StatusBadge, Title, well } from '../components/ui';
-import { TRANSPORT_MODE } from '../config';
+import { REAL_TRANSPORT_AVAILABLE, TRANSPORT_MODE } from '../config';
 import { parsePairUri } from '../protocol/pairing';
 import { useApp } from '../state/AppState';
 import { useTheme } from '../theme/ThemeProvider';
@@ -141,27 +141,38 @@ export function PairScreen() {
           ) : (
             <>
               <Title style={{ marginTop: 18 }}>Pair with your desktop</Title>
-              <Body muted>Open Neutrafi on your desktop and choose Pair phone.</Body>
+              {REAL_TRANSPORT_AVAILABLE ? (
+                <>
+                  <Body muted>Open Neutrafi on your desktop and choose Pair phone.</Body>
 
-              <QrScannerCard onScanned={onScanned} />
-              {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}
+                  <QrScannerCard onScanned={onScanned} />
+                  {scanError ? <Meta style={{ color: theme.color.warning }}>{scanError}</Meta> : null}
 
-              <View style={{ gap: 12 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
-                  <Meta>or enter the 6-digit code</Meta>
-                  <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
-                </View>
-                <CodeInput value={code} onChange={setCode} />
-                <Button
-                  label={phase === 'connecting' ? 'Connecting…' : 'Connect'}
-                  height={52}
-                  onPress={connectWithCode}
-                  disabled={code.length !== 6 || phase === 'connecting'}
-                  testID="pair-connect"
-                />
-                {pairingError ? <Text style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}>{pairingError}</Text> : null}
-              </View>
+                  <View style={{ gap: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                      <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
+                      <Meta>or enter the 6-digit code</Meta>
+                      <View style={{ flex: 1, height: 1, backgroundColor: theme.color.hairline }} />
+                    </View>
+                    <CodeInput value={code} onChange={setCode} />
+                    <Button
+                      label={phase === 'connecting' ? 'Connecting…' : 'Connect'}
+                      height={52}
+                      onPress={connectWithCode}
+                      disabled={code.length !== 6 || phase === 'connecting'}
+                      testID="pair-connect"
+                    />
+                    {pairingError ? <Text style={{ color: theme.color.danger, fontSize: 13, textAlign: 'center' }}>{pairingError}</Text> : null}
+                  </View>
+                </>
+              ) : (
+                <Card style={{ gap: 6 }}>
+                  <Body>This build can only show the demo desktop.</Body>
+                  <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
+                    Use a development build of Neutrafi Remote to pair with Neutrafi on your desktop.
+                  </Body>
+                </Card>
+              )}
 
               <Card style={{ gap: 8 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -174,57 +185,61 @@ export function PairScreen() {
                 <Button label="Try the demo desktop" variant="secondary" height={44} onPress={() => void pair({ demo: true })} style={{ marginTop: 4 }} />
               </Card>
 
-              <View style={{ gap: 8 }}>
-                <Text
-                  accessibilityRole="button"
-                  onPress={() => setManualOpen((open) => !open)}
-                  style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600', paddingVertical: 12, textAlign: 'center' }}
-                >
-                  {manualOpen ? 'Hide manual address' : 'Desktop not found? Enter it manually'}
-                </Text>
-                {manualOpen ? (
-                  <Card style={{ gap: 10 }}>
-                    <Eyebrow>Desktop address</Eyebrow>
-                    <View style={{ flexDirection: 'row', gap: 8 }}>
+              {REAL_TRANSPORT_AVAILABLE ? (
+                <View style={{ gap: 8 }}>
+                  <Text
+                    accessibilityRole="button"
+                    onPress={() => setManualOpen((open) => !open)}
+                    style={{ color: theme.color.accentInk, fontSize: 14, fontWeight: '600', paddingVertical: 12, textAlign: 'center' }}
+                  >
+                    {manualOpen ? 'Hide manual address' : 'Desktop not found? Enter it manually'}
+                  </Text>
+                  {manualOpen ? (
+                    <Card style={{ gap: 10 }}>
+                      <Eyebrow>Desktop address</Eyebrow>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <TextInput
+                          value={host}
+                          onChangeText={setHost}
+                          autoCapitalize="none"
+                          autoCorrect={false}
+                          keyboardType="numbers-and-punctuation"
+                          placeholder="192.168.1.24"
+                          placeholderTextColor={theme.color.inkTertiary}
+                          style={[field, { flex: 2 }]}
+                        />
+                        <TextInput
+                          value={port}
+                          onChangeText={setPort}
+                          keyboardType="number-pad"
+                          placeholder="47931"
+                          placeholderTextColor={theme.color.inkTertiary}
+                          style={[field, { flex: 1 }]}
+                        />
+                      </View>
+                      <Eyebrow>Certificate pin</Eyebrow>
                       <TextInput
-                        value={host}
-                        onChangeText={setHost}
+                        value={fingerprint}
+                        onChangeText={setFingerprint}
                         autoCapitalize="none"
                         autoCorrect={false}
-                        keyboardType="numbers-and-punctuation"
-                        placeholder="192.168.1.24"
+                        placeholder="sha256:…"
                         placeholderTextColor={theme.color.inkTertiary}
-                        style={[field, { flex: 2 }]}
+                        style={[field, { fontSize: 12 }]}
                       />
-                      <TextInput
-                        value={port}
-                        onChangeText={setPort}
-                        keyboardType="number-pad"
-                        placeholder="47931"
-                        placeholderTextColor={theme.color.inkTertiary}
-                        style={[field, { flex: 1 }]}
-                      />
-                    </View>
-                    <Eyebrow>Certificate pin</Eyebrow>
-                    <TextInput
-                      value={fingerprint}
-                      onChangeText={setFingerprint}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      placeholder="sha256:…"
-                      placeholderTextColor={theme.color.inkTertiary}
-                      style={[field, { fontSize: 12 }]}
-                    />
-                    <Meta>
-                      {TRANSPORT_MODE === 'pinned'
-                        ? 'Required for the real transport: the leaf SHA-256 shown in Settings → Remote devices on the desktop. A scanned QR fills it in.'
-                        : 'Required when you run a development build with the pinned transport; the demo desktop does not use it.'}
-                    </Meta>
-                  </Card>
-                ) : null}
-              </View>
+                      <Meta>
+                        {TRANSPORT_MODE === 'pinned'
+                          ? 'Required for the real transport: the leaf SHA-256 shown in Settings → Remote devices on the desktop. A scanned QR fills it in.'
+                          : 'Required when you run a development build with the pinned transport; the demo desktop does not use it.'}
+                      </Meta>
+                    </Card>
+                  ) : null}
+                </View>
+              ) : null}
 
-              <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi → Settings → Pair phone.</Meta>
+              {REAL_TRANSPORT_AVAILABLE ? (
+                <Meta style={{ textAlign: 'center' }}>Desktop offline? Open Neutrafi → Settings → Pair phone.</Meta>
+              ) : null}
               <Meta style={{ textAlign: 'center' }}>Local protocol v1 · 1.0.0 · MIT / Apache-2.0</Meta>
             </>
           )}

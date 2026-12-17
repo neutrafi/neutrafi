@@ -37,6 +37,7 @@ const DESKTOP_KEY = 'neutrafi.remote.desktopName';
 const HOST_KEY = 'neutrafi.remote.host';
 const PORT_KEY = 'neutrafi.remote.port';
 const PIN_KEY = 'neutrafi.remote.certificatePin';
+const DEMO_KEY = 'neutrafi.remote.demo';
 const MOCK_SURVEY_ID = 'srv_room01';
 const FORGOTTEN_REASON = 'This desktop no longer lists this phone. Pair it again to reconnect.';
 
@@ -57,10 +58,12 @@ interface AppContextValue {
   /** Effective capabilities from the last `auth_ok`. */
   capabilities: Capability[];
   showPair: boolean;
+  /** A pairing attempt is in progress, so the pair screen stays mounted. */
+  pairing: boolean;
   openPair: () => void;
   closePair: () => void;
   pairingError: string | null;
-  pair: (options: PairOptions) => Promise<void>;
+  pair: (options: PairOptions) => Promise<boolean>;
   forget: () => Promise<void>;
   /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
   reconnect: () => Promise<void>;
@@ -141,6 +144,7 @@ export function AppStateProvider({
   const [desktopName, setDesktopName] = useState('');
   const [capabilities, setCapabilitiesState] = useState<Capability[]>([]);
   const [showPair, setShowPair] = useState(false);
+  const [pairing, setPairing] = useState(false);
   const [pairingError, setPairingError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -206,6 +210,7 @@ export function AppStateProvider({
       setDesktopName('');
       setCapabilitiesState([]);
       setShowPair(false);
+      setPairing(false);
       setPhase('pair');
       setPairingError(reason);
       setNotice(null);
@@ -227,6 +232,7 @@ export function AppStateProvider({
           SecureStore.deleteItemAsync(HOST_KEY),
           SecureStore.deleteItemAsync(PORT_KEY),
           SecureStore.deleteItemAsync(PIN_KEY),
+          SecureStore.deleteItemAsync(DEMO_KEY),
         ]);
       } catch {
         // Best effort.
@@ -367,10 +373,20 @@ export function AppStateProvider({
         if (info.pairingToken) await SecureStore.setItemAsync(TOKEN_KEY, info.pairingToken);
         if (info.sessionToken) await SecureStore.setItemAsync(SESSION_KEY, info.sessionToken);
         await SecureStore.setItemAsync(DESKTOP_KEY, info.desktopName);
-        if (options.host) await SecureStore.setItemAsync(HOST_KEY, options.host);
-        if (options.port) await SecureStore.setItemAsync(PORT_KEY, String(options.port));
-        if (options.fingerprint) {
-          await SecureStore.setItemAsync(PIN_KEY, options.fingerprint.toLowerCase());
+        if (options.demo) {
+          await SecureStore.setItemAsync(DEMO_KEY, '1');
+          await Promise.all([
+            SecureStore.deleteItemAsync(HOST_KEY),
+            SecureStore.deleteItemAsync(PORT_KEY),
+            SecureStore.deleteItemAsync(PIN_KEY),
+          ]);
+        } else {
+          await SecureStore.deleteItemAsync(DEMO_KEY);
+          if (options.host) await SecureStore.setItemAsync(HOST_KEY, options.host);
+          if (options.port) await SecureStore.setItemAsync(PORT_KEY, String(options.port));
+          if (options.fingerprint) {
+            await SecureStore.setItemAsync(PIN_KEY, options.fingerprint.toLowerCase());
+          }
         }
       } catch {
         // The demo still works if the platform secure store is unavailable.
@@ -387,31 +403,44 @@ export function AppStateProvider({
     let storedHost: string | null = null;
     let storedPort: string | null = null;
     let storedPin: string | null = null;
+    let storedDemo: string | null = null;
     try {
-      [storedToken, storedSession, storedHost, storedPort, storedPin] = await Promise.all([
-        SecureStore.getItemAsync(TOKEN_KEY),
-        SecureStore.getItemAsync(SESSION_KEY),
-        SecureStore.getItemAsync(HOST_KEY),
-        SecureStore.getItemAsync(PORT_KEY),
-        SecureStore.getItemAsync(PIN_KEY),
-      ]);
+      [storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo] =
+        await Promise.all([
+          SecureStore.getItemAsync(TOKEN_KEY),
+          SecureStore.getItemAsync(SESSION_KEY),
+          SecureStore.getItemAsync(HOST_KEY),
+          SecureStore.getItemAsync(PORT_KEY),
+          SecureStore.getItemAsync(PIN_KEY),
+          SecureStore.getItemAsync(DEMO_KEY),
+        ]);
     } catch {
       storedToken = null;
     }
     if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped';
     // The demo desktop has no address and no certificate.
-    if (!storedToken || (session.mode === 'network' && (!storedHost || !storedPin))) {
+    const demo =
+      session.mode === 'mock' ||
+      storedDemo === '1' ||
+      (!storedHost && !storedPin);
+    if (!storedToken || (!demo && (!storedHost || !storedPin))) {
       await clearPairing(null);
       return 'missing';
     }
     const port = storedPort ? Number(storedPort) : undefined;
-    const options: PairOptions = {
-      token: storedToken,
-      sessionToken: storedSession ?? undefined,
-      host: storedHost ?? undefined,
-      port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
-      fingerprint: storedPin ?? undefined,
-    };
+    const options: PairOptions = demo
+      ? {
+          demo: true,
+          token: storedToken,
+          sessionToken: storedSession ?? undefined,
+        }
+      : {
+          token: storedToken,
+          sessionToken: storedSession ?? undefined,
+          host: storedHost ?? undefined,
+          port: Number.isFinite(port) && (port ?? 0) > 0 ? port : undefined,
+          fingerprint: storedPin ?? undefined,
+        };
     try {
       const info = await session.connect(options);
       if (generation !== pairingGenerationRef.current || !pairedRef.current) {
@@ -443,18 +472,18 @@ export function AppStateProvider({
       const code = options.code?.trim() ?? '';
       if (!options.demo && !options.token && code.length > 0 && !/^[0-9]{6}$/.test(code)) {
         setPairingError('Enter the six-digit code shown on your desktop.');
-        return;
+        return false;
       }
       if (!options.demo && !options.token && code.length === 0) {
         setPairingError('Enter the six-digit code, or scan the QR code.');
-        return;
+        return false;
       }
       if (!options.demo) {
         try {
           assertLocalHost(options.host ?? '');
         } catch (error) {
           setPairingError(error instanceof Error ? error.message : 'Enter a local desktop address.');
-          return;
+          return false;
         }
       }
       if (
@@ -466,9 +495,10 @@ export function AppStateProvider({
         setPairingError(
           'Enter the desktop certificate pin (sha256:…) shown under Settings → Remote devices.',
         );
-        return;
+        return false;
       }
       setPhase('connecting');
+      setPairing(true);
       reconnector.stop();
       pairingGenerationRef.current += 1;
       const generation = pairingGenerationRef.current;
@@ -478,7 +508,7 @@ export function AppStateProvider({
         const info = await session.connect({ ...options, code, deviceName: 'Neutrafi Remote' });
         if (generation !== pairingGenerationRef.current) {
           session.disconnect();
-          return;
+          return false;
         }
         pairedRef.current = true;
         await rememberPairing(info, options);
@@ -488,12 +518,16 @@ export function AppStateProvider({
         setPhase('ready');
         setShowPair(false);
         setTabState('home');
+        return true;
       } catch (error) {
-        if (generation !== pairingGenerationRef.current) return;
+        if (generation !== pairingGenerationRef.current) return false;
         pairedRef.current = false;
         markOnline(false);
         setPhase('pair');
         setPairingError(error instanceof Error ? error.message : 'Could not reach that desktop.');
+        return false;
+      } finally {
+        if (generation === pairingGenerationRef.current) setPairing(false);
       }
     },
     [markOnline, rememberPairing, reconnector, session],
@@ -509,7 +543,7 @@ export function AppStateProvider({
   }, [clearPairing, markOnline, reconnector, session]);
 
   const reconnect = useCallback(async () => {
-    if (session.mode === 'mock' || !pairedRef.current) {
+    if (!pairedRef.current) {
       setPairingError(null);
       setShowPair(true);
       return;
@@ -802,6 +836,7 @@ export function AppStateProvider({
     snapshot,
     capabilities,
     showPair,
+    pairing,
     openPair,
     closePair,
     pairingError,

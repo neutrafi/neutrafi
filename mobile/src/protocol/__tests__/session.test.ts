@@ -1,4 +1,4 @@
-import { NetworkSession } from '../session'
+import { NetworkSession, SwitchableSession } from '../session'
 import type { ClientTransport } from '../client'
 import { isPairingRefused, RemoteProtocolError } from '../client'
 import { encodeMessage, makeMessage, parseMessage } from '../messages'
@@ -285,6 +285,52 @@ describe('NetworkSession', () => {
     await expect(session.forget()).resolves.toBeUndefined()
     expect(transport.sent.at(-1)).toMatchObject({ type: 'forget_device' })
     session.disconnect()
+  })
+})
+
+describe('SwitchableSession', () => {
+  test('shows the demo and leaves it for a real desktop or Forget', async () => {
+    const transport = new FakeTransport()
+    const network = new NetworkSession(() => transport)
+    const session = new SwitchableSession(true, network)
+    const events: string[] = []
+    session.onMessage((event) => events.push(event.type))
+
+    await session.connect({ demo: true })
+    expect(session.mode).toBe('mock')
+    expect(events).toContain('auth_ok')
+    expect(events).toContain('state')
+    expect(transport.opened).toBe(false)
+
+    await session.connect({
+      code: '428137',
+      host: '192.168.1.24',
+      fingerprint: VALID_PIN,
+    })
+    expect(session.mode).toBe('network')
+    expect(transport.opened).toBe(true)
+    expect(transport.sent.map((message) => message.type)).toEqual(['hello', 'auth'])
+
+    session.disconnect()
+  })
+
+  test('Forget in the demo leaves the demo mode in a real build', async () => {
+    const session = new SwitchableSession(true, new NetworkSession(() => new FakeTransport()))
+    await session.connect({ demo: true })
+    expect(session.mode).toBe('mock')
+    await session.forget()
+    expect(session.mode).toBe('network')
+  })
+
+  test('a demo-only build refuses a real pairing but runs the demo', async () => {
+    const transport = new FakeTransport()
+    const session = new SwitchableSession(false, new NetworkSession(() => transport))
+    await expect(
+      session.connect({ code: '428137', host: '192.168.1.24', fingerprint: VALID_PIN }),
+    ).rejects.toThrow(/can only show the demo desktop/)
+    expect(transport.opened).toBe(false)
+    await session.connect({ demo: true })
+    expect(session.mode).toBe('mock')
   })
 })
 

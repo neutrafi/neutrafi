@@ -1,16 +1,28 @@
 /**
  * Runtime configuration for the companion.
  *
- * The default is the in-process mock desktop so `expo start`, Expo Go and the
- * Jest suite work without a laptop. A development build can opt into the real
- * pinned-TLS transport with:
- *
- *   EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned npx expo start --dev-client
+ * The real pinned-TLS transport is the default whenever the native
+ * `neutrafi-pinned-ws` module is in the build. Expo Go has no native module and
+ * can only show the in-process demo desktop. `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock`
+ * forces the demo-only mode for tests and scripts.
  *
  * See README.md "Development build with the real transport".
  */
+import { isNativeTransportAvailable } from './protocol/native';
 
 export type TransportMode = 'mock' | 'pinned'
+
+export interface ResolvedTransport {
+  mode: TransportMode
+  /** Whether this build can pair with and connect to a real desktop. */
+  real: boolean
+}
+
+/** Decide the transport from the environment and the native module. */
+export function resolveTransport(env: string | undefined, nativeAvailable: boolean): ResolvedTransport {
+  if (env?.trim().toLowerCase() === 'mock') return { mode: 'mock', real: false }
+  return { mode: 'pinned', real: nativeAvailable }
+}
 
 function readTransportEnv(): string | undefined {
   try {
@@ -20,8 +32,12 @@ function readTransportEnv(): string | undefined {
   }
 }
 
-export const TRANSPORT_MODE: TransportMode =
-  readTransportEnv()?.trim().toLowerCase() === 'pinned' ? 'pinned' : 'mock'
+const resolved = resolveTransport(readTransportEnv(), isNativeTransportAvailable())
+
+/** The forced mode; `pinned` unless the demo-only mode was requested. */
+export const TRANSPORT_MODE: TransportMode = resolved.mode
+/** True when the app can pair with a real desktop; false in Expo Go and forced mock builds. */
+export const REAL_TRANSPORT_AVAILABLE: boolean = resolved.real
 
 /** NFRP default TCP port from the protocol §3.1. */
 export const DEFAULT_PORT = 47_931

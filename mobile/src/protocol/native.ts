@@ -6,9 +6,9 @@
  * the socket is handed to `ProtocolClient`, and it captures float32 PCM for
  * survey uploads.
  *
- * Expo Go does not contain this module. Every entry point degrades to a clear
- * error, and the app stays on the mock transport unless
- * `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=pinned` is set.
+ * Expo Go does not contain this module, so that build can only show the demo
+ * desktop. A development or release build uses the real transport by default;
+ * `EXPO_PUBLIC_NEUTRAFI_TRANSPORT=mock` forces the demo-only mode for tests.
  */
 import { EventEmitter, requireNativeModule } from 'expo'
 

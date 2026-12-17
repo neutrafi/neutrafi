@@ -14,7 +14,7 @@ import { ThemeProvider, useTheme } from './src/theme/ThemeProvider';
 
 function Root() {
   const { theme, mode } = useTheme();
-  const { phase, showPair, tab, setTab } = useApp();
+  const { phase, showPair, pairing, tab, setTab } = useApp();
 
   if (phase === 'boot') {
     return (
@@ -25,7 +25,7 @@ function Root() {
     );
   }
 
-  if (phase === 'pair' || showPair) {
+  if (phase === 'pair' || showPair || pairing) {
     return (
       <>
         <PairScreen />

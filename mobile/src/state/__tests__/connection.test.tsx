@@ -6,7 +6,7 @@ import type { ClientTransport } from '../../protocol/client';
 import * as capture from '../../protocol/capture';
 import * as audio from '../../protocol/audio';
 import { encodeMessage, makeMessage, parseMessage } from '../../protocol/messages';
-import { MockSession, NetworkSession, type RemoteSession } from '../../protocol/session';
+import { MockSession, NetworkSession, SwitchableSession, type RemoteSession } from '../../protocol/session';
 import type { ErrorCode, Message } from '../../protocol/types';
 import { AppStateProvider, useApp } from '../AppState';
 
@@ -304,6 +304,68 @@ describe('connection loss, offline state and reconnect', () => {
     await settle();
     expect(app!.phase).toBe('ready');
     expect(app!.connection).toBe('connected');
+    act(() => root.unmount());
+  });
+
+  test('a real build restarts into the demo desktop without host or pin', async () => {
+    const secure = SecureStore as unknown as { __data: Map<string, string> };
+    secure.__data.clear();
+    secure.__data.set('neutrafi.remote.pairingToken', STORED['neutrafi.remote.pairingToken']);
+    const session: RemoteSession = new SwitchableSession(
+      true,
+      new NetworkSession(() => {
+        throw new Error('demo must not open the network');
+      }),
+    );
+    let app: ReturnType<typeof useApp> | null = null;
+    function Probe() {
+      app = useApp();
+      return null;
+    }
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <AppStateProvider session={session}>
+          <Probe />
+        </AppStateProvider>,
+      );
+    });
+    await settle();
+    expect(app!.phase).toBe('ready');
+    expect(app!.connection).toBe('connected');
+    expect(app!.mode).toBe('mock');
+    act(() => root.unmount());
+  });
+
+  test('a real build runs the demo and Forget leaves it', async () => {
+    const session = new SwitchableSession(true, new NetworkSession());
+    let app: ReturnType<typeof useApp> | null = null;
+    function Probe() {
+      app = useApp();
+      return null;
+    }
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <AppStateProvider session={session}>
+          <Probe />
+        </AppStateProvider>,
+      );
+    });
+    await settle();
+    await act(async () => {
+      await app!.pair({ demo: true });
+    });
+    await settle();
+    expect(app!.phase).toBe('ready');
+    expect(app!.mode).toBe('mock');
+    expect(session.mode).toBe('mock');
+    await act(async () => {
+      await app!.forget();
+    });
+    await settle();
+    expect(app!.phase).toBe('pair');
+    expect(session.mode).toBe('network');
     act(() => root.unmount());
   });
 

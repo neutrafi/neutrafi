@@ -8,7 +8,7 @@
  */
 import { Platform } from 'react-native'
 
-import { TRANSPORT_MODE } from '../config'
+import { REAL_TRANSPORT_AVAILABLE, websocketUrl } from '../config'
 import { ProtocolClient, type ClientTransport } from './client'
 import { captureReadyMessage, encodeMessage, makeMessage } from './messages'
 import {
@@ -32,7 +32,6 @@ import type {
   ServerEvent,
   SurveyEndReason,
 } from './types'
-import { websocketUrl } from '../config'
 
 export interface PairOptions {
   demo?: boolean
@@ -391,9 +390,112 @@ export class NetworkSession implements RemoteSession {
   }
 }
 
-/** Create the session selected by `EXPO_PUBLIC_NEUTRAFI_TRANSPORT`. */
+/** One build can show the demo desktop and connect to a real desktop. */
+export class SwitchableSession implements RemoteSession {
+  private readonly demo = new MockSession()
+  private current: RemoteSession
+  private readonly messageHandlers = new Set<(event: ServerEvent) => void>()
+  private readonly closeHandlers = new Set<(reason: string) => void>()
+  private detachMessage: (() => void) | null = null
+  private detachClose: (() => void) | null = null
+
+  constructor(
+    private readonly allowNetwork: boolean = REAL_TRANSPORT_AVAILABLE,
+    private readonly network: RemoteSession = new NetworkSession(),
+  ) {
+    this.current = allowNetwork ? network : this.demo
+    this.followCurrent()
+  }
+
+  get mode(): RemoteSession['mode'] {
+    return this.current.mode
+  }
+
+  private followCurrent(): void {
+    this.detachMessage?.()
+    this.detachClose?.()
+    this.detachMessage = this.current.onMessage((event) => {
+      for (const handler of this.messageHandlers) handler(event)
+    })
+    this.detachClose = this.current.onClose((reason) => {
+      for (const handler of this.closeHandlers) handler(reason)
+    })
+  }
+
+  private select(next: RemoteSession): void {
+    if (next === this.current) return
+    const previous = this.current
+    previous.disconnect()
+    this.current = next
+    this.followCurrent()
+  }
+
+  onMessage(handler: (event: ServerEvent) => void): () => void {
+    this.messageHandlers.add(handler)
+    return () => this.messageHandlers.delete(handler)
+  }
+
+  onClose(handler: (reason: string) => void): () => void {
+    this.closeHandlers.add(handler)
+    return () => this.closeHandlers.delete(handler)
+  }
+
+  async connect(options: PairOptions): Promise<SessionInfo> {
+    if (options.demo) {
+      this.select(this.demo)
+      return this.demo.connect(options)
+    }
+    if (!this.allowNetwork) {
+      throw new Error(
+        'This build can only show the demo desktop. Use a development build of Neutrafi Remote to pair with Neutrafi.',
+      )
+    }
+    this.select(this.network)
+    return this.network.connect(options)
+  }
+
+  disconnect(): void {
+    this.current.disconnect()
+  }
+
+  async forget(): Promise<void> {
+    if (this.current === this.demo) {
+      await this.demo.forget()
+      this.demo.disconnect()
+      if (this.allowNetwork) this.select(this.network)
+      return
+    }
+    await this.current.forget()
+  }
+
+  send(message: ClientMessage): void {
+    this.current.send(message)
+  }
+
+  captureReady(request: CaptureRequest): void {
+    this.current.captureReady(request)
+  }
+
+  requestCapture(): void {
+    this.current.requestCapture()
+  }
+
+  nextPoint(): void {
+    this.current.nextPoint()
+  }
+
+  redoPoint(): void {
+    this.current.redoPoint()
+  }
+
+  endSurvey(reason: SurveyEndReason): void {
+    this.current.endSurvey(reason)
+  }
+}
+
+/** Create the app session: both demo and real desktop when the native module is present. */
 export function createSession(): RemoteSession {
-  return TRANSPORT_MODE === 'pinned' ? new NetworkSession() : new MockSession()
+  return new SwitchableSession(REAL_TRANSPORT_AVAILABLE)
 }
 
 /** Serialize a client message for a transport test or a diagnostic log. */
