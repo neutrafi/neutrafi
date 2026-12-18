@@ -988,30 +988,38 @@ impl MonitorProcessor {
 
                 let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = tone_frame(
                     &self.tone,
-                    &mut self.states,
-                    &mut self.graphic_correction_states,
-                    &mut self.graphic_tone_states,
-                    &mut self.graphic_summed_states,
+                    ToneStates {
+                        parametric: &mut self.states,
+                        graphic_correction: &mut self.graphic_correction_states,
+                        graphic_tone: &mut self.graphic_tone_states,
+                        graphic_summed: &mut self.graphic_summed_states,
+                    },
                     input_l,
                     input_r,
-                    graphic_mix,
-                    head_dry,
-                    head_active,
-                    head_bypass,
-                );
-                let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
-                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
-                        &self.previous_tone,
-                        &mut self.previous_states,
-                        &mut self.previous_graphic_correction_states,
-                        &mut self.previous_graphic_tone_states,
-                        &mut self.previous_graphic_summed_states,
-                        input_l,
-                        input_r,
+                    ToneGains {
                         graphic_mix,
                         head_dry,
                         head_active,
                         head_bypass,
+                    },
+                );
+                let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
+                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
+                        &self.previous_tone,
+                        ToneStates {
+                            parametric: &mut self.previous_states,
+                            graphic_correction: &mut self.previous_graphic_correction_states,
+                            graphic_tone: &mut self.previous_graphic_tone_states,
+                            graphic_summed: &mut self.previous_graphic_summed_states,
+                        },
+                        input_l,
+                        input_r,
+                        ToneGains {
+                            graphic_mix,
+                            head_dry,
+                            head_active,
+                            head_bypass,
+                        },
                     );
                     let alpha = tone_mix;
                     (
@@ -1084,23 +1092,44 @@ impl MonitorProcessor {
     }
 }
 
-/// Run one stereo frame through one tone bank, returning the dry and wet
-/// branch pair before the dry/wet blend.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-fn tone_frame(
-    bank: &ToneBank,
-    states: &mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
-    graphic_correction_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    graphic_tone_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    graphic_summed_states: &mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    input_l: f64,
-    input_r: f64,
+/// The filter memory one tone bank runs on, borrowed from its owner.
+struct ToneStates<'a> {
+    parametric: &'a mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
+    graphic_correction: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_tone: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_summed: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+}
+
+/// Per-sample gains: the graphic crossfade and the three headroom branches.
+struct ToneGains {
     graphic_mix: f64,
     head_dry: f64,
     head_active: f64,
     head_bypass: f64,
+}
+
+/// Run one stereo frame through one tone bank, returning the dry and wet
+/// branch pair before the dry/wet blend.
+#[inline]
+fn tone_frame(
+    bank: &ToneBank,
+    filters: ToneStates<'_>,
+    input_l: f64,
+    input_r: f64,
+    gains: ToneGains,
 ) -> (f64, f64, f64, f64) {
+    let ToneStates {
+        parametric: states,
+        graphic_correction: graphic_correction_states,
+        graphic_tone: graphic_tone_states,
+        graphic_summed: graphic_summed_states,
+    } = filters;
+    let ToneGains {
+        graphic_mix,
+        head_dry,
+        head_active,
+        head_bypass,
+    } = gains;
     // Dry branch: the corrected signal, which carries the correction's
     // graphic gain at each centre but not the target or user gain. While
     // the correction is bypassed it falls back to the uncorrected input,
