@@ -1,0 +1,147 @@
+name: Coverage
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "mobile/**"
+      - "coverage-floors.json"
+      - ".github/workflows/coverage.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "mobile/**"
+      - "coverage-floors.json"
+      - ".github/workflows/coverage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: coverage / rust (line)
+    runs-on: ubuntu-24.04
+    env:
+      # Paths removed from the Rust line count, matched against file paths:
+      #   crates/nf-audio-macos/   macOS-only CoreAudio crate with Objective-C
+      #                            (.m) sources; it compiles to nothing on Linux.
+      #   /macos.rs, /macos/       macOS-only device backends in nf-devices.
+      #   /windows.rs, /windows/,  Windows-only device and plugin IPC code.
+      #     _windows.rs
+      #   /third_party/           vendored code, if any is ever added.
+      # None of these files is built on Linux, so today the filter removes no
+      # lines; it stops platform-only files from changing the Linux figure.
+      IGNORE_FILENAME_REGEX: 'crates/nf-audio-macos/|/macos(/|\.rs$)|/windows(/|\.rs$)|_windows\.rs$|/third_party/'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libx11-xcb-dev \
+            libgl-dev \
+            libssl-dev \
+            patchelf
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+      - name: Build frontend (embedded by the desktop app)
+        working-directory: rust/ui
+        run: npm ci && npm run build
+      - name: Run workspace tests under coverage
+        working-directory: rust
+        run: cargo llvm-cov --workspace --locked --no-report
+      - name: Write Rust coverage reports
+        working-directory: rust
+        run: |
+          mkdir -p ../coverage-out/rust
+          cargo llvm-cov report --summary-only --ignore-filename-regex "$IGNORE_FILENAME_REGEX"
+          cargo llvm-cov report --json --summary-only --ignore-filename-regex "$IGNORE_FILENAME_REGEX" \
+            --output-path ../coverage-out/rust/summary.json
+          cargo llvm-cov report --lcov --ignore-filename-regex "$IGNORE_FILENAME_REGEX" \
+            --output-path ../coverage-out/rust/lcov.info
+      - name: Check Rust coverage floor
+        working-directory: rust
+        run: python3 -I scripts/check-coverage-floors.py rust ../coverage-out/rust/summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-rust
+          path: coverage-out/rust
+          if-no-files-found: error
+
+  ui:
+    name: coverage / desktop UI (line)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust/ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+      - name: Check desktop UI coverage floor
+        run: python3 -I ../scripts/check-coverage-floors.py ui coverage/coverage-summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-ui
+          path: rust/ui/coverage
+          if-no-files-found: error
+
+  mobile:
+    name: coverage / phone app (line)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+      - name: Check phone app coverage floor
+        run: python3 -I ../rust/scripts/check-coverage-floors.py mobile coverage/coverage-summary.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-mobile
+          path: mobile/coverage
+          if-no-files-found: error

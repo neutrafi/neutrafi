@@ -1,0 +1,9 @@
+{
+  "_note": "Line-coverage ratchet, read by rust/scripts/check-coverage-floors.py. Each floor is today's measured line coverage rounded down to a whole percent. A floor may only go up. Raise it in the change that first reaches the new level. Goal: 80% line coverage in every area.",
+  "goal": 80,
+  "floors": {
+    "rust": 80,
+    "ui": 71,
+    "mobile": 76
+  }
+}
