@@ -166,7 +166,7 @@ fn update_wayland_decorations(gtk_window: &gtk::ApplicationWindow, decorated: bo
     gtk_window.set_decorated(decorated);
     if let Some(gdk_window) = gtk_window.window() {
         let raw_pointer: *mut gtk::gdk::ffi::GdkWindow = gdk_window.to_glib_none().0;
-        let raw = raw_pointer as *mut std::ffi::c_void;
+        let raw = raw_pointer.cast::<std::ffi::c_void>();
         // SAFETY: callers reach this only on the Wayland backend (see
         // `apply_linux_chrome`) and on the GTK main thread, which GTK requires.
         // `gdk_window` is a counted reference that stays alive for this block,

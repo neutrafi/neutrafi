@@ -1000,7 +1000,9 @@ fn shortcut_id(key: &str) -> String {
 
 #[cfg(target_os = "linux")]
 mod portal {
-    use super::*;
+    use super::{
+        parse_key, shortcut_id, AppHandle, BTreeMap, Desired, Manager, ShortcutRuntime, NO_PORTAL,
+    };
     use ashpd::desktop::global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut};
     use ashpd::desktop::{CreateSessionOptions, Session};
     use futures_util::StreamExt;
