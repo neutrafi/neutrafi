@@ -16,6 +16,8 @@ Build and test as described in BUILDING.md. Run `cargo test --workspace`, `cargo
 
 `rust/scripts/test-all.sh` runs the Rust and UI checks in one go. For the phone app run `npm run typecheck`, `npm run lint`, `npm run format:check` and `npm test` in `mobile/`. Dependency licenses and advisories are checked with `cargo deny check` in `rust/`.
 
+The test levels, what each may touch, and which CI job runs it are in [docs/TESTING.md](docs/TESTING.md).
+
 ## Pull requests
 
 - Keep one topic per pull request. Unrelated clean-ups go in their own pull request.
