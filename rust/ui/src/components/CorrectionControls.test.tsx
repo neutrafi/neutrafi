@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CorrectionControls } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
-import { resetMockBackend } from '@/lib/mock'
+import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
 function Harness({ initial = true }: { initial?: boolean }) {
   const [enabled, setEnabled] = useState(initial)
@@ -44,6 +44,22 @@ describe('CorrectionControls', () => {
         'Correction On · speaker & room',
       ),
     )
+  })
+
+  it('says Stopped and offers a restart after a correction fault', async () => {
+    mockSetCorrectionFault(true)
+    render(<Harness />)
+    await startAudio()
+    await waitFor(() =>
+      expect(screen.getByTestId('correction-fault')).toHaveTextContent(
+        'Correction stopped after an internal error. Audio is playing uncorrected.',
+      ),
+    )
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Stopped')
+
+    fireEvent.click(screen.getByTestId('correction-restart'))
+    await waitFor(() => expect(screen.queryByTestId('correction-fault')).not.toBeInTheDocument())
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction On')
   })
 
   it('bypasses momentarily without turning Correction off', async () => {

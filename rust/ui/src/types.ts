@@ -53,6 +53,8 @@ export interface AudioStatus {
   latencySamples?: number
   latencyMs?: number
   message: string
+  /** A correction callback hit an internal error; audio passes through uncorrected. */
+  correctionFaulted?: boolean
 }
 
 export type ProfileKind = 'room' | 'headphone' | 'flat'

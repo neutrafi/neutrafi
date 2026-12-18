@@ -106,7 +106,14 @@ struct AudioStatus {
     latency_samples: usize,
     latency_ms: f32,
     message: String,
+    /// A callback panicked: audio passes through uncorrected until restart.
+    correction_faulted: bool,
 }
+
+/// Shown on a card when its correction hit an internal error. The Correction
+/// card in the UI carries the same sentence.
+#[cfg(target_os = "macos")]
+pub(crate) const CORRECTION_FAULT_NOTICE: &str = "Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.";
 
 /// Structured command error. The UI shows `message` and, for import failures,
 /// the offending `line` next to the file picker.
@@ -375,6 +382,7 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
                     "System audio is routed through Neutrafi."
                 }
                 .to_string(),
+                correction_faulted: session.faulted(),
             })
         }
         None => Ok(AudioStatus {
@@ -384,6 +392,7 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
             latency_samples: 0,
             latency_ms: 0.0,
             message: "Preview only — start system audio to apply EQ to playback.".to_string(),
+            correction_faulted: false,
         }),
     }
 }
@@ -519,6 +528,7 @@ fn audio_status_for(state: &AppState) -> Result<AudioStatus, String> {
             latency_samples: 0,
             latency_ms: 0.0,
             message: "Live system audio is implemented for macOS in this slice.".to_string(),
+            correction_faulted: false,
         })
     }
 }

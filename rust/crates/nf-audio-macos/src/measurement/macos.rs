@@ -348,15 +348,18 @@ unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32,
     if ctx.is_null() || frames.is_null() || count == 0 {
         return;
     }
-    // SAFETY: `ctx` is an `Arc<CaptureSink>` pointer held alive by the backend
-    // and the session for the whole capture, and `frames` holds `count` frames.
-    let (sink, samples) = unsafe {
-        let sink = &*(ctx as *const CaptureSink);
-        let channels = sink.channels();
-        (
-            sink,
-            std::slice::from_raw_parts(frames, count as usize * channels),
-        )
-    };
-    sink.push_interleaved(samples);
+    // A panic must not unwind into Objective-C. Dropping this block is safe.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: `ctx` is an `Arc<CaptureSink>` pointer held alive by the backend
+        // and the session for the whole capture, and `frames` holds `count` frames.
+        let (sink, samples) = unsafe {
+            let sink = &*(ctx as *const CaptureSink);
+            let channels = sink.channels();
+            (
+                sink,
+                std::slice::from_raw_parts(frames, count as usize * channels),
+            )
+        };
+        sink.push_interleaved(samples);
+    }));
 }

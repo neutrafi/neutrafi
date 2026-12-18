@@ -51,11 +51,12 @@ pub use measurement::{
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 
-use app_mix::{AppMixer, AudioBufferList, InputStream};
+use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList, InputStream};
 use app_taps::TapPlan;
 
 use std::collections::BTreeSet;
 use std::ffi::{c_char, c_void, CStr};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -129,7 +130,61 @@ pub trait StereoProcessor: Send {
 struct CallbackContext {
     processor: Box<dyn StereoProcessor>,
     mixer: AppMixer,
+    /// Set when a callback panicked. Audio then passes through uncorrected
+    /// until the session is rebuilt.
+    faulted: AtomicBool,
 }
+
+/// Runs one audio callback body behind a panic guard. Returns false when the
+/// engine is faulted or the body panicked; the caller then passes audio
+/// through. The normal path is one relaxed load and a call: no allocation.
+fn run_guarded(faulted: &AtomicBool, body: impl FnOnce()) -> bool {
+    if faulted.load(Ordering::Relaxed) {
+        return false;
+    }
+    let finished = catch_unwind(AssertUnwindSafe(body)).is_ok();
+    if !finished {
+        faulted.store(true, Ordering::Relaxed);
+    }
+    finished
+}
+
+/// Uncorrected pass-through: copy the input, or silence when there is none.
+fn pass_through(input: Option<&[f32]>, output: &mut [f32]) {
+    match input {
+        Some(input) => output.copy_from_slice(input),
+        None => output.fill(0.0),
+    }
+}
+
+/// Test-only panic injection, so the guard is exercised without a production
+/// hook. Compiled out of every other build.
+#[cfg(test)]
+mod fail_point {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ARMED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Make the next audio callback on this thread panic.
+    pub(crate) fn arm() {
+        ARMED.with(|armed| armed.set(true));
+    }
+
+    /// Panic once if armed.
+    pub(crate) fn hit() {
+        if ARMED.with(|armed| armed.replace(false)) {
+            panic!("injected callback panic");
+        }
+    }
+}
+
+#[cfg(test)]
+mod callback_tests;
+
+#[cfg(test)]
+mod test_alloc;
 
 type LayoutFn = unsafe extern "C" fn(*const InputStream, u32, u32, u32, f64) -> i32;
 type MixFn = unsafe extern "C" fn(*mut c_void, *const AudioBufferList, *mut f32, u32) -> u32;
@@ -429,6 +484,7 @@ impl MacAudioSession {
         let mut context = Box::new(CallbackContext {
             processor,
             mixer: AppMixer::new(),
+            faulted: AtomicBool::new(false),
         });
         let ctx = (&mut *context as *mut CallbackContext).cast::<c_void>();
         let mut actual = LiveInfo::default();
@@ -549,6 +605,12 @@ impl MacAudioSession {
     pub fn is_running(&self) -> bool {
         unsafe { nf_live_is_running() }
     }
+
+    /// True once a callback panicked. Audio has passed through uncorrected
+    /// since then; start a new session to correct again.
+    pub fn faulted(&self) -> bool {
+        self.context.faulted.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for MacAudioSession {
@@ -566,22 +628,34 @@ fn last_error(buffer: &[i8]) -> String {
     }
 }
 
+/// Realtime: correct `input` into `output`. A panic or an earlier fault passes
+/// `input` through unchanged. Panics never leave this function.
 unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut f32, frames: u32) {
-    if ctx.is_null() || input.is_null() || output.is_null() || frames == 0 {
+    if ctx.is_null() || output.is_null() || frames == 0 {
         return;
     }
     // SAFETY: the context and `frames * 2` samples of each buffer are valid for
-    // this callback, as the HAL guarantees.
+    // this callback, as the HAL guarantees; a null `input` is handled below.
     unsafe {
         let context = &mut *ctx.cast::<CallbackContext>();
         let count = frames as usize * 2;
-        let input = std::slice::from_raw_parts(input, count);
+        let input = (!input.is_null()).then(|| std::slice::from_raw_parts(input, count));
         let output = std::slice::from_raw_parts_mut(output, count);
-        context.processor.process(input, output, frames as usize);
+        let finished = run_guarded(&context.faulted, || {
+            #[cfg(test)]
+            fail_point::hit();
+            if let Some(input) = input {
+                context.processor.process(input, output, frames as usize);
+            }
+        });
+        if !finished {
+            pass_through(input, output);
+        }
     }
 }
 
-/// Realtime: sum the main tap and every app pair into `mixed`.
+/// Realtime: sum the main tap and every app pair into `mixed`. After a fault,
+/// only the main tap is copied, so the next stage still gets audio.
 unsafe extern "C" fn mix_callback(
     ctx: *mut c_void,
     input: *const AudioBufferList,
@@ -596,7 +670,33 @@ unsafe extern "C" fn mix_callback(
     unsafe {
         let context = &mut *ctx.cast::<CallbackContext>();
         let mixed = std::slice::from_raw_parts_mut(mixed, max_frames as usize * 2);
-        context.mixer.mix_list(&app_taps::SHARED, input, mixed) as u32
+        mix_block(context, &app_taps::SHARED, input, mixed)
+    }
+}
+
+/// The mix callback's body, with the shared layout passed in so tests can
+/// use their own.
+///
+/// # Safety
+/// `input` must be the IOProc's valid input `AudioBufferList`.
+unsafe fn mix_block(
+    context: &mut CallbackContext,
+    shared: &AppMixShared,
+    input: *const AudioBufferList,
+    mixed: &mut [f32],
+) -> u32 {
+    let mut frames = 0;
+    let finished = run_guarded(&context.faulted, || {
+        #[cfg(test)]
+        fail_point::hit();
+        // SAFETY: the caller guarantees `input` is the IOProc's valid list.
+        frames = unsafe { context.mixer.mix_list(shared, input, mixed) };
+    });
+    if finished {
+        frames as u32
+    } else {
+        // SAFETY: as above.
+        unsafe { pass_main_only(shared, input, mixed) as u32 }
     }
 }
 
@@ -604,10 +704,14 @@ unsafe extern "C" fn process_list_changed(ctx: *mut c_void) {
     if ctx.is_null() {
         return;
     }
-    // SAFETY: `ctx` is the `Sender` leaked by `Box::into_raw` when the listener
-    // started; that allocation is never freed, so the pointer stays valid.
-    let sender = unsafe { &*ctx.cast::<Sender<()>>() };
-    let _ = sender.send(());
+    // A panic must not unwind into Core Audio. Dropping the wake-up is safe:
+    // the watcher also wakes on its own timer.
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `ctx` is the `Sender` leaked by `Box::into_raw` when the
+        // listener started; that allocation is never freed, so the pointer stays valid.
+        let sender = unsafe { &*ctx.cast::<Sender<()>>() };
+        let _ = sender.send(());
+    }));
 }
 
 fn spawn_watcher(

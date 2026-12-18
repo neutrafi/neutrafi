@@ -8,6 +8,7 @@
 use crate::app_mix::{tap_input_offsets, AppMixShared, InputStream, MAX_APP_TAPS};
 use crate::lock;
 use std::collections::BTreeSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
 pub(crate) static SHARED: AppMixShared = AppMixShared::new();
@@ -212,6 +213,22 @@ pub(crate) fn set_tapped(bundles: Vec<String>) {
 /// starts, and with null when the pipeline is torn down. Returns 0 when the
 /// layout is published.
 pub(crate) unsafe extern "C" fn publish_layout(
+    streams: *const InputStream,
+    count: u32,
+    device_streams: u32,
+    app_taps: u32,
+    sample_rate: f64,
+) -> i32 {
+    // A panic must not unwind into Objective-C. -1 is the existing rejected
+    // layout code, so the start falls back to fewer app taps.
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: the caller's contract for `streams` and `count` is passed on.
+        unsafe { publish_checked(streams, count, device_streams, app_taps, sample_rate) }
+    }))
+    .unwrap_or(-1)
+}
+
+unsafe fn publish_checked(
     streams: *const InputStream,
     count: u32,
     device_streams: u32,

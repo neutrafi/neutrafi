@@ -534,6 +534,36 @@ impl AppMixer {
     }
 }
 
+/// Pass-through after a fault: copy the published main tap into `out`, with no
+/// app mix and no gain. Returns the frame count, or 0 when no layout is
+/// published. Realtime: no allocation.
+///
+/// # Safety
+/// `list` must be null or the IOProc's valid input `AudioBufferList`.
+pub unsafe fn pass_main_only(
+    shared: &AppMixShared,
+    list: *const AudioBufferList,
+    out: &mut [f32],
+) -> usize {
+    if !shared.is_published() {
+        return 0;
+    }
+    let main = shared.main.load(Ordering::Relaxed);
+    // SAFETY: `list` is the IOProc's valid input list, per the caller contract.
+    let (left, right) = unsafe {
+        (
+            channel_at(list, main),
+            channel_at(list, main.saturating_add(1)),
+        )
+    };
+    let frames = left.frames().min(out.len() / 2);
+    for frame in 0..frames {
+        out[frame * 2] = left.sample(frame);
+        out[frame * 2 + 1] = right.sample(frame);
+    }
+    frames
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

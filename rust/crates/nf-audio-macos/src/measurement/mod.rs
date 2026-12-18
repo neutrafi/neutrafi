@@ -39,6 +39,7 @@ use crate::measurement::drift::{estimate_drift, find_peak};
 use crate::measurement::ring::{RingConsumer, RingProducer, SampleRing};
 use nf_room::sweep::{Sweep, SweepSpec};
 use nf_room::{analyze, AnalysisError, IrAnalysis, SweepError};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
@@ -214,14 +215,23 @@ pub unsafe extern "C" fn nf_measure_render_output(
     let output =
         unsafe { std::slice::from_raw_parts_mut(output, frames as usize * channels as usize) };
     let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
-    render_output(
-        samples,
-        position as usize,
-        output,
-        channels as usize,
-        base as usize,
-        mask,
-    );
+    // A panic must not unwind into Objective-C. Silence is the neutral output.
+    let finished = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(test)]
+        crate::fail_point::hit();
+        render_output(
+            samples,
+            position as usize,
+            output,
+            channels as usize,
+            base as usize,
+            mask,
+        );
+    }))
+    .is_ok();
+    if !finished {
+        output.fill(0.0);
+    }
 }
 
 /// Render one Core Audio output buffer of a looping playback without allocating.
@@ -262,16 +272,25 @@ pub unsafe extern "C" fn nf_measure_render_loop(
     } else {
         second_channel as usize
     };
-    render_loop(
-        first,
-        second,
-        position as usize,
-        output,
-        channels as usize,
-        base as usize,
-        mask,
-        second_channel,
-    );
+    // A panic must not unwind into Objective-C. Silence is the neutral output.
+    let finished = catch_unwind(AssertUnwindSafe(|| {
+        #[cfg(test)]
+        crate::fail_point::hit();
+        render_loop(
+            first,
+            second,
+            position as usize,
+            output,
+            channels as usize,
+            base as usize,
+            mask,
+            second_channel,
+        );
+    }))
+    .is_ok();
+    if !finished {
+        output.fill(0.0);
+    }
 }
 
 #[cfg(test)]

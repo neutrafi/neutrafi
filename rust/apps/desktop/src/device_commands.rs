@@ -2132,6 +2132,19 @@ fn reconcile_group_playback(
                 group.notice = notice;
             }
         }
+        // A group whose correction panicked keeps playing uncorrected; say so on its card.
+        if let Some(playback) = group_playback()
+            .as_ref()
+            .filter(|playback| playback.session.panicked())
+        {
+            if let Some(group) = settings
+                .groups
+                .iter_mut()
+                .find(|group| group.id == playback.group_id)
+            {
+                group.notice = Some(crate::CORRECTION_FAULT_NOTICE.to_string());
+            }
+        }
         if let Some(playback) = group_playback().as_ref() {
             let group = settings
                 .groups

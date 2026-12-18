@@ -54,6 +54,7 @@ import {
 
 let settings = defaultSettings()
 let audioRunning = false
+let correctionFaulted = false
 let profiles: Profile[] = seedProfiles()
 let activeProfileId: string | null = DEFAULT_PROFILE_ID
 let correction = initialCorrection()
@@ -509,6 +510,7 @@ function initialCorrection(): CorrectionSnapshot {
 export function resetMockBackend(): void {
   settings = defaultSettings()
   audioRunning = false
+  correctionFaulted = false
   profiles = seedProfiles()
   activeProfileId = DEFAULT_PROFILE_ID
   correction = initialCorrection()
@@ -664,6 +666,11 @@ function exportApo(value: GlobalEq): string {
   return `${lines.join('\n')}\n`
 }
 
+/** Test hook: the next status reports a correction fault until restart. */
+export function mockSetCorrectionFault(faulted: boolean): void {
+  correctionFaulted = faulted
+}
+
 function audioStatus(): AudioStatus {
   return audioRunning
     ? {
@@ -671,6 +678,7 @@ function audioStatus(): AudioStatus {
         sampleRate: 48000,
         bufferFrames: 256,
         message: 'Preview audio session active.',
+        correctionFaulted,
       }
     : {
         running: false,
@@ -1121,8 +1129,11 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'audio_status':
       return audioStatus() as T
     case 'start_audio':
+      audioRunning = true
+      return audioStatus() as T
     case 'restart_audio':
       audioRunning = true
+      correctionFaulted = false
       return audioStatus() as T
     case 'stop_audio':
       audioRunning = false

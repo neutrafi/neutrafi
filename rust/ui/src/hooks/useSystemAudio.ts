@@ -20,6 +20,7 @@ let snapshot: AudioSnapshot = {
 }
 let loaded = false
 const listeners = new Set<() => void>()
+const FAULT_POLL_MS = 2000
 
 function publish(patch: Partial<AudioSnapshot>) {
   snapshot = { ...snapshot, ...patch }
@@ -70,6 +71,11 @@ export function useSystemAudio() {
         // Browser preview and the mock backend have no Tauri event bridge.
       }
     })()
+    // A callback fault sets a flag without emitting an event, so re-read the
+    // status while the path runs.
+    window.setInterval(() => {
+      if (snapshot.audio.running) void refreshStatus()
+    }, FAULT_POLL_MS)
   }, [])
 
   const start = useCallback(() => run(api.startAudio), [])

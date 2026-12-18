@@ -26,6 +26,7 @@ use crate::{
     ACTIVE,
 };
 use std::ffi::{c_char, c_void, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -410,6 +411,8 @@ pub(crate) struct GroupRenderer {
     input: Vec<f32>,
     output: Vec<f32>,
     fault: Arc<AtomicBool>,
+    /// Set when `render` panicked. Output then passes through uncorrected.
+    panicked: Arc<AtomicBool>,
 }
 
 impl GroupRenderer {
@@ -418,6 +421,7 @@ impl GroupRenderer {
         mut processor: Box<dyn StereoProcessor>,
         gains: Arc<[AtomicU32]>,
         fault: Arc<AtomicBool>,
+        panicked: Arc<AtomicBool>,
         sample_rate: f64,
     ) -> Self {
         processor.prepare(sample_rate, MAX_FRAMES);
@@ -433,6 +437,7 @@ impl GroupRenderer {
             input: vec![0.0; MAX_FRAMES * 2],
             output: vec![0.0; MAX_FRAMES * 2],
             fault,
+            panicked,
         }
     }
 
@@ -465,14 +470,7 @@ impl GroupRenderer {
     /// destination with its gain ramped linearly across the block. An
     /// unexpected layout leaves silence and raises the fault flag.
     pub(crate) fn render(&mut self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
-        for buffer in outputs {
-            if !buffer.data.is_null() {
-                // SAFETY: Core Audio owns `bytes` writable bytes at `data`.
-                unsafe {
-                    std::ptr::write_bytes(buffer.data.cast::<u8>(), 0, buffer.bytes as usize)
-                };
-            }
-        }
+        silence(outputs);
         let Some(frames) = self.frames(inputs, outputs) else {
             self.fault.store(true, Ordering::Relaxed);
             return;
@@ -513,6 +511,58 @@ impl GroupRenderer {
             self.current[index] = target;
         }
     }
+
+    /// `render` behind a panic guard. After a panic, or once panicked, each
+    /// destination gets the tap unprocessed at its trim and mute gain.
+    fn render_guarded(&mut self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
+        let finished = !self.panicked.load(Ordering::Relaxed)
+            && catch_unwind(AssertUnwindSafe(|| {
+                #[cfg(test)]
+                crate::fail_point::hit();
+                self.render(inputs, outputs)
+            }))
+            .is_ok();
+        if !finished {
+            self.panicked.store(true, Ordering::Relaxed);
+            self.pass_through(inputs, outputs);
+        }
+    }
+
+    /// Uncorrected pass-through. Silence where the buffers do not match the
+    /// layout, as in `render`.
+    fn pass_through(&self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
+        silence(outputs);
+        let Some(frames) = self.frames(inputs, outputs) else {
+            return;
+        };
+        // SAFETY: `frames` checked the tap holds `frames * 2` interleaved floats.
+        let tap = unsafe {
+            std::slice::from_raw_parts(inputs[self.mapping.tap].data.cast::<f32>(), frames * 2)
+        };
+        for (index, slots) in self.mapping.destinations.iter().enumerate() {
+            let gain = gain_target(self.gains[index].load(Ordering::Relaxed));
+            for (side, slot) in slots.iter().enumerate() {
+                let data = outputs[slot.buffer].data.cast::<f32>();
+                for frame in 0..frames {
+                    // SAFETY: as in `render`, the channel and capacity were checked.
+                    unsafe {
+                        *data.add(frame * slot.stride + slot.channel) =
+                            tap[frame * 2 + side] * gain;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Zero every output buffer. Core Audio owns the writable bytes at `data`.
+fn silence(outputs: &[AudioBuffer]) {
+    for buffer in outputs {
+        if !buffer.data.is_null() {
+            // SAFETY: Core Audio owns `bytes` writable bytes at `data`.
+            unsafe { std::ptr::write_bytes(buffer.data.cast::<u8>(), 0, buffer.bytes as usize) };
+        }
+    }
 }
 
 unsafe fn buffer_slice<'a>(list: *const AudioBufferList) -> &'a [AudioBuffer] {
@@ -542,7 +592,7 @@ unsafe extern "C" fn render_callback(
         } else {
             buffer_slice(input)
         };
-        renderer.render(inputs, buffer_slice(output));
+        renderer.render_guarded(inputs, buffer_slice(output));
     }
 }
 
@@ -578,6 +628,7 @@ pub struct GroupSession {
     _renderer: Box<GroupRenderer>,
     gains: Arc<[AtomicU32]>,
     fault: Arc<AtomicBool>,
+    panicked: Arc<AtomicBool>,
     info: LiveInfo,
     stopped: AtomicBool,
 }
@@ -667,12 +718,14 @@ impl GroupSession {
             })
             .collect();
         let fault = Arc::new(AtomicBool::new(false));
+        let panicked = Arc::new(AtomicBool::new(false));
         let tap = mapping.tap as u32;
         let mut renderer = Box::new(GroupRenderer::new(
             mapping,
             processor,
             Arc::clone(&gains),
             Arc::clone(&fault),
+            Arc::clone(&panicked),
             layout.sample_rate,
         ));
         let ctx = (&mut *renderer as *mut GroupRenderer).cast::<c_void>();
@@ -696,6 +749,7 @@ impl GroupSession {
             _renderer: renderer,
             gains,
             fault,
+            panicked,
             info: LiveInfo {
                 sample_rate: layout.sample_rate,
                 buffer_frames: layout.buffer_frames,
@@ -727,6 +781,12 @@ impl GroupSession {
         self.fault.load(Ordering::Relaxed)
     }
 
+    /// True once processing panicked. Destinations have carried the tap
+    /// uncorrected since then; start the group again to correct.
+    pub fn panicked(&self) -> bool {
+        self.panicked.load(Ordering::Relaxed)
+    }
+
     pub fn is_running(&self) -> bool {
         !self.stopped.load(Ordering::SeqCst)
     }
@@ -750,6 +810,8 @@ impl Drop for GroupSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fail_point;
+    use crate::test_alloc::assert_no_alloc;
 
     fn destination(uid: &str, left: u32, right: u32) -> GroupDestination {
         GroupDestination {
@@ -1020,6 +1082,13 @@ mod tests {
     }
 
     fn renderer(gains: &[f32]) -> (GroupRenderer, Arc<[AtomicU32]>, Arc<AtomicBool>) {
+        renderer_with(Box::new(Halve), gains)
+    }
+
+    fn renderer_with(
+        processor: Box<dyn StereoProcessor>,
+        gains: &[f32],
+    ) -> (GroupRenderer, Arc<[AtomicU32]>, Arc<AtomicBool>) {
         let (destinations, devices, layout) = two_device_layout();
         let mapping = plan_layout(&destinations, &devices, 48_000.0, &layout).expect("mapping");
         let gains: Arc<[AtomicU32]> = gains
@@ -1029,9 +1098,10 @@ mod tests {
         let fault = Arc::new(AtomicBool::new(false));
         let renderer = GroupRenderer::new(
             mapping,
-            Box::new(Halve),
+            processor,
             Arc::clone(&gains),
             Arc::clone(&fault),
+            Arc::new(AtomicBool::new(false)),
             48_000.0,
         );
         (renderer, gains, fault)
@@ -1107,5 +1177,68 @@ mod tests {
         renderer.render(&inputs, &outputs);
         assert!(fault.load(Ordering::Relaxed));
         assert!(output.storage[0].iter().all(|sample| *sample == 0.0));
+    }
+
+    /// A buffer list in Core Audio's shape: a count, then the buffers. Read
+    /// by `render_callback` through a pointer cast.
+    #[repr(C)]
+    #[allow(dead_code)]
+    struct RawList<const N: usize> {
+        count: u32,
+        buffers: [AudioBuffer; N],
+    }
+
+    fn raw_list<const N: usize>(buffers: Vec<AudioBuffer>) -> RawList<N> {
+        RawList {
+            count: N as u32,
+            buffers: buffers.try_into().expect("buffer count"),
+        }
+    }
+
+    #[test]
+    fn render_callback_does_not_allocate_across_blocks() {
+        let (mut renderer, gains, _) = renderer(&[1.0, 1.0]);
+        let mut input = tap_input();
+        let mut output = Buffers::new(&[2, 4], FRAMES, 0.0);
+        let input_list = raw_list::<2>(input.list());
+        let mut output_list = raw_list::<2>(output.list());
+        let ctx = (&mut renderer as *mut GroupRenderer).cast::<c_void>();
+        for block in 0..8 {
+            // A trim or mute change between blocks: one atomic store.
+            gains[1].store((0.5 + 0.05 * block as f32).to_bits(), Ordering::Relaxed);
+            assert_no_alloc(|| unsafe {
+                render_callback(
+                    ctx,
+                    (&input_list as *const RawList<2>).cast(),
+                    (&mut output_list as *mut RawList<2>).cast(),
+                )
+            });
+        }
+        assert!(!renderer.panicked.load(Ordering::Relaxed));
+        // The tap reached the first destination through the halving processor.
+        assert_eq!(output.storage[0][0], 0.1);
+    }
+
+    #[test]
+    fn a_panic_passes_the_tap_through_unprocessed_and_flags_it() {
+        let (mut renderer, _, _) = renderer(&[1.0, 0.0]);
+        let mut input = tap_input();
+        let mut output = Buffers::new(&[2, 4], FRAMES, 9.0);
+        let (inputs, outputs) = (input.list(), output.list());
+
+        fail_point::arm();
+        renderer.render_guarded(&inputs, &outputs);
+        assert!(renderer.panicked.load(Ordering::Relaxed));
+        // Unprocessed: the halving processor did not run, so the tap is intact.
+        for frame in 0..FRAMES {
+            assert_eq!(output.storage[0][frame * 2], 0.2 * (frame + 1) as f32);
+            assert_eq!(output.storage[0][frame * 2 + 1], -0.4);
+        }
+        // The muted destination stays silent on the pass-through path.
+        assert!(output.storage[1].iter().all(|sample| *sample == 0.0));
+
+        // Later blocks keep passing through.
+        renderer.render_guarded(&inputs, &outputs);
+        assert_eq!(output.storage[0][0], 0.2);
     }
 }

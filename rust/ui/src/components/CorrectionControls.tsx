@@ -16,11 +16,17 @@ export function correctionStatusWord(
   enabled: boolean,
   bypassed: boolean,
   running: boolean,
+  faulted = false,
 ): string {
   if (!enabled) return 'Correction off'
   if (!running) return 'Not running'
+  if (faulted) return 'Stopped'
   return bypassed ? 'Bypassed' : 'Correction on'
 }
+
+/** Shown when a correction callback hit an internal error. Matches the desktop's group notice. */
+const CORRECTION_FAULT_MESSAGE =
+  'Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.'
 
 /**
  * The single correction control model: one Correction switch, one
@@ -35,9 +41,10 @@ export function CorrectionControls({
 }: CorrectionControlsProps) {
   const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
     useCorrection()
-  const { audio, busy, error, start } = useSystemAudio()
+  const { audio, busy, error, start, restart } = useSystemAudio()
   const perms = useHostPermissions()
   const canRun = perms?.liveCorrection !== false
+  const faulted = audio.correctionFaulted === true
 
   const onSwitch = (next: boolean) => {
     setEnabled(next)
@@ -55,7 +62,7 @@ export function CorrectionControls({
     endBypass()
   }
 
-  const status = correctionStatusWord(enabled, bypassed, audio.running)
+  const status = correctionStatusWord(enabled, bypassed, audio.running, faulted)
   const pathIdle = enabled && !audio.running
 
   const statusLine = compact ? (
@@ -64,7 +71,7 @@ export function CorrectionControls({
       aria-live="polite"
       className={cn(
         'mt-1 font-mono text-[10px] leading-4',
-        !enabled || !audio.running
+        !enabled || !audio.running || faulted
           ? 'text-[var(--nf-color-feedback-warning)]'
           : bypassed
             ? 'text-[var(--nf-color-text-primary)]'
@@ -81,7 +88,7 @@ export function CorrectionControls({
       aria-live="polite"
       className={cn(
         'mt-0.5 text-[12.5px] leading-4',
-        !enabled || !audio.running
+        !enabled || !audio.running || faulted
           ? 'text-[var(--nf-color-feedback-warning)]'
           : bypassed
             ? 'font-medium text-[var(--nf-color-text-primary)]'
@@ -94,9 +101,11 @@ export function CorrectionControls({
         ? 'Off'
         : !audio.running
           ? 'Not running'
-          : bypassed
-            ? 'Bypassed'
-            : `On · ${profileLabel}`}
+          : faulted
+            ? 'Stopped'
+            : bypassed
+              ? 'Bypassed'
+              : `On · ${profileLabel}`}
     </p>
   )
 
@@ -172,6 +181,21 @@ export function CorrectionControls({
       </div>
 
       {compact && statusLine}
+
+      {faulted && (
+        <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="correction-fault">
+          {CORRECTION_FAULT_MESSAGE}{' '}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void restart()}
+            data-testid="correction-restart"
+            className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
+          >
+            {busy ? 'Restarting…' : 'Restart correction'}
+          </button>
+        </p>
+      )}
 
       {pathIdle && perms !== null && (
         <p
