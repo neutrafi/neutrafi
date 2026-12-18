@@ -3,5 +3,11 @@
   "identifier": "osd",
   "description": "Volume display window: listens to volume events and reads the current volume",
   "windows": ["osd"],
-  "permissions": ["core:event:default"]
+  "permissions": [
+    "core:event:default",
+    "allow-config-get",
+    "allow-config-set-section",
+    "allow-log-ui-error",
+    "allow-volume-get"
+  ]
 }
