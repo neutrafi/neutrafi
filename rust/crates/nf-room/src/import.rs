@@ -79,14 +79,10 @@ impl RewExport {
 /// files, unsupported sample formats and empty files are rejected.
 pub fn import_wav_ir(path: impl AsRef<Path>) -> Result<ImportedIr, ImportError> {
     let imported = import_wav_channels(path)?;
-    if imported.channels.len() != 1 {
-        return Err(ImportError::NotMono(imported.channels.len() as u16));
-    }
-    let samples = imported
+    let [samples]: [Vec<f64>; 1] = imported
         .channels
-        .into_iter()
-        .next()
-        .expect("checked one channel");
+        .try_into()
+        .map_err(|channels: Vec<Vec<f64>>| ImportError::NotMono(channels.len() as u16))?;
     Ok(ImportedIr {
         sample_rate: imported.sample_rate,
         samples,
