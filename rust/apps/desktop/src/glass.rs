@@ -75,6 +75,6 @@ pub fn apply(window: &WebviewWindow, glass: Glass) {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn report(result: tauri::Result<()>) {
     if let Err(error) = result {
-        eprintln!("Could not apply window glass: {error}");
+        tracing::warn!("Could not apply window glass: {error}");
     }
 }

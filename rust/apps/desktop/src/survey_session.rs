@@ -943,7 +943,7 @@ impl ActiveSurvey {
     fn bind_phone(&mut self, device_id: &str) -> Result<(), BackendError> {
         self.link.bind_device(device_id, survey_link::now_ms());
         self.persist_link().map_err(|error| {
-            eprintln!("The phone pairing could not be saved: {error}");
+            tracing::error!("The phone pairing could not be saved: {error}");
             BackendError::internal("The desktop could not save the phone pairing. Try again.")
         })
     }

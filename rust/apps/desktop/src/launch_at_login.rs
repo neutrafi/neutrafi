@@ -82,7 +82,7 @@ fn apply(app: &AppHandle, enabled: bool) {
         Ok(()) => match crate::device_commands::save_launch_at_login_applied(app, enabled) {
             Ok(()) => update_error(app, None),
             Err(error) => {
-                eprintln!(
+                tracing::warn!(
                     "launch at login state could not be saved: {}",
                     error.message
                 );
@@ -96,7 +96,7 @@ fn apply(app: &AppHandle, enabled: bool) {
             }
         },
         Err(error) => {
-            eprintln!("launch at login could not be applied: {error}");
+            tracing::warn!("launch at login could not be applied: {error}");
             update_error(
                 app,
                 Some(format!("Could not update Open at login: {error}")),

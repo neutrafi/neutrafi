@@ -253,7 +253,7 @@ pub fn install(app: &App) {
                 };
                 match result {
                     Ok(_) => crate::osd::poke(),
-                    Err(error) => eprintln!("volume key action failed: {}", error.message),
+                    Err(error) => tracing::warn!("volume key action failed: {}", error.message),
                 }
             }
         })
@@ -397,12 +397,12 @@ mod platform {
         match created.recv_timeout(Duration::from_secs(2)) {
             Ok(0) => Some(handle),
             Ok(code) => {
-                eprintln!("volume key tap could not be created ({code})");
+                tracing::error!("volume key tap could not be created ({code})");
                 let _ = handle.join();
                 None
             }
             Err(_) => {
-                eprintln!("volume key tap did not start");
+                tracing::error!("volume key tap did not start");
                 None
             }
         }
@@ -498,7 +498,7 @@ mod platform {
                 let module = GetModuleHandleW(std::ptr::null());
                 let handle = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module, 0);
                 if handle.is_null() {
-                    eprintln!("volume key hook could not be installed");
+                    tracing::error!("volume key hook could not be installed");
                     let _ = ready.send(());
                     return;
                 }

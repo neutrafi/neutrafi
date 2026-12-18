@@ -1361,7 +1361,7 @@ pub fn install(app: &AppHandle) -> ConfigManager {
             Some(error) => log_problem(&snapshot.path, error),
         }
     }) {
-        eprintln!("Neutrafi config watcher is unavailable: {}", error.message);
+        tracing::warn!("Neutrafi config watcher is unavailable: {}", error.message);
     }
     let snapshot = manager.snapshot();
     if let Some(error) = &snapshot.error {
@@ -1370,7 +1370,7 @@ pub fn install(app: &AppHandle) -> ConfigManager {
     manager
 }
 fn log_problem(path: &str, error: &ConfigProblem) {
-    eprintln!("Neutrafi config {path}: {}", error.message);
+    tracing::warn!("Neutrafi config {path}: {}", error.message);
 }
 #[tauri::command]
 pub fn config_get(manager: State<'_, ConfigManager>) -> ConfigSnapshot {

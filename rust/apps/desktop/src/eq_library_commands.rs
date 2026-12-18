@@ -113,7 +113,7 @@ impl EqLibraryStore {
             }
             match read_entry(&path) {
                 Ok(entry) => entries.push(entry),
-                Err(error) => eprintln!("skipping unreadable EQ {}: {error}", path.display()),
+                Err(error) => tracing::warn!("skipping unreadable EQ {}: {error}", path.display()),
             }
         }
         entries.sort_by(|left, right| {

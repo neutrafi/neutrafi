@@ -75,7 +75,7 @@ fn end_session(session: WiredSession, reason: &str) {
             crate::remote_commands::stop_clicks(clicks);
         }
         if let Err(error) = session.input.stop() {
-            eprintln!("wired live input ended with an error: {error}");
+            tracing::warn!("wired live input ended with an error: {error}");
         }
     }
     session.worker.end(reason);

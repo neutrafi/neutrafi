@@ -544,7 +544,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 /// from the system.
 pub fn watch_output(app: &AppHandle) {
     if let Err(error) = crate::device_commands::devices_watch_start(app.clone()) {
-        eprintln!("Check cannot follow output changes: {}", error.message);
+        tracing::warn!("Check cannot follow output changes: {}", error.message);
     }
     let last = Mutex::new(default_output());
     let handle = app.clone();

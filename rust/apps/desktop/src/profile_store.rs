@@ -124,7 +124,9 @@ impl ProfileStore {
             }
             match Profile::load(&path) {
                 Ok(profile) => profiles.push(summarize(&profile)),
-                Err(error) => eprintln!("skipping unreadable profile {}: {error}", path.display()),
+                Err(error) => {
+                    tracing::warn!("skipping unreadable profile {}: {error}", path.display())
+                }
             }
         }
         profiles.sort_by(|left, right| {

@@ -337,7 +337,7 @@ impl ShortcutRuntime {
             Some(sender) => {
                 if let Err(error) = sender.unbounded_send(desired) {
                     self.mark_unsupported(app, NO_PORTAL);
-                    eprintln!("shortcut portal worker stopped: {error}");
+                    tracing::warn!("shortcut portal worker stopped: {error}");
                 }
             }
             None => self.mark_unsupported(app, NO_PORTAL),
@@ -492,7 +492,7 @@ fn dispatch(app: &AppHandle, key: &str, action: Action) {
             match result {
                 Ok(_) => runtime.set_row_error(&app, &key, None),
                 Err(error) => {
-                    eprintln!("shortcut `{}` failed: {}", key, error.message);
+                    tracing::warn!("shortcut `{}` failed: {}", key, error.message);
                     runtime.set_row_error(&app, &key, Some(error.message));
                 }
             }
@@ -1015,7 +1015,7 @@ mod portal {
         let portal = match GlobalShortcuts::new().await {
             Ok(portal) => portal,
             Err(error) => {
-                eprintln!("global shortcuts portal unavailable: {error}");
+                tracing::warn!("global shortcuts portal unavailable: {error}");
                 runtime.mark_unsupported(&app, NO_PORTAL);
                 return;
             }
@@ -1036,7 +1036,7 @@ mod portal {
             // The portal binds once per session, so a change needs a new one.
             if let Some(old) = session.take() {
                 if let Err(error) = old.close().await {
-                    eprintln!("could not close the shortcuts portal session: {error}");
+                    tracing::warn!("could not close the shortcuts portal session: {error}");
                 }
             }
             bound = wanted;
@@ -1046,13 +1046,13 @@ mod portal {
             if !registered {
                 registered = true;
                 if let Err(error) = register(&app).await {
-                    eprintln!("shortcuts portal app registration failed: {error}");
+                    tracing::warn!("shortcuts portal app registration failed: {error}");
                 }
             }
             let current = match portal.create_session(CreateSessionOptions::default()).await {
                 Ok(current) => session.insert(current),
                 Err(error) => {
-                    eprintln!("could not create a shortcuts portal session: {error}");
+                    tracing::warn!("could not create a shortcuts portal session: {error}");
                     runtime.mark_unsupported(&app, NO_PORTAL);
                     return;
                 }

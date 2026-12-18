@@ -628,7 +628,7 @@ impl LiveTapHook for DesktopLiveTapHook {
                 if let Ok(mut control) = state.correction.lock() {
                     control.clear_session();
                 }
-                eprintln!("measurement: could not restore live audio: {error}");
+                tracing::error!("measurement: could not restore live audio: {error}");
             }
         }
     }

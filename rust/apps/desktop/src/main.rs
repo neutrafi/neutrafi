@@ -744,24 +744,26 @@ fn run_gui(hidden: bool) {
             let data_dir = app.path().app_data_dir()?;
             let captures = capture_store::CaptureStore::with_root(&data_dir);
             if let Err(error) = captures.retain_recent(std::time::SystemTime::now()) {
-                eprintln!("Could not clean up old survey recordings: {error}");
+                tracing::warn!("Could not clean up old survey recordings: {error}");
             }
             match captures.import_legacy_phone_irs() {
                 Ok(report) => {
                     if !report.imported.is_empty() {
-                        eprintln!(
+                        tracing::info!(
                             "Imported {} earlier phone recording(s).",
                             report.imported.len()
                         );
                     }
                     for failure in &report.failures {
-                        eprintln!(
+                        tracing::warn!(
                             "Skipped earlier phone recording {}/{}: {}",
-                            failure.survey_id, failure.point_id, failure.reason
+                            failure.survey_id,
+                            failure.point_id,
+                            failure.reason
                         );
                     }
                 }
-                Err(error) => eprintln!("Could not import earlier phone recordings: {error}"),
+                Err(error) => tracing::warn!("Could not import earlier phone recordings: {error}"),
             }
             launch_at_login::install(app.handle());
             app.manage(AppState {
@@ -803,7 +805,7 @@ fn run_gui(hidden: bool) {
                     return Ok(());
                 }
                 Err(error) => {
-                    eprintln!("Neutrafi control IPC endpoint is unavailable: {error}");
+                    tracing::error!("Neutrafi control IPC endpoint is unavailable: {error}");
                 }
             }
 
@@ -832,16 +834,16 @@ fn run_gui(hidden: bool) {
                     app.manage(server);
                 }
                 Err(error) => {
-                    eprintln!("Neutrafi plugin IPC endpoint is unavailable: {error}");
+                    tracing::error!("Neutrafi plugin IPC endpoint is unavailable: {error}");
                 }
             }
             // A missing tray (for example Linux without an AppIndicator host)
             // must not stop the app; the main window still works.
             if let Err(error) = tray::install(app) {
-                eprintln!("Neutrafi tray icon is unavailable: {error}");
+                tracing::warn!("Neutrafi tray icon is unavailable: {error}");
             }
             if let Err(error) = osd::install(app) {
-                eprintln!("Neutrafi volume display is unavailable: {error}");
+                tracing::warn!("Neutrafi volume display is unavailable: {error}");
             }
             media_keys::install(app);
             shortcuts::install(app);

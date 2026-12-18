@@ -917,7 +917,7 @@ async fn start_server(
             if let Err(error) =
                 crate::device_commands::save_software_volume(&volume_app, change.level)
             {
-                eprintln!("could not save the software volume: {}", error.message);
+                tracing::warn!("could not save the software volume: {}", error.message);
             }
         }
         let _ = volume_app.emit(VOLUME_EVENT, change);
@@ -971,7 +971,7 @@ pub fn apply_config(app: &AppHandle, enabled: bool) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(error) = sync_remote_config(&app, enabled).await {
-            eprintln!("Neutrafi Remote could not start: {}", error.message);
+            tracing::warn!("Neutrafi Remote could not start: {}", error.message);
         }
     });
 }
@@ -983,7 +983,7 @@ pub fn start_on_launch(app: &AppHandle) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             if let Err(error) = sync_remote_config(&app, true).await {
-                eprintln!("Neutrafi Remote could not start: {}", error.message);
+                tracing::warn!("Neutrafi Remote could not start: {}", error.message);
             }
         });
     }
@@ -1663,7 +1663,7 @@ fn tracking_sink(app: &AppHandle, server: &Arc<RemoteServer>, survey_id: &str) -
 #[cfg(target_os = "macos")]
 pub(crate) fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
     if let Err(error) = clicks.stop() {
-        eprintln!("click playback ended with an error: {error}");
+        tracing::warn!("click playback ended with an error: {error}");
     }
 }
 

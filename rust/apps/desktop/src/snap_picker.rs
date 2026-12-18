@@ -384,5 +384,5 @@ fn apply_rect(app: &AppHandle, rect: Option<SnapRect>) -> Result<(), String> {
 /// sent them, so a removal and the next rectangle can never swap places.
 #[tauri::command]
 pub fn snap_picker_set_rect(app: AppHandle, rect: Option<SnapRect>) -> Result<(), String> {
-    apply_rect(&app, rect).inspect_err(|error| eprintln!("Snap picker: {error}"))
+    apply_rect(&app, rect).inspect_err(|error| tracing::warn!("Snap picker: {error}"))
 }

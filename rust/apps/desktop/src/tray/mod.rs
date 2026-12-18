@@ -128,13 +128,13 @@ pub fn install(app: &App) -> tauri::Result<()> {
 
     if cfg!(any(target_os = "macos", target_os = "windows")) {
         if let Err(error) = create_popover(handle) {
-            eprintln!("Neutrafi tray popover is unavailable: {error}");
+            tracing::warn!("Neutrafi tray popover is unavailable: {error}");
         }
     }
 
     // Device add/remove/default/mute changes rebuild the Output submenu.
     if let Err(error) = device_commands::devices_watch_start(handle.clone()) {
-        eprintln!(
+        tracing::warn!(
             "Neutrafi tray device watch is unavailable: {}",
             error.message
         );
@@ -171,7 +171,7 @@ pub fn refresh(app: &AppHandle) {
             return;
         }
         if let Err(error) = apply(&app, &tray, state) {
-            eprintln!("Neutrafi tray refresh failed: {error}");
+            tracing::warn!("Neutrafi tray refresh failed: {error}");
         }
     });
 }

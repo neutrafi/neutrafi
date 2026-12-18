@@ -197,7 +197,7 @@ impl DeviceSettings {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(settings) => Ok(settings),
                 Err(error) => {
-                    eprintln!(
+                    tracing::warn!(
                         "device settings {} are unreadable ({error}); using defaults",
                         path.display()
                     );
@@ -255,7 +255,7 @@ impl AppsSettings {
             Ok(text) => match serde_json::from_str(&text) {
                 Ok(settings) => Ok(settings),
                 Err(error) => {
-                    eprintln!(
+                    tracing::warn!(
                         "app settings {} are unreadable ({error}); using defaults",
                         path.display()
                     );
@@ -2082,7 +2082,7 @@ pub(crate) fn stop_group_on_exit(app: &AppHandle) {
 fn restore_live(app: &AppHandle) {
     if let Err(error) = tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
     {
-        eprintln!("group playback: could not restore system audio: {error}");
+        tracing::error!("group playback: could not restore system audio: {error}");
     }
 }
 
@@ -2187,7 +2187,7 @@ fn reconcile_after_device_change(app: &AppHandle) {
     };
     reconcile_group_playback(app, service(), &mut settings);
     if let Err(error) = settings.save(&path) {
-        eprintln!("group playback: could not save group state: {error}");
+        tracing::error!("group playback: could not save group state: {error}");
     }
 }
 
@@ -2399,7 +2399,7 @@ pub fn devices_watch_start(app: AppHandle) -> Result<(), CommandError> {
             move |latest| {
                 reconcile_after_device_change(&event_app);
                 if let Err(error) = event_app.emit(DEVICE_EVENT, latest) {
-                    eprintln!("device event emit failed: {error}");
+                    tracing::warn!("device event emit failed: {error}");
                 }
                 // Connected phones follow output list and default changes.
                 crate::remote_commands::publish_state();

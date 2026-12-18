@@ -261,7 +261,7 @@ fn emit(app: &AppHandle, change: &VolumeChange) {
         control.set_night_volume(change.level);
     }
     if let Err(error) = app.emit(VOLUME_EVENT, change) {
-        eprintln!("volume event emit failed: {error}");
+        tracing::warn!("volume event emit failed: {error}");
     }
     // Connected phones mirror changes made on the Mac (keys, tray, windows).
     crate::remote_commands::publish_state();

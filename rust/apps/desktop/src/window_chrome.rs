@@ -231,7 +231,7 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
         #[cfg(target_os = "windows")]
         {
             if let Err(error) = window.set_decorations(decorated) {
-                eprintln!("Could not update the main window title bar: {error}");
+                tracing::warn!("Could not update the main window title bar: {error}");
             }
             // The system title bar keeps Windows' own frame and tao's
             // undecorated shadow. Our own title bar turns that shadow off:
@@ -240,7 +240,7 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
             // 11 px gap around the page. The DWM frame in window_edge then
             // draws the shadow back outside the window.
             if let Err(error) = window.set_shadow(decorated) {
-                eprintln!("Could not update the main window shadow: {error}");
+                tracing::warn!("Could not update the main window shadow: {error}");
             }
             crate::window_edge::apply(&window, decorated);
         }
@@ -262,7 +262,7 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
             }
             match window.ns_window() {
                 Ok(pointer) => unsafe { nf_window_chrome_apply(pointer, system, right) },
-                Err(error) => eprintln!("Could not update the main window title bar: {error}"),
+                Err(error) => tracing::warn!("Could not update the main window title bar: {error}"),
             }
         };
         extern "C" {

@@ -69,7 +69,7 @@ pub fn watch(app: AppHandle, counter: Arc<AtomicU32>) {
             }
         });
     if let Err(error) = spawned {
-        eprintln!("Neutrafi clip watch is unavailable: {error}");
+        tracing::warn!("Neutrafi clip watch is unavailable: {error}");
     }
 }
 

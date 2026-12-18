@@ -40,6 +40,6 @@ pub fn apply(window: &WebviewWindow, decorated: bool) {
     // a plain value DWM reads during the call, and nothing else is touched.
     let result = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
     if let Err(error) = result {
-        eprintln!("Could not extend the window frame: {error}");
+        tracing::warn!("Could not extend the window frame: {error}");
     }
 }
