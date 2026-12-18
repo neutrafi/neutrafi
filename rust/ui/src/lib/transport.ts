@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { isTauri } from './shell'
 import { mockInvoke } from './mock'
 
-/** True inside the Tauri shell. Read once, when this module loads. */
-export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+export { isTauri } from './shell'
 
 /**
  * The only way the UI reaches its backend. One transport is chosen at

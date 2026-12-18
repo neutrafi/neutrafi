@@ -1,5 +1,7 @@
 import { appsCommands } from './apps'
 import { outputsCommands } from './outputs'
+import { roomCommands } from './room'
+import { captureCommands } from './capture'
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from '../eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -979,13 +981,15 @@ function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrecti
   }
 }
 
-const domainCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
-  ...appsCommands,
-  ...outputsCommands,
-}
+// Looked up at call time, so the domain modules may import this one back.
+const domainCommand = (command: string) =>
+  appsCommands[command] ??
+  outputsCommands[command] ??
+  roomCommands[command] ??
+  captureCommands[command]
 
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const domain = domainCommands[command]
+  const domain = domainCommand(command)
   if (domain) return (await domain(args ?? {})) as T
   switch (command) {
     case 'config_get':
