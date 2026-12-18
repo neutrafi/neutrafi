@@ -986,15 +986,22 @@ function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrecti
 }
 
 // Looked up at call time, so the domain modules may import this one back.
+const domainCommandMaps = [
+  appsCommands,
+  outputsCommands,
+  roomCommands,
+  captureCommands,
+  hostCommands,
+  volumeCommands,
+  phoneCommands,
+  trayCommands,
+]
+
 const domainCommand = (command: string) =>
-  appsCommands[command] ??
-  outputsCommands[command] ??
-  roomCommands[command] ??
-  captureCommands[command] ??
-  hostCommands[command] ??
-  volumeCommands[command] ??
-  phoneCommands[command] ??
-  trayCommands[command]
+  domainCommandMaps.find((map) => Object.hasOwn(map, command))?.[command]
+
+/** Every command the domain modules answer; the coverage test reads it. */
+export const mockCommandNames = (): string[] => domainCommandMaps.flatMap((map) => Object.keys(map))
 
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const domain = domainCommand(command)
