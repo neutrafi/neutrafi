@@ -234,9 +234,8 @@ impl PluginIpcServer {
 fn handle_client(stream: local_ipc::Connection, core: Arc<IpcCore>, shutdown: Arc<AtomicBool>) {
     let _ = stream.set_read_timeout(Some(POLL_INTERVAL));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
-    let writer = match stream.try_clone() {
-        Ok(writer) => writer,
-        Err(_) => return,
+    let Ok(writer) = stream.try_clone() else {
+        return;
     };
     handle_protocol(stream, writer, core, shutdown);
 }

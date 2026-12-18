@@ -299,9 +299,8 @@ pub fn serve_at(
                 while !thread_shutdown.load(Ordering::Acquire) {
                     match windows_transport::accept(&listener) {
                         Ok(true) => {
-                            let next = match windows_transport::listen(&path, false) {
-                                Ok(next) => next,
-                                Err(_) => break,
+                            let Ok(next) = windows_transport::listen(&path, false) else {
+                                break;
                             };
                             let stream = windows_transport::PipeStream::new(std::mem::replace(
                                 &mut listener,
