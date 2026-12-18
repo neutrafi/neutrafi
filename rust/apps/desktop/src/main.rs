@@ -8,6 +8,7 @@ mod config;
 mod control_actions;
 mod control_ipc;
 mod correction_commands;
+mod crash;
 mod device_commands;
 mod diagnostics_commands;
 mod eq_library_commands;

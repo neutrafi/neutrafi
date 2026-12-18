@@ -250,6 +250,7 @@ pub fn start() {
     };
     let level = resolve_level(env(LEVEL_ENV).as_deref(), diagnostics.log_level);
     let open_error = install(&dir, level, Redactor::from_environment());
+    crate::crash::install(dir.clone());
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         os = std::env::consts::OS,
