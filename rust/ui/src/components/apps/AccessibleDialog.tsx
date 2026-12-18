@@ -140,7 +140,7 @@ export function AccessibleDialog({
 
         <div className="mt-4">{children}</div>
 
-        {footer && (
+        {Boolean(footer) && (
           <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--nf-color-border-subtle)] pt-4">
             {footer}
           </div>

@@ -20,10 +20,10 @@ export function Panel({
 }) {
   return (
     <section className={cn('nf-card p-5', className)}>
-      {(title || right) && (
+      {Boolean(title || right) && (
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-          {title && <h2 className="text-[14px] font-semibold leading-5">{title}</h2>}
-          {right && <span className="nf-meta">{right}</span>}
+          {Boolean(title) && <h2 className="text-[14px] font-semibold leading-5">{title}</h2>}
+          {Boolean(right) && <span className="nf-meta">{right}</span>}
         </div>
       )}
       {children}

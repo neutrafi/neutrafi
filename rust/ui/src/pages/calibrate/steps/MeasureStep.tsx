@@ -112,7 +112,9 @@ function StateCard({
         {title}
       </p>
       <p className="mt-1 text-[12px] leading-[17px]">{body}</p>
-      {children && <div className="mt-3 flex flex-wrap items-center gap-2">{children}</div>}
+      {Boolean(children) && (
+        <div className="mt-3 flex flex-wrap items-center gap-2">{children}</div>
+      )}
     </div>
   )
 }
