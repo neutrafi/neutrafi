@@ -12,21 +12,21 @@ use windows_sys::Win32::Foundation::{
     GENERIC_WRITE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo,
+    SDDL_REVISION_1, SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    EqualSid, GetTokenInformation, TokenUser, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER,
+    EqualSid, GetTokenInformation, TokenUser, OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES,
+    TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+    CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, READ_CONTROL,
 };
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PeekNamedPipe,
-    SetNamedPipeHandleState, PIPE_NOWAIT, PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES,
+    ConnectNamedPipe, CreateNamedPipeW, PeekNamedPipe, SetNamedPipeHandleState, PIPE_NOWAIT,
+    PIPE_REJECT_REMOTE_CLIENTS, PIPE_UNLIMITED_INSTANCES,
 };
-use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-};
+use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows_sys::Win32::System::WindowsProgramming::GetUserNameW;
 
 fn wide(path: &Path) -> io::Result<Vec<u16>> {
@@ -133,7 +133,9 @@ fn user_security() -> io::Result<SecurityDescriptor> {
         }
         let sid_string = String::from_utf16_lossy(std::slice::from_raw_parts(sid, len));
         LocalFree(sid.cast());
-        let sddl: Vec<u16> = format!("D:P(A;;GA;;;{sid_string})")
+        // Name the user as owner, so the pipe's owner is the user SID even when this process
+        // runs elevated and its default owner is the Administrators group. connect() checks it.
+        let sddl: Vec<u16> = format!("O:{sid_string}D:P(A;;GA;;;{sid_string})")
             .encode_utf16()
             .chain([0])
             .collect();
@@ -210,7 +212,7 @@ pub fn connect(path: &Path) -> io::Result<PipeStream> {
     let handle = unsafe {
         CreateFileW(
             name.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
+            GENERIC_READ | GENERIC_WRITE | READ_CONTROL,
             0,
             null(),
             OPEN_EXISTING,
@@ -224,31 +226,14 @@ pub fn connect(path: &Path) -> io::Result<PipeStream> {
     // SAFETY: the handle was checked against INVALID_HANDLE_VALUE above, so it is valid and owned
     // only here. File closes it once.
     let file = unsafe { File::from_raw_handle(handle) };
-    // A different local user could pre-create the pipe before the desktop starts.
-    // SAFETY: `file` is a live pipe handle. GetNamedPipeServerProcessId writes one pid through
-    // `&mut pid`. A null OpenProcess result is rejected before OwnedHandle takes ownership. Both
-    // token_user buffers live until the end of the block, so the SIDs that EqualSid compares stay
-    // valid.
-    unsafe {
-        let mut pid = 0;
-        if GetNamedPipeServerProcessId(file.as_raw_handle(), &mut pid) == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let process = OwnedHandle::from_raw_handle(process);
-        let server = token_user(process.as_raw_handle())?;
-        let current = token_user(GetCurrentProcess())?;
-        let server = &*(server.as_ptr().cast::<TOKEN_USER>());
-        let current = &*(current.as_ptr().cast::<TOKEN_USER>());
-        if EqualSid(server.User.Sid, current.User.Sid) == 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "pipe server belongs to another user",
-            ));
-        }
+    // A different local user could pre-create the pipe before the desktop starts. Check the pipe
+    // object's owner rather than the server's pid: a pid can be reused after the server exits, so
+    // it cannot name the server.
+    if !pipe_owned_by_current_user(file.as_raw_handle())? {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "pipe belongs to another user",
+        ));
     }
     let mode = PIPE_NOWAIT;
     // SAFETY: `file` is a live pipe handle. `mode` is a u32 that lives for the call. The null
@@ -258,6 +243,37 @@ pub fn connect(path: &Path) -> io::Result<PipeStream> {
         return Err(io::Error::last_os_error());
     }
     Ok(PipeStream::new(file))
+}
+
+/// Whether the pipe object's owner is this user. listen() names the user SID as owner. Another
+/// account cannot name this user as owner without the restore privilege, so its pipe is refused.
+fn pipe_owned_by_current_user(pipe: windows_sys::Win32::Foundation::HANDLE) -> io::Result<bool> {
+    // SAFETY: `pipe` is a live handle from the caller and has READ_CONTROL, which GetSecurityInfo
+    // needs. It writes an owner SID pointer into `owner`, which points into the descriptor it
+    // allocates, and the descriptor into `descriptor`. `descriptor` is wrapped in
+    // SecurityDescriptor before the status is checked, so it is freed exactly once on every path.
+    // The token buffer lives until the end of the block, so the SID EqualSid compares stays valid.
+    unsafe {
+        let mut owner = null_mut();
+        let mut descriptor = null_mut();
+        let status = GetSecurityInfo(
+            pipe,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &mut descriptor,
+        );
+        let _descriptor = SecurityDescriptor(descriptor);
+        if status != 0 {
+            return Err(io::Error::from_raw_os_error(status as i32));
+        }
+        let user = token_user(GetCurrentProcess())?;
+        let user = &*(user.as_ptr().cast::<TOKEN_USER>());
+        Ok(EqualSid(owner, user.User.Sid) != 0)
+    }
 }
 
 /// A nonblocking reader that retains partial lines across polls.
