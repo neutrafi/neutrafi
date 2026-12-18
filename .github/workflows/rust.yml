@@ -227,3 +227,8 @@ jobs:
       - name: Miri (lock-free triple buffer)
         working-directory: rust
         run: cargo miri test -p nf-correction --locked --lib -- triple
+      - name: Loom model check (lock-free triple buffer)
+        working-directory: rust
+        env:
+          RUSTFLAGS: --cfg loom
+        run: cargo test -p nf-correction --locked --release --lib -- loom_tests
