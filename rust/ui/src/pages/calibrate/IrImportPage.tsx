@@ -428,7 +428,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                   onChange={(event) => setExportRate(Number(event.target.value))}
                 >
                   {Array.from(new Set([...RATES, summary.sampleRate]))
-                    .sort((left, right) => right - left)
+                    .toSorted((left, right) => right - left)
                     .map((option) => (
                       <option key={option} value={option}>
                         {option / 1000} kHz

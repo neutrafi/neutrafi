@@ -281,14 +281,16 @@ function seedApps(platform: Platform, scenario: AppsScenario): AppsState {
     },
   ]
 
-  apps.sort((left, right) => left.name.toLowerCase().localeCompare(right.name.toLowerCase()))
+  const sorted = apps.toSorted((left, right) =>
+    left.name.toLowerCase().localeCompare(right.name.toLowerCase()),
+  )
   return {
     platform,
     permission: scenario === 'permission' ? 'denied' : 'granted',
     processingEnabled: true,
     duckingEnabled: true,
     duckLevel: 35,
-    apps,
+    apps: sorted,
     hiddenApps: [],
     exclusions: DEFAULT_EXCLUSIONS[platform].map((entry) => ({ ...entry })),
     runningApps: RUNNING_APPS[platform].map((entry) => ({ ...entry })),

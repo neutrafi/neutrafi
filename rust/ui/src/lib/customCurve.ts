@@ -65,7 +65,7 @@ export function curveFromCard(card: readonly ResponsePoint[]): CurvePoint[] {
  * gains are clamped to ±12 dB.
  */
 export function fitToEditor(points: readonly CurvePoint[]): CurvePoint[] {
-  const sorted = [...points].sort((a, b) => a.hz - b.hz)
+  const sorted = points.toSorted((a, b) => a.hz - b.hz)
   if (sorted.length === 0) return []
   const inside = sorted.filter((point) => point.hz >= EDIT_HZ.min && point.hz <= EDIT_HZ.max)
   const fitted = [...inside]

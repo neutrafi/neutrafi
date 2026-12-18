@@ -83,7 +83,7 @@ export function guessSetup(
 ): SetupGuess {
   const best = inputs
     .map((device, index) => ({ device, index, kind: classifyInput(device) }))
-    .sort(
+    .toSorted(
       (a, b) =>
         RANK[a.kind] - RANK[b.kind] ||
         Number(b.device.isDefault) - Number(a.device.isDefault) ||

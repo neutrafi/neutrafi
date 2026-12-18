@@ -140,7 +140,7 @@ export function filterEntries(
 /** Insert or replace `saved` by id; keeps the library's name order. */
 export function upsertEntry(entries: EqLibraryEntry[], saved: EqLibraryEntry): EqLibraryEntry[] {
   const next = entries.filter((entry) => entry.id !== saved.id).concat(saved)
-  return next.sort(
+  return next.toSorted(
     (left, right) =>
       left.name.toLowerCase().localeCompare(right.name.toLowerCase()) ||
       left.id.localeCompare(right.id),

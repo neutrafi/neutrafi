@@ -616,9 +616,9 @@ function browserChannelDesign(
       } satisfies SurveyRoomBand
     })
     .filter((band) => Math.abs(band.gainDb) >= 0.4)
-    .sort((left, right) => Math.abs(right.gainDb) - Math.abs(left.gainDb))
+    .toSorted((left, right) => Math.abs(right.gainDb) - Math.abs(left.gainDb))
     .slice(0, caps.maxBands)
-    .sort((left, right) => left.hz - right.hz)
+    .toSorted((left, right) => left.hz - right.hz)
 
   const correction = points.map((point) => {
     let value = gainTrimDb

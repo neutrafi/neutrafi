@@ -61,10 +61,9 @@ export function isPopoverRoute(): boolean {
 function mergeProfileSummary(profiles: ProfileSummary[], profile: Profile): ProfileSummary[] {
   const next = profiles.filter((row) => row.id !== profile.id)
   next.push(profileSummary(profile))
-  next.sort((left, right) =>
+  return next.toSorted((left, right) =>
     left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }),
   )
-  return next
 }
 
 function errorMessage(error: unknown): string {

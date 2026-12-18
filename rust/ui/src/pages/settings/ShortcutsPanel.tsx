@@ -294,7 +294,7 @@ export function ShortcutsPanel() {
   const rows = useMemo(
     () =>
       Object.entries(shortcuts)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .toSorted(([left], [right]) => left.localeCompare(right))
         .map(([keys, command]) => {
           const backend = stateByKey.get(keys)
           const trigger =

@@ -791,7 +791,9 @@ function clone<T>(value: T): T {
 function profileList(): ProfileList {
   const rows = profiles
     .map(profileSummary)
-    .sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
+    .toSorted((left, right) =>
+      left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }),
+    )
   return {
     profiles: rows,
     activeId: rows.some((row) => row.id === activeProfileId) ? activeProfileId : null,
@@ -1035,7 +1037,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     }
     case 'shortcuts_state': {
       const shortcuts = Object.entries(loadMockConfig().shortcuts)
-        .sort(([left], [right]) => left.localeCompare(right))
+        .toSorted(([left], [right]) => left.localeCompare(right))
         .map(([keys, command]) => ({
           keys,
           command,
