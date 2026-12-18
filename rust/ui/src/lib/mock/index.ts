@@ -1015,6 +1015,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
   const domain = domainCommand(command)
   if (domain) return (await domain(args ?? {})) as T
   switch (command) {
+    case 'log_ui_error':
+      // The browser preview has no log file; the report is dropped.
+      return undefined as T
     case 'config_get':
       return mockConfigSnapshot() as T
     case 'config_set_section': {

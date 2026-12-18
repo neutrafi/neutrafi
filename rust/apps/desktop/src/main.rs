@@ -35,6 +35,7 @@ mod snap_picker;
 #[cfg(test)]
 mod test_alloc;
 mod tray;
+mod ui_errors;
 mod volume_control;
 mod window_chrome;
 #[cfg(target_os = "windows")]
@@ -1018,7 +1019,8 @@ fn run_gui(hidden: bool) {
             eq_library_commands::eq_library_delete,
             eq_library_commands::eq_import_preview,
             eq_library_commands::eq_export,
-            eq_library_commands::eq_export_file
+            eq_library_commands::eq_export_file,
+            ui_errors::log_ui_error
         ])
         .build(tauri::generate_context!())
         .expect("error while building Neutrafi")

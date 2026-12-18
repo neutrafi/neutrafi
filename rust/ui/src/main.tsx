@@ -8,11 +8,14 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App, { isPopoverRoute } from './App'
 import { AppearanceProvider, applyStoredAppearance } from './components/AppearanceProvider'
+import { UiErrorBoundary } from './components/UiErrorBoundary'
 import { applyGlass } from './lib/theme'
+import { installUiErrorHandlers } from './lib/uiErrors'
 import { OsdView } from './osd/OsdView'
 import './styles.css'
 
 applyStoredAppearance()
+installUiErrorHandlers()
 
 // No WebKit "Reload" menu on the app's chrome; keep the context menu where it
 // helps: in fields and on selected text. Dev builds keep it for Inspect.
@@ -39,12 +42,14 @@ if (isOsd) {
 
 createRoot(root).render(
   <StrictMode>
-    {isOsd ? (
-      <AppearanceProvider>
-        <OsdView />
-      </AppearanceProvider>
-    ) : (
-      <App />
-    )}
+    <UiErrorBoundary>
+      {isOsd ? (
+        <AppearanceProvider>
+          <OsdView />
+        </AppearanceProvider>
+      ) : (
+        <App />
+      )}
+    </UiErrorBoundary>
   </StrictMode>,
 )
