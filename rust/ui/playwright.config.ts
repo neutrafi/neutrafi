@@ -8,8 +8,13 @@ export default defineConfig({
   forbidOnly: isCI,
   retries: isCI ? 2 : 0,
   workers: isCI ? 2 : undefined,
+  // The JSON report lets CI count tests that passed only on retry.
   reporter: isCI
-    ? [['github'], ['html', { open: 'never' }]]
+    ? [
+        ['github'],
+        ['html', { open: 'never' }],
+        ['json', { outputFile: 'test-results/e2e-results.json' }],
+      ]
     : [['list'], ['html', { open: 'never' }]],
   timeout: 30_000,
   expect: {

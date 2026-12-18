@@ -36,3 +36,28 @@ jobs:
         working-directory: rust/ui
         run: npm test
 
+  e2e-quarantine:
+    name: nightly / quarantined browser e2e
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: rust/ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rust/ui/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+      - name: Quarantined browser E2E
+        # Passes with no tests while nothing is quarantined. See e2e/QUARANTINE.md.
+        run: npm run test:e2e -- --grep @quarantine --pass-with-no-tests
+      - name: Retry summary
+        if: always()
+        run: python3 -I ../scripts/playwright-flaky-summary.py test-results/e2e-results.json >> "$GITHUB_STEP_SUMMARY"
