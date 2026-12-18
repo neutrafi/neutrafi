@@ -56,20 +56,33 @@ impl FakeBackend {
         self
     }
 
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
     pub fn set_processes(&self, processes: Vec<AudioProcess>) {
         self.state.lock().expect("fake state").processes = processes;
     }
 
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
     pub fn add_device(&self, device: AudioDevice) {
         self.state.lock().expect("fake state").devices.push(device);
     }
 
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
     pub fn remove_device(&self, uid: &str) {
         let mut state = self.state.lock().expect("fake state");
         state.devices.retain(|device| device.uid != uid);
     }
 
     /// Push a device event to every live monitor. Used by tests.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
     pub fn emit(&self, event: DeviceEvent) {
         let mut state = self.state.lock().expect("fake state");
         state

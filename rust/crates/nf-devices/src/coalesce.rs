@@ -49,6 +49,10 @@ pub struct Coalescer<S: CoalesceSink> {
 impl<S: CoalesceSink> Coalescer<S> {
     /// Start the worker. `interval` is the minimum time between write bursts;
     /// 30 ms is the product default.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the operating system cannot start the worker thread.
     pub fn new(sink: S, interval: Duration) -> Self {
         let sink = Arc::new(sink);
         let (sender, receiver) = mpsc::channel::<Request>();
