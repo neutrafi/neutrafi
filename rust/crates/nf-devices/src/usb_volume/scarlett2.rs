@@ -165,7 +165,14 @@ pub fn validate(
     if response.len() < HEADER_LEN + expected {
         return Err(PacketError::Short);
     }
-    let u32_at = |at: usize| u32::from_le_bytes(response[at..at + 4].try_into().unwrap());
+    let u32_at = |at: usize| {
+        u32::from_le_bytes([
+            response[at],
+            response[at + 1],
+            response[at + 2],
+            response[at + 3],
+        ])
+    };
     let u16_at = |at: usize| u16::from_le_bytes([response[at], response[at + 1]]);
     let resp_seq = u16_at(6);
     if u32_at(0) != cmd || (resp_seq != seq && !(seq == 1 && resp_seq == 0)) {
@@ -591,8 +598,8 @@ pub(crate) mod tests {
         assert!(requests.iter().all(|r| r.w_index == 3 && r.w_value == 0));
         assert_eq!(transport.sleeps[0], Duration::from_millis(20));
         // INIT_1 and INIT_2 both go out with seq 1.
-        let tx: Vec<&ControlRequest> = requests.iter().filter(|r| r.b_request == 2).collect();
-        assert_eq!(tx.len(), 2);
+        let tx = requests.iter().filter(|r| r.b_request == 2).count();
+        assert_eq!(tx, 2);
         assert_eq!(transport.payloads[1][6], 1);
         assert_eq!(transport.payloads[3][6], 1);
         assert_eq!(transport.payloads[3][0], 0x02);
@@ -731,14 +738,13 @@ pub(crate) mod tests {
         let error = device.write_db(&mut transport, -6).unwrap_err();
         assert!(error.to_string().contains("Focusrite Control"), "{error}");
         // Only the no-jump switch writes went out; the -6 dB level was not written.
-        let levels: Vec<i16> = transport
+        let has_minus_six = transport
             .state
             .commands
             .iter()
             .filter(|(cmd, p)| *cmd == CMD_SET_DATA && p[0] == 0x34)
-            .map(|(_, p)| i16::from_le_bytes([p[8], p[9]]))
-            .collect();
-        assert!(!levels.contains(&-6));
+            .any(|(_, p)| i16::from_le_bytes([p[8], p[9]]) == -6);
+        assert!(!has_minus_six);
     }
 
     #[test]

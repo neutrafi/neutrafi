@@ -842,33 +842,34 @@ fn feature_unit_control(
                 && unit.channel_volumes.contains(&2)
         })
         .map(|unit| (unit.id, vec![1, 2]));
-    let candidates: Vec<(u8, Vec<u8>)> = masters.chain(pairs).collect();
-    candidates.into_iter().find_map(|(entity, channels)| {
-        let mut node = UacNode {
-            entity,
-            selector: FU_VOLUME_SELECTOR,
-            channels,
-            interface: topology.audio_control_interface,
-            uac2: topology.is_uac2,
-            scale: Scale::Decibel {
-                min: DEFAULT_MIN_RAW,
-                max: 0,
-            },
-        };
-        match node.range(transport) {
-            Some(range) if range.min < 0 => {
-                node.scale = Scale::Decibel {
-                    min: range.min,
-                    max: range.max,
+    masters
+        .chain(pairs)
+        .find_map(|(entity, channels): (u8, Vec<u8>)| {
+            let mut node = UacNode {
+                entity,
+                selector: FU_VOLUME_SELECTOR,
+                channels,
+                interface: topology.audio_control_interface,
+                uac2: topology.is_uac2,
+                scale: Scale::Decibel {
+                    min: DEFAULT_MIN_RAW,
+                    max: 0,
+                },
+            };
+            match node.range(transport) {
+                Some(range) if range.min < 0 => {
+                    node.scale = Scale::Decibel {
+                        min: range.min,
+                        max: range.max,
+                    }
+                }
+                // No usable range: keep -96..0 dB only if the node answers GET_CUR.
+                _ => {
+                    node.read_raw(transport).ok()?;
                 }
             }
-            // No usable range: keep -96..0 dB only if the node answers GET_CUR.
-            _ => {
-                node.read_raw(transport).ok()?;
-            }
-        }
-        Some(UsbVolumeControl::Uac(node))
-    })
+            Some(UsbVolumeControl::Uac(node))
+        })
 }
 
 #[cfg(test)]
