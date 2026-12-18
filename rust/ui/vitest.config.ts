@@ -24,5 +24,13 @@ export default defineConfig({
     // 25 jsdom environments on a 10-core machine starve the UI-heavy tests;
     // four workers keeps the full suite both fast and deterministic.
     maxWorkers: 4,
+    coverage: {
+      // Line coverage is gated by the ratchet in coverage-floors.json.
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: ['src/test/**'],
+      reporter: ['text-summary', 'json-summary', 'lcov'],
+      reportsDirectory: './coverage',
+    },
   },
 })
