@@ -1652,20 +1652,20 @@ fn design_blocking(
     design_blocking_with(
         analysis_id,
         magnitude,
-        target,
-        caps,
-        correct_level,
-        align_arrival,
-        room_target,
-        false,
-        None,
+        DesignOptions {
+            target,
+            caps,
+            correct_level,
+            align_arrival,
+            room_target,
+            fit_magnitude: false,
+            channel_selection: None,
+        },
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn design_blocking_with(
-    analysis_id: Option<String>,
-    magnitude: Option<Vec<RoomPoint>>,
+/// Options shared by every room design entry point.
+struct DesignOptions {
     target: TargetParams,
     caps: Option<RoomCapsInput>,
     correct_level: bool,
@@ -1673,6 +1673,12 @@ fn design_blocking_with(
     room_target: Option<RoomTargetSpec>,
     fit_magnitude: bool,
     channel_selection: Option<String>,
+}
+
+fn design_blocking_with(
+    analysis_id: Option<String>,
+    magnitude: Option<Vec<RoomPoint>>,
+    options: DesignOptions,
 ) -> Result<RoomDesignResult, RoomCommandError> {
     let (analysis_id, sample_rate, points, analysis) = match analysis_id {
         Some(id) => {
@@ -1707,13 +1713,7 @@ fn design_blocking_with(
             points,
             analysis,
         },
-        target,
-        caps,
-        correct_level,
-        align_arrival,
-        room_target,
-        fit_magnitude,
-        channel_selection.as_deref(),
+        options,
     )
 }
 
@@ -1727,27 +1727,32 @@ fn design_from_input(
 ) -> Result<RoomDesignResult, RoomCommandError> {
     design_from_input_with(
         input,
+        DesignOptions {
+            target,
+            caps,
+            correct_level,
+            align_arrival,
+            room_target,
+            fit_magnitude: false,
+            channel_selection: None,
+        },
+    )
+}
+
+fn design_from_input_with(
+    input: DesignInput,
+    options: DesignOptions,
+) -> Result<RoomDesignResult, RoomCommandError> {
+    let DesignOptions {
         target,
         caps,
         correct_level,
         align_arrival,
         room_target,
-        false,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn design_from_input_with(
-    input: DesignInput,
-    target: TargetParams,
-    caps: Option<RoomCapsInput>,
-    correct_level: bool,
-    align_arrival: Option<bool>,
-    room_target: Option<RoomTargetSpec>,
-    fit_magnitude: bool,
-    channel_selection: Option<&str>,
-) -> Result<RoomDesignResult, RoomCommandError> {
+        fit_magnitude,
+        channel_selection,
+    } = options;
+    let channel_selection = channel_selection.as_deref();
     let DesignInput {
         analysis_id,
         sample_rate,
@@ -1859,14 +1864,18 @@ fn design_from_input_with(
                 chosen_db
             };
             let parts = channel_design(
-                &frequencies,
-                &measured_db,
-                &target_db,
-                sample_rate,
-                &caps_input.to_filter_caps(),
-                chosen_channel,
-                0.0,
-                caps_input.amount,
+                ChannelCurves {
+                    frequencies: &frequencies,
+                    measured_db: &measured_db,
+                    target_db: &target_db,
+                },
+                ChannelSpec {
+                    sample_rate,
+                    caps: &caps_input.to_filter_caps(),
+                    channel: chosen_channel,
+                    gain_trim_db: 0.0,
+                    amount: caps_input.amount,
+                },
             )?;
             let fit_max_error_db =
                 fit_magnitude.then(|| max_fit_error(&parts.design.target, &parts.design.corrected));
@@ -1943,24 +1952,32 @@ fn design_from_input_with(
             target_db
         };
         let left_parts = channel_design(
-            &frequencies,
-            &left_db,
-            &left_target,
-            sample_rate,
-            &channel_caps,
-            "left",
-            trim_left,
-            caps_input.amount,
+            ChannelCurves {
+                frequencies: &frequencies,
+                measured_db: &left_db,
+                target_db: &left_target,
+            },
+            ChannelSpec {
+                sample_rate,
+                caps: &channel_caps,
+                channel: "left",
+                gain_trim_db: trim_left,
+                amount: caps_input.amount,
+            },
         )?;
         let right_parts = channel_design(
-            &frequencies,
-            &right_db,
-            &right_target,
-            sample_rate,
-            &channel_caps,
-            "right",
-            trim_right,
-            caps_input.amount,
+            ChannelCurves {
+                frequencies: &frequencies,
+                measured_db: &right_db,
+                target_db: &right_target,
+            },
+            ChannelSpec {
+                sample_rate,
+                caps: &channel_caps,
+                channel: "right",
+                gain_trim_db: trim_right,
+                amount: caps_input.amount,
+            },
         )?;
         let preamp_db = left_parts.preamp_db.min(right_parts.preamp_db).min(0.0);
         let mut left_design = left_parts.design;
@@ -2090,14 +2107,18 @@ fn design_from_input_with(
     };
     let channel = selection.unwrap_or("both");
     let parts = channel_design(
-        &frequencies,
-        &measured,
-        &target_db,
-        sample_rate,
-        &caps_input.to_filter_caps(),
-        channel,
-        0.0,
-        caps_input.amount,
+        ChannelCurves {
+            frequencies: &frequencies,
+            measured_db: &measured,
+            target_db: &target_db,
+        },
+        ChannelSpec {
+            sample_rate,
+            caps: &caps_input.to_filter_caps(),
+            channel,
+            gain_trim_db: 0.0,
+            amount: caps_input.amount,
+        },
     )?;
     let fit_max_error_db =
         fit_magnitude.then(|| max_fit_error(&parts.design.target, &parts.design.corrected));
@@ -2128,17 +2149,38 @@ struct ChannelDesignParts {
     preamp_db: f64,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn channel_design(
-    frequencies: &[f64],
-    measured_db: &[f64],
-    target_db: &[f64],
+/// One channel's measured and target curves on a shared frequency grid.
+struct ChannelCurves<'a> {
+    frequencies: &'a [f64],
+    measured_db: &'a [f64],
+    target_db: &'a [f64],
+}
+
+/// How one channel's correction is designed.
+struct ChannelSpec<'a> {
     sample_rate: u32,
-    caps: &FilterCaps,
-    channel: &str,
+    caps: &'a FilterCaps,
+    channel: &'a str,
     gain_trim_db: f64,
     amount: f64,
+}
+
+fn channel_design(
+    curves: ChannelCurves<'_>,
+    spec: ChannelSpec<'_>,
 ) -> Result<ChannelDesignParts, RoomCommandError> {
+    let ChannelCurves {
+        frequencies,
+        measured_db,
+        target_db,
+    } = curves;
+    let ChannelSpec {
+        sample_rate,
+        caps,
+        channel,
+        gain_trim_db,
+        amount,
+    } = spec;
     let before = deviation_metrics(frequencies, measured_db, target_db).map_err(design_error)?;
     // A partial correction designs toward a point between measured and target;
     // curves and deviation are still reported against the real target.
@@ -3218,13 +3260,15 @@ pub async fn room_design(
         design_blocking_with(
             analysis_id,
             magnitude,
-            target,
-            caps,
-            correct_level.unwrap_or(false),
-            align_arrival,
-            room_target,
-            fit_magnitude.unwrap_or(false),
-            channel_selection,
+            DesignOptions {
+                target,
+                caps,
+                correct_level: correct_level.unwrap_or(false),
+                align_arrival,
+                room_target,
+                fit_magnitude: fit_magnitude.unwrap_or(false),
+                channel_selection,
+            },
         )
     })
     .await
@@ -5234,13 +5278,15 @@ mod tests {
         let design = design_blocking_with(
             Some(analysis.analysis_id.clone()),
             None,
-            TargetParams::default(),
-            Some(normal_caps()),
-            false,
-            Some(false),
-            None,
-            true,
-            Some("both".to_string()),
+            DesignOptions {
+                target: TargetParams::default(),
+                caps: Some(normal_caps()),
+                correct_level: false,
+                align_arrival: Some(false),
+                room_target: None,
+                fit_magnitude: true,
+                channel_selection: Some("both".to_string()),
+            },
         )
         .expect("fit");
         let mut worst = 0.0_f64;
@@ -5276,13 +5322,15 @@ mod tests {
         let design = design_blocking_with(
             Some(analysis.analysis_id.clone()),
             None,
-            TargetParams::default(),
-            Some(normal_caps()),
-            false,
-            Some(false),
-            Some(RoomTargetSpec::default()),
-            false,
-            Some("both".to_string()),
+            DesignOptions {
+                target: TargetParams::default(),
+                caps: Some(normal_caps()),
+                correct_level: false,
+                align_arrival: Some(false),
+                room_target: Some(RoomTargetSpec::default()),
+                fit_magnitude: false,
+                channel_selection: Some("both".to_string()),
+            },
         )
         .expect("design flat measurement");
         assert!(!design.bands.is_empty());
@@ -5402,13 +5450,15 @@ pipeline:
         let design = design_blocking_with(
             Some(analysis.analysis_id.clone()),
             None,
-            TargetParams::default(),
-            Some(normal_caps()),
-            false,
-            Some(false),
-            Some(RoomTargetSpec::default()),
-            false,
-            Some("both".to_string()),
+            DesignOptions {
+                target: TargetParams::default(),
+                caps: Some(normal_caps()),
+                correct_level: false,
+                align_arrival: Some(false),
+                room_target: Some(RoomTargetSpec::default()),
+                fit_magnitude: false,
+                channel_selection: Some("both".to_string()),
+            },
         )
         .expect("stereo design");
         assert!(design.bands.iter().any(|band| band.channel == "left"));

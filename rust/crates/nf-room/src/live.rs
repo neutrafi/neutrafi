@@ -179,7 +179,6 @@ pub fn grille_result(
 /// Speaker spacing in metres from the other speaker's quiet clicks while the
 /// mic was at the second grille. `recording` holds that hold and starts at
 /// capture sample `start_sample`. Uses the median of at least three clicks.
-#[allow(clippy::too_many_arguments)]
 pub fn grille_spacing_m(
     recording: &[f64],
     start_sample: f64,
