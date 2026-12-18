@@ -2130,6 +2130,20 @@ duck_level = 20
         assert!(ConfigManager::open(path).snapshot().error.is_some());
     }
 
+    // `fs::write` truncates first. Under load the watcher can read that empty
+    // file (defaults, reminder 3) before the text lands, so skip until the value
+    // we wrote shows up.
+    fn wait_for_reminder(receiver: &mpsc::Receiver<ConfigSnapshot>, months: u8) -> ConfigSnapshot {
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let snapshot = receiver.recv_timeout(left).expect("outside edit reported");
+            if snapshot.config.general.reminder_months == months {
+                return snapshot;
+            }
+        }
+    }
+
     #[test]
     fn own_writes_are_not_reported_as_outside_edits() {
         let temp = TempDir::new();
@@ -2142,7 +2156,9 @@ duck_level = 20
                 let _ = callback_sender.send(snapshot);
             })
             .expect("watch");
-        std::thread::sleep(Duration::from_millis(100));
+        // A sentinel outside edit proves the watcher is live before the own-write check.
+        fs::write(&path, "[general]\nreminder_months = 0\n").unwrap();
+        wait_for_reminder(&receiver, 0);
 
         let mut general = manager.config().general;
         general.reminder_months = 6;
@@ -2154,9 +2170,7 @@ duck_level = 20
 
         std::thread::sleep(Duration::from_millis(50));
         fs::write(&path, "[general]\nreminder_months = 1\n").unwrap();
-        let snapshot = receiver
-            .recv_timeout(Duration::from_secs(3))
-            .expect("outside edit reported");
+        let snapshot = wait_for_reminder(&receiver, 1);
         assert_eq!(snapshot.config.general.reminder_months, 1);
 
         let mut general = manager.config().general;
