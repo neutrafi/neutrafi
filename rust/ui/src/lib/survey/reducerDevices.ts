@@ -1,0 +1,93 @@
+import type { SurveyDraft, SurveyState } from './types'
+import { STEP_INDEX } from './flow'
+import { type ActionGroup, type ActionOf, REFINE_OUTPUT_CHANGED, jumpTo } from './reducerShared'
+
+/** Microphone inputs, the output device and the OS permission. */
+
+function devicesLoading(state: SurveyState): SurveyState {
+  return { ...state, devicesBusy: true, devicesError: null }
+}
+
+/** The stereo pair that stays selected on an output with `channels` channels, else the first. */
+function outputPairFor(setup: SurveyDraft['setup'], channels: number): number | undefined {
+  const pair = setup.outputPair ?? 0
+  const valid = Number.isInteger(pair) && pair >= 0 && pair % 2 === 0 && pair + 1 < channels
+  return valid ? setup.outputPair : 0
+}
+
+function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): SurveyState {
+  const devices = action.devices
+  if (devices.length === 0) {
+    return {
+      ...state,
+      inputs: [],
+      devicesBusy: false,
+      devicesError:
+        'No microphone inputs were found. Connect a measurement mic or interface and refresh.',
+    }
+  }
+  const current = devices.find((device) => device.uid === state.draft.setup.inputUid)
+  const selected = current ?? devices.find((device) => device.isDefault) ?? devices[0]
+  const setup = current
+    ? state.draft.setup
+    : {
+        ...state.draft.setup,
+        input: selected.name,
+        inputUid: selected.uid,
+        sampleRate: Math.round(selected.nominalSampleRate),
+        inputChannels: selected.inputChannels,
+      }
+  const loaded: SurveyState = {
+    ...state,
+    inputs: devices,
+    devicesBusy: false,
+    permissionBusy: false,
+    devicesError: null,
+    permission:
+      action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
+    draft: {
+      ...state.draft,
+      setup: {
+        ...setup,
+        outputUid: action.outputUid || setup.outputUid,
+        output: action.outputUid ? 'System output' : setup.output,
+        outputChannels: action.outputChannels ?? setup.outputChannels,
+        outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
+      },
+    },
+  }
+  // Refine keeps setup and speakers only while the output stays the same.
+  const outputChanged =
+    state.refine &&
+    state.stepIndex > STEP_INDEX.setup &&
+    action.outputUid &&
+    action.outputUid !== state.draft.setup.outputUid
+  if (!outputChanged) return loaded
+  return { ...jumpTo(loaded, STEP_INDEX.setup), error: REFINE_OUTPUT_CHANGED }
+}
+
+function devicesFailed(state: SurveyState, action: ActionOf<'devicesFailed'>): SurveyState {
+  return {
+    ...state,
+    devicesBusy: false,
+    devicesError: action.message,
+  }
+}
+
+function permissionBusy(state: SurveyState): SurveyState {
+  return { ...state, permissionBusy: true, error: null }
+}
+
+function permissionLoaded(state: SurveyState, action: ActionOf<'permissionLoaded'>): SurveyState {
+  return { ...state, permission: action.status, permissionBusy: false }
+}
+
+export const deviceActions: ActionGroup<
+  'devicesLoading' | 'devicesLoaded' | 'devicesFailed' | 'permissionBusy' | 'permissionLoaded'
+> = {
+  devicesLoading,
+  devicesLoaded,
+  devicesFailed,
+  permissionBusy,
+  permissionLoaded,
+}
