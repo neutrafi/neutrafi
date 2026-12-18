@@ -535,7 +535,8 @@ impl DeviceBackend for MacOsBackend {
                 2 => DeviceEvent::DefaultInput,
                 _ => DeviceEvent::Devices,
             };
-            let context = &*(context as *const MonitorContext);
+            // SAFETY: `context` is the live `MonitorContext` leaked by `monitor`.
+            let context = unsafe { &*(context as *const MonitorContext) };
             let _ = context.sender.send(event);
         }
 
@@ -546,7 +547,7 @@ impl DeviceBackend for MacOsBackend {
         let code = unsafe {
             nf_devices_monitor_start(
                 Some(callback),
-                context as *mut c_void,
+                context.cast::<c_void>(),
                 err.as_mut_ptr(),
                 err.len(),
             )
@@ -561,7 +562,7 @@ impl DeviceBackend for MacOsBackend {
                 // A listener callback may already be in flight on a HAL
                 // thread. Leaking the small context is safer than a use-after
                 // free; the monitor is started once per process.
-                std::mem::forget(Box::from_raw(context_addr as *mut MonitorContext));
+                let _ = Box::leak(Box::from_raw(context_addr as *mut MonitorContext));
             }
         }))
     }
