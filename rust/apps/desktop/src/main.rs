@@ -696,24 +696,20 @@ fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError>
 }
 
 fn main() {
-    logging::start();
     let args = cli::filter_platform_args(std::env::args_os().collect());
     if cli::is_gui_invocation(&args) {
+        // Only the app writes the log file; CLI commands report to the terminal.
+        logging::start();
         run_gui(cli::wants_hidden(&args));
         logging::shutdown();
         return;
     }
     cli::attach_console();
     match cli::try_parse_from(args) {
-        Ok(cli) => {
-            let code = cli.run();
-            logging::shutdown();
-            std::process::exit(code);
-        }
+        Ok(cli) => std::process::exit(cli.run()),
         Err(error) => {
             let code = error.exit_code();
             let _ = error.print();
-            logging::shutdown();
             std::process::exit(code);
         }
     }
