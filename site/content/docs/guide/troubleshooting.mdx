@@ -42,7 +42,7 @@ codesign --force --deep --sign - \
   "$PWD/rust/target/plugin-wrapper/bundled/Neutrafi Monitor Correction.component"
 ```
 
-5. Check the AU bundle with `auval -v aufx mcor OpVo`.
+5. Check the AU bundle with `auval -v aufx mcor Ntrf`.
 6. Check the CLAP search paths. The wrappers use `~/Library/Audio/Plug-Ins/CLAP`, `/Library/Audio/Plug-Ins/CLAP` and `CLAP_PATH`.
 7. Expect CLAP, VST3 and AUv2 only. AAX, AUv3 and standalone plugins are out of v1 scope. The VST3 and AUv2 wrappers are macOS-only in this build.
 

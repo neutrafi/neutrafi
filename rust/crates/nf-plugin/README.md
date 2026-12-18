@@ -401,9 +401,9 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 | `cargo test -p nf-plugin` | 137 passed, 2 ignored (headless PNG render, release-only stress sweep) (correction/tone split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --all-targets -- -D warnings` | clean (also fixed the pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98) |
-| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | last run before the nice-plug port: **34 passed, 0 failed, 0 warnings, 10 skipped** |
+| `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | **NOT re-run since the nice-plug port.** Last result, from before the port: **34 passed, 0 failed, 0 warnings, 10 skipped** |
 | `pluginval --validate ".../Neutrafi Monitor Correction.vst3" --strictness-level 5 --skip-gui-tests` | SUCCESS |
-| `auval -v aufx mcor OpVo` | AU VALIDATION SUCCEEDED after the deep ad-hoc signature; manufacturer `OpVo`, subtype `mcor`, type `aufx` |
+| `auval -v aufx mcor Ntrf` | AU VALIDATION SUCCEEDED after the deep ad-hoc signature; manufacturer `Ntrf`, subtype `mcor`, type `aufx` |
 
 ### State load safety
 

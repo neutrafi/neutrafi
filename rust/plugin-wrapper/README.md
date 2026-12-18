@@ -18,7 +18,7 @@ cargo xtask bundle nf-plugin --release
   `CLAP_WRAPPER_DOWNLOAD_DEPENDENCIES` path;
 - builds the VST3 wrapper with the stable TUID
   `4f70656e566f6c756d654d6f6e436f72`;
-- builds an **effect** AUv2 (`aufx`, subtype `mcor`, manufacturer `OpVo`), not
+- builds an **effect** AUv2 (`aufx`, subtype `mcor`, manufacturer `Ntrf`), not
   the instrument type clap-wrapper's top-level default uses;
 - embeds the `.clap` in each bundle's `Contents/PlugIns`, so the wrappers are
   self-contained on macOS while still falling back to the standard CLAP paths;
