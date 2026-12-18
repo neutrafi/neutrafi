@@ -416,7 +416,7 @@ mod platform {
 #[cfg(windows)]
 mod platform {
     use super::{dispatch, held_key, Key, KeyEvent};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
     use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
@@ -429,7 +429,15 @@ mod platform {
     pub const NAME: &str = "windows";
     pub const SUPPORTED: bool = true;
 
-    static THREAD: AtomicU32 = AtomicU32::new(0);
+    /// Id of the hook thread while it runs its loop. Set and cleared under this lock, so a
+    /// `Some` id always names a thread that has not yet exited.
+    static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+
+    fn set_thread(id: Option<u32>) {
+        *THREAD
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = id;
+    }
 
     unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32 {
@@ -470,41 +478,52 @@ mod platform {
     }
 
     pub fn active() -> bool {
-        THREAD.load(Ordering::Relaxed) != 0
+        THREAD
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_some()
     }
 
     pub fn start() -> Option<std::thread::JoinHandle<()>> {
+        let (ready, started) = std::sync::mpsc::channel();
         // SAFETY: everything in this closure runs on the thread that owns the hook, because
         // SetWindowsHookExW and UnhookWindowsHookEx must match a message loop on one thread.
         // GetModuleHandleW(NULL) names the executable, which contains `hook`. A null handle from
         // SetWindowsHookExW is returned before anything else is done with it. The handle is
-        // unhooked exactly once, after the loop ends. `message` is a zeroed MSG that GetMessageW
-        // fills.
-        std::thread::Builder::new()
+        // unhooked exactly once, after the loop ends and the thread id is cleared. `message` is
+        // a zeroed MSG that GetMessageW fills.
+        let handle = std::thread::Builder::new()
             .name("neutrafi-volume-key-hook".into())
-            .spawn(|| unsafe {
+            .spawn(move || unsafe {
                 let module = GetModuleHandleW(std::ptr::null());
                 let handle = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), module, 0);
                 if handle.is_null() {
                     eprintln!("volume key hook could not be installed");
+                    let _ = ready.send(());
                     return;
                 }
-                THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
+                set_thread(Some(GetCurrentThreadId()));
+                let _ = ready.send(());
                 let mut message: MSG = std::mem::zeroed();
                 while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {}
-                THREAD.store(0, Ordering::Relaxed);
+                set_thread(None);
                 UnhookWindowsHookEx(handle);
             })
-            .ok()
+            .ok()?;
+        // Wait until the id is published, so a stop() right after start() cannot miss the thread
+        // and leave join() in refresh() waiting on a loop that never ends.
+        let _ = started.recv();
+        Some(handle)
     }
 
     pub fn stop() {
-        let thread = THREAD.load(Ordering::Relaxed);
-        if thread != 0 {
-            // SAFETY: PostThreadMessageW takes two integers and no pointers. The thread id is only
-            // meaningful while the hook thread is running its loop. THREAD is cleared after the
-            // loop, but not atomically with the thread exit, so an id read here can be stale and
-            // a recycled id could receive WM_QUIT.
+        let slot = THREAD
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(thread) = *slot {
+            // SAFETY: PostThreadMessageW takes two integers and no pointers. A `Some` id was read
+            // under the lock, and the hook thread clears it under the same lock before it returns
+            // from its loop. So the thread has not exited, and its id cannot have been recycled.
             unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
         }
     }

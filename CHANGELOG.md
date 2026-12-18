@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- On Windows, the volume-key hook stops reliably: turning volume keys off right after on can no longer hang the app, and the stop signal can no longer reach another thread.
 - Switching the Monitor Correction plugin's Correction off or on, or toggling Bypass, while audio plays now crossfades over 10 ms instead of clicking. Once off, a legacy stored correction still passes audio through bit-exact.
 - The Monitor Correction plugin meter now shows signal for legacy stored corrections while Correction is off or bypassed; the bypassed audio stays bit-exact.
 - A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
