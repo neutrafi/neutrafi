@@ -76,6 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - On macOS, VoiceOver, Voice Control and Switch Control can open the menu bar popover, and VoiceOver names the icon Neutrafi.
+- Import and Export in the menu bar popover's profile manager now open the main window and show the file dialog there, instead of closing without a dialog.
 - Saving `config.toml` from another app no longer briefly applies default settings while that app is still writing the file.
 - On Windows, the volume-key hook stops reliably: turning volume keys off right after on can no longer hang the app, and the stop signal can no longer reach another thread.
 - On Windows, the Monitor Correction plugin checks that the pipe it connects to belongs to your user by the pipe's owner, not by the server's process ID. A reused process ID can no longer pass that check.

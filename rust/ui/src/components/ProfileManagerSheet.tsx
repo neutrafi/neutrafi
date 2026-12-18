@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
@@ -9,8 +9,11 @@ import {
   duplicateProfile,
   importedProfile,
   profileFileName,
+  profileHandoffPath,
   renameProfile,
+  type ProfileRequest,
 } from '@/lib/profileManage'
+import { isPopoverRoute, openMain } from '@/popover/trayApi'
 import type { ProfileList } from '@/types'
 
 const PROFILE_FILTERS = [{ name: 'Neutrafi profile', extensions: ['json'] }]
@@ -33,13 +36,25 @@ function requireDesktop() {
  * Manage profiles (F-10): rename, duplicate, export, import and delete, using
  * the same profile commands as the rest of the app. The active profile and the
  * last profile cannot be deleted; switching profiles stays in the chip menu.
+ *
+ * In the popover, import and export hand off to the main window: the popover
+ * hides when it loses focus, which closes the file panel before it can be used.
+ * `request` starts that import or export when the main window opens the sheet.
  */
-export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
+export function ProfileManagerSheet({
+  request,
+  onClose,
+}: {
+  request?: ProfileRequest | null
+  onClose: () => void
+}) {
   const [list, setList] = useState<ProfileList | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const handled = useRef<ProfileRequest | null>(null)
+  const inPopover = isPopoverRoute()
 
   const reload = useCallback(async () => {
     try {
@@ -99,7 +114,15 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
       return `Created ${copy.name}.`
     })
 
-  const exportProfile = (id: string, name: string) =>
+  /** Popover: show the main window's profile manager, which runs the request. */
+  const handOff = (next: ProfileRequest) => {
+    openMain('home', undefined, profileHandoffPath(next)).then(onClose, (e: unknown) =>
+      setError(messageOf(e)),
+    )
+  }
+
+  const exportProfile = (id: string, name: string) => {
+    if (inPopover) return handOff({ action: 'export', id })
     void run(async () => {
       requireDesktop()
       const path = await save({ defaultPath: profileFileName(name), filters: PROFILE_FILTERS })
@@ -107,8 +130,10 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
       await api.profileExport(id, path)
       return `Exported ${name} to ${path}.`
     })
+  }
 
-  const importProfile = () =>
+  const importProfile = () => {
+    if (inPopover) return handOff({ action: 'import' })
     void run(async () => {
       requireDesktop()
       const path = await open({ multiple: false, directory: false, filters: PROFILE_FILTERS })
@@ -126,6 +151,22 @@ export function ProfileManagerSheet({ onClose }: { onClose: () => void }) {
         ? `Imported ${profile.name}.`
         : `Imported ${profile.name} as “${imported.name}”. Your existing profiles are unchanged.`
     })
+  }
+
+  // Runs each handed-off request once; StrictMode runs effects twice in development.
+  const startRequest = useEffectEvent(async (next: ProfileRequest) => {
+    if (next.action === 'import') return importProfile()
+    try {
+      exportProfile(next.id, (await api.profileGet(next.id)).name)
+    } catch (e: unknown) {
+      setError(messageOf(e))
+    }
+  })
+  useEffect(() => {
+    if (!request || handled.current === request) return
+    handled.current = request
+    void startRequest(request)
+  }, [request])
 
   const remove = (id: string, name: string) =>
     void run(async () => {

@@ -1,12 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import * as api from '@/lib/api'
 import { mockWriteProfileFile, resetMockBackend } from '@/lib/mock'
-import { importedProfile, profileFileName } from '@/lib/profileManage'
+import { importedProfile, profileFileName, profileRequestFromPath } from '@/lib/profileManage'
 import { seedProfiles } from '@/lib/profiles'
+import { openMain } from '@/popover/trayApi'
 
 // Desktop build: the sheet uses the native panels. Commands still reach the
 // in-memory mock backend, which keeps exported files by path.
@@ -16,6 +17,11 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 }))
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(), save: vi.fn() }))
+
+vi.mock('@/popover/trayApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/popover/trayApi')>()),
+  openMain: vi.fn(() => Promise.resolve()),
+}))
 
 const FILE = '/Users/tester/Desktop/Studio room.json'
 
@@ -133,6 +139,67 @@ describe('ProfileManagerSheet import and export', () => {
     expect(imported).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     imported.mockRestore()
+  })
+})
+
+describe('profile manager in the popover', () => {
+  afterEach(() => window.history.pushState({}, '', '/'))
+
+  it('hands an import to the main window instead of opening the file panel', async () => {
+    window.history.pushState({}, '', '/popover')
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.mocked(openMain).mockClear()
+    render(<ProfileManagerSheet onClose={onClose} />)
+    await screen.findByTestId('manage-row-studio-room')
+
+    await user.click(screen.getByRole('button', { name: 'Import…' }))
+
+    expect(openMain).toHaveBeenCalledWith('home', undefined, '/?profiles=import')
+    expect(open).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('hands an export of the chosen profile to the main window', async () => {
+    window.history.pushState({}, '', '/popover')
+    const user = userEvent.setup()
+    vi.mocked(openMain).mockClear()
+    await renderSheet()
+
+    await user.click(screen.getByRole('button', { name: 'Export Studio room' }))
+
+    expect(openMain).toHaveBeenCalledWith('home', undefined, '/?profiles=export&id=studio-room')
+    expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe('profile manager opened from a handoff in the main window', () => {
+  beforeEach(() => {
+    resetMockBackend()
+    vi.mocked(open).mockReset()
+    vi.mocked(save).mockReset()
+  })
+
+  it('runs the handed-off export with the Save panel for that profile', async () => {
+    vi.mocked(save).mockResolvedValue(FILE)
+    const request = profileRequestFromPath('/?profiles=export&id=studio-room')
+    render(<ProfileManagerSheet request={request} onClose={() => {}} />)
+
+    expect(await screen.findByTestId('manage-profiles-notice')).toHaveTextContent(
+      `Exported Studio room to ${FILE}.`,
+    )
+    expect(save).toHaveBeenCalledWith({
+      defaultPath: 'Studio room.json',
+      filters: [{ name: 'Neutrafi profile', extensions: ['json'] }],
+    })
+  })
+
+  it('runs a handed-off import with the Open panel', async () => {
+    vi.mocked(open).mockResolvedValue(null)
+    render(<ProfileManagerSheet request={{ action: 'import' }} onClose={() => {}} />)
+
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    expect(await screen.findByTestId('manage-row-studio-room')).toBeInTheDocument()
   })
 })
 

@@ -3,8 +3,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import * as api from '@/lib/api'
+import { profileRequestFromPath, type ProfileRequest } from '@/lib/profileManage'
 import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import { measuredAtFromProfile, profileAgeLabel } from '@/lib/reminder'
+import { NAVIGATE_EVENT, type NavigateDetail } from '@/onboarding/navigation'
 import type { ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
 
@@ -25,6 +27,7 @@ export function ProfileChip({
 }: ProfileChipProps) {
   const [open, setOpen] = useState(false)
   const [managing, setManaging] = useState(false)
+  const [request, setRequest] = useState<ProfileRequest | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
@@ -34,6 +37,18 @@ export function ProfileChip({
   // A summary carries no dates: the age comes from the profile document.
   const [age, setAge] = useState<{ id: string; label: string | null } | null>(null)
   const ageLabel = age && age.id === shownId ? age.label : null
+
+  useEffect(() => {
+    // The popover hands an import or export to this window as a navigation path.
+    const onNavigate = (event: Event) => {
+      const next = profileRequestFromPath((event as CustomEvent<NavigateDetail>).detail.path)
+      if (!next) return
+      setRequest(next)
+      setManaging(true)
+    }
+    window.addEventListener(NAVIGATE_EVENT, onNavigate)
+    return () => window.removeEventListener(NAVIGATE_EVENT, onNavigate)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -183,8 +198,10 @@ export function ProfileChip({
       {managing &&
         createPortal(
           <ProfileManagerSheet
+            request={request}
             onClose={() => {
               setManaging(false)
+              setRequest(null)
             }}
           />,
           document.body,

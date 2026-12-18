@@ -67,3 +67,23 @@ export function deleteBlockedReason(
   if (id === activeId) return 'Switch to another profile before deleting this one.'
   return null
 }
+
+/** An import or export the popover hands to the main window's profile manager. */
+export type ProfileRequest = { action: 'import' } | { action: 'export'; id: string }
+
+/** The path the popover opens the main window on, carrying the request. */
+export function profileHandoffPath(request: ProfileRequest): string {
+  return request.action === 'import'
+    ? '/?profiles=import'
+    : `/?profiles=export&id=${encodeURIComponent(request.id)}`
+}
+
+/** The request a handoff path carries, or null for any other path. */
+export function profileRequestFromPath(path: string | undefined): ProfileRequest | null {
+  if (!path) return null
+  const params = new URL(path, 'http://localhost').searchParams
+  const id = params.get('id')
+  if (params.get('profiles') === 'import') return { action: 'import' }
+  if (params.get('profiles') === 'export' && id) return { action: 'export', id }
+  return null
+}
