@@ -296,6 +296,11 @@ impl CorrectionBank {
     }
 
     /// The flat, unity-gain correction.
+    ///
+    /// # Panics
+    ///
+    /// Panics only if the built-in default settings stop being valid, which a
+    /// unit test guards against.
     pub fn flat(sample_rate: u32) -> Self {
         Self::from_settings(sample_rate, &CorrectionSettings::default())
             .expect("the default correction is valid")
