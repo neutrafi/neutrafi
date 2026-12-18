@@ -127,25 +127,35 @@ pub(crate) fn redact_ip_addresses(text: &str) -> String {
         if character.is_ascii_hexdigit() || character == '.' || character == ':' {
             token.push(character);
         } else {
-            out.push_str(&ip_or_token(&token));
+            out.push_str(&ip_or_token(&out, &token, Some(character)));
             token.clear();
             out.push(character);
         }
     }
-    out.push_str(&ip_or_token(&token));
+    out.push_str(&ip_or_token(&out, &token, None));
     out
 }
 
-fn ip_or_token(token: &str) -> String {
-    let address = match token.rsplit_once(':') {
+/// `before` is the text already written, and `after` is the character that
+/// ended the token. A token glued to identifier characters, such as `cafe::api`
+/// or `neutrafi::logging`, is a module path and never an address. A trailing
+/// full stop is kept outside the match.
+fn ip_or_token(before: &str, token: &str, after: Option<char>) -> String {
+    let identifier = |c: char| c.is_alphanumeric() || c == '_';
+    if before.chars().next_back().is_some_and(identifier) || after.is_some_and(identifier) {
+        return token.to_string();
+    }
+    let core = token.trim_end_matches('.');
+    let tail = &token[core.len()..];
+    let address = match core.rsplit_once(':') {
         // `1.2.3.4:8080` keeps its port out of the address check.
         Some((host, port)) if host.contains('.') && port.bytes().all(|b| b.is_ascii_digit()) => {
             host
         }
-        _ => token,
+        _ => core,
     };
     if is_ipv4(address) || is_ipv6(address) {
-        "<ip>".to_string()
+        format!("<ip>{tail}")
     } else {
         token.to_string()
     }
@@ -163,9 +173,11 @@ fn is_ipv4(text: &str) -> bool {
 
 fn is_ipv6(text: &str) -> bool {
     let colons = text.bytes().filter(|b| *b == b':').count();
-    // Require a hex letter or `::`, so clock times like `10:00:00` do not match.
+    // At least one hex group must be present, so a bare `::` is not an address.
+    // Clock times such as `10:00:00` need a hex letter or `::` to match.
     colons >= 2
         && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+        && text.split(':').any(|group| !group.is_empty())
         && (text.contains("::") || text.bytes().any(|b| b.is_ascii_alphabetic()))
 }
 
@@ -248,6 +260,15 @@ mod log_redaction_tests {
             redact_ip_addresses(line),
             "peer <ip> and <ip> at 10:00:00.123, app 0.1.0"
         );
+    }
+
+    #[test]
+    fn module_paths_and_bare_separators_are_not_addresses() {
+        let line = "neutrafi::logging nf_devices::coalesce cafe::api :: x::y";
+        assert_eq!(redact_ip_addresses(line), line);
+        assert_eq!(redact_ip_addresses("addr=fe80::1"), "addr=<ip>");
+        assert_eq!(redact_ip_addresses("[2001:db8::1]:8080"), "[<ip>]:8080");
+        assert_eq!(redact_ip_addresses("sent to 10.0.0.9."), "sent to <ip>.");
     }
 
     #[test]
