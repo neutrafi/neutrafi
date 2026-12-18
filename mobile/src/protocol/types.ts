@@ -314,16 +314,152 @@ export type RemoteActionId =
   | 'keep_previous'
   | 'apply'
 
-export interface RemoteView {
+/*
+ * `remote_view.data` per view. The schema only says "object"; these shapes are
+ * what the phone reads. Fields are optional where the phone shows a fallback.
+ * `protocol/remoteViewData.ts` narrows each field when the message arrives.
+ */
+export interface RemoteViewCopy {
+  title?: string
+  body?: string
+}
+
+export interface SetupRow {
+  label?: string
+  value?: string
+  warn?: boolean
+}
+
+export interface SetupConfirmData extends RemoteViewCopy {
+  rows?: SetupRow[]
+}
+
+export interface SpeakerEntry {
+  side?: string
+  state?: string
+}
+
+export interface SpeakersData extends RemoteViewCopy {
+  speakers?: SpeakerEntry[]
+  spacingM?: number
+}
+
+export type MeterTone = 'good' | 'warn' | 'bad'
+
+export interface LevelsData extends RemoteViewCopy {
+  prompt?: string
+  meter?: { levelDb?: number; tone?: MeterTone }
+}
+
+export interface AreaChoice {
+  area?: string
+  label?: string
+  description?: string
+}
+
+export interface AreaData extends RemoteViewCopy {
+  selected?: string
+  choices?: AreaChoice[]
+}
+
+export type RingState = 'todo' | 'next' | 'done'
+
+export interface MapRingData {
+  xM?: number
+  yM?: number
+  radiusM?: number
+  state?: RingState
+}
+
+export interface MeasureData extends RemoteViewCopy {
+  status?: string
+  spots?: { captured?: number; min?: number; max?: number }
+  settled?: boolean
+  rings?: MapRingData[]
+}
+
+export interface SpotRow {
+  pointId?: string
+  label?: string
+  excluded?: boolean
+}
+
+export interface ResultsData extends RemoteViewCopy {
+  lines?: string[]
+  spots?: SpotRow[]
+}
+
+export interface RoomCard {
+  id?: string
+  name?: string
+  description?: string
+  selected?: boolean
+}
+
+export interface SavedTarget {
+  id?: string
+  name?: string
+  selected?: boolean
+}
+
+export interface TargetData extends RemoteViewCopy {
+  cards?: RoomCard[]
+  saved?: SavedTarget[]
+  fineTune?: { bassDb?: number; trebleDb?: number }
+  addons?: { night?: boolean; dialogue?: boolean }
+}
+
+export interface StrengthChoice {
+  strength?: string
+  label?: string
+  description?: string
+}
+
+export interface StrengthData extends RemoteViewCopy {
+  selected?: string
+  rangeNote?: string
+  choices?: StrengthChoice[]
+}
+
+export interface ListenData extends RemoteViewCopy {
+  side?: string
+  labels?: { a?: string; b?: string }
+  blind?: { trialId?: string; trial?: number; trials?: number }
+}
+
+export interface ApplyData extends RemoteViewCopy {
+  status?: string
+}
+
+/** Each view id mapped to its `data` shape; `done` and `error` carry copy only. */
+export interface RemoteViewDataMap {
+  setup_confirm: SetupConfirmData
+  speakers: SpeakersData
+  levels: LevelsData
+  area: AreaData
+  measure: MeasureData
+  results: ResultsData
+  target: TargetData
+  strength: StrengthData
+  listen: ListenData
+  apply: ApplyData
+  done: RemoteViewCopy
+  error: RemoteViewCopy
+}
+
+interface RemoteViewEnvelope {
   surveyId: string
   /** Increases with every view change; actions carry it back. */
   revision: number
-  view: RemoteViewId
   /** Actions the desktop accepts now; the phone shows only these. */
   actions: RemoteActionId[]
-  /** View-specific; shapes are fixed with the phone remote screens. */
-  data: Record<string, unknown>
 }
+
+/** A `remote_view`, discriminated by its `view` id. */
+export type RemoteView = RemoteViewEnvelope &
+  {
+    [V in RemoteViewId]: { view: V; data: RemoteViewDataMap[V] }
+  }[RemoteViewId]
 
 export interface RemoteAction {
   surveyId: string

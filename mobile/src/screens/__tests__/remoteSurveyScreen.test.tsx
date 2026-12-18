@@ -7,6 +7,7 @@ import type {
   RemoteAction,
   RemoteActionId,
   RemoteView,
+  RemoteViewDataMap,
   RemoteViewId,
 } from '../../protocol/types'
 import { RemoteSurveyView } from '../RemoteSurveyScreen'
@@ -101,13 +102,13 @@ function renderView(view: RemoteView, position?: PositionUpdate, captureProgress
   return { ...tree, sent, press, adjust, dotColor }
 }
 
-function viewOf(
-  view: RemoteViewId,
-  data: Record<string, unknown>,
+function viewOf<V extends RemoteViewId>(
+  view: V,
+  data: RemoteViewDataMap[V],
   actions: RemoteActionId[] = [],
   revision = 4,
 ): RemoteView {
-  return { surveyId: 'srv_1', revision, view, actions, data }
+  return { surveyId: 'srv_1', revision, view, actions, data } as RemoteView
 }
 
 const dot: PositionUpdate = {

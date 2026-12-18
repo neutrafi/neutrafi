@@ -59,42 +59,27 @@ import { insideNextRing, shouldTick, tick } from '../state/ringTick'
 import { useTheme } from '../theme/ThemeProvider'
 import { alpha, TRACK_THUMB } from '../theme/tokens'
 import type {
+  AreaData,
+  ApplyData,
+  LevelsData,
+  ListenData,
+  MeasureData,
   PositionUpdate,
   RemoteAction,
   RemoteActionId,
   RemoteView,
+  RemoteViewCopy,
+  ResultsData,
+  SetupConfirmData,
+  SpeakersData,
+  StrengthData,
   SurveyMap,
+  TargetData,
 } from '../protocol/types'
 
 // ---------------------------------------------------------------------------
-// Defensive readers: `data` shapes are fixed by the protocol table, but a
-// reader must never throw on a field the desktop omits.
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
-}
-
-function asArray(value: unknown): unknown[] {
-  return Array.isArray(value) ? value : []
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function asNumber(value: unknown, fallback = 0): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
-}
-
-function asBoolean(value: unknown): boolean {
-  return value === true
-}
-
-function maybeString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
+// `data` arrives narrowed (protocol/remoteViewData.ts); a missing field falls
+// back here, so a view never throws on a field the desktop omits.
 
 /** True minus, like the rest of the app. */
 const signed = (value: number) => (value < 0 ? `−${-value}` : String(value))
@@ -246,8 +231,8 @@ function ActionButtons({
 }) {
   const ref: RemoteViewRef = { surveyId: view.surveyId, revision: view.revision }
   const offers = (id: RemoteActionId) => view.actions.includes(id)
-  const data = asRecord(view.data)
-  const worse = view.view === 'apply' && asString(data.status) === 'worse'
+  const worse = view.view === 'apply' && view.data.status === 'worse'
+  const listen = view.view === 'listen' ? view.data : undefined
   const buttons: Array<{
     key: string
     label: string
@@ -294,19 +279,17 @@ function ActionButtons({
       run: () => onAction(applyAction(ref)),
     })
   }
-  const blind = asRecord(data.blind)
-  const labels = asRecord(data.labels)
-  if (offers('blind_answer') && maybeString(blind.trialId)) {
-    const trialId = asString(blind.trialId)
+  const trialId = listen?.blind?.trialId
+  if (offers('blind_answer') && trialId) {
     buttons.push({
       key: 'blind_answer_x',
-      label: `I prefer ${asString(labels.a, 'X')}`,
+      label: `I prefer ${listen?.labels?.a ?? 'X'}`,
       variant: 'secondary',
       run: () => onAction(blindAnswer(ref, trialId, 'x')),
     })
     buttons.push({
       key: 'blind_answer_y',
-      label: `I prefer ${asString(labels.b, 'Y')}`,
+      label: `I prefer ${listen?.labels?.b ?? 'Y'}`,
       variant: 'secondary',
       run: () => onAction(blindAnswer(ref, trialId, 'y')),
     })
@@ -353,12 +336,13 @@ function ActionButtons({
 // ---------------------------------------------------------------------------
 // Per-view renderers
 
-function SetupConfirmView({ data }: { data: Record<string, unknown> }) {
+function SetupConfirmView({ data }: { data: SetupConfirmData }) {
   const { theme } = useTheme()
-  const rows = asArray(data.rows).map((row) => {
-    const item = asRecord(row)
-    return { label: asString(item.label), value: asString(item.value), warn: asBoolean(item.warn) }
-  })
+  const rows = (data.rows ?? []).map((row) => ({
+    label: row.label ?? '',
+    value: row.value ?? '',
+    warn: row.warn === true,
+  }))
   return (
     <Card style={{ gap: 0 }}>
       {rows.map((row, index) => (
@@ -549,13 +533,13 @@ function SpeakerArt({
   )
 }
 
-function SpeakersView({ data }: { data: Record<string, unknown> }) {
+function SpeakersView({ data }: { data: SpeakersData }) {
   const { theme } = useTheme()
-  const speakers = asArray(data.speakers).map((entry) => {
-    const item = asRecord(entry)
-    return { side: asString(item.side), state: asString(item.state) }
-  })
-  const spacingM = typeof data.spacingM === 'number' ? data.spacingM : undefined
+  const speakers = (data.speakers ?? []).map((entry) => ({
+    side: entry.side ?? '',
+    state: entry.state ?? '',
+  }))
+  const spacingM = data.spacingM
   const activeSide =
     speakers.find((speaker) => speaker.state === 'listening')?.side ??
     speakers.find((speaker) => speaker.state !== 'found' && speaker.state !== 'failed')?.side ??
@@ -613,14 +597,13 @@ function SpeakersView({ data }: { data: Record<string, unknown> }) {
   )
 }
 
-function LevelsView({ data }: { data: Record<string, unknown> }) {
+function LevelsView({ data }: { data: LevelsData }) {
   const { theme } = useTheme()
-  const prompt = asString(data.prompt)
-  const bodyText = maybeString(data.body)
-  const meter = asRecord(data.meter)
-  const hasMeter = typeof data.meter === 'object' && data.meter !== null
-  const levelDb = asNumber(meter.levelDb)
-  const tone = asString(meter.tone, 'good')
+  const prompt = data.prompt ?? ''
+  const bodyText = data.body
+  const hasMeter = data.meter !== undefined
+  const levelDb = data.meter?.levelDb ?? 0
+  const tone = data.meter?.tone ?? 'good'
   const toneColor =
     tone === 'bad'
       ? theme.signal.danger
@@ -680,18 +663,15 @@ function AreaView({
   onAction,
 }: {
   view: RemoteView
-  data: Record<string, unknown>
+  data: AreaData
   onAction: (action: RemoteAction) => void
 }) {
-  const selected = maybeString(data.selected)
-  const choices = asArray(data.choices).map((entry) => {
-    const item = asRecord(entry)
-    return {
-      area: asString(item.area),
-      label: asString(item.label),
-      description: asString(item.description),
-    }
-  })
+  const selected = data.selected
+  const choices = (data.choices ?? []).map((choice) => ({
+    area: choice.area ?? '',
+    label: choice.label ?? '',
+    description: choice.description ?? '',
+  }))
   return (
     <>
       {choices.map((choice) => (
@@ -722,7 +702,7 @@ function MeasureView({
   captureProgress,
   retry,
 }: {
-  data: Record<string, unknown>
+  data: MeasureData
   position: PositionUpdate | null
   recording: boolean
   captureProgress: number
@@ -730,21 +710,16 @@ function MeasureView({
 }) {
   const { theme } = useTheme()
   const statusColor = retry ? theme.signal.warning : theme.color.accent
-  const status = asString(data.status)
-  const spots = asRecord(data.spots)
-  const captured = asNumber(spots.captured)
-  const max = asNumber(spots.max)
-  const settled = asBoolean(data.settled)
-  const rings: MapRing[] = asArray(data.rings).map((entry) => {
-    const item = asRecord(entry)
-    const state = asString(item.state, 'todo')
-    return {
-      xM: asNumber(item.xM),
-      yM: asNumber(item.yM),
-      radiusM: asNumber(item.radiusM),
-      state: state === 'next' || state === 'done' ? state : 'todo',
-    }
-  })
+  const status = data.status ?? ''
+  const captured = data.spots?.captured ?? 0
+  const max = data.spots?.max ?? 0
+  const settled = data.settled === true
+  const rings: MapRing[] = (data.rings ?? []).map((item) => ({
+    xM: item.xM ?? 0,
+    yM: item.yM ?? 0,
+    radiusM: item.radiusM ?? 0,
+    state: item.state ?? 'todo',
+  }))
   const dot: MapDot | null = position
     ? {
         xM: position.xM,
@@ -797,19 +772,16 @@ function ResultsView({
   onAction,
 }: {
   view: RemoteView
-  data: Record<string, unknown>
+  data: ResultsData
   onAction: (action: RemoteAction) => void
 }) {
   const { theme } = useTheme()
-  const lines = asArray(data.lines).map((line) => asString(line))
-  const spots = asArray(data.spots).map((entry) => {
-    const item = asRecord(entry)
-    return {
-      pointId: asString(item.pointId),
-      label: asString(item.label),
-      excluded: asBoolean(item.excluded),
-    }
-  })
+  const lines = data.lines ?? []
+  const spots = (data.spots ?? []).map((item) => ({
+    pointId: item.pointId ?? '',
+    label: item.label ?? '',
+    excluded: item.excluded === true,
+  }))
   const canRemove = view.actions.includes('remove_spot')
   return (
     <>
@@ -1015,30 +987,27 @@ function TargetView({
   onAction,
 }: {
   view: RemoteView
-  data: Record<string, unknown>
+  data: TargetData
   onAction: (action: RemoteAction) => void
 }) {
   const { theme } = useTheme()
   const ref = { surveyId: view.surveyId, revision: view.revision }
-  const cards = asArray(data.cards).map((entry) => {
-    const item = asRecord(entry)
-    return {
-      id: asString(item.id),
-      name: asString(item.name),
-      description: asString(item.description),
-      selected: asBoolean(item.selected),
-    }
-  })
-  const saved = asArray(data.saved).map((entry) => {
-    const item = asRecord(entry)
-    return { id: asString(item.id), name: asString(item.name), selected: asBoolean(item.selected) }
-  })
-  const fine = asRecord(data.fineTune)
-  const bassDb = asNumber(fine.bassDb)
-  const trebleDb = asNumber(fine.trebleDb)
-  const addons = asRecord(data.addons)
+  const cards = (data.cards ?? []).map((item) => ({
+    id: item.id ?? '',
+    name: item.name ?? '',
+    description: item.description ?? '',
+    selected: item.selected === true,
+  }))
+  const saved = (data.saved ?? []).map((item) => ({
+    id: item.id ?? '',
+    name: item.name ?? '',
+    selected: item.selected === true,
+  }))
+  const bassDb = data.fineTune?.bassDb ?? 0
+  const trebleDb = data.fineTune?.trebleDb ?? 0
+  const addons = data.addons ?? {}
   const addonChip = (addon: 'night' | 'dialogue', label: string) => {
-    const on = asBoolean(addons[addon])
+    const on = addons[addon] === true
     return (
       <Pressable
         key={addon}
@@ -1151,19 +1120,16 @@ function StrengthView({
   onAction,
 }: {
   view: RemoteView
-  data: Record<string, unknown>
+  data: StrengthData
   onAction: (action: RemoteAction) => void
 }) {
-  const selected = maybeString(data.selected)
-  const rangeNote = maybeString(data.rangeNote)
-  const choices = asArray(data.choices).map((entry) => {
-    const item = asRecord(entry)
-    return {
-      strength: asString(item.strength),
-      label: asString(item.label),
-      description: asString(item.description),
-    }
-  })
+  const selected = data.selected
+  const rangeNote = data.rangeNote
+  const choices = (data.choices ?? []).map((choice) => ({
+    strength: choice.strength ?? '',
+    label: choice.label ?? '',
+    description: choice.description ?? '',
+  }))
   return (
     <>
       {choices.map((choice) => (
@@ -1196,16 +1162,15 @@ function ListenView({
   onAction,
 }: {
   view: RemoteView
-  data: Record<string, unknown>
+  data: ListenData
   onAction: (action: RemoteAction) => void
 }) {
   const { theme } = useTheme()
-  const side = asString(data.side, 'a')
-  const labels = asRecord(data.labels)
-  const blind = asRecord(data.blind)
-  const trialId = maybeString(blind.trialId)
-  const trial = asNumber(blind.trial)
-  const trials = asNumber(blind.trials)
+  const side = data.side ?? 'a'
+  const labels = data.labels ?? {}
+  const trialId = data.blind?.trialId
+  const trial = data.blind?.trial ?? 0
+  const trials = data.blind?.trials ?? 0
   const canCompare = view.actions.includes('ab_select')
   const segment = (value: 'a' | 'b', label: string) => {
     const current = side === value
@@ -1251,8 +1216,8 @@ function ListenView({
           { flexDirection: 'row', padding: 4, alignSelf: 'center', minWidth: 200 },
         ]}
       >
-        {segment('a', asString(labels.a, 'A'))}
-        {segment('b', asString(labels.b, 'B'))}
+        {segment('a', labels.a ?? 'A')}
+        {segment('b', labels.b ?? 'B')}
       </View>
     </>
   )
@@ -1269,9 +1234,9 @@ const APPLY_STAGE_INDEX: Record<string, number> = {
   worse: 3,
 }
 
-function ApplyView({ data }: { data: Record<string, unknown> }) {
+function ApplyView({ data }: { data: ApplyData }) {
   const { theme } = useTheme()
-  const status = asString(data.status, 'saving')
+  const status = data.status ?? 'saving'
   const stageIndex = APPLY_STAGE_INDEX[status] ?? 0
   const terminal = status === 'marginal' || status === 'failed' || status === 'worse'
   const terminalTone = status === 'marginal' ? theme.signal.warning : theme.signal.danger
@@ -1326,22 +1291,22 @@ function ApplyView({ data }: { data: Record<string, unknown> }) {
   )
 }
 
-function DoneView({ data }: { data: Record<string, unknown> }) {
+function DoneView({ data }: { data: RemoteViewCopy }) {
   const { theme } = useTheme()
   return (
     <>
       <ViewMark glyph="✓" color={theme.signal.live} ink={theme.signal.live} />
-      <ViewHead title={asString(data.title)} bodyText={maybeString(data.body)} center />
+      <ViewHead title={data.title ?? ''} bodyText={data.body} center />
     </>
   )
 }
 
-function ErrorView({ data }: { data: Record<string, unknown> }) {
+function ErrorView({ data }: { data: RemoteViewCopy }) {
   const { theme } = useTheme()
   return (
     <>
       <ViewMark glyph="!" color={theme.signal.danger} ink={theme.signal.danger} />
-      <ViewHead title={asString(data.title)} bodyText={maybeString(data.body)} center />
+      <ViewHead title={data.title ?? ''} bodyText={data.body} center />
     </>
   )
 }
@@ -1365,16 +1330,15 @@ export function RemoteSurveyView({
   /** How far the recording is, 0–100. */
   captureProgress?: number
 }) {
-  const data = asRecord(view.data)
-  const title = asString(data.title)
-  const bodyText = maybeString(data.body)
+  const title = view.data.title ?? ''
+  const bodyText = view.data.body
   let body: React.ReactNode
   switch (view.view) {
     case 'setup_confirm':
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <SetupConfirmView data={data} />
+          <SetupConfirmView data={view.data} />
         </>
       )
       break
@@ -1382,7 +1346,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <SpeakersView data={data} />
+          <SpeakersView data={view.data} />
         </>
       )
       break
@@ -1390,7 +1354,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} />
-          <LevelsView data={data} />
+          <LevelsView data={view.data} />
         </>
       )
       break
@@ -1398,7 +1362,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <AreaView view={view} data={data} onAction={onAction} />
+          <AreaView view={view} data={view.data} onAction={onAction} />
         </>
       )
       break
@@ -1407,7 +1371,7 @@ export function RemoteSurveyView({
         <>
           <ViewHead title={title} bodyText={bodyText} />
           <MeasureView
-            data={data}
+            data={view.data}
             position={position}
             recording={recording}
             captureProgress={captureProgress}
@@ -1420,7 +1384,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <ResultsView view={view} data={data} onAction={onAction} />
+          <ResultsView view={view} data={view.data} onAction={onAction} />
         </>
       )
       break
@@ -1428,7 +1392,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <TargetView view={view} data={data} onAction={onAction} />
+          <TargetView view={view} data={view.data} onAction={onAction} />
         </>
       )
       break
@@ -1436,7 +1400,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <StrengthView view={view} data={data} onAction={onAction} />
+          <StrengthView view={view} data={view.data} onAction={onAction} />
         </>
       )
       break
@@ -1444,7 +1408,7 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <ListenView view={view} data={data} onAction={onAction} />
+          <ListenView view={view} data={view.data} onAction={onAction} />
         </>
       )
       break
@@ -1452,15 +1416,15 @@ export function RemoteSurveyView({
       body = (
         <>
           <ViewHead title={title} bodyText={bodyText} />
-          <ApplyView data={data} />
+          <ApplyView data={view.data} />
         </>
       )
       break
     case 'done':
-      body = <DoneView data={data} />
+      body = <DoneView data={view.data} />
       break
     case 'error':
-      body = <ErrorView data={data} />
+      body = <ErrorView data={view.data} />
       break
     default:
       body = <ViewHead title={title} bodyText={bodyText} />

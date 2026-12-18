@@ -1,4 +1,9 @@
-import type { CaptureRequest, PositionUpdate, RemoteView } from '../../protocol/types'
+import type {
+  CaptureRequest,
+  PositionUpdate,
+  RemoteView,
+  RemoteViewCopy,
+} from '../../protocol/types'
 import {
   initialRemoteSurvey,
   remoteSurveyReducer,
@@ -6,14 +11,19 @@ import {
   type RemoteSurveyState,
 } from '../remoteSurvey'
 
-const view = (over: Partial<RemoteView> = {}): RemoteView => ({
-  surveyId: 'srv_1',
-  revision: 1,
-  view: 'measure',
-  actions: ['skip'],
-  data: { title: 'Measure' },
-  ...over,
-})
+// Test fixture: the view id and data are overridden together by callers that
+// vary the id, so the object is asserted to a RemoteView here.
+const view = (
+  over: Partial<Omit<RemoteView, 'data'>> & { data?: RemoteViewCopy } = {},
+): RemoteView =>
+  ({
+    surveyId: 'srv_1',
+    revision: 1,
+    view: 'measure',
+    actions: ['skip'],
+    data: { title: 'Measure' },
+    ...over,
+  }) as RemoteView
 
 const position = (over: Partial<PositionUpdate> = {}): PositionUpdate => ({
   surveyId: 'srv_1',

@@ -1,3 +1,4 @@
+import { narrowRemoteViewData } from './remoteViewData'
 import {
   PROTOCOL_NAME,
   PROTOCOL_VERSION,
@@ -516,7 +517,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       const p = record(payload, path)
       stringValue(p.surveyId, `${path}.surveyId`)
       rangedInteger(p.revision, `${path}.revision`, 0, Number.MAX_SAFE_INTEGER)
-      enumValue(p.view, `${path}.view`, REMOTE_VIEWS)
+      const view = enumValue(p.view, `${path}.view`, REMOTE_VIEWS)
       const actions = arrayValue(p.actions, `${path}.actions`)
       if (actions.length > 16) fail(`${path}.actions`, 'expected at most 16 actions')
       actions.forEach((action, index) =>
@@ -524,7 +525,7 @@ function validatePayload(type: MessageType, payload: unknown): void {
       )
       if (new Set(actions).size !== actions.length)
         fail(`${path}.actions`, 'expected no repeated action')
-      record(p.data, `${path}.data`)
+      p.data = narrowRemoteViewData(view, record(p.data, `${path}.data`))
       return
     }
     case 'remote_action': {
