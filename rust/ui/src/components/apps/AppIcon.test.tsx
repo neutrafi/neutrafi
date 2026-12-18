@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { invokeReal } = vi.hoisted(() => ({ invokeReal: vi.fn() }))
+const { call } = vi.hoisted(() => ({ call: vi.fn() }))
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
-  isTauri: true,
-  invokeReal,
+  call,
 }))
 
 import { resetAppIconCache } from '@/lib/appIconsApi'
@@ -28,15 +27,15 @@ function renderIcon(identifier = 'com.example.player', initial = 'P') {
 
 beforeEach(() => {
   resetAppIconCache()
-  invokeReal.mockReset()
+  call.mockReset()
 })
 
 describe('AppIcon', () => {
   it('shows the letter first and replaces it after the image loads', async () => {
-    invokeReal.mockResolvedValue(ICON)
+    call.mockResolvedValue(ICON)
     const { container } = renderIcon()
     expect(screen.getByText('P')).toBeInTheDocument()
-    expect(invokeReal).toHaveBeenCalledWith('app_icon', {
+    expect(call).toHaveBeenCalledWith('app_icon', {
       identifier: 'com.example.player',
       name: 'Player',
     })
@@ -56,7 +55,7 @@ describe('AppIcon', () => {
   })
 
   it('keeps the letter when the image is broken', async () => {
-    invokeReal.mockResolvedValue(ICON)
+    call.mockResolvedValue(ICON)
     const { container } = renderIcon()
     await waitFor(() => expect(container.querySelector('img')).not.toBeNull())
     act(() => {
@@ -68,15 +67,15 @@ describe('AppIcon', () => {
   })
 
   it('keeps the letter when there is no icon', async () => {
-    invokeReal.mockResolvedValue(null)
+    call.mockResolvedValue(null)
     const { container } = renderIcon()
-    await waitFor(() => expect(invokeReal).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
     expect(screen.getByText('P')).toBeInTheDocument()
     expect(container.querySelector('img')).toBeNull()
   })
 
   it('asks once for two rows with the same identifier', async () => {
-    invokeReal.mockResolvedValue(ICON)
+    call.mockResolvedValue(ICON)
     const { container } = render(
       <>
         <AppIcon identifier="com.example.player" name="Player" color="#111111" initial="P" />
@@ -84,6 +83,6 @@ describe('AppIcon', () => {
       </>,
     )
     await waitFor(() => expect(container.querySelectorAll('img')).toHaveLength(2))
-    expect(invokeReal).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledTimes(1)
   })
 })

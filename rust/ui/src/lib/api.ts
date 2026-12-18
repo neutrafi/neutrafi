@@ -69,6 +69,10 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
   }
 }
 
+/** Subscribe to a backend event; the browser mock never emits one. */
+export const subscribe = <T>(event: string, onEvent: (payload: T) => void) =>
+  transport.listen<T>(event, onEvent)
+
 /**
  * Invoke a Tauri command directly. Only callers that already checked
  * `isTauri` and provide their own browser fallback should use this.

@@ -1,3 +1,4 @@
+import { appsCommands } from './apps'
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from '../eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -977,7 +978,13 @@ function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrecti
   }
 }
 
+const domainCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  ...appsCommands,
+}
+
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const domain = domainCommands[command]
+  if (domain) return (await domain(args ?? {})) as T
   switch (command) {
     case 'config_get':
       return mockConfigSnapshot() as T
