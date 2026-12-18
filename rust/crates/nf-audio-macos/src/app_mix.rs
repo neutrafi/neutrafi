@@ -325,23 +325,26 @@ pub unsafe fn channel_at<'a>(list: *const AudioBufferList, channel: u32) -> Chan
     if list.is_null() {
         return Channel::SILENT;
     }
-    let count = (*list).count as usize;
-    let buffers = std::ptr::addr_of!((*list).buffers) as *const AudioBuffer;
-    let mut base = 0_u32;
-    for index in 0..count {
-        let buffer = &*buffers.add(index);
-        let next = base.saturating_add(buffer.channels);
-        if channel < next {
-            if buffer.data.is_null() {
-                return Channel::SILENT;
+    // SAFETY: `list` is non-null and valid for `'a`, per the caller contract.
+    unsafe {
+        let count = (*list).count as usize;
+        let buffers = std::ptr::addr_of!((*list).buffers).cast::<AudioBuffer>();
+        let mut base = 0_u32;
+        for index in 0..count {
+            let buffer = &*buffers.add(index);
+            let next = base.saturating_add(buffer.channels);
+            if channel < next {
+                if buffer.data.is_null() {
+                    return Channel::SILENT;
+                }
+                let samples = buffer.bytes as usize / std::mem::size_of::<f32>();
+                let data = std::slice::from_raw_parts(buffer.data as *const f32, samples);
+                return Channel::new(data, buffer.channels as usize, (channel - base) as usize);
             }
-            let samples = buffer.bytes as usize / std::mem::size_of::<f32>();
-            let data = std::slice::from_raw_parts(buffer.data as *const f32, samples);
-            return Channel::new(data, buffer.channels as usize, (channel - base) as usize);
+            base = next;
         }
-        base = next;
+        Channel::SILENT
     }
-    Channel::SILENT
 }
 
 /// Realtime state owned by the callback: smoothed gains and the duck envelope.
@@ -508,17 +511,22 @@ impl AppMixer {
         }
         let count = (shared.count.load(Ordering::Relaxed) as usize).min(MAX_APP_TAPS);
         let main = shared.main.load(Ordering::Relaxed);
-        let main = [
-            channel_at(list, main),
-            channel_at(list, main.saturating_add(1)),
-        ];
+        // SAFETY: `list` upholds the `channel_at` contract (see `# Safety`).
+        let main = unsafe {
+            [
+                channel_at(list, main),
+                channel_at(list, main.saturating_add(1)),
+            ]
+        };
         let mut apps = [[Channel::SILENT; 2]; MAX_APP_TAPS];
         for (pair, offset) in apps.iter_mut().zip(&shared.offsets).take(count) {
             let offset = offset.load(Ordering::Relaxed);
-            *pair = [
-                channel_at(list, offset),
-                channel_at(list, offset.saturating_add(1)),
-            ];
+            *pair = unsafe {
+                [
+                    channel_at(list, offset),
+                    channel_at(list, offset.saturating_add(1)),
+                ]
+            };
         }
         let frames = main[0].frames().min(out.len() / 2);
         self.mix(shared, main, &apps[..count], out, frames);
@@ -891,7 +899,7 @@ mod tests {
         let frames = unsafe {
             mixer.mix_list(
                 &shared,
-                &list as *const List3 as *const AudioBufferList,
+                (&list as *const List3).cast::<AudioBufferList>(),
                 &mut out,
             )
         };
@@ -904,7 +912,7 @@ mod tests {
             unsafe {
                 mixer.mix_list(
                     &shared,
-                    &list as *const List3 as *const AudioBufferList,
+                    (&list as *const List3).cast::<AudioBufferList>(),
                     &mut out,
                 )
             },

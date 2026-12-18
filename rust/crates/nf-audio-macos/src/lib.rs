@@ -430,7 +430,7 @@ impl MacAudioSession {
             processor,
             mixer: AppMixer::new(),
         });
-        let ctx = (&mut *context) as *mut CallbackContext as *mut c_void;
+        let ctx = (&mut *context as *mut CallbackContext).cast::<c_void>();
         let mut actual = LiveInfo::default();
         let mut err = [0_i8; 512];
         let mut applied = None;
@@ -492,7 +492,7 @@ impl MacAudioSession {
             let listener = unsafe {
                 nf_live_process_listener_start(
                     Some(process_list_changed),
-                    listener_ctx as *mut c_void,
+                    listener_ctx.cast::<c_void>(),
                     listener_err.as_mut_ptr(),
                     listener_err.len(),
                 )
@@ -570,11 +570,15 @@ unsafe extern "C" fn callback(ctx: *mut c_void, input: *const f32, output: *mut 
     if ctx.is_null() || input.is_null() || output.is_null() || frames == 0 {
         return;
     }
-    let context = &mut *(ctx as *mut CallbackContext);
-    let count = frames as usize * 2;
-    let input = std::slice::from_raw_parts(input, count);
-    let output = std::slice::from_raw_parts_mut(output, count);
-    context.processor.process(input, output, frames as usize);
+    // SAFETY: the context and `frames * 2` samples of each buffer are valid for
+    // this callback, as the HAL guarantees.
+    unsafe {
+        let context = &mut *ctx.cast::<CallbackContext>();
+        let count = frames as usize * 2;
+        let input = std::slice::from_raw_parts(input, count);
+        let output = std::slice::from_raw_parts_mut(output, count);
+        context.processor.process(input, output, frames as usize);
+    }
 }
 
 /// Realtime: sum the main tap and every app pair into `mixed`.
@@ -587,16 +591,22 @@ unsafe extern "C" fn mix_callback(
     if ctx.is_null() || input.is_null() || mixed.is_null() || max_frames == 0 {
         return 0;
     }
-    let context = &mut *(ctx as *mut CallbackContext);
-    let mixed = std::slice::from_raw_parts_mut(mixed, max_frames as usize * 2);
-    context.mixer.mix_list(&app_taps::SHARED, input, mixed) as u32
+    // SAFETY: the context, the input list and `max_frames * 2` samples of
+    // `mixed` are valid for this callback, as the HAL guarantees.
+    unsafe {
+        let context = &mut *ctx.cast::<CallbackContext>();
+        let mixed = std::slice::from_raw_parts_mut(mixed, max_frames as usize * 2);
+        context.mixer.mix_list(&app_taps::SHARED, input, mixed) as u32
+    }
 }
 
 unsafe extern "C" fn process_list_changed(ctx: *mut c_void) {
     if ctx.is_null() {
         return;
     }
-    let sender = &*(ctx as *const Sender<()>);
+    // SAFETY: `ctx` is the `Sender` leaked by `Box::into_raw` when the listener
+    // started; that allocation is never freed, so the pointer stays valid.
+    let sender = unsafe { &*ctx.cast::<Sender<()>>() };
     let _ = sender.send(());
 }
 

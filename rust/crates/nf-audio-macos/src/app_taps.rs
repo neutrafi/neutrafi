@@ -222,7 +222,8 @@ pub(crate) unsafe extern "C" fn publish_layout(
         SHARED.unpublish();
         return 0;
     }
-    let streams = std::slice::from_raw_parts(streams, count as usize);
+    // SAFETY: `streams` points to `count` entries, per the caller contract.
+    let streams = unsafe { std::slice::from_raw_parts(streams, count as usize) };
     if app_taps as usize != lock(&TAPPED).len() {
         return -1;
     }

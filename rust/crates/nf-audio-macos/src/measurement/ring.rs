@@ -136,7 +136,7 @@ impl SampleRing {
         let slot = read & self.mask;
         let first = (self.capacity_frames - slot).min(frame_count);
         let first_samples = first * self.channels;
-        let source = self.data.as_ptr() as *const f32;
+        let source = self.data.as_ptr().cast::<f32>();
         // SAFETY: the consumer exclusively owns `[read, read + first)` because
         // the producer never advances `write` over that range (capacity check
         // on the producer side).

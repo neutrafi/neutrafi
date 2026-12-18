@@ -349,9 +349,14 @@ unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32,
         return;
     }
     // SAFETY: `ctx` is an `Arc<CaptureSink>` pointer held alive by the backend
-    // and the session for the whole capture.
-    let sink = &*(ctx as *const CaptureSink);
-    let channels = sink.channels();
-    let samples = std::slice::from_raw_parts(frames, count as usize * channels);
+    // and the session for the whole capture, and `frames` holds `count` frames.
+    let (sink, samples) = unsafe {
+        let sink = &*(ctx as *const CaptureSink);
+        let channels = sink.channels();
+        (
+            sink,
+            std::slice::from_raw_parts(frames, count as usize * channels),
+        )
+    };
     sink.push_interleaved(samples);
 }

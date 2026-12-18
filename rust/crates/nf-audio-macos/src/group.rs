@@ -516,10 +516,13 @@ impl GroupRenderer {
 }
 
 unsafe fn buffer_slice<'a>(list: *const AudioBufferList) -> &'a [AudioBuffer] {
-    std::slice::from_raw_parts(
-        std::ptr::addr_of!((*list).buffers).cast::<AudioBuffer>(),
-        (*list).count as usize,
-    )
+    // SAFETY: `list` is valid for `'a`, per the caller contract.
+    unsafe {
+        std::slice::from_raw_parts(
+            std::ptr::addr_of!((*list).buffers).cast::<AudioBuffer>(),
+            (*list).count as usize,
+        )
+    }
 }
 
 unsafe extern "C" fn render_callback(
@@ -530,13 +533,17 @@ unsafe extern "C" fn render_callback(
     if ctx.is_null() || output.is_null() {
         return;
     }
-    let renderer = &mut *(ctx as *mut GroupRenderer);
-    let inputs = if input.is_null() {
-        &[][..]
-    } else {
-        buffer_slice(input)
-    };
-    renderer.render(inputs, buffer_slice(output));
+    // SAFETY: the render context and both buffer lists are valid for this
+    // callback, as the HAL guarantees.
+    unsafe {
+        let renderer = &mut *ctx.cast::<GroupRenderer>();
+        let inputs = if input.is_null() {
+            &[][..]
+        } else {
+            buffer_slice(input)
+        };
+        renderer.render(inputs, buffer_slice(output));
+    }
 }
 
 fn read_layout() -> Result<AggregateLayout, GroupError> {
@@ -668,7 +675,7 @@ impl GroupSession {
             Arc::clone(&fault),
             layout.sample_rate,
         ));
-        let ctx = (&mut *renderer) as *mut GroupRenderer as *mut c_void;
+        let ctx = (&mut *renderer as *mut GroupRenderer).cast::<c_void>();
         let mut err = [0_i8; 512];
         let started = unsafe {
             nf_group_start(

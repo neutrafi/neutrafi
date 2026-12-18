@@ -1973,12 +1973,11 @@ mod tests {
     fn suspended_live_tap_is_not_restored_when_suspend_fails() {
         let hook = Arc::new(FakeHook::new());
         hook.fail_suspend.store(true, Ordering::SeqCst);
-        let error = match MeasurementSession::start_with(
+        let Err(error) = MeasurementSession::start_with(
             test_config(),
             options(FakeBackend::new(FakeBehavior::FailStart), Arc::clone(&hook)),
-        ) {
-            Ok(_) => panic!("start should have failed"),
-            Err(error) => error,
+        ) else {
+            panic!("start should have failed");
         };
         assert!(matches!(error, MeasureError::Backend(_)));
         assert_eq!(hook.suspend_count(), 1);
