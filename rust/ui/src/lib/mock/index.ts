@@ -2,6 +2,10 @@ import { appsCommands } from './apps'
 import { outputsCommands } from './outputs'
 import { roomCommands } from './room'
 import { captureCommands } from './capture'
+import { hostCommands } from './host'
+import { volumeCommands } from './volume'
+import { phoneCommands } from './phone'
+import { trayCommands } from './tray'
 import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from '../eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from '../profiles'
 import { targetResponseDb } from '../target'
@@ -986,7 +990,11 @@ const domainCommand = (command: string) =>
   appsCommands[command] ??
   outputsCommands[command] ??
   roomCommands[command] ??
-  captureCommands[command]
+  captureCommands[command] ??
+  hostCommands[command] ??
+  volumeCommands[command] ??
+  phoneCommands[command] ??
+  trayCommands[command]
 
 export async function mockInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const domain = domainCommand(command)

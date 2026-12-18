@@ -1,4 +1,4 @@
-import { call, isTauri } from './api'
+import { call, subscribe } from './api'
 
 interface ShortcutEntry {
   keys: string
@@ -26,10 +26,8 @@ export function setShortcutsPaused(paused: boolean): Promise<void> {
 export async function subscribeShortcutsChanges(
   onChange: (state: ShortcutsState) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen<ShortcutsState>(SHORTCUTS_EVENT, (event) => onChange(event.payload))
+    return await subscribe<ShortcutsState>(SHORTCUTS_EVENT, onChange)
   } catch {
     return () => {}
   }

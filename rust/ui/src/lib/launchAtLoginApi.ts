@@ -1,4 +1,4 @@
-import { call, isTauri } from './api'
+import { call, subscribe } from './api'
 
 export interface LaunchAtLoginStatus {
   value: boolean
@@ -18,12 +18,8 @@ export function setLaunchAtLogin(enabled: boolean): Promise<LaunchAtLoginStatus>
 export async function subscribeLaunchAtLoginChanges(
   onChange: (status: LaunchAtLoginStatus) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen<LaunchAtLoginStatus>(LAUNCH_AT_LOGIN_EVENT, (event) =>
-      onChange(event.payload),
-    )
+    return await subscribe<LaunchAtLoginStatus>(LAUNCH_AT_LOGIN_EVENT, onChange)
   } catch {
     return () => {}
   }

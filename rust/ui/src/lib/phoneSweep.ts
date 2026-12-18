@@ -3,8 +3,7 @@
  * `remote-survey:sweep-started` when the sweep for a requested capture starts,
  * with the expected length. Browser mode never emits it.
  */
-import { listen } from '@tauri-apps/api/event'
-import { isTauri } from './api'
+import { subscribe as subscribeEvent } from './api'
 
 export interface SweepStarted {
   type: 'sweepStarted'
@@ -51,6 +50,5 @@ export async function followPhoneSweep(
 
 /** Subscribe to the desktop's sweep-started events; never fires in a browser. */
 async function onSweepStarted(cb: (event: SweepStarted) => void): Promise<() => void> {
-  if (!isTauri) return () => undefined
-  return listen<SweepStarted>('remote-survey:sweep-started', (event) => cb(event.payload))
+  return subscribeEvent<SweepStarted>('remote-survey:sweep-started', cb)
 }

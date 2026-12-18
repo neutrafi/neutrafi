@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { subscribe } from '@/lib/api'
 import { useCheck } from '@/hooks/useCheck'
 import { CheckOverview } from '@/pages/check/CheckOverview'
 import { ComparePage } from '@/pages/check/ComparePage'
@@ -19,14 +20,12 @@ export function CheckPage() {
   useEffect(() => {
     let disposed = false
     let off: (() => void) | undefined
-    import('@tauri-apps/api/event')
-      .then(({ listen }) => listen('check://ended', () => setView('overview')))
-      .then(
-        (unlisten) => (disposed ? unlisten() : (off = unlisten)),
-        () => {
-          // Browser preview and the mock backend have no Tauri event bridge.
-        },
-      )
+    subscribe('check://ended', () => setView('overview')).then(
+      (unlisten) => (disposed ? unlisten() : (off = unlisten)),
+      () => {
+        // Browser preview and the mock backend have no Tauri event bridge.
+      },
+    )
     return () => {
       disposed = true
       off?.()

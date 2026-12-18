@@ -310,8 +310,7 @@ export function useCorrectionStage() {
     let unlisten: (() => void) | undefined
     void (async () => {
       try {
-        const { listen } = await import('@tauri-apps/api/event')
-        const off = await listen('correction://changed', () => {
+        const off = await api.subscribe('correction://changed', () => {
           generation.current += 1
           void load()
         })

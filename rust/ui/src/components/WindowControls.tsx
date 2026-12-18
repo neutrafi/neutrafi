@@ -1,7 +1,7 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useOptionalAppearance } from '@/components/AppearanceProvider'
-import { invokeReal, isTauri } from '@/lib/api'
+import { call, isTauri, subscribe } from '@/lib/api'
 import {
   headerInsets,
   previewChromeState,
@@ -139,7 +139,7 @@ export function WindowControls() {
   useLayoutEffect(() => {
     if (!isTauri || frame !== 'win') return
     if (!snapActive) {
-      void invokeReal('snap_picker_set_rect', { rect: null }).catch(() => {})
+      void call('snap_picker_set_rect', { rect: null }).catch(() => {})
       return
     }
     let disposed = false
@@ -153,7 +153,7 @@ export function WindowControls() {
       const key = `${rect.x},${rect.y},${rect.width},${rect.height}`
       if (key === last) return
       last = key
-      void invokeReal('snap_picker_set_rect', { rect }).catch(() => {})
+      void call('snap_picker_set_rect', { rect }).catch(() => {})
     }
     update()
     let observer: ResizeObserver | null = null
@@ -171,7 +171,7 @@ export function WindowControls() {
       cancelAnimationFrame(frameId)
       window.removeEventListener('resize', onResize)
       observer?.disconnect()
-      void invokeReal('snap_picker_set_rect', { rect: null }).catch(() => {})
+      void call('snap_picker_set_rect', { rect: null }).catch(() => {})
     }
   }, [frame, snapActive, chrome])
 
@@ -179,15 +179,10 @@ export function WindowControls() {
     if (!snapActive) return
     let disposed = false
     let unlisten: (() => void) | null = null
-    void import('@tauri-apps/api/event')
-      .then(({ listen }) =>
-        listen<string>('window://snap-state', (event) => {
-          if (disposed) return
-          setSnapState(
-            event.payload === 'hover' || event.payload === 'pressed' ? event.payload : 'idle',
-          )
-        }),
-      )
+    void subscribe<string>('window://snap-state', (payload) => {
+      if (disposed) return
+      setSnapState(payload === 'hover' || payload === 'pressed' ? payload : 'idle')
+    })
       .then((off) => {
         if (disposed) {
           off()

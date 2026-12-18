@@ -71,9 +71,8 @@ export function useCheck() {
     const offs: Array<() => void> = []
     void (async () => {
       try {
-        const { listen } = await import('@tauri-apps/api/event')
         for (const event of ['check://changed', 'audio://changed']) {
-          const off = await listen(event, () => void refresh())
+          const off = await api.subscribe(event, () => void refresh())
           if (disposed) off()
           else offs.push(off)
         }

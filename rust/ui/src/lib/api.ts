@@ -1,4 +1,3 @@
-import { invoke } from '@tauri-apps/api/core'
 import { isTauri, transport } from './transport'
 import type {
   AudioStatus,
@@ -72,18 +71,6 @@ export async function call<T>(command: string, args?: Record<string, unknown>): 
 /** Subscribe to a backend event; the browser mock never emits one. */
 export const subscribe = <T>(event: string, onEvent: (payload: T) => void) =>
   transport.listen<T>(event, onEvent)
-
-/**
- * Invoke a Tauri command directly. Only callers that already checked
- * `isTauri` and provide their own browser fallback should use this.
- */
-export async function invokeReal<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  try {
-    return await invoke<T>(command, args)
-  } catch (error) {
-    throw normalizeError(error)
-  }
-}
 
 export const getState = (): Promise<UiState> => call<UiState>('get_state')
 

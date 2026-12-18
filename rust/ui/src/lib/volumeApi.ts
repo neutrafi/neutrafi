@@ -1,4 +1,4 @@
-import { invokeReal, isTauri } from './api'
+import { call, subscribe } from './api'
 
 /** Payload of `volume://changed`: the active output after any volume change. */
 export interface VolumeChange {
@@ -26,10 +26,8 @@ const OSD_FADE_EVENT = 'volume://fade'
 
 /** Subscribe to the OSD fade start. */
 export async function subscribeOsdFade(onFade: () => void): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen(OSD_FADE_EVENT, () => onFade())
+    return await subscribe(OSD_FADE_EVENT, () => onFade())
   } catch {
     return () => {}
   }
@@ -39,31 +37,23 @@ export async function subscribeOsdFade(onFade: () => void): Promise<() => void> 
 export async function subscribeVolumeChanges(
   onChange: (change: VolumeChange) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen<VolumeChange>(VOLUME_EVENT, (event) => onChange(event.payload))
+    return await subscribe<VolumeChange>(VOLUME_EVENT, onChange)
   } catch {
     return () => {}
   }
 }
 
 export async function getVolume(): Promise<VolumeChange | null> {
-  if (!isTauri) return null
-  return invokeReal<VolumeChange>('volume_get')
+  return call<VolumeChange | null>('volume_get')
 }
 
-let mockEnabled = true
-
 export async function getMediaKeysStatus(): Promise<MediaKeysStatus> {
-  if (isTauri) return invokeReal<MediaKeysStatus>('media_keys_status')
-  return { enabled: mockEnabled, trusted: false, active: false, platform: 'browser' }
+  return call<MediaKeysStatus>('media_keys_status')
 }
 
 export async function setMediaKeysEnabled(enabled: boolean): Promise<MediaKeysStatus> {
-  if (isTauri) return invokeReal<MediaKeysStatus>('media_keys_set_enabled', { enabled })
-  mockEnabled = enabled
-  return getMediaKeysStatus()
+  return call<MediaKeysStatus>('media_keys_set_enabled', { enabled })
 }
 
 /** Label for the volume path shown in the OSD. */

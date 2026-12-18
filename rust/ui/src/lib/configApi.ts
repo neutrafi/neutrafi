@@ -1,4 +1,4 @@
-import { call, isTauri } from './api'
+import { call, subscribe } from './api'
 import type { ConfigSnapshot } from './configTypes'
 
 const CONFIG_EVENT = 'config://changed'
@@ -25,10 +25,8 @@ export function openConfigFile(): Promise<void> {
 export async function subscribeConfigChanges(
   onChange: (snapshot: ConfigSnapshot) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen<ConfigSnapshot>(CONFIG_EVENT, (event) => onChange(event.payload))
+    return await subscribe<ConfigSnapshot>(CONFIG_EVENT, onChange)
   } catch {
     return () => {}
   }

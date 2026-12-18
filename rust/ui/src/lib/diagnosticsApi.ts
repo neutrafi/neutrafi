@@ -3,8 +3,7 @@
  * `apps/desktop/src/diagnostics_commands.rs`; in a browser the mock backend in
  * `mock.ts` answers with the same shapes.
  */
-import { invokeReal, isTauri } from './api'
-import { mockInvoke } from './mock'
+import { call } from './api'
 
 export type CheckStatus = 'pass' | 'fail' | 'skipped' | 'notRun'
 
@@ -147,7 +146,7 @@ export interface ReportPathSuggestion {
 }
 
 function run<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return isTauri ? invokeReal<T>(command, args) : mockInvoke<T>(command, args)
+  return call<T>(command, args)
 }
 
 export const diagnosticsDevices = (writeTest: boolean) =>

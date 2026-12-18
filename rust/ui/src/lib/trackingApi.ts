@@ -7,9 +7,7 @@
  * the wizard stays usable. Positions only guide the user: nothing here
  * weights or selects captures.
  */
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { isTauri } from './api'
+import { call, subscribe } from './api'
 
 /** Tracking state of the live dot, matching `nf_remote_proto::Tracking`. */
 export type TrackingState = 'ok' | 'searching' | 'lost'
@@ -68,9 +66,8 @@ export async function trackingStart(
   outputPair = 0,
   wired: WiredMic | null = null,
 ): Promise<void> {
-  if (!isTauri) return
   if (wired) {
-    await invoke('room_tracking_start_wired', {
+    await call('room_tracking_start_wired', {
       request: {
         ...wired,
         speakerHeightM: speakerHeightM ?? null,
@@ -81,7 +78,7 @@ export async function trackingStart(
     })
     return
   }
-  await invoke('room_tracking_start', {
+  await call('room_tracking_start', {
     speakerHeightM: speakerHeightM ?? null,
     earHeightM: earHeightM ?? null,
     swapped,
@@ -91,14 +88,12 @@ export async function trackingStart(
 
 /** Record a hold at a speaker's grille: 0 left, 1 right. */
 export async function trackingHold(speaker: 0 | 1): Promise<void> {
-  if (!isTauri) return
-  await invoke('room_tracking_hold', { speaker })
+  await call('room_tracking_hold', { speaker })
 }
 
 /** Stop live locating: the clicks, the mic stream and the phone's dot. */
 export async function trackingStop(): Promise<void> {
-  if (!isTauri) return
-  await invoke('room_tracking_stop')
+  await call('room_tracking_stop')
 }
 
 /**
@@ -106,7 +101,5 @@ export async function trackingStop(): Promise<void> {
  * function; in browser mode the callback never fires.
  */
 export async function onTracking(cb: (notice: TrackingNotice) => void): Promise<() => void> {
-  if (!isTauri) return () => undefined
-  const unlisten = await listen<TrackingNotice>('room://tracking', (event) => cb(event.payload))
-  return unlisten
+  return subscribe<TrackingNotice>('room://tracking', cb)
 }

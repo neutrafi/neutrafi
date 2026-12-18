@@ -1,6 +1,5 @@
-import * as api from '@/lib/api'
-import { invokeReal, isTauri } from '@/lib/api'
-import { navigateTo, type SettingsSectionId } from '@/onboarding/navigation'
+import { call, subscribe } from '@/lib/api'
+import type { SettingsSectionId } from '@/onboarding/navigation'
 import type { AppTabId } from '@/components/TabBar'
 
 /**
@@ -22,7 +21,7 @@ export const TRAY_EVENTS = {
 
 /** Hide the popover (Esc, close button). */
 export async function hidePopover(): Promise<void> {
-  if (isTauri) await invokeReal<void>('tray_popover_hide')
+  await call<void>('tray_popover_hide')
 }
 
 /** Show the main window, optionally on a tab and route (Open Neutrafi, Settings, Verify). */
@@ -31,15 +30,11 @@ export async function openMain(
   section?: SettingsSectionId,
   path?: string,
 ): Promise<void> {
-  if (isTauri) {
-    await invokeReal<void>('tray_open_main', {
-      tab: tab ?? null,
-      section: section ?? null,
-      path: path ?? null,
-    })
-    return
-  }
-  if (tab) navigateTo(tab, section, path)
+  await call<void>('tray_open_main', {
+    tab: tab ?? null,
+    section: section ?? null,
+    path: path ?? null,
+  })
 }
 
 /**
@@ -47,12 +42,7 @@ export async function openMain(
  * correction, then tells the main window, so both stay on the same profile.
  */
 export async function applyProfile(id: string): Promise<void> {
-  if (isTauri) {
-    await invokeReal<void>('tray_apply_profile', { id })
-    return
-  }
-  await api.profileActivate(id)
-  await api.correctionApplyProfile(id)
+  await call<void>('tray_apply_profile', { id })
 }
 
 /** Listen to a desktop event; resolves to an unsubscribe function. */
@@ -60,10 +50,8 @@ export async function onTrayEvent<T = unknown>(
   event: string,
   handler: (payload: T) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
   try {
-    const { listen } = await import('@tauri-apps/api/event')
-    return await listen<T>(event, (message) => handler(message.payload))
+    return await subscribe<T>(event, handler)
   } catch {
     return () => {}
   }

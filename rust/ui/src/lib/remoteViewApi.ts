@@ -1,6 +1,4 @@
-import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import { isTauri } from './api'
+import { call, subscribe } from './api'
 
 /** Survey screens the phone can show (protocol v1.3 `remote_view.view`). */
 export type RemoteViewId =
@@ -54,19 +52,16 @@ export async function remoteViewPublish(
   actions: RemoteActionId[],
   data: Record<string, unknown> = {},
 ): Promise<void> {
-  if (!isTauri) return
-  await invoke('remote_view_publish', { view, actions, data })
+  await call('remote_view_publish', { view, actions, data })
 }
 
 export async function remoteViewClear(): Promise<void> {
-  if (!isTauri) return
-  await invoke('remote_view_clear')
+  await call('remote_view_clear')
 }
 
 /** Listen for actions the phone picks; returns the unsubscribe function. */
 export async function onRemoteAction(
   handler: (notice: RemoteActionNotice) => void,
 ): Promise<() => void> {
-  if (!isTauri) return () => {}
-  return listen<RemoteActionNotice>(REMOTE_ACTION_EVENT, (event) => handler(event.payload))
+  return subscribe<RemoteActionNotice>(REMOTE_ACTION_EVENT, handler)
 }

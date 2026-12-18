@@ -65,8 +65,7 @@ export function useSystemAudio() {
     // emits this event after every change so all surfaces converge.
     void (async () => {
       try {
-        const { listen } = await import('@tauri-apps/api/event')
-        await listen('audio://changed', () => void refreshStatus())
+        await api.subscribe('audio://changed', () => void refreshStatus())
       } catch {
         // Browser preview and the mock backend have no Tauri event bridge.
       }
