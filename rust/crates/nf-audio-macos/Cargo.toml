@@ -6,6 +6,7 @@ license = "AGPL-3.0-only"
 description = "Minimal live macOS Core Audio tap backend and room-measurement backend for Neutrafi"
 
 [dependencies]
+tracing.workspace = true
 thiserror.workspace = true
 
 # The crate body is `cfg(target_os = "macos")`, so these are only used there.

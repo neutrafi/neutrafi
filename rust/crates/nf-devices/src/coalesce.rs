@@ -124,7 +124,7 @@ fn write_pending<S: CoalesceSink + ?Sized>(sink: &S, pending: &mut BTreeMap<Stri
             // The command layer pre-validates writability, so a failure here
             // is a device that disappeared between the click and the worker.
             // Do not retry: the next event or a device refresh will follow.
-            eprintln!("coalesced volume write for `{key}` failed: {error}");
+            tracing::warn!("coalesced volume write for `{key}` failed: {error}");
         }
     }
 }

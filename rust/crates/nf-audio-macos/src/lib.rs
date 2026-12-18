@@ -472,7 +472,7 @@ impl MacAudioSession {
                 Err(error) => {
                     // A process-list failure must not stop playback. The
                     // capability flag keeps the UI honest about exclusions.
-                    eprintln!("live tap: could not resolve exclusions: {error}");
+                    tracing::warn!("live tap: could not resolve exclusions: {error}");
                     TapPlan::default()
                 }
             }
@@ -512,7 +512,7 @@ impl MacAudioSession {
                 applied = Some(candidate);
                 break;
             }
-            eprintln!(
+            tracing::warn!(
                 "live tap: could not start with {} exclusions and {} app taps ({}); retrying with less",
                 candidate.excluded.len(),
                 candidate.apps.len(),
@@ -554,7 +554,7 @@ impl MacAudioSession {
                 )
             };
             if listener != 0 {
-                eprintln!(
+                tracing::warn!(
                     "live tap: process-list listener unavailable: {}",
                     last_error(&listener_err)
                 );
@@ -744,7 +744,7 @@ fn spawn_watcher(
                 let plan = match current_plan(&excluded_bundles()) {
                     Ok(plan) => plan,
                     Err(error) => {
-                        eprintln!("live tap: could not re-resolve exclusions: {error}");
+                        tracing::warn!("live tap: could not re-resolve exclusions: {error}");
                         continue;
                     }
                 };
@@ -781,10 +781,10 @@ fn spawn_watcher(
                         *lock(&info) = actual;
                         stage(&TapPlan::default());
                         last = TapPlan::default();
-                        eprintln!("live tap: rebuild fell back to an unfiltered tap");
+                        tracing::warn!("live tap: rebuild fell back to an unfiltered tap");
                     } else {
                         stage(&TapPlan::default());
-                        eprintln!("live tap: exclusion rebuild failed: {}", last_error(&err));
+                        tracing::warn!("live tap: exclusion rebuild failed: {}", last_error(&err));
                         break;
                     }
                 }
