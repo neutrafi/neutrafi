@@ -10,6 +10,7 @@ mod control_ipc;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
+mod redact;
 mod eq_library_commands;
 mod glass;
 mod host_commands;
