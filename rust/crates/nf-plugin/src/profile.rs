@@ -163,6 +163,11 @@ impl ProfileSelection {
     }
 
     /// Serialise to the compact JSON stored in the plugin state.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the selection holds only strings and enums, which
+    /// always serialise.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("a profile selection always serialises")
     }
@@ -255,6 +260,11 @@ impl ProfileStatus {
     }
 
     /// Compact JSON for a future editor or diagnostics dump.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: the status holds only plain values, which always
+    /// serialise.
     pub fn to_json(&self) -> String {
         serde_json::to_string(self).expect("a profile status always serialises")
     }
@@ -420,9 +430,8 @@ pub fn validate_profile_id(id: &str) -> Result<(), ProfileLoadError> {
 /// corrupt document cannot be selected and then fail silently. This runs on
 /// the profile worker or the editor GUI thread, never in `process()`.
 pub fn list_profiles(profiles_dir: &Path) -> Vec<ProfileListEntry> {
-    let entries = match std::fs::read_dir(profiles_dir) {
-        Ok(entries) => entries,
-        Err(_) => return Vec::new(),
+    let Ok(entries) = std::fs::read_dir(profiles_dir) else {
+        return Vec::new();
     };
 
     let mut profiles = Vec::new();
