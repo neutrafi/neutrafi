@@ -32,6 +32,7 @@ mod macos;
 #[cfg(test)]
 mod fake;
 
+use crate::audio_callback::AudioCallbackGuard;
 use crate::measurement::diagnostics::{
     amplitude_dbfs, assess, CaptureDiagnostics, MAX_NOISE_FLOOR_DBFS,
 };
@@ -217,6 +218,7 @@ pub unsafe extern "C" fn nf_measure_render_output(
     let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
     // A panic must not unwind into Objective-C. Silence is the neutral output.
     let finished = catch_unwind(AssertUnwindSafe(|| {
+        let _audio = AudioCallbackGuard::enter();
         #[cfg(test)]
         crate::fail_point::hit();
         render_output(
@@ -274,6 +276,7 @@ pub unsafe extern "C" fn nf_measure_render_loop(
     };
     // A panic must not unwind into Objective-C. Silence is the neutral output.
     let finished = catch_unwind(AssertUnwindSafe(|| {
+        let _audio = AudioCallbackGuard::enter();
         #[cfg(test)]
         crate::fail_point::hit();
         render_loop(

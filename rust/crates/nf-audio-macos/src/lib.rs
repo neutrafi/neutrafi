@@ -30,12 +30,14 @@
 
 pub mod app_mix;
 mod app_taps;
+mod audio_callback;
 mod group;
 pub mod measurement;
 mod tap;
 
 pub use app_mix::MAX_APP_TAPS;
 pub use app_taps::{AppControls, AppLevel};
+pub use audio_callback::in_audio_callback;
 pub use group::{group_playing, GroupDestination, GroupError, GroupSession};
 pub use measurement::{
     default_output_uid, level_check, level_check_with, list_input_devices, output_channel_count,
@@ -53,6 +55,7 @@ pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 
 use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList, InputStream};
 use app_taps::TapPlan;
+use audio_callback::AudioCallbackGuard;
 
 use std::collections::BTreeSet;
 use std::ffi::{c_char, c_void, CStr};
@@ -142,7 +145,11 @@ fn run_guarded(faulted: &AtomicBool, body: impl FnOnce()) -> bool {
     if faulted.load(Ordering::Relaxed) {
         return false;
     }
-    let finished = catch_unwind(AssertUnwindSafe(body)).is_ok();
+    let finished = catch_unwind(AssertUnwindSafe(|| {
+        let _audio = AudioCallbackGuard::enter();
+        body()
+    }))
+    .is_ok();
     if !finished {
         faulted.store(true, Ordering::Relaxed);
     }
@@ -707,6 +714,7 @@ unsafe extern "C" fn process_list_changed(ctx: *mut c_void) {
     // A panic must not unwind into Core Audio. Dropping the wake-up is safe:
     // the watcher also wakes on its own timer.
     let _ = catch_unwind(AssertUnwindSafe(|| {
+        let _audio = AudioCallbackGuard::enter();
         // SAFETY: `ctx` is the `Sender` leaked by `Box::into_raw` when the
         // listener started; that allocation is never freed, so the pointer stays valid.
         let sender = unsafe { &*ctx.cast::<Sender<()>>() };

@@ -7,6 +7,7 @@ use super::{
     CapturePlan, CaptureSink, InputDevice, MeasureError, MeasurementBackend, PermissionStatus,
     TransportType,
 };
+use crate::audio_callback::AudioCallbackGuard;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -350,6 +351,7 @@ unsafe extern "C" fn capture_sink_callback(ctx: *mut c_void, frames: *const f32,
     }
     // A panic must not unwind into Objective-C. Dropping this block is safe.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _audio = AudioCallbackGuard::enter();
         // SAFETY: `ctx` is an `Arc<CaptureSink>` pointer held alive by the backend
         // and the session for the whole capture, and `frames` holds `count` frames.
         let (sink, samples) = unsafe {

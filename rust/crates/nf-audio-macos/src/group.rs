@@ -21,6 +21,7 @@
 //! rate or the default output), there is no delay alignment between devices,
 //! and drift compensation resamples the non-master devices.
 
+use crate::audio_callback::AudioCallbackGuard;
 use crate::{
     excluded_bundles, exclusions_supported, last_error, resolve_bundles, LiveInfo, StereoProcessor,
     ACTIVE,
@@ -517,6 +518,7 @@ impl GroupRenderer {
     fn render_guarded(&mut self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
         let finished = !self.panicked.load(Ordering::Relaxed)
             && catch_unwind(AssertUnwindSafe(|| {
+                let _audio = AudioCallbackGuard::enter();
                 #[cfg(test)]
                 crate::fail_point::hit();
                 self.render(inputs, outputs)
