@@ -115,6 +115,39 @@ export interface SurveyEngineOptions {
   refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
 }
 
+/** The busy states the mock engine simulates on a timer. */
+type SimulatedBusy = 'analysis' | 'verify' | 'level' | 'capture' | 'design'
+
+/**
+ * What each simulated run shows while it ticks, and the action that ends it.
+ * Adding a run means adding a row here and calling `run` with its key.
+ */
+const SIMULATED_RUNS: Record<
+  SimulatedBusy,
+  { progress: (progress: number) => SurveyAction; done: SurveyAction }
+> = {
+  analysis: {
+    progress: (progress) => ({ type: 'analysisProgress', progress }),
+    done: { type: 'analysisDone' },
+  },
+  verify: {
+    progress: (progress) => ({ type: 'verifyProgress', progress }),
+    done: { type: 'verifyDone' },
+  },
+  level: {
+    progress: (progress) => ({ type: 'busy', busy: 'level', progress }),
+    done: { type: 'levelDone' },
+  },
+  capture: {
+    progress: (progress) => ({ type: 'captureProgress', progress }),
+    done: { type: 'captureDone' },
+  },
+  design: {
+    progress: (progress) => ({ type: 'designProgress', progress }),
+    done: { type: 'designDone' },
+  },
+}
+
 /**
  * Deterministic mock implementation. Every simulated run advances a progress
  * value on a timer, then resolves into the same state the real engine will
@@ -159,22 +192,20 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       levelTimer = null
     }
   }
-  const run = (
-    busy: Exclude<SurveyBusy, null>,
-    done: () => void,
-    progressAction: (progress: number) => SurveyAction,
-  ) =>
+  /** Advance a simulated run: `ticks` progress steps, then its done action. */
+  const run = (busy: SimulatedBusy) =>
     new Promise<void>((resolve) => {
+      const script = SIMULATED_RUNS[busy]
       clearTimer()
       commit({ type: 'busy', busy, progress: 0 })
       let step = 0
       timer = setInterval(() => {
         step += 1
         const progress = Math.round((step / ticks) * 100)
-        commit(progressAction(progress))
+        commit(script.progress(progress))
         if (step >= ticks) {
           clearTimer()
-          done()
+          commit(script.done)
           emit()
           resolve()
         }
@@ -202,11 +233,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     })
   const analyzeWithProvider = () => {
     if (!providers?.analyze) {
-      return run(
-        'analysis',
-        () => commit({ type: 'analysisDone' }),
-        (progress) => ({ type: 'analysisProgress', progress }),
-      )
+      return run('analysis')
     }
     return runProvider(
       'analysis',
@@ -295,11 +322,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       return Promise.resolve()
     }
     if (!providers?.verify) {
-      return run(
-        'verify',
-        () => commit({ type: 'verifyDone' }),
-        (progress) => ({ type: 'verifyProgress', progress }),
-      )
+      return run('verify')
     }
     return runMeasured(
       'verify',
@@ -309,11 +332,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   }
   const levelTask = () => {
     if (!providers?.levelCheck) {
-      return run(
-        'level',
-        () => commit({ type: 'levelDone' }),
-        (progress) => ({ type: 'busy', busy: 'level', progress }),
-      )
+      return run('level')
     }
     return runMeasured(
       'level',
@@ -375,11 +394,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       : suggestedPoint(state)
     if (!point) return Promise.resolve()
     if (!providers?.capture) {
-      return run(
-        'capture',
-        () => commit({ type: 'captureDone' }),
-        (progress) => ({ type: 'captureProgress', progress }),
-      )
+      return run('capture')
     }
     const pending = requiredChannels(state).filter(
       (channel) => (!onlyChannel || channel === onlyChannel) && !pointChannelDone(point, channel),
@@ -723,11 +738,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
     designCorrection() {
       if (!providers?.design) {
-        return run(
-          'design',
-          () => commit({ type: 'designDone' }),
-          (progress) => ({ type: 'designProgress', progress }),
-        )
+        return run('design')
       }
       const design = (): Promise<void> => {
         const draft = state.draft
