@@ -51,6 +51,8 @@ nf-room = { path = "crates/nf-room" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
+# nf-correction's loom model check builds with RUSTFLAGS="--cfg loom".
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(loom)'] }
 
 # CI runs `cargo clippy -- -D warnings`, so these warnings fail the build.
 [workspace.lints.clippy]
