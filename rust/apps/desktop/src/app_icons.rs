@@ -637,6 +637,9 @@ mod windows_lookup {
     impl Drop for Handle {
         fn drop(&mut self) {
             if !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE {
+                // SAFETY: `self.0` is non-null and not INVALID_HANDLE_VALUE, checked just above.
+                // Handle only wraps handles this module opened itself (the snapshot and the process
+                // handle), so this is the single close.
                 unsafe { CloseHandle(self.0) };
             }
         }
@@ -646,6 +649,9 @@ mod windows_lookup {
     impl Drop for Bitmap {
         fn drop(&mut self) {
             if !self.0.is_null() {
+                // SAFETY: `self.0` is non-null, checked just above. It is an HBITMAP that
+                // GetIconInfo handed to the caller, which must delete it, and Bitmap wraps only
+                // those, so each bitmap is deleted once.
                 unsafe { DeleteObject(self.0) };
             }
         }
@@ -781,6 +787,10 @@ mod windows_lookup {
     }
 
     pub fn live_icon(identifier: &str) -> Option<Vec<u8>> {
+        // SAFETY: neither call has a precondition beyond the Win32 contracts documented on them.
+        // process_image_path returns an owned Vec<u16> and no handle escapes. program_icon_png
+        // copies that path into its own NUL-terminated buffer before passing a pointer to
+        // PrivateExtractIconsW.
         unsafe {
             let path = process_image_path(identifier)?;
             program_icon_png(&path)

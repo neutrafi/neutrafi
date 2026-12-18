@@ -54,6 +54,8 @@ pub fn default_path() -> io::Result<PathBuf> {
 pub fn default_path_for(kind: &str) -> io::Result<PathBuf> {
     let mut username = [0u16; 257];
     let mut len = username.len() as u32;
+    // SAFETY: `username` is 257 UTF-16 units and `len` is set to that size, which GetUserNameW
+    // requires as lpnSize. On success `len` counts the NUL, so `username[..len - 1]` is in bounds.
     if unsafe { GetUserNameW(username.as_mut_ptr(), &mut len) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -71,6 +73,9 @@ pub fn default_path_for(kind: &str) -> io::Result<PathBuf> {
 struct SecurityDescriptor(*mut core::ffi::c_void);
 impl Drop for SecurityDescriptor {
     fn drop(&mut self) {
+        // SAFETY: `self.0` is the LocalAlloc'd descriptor returned by
+        // ConvertStringSecurityDescriptorToSecurityDescriptorW. It is freed exactly once, here, and
+        // the struct is never used afterwards.
         unsafe {
             LocalFree(self.0);
         }
@@ -78,6 +83,11 @@ impl Drop for SecurityDescriptor {
 }
 
 fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> io::Result<Vec<usize>> {
+    // SAFETY: `process` is a process handle the caller provides, valid for the call.
+    // OpenProcessToken writes a token handle that is wrapped in OwnedHandle only on success.
+    // GetTokenInformation's size query takes a null buffer, as documented. `storage` is
+    // usize-aligned and sized from that query, so the second call's TOKEN_USER and SID data fit.
+    // The Vec owns that memory.
     unsafe {
         let mut token = null_mut();
         if OpenProcessToken(process, TOKEN_QUERY, &mut token) == 0 {
@@ -105,6 +115,11 @@ fn token_user(process: windows_sys::Win32::Foundation::HANDLE) -> io::Result<Vec
 }
 
 fn user_security() -> io::Result<SecurityDescriptor> {
+    // SAFETY: GetCurrentProcess is a pseudo-handle. `storage` (from token_user) starts with a
+    // TOKEN_USER, which is usize-aligned, and owns the SID that `user.User.Sid` points to, so both
+    // stay valid for the function. The SID string is LocalAlloc'd and NUL-terminated; it is read up
+    // to that NUL, copied into a String, and freed with LocalFree once. The SDDL buffer is
+    // NUL-terminated and alive for the call.
     unsafe {
         let storage = token_user(GetCurrentProcess())?;
         let user = &*(storage.as_ptr().cast::<TOKEN_USER>());
@@ -144,6 +159,9 @@ pub fn listen(path: &Path, first: bool) -> io::Result<File> {
         lpSecurityDescriptor: descriptor.0,
         bInheritHandle: 0,
     };
+    // SAFETY: `name` is a NUL-terminated pipe name checked by `wide`, and `attributes` points to a
+    // SECURITY_ATTRIBUTES whose descriptor is alive (`descriptor` lives until this function
+    // returns). CreateNamedPipeW copies the descriptor during the call. Handle checks follow below.
     let handle = unsafe {
         CreateNamedPipeW(
             name.as_ptr(),
@@ -164,10 +182,15 @@ pub fn listen(path: &Path, first: bool) -> io::Result<File> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: `handle` is not INVALID_HANDLE_VALUE (checked above), so it is a valid handle that
+    // nothing else owns. File takes ownership and closes it once.
     Ok(unsafe { File::from_raw_handle(handle) })
 }
 
 pub fn accept(file: &File) -> io::Result<bool> {
+    // SAFETY: `file.as_raw_handle()` is a live pipe handle, and the file outlives the call. The
+    // pipe is in PIPE_NOWAIT mode, so ConnectNamedPipe returns at once; a null OVERLAPPED is valid
+    // for a non-overlapped handle.
     if unsafe { ConnectNamedPipe(file.as_raw_handle(), null_mut()) } != 0 {
         return Ok(true);
     }
@@ -181,6 +204,9 @@ pub fn accept(file: &File) -> io::Result<bool> {
 
 pub fn connect(path: &Path) -> io::Result<PipeStream> {
     let name = wide(path)?;
+    // SAFETY: `name` is a NUL-terminated pipe name that lives for the call. The null security
+    // attributes and null template handle are documented as allowed for OPEN_EXISTING. The result
+    // is checked against INVALID_HANDLE_VALUE below.
     let handle = unsafe {
         CreateFileW(
             name.as_ptr(),
@@ -195,8 +221,14 @@ pub fn connect(path: &Path) -> io::Result<PipeStream> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: the handle was checked against INVALID_HANDLE_VALUE above, so it is valid and owned
+    // only here. File closes it once.
     let file = unsafe { File::from_raw_handle(handle) };
     // A different local user could pre-create the pipe before the desktop starts.
+    // SAFETY: `file` is a live pipe handle. GetNamedPipeServerProcessId writes one pid through
+    // `&mut pid`. A null OpenProcess result is rejected before OwnedHandle takes ownership. Both
+    // token_user buffers live until the end of the block, so the SIDs that EqualSid compares stay
+    // valid.
     unsafe {
         let mut pid = 0;
         if GetNamedPipeServerProcessId(file.as_raw_handle(), &mut pid) == 0 {
@@ -219,6 +251,9 @@ pub fn connect(path: &Path) -> io::Result<PipeStream> {
         }
     }
     let mode = PIPE_NOWAIT;
+    // SAFETY: `file` is a live pipe handle. `mode` is a u32 that lives for the call. The null
+    // collection-count and timeout pointers are documented as optional. The mode sets only
+    // PIPE_NOWAIT, so the read mode stays byte.
     if unsafe { SetNamedPipeHandleState(file.as_raw_handle(), &mode, null(), null()) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -257,6 +292,9 @@ impl Read for PipeStream {
         }
         if self.ready == 0 {
             let mut available = 0;
+            // SAFETY: `self.file` is live. PeekNamedPipe with a null buffer and size 0 only reports
+            // the available byte count, as documented. `available` is a live out-parameter.
+            // ERROR_BROKEN_PIPE means the peer closed, and it is reported as EOF.
             if unsafe {
                 PeekNamedPipe(
                     self.file.as_raw_handle(),
@@ -406,6 +444,7 @@ mod tests {
         let path = PathBuf::from(format!(
             r"\\.\pipe\neutrafi-plugin-test-{}-{}",
             std::process::id(),
+            // SAFETY: GetCurrentThreadId takes no arguments and cannot fail.
             unsafe { GetCurrentThreadId() }
         ));
         let listener = listen(&path, true).expect("listen");
@@ -435,6 +474,10 @@ mod tests {
             AclSizeInformation, EqualSid, GetAce, GetAclInformation, GetSecurityDescriptorDacl,
             ACCESS_ALLOWED_ACE, ACL_SIZE_INFORMATION,
         };
+        // SAFETY: test only. `descriptor` owns the security descriptor, and every pointer below
+        // (the DACL, the ACL, the ACE) points into it, so they stay valid until the end of this
+        // block. `token` is wrapped in OwnedHandle only after OpenProcessToken succeeds. `storage`
+        // owns the TOKEN_USER and its SID. The SID inside an ACCESS_ALLOWED_ACE starts at SidStart.
         unsafe {
             let descriptor = user_security().expect("security descriptor");
             let mut present = 0;

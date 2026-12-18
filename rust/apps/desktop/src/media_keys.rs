@@ -433,6 +433,9 @@ mod platform {
 
     unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code == HC_ACTION as i32 {
+            // SAFETY: this runs only for HC_ACTION under WH_KEYBOARD_LL, where Windows passes
+            // lparam as a KBDLLHOOKSTRUCT that is valid for the duration of this call. The
+            // reference does not outlive the call.
             let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
             let key = match info.vkCode {
                 0xAF => Some(Key::Up),   // VK_VOLUME_UP
@@ -444,6 +447,9 @@ mod platform {
                 let down = wparam == WM_KEYDOWN as WPARAM || wparam == WM_SYSKEYDOWN as WPARAM;
                 // Windows has no repeat flag here: a key-down while held is a repeat.
                 let repeat = down && held_key() == Some(key);
+                // SAFETY: GetAsyncKeyState takes only a virtual-key code and returns a state word;
+                // it touches no memory of ours. Both calls below (VK_MENU, VK_SHIFT) are of this
+                // kind.
                 let fine =
                     super::fine_from_state(unsafe { GetAsyncKeyState(VK_MENU as i32) }, unsafe {
                         GetAsyncKeyState(VK_SHIFT as i32)
@@ -453,6 +459,9 @@ mod platform {
                 }
             }
         }
+        // SAFETY: called from within the hook procedure with the hook's own arguments, as
+        // CallNextHookEx requires. Windows ignores the hook-handle argument, so passing null is
+        // allowed.
         unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
     }
 
@@ -465,6 +474,12 @@ mod platform {
     }
 
     pub fn start() -> Option<std::thread::JoinHandle<()>> {
+        // SAFETY: everything in this closure runs on the thread that owns the hook, because
+        // SetWindowsHookExW and UnhookWindowsHookEx must match a message loop on one thread.
+        // GetModuleHandleW(NULL) names the executable, which contains `hook`. A null handle from
+        // SetWindowsHookExW is returned before anything else is done with it. The handle is
+        // unhooked exactly once, after the loop ends. `message` is a zeroed MSG that GetMessageW
+        // fills.
         std::thread::Builder::new()
             .name("neutrafi-volume-key-hook".into())
             .spawn(|| unsafe {
@@ -486,6 +501,10 @@ mod platform {
     pub fn stop() {
         let thread = THREAD.load(Ordering::Relaxed);
         if thread != 0 {
+            // SAFETY: PostThreadMessageW takes two integers and no pointers. The thread id is only
+            // meaningful while the hook thread is running its loop. THREAD is cleared after the
+            // loop, but not atomically with the thread exit, so an id read here can be stale and
+            // a recycled id could receive WM_QUIT.
             unsafe { PostThreadMessageW(thread, WM_QUIT, 0, 0) };
         }
     }

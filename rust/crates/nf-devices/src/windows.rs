@@ -85,6 +85,9 @@ struct Com(bool);
 
 impl Com {
     fn init() -> Self {
+        // SAFETY: CoInitializeEx takes no pointers and may be called on any thread. S_OK and
+        // S_FALSE each add a reference that `Com::drop` balances. The error RPC_E_CHANGED_MODE adds
+        // none, so the guard stores false and must not uninitialise.
         Self(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
     }
 }
@@ -92,6 +95,9 @@ impl Com {
 impl Drop for Com {
     fn drop(&mut self) {
         if self.0 {
+            // SAFETY: this guard holds a reference only when `init` succeeded on this thread.
+            // `with_enumerator` drops every COM object before the guard, so this is the balanced
+            // CoUninitialize.
             unsafe { CoUninitialize() };
         }
     }
@@ -103,6 +109,9 @@ fn with_enumerator<T>(
     body: impl FnOnce(&IMMDeviceEnumerator) -> Result<T, DeviceError>,
 ) -> Result<T, DeviceError> {
     let _com = Com::init();
+    // SAFETY: `_com` above initialised COM on this thread. CLSID MMDeviceEnumerator with IID
+    // IMMDeviceEnumerator is the documented pair. The returned interface is owned and released on
+    // drop.
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.map_err(os)?;
     body(&enumerator)
@@ -122,6 +131,8 @@ fn wide(uid: &str) -> Result<Vec<u16>, DeviceError> {
 fn render_device(enumerator: &IMMDeviceEnumerator, uid: &str) -> Result<IMMDevice, DeviceError> {
     let id = wide(uid)?;
     let not_found = || DeviceError::NotFound(uid.to_string());
+    // SAFETY: `id` is a NUL-terminated UTF-16 buffer that stays alive for the call, as GetDevice's
+    // LPCWSTR requires. A successful result is an owned IMMDevice, released on drop.
     let device = unsafe { enumerator.GetDevice(PCWSTR(id.as_ptr())) }.map_err(|error| {
         if error.code() == E_NOTFOUND {
             not_found()
@@ -129,6 +140,9 @@ fn render_device(enumerator: &IMMDeviceEnumerator, uid: &str) -> Result<IMMDevic
             os(error)
         }
     })?;
+    // SAFETY: `device` is a live IMMDevice. Every endpoint supports QueryInterface for IMMEndpoint,
+    // and GetDataFlow writes one EDataFlow through a valid out-pointer. The temporary IMMEndpoint
+    // is released in the closure.
     let flow = unsafe {
         device
             .cast::<IMMEndpoint>()
@@ -143,6 +157,9 @@ fn render_device(enumerator: &IMMDeviceEnumerator, uid: &str) -> Result<IMMDevic
 }
 
 fn device_id(device: &IMMDevice) -> windows::core::Result<String> {
+    // SAFETY: GetId returns a NUL-terminated string that the caller owns and must free with
+    // CoTaskMemFree. It is copied into a String first, then freed exactly once, and the slice is
+    // not used afterwards.
     unsafe {
         let raw = device.GetId()?;
         let id = String::from_utf16_lossy(raw.as_wide());
@@ -152,6 +169,9 @@ fn device_id(device: &IMMDevice) -> windows::core::Result<String> {
 }
 
 fn friendly_name(device: &IMMDevice) -> windows::core::Result<String> {
+    // SAFETY: OpenPropertyStore returns an owned IPropertyStore. GetValue fills a PROPVARIANT that
+    // PropVariantToBSTR only reads: it copies the text into a BSTR, which is converted to a String.
+    // PropVariantClear then frees `value`'s own allocation, after the copy is no longer needed.
     unsafe {
         let store = device.OpenPropertyStore(STGM_READ)?;
         let mut value = store.GetValue(&PKEY_Device_FriendlyName)?;
@@ -163,6 +183,9 @@ fn friendly_name(device: &IMMDevice) -> windows::core::Result<String> {
 
 /// Channel count and sample rate of the shared-mode mix format.
 fn mix_format(device: &IMMDevice) -> windows::core::Result<(u32, f64)> {
+    // SAFETY: `client` is an owned IAudioClient, released on drop. GetMixFormat returns a
+    // CoTaskMemAlloc'd WAVEFORMATEX that the caller must free. It is read unaligned as a plain
+    // struct, freed exactly once and not used after.
     unsafe {
         let client: IAudioClient = device.Activate(CLSCTX_ALL, None)?;
         let format = client.GetMixFormat()?;
@@ -173,10 +196,15 @@ fn mix_format(device: &IMMDevice) -> windows::core::Result<(u32, f64)> {
 }
 
 fn endpoint_volume(device: &IMMDevice) -> windows::core::Result<IAudioEndpointVolume> {
+    // SAFETY: Activate writes an owned IAudioEndpointVolume through its return value. `device` is
+    // borrowed and alive for the call. CLSCTX_ALL with no activation parameters is the documented
+    // form.
     unsafe { device.Activate(CLSCTX_ALL, None) }
 }
 
 fn read_volume(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceVolume> {
+    // SAFETY: `endpoint` is a live IAudioEndpointVolume on the MTA thread that activated it. The
+    // getters write one f32 or one u32 each through out-pointers owned by the wrapper.
     unsafe {
         let level = endpoint.GetMasterVolumeLevelScalar()?;
         let hardware = endpoint.QueryHardwareSupport()? & ENDPOINT_HARDWARE_SUPPORT_VOLUME != 0;
@@ -192,6 +220,8 @@ fn read_volume(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceV
 
 fn read_mute(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceMute> {
     Ok(DeviceMute {
+        // SAFETY: `endpoint` is a live IAudioEndpointVolume. GetMute writes one BOOL through an
+        // out-pointer owned by the wrapper.
         muted: unsafe { endpoint.GetMute() }?.as_bool(),
         writable: true,
     })
@@ -205,13 +235,21 @@ fn take_wide(raw: PWSTR) -> String {
     if raw.0.is_null() {
         return String::new();
     }
+    // SAFETY: `raw` is non-null, checked above. Per GetDisplayName's contract it points to a
+    // NUL-terminated string that stays valid until the CoTaskMemFree below. The slice is read only
+    // before that free.
     let text = unsafe { raw.as_wide() };
     let text = String::from_utf16_lossy(text);
+    // SAFETY: `raw` was returned by a COM call that transfers ownership of a CoTaskMemAlloc'd
+    // buffer to the caller, so it is freed exactly once here. The borrowed slice above is no longer
+    // used.
     unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
     text
 }
 
 fn session_display_name(control: &IAudioSessionControl) -> Option<String> {
+    // SAFETY: `control` is a live IAudioSessionControl. GetDisplayName returns an owned PWSTR, or
+    // fails and allocates nothing. take_wide takes ownership of a successful result.
     let raw = unsafe { control.GetDisplayName() }.ok()?;
     let text = take_wide(raw);
     let text = text.trim();
@@ -237,6 +275,12 @@ fn without_exe(file: &str) -> &str {
 
 fn file_description(path: &str) -> Option<String> {
     let path = utf16z(path);
+    // SAFETY: `path` and the keys are NUL-terminated buffers that live for their calls.
+    // GetFileVersionInfoW writes at most `size` bytes into `data`, which holds ceil(size/4) u32s,
+    // so the buffer is large enough. VerQueryValueW returns pointers into `data`, which is not
+    // changed here. The translation table is read as u32 pairs within the length reported (version
+    // resources are DWORD-aligned), and the description is read as at most `text_len` UTF-16 units,
+    // stopping at NUL. Null pointers are rejected before any read.
     unsafe {
         let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
         if size == 0 {
@@ -309,6 +353,8 @@ struct ProcessHandle(HANDLE);
 
 impl Drop for ProcessHandle {
     fn drop(&mut self) {
+        // SAFETY: the handle came from a successful OpenProcess. This Drop is its only close, so it
+        // is closed exactly once and never used after.
         unsafe {
             let _ = CloseHandle(self.0);
         }
@@ -316,10 +362,15 @@ impl Drop for ProcessHandle {
 }
 
 fn process_exe(pid: u32) -> Option<String> {
+    // SAFETY: OpenProcess takes no pointers and accepts any pid. Failure returns Err, which
+    // `.ok()?` turns into None. On success the handle is owned by ProcessHandle, which closes it.
     let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let handle = ProcessHandle(raw);
     let mut buffer = vec![0u16; 32768];
     let mut size = buffer.len() as u32;
+    // SAFETY: `handle` is open with PROCESS_QUERY_LIMITED_INFORMATION, which this query needs.
+    // `buffer` has 32768 units, and `size` is set to that capacity, as lpdwSize requires. On
+    // success `size` is the number of units written, so `buffer[..size]` is in bounds.
     unsafe {
         QueryFullProcessImageNameW(
             handle.0,
@@ -347,39 +398,59 @@ fn for_each_session(
     enumerator: &IMMDeviceEnumerator,
     mut visit: impl FnMut(&SessionInfo, &ISimpleAudioVolume) -> Result<(), DeviceError>,
 ) -> Result<(), DeviceError> {
+    // SAFETY: `enumerator` is live on this thread. EnumAudioEndpoints returns an owned collection.
+    // The collection, devices, managers, enumerators and sessions made in this function are
+    // released before it returns, and before the caller uninitialises COM.
     let collection =
         unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }.map_err(os)?;
+    // SAFETY: GetCount writes one u32 through an out-pointer on the live collection.
     let endpoint_count = unsafe { collection.GetCount() }.map_err(os)?;
     for endpoint_index in 0..endpoint_count {
+        // SAFETY: index is below the count from GetCount on the same collection. Item returns an
+        // owned IMMDevice, and a failure is skipped by the `let ... else`.
         let Ok(device) = (unsafe { collection.Item(endpoint_index) }) else {
             continue;
         };
+        // SAFETY: `device` is a live IMMDevice. Activate with CLSCTX_ALL and no activation
+        // parameters writes an owned IAudioSessionManager2. It is released at the end of this
+        // iteration.
         let Ok(manager) = (unsafe { device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) })
         else {
             continue;
         };
+        // SAFETY: `manager` is live. GetSessionEnumerator writes an owned enumerator through an
+        // out-pointer.
         let Ok(sessions) = (unsafe { manager.GetSessionEnumerator() }) else {
             continue;
         };
+        // SAFETY: `sessions` is live. GetCount writes one count through an out-pointer.
         let Ok(count) = (unsafe { sessions.GetCount() }) else {
             continue;
         };
         for session_index in 0..count {
+            // SAFETY: index is in 0..count from the same enumerator, so it is in range. GetSession
+            // returns an owned IAudioSessionControl.
             let Ok(control) = (unsafe { sessions.GetSession(session_index) }) else {
                 continue;
             };
             let Ok(control2) = control.cast::<IAudioSessionControl2>() else {
                 continue;
             };
+            // SAFETY: `control2` is a live IAudioSessionControl2 from QueryInterface above.
+            // IsSystemSoundsSession takes no pointers and returns an HRESULT.
             if unsafe { control2.IsSystemSoundsSession() } == S_OK {
                 continue;
             }
+            // SAFETY: `control` is live. GetState writes one AudioSessionState through an
+            // out-pointer.
             let Ok(state) = (unsafe { control.GetState() }) else {
                 continue;
             };
             if state == AudioSessionStateExpired {
                 continue;
             }
+            // SAFETY: `control2` is live. GetProcessId writes one u32 through an out-pointer. A
+            // zero pid or our own pid is skipped next.
             let Ok(pid) = (unsafe { control2.GetProcessId() }) else {
                 continue;
             };
@@ -392,6 +463,9 @@ fn for_each_session(
             let Some(identifier) = file_name(&path) else {
                 continue;
             };
+            // SAFETY: `control` is a live IAudioSessionControl. The meter comes from QueryInterface
+            // and its GetPeakValue (in the closure below) writes one f32 through an out-pointer. A
+            // failed cast or call falls back to 0.0.
             let peak = control
                 .cast::<IAudioMeterInformation>()
                 .ok()
@@ -400,9 +474,12 @@ fn for_each_session(
             let Ok(volume) = control.cast::<ISimpleAudioVolume>() else {
                 continue;
             };
+            // SAFETY: `control` gave us a live ISimpleAudioVolume (`volume`). GetMasterVolume
+            // writes one f32 through an out-pointer.
             let Ok(master) = (unsafe { volume.GetMasterVolume() }) else {
                 continue;
             };
+            // SAFETY: `volume` is live. GetMute writes one BOOL through an out-pointer.
             let Ok(muted) = (unsafe { volume.GetMute() }) else {
                 continue;
             };
@@ -425,6 +502,9 @@ fn for_each_session(
 }
 
 fn default_render_id(enumerator: &IMMDeviceEnumerator) -> Result<Option<String>, DeviceError> {
+    // SAFETY: `enumerator` is live on this thread. GetDefaultAudioEndpoint returns an owned
+    // IMMDevice, which device_id consumes. E_NOTFOUND (no default endpoint) is handled as None;
+    // other errors are propagated.
     match unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) } {
         Ok(device) => device_id(&device).map(Some).map_err(os),
         Err(error) if error.code() == E_NOTFOUND => Ok(None),
@@ -476,11 +556,16 @@ impl DeviceBackend for WindowsBackend {
     fn list_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
         with_enumerator(|enumerator| {
             let default = default_render_id(enumerator)?;
+            // SAFETY: `enumerator` is live on this thread. EnumAudioEndpoints returns an owned
+            // collection, released when this closure returns, before COM is uninitialised.
             let collection = unsafe { enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE) }
                 .map_err(os)?;
+            // SAFETY: GetCount writes one u32 through an out-pointer on the live collection.
             let count = unsafe { collection.GetCount() }.map_err(os)?;
             let mut devices = Vec::new();
             for index in 0..count {
+                // SAFETY: index is below the count from GetCount on the same collection. Item
+                // returns an owned IMMDevice, released at the end of this iteration.
                 let device = unsafe { collection.Item(index) }.map_err(os)?;
                 // An endpoint unplugged mid-enumeration fails here; skip it,
                 // the monitor reports the removal.
@@ -517,11 +602,20 @@ impl DeviceBackend for WindowsBackend {
         with_enumerator(|enumerator| {
             render_device(enumerator, uid)?;
             let id = wide(uid)?;
+            // SAFETY: CoCreateInstance uses the documented PolicyConfigClient CLSID with the
+            // IPolicyConfig IID named in the `let` type. Undocumented interface: the slot used
+            // below (13, SetDefaultEndpoint) matches the declared method order in the `policy`
+            // module, but nothing in the compiler checks that layout. The returned object is owned
+            // and released on drop.
             let policy: IPolicyConfig =
                 unsafe { CoCreateInstance(&POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) }.map_err(os)?;
             // The same two roles Sound settings' "Set Default" changes; the
             // communications default stays where the user put it.
             for role in [eConsole, eMultimedia] {
+                // SAFETY: `policy` is a live IPolicyConfig. `id` is a NUL-terminated UTF-16 buffer
+                // that lives for the call, and the role is a valid ERole. `render_device` above has
+                // already confirmed this is a render endpoint, so the call cannot change a capture
+                // device.
                 unsafe { policy.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role) }
                     .ok()
                     .map_err(os)?;
@@ -545,6 +639,8 @@ impl DeviceBackend for WindowsBackend {
         }
         with_enumerator(|enumerator| {
             let endpoint = endpoint_volume(&render_device(enumerator, uid)?).map_err(os)?;
+            // SAFETY: `endpoint` is a live IAudioEndpointVolume. `level` is finite (checked above)
+            // and clamped to 0..=1. The null event-context GUID is documented as allowed.
             unsafe { endpoint.SetMasterVolumeLevelScalar(level.clamp(0.0, 1.0), std::ptr::null()) }
                 .map_err(os)?;
             read_volume(&endpoint).map_err(os)
@@ -561,6 +657,8 @@ impl DeviceBackend for WindowsBackend {
     fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError> {
         with_enumerator(|enumerator| {
             let endpoint = endpoint_volume(&render_device(enumerator, uid)?).map_err(os)?;
+            // SAFETY: `endpoint` is a live IAudioEndpointVolume. SetMute takes a BOOL and a null
+            // event-context GUID, which is allowed.
             unsafe { endpoint.SetMute(muted, std::ptr::null()) }.map_err(os)?;
             read_mute(&endpoint).map_err(os)
         })
@@ -614,12 +712,17 @@ impl DeviceBackend for WindowsBackend {
 
     fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
         let level = f32::from(percent.min(APP_MAX_LEVEL) as u16) / 100.0;
+        // SAFETY: `volume` is the live ISimpleAudioVolume that for_each_session passes for the
+        // current session. `level` is in 0..=1 (percent is capped at APP_MAX_LEVEL above). The null
+        // event-context GUID is allowed.
         self.update_app(app, |volume| unsafe {
             volume.SetMasterVolume(level, std::ptr::null())
         })
     }
 
     fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        // SAFETY: `volume` is the live ISimpleAudioVolume passed for the current session. SetMute
+        // takes a BOOL and a null event-context GUID.
         self.update_app(app, |volume| unsafe {
             volume.SetMute(muted, std::ptr::null())
         })
@@ -636,10 +739,17 @@ impl DeviceBackend for WindowsBackend {
             .spawn(move || {
                 let result = with_enumerator(|enumerator| {
                     let client: IMMNotificationClient = Notifier(sender).into();
+                    // SAFETY: `client` is a COM object this closure owns, and `enumerator` is live
+                    // on this thread. Windows keeps its own reference until Unregister below.
+                    // Callbacks may arrive on other threads; Notifier holds only an mpsc::Sender,
+                    // which is Send and Sync.
                     unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }
                         .map_err(os)?;
                     let _ = ready.send(Ok(()));
                     let _ = stopped.recv();
+                    // SAFETY: this undoes the registration made above on the same enumerator and
+                    // thread. The register call only reaches here on success, and `client` is still
+                    // alive, since it drops after this expression.
                     unsafe { enumerator.UnregisterEndpointNotificationCallback(&client) }
                         .map_err(os)
                 });
