@@ -1,0 +1,73 @@
+name: CLAP validation
+
+on:
+  push:
+    paths:
+      - "rust/crates/nf-plugin/**"
+      - "rust/plugin-wrapper/**"
+      - "rust/xtask/**"
+      - "rust/bundler.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/clap-validator.yml"
+  pull_request:
+    paths:
+      - "rust/crates/nf-plugin/**"
+      - "rust/plugin-wrapper/**"
+      - "rust/xtask/**"
+      - "rust/bundler.toml"
+      - "rust/Cargo.lock"
+      - ".github/workflows/clap-validator.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Pinned free-audio/clap-validator release. The zip digest is checked
+  # before it is unpacked.
+  CLAP_VALIDATOR_ASSET: clap-validator-0.4.1-127-g152b982-ubuntu-22.04.zip
+  CLAP_VALIDATOR_SHA256: 49edadcfb407ea0dd946ce418300e853fbd2660fa4b0d00e4f19ff8eef24ad90
+
+jobs:
+  validate:
+    name: clap-validator / nf-plugin on Linux
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libx11-xcb-dev \
+            libgl-dev \
+            libssl-dev \
+            patchelf
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+      - name: Build the CLAP bundle
+        # The same bundler the README documents: `cargo xtask bundle nf-plugin`.
+        working-directory: rust
+        run: cargo run --locked -p xtask -- bundle nf-plugin --release
+      - name: Download clap-validator
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/$CLAP_VALIDATOR_ASSET" \
+            "https://github.com/free-audio/clap-validator/releases/download/0.4.1/$CLAP_VALIDATOR_ASSET"
+          echo "$CLAP_VALIDATOR_SHA256  $RUNNER_TEMP/$CLAP_VALIDATOR_ASSET" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/clap-validator"
+          unzip -q "$RUNNER_TEMP/$CLAP_VALIDATOR_ASSET" -d "$RUNNER_TEMP/clap-validator"
+          tar -xzf "$RUNNER_TEMP"/clap-validator/*.tar.gz -C "$RUNNER_TEMP/clap-validator"
+          echo "$RUNNER_TEMP/clap-validator" >> "$GITHUB_PATH"
+      - name: Validate the CLAP bundle
+        working-directory: rust
+        run: clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"
