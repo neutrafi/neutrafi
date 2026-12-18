@@ -2,13 +2,6 @@
 
 use proptest::prelude::*;
 
-pub(crate) fn env_cases(default: u32) -> u32 {
-    std::env::var("PROPTEST_CASES")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(default)
-}
-
 #[derive(Debug, Clone)]
 pub(crate) enum TextMutation {
     Flip(usize, u8),

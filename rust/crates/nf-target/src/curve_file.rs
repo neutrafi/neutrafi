@@ -213,6 +213,7 @@ pub fn parse_curve_text(text: &str) -> Result<CustomCurve, CurveFileError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     fn close(a: f64, b: f64) -> bool {
@@ -340,13 +341,6 @@ mod tests {
         DuplicateLine(usize),
         DeleteLine(usize),
         Separator(usize, String),
-    }
-
-    fn env_cases(default: u32) -> u32 {
-        std::env::var("PROPTEST_CASES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(default)
     }
 
     fn text_mutation() -> impl Strategy<Value = TextMutation> {

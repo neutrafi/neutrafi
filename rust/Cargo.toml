@@ -9,6 +9,7 @@ members = [
     "crates/nf-headphone",
     "crates/nf-remote-proto",
     "crates/nf-remote-server",
+    "crates/nf-test-support",
     "crates/nf-room",
     "crates/nf-plugin",
     "xtask",
@@ -51,6 +52,7 @@ nf-profile = { path = "crates/nf-profile" }
 nf-correction = { path = "crates/nf-correction" }
 nf-headphone = { path = "crates/nf-headphone" }
 nf-room = { path = "crates/nf-room" }
+nf-test-support = { path = "crates/nf-test-support" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "warn"

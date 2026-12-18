@@ -559,6 +559,7 @@ fn validate_sha256(field: &'static str, sha256: &str) -> Result<(), RoomProfileE
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     fn synthetic_profile() -> RoomProfile {

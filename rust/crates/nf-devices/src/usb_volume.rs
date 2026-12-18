@@ -875,14 +875,8 @@ fn feature_unit_control(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
-
-    fn env_cases(default: u32) -> u32 {
-        std::env::var("PROPTEST_CASES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(default)
-    }
 
     fn mutated_descriptor(seed: Vec<u8>) -> impl Strategy<Value = Vec<u8>> {
         (

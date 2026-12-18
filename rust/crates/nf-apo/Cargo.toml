@@ -12,6 +12,7 @@ thiserror.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
+nf-test-support.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 

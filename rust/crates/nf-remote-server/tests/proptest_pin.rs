@@ -1,14 +1,8 @@
 //! Property tests for the certificate-pin parser (untrusted pairing input).
 
 use nf_remote_server::parse_pin;
+use nf_test_support::env_cases;
 use proptest::prelude::*;
-
-fn env_cases(default: u32) -> u32 {
-    std::env::var("PROPTEST_CASES")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(default)
-}
 
 fn mutated_pin(seed: String) -> impl Strategy<Value = String> {
     (

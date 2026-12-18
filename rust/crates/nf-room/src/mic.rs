@@ -294,6 +294,7 @@ impl MicError {
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     const UMIK: &str = include_str!("../../../fixtures/room/mic/synthetic-umik-90.txt");

@@ -200,6 +200,7 @@ pub enum PhoneCompensationError {
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     fn entry(model_id: &str, approved: bool) -> PhoneCompensation {

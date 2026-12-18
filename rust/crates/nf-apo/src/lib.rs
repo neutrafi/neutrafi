@@ -591,17 +591,11 @@ pub fn format_number(value: f32) -> String {
 mod tests {
     use super::*;
     use nf_eq::EqEngine;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     const APO: &str = include_str!("../../../fixtures/global-eq.apo");
     const REW: &str = include_str!("../../../fixtures/eq/rew-filter-settings.txt");
-
-    fn env_cases(default: u32) -> u32 {
-        std::env::var("PROPTEST_CASES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(default)
-    }
 
     #[derive(Debug, Clone)]
     enum TextMutation {

@@ -1477,6 +1477,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     use nf_eq::{Channel, FilterKind, ParametricBand};

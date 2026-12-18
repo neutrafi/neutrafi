@@ -325,6 +325,7 @@ impl ImportError {
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
     use std::io::Write;
     use std::sync::atomic::{AtomicUsize, Ordering};

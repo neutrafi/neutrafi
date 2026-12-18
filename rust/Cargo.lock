@@ -2964,6 +2964,7 @@ name = "nf-apo"
 version = "0.1.0"
 dependencies = [
  "nf-eq",
+ "nf-test-support",
  "proptest",
  "serde",
  "serde_json",
@@ -3017,6 +3018,7 @@ name = "nf-devices"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "nf-test-support",
  "proptest",
  "serde",
  "serde_json",
@@ -3042,6 +3044,7 @@ dependencies = [
  "nf-apo",
  "nf-eq",
  "nf-profile",
+ "nf-test-support",
  "proptest",
  "serde",
  "sha2",
@@ -3057,6 +3060,7 @@ dependencies = [
  "nf-eq",
  "nf-profile",
  "nf-target",
+ "nf-test-support",
  "nice-plug",
  "nice-plug-egui",
  "png",
@@ -3075,6 +3079,7 @@ version = "0.1.0"
 dependencies = [
  "nf-eq",
  "nf-target",
+ "nf-test-support",
  "proptest",
  "serde",
  "serde_json",
@@ -3101,6 +3106,7 @@ dependencies = [
  "if-addrs 0.16.0",
  "mdns-sd",
  "nf-remote-proto",
+ "nf-test-support",
  "proptest",
  "rcgen",
  "rustls",
@@ -3121,6 +3127,7 @@ dependencies = [
  "hound",
  "nf-eq",
  "nf-target",
+ "nf-test-support",
  "proptest",
  "realfft",
  "serde",
@@ -3132,10 +3139,15 @@ dependencies = [
 name = "nf-target"
 version = "0.1.0"
 dependencies = [
+ "nf-test-support",
  "proptest",
  "serde",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "nf-test-support"
+version = "0.1.0"
 
 [[package]]
 name = "nice-log"

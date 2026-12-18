@@ -109,6 +109,7 @@ pub fn compile_correction_json(sample_rate: u32, json: &str) -> Result<ToneBank,
 mod tests {
     use super::*;
     use crate::test_support::*;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     #[test]

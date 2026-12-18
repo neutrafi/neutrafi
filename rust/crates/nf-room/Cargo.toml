@@ -16,6 +16,7 @@ hound.workspace = true
 realfft = "3"
 
 [dev-dependencies]
+nf-test-support.workspace = true
 proptest.workspace = true
 
 [lints]

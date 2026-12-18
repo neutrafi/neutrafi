@@ -688,6 +688,7 @@ fn interpolate_points(points: &[ResponsePoint], frequency: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use nf_test_support::env_cases;
 
     const PARAMETRIC: &str = include_str!("../../../fixtures/headphones/synthetic-parametric.txt");
     const GRAPHIC: &str = include_str!("../../../fixtures/headphones/synthetic-graphic.txt");
@@ -914,13 +915,6 @@ mod tests {
 
     const APO: &str = include_str!("../../../fixtures/global-eq.apo");
     const REW: &str = include_str!("../../../fixtures/eq/rew-filter-settings.txt");
-
-    fn env_cases(default: u32) -> u32 {
-        std::env::var("PROPTEST_CASES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(default)
-    }
 
     #[derive(Debug, Clone)]
     enum TextMutation {

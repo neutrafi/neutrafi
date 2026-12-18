@@ -27,6 +27,7 @@ thiserror = { workspace = true }
 
 
 [dev-dependencies]
+nf-test-support.workspace = true
 png = "0.18"
 proptest.workspace = true
 

@@ -1218,16 +1218,10 @@ mod tests {
     use super::*;
     use nf_eq::{Channel, FilterKind};
     use nf_target::TargetPreset;
+    use nf_test_support::env_cases;
     use proptest::prelude::*;
 
     const EXAMPLE: &str = include_str!("../../../fixtures/profiles/example-profile.json");
-
-    fn env_cases(default: u32) -> u32 {
-        std::env::var("PROPTEST_CASES")
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(default)
-    }
 
     #[derive(Debug, Clone)]
     enum TextMutation {
