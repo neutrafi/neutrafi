@@ -490,13 +490,16 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
   }
 
   const running = audio.running
+  const faulted = audio.correctionFaulted === true
   const shown = !enabled
     ? 'Off'
     : !running
       ? 'Not running'
-      : bypassed
-        ? 'Bypassed'
-        : `On · ${profileName}`
+      : faulted
+        ? 'Stopped'
+        : bypassed
+          ? 'Bypassed'
+          : `On · ${profileName}`
 
   return (
     <>
@@ -514,14 +517,16 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
             data-testid="correction-status"
             className={cn(
               'mt-1 truncate text-[12px] leading-[15px]',
-              !enabled || !running
+              !enabled || !running || faulted
                 ? 'text-[var(--nf-color-feedback-warning)]'
                 : bypassed
                   ? 'text-foreground'
                   : 'text-[var(--nf-color-text-secondary)]',
             )}
           >
-            <span className="sr-only">{correctionStatusWord(enabled, bypassed, running)}</span>
+            <span className="sr-only">
+              {correctionStatusWord(enabled, bypassed, running, faulted)}
+            </span>
             <span aria-hidden="true">{shown}</span>
           </p>
         </div>

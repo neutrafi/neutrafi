@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
 import type { AppsState } from '@/lib/appsApi'
 import { defaultBand, defaultSettings } from '@/lib/eq'
-import { resetMockBackend } from '@/lib/mock'
+import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
 import type { GlobalEq } from '@/types'
 import {
@@ -198,6 +198,15 @@ describe('PopoverPage', () => {
     await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
     expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr on/)
+  })
+
+  it('says Stopped, not Correction on, after a correction fault', async () => {
+    mockSetCorrectionFault(true)
+    render(<PopoverPage />)
+    fireEvent.click(await screen.findByTestId('audio-start'))
+    const status = screen.getByTestId('correction-status')
+    await waitFor(() => expect(status).toHaveTextContent(/Stopped/))
+    expect(status).not.toHaveTextContent(/On ·/)
   })
 
   it('Verify opens the measurement directly when no room profile is saved', async () => {
