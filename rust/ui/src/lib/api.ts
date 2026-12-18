@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { isTauri, transport } from './transport'
 import type {
   AudioStatus,
   CheckSettings,
@@ -22,10 +23,9 @@ import type {
   TargetShape,
   UiState,
 } from '../types'
-import { mockInvoke } from './mock'
 import type { MeasureDone } from './measureApi'
 
-export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+export { isTauri }
 
 /** Structured backend error (`{ code, message, line? }`). */
 export interface ApiErrorPayload {
@@ -63,8 +63,7 @@ function normalizeError(error: unknown): ApiError {
 
 export async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   try {
-    if (!isTauri) return await mockInvoke<T>(command, args)
-    return await invoke<T>(command, args)
+    return await transport.invoke<T>(command, args)
   } catch (error) {
     throw normalizeError(error)
   }

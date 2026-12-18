@@ -1,17 +1,17 @@
-import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from './eq'
-import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from './profiles'
-import { targetResponseDb } from './target'
-import type { PhoneCaptureRequest } from './api'
-import type { MeasureCapture, MeasureDone } from './measureApi'
-import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from './check'
+import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from '../eq'
+import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from '../profiles'
+import { targetResponseDb } from '../target'
+import type { PhoneCaptureRequest } from '../api'
+import type { MeasureCapture, MeasureDone } from '../measureApi'
+import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from '../check'
 import {
   defaultUserConfig,
   MOCK_CONFIG_PATH,
   type ConfigProblem,
   type ConfigSnapshot,
   type UserConfig,
-} from './configTypes'
-import type { ShortcutsState } from './shortcutsApi'
+} from '../configTypes'
+import type { ShortcutsState } from '../shortcutsApi'
 import {
   FILTER_TYPES,
   GRAPHIC_FREQUENCIES,
@@ -42,7 +42,7 @@ import {
   type TargetParams,
   type TargetShape,
   type UiState,
-} from '../types'
+} from '../../types'
 
 let settings = defaultSettings()
 let audioRunning = false
