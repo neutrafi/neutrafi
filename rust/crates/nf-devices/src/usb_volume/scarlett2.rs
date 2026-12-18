@@ -365,7 +365,7 @@ impl Device {
     pub fn write_db(&mut self, transport: &mut dyn Transport, db: i16) -> Result<(), DeviceError> {
         self.init(transport)?;
         if self.model.read_only {
-            return Err(DeviceError::NotSupported(format!(
+            return Err(DeviceError::Unsupported(format!(
                 "{} exposes its monitor level as read-only",
                 self.model.name
             )));

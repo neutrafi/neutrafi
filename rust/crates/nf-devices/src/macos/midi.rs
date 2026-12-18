@@ -141,7 +141,7 @@ fn route(device: &AudioDevice) -> Result<Option<Route>, DeviceError> {
     let endpoints = endpoints()?;
     let (destination, source) =
         mv::select_endpoints(location, model, &endpoints).ok_or_else(|| {
-            DeviceError::NotSupported(format!(
+            DeviceError::Unsupported(format!(
                 "{} exposes no matching CoreMIDI port; {}",
                 model.name, model.hint
             ))

@@ -669,7 +669,7 @@ impl DeviceBackend for WindowsBackend {
     }
 
     fn set_sample_rate(&self, _uid: &str, _rate: f64) -> Result<AudioDevice, DeviceError> {
-        Err(DeviceError::NotSupported(
+        Err(DeviceError::Unsupported(
             "Windows sets the shared-mode sample rate in Sound settings (device properties, Advanced); Neutrafi cannot set it on Windows."
                 .to_string(),
         ))

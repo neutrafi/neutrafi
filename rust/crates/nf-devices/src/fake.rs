@@ -151,7 +151,7 @@ impl DeviceBackend for FakeBackend {
     fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
         let device = self.find(uid)?;
         if !device.is_output() {
-            return Err(DeviceError::NotSupported(format!(
+            return Err(DeviceError::Unsupported(format!(
                 "`{uid}` has no output channels"
             )));
         }
@@ -178,15 +178,15 @@ impl DeviceBackend for FakeBackend {
                 volume.level = level;
                 Ok(())
             }
-            Some(_) => Err(DeviceError::NotSupported(format!(
+            Some(_) => Err(DeviceError::Unsupported(format!(
                 "`{uid}` reports volume read-only"
             ))),
-            None => Err(DeviceError::NotSupported(format!(
+            None => Err(DeviceError::Unsupported(format!(
                 "`{uid}` exposes no volume control"
             ))),
         })?
         .volume
-        .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no volume control")))
+        .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no volume control")))
     }
 
     fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
@@ -199,15 +199,15 @@ impl DeviceBackend for FakeBackend {
                 mute.muted = muted;
                 Ok(())
             }
-            Some(_) => Err(DeviceError::NotSupported(format!(
+            Some(_) => Err(DeviceError::Unsupported(format!(
                 "`{uid}` reports mute read-only"
             ))),
-            None => Err(DeviceError::NotSupported(format!(
+            None => Err(DeviceError::Unsupported(format!(
                 "`{uid}` exposes no mute control"
             ))),
         })?
         .mute
-        .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no mute control")))
+        .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no mute control")))
     }
 
     fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
@@ -222,7 +222,7 @@ impl DeviceBackend for FakeBackend {
             .iter()
             .any(|candidate| (candidate - rate).abs() < 0.5);
         if !device.available_sample_rates.is_empty() && !supported {
-            return Err(DeviceError::NotSupported(format!(
+            return Err(DeviceError::Unsupported(format!(
                 "`{uid}` does not offer {rate} Hz"
             )));
         }

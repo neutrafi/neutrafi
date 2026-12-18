@@ -315,7 +315,7 @@ fn parse_event(line: &str) -> Option<DeviceEvent> {
 
 fn spawn_error(error: io::Error) -> DeviceError {
     if error.kind() == io::ErrorKind::NotFound {
-        DeviceError::Unsupported(
+        DeviceError::platform_unsupported(
             "`pactl` was not found. Install `pulseaudio-utils` (Debian, Ubuntu, Fedora) or `libpulse` (Arch) so Neutrafi can control PipeWire or PulseAudio outputs.".to_string(),
         )
     } else {
@@ -325,7 +325,7 @@ fn spawn_error(error: io::Error) -> DeviceError {
 
 fn command_error(stderr: &str) -> DeviceError {
     if stderr.contains("option") {
-        DeviceError::Unsupported(format!(
+        DeviceError::platform_unsupported(format!(
             "this `pactl` cannot print JSON ({stderr}). Neutrafi needs `pactl` from PulseAudio 16 or newer."
         ))
     } else if stderr.is_empty() {
@@ -463,7 +463,7 @@ impl DeviceBackend for LinuxBackend {
         args.extend(values.iter().map(String::as_str));
         pactl(&args)?;
         self.get_volume(uid)?
-            .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no volume control")))
+            .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no volume control")))
     }
 
     fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
@@ -477,7 +477,7 @@ impl DeviceBackend for LinuxBackend {
     }
 
     fn set_sample_rate(&self, _uid: &str, _rate: f64) -> Result<AudioDevice, DeviceError> {
-        Err(DeviceError::NotSupported(
+        Err(DeviceError::Unsupported(
             "PipeWire and PulseAudio choose the output sample rate; Neutrafi cannot set it on Linux."
                 .to_string(),
         ))

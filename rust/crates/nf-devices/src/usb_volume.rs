@@ -622,7 +622,7 @@ impl ControlSession {
             ));
         }
         if !self.writable() {
-            return Err(DeviceError::NotSupported(
+            return Err(DeviceError::Unsupported(
                 "this device's monitor level is read-only over USB".to_string(),
             ));
         }

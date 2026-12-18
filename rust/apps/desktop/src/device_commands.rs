@@ -2335,13 +2335,13 @@ pub async fn outputs_set_device_volume(
             Some(volume) if volume.writable => {}
             Some(_) => {
                 return Err(CommandError::new(
-                    "devices.not_supported",
+                    "devices.unsupported",
                     format!("`{device_id}` reports its volume read-only."),
                 ));
             }
             None => {
                 return Err(CommandError::new(
-                    "devices.not_supported",
+                    "devices.unsupported",
                     format!("`{device_id}` exposes no volume control."),
                 ));
             }

@@ -272,14 +272,12 @@ pub enum DeviceEvent {
 /// command layer keeps `code()` for structured handling.
 #[derive(Clone, Debug, thiserror::Error)]
 pub enum DeviceError {
-    #[error("this platform cannot control audio devices: {0}")]
+    #[error("{0}")]
     Unsupported(String),
     #[error("audio device `{0}` was not found")]
     NotFound(String),
     #[error("app `{0}` is not playing")]
     AppNotFound(String),
-    #[error("{0}")]
-    NotSupported(String),
     #[error("Core Audio: {0}")]
     CoreAudio(String),
     #[error("invalid request: {0}")]
@@ -289,12 +287,19 @@ pub enum DeviceError {
 }
 
 impl DeviceError {
+    /// A capability this platform does not have. The message names the
+    /// platform first, so the user reads why the control is missing.
+    pub fn platform_unsupported(detail: impl std::fmt::Display) -> Self {
+        Self::Unsupported(format!(
+            "this platform cannot control audio devices: {detail}"
+        ))
+    }
+
     pub fn code(&self) -> &'static str {
         match self {
             Self::Unsupported(_) => "devices.unsupported",
             Self::NotFound(_) => "devices.not_found",
             Self::AppNotFound(_) => "apps.not_found",
-            Self::NotSupported(_) => "devices.not_supported",
             Self::CoreAudio(_) => "devices.core_audio",
             Self::Invalid(_) => "devices.invalid",
             Self::Io(_) => "devices.io",
@@ -302,7 +307,7 @@ impl DeviceError {
     }
 
     pub fn is_unsupported(&self) -> bool {
-        matches!(self, Self::Unsupported(_) | Self::NotSupported(_))
+        matches!(self, Self::Unsupported(_))
     }
 }
 
@@ -325,10 +330,11 @@ mod tests {
             DeviceError::Unsupported("x".into()).code(),
             "devices.unsupported"
         );
+        assert!(DeviceError::Unsupported("x".into()).is_unsupported());
         assert_eq!(
-            DeviceError::NotSupported("x".into()).code(),
-            "devices.not_supported"
+            DeviceError::platform_unsupported("x").to_string(),
+            "this platform cannot control audio devices: x"
         );
-        assert!(DeviceError::NotSupported("x".into()).is_unsupported());
+        assert_eq!(DeviceError::Unsupported("x".into()).to_string(), "x");
     }
 }

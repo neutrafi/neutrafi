@@ -71,12 +71,12 @@ pub trait DeviceBackend: Send + Sync {
     /// Set one app's level in the system's own mixer, in percent. `app` is an
     /// [`AudioProcess::bundle_id`]; every stream of that app changes.
     fn set_app_level(&self, _app: &str, _percent: u32) -> Result<(), DeviceError> {
-        Err(DeviceError::Unsupported(NO_APP_MIXER.to_string()))
+        Err(DeviceError::platform_unsupported(NO_APP_MIXER))
     }
 
     /// Mute one app in the system's own mixer.
     fn set_app_mute(&self, _app: &str, _muted: bool) -> Result<(), DeviceError> {
-        Err(DeviceError::Unsupported(NO_APP_MIXER.to_string()))
+        Err(DeviceError::platform_unsupported(NO_APP_MIXER))
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError>;

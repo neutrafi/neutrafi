@@ -175,9 +175,9 @@ fn last_error(buffer: &[c_char]) -> String {
 
 fn mapped_error(code: i32, message: String, uid: Option<&str>) -> DeviceError {
     match code {
-        2 => DeviceError::Unsupported(message),
+        2 => DeviceError::platform_unsupported(message),
         3 => DeviceError::NotFound(uid.unwrap_or_default().to_string()),
-        4 => DeviceError::NotSupported(message),
+        4 => DeviceError::Unsupported(message),
         5 => DeviceError::Invalid(message),
         _ => DeviceError::CoreAudio(message),
     }
@@ -400,7 +400,7 @@ impl DeviceBackend for MacOsBackend {
             return Err(mapped_error(code, last_error(&err), Some(uid)));
         }
         self.get_volume(uid)?
-            .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no volume control")))
+            .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no volume control")))
     }
 
     fn get_mute(&self, uid: &str) -> Result<Option<DeviceMute>, DeviceError> {
@@ -443,7 +443,7 @@ impl DeviceBackend for MacOsBackend {
             return Err(mapped_error(code, last_error(&err), Some(uid)));
         }
         self.get_mute(uid)?
-            .ok_or_else(|| DeviceError::NotSupported(format!("`{uid}` exposes no mute control")))
+            .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no mute control")))
     }
 
     fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
