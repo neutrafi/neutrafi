@@ -52,21 +52,33 @@ fn note(operation: Operation) {
 unsafe impl GlobalAlloc for CountingAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         note(Operation::Alloc);
+        // SAFETY: the caller of `GlobalAlloc::alloc` guarantees `layout` has
+        // non-zero size, which is exactly `System::alloc`'s only precondition;
+        // this wrapper passes `layout` through unchanged and touches no memory.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         note(Operation::Alloc);
+        // SAFETY: same contract as `alloc`: the caller guarantees a non-zero
+        // `layout` size, and `System::alloc_zeroed` requires nothing more.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
         note(Operation::Realloc);
+        // SAFETY: the caller guarantees `ptr` was returned by this allocator
+        // with `layout`, and that `new_size` is valid for `realloc`. Every block
+        // this allocator hands out comes from `System`, so `System::realloc`
+        // receives exactly the arguments its contract requires.
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
         note(Operation::Dealloc);
+        // SAFETY: the caller guarantees `ptr` was returned by this allocator
+        // with `layout`. Every block it hands out comes from `System`, so
+        // `System::dealloc` receives a pointer it allocated with that layout.
         unsafe { System.dealloc(ptr, layout) }
     }
 }

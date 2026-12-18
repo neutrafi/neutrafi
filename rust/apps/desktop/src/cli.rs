@@ -947,6 +947,11 @@ pub fn launch_hidden() -> Result<(), String> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        // SAFETY: `pre_exec` runs the closure in the forked child before `exec`,
+        // where only async-signal-safe calls are allowed. `setsid` is
+        // async-signal-safe, and the closure does not allocate on either path:
+        // `last_os_error` only reads errno. It captures nothing, so it borrows
+        // no parent state that could be invalid in the child.
         unsafe {
             command.pre_exec(|| {
                 if setsid() == -1 {

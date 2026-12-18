@@ -99,9 +99,18 @@ struct HotKeyManager {
     main_thread: ThreadId,
 }
 
-// SAFETY: every use is dispatched to the thread that created the manager, as
-// global-hotkey requires.
+// SAFETY: the compiler cannot prove `GlobalHotKeyManager` is Send and Sync on
+// every platform, so this impl asserts it. The assumption holds because every
+// access to `manager` goes through `manager_call`, which runs the closure on
+// `main_thread`, the thread that created the manager. `Arc<HotKeyManager>` may
+// be dropped on any thread. On the Linux X11 backend `Drop` only sends a
+// message to the manager's own thread, so that is sound here. This comment does
+// not cover macOS, where `Drop` calls OS hotkey APIs: that path would need the
+// main thread too.
 unsafe impl Send for HotKeyManager {}
+// SAFETY: `Sync` lets `&HotKeyManager` cross threads, but no `&GlobalHotKeyManager`
+// is ever shared: `manager_call` takes it only on `main_thread`. The same
+// `Drop` caveat as the `Send` impl above applies.
 unsafe impl Sync for HotKeyManager {}
 
 #[derive(Clone)]
