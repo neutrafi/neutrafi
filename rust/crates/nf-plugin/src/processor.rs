@@ -660,6 +660,16 @@ pub struct MonitorProcessor {
     /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
     graphic_mix: f64,
     graphic_step: f64,
+    /// 1.0 = processed chain, 0.0 = legacy bit-exact pass-through. Ramped over
+    /// [`BYPASS_CROSSFADE_MS`] so switching Correction or bypass never steps
+    /// the output.
+    chain_mix: f64,
+    /// Whether the processed path ran since construction or reset. When false
+    /// its filter state is stale and must be reset before processing resumes.
+    processed_running: bool,
+    /// Whether any audio has run since construction or reset. The first block
+    /// adopts the effective bypass state at once.
+    running: bool,
     /// Automatic headroom targets in linear gain, from the adopted [`BankSet`]:
     /// `[dry, active, bypass]`. Unity when headroom is off or nothing overshoots.
     auto_linear: [f64; 3],
@@ -701,6 +711,9 @@ impl MonitorProcessor {
             tone_pending: None,
             graphic_mix,
             graphic_step: crossfade_step(sample_rate),
+            chain_mix: 1.0,
+            processed_running: false,
+            running: false,
             auto_linear: [1.0; 3],
             head_dry: 1.0,
             head_active: 1.0,
@@ -823,6 +836,16 @@ impl MonitorProcessor {
 
     /// Clear recursive filter state without touching the coefficients.
     pub fn reset(&mut self) {
+        self.reset_processed_state();
+        self.chain_mix = 1.0;
+        self.processed_running = false;
+        self.running = false;
+    }
+
+    /// Clear the processed chain's filter state and settle its internal ramps.
+    /// Shared by host reset and by re-entry into the processed path after the
+    /// legacy pass-through skipped it, so filters never start from stale state.
+    fn reset_processed_state(&mut self) {
         self.correction.reset();
         self.reset_tone_states();
         self.reset_previous_tone_states();
@@ -843,16 +866,30 @@ impl MonitorProcessor {
     /// stage. For profiles, `bypass` and "correction disabled" both select the
     /// correction stage's level-matched preamp-only path (desktop semantics);
     /// the tone stage keeps running. Legacy stored-correction documents keep
-    /// their original bit-exact pass-through so old sessions sound unchanged.
+    /// their original bit-exact pass-through so old sessions sound unchanged,
+    /// but changing the effective state crossfades between the processed chain
+    /// and the raw input over [`BYPASS_CROSSFADE_MS`] instead of stepping.
     pub fn process_block(
         &mut self,
         left: &mut [f32],
         right: &mut [f32],
         settings: &MonitorSettings,
     ) {
+        let frames = left.len().min(right.len());
         let correction_bypassed = settings.bypass || !settings.correction_enabled;
-        if self.full_chain_bypass && correction_bypassed {
-            let frames = left.len().min(right.len());
+        let pass_through = self.full_chain_bypass && correction_bypassed;
+
+        if frames == 0 {
+            self.meter.record_silence();
+            return;
+        }
+        if !self.running {
+            self.running = true;
+            self.chain_mix = if pass_through { 0.0 } else { 1.0 };
+            self.processed_running = !pass_through;
+        }
+
+        if pass_through && self.chain_mix <= 0.0 {
             let mut peak_l = 0.0_f32;
             let mut peak_r = 0.0_f32;
             for frame in 0..frames {
@@ -860,22 +897,19 @@ impl MonitorProcessor {
                 peak_r = peak_r.max(right[frame].abs());
             }
             self.meter.record(peak_l, peak_r);
+            self.processed_running = false;
             return;
         }
 
-        let frames = left.len().min(right.len());
-        if frames == 0 {
-            self.meter.record_silence();
-            return;
+        let chain_target = if pass_through { 0.0 } else { 1.0 };
+        if chain_target > 0.0 && !self.processed_running && self.chain_mix <= 0.0 {
+            // The pass-through path skipped processing, so the filters were
+            // frozen. Clearing their state before the fade-in matches the
+            // stage's own reset behaviour and avoids a stale-state transient.
+            self.reset_processed_state();
         }
 
         // Apps -> Correction -> Tone -> Safety -> Output.
-        self.correction.process_stereo(
-            &mut left[..frames],
-            &mut right[..frames],
-            correction_bypassed,
-        );
-
         let preamp = db_to_gain(settings.preamp_db);
         let wet = if settings.dry_wet.is_finite() {
             f64::from(settings.dry_wet.clamp(0.0, 1.0))
@@ -897,9 +931,11 @@ impl MonitorProcessor {
         };
         let step = self.graphic_step;
         let tone_step = crossfade_step(self.sample_rate);
+        let chain_step = crossfade_step(self.sample_rate);
         let fading = self.tone_mix < 1.0;
         let mut tone_mix = self.tone_mix;
         let mut graphic_mix = self.graphic_mix;
+        let mut chain_mix = self.chain_mix;
         let mut head_dry = self.head_dry;
         let mut head_active = self.head_active;
         let mut head_bypass = self.head_bypass;
@@ -907,34 +943,50 @@ impl MonitorProcessor {
         let mut peak_l = 0.0_f32;
         let mut peak_r = 0.0_f32;
 
-        for frame in 0..frames {
-            let input_l = f64::from(sanitize(left[frame]));
-            let input_r = f64::from(sanitize(right[frame]));
-            graphic_mix = approach(graphic_mix, graphic_target, step);
-            head_dry = approach(head_dry, dry_target, step);
-            head_active = approach(head_active, active_target, step);
-            head_bypass = approach(head_bypass, bypass_target, step);
+        let mut frame = 0;
+        while frame < frames {
+            if chain_target <= 0.0 && chain_mix <= 0.0 {
+                // The fade to pass-through just finished: the rest of this block
+                // stays bit-exact and does not run the processed path.
+                self.processed_running = false;
+                for index in frame..frames {
+                    peak_l = peak_l.max(left[index].abs());
+                    peak_r = peak_r.max(right[index].abs());
+                }
+                break;
+            }
+            let end = (frame + FADE_CHUNK_FRAMES).min(frames);
+            let count = end - frame;
+            let mut raw_left = [0.0_f32; FADE_CHUNK_FRAMES];
+            let mut raw_right = [0.0_f32; FADE_CHUNK_FRAMES];
+            if chain_mix < 1.0 || chain_target < 1.0 {
+                raw_left[..count].copy_from_slice(&left[frame..end]);
+                raw_right[..count].copy_from_slice(&right[frame..end]);
+            }
 
-            let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = tone_frame(
-                &self.tone,
-                &mut self.states,
-                &mut self.graphic_correction_states,
-                &mut self.graphic_tone_states,
-                &mut self.graphic_summed_states,
-                input_l,
-                input_r,
-                graphic_mix,
-                head_dry,
-                head_active,
-                head_bypass,
+            self.correction.process_stereo(
+                &mut left[frame..end],
+                &mut right[frame..end],
+                correction_bypassed,
             );
-            let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
-                let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
-                    &self.previous_tone,
-                    &mut self.previous_states,
-                    &mut self.previous_graphic_correction_states,
-                    &mut self.previous_graphic_tone_states,
-                    &mut self.previous_graphic_summed_states,
+            self.processed_running = true;
+
+            for index_offset in 0..count {
+                let index = frame + index_offset;
+                let input_l = f64::from(sanitize(left[index]));
+                let input_r = f64::from(sanitize(right[index]));
+                graphic_mix = approach(graphic_mix, graphic_target, step);
+                chain_mix = approach(chain_mix, chain_target, chain_step);
+                head_dry = approach(head_dry, dry_target, step);
+                head_active = approach(head_active, active_target, step);
+                head_bypass = approach(head_bypass, bypass_target, step);
+
+                let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = tone_frame(
+                    &self.tone,
+                    &mut self.states,
+                    &mut self.graphic_correction_states,
+                    &mut self.graphic_tone_states,
+                    &mut self.graphic_summed_states,
                     input_l,
                     input_r,
                     graphic_mix,
@@ -942,44 +994,72 @@ impl MonitorProcessor {
                     head_active,
                     head_bypass,
                 );
-                let alpha = tone_mix;
-                (
-                    old_dry_l + alpha * (new_dry_l - old_dry_l),
-                    old_dry_r + alpha * (new_dry_r - old_dry_r),
-                    old_wet_l + alpha * (new_wet_l - old_wet_l),
-                    old_wet_r + alpha * (new_wet_r - old_wet_r),
-                )
-            } else {
-                (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
-            };
-            if fading {
-                tone_mix = (tone_mix + tone_step).min(1.0);
+                let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
+                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
+                        &self.previous_tone,
+                        &mut self.previous_states,
+                        &mut self.previous_graphic_correction_states,
+                        &mut self.previous_graphic_tone_states,
+                        &mut self.previous_graphic_summed_states,
+                        input_l,
+                        input_r,
+                        graphic_mix,
+                        head_dry,
+                        head_active,
+                        head_bypass,
+                    );
+                    let alpha = tone_mix;
+                    (
+                        old_dry_l + alpha * (new_dry_l - old_dry_l),
+                        old_dry_r + alpha * (new_dry_r - old_dry_r),
+                        old_wet_l + alpha * (new_wet_l - old_wet_l),
+                        old_wet_r + alpha * (new_wet_r - old_wet_r),
+                    )
+                } else {
+                    (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
+                };
+                if fading {
+                    tone_mix = (tone_mix + tone_step).min(1.0);
+                }
+
+                // A dry/wet blend weights the two branches by `dry_factor` and
+                // `wet_factor`, which sum to the preamp (at most 1). Each branch is
+                // level-safe, so the blend is too: |a*x + b*y| <= a|x| + b|y| <= 1.
+                let mut out_l = dry_l * dry_factor + wet_l * wet_factor;
+                let mut out_r = dry_r * dry_factor + wet_r * wet_factor;
+
+                if mono {
+                    let mid = 0.5 * (out_l + out_r);
+                    out_l = mid;
+                    out_r = mid;
+                }
+
+                match solo {
+                    SoloMode::Off => {}
+                    SoloMode::Left => out_r = 0.0,
+                    SoloMode::Right => out_l = 0.0,
+                }
+
+                let processed_l = out_l * trim;
+                let processed_r = out_r * trim;
+                let (out_l, out_r) = if chain_mix >= 1.0 {
+                    (finalize(processed_l), finalize(processed_r))
+                } else if chain_mix <= 0.0 {
+                    (raw_left[index_offset], raw_right[index_offset])
+                } else {
+                    let raw_l = f64::from(raw_left[index_offset]);
+                    let raw_r = f64::from(raw_right[index_offset]);
+                    (
+                        finalize(raw_l + chain_mix * (processed_l - raw_l)),
+                        finalize(raw_r + chain_mix * (processed_r - raw_r)),
+                    )
+                };
+                peak_l = peak_l.max(out_l.abs());
+                peak_r = peak_r.max(out_r.abs());
+                left[index] = out_l;
+                right[index] = out_r;
             }
-
-            // A dry/wet blend weights the two branches by `dry_factor` and
-            // `wet_factor`, which sum to the preamp (at most 1). Each branch is
-            // level-safe, so the blend is too: |a*x + b*y| <= a|x| + b|y| <= 1.
-            let mut out_l = dry_l * dry_factor + wet_l * wet_factor;
-            let mut out_r = dry_r * dry_factor + wet_r * wet_factor;
-
-            if mono {
-                let mid = 0.5 * (out_l + out_r);
-                out_l = mid;
-                out_r = mid;
-            }
-
-            match solo {
-                SoloMode::Off => {}
-                SoloMode::Left => out_r = 0.0,
-                SoloMode::Right => out_l = 0.0,
-            }
-
-            let out_l = finalize(out_l * trim);
-            let out_r = finalize(out_r * trim);
-            peak_l = peak_l.max(out_l.abs());
-            peak_r = peak_r.max(out_r.abs());
-            left[frame] = out_l;
-            right[frame] = out_r;
+            frame = end;
         }
 
         if fading {
@@ -991,6 +1071,7 @@ impl MonitorProcessor {
             }
         }
         self.graphic_mix = graphic_mix;
+        self.chain_mix = chain_mix;
         self.head_dry = head_dry;
         self.head_active = head_active;
         self.head_bypass = head_bypass;
@@ -1088,6 +1169,11 @@ fn run_graphic(
     value
 }
 
+/// Frames processed per stack chunk while crossfading. The chunk only holds
+/// the raw input for the blend; its fixed size keeps `process_block` free of
+/// heap scratch buffers.
+const FADE_CHUNK_FRAMES: usize = 64;
+
 /// Per-sample ramp length for the graphic crossfade. Matches the correction
 /// stage so both switch over the same 10 ms.
 fn crossfade_step(sample_rate: u32) -> f64 {
@@ -1176,6 +1262,31 @@ mod tests {
             .set_sample_rate(48_000, eq)
             .expect("valid correction");
         processor
+    }
+
+    fn legacy_correction_bank(sample_rate: u32) -> BankSet {
+        BankSet::new(
+            CorrectionCoreBank::flat(sample_rate),
+            ToneBank::from_settings(sample_rate, &peaking(1_000.0, 6.0)).expect("tone bank"),
+            true,
+        )
+    }
+
+    /// Fill both channels with a phase-continuous monitor sine without
+    /// allocating, so tests can drive `process_block` inside `assert_no_alloc`.
+    fn fill_monitor_sine(
+        left: &mut [f32],
+        right: &mut [f32],
+        sample_rate: u32,
+        start_frame: usize,
+    ) {
+        let rate = sample_rate as f32;
+        for (offset, sample) in left.iter_mut().enumerate() {
+            let t = (start_frame + offset) as f32 / rate;
+            let value = 0.2 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
+            *sample = value;
+            right[offset] = value;
+        }
     }
 
     fn bits(slice: &[f32]) -> Vec<u32> {
@@ -1336,6 +1447,348 @@ mod tests {
             assert_eq!(peak_l, 0.75);
             assert_eq!(peak_r, 3.0);
             assert!(peak_l > 0.0 && peak_r > 0.0);
+        }
+    }
+
+    #[test]
+    fn legacy_correction_toggle_crossfades_without_a_step() {
+        use crate::test_alloc::assert_no_alloc;
+
+        const BLOCK: usize = 256;
+        let active = MonitorSettings::default();
+        let off_variants = [
+            MonitorSettings {
+                correction_enabled: false,
+                ..MonitorSettings::default()
+            },
+            MonitorSettings {
+                bypass: true,
+                ..MonitorSettings::default()
+            },
+        ];
+
+        for sample_rate in [44_100_u32, 48_000] {
+            for off in off_variants {
+                let mut processor = MonitorProcessor::new(sample_rate);
+                processor.set_banks(legacy_correction_bank(sample_rate));
+                let mut left = vec![0.0_f32; BLOCK];
+                let mut right = vec![0.0_f32; BLOCK];
+                let mut frame = 0_usize;
+
+                // Warm the active filters, then measure the ordinary active
+                // signal's largest sample-to-sample step.
+                assert_no_alloc(|| {
+                    for _ in 0..12 {
+                        fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                        frame += BLOCK;
+                        processor.process_block(&mut left, &mut right, &active);
+                    }
+                });
+                let mut previous = left[BLOCK - 1];
+                let mut normal_step = 0.0_f32;
+                assert_no_alloc(|| {
+                    fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                    frame += BLOCK;
+                    processor.process_block(&mut left, &mut right, &active);
+                    for sample in &left {
+                        normal_step = normal_step.max((sample - previous).abs());
+                        previous = *sample;
+                    }
+                });
+
+                let mut worst_off = 0.0_f32;
+                assert_no_alloc(|| {
+                    for _ in 0..4 {
+                        fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                        frame += BLOCK;
+                        processor.process_block(&mut left, &mut right, &off);
+                        for sample in &left {
+                            worst_off = worst_off.max((sample - previous).abs());
+                            previous = *sample;
+                        }
+                    }
+                });
+
+                let mut worst_on = 0.0_f32;
+                assert_no_alloc(|| {
+                    for _ in 0..4 {
+                        fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                        frame += BLOCK;
+                        processor.process_block(&mut left, &mut right, &active);
+                        for sample in &left {
+                            worst_on = worst_on.max((sample - previous).abs());
+                            previous = *sample;
+                        }
+                    }
+                });
+
+                let limit = normal_step * 1.1 + 1.0e-4;
+                assert!(
+                    worst_off <= limit,
+                    "{sample_rate} Hz, off={off:?}: switching off stepped {worst_off}, normal {normal_step}"
+                );
+                assert!(
+                    worst_on <= limit,
+                    "{sample_rate} Hz, off={off:?}: switching on stepped {worst_on}, normal {normal_step}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_correction_fade_off_returns_to_bit_exact_input() {
+        use crate::test_alloc::assert_no_alloc;
+
+        const BLOCK: usize = 256;
+        for sample_rate in [44_100_u32, 48_000] {
+            for off in [
+                MonitorSettings {
+                    correction_enabled: false,
+                    ..MonitorSettings::default()
+                },
+                MonitorSettings {
+                    bypass: true,
+                    ..MonitorSettings::default()
+                },
+            ] {
+                let mut processor = MonitorProcessor::new(sample_rate);
+                processor.set_banks(legacy_correction_bank(sample_rate));
+                let mut left = vec![0.0_f32; BLOCK];
+                let mut right = vec![0.0_f32; BLOCK];
+                let mut frame = 0_usize;
+                assert_no_alloc(|| {
+                    for _ in 0..8 {
+                        fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                        frame += BLOCK;
+                        processor.process_block(&mut left, &mut right, &MonitorSettings::default());
+                    }
+                    let fade_samples = (sample_rate as f32 * nf_correction::BYPASS_CROSSFADE_MS
+                        / 1_000.0) as usize;
+                    let blocks = fade_samples.div_ceil(BLOCK) + 1;
+                    for _ in 0..blocks {
+                        fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                        frame += BLOCK;
+                        processor.process_block(&mut left, &mut right, &off);
+                    }
+                });
+
+                // New arbitrary input after the fade has settled must pass
+                // through untouched, byte for byte.
+                for (index, sample) in left.iter_mut().enumerate() {
+                    *sample = if index % 2 == 0 { 0.375 } else { -0.625 };
+                    right[index] = if index % 3 == 0 { -0.25 } else { 0.125 };
+                }
+                let expected_left = left.clone();
+                let expected_right = right.clone();
+                assert_no_alloc(|| {
+                    processor.process_block(&mut left, &mut right, &off);
+                });
+                assert_eq!(bits(&left), bits(&expected_left));
+                assert_eq!(bits(&right), bits(&expected_right));
+                let (peak_l, peak_r) = processor.meter().peaks();
+                assert!((peak_l - 0.625).abs() < 1.0e-6);
+                assert!((peak_r - 0.25).abs() < 1.0e-6);
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_correction_fade_on_matches_never_toggled_reference() {
+        use crate::test_alloc::assert_no_alloc;
+
+        const BLOCK: usize = 256;
+        let active = MonitorSettings::default();
+        let off = MonitorSettings {
+            correction_enabled: false,
+            ..MonitorSettings::default()
+        };
+        for sample_rate in [44_100_u32, 48_000] {
+            let banks = legacy_correction_bank(sample_rate);
+            let mut toggled = MonitorProcessor::new(sample_rate);
+            toggled.set_banks(banks);
+            let mut reference = MonitorProcessor::new(sample_rate);
+            reference.set_banks(banks);
+            let mut toggled_left = vec![0.0_f32; BLOCK];
+            let mut toggled_right = vec![0.0_f32; BLOCK];
+            let mut reference_left = vec![0.0_f32; BLOCK];
+            let mut reference_right = vec![0.0_f32; BLOCK];
+            let mut frame = 0_usize;
+            let mut on_samples = 0_usize;
+            let mut max_after_fade = 0.0_f32;
+
+            assert_no_alloc(|| {
+                // Let both processors settle in the active state.
+                for _ in 0..12 {
+                    fill_monitor_sine(&mut toggled_left, &mut toggled_right, sample_rate, frame);
+                    fill_monitor_sine(
+                        &mut reference_left,
+                        &mut reference_right,
+                        sample_rate,
+                        frame,
+                    );
+                    frame += BLOCK;
+                    toggled.process_block(&mut toggled_left, &mut toggled_right, &active);
+                    reference.process_block(&mut reference_left, &mut reference_right, &active);
+                }
+                // Switch off for long enough to finish the fade and skip
+                // processing for several blocks.
+                for _ in 0..8 {
+                    fill_monitor_sine(&mut toggled_left, &mut toggled_right, sample_rate, frame);
+                    fill_monitor_sine(
+                        &mut reference_left,
+                        &mut reference_right,
+                        sample_rate,
+                        frame,
+                    );
+                    frame += BLOCK;
+                    toggled.process_block(&mut toggled_left, &mut toggled_right, &off);
+                    reference.process_block(&mut reference_left, &mut reference_right, &active);
+                }
+                // Switch on again. The filter state was reset on re-entry, so
+                // its history differs from the never-toggled reference; after
+                // the 10 ms fade the residual state transient is below 1e-6.
+                let fade_samples =
+                    (sample_rate as f32 * nf_correction::BYPASS_CROSSFADE_MS / 1_000.0) as usize;
+                for _ in 0..3 {
+                    fill_monitor_sine(&mut toggled_left, &mut toggled_right, sample_rate, frame);
+                    fill_monitor_sine(
+                        &mut reference_left,
+                        &mut reference_right,
+                        sample_rate,
+                        frame,
+                    );
+                    frame += BLOCK;
+                    toggled.process_block(&mut toggled_left, &mut toggled_right, &active);
+                    reference.process_block(&mut reference_left, &mut reference_right, &active);
+                    for index in 0..BLOCK {
+                        on_samples += 1;
+                        if on_samples >= fade_samples {
+                            max_after_fade = max_after_fade
+                                .max((toggled_left[index] - reference_left[index]).abs());
+                        }
+                    }
+                }
+            });
+
+            assert!(
+                max_after_fade <= 1.0e-6,
+                "{sample_rate} Hz: after fade-on differs from never-toggled reference by {max_after_fade}"
+            );
+        }
+    }
+
+    #[test]
+    fn legacy_correction_mid_fade_flip_stays_continuous() {
+        use crate::test_alloc::assert_no_alloc;
+
+        let active = MonitorSettings::default();
+        let off = MonitorSettings {
+            bypass: true,
+            ..MonitorSettings::default()
+        };
+        const MAX_BLOCK: usize = 256;
+        for sample_rate in [44_100_u32, 48_000] {
+            let mut processor = MonitorProcessor::new(sample_rate);
+            processor.set_banks(legacy_correction_bank(sample_rate));
+            let mut left = vec![0.0_f32; MAX_BLOCK];
+            let mut right = vec![0.0_f32; MAX_BLOCK];
+            let mut frame = 0_usize;
+            let mut previous = 0.0_f32;
+            let mut normal_step = 0.0_f32;
+            assert_no_alloc(|| {
+                for _ in 0..12 {
+                    fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                    frame += MAX_BLOCK;
+                    processor.process_block(&mut left, &mut right, &active);
+                }
+                previous = left[MAX_BLOCK - 1];
+                fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                frame += MAX_BLOCK;
+                processor.process_block(&mut left, &mut right, &active);
+                for sample in &left {
+                    normal_step = normal_step.max((sample - previous).abs());
+                    previous = *sample;
+                }
+            });
+
+            let step = crossfade_step(sample_rate);
+            let mut worst = 0.0_f32;
+            let mut mix_after_off = 0.0_f64;
+            let mut mix_after_on = 0.0_f64;
+            let mut mix_after_flip = 0.0_f64;
+            assert_no_alloc(|| {
+                // Off 256, on 128, off 100 mid-fade, then finish with on.
+                let sequence = [(256_usize, &off), (128, &active), (100, &off)];
+                for (index, (frames, settings)) in sequence.into_iter().enumerate() {
+                    fill_monitor_sine(
+                        &mut left[..frames],
+                        &mut right[..frames],
+                        sample_rate,
+                        frame,
+                    );
+                    frame += frames;
+                    processor.process_block(&mut left[..frames], &mut right[..frames], settings);
+                    match index {
+                        0 => mix_after_off = processor.chain_mix,
+                        1 => mix_after_on = processor.chain_mix,
+                        _ => mix_after_flip = processor.chain_mix,
+                    }
+                    for sample in &left[..frames] {
+                        worst = worst.max((sample - previous).abs());
+                        previous = *sample;
+                    }
+                }
+                let frames = 256;
+                fill_monitor_sine(
+                    &mut left[..frames],
+                    &mut right[..frames],
+                    sample_rate,
+                    frame,
+                );
+                frame += frames;
+                processor.process_block(&mut left[..frames], &mut right[..frames], &active);
+                for sample in &left[..frames] {
+                    worst = worst.max((sample - previous).abs());
+                    previous = *sample;
+                }
+            });
+            let limit = normal_step * 1.1 + 1.0e-4;
+            assert!(
+                worst <= limit,
+                "{sample_rate} Hz: mid-fade flip stepped {worst}, normal {normal_step}"
+            );
+            // Each reversal continues from the current mix position by one
+            // sample-step, rather than restarting or jumping.
+            assert!((mix_after_off - (1.0 - 256.0 * step)).abs() < 1.0e-12);
+            assert!((mix_after_on - (mix_after_off + 128.0 * step)).abs() < 1.0e-12);
+            assert!((mix_after_flip - (mix_after_on - 100.0 * step)).abs() < 1.0e-12);
+            assert_eq!(processor.chain_mix, 1.0);
+        }
+    }
+
+    #[test]
+    fn legacy_correction_toggle_processing_does_not_allocate_or_free() {
+        use crate::test_alloc::assert_no_alloc;
+
+        const BLOCK: usize = 512;
+        for sample_rate in [44_100_u32, 48_000] {
+            let mut processor = MonitorProcessor::new(sample_rate);
+            processor.set_banks(legacy_correction_bank(sample_rate));
+            let active = MonitorSettings::default();
+            let off = MonitorSettings {
+                correction_enabled: false,
+                ..MonitorSettings::default()
+            };
+            let mut left = vec![0.0_f32; BLOCK];
+            let mut right = vec![0.0_f32; BLOCK];
+            let mut frame = 0_usize;
+            assert_no_alloc(|| {
+                for settings in [active, off, off, active, active, off, active, active] {
+                    fill_monitor_sine(&mut left, &mut right, sample_rate, frame);
+                    frame += BLOCK;
+                    processor.process_block(&mut left, &mut right, &settings);
+                }
+            });
         }
     }
 

@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Switching the Monitor Correction plugin's Correction off or on, or toggling Bypass, while audio plays now crossfades over 10 ms instead of clicking. Once off, a legacy stored correction still passes audio through bit-exact.
 - The Monitor Correction plugin meter now shows signal for legacy stored corrections while Correction is off or bypassed; the bypassed audio stays bit-exact.
 - A microphone file saved straight after choosing it in the browser preview now keeps its SHA-256 fingerprint. Save could store it without one if pressed before the hash was ready.
 - An imported impulse response or REW export shows and saves its own file name as the source, instead of a temporary or `pasted-rew-export.txt` name.
