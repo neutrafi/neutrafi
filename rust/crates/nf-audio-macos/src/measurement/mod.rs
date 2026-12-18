@@ -158,18 +158,36 @@ fn render_output(
 // A looping timeline: `first` on the masked channels, `second` on
 // `second_channel`, silence elsewhere. Each Core Audio buffer can hold a
 // subset of the device's channels.
-#[allow(clippy::too_many_arguments)]
+/// The looped playback: two timelines and the frame where playback sits.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn render_loop(
-    first: &[f32],
-    second: &[f32],
+struct LoopSignal<'a> {
+    first: &'a [f32],
+    second: &'a [f32],
     position: usize,
-    output: &mut [f32],
+}
+
+/// Where the timelines land in the output buffer.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct LoopRoute<'a> {
     channels: usize,
     base: usize,
-    mask: &[u8],
+    mask: &'a [u8],
     second_channel: usize,
-) {
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn render_loop(signal: LoopSignal<'_>, output: &mut [f32], route: LoopRoute<'_>) {
+    let LoopSignal {
+        first,
+        second,
+        position,
+    } = signal;
+    let LoopRoute {
+        channels,
+        base,
+        mask,
+        second_channel,
+    } = route;
     let period = first.len();
     for (offset, frame) in output.chunks_exact_mut(channels).enumerate() {
         let index = if period == 0 {
@@ -280,14 +298,18 @@ pub unsafe extern "C" fn nf_measure_render_loop(
         #[cfg(test)]
         crate::fail_point::hit();
         render_loop(
-            first,
-            second,
-            position as usize,
+            LoopSignal {
+                first,
+                second,
+                position: position as usize,
+            },
             output,
-            channels as usize,
-            base as usize,
-            mask,
-            second_channel,
+            LoopRoute {
+                channels: channels as usize,
+                base: base as usize,
+                mask,
+                second_channel,
+            },
         );
     }))
     .is_ok();
@@ -298,7 +320,7 @@ pub unsafe extern "C" fn nf_measure_render_loop(
 
 #[cfg(test)]
 mod output_route_tests {
-    use super::{render_loop, render_output, OutputRoute};
+    use super::{render_loop, render_output, LoopRoute, LoopSignal, OutputRoute};
 
     #[test]
     fn validates_and_renders_selected_channels() {
@@ -322,18 +344,35 @@ mod output_route_tests {
     fn loop_rendering_wraps_and_puts_the_second_timeline_on_its_channel() {
         let mut output = [9.0; 8];
         render_loop(
-            &[1.0, 2.0, 3.0],
-            &[-1.0, -2.0, -3.0],
-            2,
+            LoopSignal {
+                first: &[1.0, 2.0, 3.0],
+                second: &[-1.0, -2.0, -3.0],
+                position: 2,
+            },
             &mut output,
-            2,
-            0,
-            &[1, 0],
-            1,
+            LoopRoute {
+                channels: 2,
+                base: 0,
+                mask: &[1, 0],
+                second_channel: 1,
+            },
         );
         assert_eq!(output, [3.0, -3.0, 1.0, -1.0, 2.0, -2.0, 3.0, -3.0]);
         let mut empty = [9.0; 4];
-        render_loop(&[], &[], 0, &mut empty, 2, 0, &[1, 0], 1);
+        render_loop(
+            LoopSignal {
+                first: &[],
+                second: &[],
+                position: 0,
+            },
+            &mut empty,
+            LoopRoute {
+                channels: 2,
+                base: 0,
+                mask: &[1, 0],
+                second_channel: 1,
+            },
+        );
         assert_eq!(empty, [0.0; 4]);
     }
 }
@@ -1192,14 +1231,18 @@ impl MeasurementSession {
             .name("nf-measurement".to_string())
             .spawn(move || {
                 run_worker(
-                    backend,
-                    guard,
-                    plan,
-                    sweep,
-                    sink,
-                    consumer,
-                    worker_control,
-                    sender,
+                    WorkerJob {
+                        backend,
+                        guard,
+                        plan,
+                        sweep,
+                    },
+                    WorkerLinks {
+                        sink,
+                        consumer,
+                        control: worker_control,
+                        sender,
+                    },
                 );
             })
             .map_err(|error| {
@@ -1278,17 +1321,35 @@ impl Drop for MeasurementSession {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn run_worker(
-    mut backend: Box<dyn MeasurementBackend>,
-    mut guard: HookGuard,
+/// What the measurement worker runs: the backend, the hook guard and the plan.
+struct WorkerJob {
+    backend: Box<dyn MeasurementBackend>,
+    guard: HookGuard,
     plan: CapturePlan,
     sweep: Sweep,
+}
+
+/// The worker's links to the capture thread and to the session.
+struct WorkerLinks {
     sink: Arc<CaptureSink>,
     consumer: RingConsumer,
     control: Arc<SessionControl>,
     sender: Sender<SessionEvent>,
-) {
+}
+
+fn run_worker(job: WorkerJob, links: WorkerLinks) {
+    let WorkerJob {
+        mut backend,
+        mut guard,
+        plan,
+        sweep,
+    } = job;
+    let WorkerLinks {
+        sink,
+        consumer,
+        control,
+        sender,
+    } = links;
     let cancel = CancelToken {
         control: Arc::clone(&control),
     };
@@ -1311,7 +1372,6 @@ fn run_worker(
     let _ = sender.send(terminal);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn capture_and_analyze(
     backend: &mut dyn MeasurementBackend,
     plan: &CapturePlan,
