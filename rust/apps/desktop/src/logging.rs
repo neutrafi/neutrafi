@@ -263,6 +263,8 @@ pub fn start() {
         tracing::warn!(%error, "log files are off; logging to stderr only");
     }
     if let Some(problem) = config_problem {
+        // The parser's message spans lines; keep one event on one log line.
+        let problem = problem.replace('\n', " | ");
         tracing::warn!(%problem, "config.toml [diagnostics] ignored; using the default log level");
     }
 }
