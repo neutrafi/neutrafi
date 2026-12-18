@@ -38,6 +38,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "jest --no-watchman",
+    "test:coverage": "jest --no-watchman --coverage",
     "test:watch": "jest --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -62,6 +63,17 @@
     "preset": "jest-expo",
     "testMatch": [
       "<rootDir>/src/**/__tests__/**/*.test.ts?(x)"
+    ],
+    "collectCoverageFrom": [
+      "<rootDir>/src/**/*.{ts,tsx}",
+      "!<rootDir>/src/**/__tests__/**",
+      "!<rootDir>/src/**/*.d.ts"
+    ],
+    "coverageDirectory": "coverage",
+    "coverageReporters": [
+      "text-summary",
+      "json-summary",
+      "lcov"
     ]
   }
 }
