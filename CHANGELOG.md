@@ -70,6 +70,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The phone guide and README now say the demo covers volume, profiles, outputs and a simple measurement, while the step-by-step guided measurement needs a real desktop. They describe switching the output and the phone's Appearance accent card.
 - Remote can be remembered across desktop restarts: Settings › Remote devices and Pair a phone save `[remote] enabled` in `config.toml`, and Neutrafi starts the listener at each launch, including a hidden start, until the switch turns it off. Starting a phone measurement turns Remote on for that run without saving it. If the port cannot open at start, the app starts anyway and Settings › Remote devices shows why.
 - The desktop tells the phone and mDNS the computer's name instead of Neutrafi, and the phone reports its model instead of Neutrafi Remote. Privacy copy says the computer's name is visible on the local network while Remote is on.
+- The volume overlay and tray popover can only call the commands they need, and the app's content security policy is stricter.
 - One phone build can show the demo desktop and connect to a real desktop. The real transport is the default when the native `neutrafi-pinned-ws` module is in the build, Expo Go says that build can only show the demo, Try the demo desktop works in every build, and six digits are a real pairing code when the real transport is present. A restart reopens the demo in demo mode and reconnects to the desktop after a real pairing.
 
 ### Fixed
