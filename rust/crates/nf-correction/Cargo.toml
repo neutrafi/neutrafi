@@ -16,3 +16,6 @@ thiserror.workspace = true
 nf-room.workspace = true
 nf-target.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

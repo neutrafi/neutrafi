@@ -17,3 +17,6 @@ realfft = "3"
 
 [dev-dependencies]
 proptest.workspace = true
+
+[lints]
+workspace = true

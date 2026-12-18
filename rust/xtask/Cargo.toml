@@ -9,3 +9,6 @@ publish = false
 
 [dependencies]
 nice-plug-xtask = "0.1"
+
+[lints]
+workspace = true

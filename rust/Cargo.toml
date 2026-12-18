@@ -49,6 +49,29 @@ nf-correction = { path = "crates/nf-correction" }
 nf-headphone = { path = "crates/nf-headphone" }
 nf-room = { path = "crates/nf-room" }
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+# CI runs `cargo clippy -- -D warnings`, so these warnings fail the build.
+[workspace.lints.clippy]
+# No hits today: they stop regressions.
+dbg_macro = "warn"
+mem_forget = "warn"
+string_add = "warn"
+linkedlist = "warn"
+transmute_ptr_to_ptr = "warn"
+rc_mutex = "warn"
+rc_buffer = "warn"
+uninit_vec = "warn"
+# Hits fixed in this change; test code is exempt via clippy.toml.
+unwrap_used = "warn"
+panic = "warn"
+ptr_as_ptr = "warn"
+wildcard_imports = "warn"
+needless_collect = "warn"
+manual_let_else = "warn"
+missing_panics_doc = "warn"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -654,6 +654,7 @@ mod tests {
         }
     }
 
+    #[expect(clippy::panic, reason = "a failed read fails the test")]
     fn read_json_line(reader: &mut BufReader<local_ipc::Connection>) -> String {
         let deadline = Instant::now() + Duration::from_secs(5);
         let mut line = String::new();

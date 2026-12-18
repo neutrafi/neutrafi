@@ -5,6 +5,11 @@
 //! `survey_not_active` without a survey, that joining never starts a capture,
 //! and that a desktop request → capture upload → stored IR round trip works
 //! over the wire, one request at a time.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests fail by panicking"
+)]
 
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};

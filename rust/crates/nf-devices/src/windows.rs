@@ -48,6 +48,10 @@ const MIXER_DETAIL: &str = "Levels and mute use Windows' own volume mixer.";
 /// there is no public API for it.
 mod policy {
     #![allow(non_snake_case)]
+    #![expect(
+        clippy::transmute_ptr_to_ptr,
+        reason = "the `#[interface]` macro expands to a reference transmute"
+    )]
     use windows::core::{interface, IUnknown, IUnknown_Vtbl, GUID, HRESULT, PCWSTR};
     use windows::Win32::Media::Audio::ERole;
 

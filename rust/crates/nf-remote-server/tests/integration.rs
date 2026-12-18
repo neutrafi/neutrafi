@@ -2,6 +2,11 @@
 //!
 //! Every received frame is parsed and validated by `nf-remote-proto`, so the
 //! server cannot accidentally emit a shape the phone would reject.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests fail by panicking"
+)]
 
 use base64::Engine as _;
 use futures_util::{SinkExt, StreamExt};
