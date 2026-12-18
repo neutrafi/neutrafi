@@ -28,7 +28,7 @@ thiserror = { workspace = true }
 
 [dev-dependencies]
 png = "0.18"
-proptest = "1"
+proptest.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
