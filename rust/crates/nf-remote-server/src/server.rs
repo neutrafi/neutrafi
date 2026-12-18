@@ -312,9 +312,8 @@ impl RemoteServer {
             tokio::select! {
                 _ = self.inner.shutdown_notify.notified() => break,
                 accepted = listener.accept() => {
-                    let (stream, peer) = match accepted {
-                        Ok(value) => value,
-                        Err(_) => continue,
+                    let Ok((stream, peer)) = accepted else {
+                        continue;
                     };
                     if self.inner.shutdown.load(Ordering::SeqCst) {
                         break;
@@ -335,10 +334,10 @@ impl RemoteServer {
     #[allow(clippy::result_large_err)] // tungstenite's handshake callback shape
     async fn handle_connection(self: Arc<Self>, stream: TcpStream, peer: SocketAddr) {
         let acceptor = self.inner.acceptor.clone();
-        let tls = match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream)).await
-        {
-            Ok(Ok(tls)) => tls,
-            _ => return,
+        let Ok(Ok(tls)) =
+            tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream)).await
+        else {
+            return;
         };
 
         let expected_path = self.inner.config.path.clone();
@@ -355,9 +354,9 @@ impl RemoteServer {
             }
             Ok(response)
         };
-        let websocket = match accept_hdr_async_with_config(tls, callback, websocket_config).await {
-            Ok(websocket) => websocket,
-            Err(_) => return,
+        let Ok(websocket) = accept_hdr_async_with_config(tls, callback, websocket_config).await
+        else {
+            return;
         };
         self.connection_loop(websocket, peer).await;
     }
@@ -953,9 +952,8 @@ impl RemoteServer {
         let Some(stream) = connection.stream.as_mut().filter(|stream| stream.accepted) else {
             return Some("Binary frames need an open mic stream.");
         };
-        let frame = match MicFrame::decode(bytes) {
-            Ok(frame) => frame,
-            Err(_) => return Some("Malformed mic stream frame."),
+        let Ok(frame) = MicFrame::decode(bytes) else {
+            return Some("Malformed mic stream frame.");
         };
         if frame.stream_no != stream.stream_no || frame.first_sample < stream.next_sample {
             // Late frames of a stopped stream, or a frame that goes back in time.
@@ -1696,21 +1694,19 @@ impl RemoteServer {
         let max_chunk_bytes = joined.max_chunk_bytes as usize;
         let duration_ms = joined.duration_ms;
 
-        let decoded = match base64::engine::general_purpose::STANDARD.decode(&upload.pcm_base64) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                let _ = self
-                    .send_error(
-                        websocket,
-                        Some(&id),
-                        ErrorCode::InvalidArgument,
-                        "pcmBase64 is not valid standard base64.",
-                        false,
-                        Some(json!({ "field": "pcmBase64" })),
-                    )
-                    .await;
-                return HandleOutcome::Continue;
-            }
+        let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(&upload.pcm_base64)
+        else {
+            let _ = self
+                .send_error(
+                    websocket,
+                    Some(&id),
+                    ErrorCode::InvalidArgument,
+                    "pcmBase64 is not valid standard base64.",
+                    false,
+                    Some(json!({ "field": "pcmBase64" })),
+                )
+                .await;
+            return HandleOutcome::Continue;
         };
         let expected = upload.sample_count as usize * 4;
         if decoded.len() != expected
@@ -2445,9 +2441,10 @@ fn rejection(status: u16, body: &str) -> ErrorResponse {
         .unwrap_or_else(|_| {
             tokio_tungstenite::tungstenite::http::Response::new(Some(body.to_string()))
         });
-    response
-        .headers_mut()
-        .insert("connection", "close".parse().unwrap());
+    response.headers_mut().insert(
+        "connection",
+        tokio_tungstenite::tungstenite::http::HeaderValue::from_static("close"),
+    );
     response
 }
 
