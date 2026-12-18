@@ -17,7 +17,7 @@ import type { SurveyAction } from './surveyActions'
 export type ActionOf<K extends SurveyAction['type']> = Extract<SurveyAction, { type: K }>
 
 /** Computes the next state for one action type. */
-export type ActionHandler<K extends SurveyAction['type']> = (
+type ActionHandler<K extends SurveyAction['type']> = (
   state: SurveyState,
   action: ActionOf<K>,
 ) => SurveyState
