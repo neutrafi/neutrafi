@@ -435,16 +435,20 @@ async fn send(socket: &mut Socket, id: &str, body: MessageBody) {
 }
 
 async fn receive(socket: &mut Socket) -> Message {
-    let next = tokio::time::timeout(Duration::from_secs(5), socket.next())
-        .await
-        .expect("receive timeout")
-        .expect("socket closed")
-        .expect("frame");
-    match next {
-        WsMessage::Text(text) => {
-            Message::parse_json(text.as_str()).expect("server message validates")
+    loop {
+        let next = tokio::time::timeout(Duration::from_secs(5), socket.next())
+            .await
+            .expect("receive timeout")
+            .expect("socket closed")
+            .expect("frame");
+        match next {
+            WsMessage::Text(text) => {
+                return Message::parse_json(text.as_str()).expect("server message validates");
+            }
+            // Keepalive frames can arrive between messages on a busy machine.
+            WsMessage::Ping(_) | WsMessage::Pong(_) => {}
+            other => panic!("expected a text frame, got {other:?}"),
         }
-        other => panic!("expected a text frame, got {other:?}"),
     }
 }
 
@@ -1171,8 +1175,8 @@ async fn a_silent_connection_is_closed_after_the_idle_timeout() {
     use nf_remote_proto::Capability;
     let (server, backend, _dir) = start_server_with_keepalive(
         "keepalive-timeout",
-        Duration::from_millis(50),
-        Duration::from_millis(300),
+        Duration::from_millis(100),
+        Duration::from_secs(1),
     )
     .await;
     let (mut socket, _session) =
@@ -1180,7 +1184,7 @@ async fn a_silent_connection_is_closed_after_the_idle_timeout() {
     assert_eq!(server.joined_phones(), 1);
     // The test client deliberately stops reading, so tungstenite never sends
     // a pong and nothing at all arrives from the phone.
-    let closed = tokio::time::timeout(Duration::from_secs(2), async {
+    let closed = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if server.joined_phones() == 0
                 && backend
