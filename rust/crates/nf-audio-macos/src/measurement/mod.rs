@@ -2096,8 +2096,12 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a BlackHole device with at least two output channels"]
+    #[ignore = "requires NF_HW_TEST=1 and a BlackHole device with at least two output channels"]
     fn hardware_playback_routes_to_two_channels() {
+        if std::env::var("NF_HW_TEST").ok().as_deref() != Some("1") {
+            eprintln!("skipping hardware test: set NF_HW_TEST=1 to run it");
+            return;
+        }
         let output = list_input_devices()
             .unwrap()
             .into_iter()
