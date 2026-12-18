@@ -109,6 +109,53 @@ Read [the remote protocol](https://github.com/neutrafi/neutrafi/blob/main/docs/p
 
 Read [headphone correction](/docs/guide/headphones) for the supported formats.
 
+## Find the log files
+
+Neutrafi writes one log file per day and keeps seven days, up to 10 MB in total. Logs stay on your computer and are never uploaded. Paths, account names, IP addresses and secret values are redacted, but device names are kept, so check a log before you share it.
+
+The log folder is:
+
+- Linux: `$XDG_STATE_HOME/neutrafi/logs/`, or `~/.local/state/neutrafi/logs/` when `XDG_STATE_HOME` is not set.
+- macOS: `~/Library/Logs/Neutrafi/`.
+- Windows: `%LOCALAPPDATA%\Neutrafi\logs\`.
+
+The files are `neutrafi.log.YYYY-MM-DD` for each day. A crash writes `crash-<UTC time>.txt` with the panic message, location and backtrace.
+
+<Steps>
+
+<Step>
+
+**Turn on debug logging.** Open <Ui>Settings</Ui> › <Ui>General</Ui> and press <Ui>Open</Ui> to edit `config.toml`. Add this table, or change the value if it is already there:
+
+```toml
+[diagnostics]
+log_level = "debug"
+```
+
+Use `log_level = "info"` to return to the default.
+
+</Step>
+
+<Step>
+
+**Restart Neutrafi.** The level is read at start-up, so a change applies after the next start.
+
+</Step>
+
+<Step>
+
+**Reproduce the problem.** Do the step that fails, then open the newest `neutrafi.log` file in the log folder.
+
+</Step>
+
+<Step>
+
+**Developers can override the level.** Set `NEUTRAFI_LOG` to `error`, `warn`, `info`, `debug` or `trace` before you start the app. Debug builds also print the log to the terminal.
+
+</Step>
+
+</Steps>
+
 ## Report a problem
 
 1. Ask questions, get setup help and share ideas in Discussions. Search first.
