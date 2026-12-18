@@ -107,12 +107,12 @@ export function VolumeKnob({
             <Stop offset="1" stopColor={theme.color.accent} />
           </LinearGradient>
           <LinearGradient id="knobWell" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#000000" stopOpacity={dark ? 0.38 : 0.07} />
-            <Stop offset="1" stopColor="#FFFFFF" stopOpacity={dark ? 0.05 : 0.7} />
+            <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.38 : 0.07} />
+            <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={dark ? 0.05 : 0.7} />
           </LinearGradient>
           <LinearGradient id="knobWellShade" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#000000" stopOpacity={dark ? 0.55 : 0.14} />
-            <Stop offset="0.5" stopColor="#000000" stopOpacity={0} />
+            <Stop offset="0" stopColor={theme.color.shadow} stopOpacity={dark ? 0.55 : 0.14} />
+            <Stop offset="0.5" stopColor={theme.color.shadow} stopOpacity={0} />
           </LinearGradient>
         </Defs>
         <Path
@@ -158,15 +158,15 @@ export function VolumeKnob({
         style={[
           styles.disc,
           {
-            backgroundImage: dark
-              ? 'linear-gradient(180deg, #3D3D3D, #1D1D1D)'
-              : 'linear-gradient(180deg, #FFFFFF, #E9E9E9)',
-            borderTopColor: alpha('#FFFFFF', dark ? 0.38 : 1),
-            borderLeftColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
-            borderRightColor: alpha('#FFFFFF', dark ? 0.2 : 0.6),
-            borderBottomColor: dark ? alpha('#FFFFFF', 0.04) : alpha('#000000', 0.08),
+            backgroundImage: `linear-gradient(180deg, ${theme.illustration.knobTop}, ${theme.illustration.knobBottom})`,
+            borderTopColor: alpha(theme.color.highlight, dark ? 0.38 : 1),
+            borderLeftColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
+            borderRightColor: alpha(theme.color.highlight, dark ? 0.2 : 0.6),
+            borderBottomColor: dark
+              ? alpha(theme.color.highlight, 0.04)
+              : alpha(theme.color.shadow, 0.08),
             // Raised layer shadow plus a soft inner shade at the bottom.
-            boxShadow: `${theme.glass.bar.shadow}, inset 0px -3px 6px ${alpha('#000000', dark ? 0.35 : 0.06)}`,
+            boxShadow: `${theme.glass.bar.shadow}, inset 0px -3px 6px ${alpha(theme.color.shadow, dark ? 0.35 : 0.06)}`,
           },
         ]}
       />
@@ -180,8 +180,8 @@ export function VolumeKnob({
       >
         <Defs>
           <LinearGradient id="knobSpecular" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor="#FFFFFF" stopOpacity={dark ? 0.2 : 0.9} />
-            <Stop offset="1" stopColor="#FFFFFF" stopOpacity={0} />
+            <Stop offset="0" stopColor={theme.color.highlight} stopOpacity={dark ? 0.2 : 0.9} />
+            <Stop offset="1" stopColor={theme.color.highlight} stopOpacity={0} />
           </LinearGradient>
         </Defs>
         <Ellipse

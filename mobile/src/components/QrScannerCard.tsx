@@ -3,6 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 
 import { useTheme } from '../theme/ThemeProvider'
+import { CAMERA, QR_CODE } from '../theme/tokens'
 import { Body, Button, Card, Meta, well } from './ui'
 
 function Corners({ color }: { color: string }) {
@@ -106,7 +107,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
             }}
           />
           <View style={styles.cameraOverlay} pointerEvents="none">
-            <Corners color="#FFFFFF" />
+            <Corners color={CAMERA.corner} />
           </View>
           <Pressable
             onPress={() => setScanning(false)}
@@ -116,18 +117,20 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
               alignSelf: 'center',
               minHeight: 44,
               justifyContent: 'center',
-              backgroundImage: 'linear-gradient(180deg, #3B3B3BE6, #1D1D1DE6)',
+              backgroundImage: CAMERA.cancelFill,
               borderWidth: 1,
-              borderTopColor: '#FFFFFF66',
-              borderLeftColor: '#FFFFFF33',
-              borderRightColor: '#FFFFFF33',
-              borderBottomColor: '#FFFFFF14',
+              borderTopColor: CAMERA.cancelBorderTop,
+              borderLeftColor: CAMERA.cancelBorderSide,
+              borderRightColor: CAMERA.cancelBorderSide,
+              borderBottomColor: CAMERA.cancelBorderBottom,
               borderRadius: 22,
               paddingHorizontal: 18,
-              boxShadow: '0px 6px 18px rgba(0, 0, 0, 0.45)',
+              boxShadow: CAMERA.cancelShadow,
             }}
           >
-            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '600' }}>Cancel scan</Text>
+            <Text style={{ color: CAMERA.cancelLabel, fontSize: 14, fontWeight: '600' }}>
+              Cancel scan
+            </Text>
           </Pressable>
         </View>
       </Card>
@@ -138,7 +141,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
     <Card>
       <View style={[well(theme, theme.radius.tile), styles.qrFrame]}>
         <View style={styles.qrPaper}>
-          <DecorativeQr color="#171717" />
+          <DecorativeQr color={QR_CODE.ink} />
         </View>
         <View style={styles.qrCorners} pointerEvents="none">
           <Corners color={theme.color.accentInk} />
@@ -179,7 +182,7 @@ const styles = StyleSheet.create({
     width: 166,
     height: 166,
     borderRadius: 14,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: QR_CODE.paper,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -191,7 +194,7 @@ const styles = StyleSheet.create({
   },
   cameraFrame: {
     height: 260,
-    backgroundColor: '#0B0B0B',
+    backgroundColor: CAMERA.backdrop,
   },
   cameraOverlay: {
     position: 'absolute',

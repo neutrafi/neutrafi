@@ -57,7 +57,7 @@ import {
 import { useApp } from '../state/AppState'
 import { insideNextRing, shouldTick, tick } from '../state/ringTick'
 import { useTheme } from '../theme/ThemeProvider'
-import { alpha } from '../theme/tokens'
+import { alpha, TRACK_THUMB } from '../theme/tokens'
 import type {
   PositionUpdate,
   RemoteAction,
@@ -406,10 +406,7 @@ function SpeakerArt({
   const accent = theme.color.accent
   const ink = theme.color.ink
   const live = theme.signal.live
-  const cabinetTop = dark ? '#30333B' : '#EEF0F4'
-  const cabinetBottom = dark ? '#1B1D23' : '#D3D7DE'
-  const cone = dark ? '#0E0F12' : '#9AA0AA'
-  const dust = dark ? '#2A2D34' : '#B7BCC4'
+  const { cabinetTop, cabinetBottom, cone, dust, phoneTop, phoneBottom } = theme.illustration
   return (
     <View
       accessible
@@ -427,8 +424,8 @@ function SpeakerArt({
             <Stop offset="1" stopColor={cabinetBottom} />
           </LinearGradient>
           <LinearGradient id="speaker-phone" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={dark ? '#4A4E58' : '#2B2E35'} />
-            <Stop offset="1" stopColor={dark ? '#2C2F36' : '#15171B'} />
+            <Stop offset="0" stopColor={phoneTop} />
+            <Stop offset="1" stopColor={phoneBottom} />
           </LinearGradient>
         </Defs>
         <Rect
@@ -436,7 +433,7 @@ function SpeakerArt({
           y={0}
           width={width}
           height={height}
-          fill={alpha('#000000', dark ? 0.26 : 0.05)}
+          fill={alpha(theme.color.shadow, dark ? 0.26 : 0.05)}
         />
         {(['left', 'right'] as const).map((side) => {
           const state = speakers.find((speaker) => speaker.side === side)?.state ?? 'waiting'
@@ -503,7 +500,7 @@ function SpeakerArt({
                   <Path
                     d={`M${cx + cabW / 2 - 13} ${top - 1} l3 3 l5 -6`}
                     fill="none"
-                    stroke="#FFFFFF"
+                    stroke={theme.color.onSignal}
                     strokeWidth={2}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -519,7 +516,7 @@ function SpeakerArt({
                     height={42}
                     rx={5}
                     fill="url(#speaker-phone)"
-                    stroke={alpha('#FFFFFF', 0.3)}
+                    stroke={alpha(theme.color.highlight, 0.3)}
                     strokeWidth={1}
                   />
                   <Rect
@@ -1001,10 +998,10 @@ function FineTuneSlider({
             width: 20,
             height: 20,
             borderRadius: 10,
-            backgroundColor: '#FFFFFF',
+            backgroundColor: TRACK_THUMB.fill,
             borderWidth: 0.5,
-            borderColor: 'rgba(0, 0, 0, 0.1)',
-            boxShadow: '0px 2px 6px rgba(0, 0, 0, 0.35), 0px 0px 1px rgba(0, 0, 0, 0.15)',
+            borderColor: TRACK_THUMB.border,
+            boxShadow: TRACK_THUMB.shadow,
           }}
         />
       </View>

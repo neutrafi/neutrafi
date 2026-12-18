@@ -1,4 +1,5 @@
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import { BRAND } from '../theme/tokens'
 
 // The two-cycle sine of the app mark, scaled to 56 % of the tile like the
 // favicon.
@@ -15,8 +16,8 @@ export function BrandMark({ size }: { size: number }) {
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Defs>
         <LinearGradient id="brandTile" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
-          <Stop offset="0" stopColor="#08090B" />
-          <Stop offset="1" stopColor="#121418" />
+          <Stop offset="0" stopColor={BRAND.tileTop} />
+          <Stop offset="1" stopColor={BRAND.tileBottom} />
         </LinearGradient>
         <LinearGradient
           id="brandFill"
@@ -26,10 +27,10 @@ export function BrandMark({ size }: { size: number }) {
           y2="15.81"
           gradientUnits="userSpaceOnUse"
         >
-          <Stop offset="0" stopColor="#38BDF8" stopOpacity={0.7} />
-          <Stop offset="0.333" stopColor="#38BDF8" stopOpacity={0.22} />
-          <Stop offset="0.667" stopColor="#38BDF8" stopOpacity={0.02} />
-          <Stop offset="1" stopColor="#38BDF8" stopOpacity={0} />
+          <Stop offset="0" stopColor={BRAND.glow} stopOpacity={0.7} />
+          <Stop offset="0.333" stopColor={BRAND.glow} stopOpacity={0.22} />
+          <Stop offset="0.667" stopColor={BRAND.glow} stopOpacity={0.02} />
+          <Stop offset="1" stopColor={BRAND.glow} stopOpacity={0} />
         </LinearGradient>
       </Defs>
       <Rect width={24} height={24} rx={5.37} fill="url(#brandTile)" />
@@ -39,14 +40,14 @@ export function BrandMark({ size }: { size: number }) {
         width={23.5}
         height={23.5}
         rx={5.12}
-        stroke="#FFFFFF"
+        stroke={BRAND.tileRim}
         strokeOpacity={0.12}
         strokeWidth={0.5}
       />
       <Path d={`${CURVE} L18.72 15.81 L5.28 15.81 Z`} fill="url(#brandFill)" />
       <Path
         d={CURVE}
-        stroke="#F1F5FB"
+        stroke={BRAND.sine}
         strokeWidth={1.5}
         strokeLinecap="round"
         strokeLinejoin="round"

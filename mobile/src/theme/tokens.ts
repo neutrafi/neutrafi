@@ -64,9 +64,26 @@ export interface Theme {
     grid: string
     axis: string
     scrim: string
+    /** Black drop-shadow and inner-shade ink. */
+    shadow: string
+    /** White specular and rim highlight, in both modes. */
+    highlight: string
+    /** Ink drawn on a signal-coloured dot or fill, such as a check mark. */
+    onSignal: string
   }
   /** Vivid status colours for dots, tints, glows and meters (BASE good / warn / danger). */
   signal: { live: string; warning: string; danger: string }
+  /** Hardware illustration colours (speaker and volume knob). */
+  illustration: {
+    cabinetTop: string
+    cabinetBottom: string
+    cone: string
+    dust: string
+    phoneTop: string
+    phoneBottom: string
+    knobTop: string
+    knobBottom: string
+  }
   glass: {
     /** backgroundImage for the app backdrop. */
     backdrop: string
@@ -231,6 +248,29 @@ const BASE = {
   },
 }
 
+const ILLUSTRATION = {
+  dark: {
+    cabinetTop: '#30333B',
+    cabinetBottom: '#1B1D23',
+    cone: '#0E0F12',
+    dust: '#2A2D34',
+    phoneTop: '#4A4E58',
+    phoneBottom: '#2C2F36',
+    knobTop: '#3D3D3D',
+    knobBottom: '#1D1D1D',
+  },
+  light: {
+    cabinetTop: '#EEF0F4',
+    cabinetBottom: '#D3D7DE',
+    cone: '#9AA0AA',
+    dust: '#B7BCC4',
+    phoneTop: '#2B2E35',
+    phoneBottom: '#15171B',
+    knobTop: '#FFFFFF',
+    knobBottom: '#E9E9E9',
+  },
+} as const
+
 const fontSans = Platform.select({
   ios: 'System',
   android: 'sans-serif',
@@ -284,8 +324,12 @@ export function makeTheme(mode: ThemeMode, accentName: AccentName = DEFAULT_ACCE
       grid: alpha(b.ink, 0.08),
       axis: alpha(b.ink, 0.22),
       scrim: alpha('#000000', dark ? 0.5 : 0.28),
+      shadow: b.shadow,
+      highlight: '#FFFFFF',
+      onSignal: '#FFFFFF',
     },
     signal: { live: b.good, warning: b.warn, danger: b.bad },
+    illustration: ILLUSTRATION[mode],
     glass: {
       backdrop: [
         `radial-gradient(ellipse 120% 45% at 50% 0%, ${alpha(dark ? accent : '#FFFFFF', dark ? 0.14 : 0.9)}, ${alpha(dark ? accent : '#FFFFFF', 0)})`,
@@ -348,3 +392,37 @@ export const themes: Record<ThemeMode, Theme> = {
   light: lightTheme,
   dark: darkTheme,
 }
+
+/** App icon artwork: fixed in every theme and accent. */
+export const BRAND = {
+  tileTop: '#08090B',
+  tileBottom: '#121418',
+  glow: '#38BDF8',
+  tileRim: '#FFFFFF',
+  sine: '#F1F5FB',
+} as const
+
+/** Camera scanner overlay: drawn over live video, so fixed in every theme. */
+export const CAMERA = {
+  backdrop: '#0B0B0B',
+  corner: '#FFFFFF',
+  cancelFill: 'linear-gradient(180deg, #3B3B3BE6, #1D1D1DE6)',
+  cancelBorderTop: '#FFFFFF66',
+  cancelBorderSide: '#FFFFFF33',
+  cancelBorderBottom: '#FFFFFF14',
+  cancelShadow: '0px 6px 18px rgba(0, 0, 0, 0.45)',
+  cancelLabel: '#FFFFFF',
+} as const
+
+/** Printed QR code on its white paper: fixed so the code scans in both modes. */
+export const QR_CODE = {
+  paper: '#FFFFFF',
+  ink: '#171717',
+} as const
+
+/** Position thumb on a track: white in both modes so it stays visible on the track. */
+export const TRACK_THUMB = {
+  fill: '#FFFFFF',
+  border: 'rgba(0, 0, 0, 0.1)',
+  shadow: '0px 2px 6px rgba(0, 0, 0, 0.35), 0px 0px 1px rgba(0, 0, 0, 0.15)',
+} as const

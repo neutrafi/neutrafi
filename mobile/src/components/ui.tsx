@@ -46,7 +46,7 @@ export function tinted(theme: Theme, color: string, radius: number): ViewStyle {
     borderWidth: 1,
     borderColor: alpha(color, rim),
     backgroundImage: `linear-gradient(180deg, ${alpha(color, top)}, ${alpha(color, bottom)})`,
-    boxShadow: `inset 0px 1px 0px ${alpha('#FFFFFF', theme.mode === 'dark' ? 0.12 : 0.5)}`,
+    boxShadow: `inset 0px 1px 0px ${alpha(theme.color.highlight, theme.mode === 'dark' ? 0.12 : 0.5)}`,
   }
 }
 
@@ -351,13 +351,10 @@ export function Toggle({
         value
           ? {
               backgroundImage: theme.glass.accentFill,
-              boxShadow: `0px 2px 12px ${alpha(theme.color.accent, 0.45 * theme.glowK)}, inset 0px 1px 2px ${alpha('#000000', 0.2)}`,
+              boxShadow: `0px 2px 12px ${alpha(theme.color.accent, 0.45 * theme.glowK)}, inset 0px 1px 2px ${alpha(theme.color.shadow, 0.2)}`,
             }
           : {
-              backgroundColor: alpha(
-                theme.mode === 'dark' ? '#FFFFFF' : '#000000',
-                theme.mode === 'dark' ? 0.25 : 0.14,
-              ),
+              backgroundColor: alpha(theme.color.ink, theme.mode === 'dark' ? 0.25 : 0.14),
               boxShadow: theme.glass.well.shadow,
             },
         {
@@ -458,7 +455,7 @@ export function Meter({
           height,
           borderRadius: height / 2,
           backgroundImage: fill,
-          boxShadow: `0px 0px 10px ${alpha(end, 0.55 * theme.glowK)}, inset 0px 1px 0px ${alpha('#FFFFFF', 0.35)}`,
+          boxShadow: `0px 0px 10px ${alpha(end, 0.55 * theme.glowK)}, inset 0px 1px 0px ${alpha(theme.color.highlight, 0.35)}`,
         }}
       />
     </View>
