@@ -1,3 +1,10 @@
+//! Offline EQ and profile tools behind `neutrafi tools`.
+//!
+//! [`ToolsCommand`] is the clap subcommand the desktop CLI mounts, and
+//! [`ToolsCommand::run`] executes it. It covers the EQ response curve, WAV
+//! processing, Equalizer APO and JSON conversion, Profile validation, Target
+//! sampling and headphone import, without the app or any audio device.
+
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use nf_apo::{export, parse};
