@@ -3,8 +3,8 @@
 A quarantined test is a browser test that is flaky. It keeps running, but it
 no longer gates merges.
 
-**Proposed policy (14 days, not yet adopted):** each quarantined test must be
-fixed or deleted within 14 days of the date it was added to the table below.
+**Deadline:** each quarantined test must be fixed or deleted within 14 days
+of the date it was added to the table below.
 
 ## How it works
 
