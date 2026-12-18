@@ -79,6 +79,11 @@ title_bar = "neutrafi"
 # "auto" (the default), "left" or "right". Auto follows the desktop on Linux.
 buttons = "auto"
 
+[diagnostics]
+# info (the default) or debug. Debug writes more detail to the log folder.
+# Restart Neutrafi to apply. The NEUTRAFI_LOG environment variable overrides it.
+log_level = "info"
+
 [shortcuts]
 # "Ctrl+Alt+O" = "output next"
 # "Ctrl+Alt+1" = "output set 'Desk Speakers'"
@@ -105,6 +110,13 @@ pub enum FallbackPolicy {
     Builtin,
     Previous,
     Silence,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    #[default]
+    Info,
+    Debug,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -326,6 +338,11 @@ pub struct HudConfig {
 pub struct RemoteConfig {
     pub enabled: bool,
 }
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiagnosticsConfig {
+    pub log_level: LogLevel,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowConfig {
@@ -345,6 +362,7 @@ pub struct UserConfig {
     pub apps: AppsConfig,
     pub hud: HudConfig,
     pub window: WindowConfig,
+    pub diagnostics: DiagnosticsConfig,
     pub shortcuts: ShortcutsConfig,
 }
 macro_rules! defaults {
@@ -397,6 +415,7 @@ defaults!(UserConfig {
     apps: AppsConfig::default(),
     hud: HudConfig::default(),
     window: WindowConfig::default(),
+    diagnostics: DiagnosticsConfig::default(),
     shortcuts: ShortcutsConfig::default(),
 });
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -501,6 +520,24 @@ pub fn config_path_from(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
 }
 pub fn config_path() -> PathBuf {
     config_path_from(&|key| std::env::var(key).ok())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct StartupConfig {
+    diagnostics: DiagnosticsConfig,
+}
+
+/// The `[diagnostics]` table, read before Tauri starts so the log level is
+/// known from the first line. A missing file means the defaults; a malformed
+/// one returns its problem and the caller keeps the defaults.
+pub fn startup_diagnostics(path: &Path) -> Result<DiagnosticsConfig, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => toml_edit::de::from_str::<StartupConfig>(&text)
+            .map(|config| config.diagnostics)
+            .map_err(|error| error.to_string()),
+        Err(_) => Ok(DiagnosticsConfig::default()),
+    }
 }
 fn resolve_target(path: &Path) -> PathBuf {
     let mut current = path.to_path_buf();
@@ -1355,6 +1392,25 @@ pub fn config_open(manager: State<'_, ConfigManager>) -> Result<(), CommandError
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn startup_diagnostics_reads_log_level_and_reports_bad_values() {
+        let dir = std::env::temp_dir().join(format!("neutrafi-startup-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create test dir");
+        let path = dir.join("config.toml");
+        fs::write(&path, "[diagnostics]\nlog_level = \"debug\"\n").expect("write");
+        assert_eq!(
+            startup_diagnostics(&path).expect("valid").log_level,
+            LogLevel::Debug
+        );
+        fs::write(&path, "[diagnostics]\nlog_level = \"trace\"\n").expect("write");
+        assert!(startup_diagnostics(&path).is_err());
+        assert_eq!(
+            startup_diagnostics(&dir.join("missing.toml")).expect("missing is fine"),
+            DiagnosticsConfig::default()
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     use super::*;
     use std::sync::mpsc;
 

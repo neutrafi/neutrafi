@@ -1,7 +1,7 @@
 //! Redaction of paths, account names and email addresses. Shared by the hardware
 //! report and the rolling log files, so both follow the same privacy rules.
 
-/// Redacts the home folder, the macOS account name and email addresses.
+/// Redacts the home folder, the account name and email addresses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Redactor {
     home: Option<String>,
@@ -20,7 +20,7 @@ impl Redactor {
             .map(str::to_string)
             .or_else(|| {
                 home.as_deref()
-                    .and_then(|path| path.rsplit('/').next())
+                    .and_then(|path| path.rsplit(['/', '\\']).next())
                     .filter(|name| !name.is_empty())
                     .map(str::to_string)
             });
@@ -28,8 +28,10 @@ impl Redactor {
     }
 
     pub fn from_environment() -> Self {
-        let home = std::env::var("HOME").ok();
-        let user = std::env::var("USER").ok();
+        let var = |key: &str| std::env::var(key).ok().filter(|value| !value.is_empty());
+        // Windows sets USERPROFILE and USERNAME; HOME and USER are usually unset there.
+        let home = var("HOME").or_else(|| var("USERPROFILE"));
+        let user = var("USER").or_else(|| var("USERNAME"));
         Self::new(home.as_deref(), user.as_deref())
     }
 
@@ -108,4 +110,181 @@ pub(crate) fn redact_emails(text: &str) -> String {
     }
     out.push_str(&redact_token(&token));
     out
+}
+
+/// Apply every rule a log line needs: paths, account names and emails, then
+/// IP addresses and secret values.
+pub(crate) fn redact_log_line(redactor: &Redactor, line: &str) -> String {
+    redact_secret_values(&redact_ip_addresses(&redactor.apply(line)))
+}
+
+/// Replace IPv4 and IPv6 addresses (with an optional `:port`) by `<ip>`.
+/// Clock times such as `10:00:00` and versions such as `0.1.0` stay.
+pub(crate) fn redact_ip_addresses(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut token = String::new();
+    for character in text.chars() {
+        if character.is_ascii_hexdigit() || character == '.' || character == ':' {
+            token.push(character);
+        } else {
+            out.push_str(&ip_or_token(&token));
+            token.clear();
+            out.push(character);
+        }
+    }
+    out.push_str(&ip_or_token(&token));
+    out
+}
+
+fn ip_or_token(token: &str) -> String {
+    let address = match token.rsplit_once(':') {
+        // `1.2.3.4:8080` keeps its port out of the address check.
+        Some((host, port)) if host.contains('.') && port.bytes().all(|b| b.is_ascii_digit()) => {
+            host
+        }
+        _ => token,
+    };
+    if is_ipv4(address) || is_ipv6(address) {
+        "<ip>".to_string()
+    } else {
+        token.to_string()
+    }
+}
+
+fn is_ipv4(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('.').collect();
+    parts.len() == 4
+        && parts.iter().all(|part| {
+            (1..=3).contains(&part.len())
+                && part.bytes().all(|b| b.is_ascii_digit())
+                && part.parse::<u16>().is_ok_and(|value| value <= 255)
+        })
+}
+
+fn is_ipv6(text: &str) -> bool {
+    let colons = text.bytes().filter(|b| *b == b':').count();
+    // Require a hex letter or `::`, so clock times like `10:00:00` do not match.
+    colons >= 2
+        && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b':')
+        && (text.contains("::") || text.bytes().any(|b| b.is_ascii_alphabetic()))
+}
+
+/// Keys whose values never reach a log: pairing material and credentials.
+const SECRET_KEYS: [&str; 5] = ["pairing_code", "pairing", "token", "secret", "password"];
+
+/// Replace the value after `token=`, `"password": ` and similar with `<redacted>`.
+pub(crate) fn redact_secret_values(text: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    let mut search = 0;
+    while search < bytes.len() {
+        let mut next: Option<(usize, usize)> = None;
+        for key in SECRET_KEYS {
+            if let Some(offset) = lower[search..].find(key) {
+                let start = search + offset;
+                if next.is_none_or(|(best, _)| start < best) {
+                    next = Some((start, key.len()));
+                }
+            }
+        }
+        let Some((start, key_len)) = next else { break };
+        let mut i = start + key_len;
+        while i < bytes.len() && matches!(bytes[i], b'"' | b' ') {
+            i += 1;
+        }
+        if i < bytes.len() && matches!(bytes[i], b'=' | b':') {
+            i += 1;
+            let mut quoted = false;
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'"') {
+                quoted |= bytes[i] == b'"';
+                i += 1;
+            }
+            let value_start = i;
+            while i < bytes.len() && !is_value_end(bytes[i], quoted) {
+                i += 1;
+            }
+            if i > value_start {
+                out.push_str(&text[cursor..value_start]);
+                out.push_str("<redacted>");
+                cursor = i;
+            }
+        }
+        search = i.max(start + key_len);
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
+/// A quoted value ends at its closing quote, even across spaces.
+fn is_value_end(byte: u8, quoted: bool) -> bool {
+    if quoted {
+        return matches!(byte, b'"' | b'\n' | b'\r');
+    }
+    matches!(
+        byte,
+        b' ' | b',' | b'&' | b'"' | b';' | b')' | b']' | b'}' | b'\n' | b'\r' | b'\t'
+    )
+}
+
+#[cfg(test)]
+mod log_redaction_tests {
+    use super::*;
+
+    #[test]
+    fn a_windows_profile_path_names_the_account() {
+        let redactor = Redactor::new(Some(r"C:\Users\Sam"), None);
+        assert_eq!(
+            redactor.apply(r"C:\Users\Sam\AppData\Local\Neutrafi and sam"),
+            r"~\AppData\Local\Neutrafi and <user>"
+        );
+    }
+
+    #[test]
+    fn ip_addresses_are_replaced_and_clock_times_and_versions_kept() {
+        let line = "peer 192.168.1.20:8443 and fe80::1 at 10:00:00.123, app 0.1.0";
+        assert_eq!(
+            redact_ip_addresses(line),
+            "peer <ip> and <ip> at 10:00:00.123, app 0.1.0"
+        );
+    }
+
+    #[test]
+    fn invalid_dotted_numbers_are_not_addresses() {
+        assert_eq!(redact_ip_addresses("256.1.1.1 1.2.3"), "256.1.1.1 1.2.3");
+    }
+
+    #[test]
+    fn secret_values_are_replaced_in_key_value_and_json_forms() {
+        assert_eq!(
+            redact_secret_values("token=abc123 code ok"),
+            "token=<redacted> code ok"
+        );
+        assert_eq!(
+            redact_secret_values(r#"{"pairing_code": "918273", "name": "Desk"}"#),
+            r#"{"pairing_code": "<redacted>", "name": "Desk"}"#
+        );
+        assert_eq!(
+            redact_secret_values(r#"auth token="x y" done"#),
+            r#"auth token="<redacted>" done"#
+        );
+    }
+
+    #[test]
+    fn full_line_redaction_applies_home_ip_and_secret_rules() {
+        let redactor = Redactor::new(Some("/home/sam"), Some("sam"));
+        let line = "open /home/sam/a.toml for sam from 10.0.0.9 secret=s3";
+        assert_eq!(
+            redact_log_line(&redactor, line),
+            "open ~/a.toml for <user> from <ip> secret=<redacted>"
+        );
+    }
+
+    #[test]
+    fn redaction_never_splits_multibyte_text() {
+        let text = "café token=ümlaut ünï 10.1.1.1";
+        let out = redact_secret_values(&redact_ip_addresses(text));
+        assert_eq!(out, "café token=<redacted> ünï <ip>");
+    }
 }

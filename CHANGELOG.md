@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The desktop app writes a daily log file to its log folder. It keeps seven days and at most 10 MB, and redacts paths, account names, IP addresses and secret values. Set `log_level = "debug"` under `[diagnostics]` in `config.toml` for more detail, then restart.
 - App rows show a live activity bar: on Windows for every playing app, on macOS for apps with their own level, mute or ducking role. Linux hides it.
 - The survey Target step has Save as… during a first measurement. Named targets stay in the survey draft and are saved into the room profile that Apply creates.
 - Correction strength Advanced has a custom Range (from and to in Hz) and Reset to automatic. The range is saved with the draft, must stay inside the microphone's range, and redesigns the filter when it changes.

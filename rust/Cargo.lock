@@ -2946,6 +2946,9 @@ dependencies = [
  "tokio-rustls",
  "tokio-tungstenite",
  "toml_edit",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
  "windows",
  "windows-sys 0.61.2",
 ]

@@ -10,7 +10,6 @@ mod control_ipc;
 mod correction_commands;
 mod device_commands;
 mod diagnostics_commands;
-mod redact;
 mod eq_library_commands;
 mod glass;
 mod host_commands;
@@ -18,6 +17,7 @@ mod launch_at_login;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
 mod local_ipc;
+mod logging;
 mod measure_commands;
 mod media_keys;
 mod name_match;
@@ -25,6 +25,7 @@ mod osd;
 mod output_fallback;
 mod plugin_ipc;
 mod profile_store;
+mod redact;
 mod remote_commands;
 mod room_commands;
 mod shortcuts;
@@ -693,17 +694,24 @@ fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError>
 }
 
 fn main() {
+    logging::start();
     let args = cli::filter_platform_args(std::env::args_os().collect());
     if cli::is_gui_invocation(&args) {
         run_gui(cli::wants_hidden(&args));
+        logging::shutdown();
         return;
     }
     cli::attach_console();
     match cli::try_parse_from(args) {
-        Ok(cli) => std::process::exit(cli.run()),
+        Ok(cli) => {
+            let code = cli.run();
+            logging::shutdown();
+            std::process::exit(code);
+        }
         Err(error) => {
             let code = error.exit_code();
             let _ = error.print();
+            logging::shutdown();
             std::process::exit(code);
         }
     }
@@ -1011,7 +1019,13 @@ fn run_gui(hidden: bool) {
         ])
         .build(tauri::generate_context!())
         .expect("error while building Neutrafi")
-        .run(tray::on_run_event);
+        .run(|app, event| {
+            // `run` exits the process without returning, so flush the log here.
+            if matches!(event, tauri::RunEvent::Exit) {
+                logging::shutdown();
+            }
+            tray::on_run_event(app, event);
+        });
 }
 
 #[cfg(test)]
