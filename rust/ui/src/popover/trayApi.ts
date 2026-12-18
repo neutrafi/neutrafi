@@ -7,6 +7,14 @@ import type { AppTabId } from '@/components/TabBar'
  * preview there is no tray, so each call falls back to the in-page behaviour.
  */
 
+/** Whether this webview is the tray popover (its own route, or `?view=popover`). */
+export function isPopoverRoute(): boolean {
+  if (typeof window === 'undefined') return false
+  const path = window.location.pathname.replace(/\/+$/, '') || '/'
+  if (path === '/popover') return true
+  return new URLSearchParams(window.location.search).get('view') === 'popover'
+}
+
 /** Events the desktop emits (see `rust/apps/desktop/src/tray/mod.rs`). */
 export const TRAY_EVENTS = {
   profileChanged: 'profile://changed',

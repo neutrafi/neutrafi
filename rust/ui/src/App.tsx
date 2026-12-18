@@ -35,7 +35,7 @@ import { SettingsPage, type SettingsSection } from '@/pages/SettingsPage'
 import { WindowControls } from '@/components/WindowControls'
 import { OnboardingHost } from '@/onboarding/OnboardingHost'
 import { NAVIGATE_EVENT, navigateTo, type NavigateDetail } from '@/onboarding/navigation'
-import { onTrayEvent, TRAY_EVENTS } from '@/popover/trayApi'
+import { isPopoverRoute, onTrayEvent, TRAY_EVENTS } from '@/popover/trayApi'
 import { SoundPage } from '@/pages/SoundPage'
 import type { CorrectionSnapshot, HeadphoneCorrection, Profile, ProfileSummary } from '@/types'
 
@@ -49,13 +49,6 @@ function initialTab(): AppTabId {
   if (path.startsWith('/outputs')) return 'outputs'
   if (path.startsWith('/settings')) return 'settings'
   return 'home'
-}
-
-export function isPopoverRoute(): boolean {
-  if (typeof window === 'undefined') return false
-  const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  if (path === '/popover') return true
-  return new URLSearchParams(window.location.search).get('view') === 'popover'
 }
 
 function mergeProfileSummary(profiles: ProfileSummary[], profile: Profile): ProfileSummary[] {
