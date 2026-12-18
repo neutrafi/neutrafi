@@ -71,6 +71,11 @@ pub struct CorrectionBank {
     graphic_db: [f32; GRAPHIC_BAND_COUNT],
 }
 
+// Realtime payload: this size is copied on the audio thread through the triple
+// buffer. A size change needs a realtime review (REALTIME_AUDIO.md).
+#[cfg(target_pointer_width = "64")]
+const _: () = assert!(std::mem::size_of::<CorrectionBank>() == 1360);
+
 impl CorrectionBank {
     /// Compile a validated correction for `sample_rate`.
     ///
