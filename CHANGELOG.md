@@ -74,6 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Saving `config.toml` from another app no longer briefly applies default settings while that app is still writing the file.
 - On Windows, the volume-key hook stops reliably: turning volume keys off right after on can no longer hang the app, and the stop signal can no longer reach another thread.
 - On Windows, the Monitor Correction plugin checks that the pipe it connects to belongs to your user by the pipe's owner, not by the server's process ID. A reused process ID can no longer pass that check.
 - macOS keeps audio playing uncorrected and shows an error instead of quitting if Correction hits an internal error. Restart Correction to try again.

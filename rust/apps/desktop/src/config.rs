@@ -1231,6 +1231,11 @@ impl ConfigManager {
                 return changed.then(|| inner.snapshot());
             }
         };
+        // An in-place save truncates before it writes; an empty read is that save
+        // in progress, so wait for the next file event instead of loading defaults.
+        if text.is_empty() {
+            return None;
+        }
         if inner.last_content.as_deref() == Some(text.as_str()) {
             return None;
         }
@@ -1879,6 +1884,22 @@ duck_level = 20
         assert!(saved.contains("# dotfile"));
         assert!(saved.contains("theme = \"light\""));
         assert_eq!(fs::read_link(&link).unwrap(), target);
+    }
+
+    #[test]
+    fn an_empty_read_mid_save_keeps_the_current_settings() {
+        let temp = TempDir::new();
+        let path = temp.path.join("config.toml");
+        fs::write(&path, "[appearance]\ntheme = \"dark\"\n").unwrap();
+        let manager = ConfigManager::open(path.clone());
+
+        fs::write(&path, "").unwrap();
+        assert!(manager.reload_external().is_none());
+        assert_eq!(manager.config().appearance.theme, Theme::Dark);
+
+        fs::write(&path, "[appearance]\ntheme = \"light\"\n").unwrap();
+        let snapshot = manager.reload_external().expect("finished save reported");
+        assert_eq!(snapshot.config.appearance.theme, Theme::Light);
     }
 
     #[test]
