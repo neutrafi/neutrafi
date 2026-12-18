@@ -11,6 +11,7 @@ use std::fs;
 use std::io;
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 use std::path::{Path, PathBuf};
+use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// What a crash file records. Everything here is redacted when rendered.
@@ -60,16 +61,46 @@ pub fn write_file(dir: &Path, unix_secs: u64, text: &str) -> io::Result<PathBuf>
     Ok(path)
 }
 
+/// Whether the panicking thread is inside a macOS audio callback. Other
+/// targets have no such callbacks.
+#[cfg(target_os = "macos")]
+fn on_audio_thread() -> bool {
+    nf_audio_macos::in_audio_callback()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn on_audio_thread() -> bool {
+    false
+}
+
 /// Chain the existing hook, then log and write the crash file for each panic.
+/// On an audio callback thread, only the cheap capture runs there; the rest
+/// runs on a background thread, so the realtime thread is not stalled.
 pub fn install(dir: PathBuf) {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
+        if on_audio_thread() {
+            let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+                let _ = spawn_report(&dir, capture(info));
+            }));
+            return;
+        }
         previous(info);
-        let _ = panic::catch_unwind(AssertUnwindSafe(|| record(&dir, info)));
+        let _ = panic::catch_unwind(AssertUnwindSafe(|| finish(&dir, capture(info))));
     }));
 }
 
-fn record(dir: &Path, info: &PanicHookInfo<'_>) {
+/// What a panic records, captured on the panicking thread. The backtrace is
+/// unresolved here; symbolizing it is the slow step.
+struct PanicFacts {
+    unix_secs: u64,
+    thread: String,
+    message: String,
+    location: String,
+    backtrace: Backtrace,
+}
+
+fn capture(info: &PanicHookInfo<'_>) -> PanicFacts {
     let message = payload_text(info.payload());
     let location = info.location().map_or_else(
         || "unknown".to_string(),
@@ -83,15 +114,35 @@ fn record(dir: &Path, info: &PanicHookInfo<'_>) {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_secs())
         .unwrap_or_default();
-    let report = CrashReport {
+    PanicFacts {
         unix_secs,
-        version: env!("CARGO_PKG_VERSION"),
-        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         thread,
         message,
         location,
         // Forced, so a crash always has frames; release builds strip symbols.
-        backtrace: Backtrace::force_capture().to_string(),
+        backtrace: Backtrace::force_capture(),
+    }
+}
+
+/// Hand the facts to a new `crash-report` thread that renders, logs and
+/// writes them. A failed spawn drops the report: the hook must not panic.
+fn spawn_report(dir: &Path, facts: PanicFacts) -> io::Result<JoinHandle<()>> {
+    let dir = dir.to_path_buf();
+    thread::Builder::new()
+        .name("crash-report".to_string())
+        .spawn(move || finish(&dir, facts))
+}
+
+/// Symbolize, redact, log and write one crash report.
+fn finish(dir: &Path, facts: PanicFacts) {
+    let report = CrashReport {
+        unix_secs: facts.unix_secs,
+        version: env!("CARGO_PKG_VERSION"),
+        system: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        thread: facts.thread,
+        message: facts.message,
+        location: facts.location,
+        backtrace: facts.backtrace.to_string(),
     };
     let redactor = Redactor::from_environment();
     let text = render(&report, &redactor);
@@ -101,7 +152,7 @@ fn record(dir: &Path, info: &PanicHookInfo<'_>) {
         report.thread,
         redact_log_line(&redactor, &report.message)
     );
-    match write_file(dir, unix_secs, &text) {
+    match write_file(dir, report.unix_secs, &text) {
         Ok(path) => tracing::error!(path = %path.display(), "crash report written"),
         Err(error) => tracing::error!(%error, "crash report could not be written"),
     }
@@ -169,6 +220,28 @@ mod tests {
         let saved = fs::read_to_string(&second).expect("read back");
         assert!(saved.starts_with("Neutrafi crash report\n"));
         assert!(!saved.contains("/home/sam"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn audio_thread_panics_are_written_by_a_crash_report_thread() {
+        let dir = temp_dir("deferred");
+        let facts = PanicFacts {
+            unix_secs: 1_800_000_000,
+            thread: "audio-io".to_string(),
+            message: "failed reading /home/sam/x.toml, token=s3cr3t from 10.0.0.9".to_string(),
+            location: "src/x.rs:1:2".to_string(),
+            backtrace: Backtrace::disabled(),
+        };
+        let handle = spawn_report(&dir, facts).expect("spawn");
+        assert_eq!(handle.thread().name(), Some("crash-report"));
+        handle.join().expect("report thread");
+        let stamp = iso_utc(1_800_000_000).replace(':', "-");
+        let saved = fs::read_to_string(dir.join(format!("crash-{stamp}.txt"))).expect("crash file");
+        assert!(saved.contains("Thread: audio-io"));
+        assert!(saved.contains("Message: failed reading"));
+        assert!(!saved.contains("s3cr3t"));
+        assert!(!saved.contains("10.0.0.9"));
         let _ = fs::remove_dir_all(&dir);
     }
 
