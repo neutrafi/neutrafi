@@ -109,7 +109,10 @@ pub fn install(app: &App) -> tauri::Result<()> {
     }
     let icon = builder.build(app)?;
     #[cfg(target_os = "macos")]
-    watch_appearance(handle, &icon);
+    {
+        watch_appearance(handle, &icon);
+        accept_press(&icon);
+    }
     app.manage(Tray {
         icon,
         last: Mutex::new(None),
@@ -353,11 +356,11 @@ fn tray_image(
 fn watch_appearance(app: &AppHandle, icon: &TrayIcon<Wry>) {
     extern "C" fn on_appearance(dark: bool) {
         MENU_BAR_DARK.store(dark, Ordering::Relaxed);
-        if let Some(app) = APPEARANCE_APP.get() {
+        if let Some(app) = CALLBACK_APP.get() {
             refresh(app);
         }
     }
-    let _ = APPEARANCE_APP.set(app.clone());
+    let _ = CALLBACK_APP.set(app.clone());
     // Setup runs on the main thread, so this runs inline.
     let dark = icon.with_inner_tray_icon(|inner| {
         inner.ns_status_item().is_some_and(|item| {
@@ -368,8 +371,36 @@ fn watch_appearance(app: &AppHandle, icon: &TrayIcon<Wry>) {
     MENU_BAR_DARK.store(dark.unwrap_or(false), Ordering::Relaxed);
 }
 
+/// The app, for the status item's AppKit callbacks. Set by `watch_appearance`.
 #[cfg(target_os = "macos")]
-static APPEARANCE_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+static CALLBACK_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
+
+/// Make the status button answer VoiceOver, Voice Control and Switch Control
+/// presses by opening the popover, as a left click does. Mouse clicks never
+/// reach this action; see `nf_tray_accept_press`.
+#[cfg(target_os = "macos")]
+fn accept_press(icon: &TrayIcon<Wry>) {
+    extern "C" fn on_press() {
+        let Some(app) = CALLBACK_APP.get() else {
+            return;
+        };
+        let Some(tray) = app.try_state::<Tray>() else {
+            return;
+        };
+        if let Ok(Some(rect)) = tray.icon.rect() {
+            toggle_popover(app, rect);
+        }
+    }
+    // Setup runs on the main thread, so this runs inline.
+    let _ = icon.with_inner_tray_icon(|inner| {
+        if let Some(item) = inner.ns_status_item() {
+            let item: *const _ = &*item;
+            // SAFETY: the status item lives as long as the tray icon, and the
+            // C side reads it only during this call.
+            unsafe { nf_tray_accept_press(item.cast_mut().cast(), on_press) }
+        }
+    });
+}
 
 #[cfg(target_os = "macos")]
 extern "C" {
@@ -377,6 +408,7 @@ extern "C" {
         status_item: *mut std::ffi::c_void,
         callback: extern "C" fn(bool),
     ) -> bool;
+    fn nf_tray_accept_press(status_item: *mut std::ffi::c_void, callback: extern "C" fn());
 }
 
 fn build_menu(app: &AppHandle, entries: &[Entry]) -> tauri::Result<Menu<Wry>> {
