@@ -81,6 +81,14 @@ missing_panics_doc = "warn"
 # Every unsafe block and impl states its invariant in a SAFETY comment.
 undocumented_unsafe_blocks = "warn"
 
+# Line tables keep file and line in backtraces at half the build size.
+# For a debugger session: CARGO_PROFILE_DEV_DEBUG=full cargo build
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
