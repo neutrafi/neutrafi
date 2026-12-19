@@ -31,4 +31,5 @@ impl Drop for TempDir {
     }
 }
 
+mod manager_errors;
 mod save;
