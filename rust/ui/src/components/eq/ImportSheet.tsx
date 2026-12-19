@@ -412,8 +412,8 @@ function PreviewBody({
           )}
           {graphic && (
             <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-              {preview.pointCount} GraphicEQ points. As EQ they map onto the 10-band graphic EQ (±12
-              dB); as a correction they are kept point for point.
+              {preview.pointCount} GraphicEQ points (gains at set frequencies). As EQ they map onto
+              the 10-band graphic EQ (±12 dB); as a correction they are kept point for point.
             </p>
           )}
         </div>

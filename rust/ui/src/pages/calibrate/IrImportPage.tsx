@@ -595,6 +595,9 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
                   {exporting ? 'Exporting…' : 'Export'}
                 </Button>
               </div>
+              {!savedProfile && (
+                <p className="nf-meta mt-1.5 leading-4">Save the correction to export it.</p>
+              )}
               {exportFormat === 'wav' && (
                 <p className="nf-meta mt-1.5 leading-4">
                   WAV is 32-bit float, computed from the saved filters at the export rate (

@@ -285,6 +285,13 @@ export function LevelStep({ state, engine }: StepProps) {
                     <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     Play test sound
                   </Button>
+                  {!busy && (state.permission !== 'authorized' || !state.draft.setup.inputUid) && (
+                    <p className="nf-meta mt-2">
+                      {state.permission !== 'authorized'
+                        ? 'Allow microphone access first.'
+                        : 'Choose a microphone input first.'}
+                    </p>
+                  )}
                   <div className="mt-4">
                     <MeterLabel label="Mic level" value={`${reading.levelDb.toFixed(0)} dBFS`} />
                     <LevelMeter reading={reading} busy={busy} />

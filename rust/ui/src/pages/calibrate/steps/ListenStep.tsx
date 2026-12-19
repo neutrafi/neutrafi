@@ -290,6 +290,9 @@ export function ListenStep({ state, engine }: StepProps) {
               I prefer Y
             </Button>
           </div>
+          {(!blind.playedX || !blind.playedY) && (
+            <p className="nf-meta mt-2">Play X and Y first.</p>
+          )}
           <Button variant="ghost" size="sm" className="mt-4" onClick={finishBlind}>
             Stop blind test
           </Button>

@@ -63,6 +63,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
   const [errors, setErrors] = useState<ImportErrorRow[]>([])
   const [busy, setBusy] = useState(false)
   const [savedName, setSavedName] = useState('')
+  const [savedId, setSavedId] = useState<string | null>(null)
+  const [activated, setActivated] = useState(false)
   const [revision, setRevision] = useState(0)
   const savedCorrections = useHeadphoneProfiles(revision)
 
@@ -71,6 +73,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
     setCorrection(null)
     setErrors([])
     setSavedName('')
+    setSavedId(null)
+    setActivated(false)
     setBusy(true)
     try {
       const text = await readFileText(file)
@@ -78,6 +82,19 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
       if (!modelName.trim()) setModelName(requestedName)
       const imported = await api.headphoneImportText(text, requestedName)
       setCorrection(imported)
+    } catch (error) {
+      setErrors(toImportErrors(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const makeActive = async () => {
+    if (!savedId) return
+    setBusy(true)
+    try {
+      await api.profileActivate(savedId)
+      setActivated(true)
     } catch (error) {
       setErrors(toImportErrors(error))
     } finally {
@@ -96,6 +113,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
         source: fileName || correction.source,
       })
       setSavedName(profile.name)
+      setSavedId(profile.id)
+      setActivated(false)
       setRevision((value) => value + 1)
     } catch (error) {
       setErrors(toImportErrors(error))
@@ -115,8 +134,8 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
       <div className="mt-2">
         <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Headphones</h1>
         <p className="mt-1 max-w-[76ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-          Import a correction file you downloaded. Neutrafi v1 bundles no headphone profiles; the
-          file is parsed, previewed and saved as a profile on this machine.
+          Import a correction file you downloaded. This version of Neutrafi (v1) ships no headphone
+          profiles; the file is parsed, previewed and saved as a profile on this machine.
         </p>
       </div>
 
@@ -245,6 +264,24 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                     Saved {savedName}.
                   </span>
                 )}
+                {savedId && !activated && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void makeActive()}
+                    disabled={busy}
+                  >
+                    Make active
+                  </Button>
+                )}
+                {activated && (
+                  <span
+                    role="status"
+                    className="font-mono text-[11px] text-[var(--nf-color-feedback-live)]"
+                  >
+                    {savedName} is the active profile.
+                  </span>
+                )}
               </div>
             </div>
           )}
@@ -294,8 +331,14 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
                 Details
               </summary>
               <ul className="mt-2 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-                <li>ParametricEQ needs a Preamp line and PK, LSC or HSC filters.</li>
-                <li>GraphicEQ is kept as a response table; nothing is fitted or extrapolated.</li>
+                <li>
+                  ParametricEQ needs a Preamp line (a fixed gain set before the filters) and PK
+                  (peak), LSC (low shelf) or HSC (high shelf) filters.
+                </li>
+                <li>
+                  GraphicEQ is a list of gains at set frequencies, kept as a response table; nothing
+                  is fitted or extrapolated.
+                </li>
                 <li>Plain tables are normalised to 0 dB at 1 kHz.</li>
                 <li>Duplicate or out-of-order frequencies are rejected.</li>
               </ul>
