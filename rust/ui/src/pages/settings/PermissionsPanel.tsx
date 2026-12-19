@@ -8,22 +8,43 @@ import {
   permissionLabel,
   type HostPermissions,
   type PermissionPane,
+  type PermissionState,
 } from '@/lib/hostApi'
+import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
+
+/** Status text: a failed read says Unknown, not Checking forever. */
+function stateText(perms: HostPermissions | null, loadFailed: boolean, state?: PermissionState) {
+  if (perms && state) return permissionLabel(state)
+  return loadFailed ? 'Unknown' : 'Checking…'
+}
 
 export function PermissionsPanel() {
   const [perms, setPerms] = useState<HostPermissions | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [trusted, setTrusted] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const refresh = useCallback(
     () =>
-      hostPermissions()
-        .then((next) => {
-          setPerms(next)
-          setError(null)
-        })
-        .catch((e: unknown) => setError(messageOf(e))),
+      Promise.all([
+        hostPermissions().then(
+          (next) => {
+            setPerms(next)
+            setLoadFailed(false)
+            setError(null)
+          },
+          (e: unknown) => {
+            setLoadFailed(true)
+            setError(messageOf(e))
+          },
+        ),
+        getMediaKeysStatus().then(
+          (status) => setTrusted(status.trusted),
+          () => setTrusted(null),
+        ),
+      ]),
     [],
   )
 
@@ -53,12 +74,13 @@ export function PermissionsPanel() {
     }
   }
 
-  const settingsButton = (pane: PermissionPane) =>
-    perms?.canOpenSettings ? (
+  const settingsButton = (pane: PermissionPane, shown: boolean) =>
+    perms?.canOpenSettings && shown ? (
       <Button size="sm" variant="secondary" onClick={() => void open(pane)}>
         Open System Settings
       </Button>
     ) : null
+  const micNeedsAsk = perms?.microphone === 'denied' || perms?.microphone === 'notDetermined'
 
   return (
     <SettingsPanel
@@ -81,36 +103,64 @@ export function PermissionsPanel() {
                   Allow microphone
                 </Button>
               )}
-              {settingsButton('microphone')}
+              {settingsButton('microphone', micNeedsAsk)}
             </>
           }
         >
           <span data-testid="permission-microphone">
-            {perms ? permissionLabel(perms.microphone) : 'Checking…'}
+            {stateText(perms, loadFailed, perms?.microphone)}
           </span>
           {' · '}
           {perms?.liveCorrection === false
             ? 'Room measurement needs macOS 14.2 or newer in this build.'
             : 'Used only while you measure your room.'}
         </Row>
-        <Row label="System audio capture" action={settingsButton('systemAudio')}>
+        <Row
+          label="System audio capture"
+          action={settingsButton('systemAudio', perms?.systemAudio !== 'unsupported')}
+        >
           <span data-testid="permission-system-audio">
-            {perms ? permissionLabel(perms.systemAudio) : 'Checking…'}
+            {stateText(perms, loadFailed, perms?.systemAudio)}
           </span>
           {' · '}
           {perms === null
-            ? 'Checking…'
+            ? stateText(perms, loadFailed)
             : perms.liveCorrection === false
               ? 'Correction cannot run on this system yet.'
               : perms.platform === 'macos'
                 ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
                 : 'Needed to correct the sound other apps play.'}
         </Row>
+        {perms?.platform === 'macos' && (
+          <Row
+            label="Accessibility"
+            action={
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void open('accessibility')}
+                data-testid="permission-accessibility-open"
+              >
+                Open System Settings
+              </Button>
+            }
+          >
+            <span data-testid="permission-accessibility">
+              {trusted === null ? 'Unknown' : trusted ? 'Allowed' : 'Not allowed'}
+            </span>
+            {' · '}Needed so the volume keys change Neutrafi’s volume.
+          </Row>
+        )}
       </SettingsCard>
       {error && (
         <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-danger)]">
           {error}
         </p>
+      )}
+      {loadFailed && (
+        <Button size="sm" variant="secondary" onClick={() => void refresh()}>
+          Retry
+        </Button>
       )}
     </SettingsPanel>
   )
