@@ -404,6 +404,7 @@ pub(super) struct RasterTexture {
     pub(super) pixels: Vec<Color32>,
 }
 
+mod appearance;
 mod controls;
 mod draw;
 mod footer;
