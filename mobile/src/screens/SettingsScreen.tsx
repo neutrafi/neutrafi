@@ -17,6 +17,7 @@ import {
   StatusBadge,
   Title,
 } from '../components/ui'
+import { shareEventLog } from '../log/shareLog'
 import { PROTOCOL_VERSION } from '../protocol/types'
 import { useApp } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
@@ -42,9 +43,26 @@ function LinkRow({ label, onPress }: { label: string; onPress: () => void }) {
 
 export function SettingsScreen() {
   const { theme, accentName, setAccent } = useTheme()
-  const { desktopName, connection, forget, reconnect, snapshot, notice, clearNotice } = useApp()
+  const {
+    desktopName,
+    connection,
+    forget,
+    reconnect,
+    snapshot,
+    notice,
+    clearNotice,
+  } = useApp()
   const [licencesOpen, setLicencesOpen] = useState(false)
   const [protocolOpen, setProtocolOpen] = useState(false)
+  const [logStatus, setLogStatus] = useState<string | null>(null)
+  const onShareLog = async () => {
+    try {
+      const result = await shareEventLog()
+      if (result === 'empty') setLogStatus('The phone log is empty.')
+    } catch (error) {
+      setLogStatus(error instanceof Error ? error.message : 'The log could not be shared.')
+    }
+  }
 
   const forgetCopy =
     connection === 'connected'
@@ -169,6 +187,23 @@ export function SettingsScreen() {
           Pairing tokens stay on this phone.
         </Body>
         <LinkRow label="Read the protocol" onPress={() => setProtocolOpen(true)} />
+      </Card>
+
+      <Card style={{ gap: 10 }}>
+        <Eyebrow>Phone log</Eyebrow>
+        <SectionTitle>Kept on this phone for 7 days</SectionTitle>
+        <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
+          One line per event: pairing, connection, survey steps, microphone permission and errors.
+          IP addresses, codes, tokens and audio are never written. Nothing leaves the phone until
+          you share the file.
+        </Body>
+        <Button
+          label="Share log"
+          variant="secondary"
+          height={44}
+          onPress={() => void onShareLog()}
+        />
+        {logStatus ? <Meta>{logStatus}</Meta> : null}
       </Card>
 
       <Card tone="live" style={{ gap: 6 }}>
