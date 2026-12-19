@@ -18,6 +18,7 @@ import { demoPcm, pcmChunk } from '../protocol/pcm'
 import { phoneName } from '../protocol/deviceName'
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session'
+import { logError, logEvent, registerSecret, startEventLog } from '../log/eventLog'
 import { onAppForeground } from './foreground'
 import { Reconnector, type ReconnectResult } from './reconnect'
 import type {
@@ -138,6 +139,8 @@ export function AppStateProvider({
     setOnline(next)
   }, [])
   const reconnectAttemptRef = useRef<() => Promise<ReconnectResult>>(async () => 'stopped')
+  // Set when the link drops, so the next good connection is logged as reconnected.
+  const droppedRef = useRef(false)
   const [reconnector] = useState(
     // eslint-disable-next-line react-hooks/refs -- Reconnector invokes attempt from events, not during render
     () =>
@@ -251,6 +254,8 @@ export function AppStateProvider({
   const handleDisconnect = useCallback(() => {
     if (!onlineRef.current) return
     markOnline(false)
+    droppedRef.current = true
+    void logEvent('warn', 'connection.dropped')
     captureCancelled.current = true
     clearCaptureTimer()
     captureBackendRef.current?.cancel()
@@ -354,6 +359,7 @@ export function AppStateProvider({
       try {
         if (info.pairingToken) await SecureStore.setItemAsync(TOKEN_KEY, info.pairingToken)
         if (info.sessionToken) await SecureStore.setItemAsync(SESSION_KEY, info.sessionToken)
+        for (const value of [info.pairingToken, info.sessionToken]) registerSecret(value)
         await SecureStore.setItemAsync(DESKTOP_KEY, info.desktopName)
         if (options.demo) {
           await SecureStore.setItemAsync(DEMO_KEY, '1')
@@ -405,6 +411,7 @@ export function AppStateProvider({
       storedDemo = null
     }
     if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
+    for (const value of [storedToken, storedSession]) registerSecret(value)
     // The demo desktop has no address and no certificate.
     const demo = session.mode === 'mock' || storedDemo === '1' || (!storedHost && !storedPin)
     if (!storedToken || (!demo && (!storedHost || !storedPin))) {
@@ -436,13 +443,17 @@ export function AppStateProvider({
       setPhase('ready')
       markOnline(true)
       setNotice(null)
+      void logEvent('info', droppedRef.current ? 'connection.reconnected' : 'connection.opened')
+      droppedRef.current = false
       return 'ok'
     } catch (error) {
       if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
       if (isPairingRefused(error)) {
+        void logEvent('warn', 'connection.refused')
         await clearPairing(FORGOTTEN_REASON)
         return 'refused'
       }
+      void logError('connection.failed', error)
       setPhase('ready')
       markOnline(false)
       return 'failed'
@@ -480,6 +491,10 @@ export function AppStateProvider({
     }
   }, [reconnector])
 
+  useEffect(() => {
+    void startEventLog()
+  }, [])
+
   const pair = useCallback(
     async (options: PairOptions) => {
       setPairingError(null)
@@ -508,6 +523,7 @@ export function AppStateProvider({
       }
       setPhase('connecting')
       setPairing(true)
+      void logEvent('info', 'pair.started', options.token ? 'method=token' : 'method=code')
       reconnector.stop()
       pairingGenerationRef.current += 1
       const generation = pairingGenerationRef.current
@@ -527,12 +543,14 @@ export function AppStateProvider({
         setPhase('ready')
         setShowPair(false)
         setTabState('home')
+        void logEvent('info', 'pair.succeeded')
         return true
       } catch (error) {
         if (generation !== pairingGenerationRef.current) return false
         pairedRef.current = false
         markOnline(false)
         setPhase('pair')
+        void logError('pair.failed', error)
         setPairingError(error instanceof Error ? error.message : 'Could not reach that desktop.')
         return false
       } finally {
@@ -630,8 +648,10 @@ export function AppStateProvider({
 
   const joinSurvey = useCallback(() => {
     if (phase !== 'ready' || !onlineRef.current) return
+    void logEvent('info', 'survey.join.started')
     const sendJoin = () => {
       if (phase !== 'ready' || !onlineRef.current) return
+      void logEvent('info', 'survey.join.finished')
       session.send(
         makeMessage(
           nextId('m'),
@@ -667,6 +687,7 @@ export function AppStateProvider({
       setSurveyView('capturing')
       clearCaptureTimer()
       const started = Date.now()
+      void logEvent('info', 'survey.capture.started', `point=${request.pointId}`)
       captureTimer.current = setInterval(() => {
         const elapsed = Date.now() - started
         setCaptureProgress(Math.min(99, (elapsed / request.durationMs) * 100))
@@ -701,7 +722,9 @@ export function AppStateProvider({
           )
         }
         setCaptureProgress(100)
+        void logEvent('info', 'survey.capture.finished', `point=${request.pointId}`)
       } catch (error) {
+        if (!captureCancelled.current) void logError('survey.capture.failed', error)
         clearCaptureTimer()
         captureBackendRef.current = null
         if (captureCancelled.current) return
