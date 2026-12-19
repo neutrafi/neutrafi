@@ -152,3 +152,6 @@ pub(super) fn apply(app: &AppHandle, tray: &Tray, state: TrayState) -> tauri::Re
     *last = Some(state);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

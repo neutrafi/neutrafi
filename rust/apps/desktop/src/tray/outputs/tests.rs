@@ -1,0 +1,134 @@
+use super::*;
+
+fn device(id: &str, name: &str, kind: &str, connected: bool) -> DeviceView {
+    DeviceView {
+        id: id.to_string(),
+        name: name.to_string(),
+        kind: kind.to_string(),
+        connected,
+    }
+}
+
+fn route(id: &str, name: &str) -> RouteView {
+    RouteView {
+        id: id.to_string(),
+        name: name.to_string(),
+    }
+}
+
+fn view(devices: Vec<DeviceView>, routes: Vec<RouteView>) -> OutputsView {
+    OutputsView {
+        devices,
+        routes,
+        active_output_id: None,
+        active_route_id: None,
+        ab_pair: Vec::new(),
+    }
+}
+
+#[test]
+fn the_menu_lists_only_connected_outputs() {
+    let outputs = view(
+        vec![
+            device("out-a", "Desk Speakers", "output", true),
+            device("out-gone", "Old Dock", "output", false),
+            device("mic", "USB Mic", "input", true),
+            device("out-b", "Headphones", "output", true),
+        ],
+        Vec::new(),
+    );
+    let mut state = TrayState::default();
+    apply_outputs(&mut state, outputs);
+    assert!(state.outputs_known);
+    assert_eq!(
+        state.outputs,
+        vec![
+            Choice {
+                id: "out-a".to_string(),
+                name: "Desk Speakers".to_string(),
+            },
+            Choice {
+                id: "out-b".to_string(),
+                name: "Headphones".to_string(),
+            },
+        ]
+    );
+}
+
+#[test]
+fn an_empty_device_list_is_known_but_empty() {
+    let mut state = TrayState::default();
+    apply_outputs(&mut state, view(Vec::new(), Vec::new()));
+    assert!(state.outputs_known);
+    assert!(state.outputs.is_empty());
+    assert_eq!(state.ab_target, None);
+}
+
+#[test]
+fn the_active_output_is_copied_even_when_it_is_not_listed() {
+    let mut outputs = view(Vec::new(), Vec::new());
+    outputs.active_output_id = Some("out-x".to_string());
+    let mut state = TrayState::default();
+    apply_outputs(&mut state, outputs);
+    assert_eq!(state.active_output.as_deref(), Some("out-x"));
+}
+
+#[test]
+fn ab_target_is_the_other_route_of_the_pair() {
+    let routes = || vec![route("r-a", "Near"), route("r-b", "Far")];
+    let cases = [
+        // (active route, expected target name)
+        (Some("r-a"), Some("Far")),
+        (Some("r-b"), Some("Near")),
+        (None, Some("Near")),
+        (Some("r-other"), Some("Near")),
+    ];
+    for (active, expected) in cases {
+        let mut outputs = view(Vec::new(), routes());
+        outputs.ab_pair = vec!["r-a".to_string(), "r-b".to_string()];
+        outputs.active_route_id = active.map(str::to_string);
+        let mut state = TrayState::default();
+        apply_outputs(&mut state, outputs);
+        assert_eq!(state.ab_target.as_deref(), expected, "active {active:?}");
+    }
+}
+
+#[test]
+fn ab_target_needs_a_complete_pair_with_known_routes() {
+    let routes = || vec![route("r-a", "Near")];
+    let cases: [(Vec<&str>, Option<&str>); 5] = [
+        (Vec::new(), None),
+        (vec!["r-a"], None),
+        (vec!["r-a", "r-a", "r-a"], None),
+        // The target of the pair is no longer saved, so there is no item.
+        (vec!["r-a", "r-gone"], None),
+        // Active is not the first route, so the target is the first, which is not saved.
+        (vec!["r-gone", "r-a"], None),
+    ];
+    for (pair, expected) in cases {
+        let mut outputs = view(Vec::new(), routes());
+        outputs.ab_pair = pair.iter().map(|id| (*id).to_string()).collect();
+        outputs.active_route_id = Some("r-a".to_string());
+        let mut state = TrayState::default();
+        apply_outputs(&mut state, outputs);
+        assert_eq!(state.ab_target.as_deref(), expected, "pair {pair:?}");
+    }
+}
+
+#[test]
+fn outputs_view_reads_the_camel_case_page_json() {
+    let json = r#"{
+        "devices": [{"id":"out-a","name":"Desk","kind":"output","connected":true,"volume":0.5}],
+        "routes": [{"id":"r-a","name":"Near","extra":true}],
+        "activeOutputId": "out-a",
+        "activeRouteId": null,
+        "abPair": ["r-a"]
+    }"#;
+    let parsed: OutputsView = serde_json::from_str(json).expect("page json");
+    assert_eq!(parsed.devices.len(), 1);
+    assert!(parsed.devices[0].connected);
+    assert_eq!(parsed.active_output_id.as_deref(), Some("out-a"));
+    assert_eq!(parsed.active_route_id, None);
+    assert_eq!(parsed.ab_pair, vec!["r-a".to_string()]);
+    assert!(serde_json::from_str::<OutputsView>(r#"{"devices":[]}"#).is_err());
+}
