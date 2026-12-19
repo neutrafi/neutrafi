@@ -17,6 +17,7 @@ import {
   StatusBadge,
   Title,
 } from '../components/ui'
+import { useAnnouncement } from '../components/Notice'
 import { shareEventLog } from '../log/shareLog'
 import { PROTOCOL_VERSION } from '../protocol/types'
 import { useApp } from '../state/AppState'
@@ -53,11 +54,14 @@ export function SettingsScreen() {
     snapshot,
     notice,
     clearNotice,
+    mode,
   } = useApp()
+  useAnnouncement(notice)
   const [licencesOpen, setLicencesOpen] = useState(false)
   const [protocolOpen, setProtocolOpen] = useState(false)
   const [logStatus, setLogStatus] = useState<string | null>(null)
   const canSendLog = connection === 'connected' && capabilities.includes('phone_log')
+  const desktopLabel = mode === 'mock' ? 'Demo desktop' : desktopName || 'Desktop'
   const sendLogHint =
     connection !== 'connected'
       ? 'Connect to your desktop to send the log.'
@@ -112,7 +116,7 @@ export function SettingsScreen() {
             style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
           >
             <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-              {desktopName || 'Desktop'}
+              {desktopLabel}
             </Text>
             <StatusBadge
               label={connection === 'connected' ? 'Connected' : 'Offline'}
@@ -148,7 +152,13 @@ export function SettingsScreen() {
       </Card>
 
       {notice ? (
-        <Pressable onPress={clearNotice} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${notice}. Tap to dismiss.`}
+          accessibilityLiveRegion="polite"
+          onPress={clearNotice}
+          style={{ minHeight: 44, justifyContent: 'center' }}
+        >
           <Text style={{ color: theme.signal.warning, fontSize: 13 }}>{notice}</Text>
         </Pressable>
       ) : null}
@@ -204,7 +214,7 @@ export function SettingsScreen() {
         <SectionTitle>Local protocol v{PROTOCOL_VERSION}</SectionTitle>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
           Versioned and documented. Local-network only: no cloud relay, no account, no telemetry.
-          Pairing tokens stay on this phone.
+          Pairing tokens are stored on this phone and sent only to your desktop.
         </Body>
         <LinkRow label="Read the protocol" onPress={() => setProtocolOpen(true)} />
       </Card>
@@ -238,12 +248,12 @@ export function SettingsScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Dot color={theme.signal.live} />
           <Text style={{ color: theme.color.ink, fontSize: 14, fontWeight: '600' }}>
-            No account · no telemetry · no uploads
+            No account · no telemetry
           </Text>
         </View>
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-          The phone never processes or uploads desktop audio. App light and dark follow your phone;
-          accent is set above.
+          Nothing leaves your local network. The phone never processes or uploads desktop audio. App
+          light and dark follow your phone; accent is set above.
         </Body>
       </Card>
 
@@ -272,19 +282,24 @@ export function SettingsScreen() {
               <SectionTitle>Neutrafi Remote</SectionTitle>
               <Meta>MIT OR Apache-2.0</Meta>
               <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
-                See LICENSE-MIT, LICENSE-APACHE and NOTICE in the mobile project. The desktop
-                Neutrafi app is licensed AGPL-3.0-only separately; this companion does not link or
-                copy GPL code.
+                The licence texts and notices ship with the app's source code. The desktop Neutrafi
+                app is licensed AGPL-3.0-only separately; this companion does not link or copy GPL
+                code.
               </Body>
             </Card>
             <Card style={{ paddingVertical: 6 }}>
               {[
                 ['Expo', 'MIT'],
+                ['React', 'MIT'],
                 ['React Native', 'MIT'],
                 ['react-native-svg', 'MIT'],
-                ['expo-camera', 'MIT'],
-                ['expo-secure-store', 'MIT'],
                 ['react-native-safe-area-context', 'MIT'],
+                ['expo-camera', 'MIT'],
+                ['expo-file-system', 'MIT'],
+                ['expo-haptics', 'MIT'],
+                ['expo-secure-store', 'MIT'],
+                ['expo-sharing', 'MIT'],
+                ['expo-status-bar', 'MIT'],
               ].map(([name, licence], index) => (
                 <View key={name}>
                   {index ? <Divider /> : null}
@@ -302,7 +317,7 @@ export function SettingsScreen() {
                 </View>
               ))}
             </Card>
-            <Meta>Full third-party notices are in mobile/NOTICE.</Meta>
+            <Meta>Full third-party notices ship with the app's source code.</Meta>
             <Button label="Done" height={48} onPress={() => setLicencesOpen(false)} />
           </ScrollView>
         </SafeAreaView>
@@ -316,12 +331,11 @@ export function SettingsScreen() {
         <SafeAreaView style={[backdrop(theme), { flex: 1 }]}>
           <ScrollView contentContainerStyle={{ padding: 20, gap: 14 }}>
             <Title style={{ fontSize: 24 }}>Local protocol v{PROTOCOL_VERSION}</Title>
-            <Meta>neutrafi.remote · docs/protocol/LOCAL_PROTOCOL.md</Meta>
+            <Meta>Protocol name neutrafi.remote</Meta>
             <Body style={{ fontSize: 14, lineHeight: 21 }}>
-              Pairing is a QR code or manual address entry with the six-digit code; mDNS discovery
-              is not built into this app yet. The WebSocket transport is TLS with a pinned
-              certificate fingerprint. Messages are JSON with a version, request ids and server
-              events.
+              Pairing is a QR code or manual address entry with the six-digit code. The WebSocket
+              transport is TLS with a pinned certificate fingerprint. Messages are JSON with a
+              version, request ids and server events.
             </Body>
             <Body muted style={{ fontSize: 13, lineHeight: 20 }}>
               Control covers volume, mute, Correction, hold-to-bypass, profiles, outputs and state
