@@ -409,6 +409,7 @@ mod controls;
 mod draw;
 mod footer;
 mod graph;
+mod lifecycle;
 mod panel;
 mod state;
 mod widgets;
