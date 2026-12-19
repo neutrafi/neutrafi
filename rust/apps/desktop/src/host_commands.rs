@@ -250,9 +250,10 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
 pub(crate) fn open_target(target: &str) -> Result<(), CommandError> {
     #[cfg(target_os = "macos")]
     let result = std::process::Command::new("open").arg(target).status();
+    // `cmd /C start` would end the URL at the first `&` of its query string.
     #[cfg(windows)]
-    let result = std::process::Command::new("cmd")
-        .args(["/C", "start", "", target])
+    let result = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", target])
         .status();
     #[cfg(not(any(target_os = "macos", windows)))]
     let result = std::process::Command::new("xdg-open").arg(target).status();
