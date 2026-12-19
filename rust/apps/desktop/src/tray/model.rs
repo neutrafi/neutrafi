@@ -306,12 +306,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         entries.push(item(ids::AB, &format!("A/B: switch to {target}"), true));
     }
     if let Some(enabled) = state.volume_keys {
-        entries.push(check(
-            ids::VOLUME_KEYS,
-            "Volume keys",
-            enabled,
-            true,
-        ));
+        entries.push(check(ids::VOLUME_KEYS, "Volume keys", enabled, true));
         if enabled && state.volume_keys_blocked {
             entries.push(item(
                 ids::VOLUME_KEYS_ALLOW,
@@ -551,7 +546,10 @@ mod tests {
             Entry::Submenu { label, enabled: false, .. } if label == "Profile — none saved"
         )));
         assert_eq!(label_of(&entries, ids::MUTE), "Mute — no output");
-        assert_eq!(label_of(&entries, ids::PROCESSING), "Processing — not supported here");
+        assert_eq!(
+            label_of(&entries, ids::PROCESSING),
+            "Processing — not supported here"
+        );
         assert_eq!(
             label_of(&entries, ids::BYPASS),
             "Bypass (latched) — turn Correction on"
