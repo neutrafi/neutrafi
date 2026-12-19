@@ -139,8 +139,15 @@ function Recorder({
 
   useEffect(() => {
     if (!recording) return
-    void setShortcutsPaused(true).catch(() => {})
+    let active = true
+    // If shortcuts cannot pause, recording would fight the system shortcuts: stop here.
+    setShortcutsPaused(true).catch((caught: unknown) => {
+      if (!active) return
+      setRecording(false)
+      setError(messageOf(caught))
+    })
     return () => {
+      active = false
       void setShortcutsPaused(false).catch(() => {})
     }
   }, [recording])
@@ -227,6 +234,7 @@ export function ShortcutsPanel() {
   const [choice, setChoice] = useState<ShortcutChoice>('output.next')
   const [target, setTarget] = useState('')
   const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [shortcutsError, setShortcutsError] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -244,9 +252,14 @@ export function ShortcutsPanel() {
       })
     void getShortcutsState()
       .then((next) => {
-        if (!cancelled) setState(next)
+        if (!cancelled) {
+          setState(next)
+          setShortcutsError(null)
+        }
       })
-      .catch(() => {})
+      .catch((caught: unknown) => {
+        if (!cancelled) setShortcutsError(messageOf(caught))
+      })
     void subscribeConfigChanges(applySnapshot).then((off) => {
       if (cancelled) off()
       else unlistenConfig = off
@@ -345,6 +358,29 @@ export function ShortcutsPanel() {
           >
             {state.reason}
           </p>
+        )}
+        {shortcutsError && (
+          <div
+            role="alert"
+            data-testid="shortcuts-load-error"
+            className="mt-2 flex flex-wrap items-center gap-3 text-[12px] leading-[18px] text-[var(--nf-color-feedback-danger)]"
+          >
+            <span className="mr-auto">Could not read your shortcuts: {shortcutsError}</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() =>
+                void getShortcutsState()
+                  .then((next) => {
+                    setState(next)
+                    setShortcutsError(null)
+                  })
+                  .catch((caught: unknown) => setShortcutsError(messageOf(caught)))
+              }
+            >
+              Retry
+            </Button>
+          </div>
         )}
         {configError && (
           <p
