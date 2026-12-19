@@ -7,6 +7,7 @@ import { volumeCommands } from './volume'
 import { phoneCommands } from './phone'
 import { trayCommands } from './tray'
 import { measureCommands } from './measure'
+import { eqOnlineCommands } from './eqOnline'
 import { mockState } from './mockState'
 import { approximateResponse, defaultBand, defaultSettings } from '../eq'
 import { DEFAULT_PROFILE_ID } from '../profiles'
@@ -98,6 +99,7 @@ const domainCommandMaps = [
   phoneCommands,
   trayCommands,
   measureCommands,
+  eqOnlineCommands,
 ]
 
 const domainCommand = (command: string) =>
@@ -149,6 +151,9 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
             ...next.volume_keys,
             ...(value as unknown as UserConfig['volume_keys']),
           }
+          break
+        case 'eq':
+          next.eq = { ...next.eq, ...(value as unknown as UserConfig['eq']) }
           break
         case 'remote':
           next.remote = { ...next.remote, ...(value as unknown as UserConfig['remote']) }

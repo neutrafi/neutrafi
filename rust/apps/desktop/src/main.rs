@@ -13,6 +13,7 @@ mod device_commands;
 mod diagnostics_commands;
 mod dropout_counters;
 mod eq_library_commands;
+mod eq_online;
 mod glass;
 mod host_commands;
 mod issue_link;
@@ -426,6 +427,9 @@ fn run_gui(hidden: bool) {
             eq_library_commands::eq_library_rename,
             eq_library_commands::eq_library_delete,
             eq_library_commands::eq_import_preview,
+            eq_online::commands::eq_online_sources,
+            eq_online::commands::eq_online_search,
+            eq_online::commands::eq_online_fetch,
             eq_library_commands::eq_export,
             eq_library_commands::eq_export_file,
             ui_errors::log_ui_error
