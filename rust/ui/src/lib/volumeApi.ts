@@ -23,11 +23,22 @@ export interface MediaKeysStatus {
 const VOLUME_EVENT = 'volume://changed'
 /** The OSD starts fading its content before the window hides. */
 const OSD_FADE_EVENT = 'volume://fade'
+/** A failed volume key or shortcut, shown in the OSD in place of the volume. */
+const OSD_NOTICE_EVENT = 'volume://notice'
 
 /** Subscribe to the OSD fade start. */
 export async function subscribeOsdFade(onFade: () => void): Promise<() => void> {
   try {
     return await subscribe(OSD_FADE_EVENT, () => onFade())
+  } catch {
+    return () => {}
+  }
+}
+
+/** Subscribe to an error message for the OSD. */
+export async function subscribeOsdNotice(onNotice: (message: string) => void): Promise<() => void> {
+  try {
+    return await subscribe<string>(OSD_NOTICE_EVENT, onNotice)
   } catch {
     return () => {}
   }

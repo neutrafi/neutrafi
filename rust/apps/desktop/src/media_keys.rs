@@ -156,7 +156,10 @@ fn dispatch(event: KeyEvent, fine: bool) -> bool {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .handle(event, fine, Instant::now());
     if let (Some(action), Some(sender)) = (action, ACTIONS.get()) {
-        let _ = sender.send(action);
+        // Fails only once the worker has stopped, so the key cannot act.
+        if sender.send(action).is_err() {
+            tracing::warn!("volume key worker has stopped; key ignored");
+        }
     }
     swallow
 }
@@ -253,7 +256,10 @@ pub fn install(app: &App) {
                 };
                 match result {
                     Ok(_) => crate::osd::poke(),
-                    Err(error) => tracing::warn!("volume key action failed: {}", error.message),
+                    Err(error) => {
+                        tracing::warn!("volume key action failed: {}", error.message);
+                        crate::osd::notify_error(&handle, &error.message);
+                    }
                 }
             }
         })

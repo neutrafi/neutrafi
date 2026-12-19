@@ -120,6 +120,7 @@ pub(crate) fn dispatch(app: &AppHandle, key: &str, action: Action) {
                 Ok(_) => runtime.set_row_error(&app, &key, None),
                 Err(error) => {
                     tracing::warn!("shortcut `{}` failed: {}", key, error.message);
+                    crate::osd::notify_error(&app, &error.message);
                     runtime.set_row_error(&app, &key, Some(error.message));
                 }
             }

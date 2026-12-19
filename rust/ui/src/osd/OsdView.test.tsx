@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   getVolume,
   subscribeOsdFade,
+  subscribeOsdNotice,
   subscribeVolumeChanges,
   type VolumeChange,
 } from '@/lib/volumeApi'
@@ -12,6 +13,7 @@ vi.mock('@/lib/volumeApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/volumeApi')>()),
   getVolume: vi.fn(),
   subscribeOsdFade: vi.fn(),
+  subscribeOsdNotice: vi.fn(),
   subscribeVolumeChanges: vi.fn(),
 }))
 
@@ -30,6 +32,7 @@ function fill(): string {
 describe('OsdView', () => {
   let emit: (next: VolumeChange) => void = () => {}
   let fade: () => void = () => {}
+  let notify: (message: string) => void = () => {}
 
   beforeEach(() => {
     vi.mocked(getVolume).mockReset().mockResolvedValue(null)
@@ -37,6 +40,12 @@ describe('OsdView', () => {
       .mockReset()
       .mockImplementation(async (onFade) => {
         fade = onFade
+        return () => {}
+      })
+    vi.mocked(subscribeOsdNotice)
+      .mockReset()
+      .mockImplementation(async (onNotice) => {
+        notify = onNotice
         return () => {}
       })
     vi.mocked(subscribeVolumeChanges)
@@ -97,6 +106,18 @@ describe('OsdView', () => {
     expect(screen.getByTestId('osd-percent')).toHaveTextContent('Muted')
     expect(screen.getByRole('status')).toHaveAccessibleName('Volume muted')
     expect(fill()).toBe('none')
+  })
+
+  it('shows a failed key or shortcut in place of the volume until the next change', async () => {
+    render(<OsdView initial={change()} />)
+    await waitFor(() => expect(subscribeOsdNotice).toHaveBeenCalled())
+    act(() => notify('No output device is available.'))
+    expect(screen.getByTestId('osd-notice')).toHaveTextContent('No output device is available.')
+    expect(screen.queryByTestId('osd-percent')).toBeNull()
+
+    act(() => emit(change({ level: 0.4 })))
+    expect(screen.queryByTestId('osd-notice')).toBeNull()
+    expect(screen.getByTestId('osd-percent')).toHaveTextContent('40')
   })
 
   it('fades out on the backend fade event and returns to full on a new volume change', async () => {

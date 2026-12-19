@@ -21,6 +21,8 @@ const HIDE_AFTER: Duration = Duration::from_millis(1500);
 /// The view fades its content over this time before the window hides.
 pub const FADE_EVENT: &str = "volume://fade";
 const FADE_AFTER: Duration = Duration::from_millis(200);
+/// A short error message shown in place of the volume for one display.
+pub const NOTICE_EVENT: &str = "volume://notice";
 
 static POKE: OnceLock<Sender<()>> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(true);
@@ -105,6 +107,16 @@ pub fn install(app: &App) -> tauri::Result<()> {
 /// Turn the volume display on or off. A volume change does not show it while off.
 pub fn set_enabled(enabled: bool) {
     ENABLED.store(enabled, Ordering::Relaxed);
+}
+
+/// Show `message` in the volume display for a moment: a volume key or a
+/// shortcut that failed. Nothing shows while the volume display is off.
+pub fn notify_error(app: &AppHandle, message: &str) {
+    if !ENABLED.load(Ordering::Relaxed) {
+        return;
+    }
+    let _ = app.emit(NOTICE_EVENT, message);
+    poke();
 }
 
 /// Show the OSD (or keep it up) after a volume change.
