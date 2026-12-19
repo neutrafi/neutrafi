@@ -119,7 +119,7 @@ pub enum TargetError {
 
 /// The three user-facing preference sliders.
 ///
-/// Stored in a Profile document as `tone.target.params`. All values are in dB.
+/// Stored in a Profile document as `eq.target.params`. All values are in dB.
 /// Defaults are the **Preference** preset: bass +6, tilt −6, treble 0.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

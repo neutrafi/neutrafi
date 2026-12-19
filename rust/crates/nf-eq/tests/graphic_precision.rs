@@ -1,7 +1,7 @@
 //! Coefficient precision for the graphic (fixed-frequency) bands.
 //!
 //! Every path that turns a graphic correction into filters (the plugin's
-//! Correction and tone banks, the desktop Correction stage and `EqEngine`)
+//! Correction and EQ banks, the desktop Correction stage and `EqEngine`)
 //! goes through `BiquadCoeffs::new`, so this check covers all of them.
 
 use nf_eq::{BiquadCoeffs, FilterKind, GRAPHIC_FREQUENCIES_HZ};

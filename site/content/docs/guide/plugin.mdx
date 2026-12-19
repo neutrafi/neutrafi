@@ -81,7 +81,7 @@ The VST3 and AUv2 wrappers are macOS-only in this build. The build script signs 
 
 <Step>
 
-**Let the worker read the Profile.** A background worker reads and validates the Profile. It splits the Profile into a dedicated Correction stage and a tone stage. In follow and fixed modes it re-reads the Profile every 300 ms and publishes a new filter bank only when the Correction changed.
+**Let the worker read the Profile.** A background worker reads and validates the Profile. It splits the Profile into a dedicated Correction stage and an EQ stage. In follow and fixed modes it re-reads the Profile every 300 ms and publishes a new filter bank only when the Correction changed.
 
 </Step>
 
@@ -133,7 +133,7 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 
 - The plugin reads desktop profiles from `<app data>/profiles/<id>.json` and `active.json`: `~/Library/Application Support/com.neutrafi.eq/profiles/` on macOS, `%APPDATA%\com.neutrafi.eq\profiles\` on Windows, and `$XDG_DATA_HOME/com.neutrafi.eq/profiles/` or `~/.local/share/com.neutrafi.eq/profiles/` on Linux. A relative `XDG_DATA_HOME` is ignored. Set `NEUTRAFI_PROFILE_DIR` to override it for tests or local development.
 - A new plugin instance starts in <Ui>Stored correction</Ui>. Choose <Ui>Follow desktop active</Ui> or a named Profile in the editor's profile picker to load a desktop Profile; the choice is saved in plugin state.
-- A background worker reads and validates the Profile. It splits it into a dedicated Correction stage and a tone stage.
+- A background worker reads and validates the Profile. It splits it into a dedicated Correction stage and an EQ stage.
 - Invalid, missing or oversized Profiles leave the last good correction in place. The plugin never silently switches to flat.
 - In follow and fixed modes, the worker re-reads the Profile every 300 ms. It publishes a new filter bank only when the Correction changed. You can also keep the stored correction JSON in the plugin state instead.
 - A Profile records the sample rate it was designed for. The plugin recomputes coefficients at the host rate and reports the mismatch in the editor. It does not reject the Profile.

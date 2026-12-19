@@ -11,7 +11,7 @@ import type {
   HeadphoneCorrection,
 } from '../types'
 
-export type ImportTarget = 'tone' | 'correction'
+export type ImportTarget = 'eq' | 'correction'
 
 /** The file or text the import sheet is reading. */
 export interface ImportSource {
@@ -187,7 +187,7 @@ export interface ImportDeps {
 
 /**
  * Apply an import. Always keeps it in the Imported section; then either loads
- * it as the Tone EQ or saves it as the correction for this output.
+ * it as the EQ or saves it as the correction for this output.
  */
 export async function applyImport(choice: ImportChoice, deps: ImportDeps): Promise<EqLibraryEntry> {
   const { preview, source, target, autoPreamp } = choice

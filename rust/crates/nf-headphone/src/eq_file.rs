@@ -53,11 +53,11 @@ pub struct EqImport {
     pub format: EqFileFormat,
     pub format_label: String,
     pub sha256: String,
-    /// The file as a Tone EQ. `parametric.bands` holds every filter, even past
+    /// The file as an EQ. `parametric.bands` holds every filter, even past
     /// the budget; `over_budget` says when it does not fit.
     pub eq: GlobalEq,
     pub filter_count: usize,
-    /// GraphicEQ or table points (mapped onto the 10 graphic bands for Tone EQ).
+    /// GraphicEQ or table points (mapped onto the 10 graphic bands for EQ).
     pub point_count: usize,
     pub max_filters: usize,
     pub over_budget: bool,
@@ -481,9 +481,9 @@ mod tests {
     }
 
     #[test]
-    fn boosts_past_the_correction_cap_still_import_as_tone() {
+    fn boosts_past_the_correction_cap_still_import_as_eq() {
         let import =
-            import_eq_text("Filter 1: ON PK Fc 100 Hz Gain 9 dB Q 1\n", "bass.txt").expect("tone");
+            import_eq_text("Filter 1: ON PK Fc 100 Hz Gain 9 dB Q 1\n", "bass.txt").expect("eq");
         assert_eq!(import.filter_count, 1);
         assert!(import.correction.is_none());
         assert!(import.correction_error.expect("reason").contains("line 1"));

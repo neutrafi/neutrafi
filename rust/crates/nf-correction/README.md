@@ -1,7 +1,7 @@
 # nf-correction
 
 The dedicated **Correction** stage: room or headphone correction as a
-per-channel biquad cascade, kept apart from the user's Tone EQ so one never
+per-channel biquad cascade, kept apart from the user's EQ so one never
 changes the other.
 
 - The stage gets a conservative automatic preamp from the summed cascade
@@ -17,7 +17,7 @@ Main entry points: `CorrectionStage`, `CorrectionBank`, `triple_buffer`,
 
 ## Where it sits
 
-Stage one of the product signal path: **Apps → Correction → Tone → Safety →
+Stage one of the product signal path: **Apps → Correction → EQ → Safety →
 Output** (see [ARCHITECTURE.md](../../../ARCHITECTURE.md)). The Monitor
 Correction plugin (`nf-plugin`) runs it inside `process()`, and the desktop app
 also depends on it. The callback rules in

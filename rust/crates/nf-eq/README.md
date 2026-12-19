@@ -1,6 +1,6 @@
 # nf-eq
 
-Neutrafi's global equalizer: the filter engine behind the Tone EQ. It has
+Neutrafi's global equalizer: the filter engine behind the EQ. It has
 Equalizer APO's common IIR vocabulary (peaking, low and high shelf, low and high
 pass, notch, band-pass and all-pass), is sample-rate aware and multichannel,
 and allocates nothing after construction.
@@ -14,8 +14,8 @@ coefficients, so a response shown in the UI is the one heard in the plugin.
 
 ## Where it sits
 
-The Tone stage of the product signal path, after Correction and before Safety:
-**Apps → Correction → Tone → Safety → Output** (see
+The EQ stage of the product signal path, after Correction and before Safety:
+**Apps → Correction → EQ → Safety → Output** (see
 [ARCHITECTURE.md](../../../ARCHITECTURE.md)). It is pure DSP: the crate has no
 platform audio or UI code. Audio callbacks must follow
 [REALTIME_AUDIO.md](../../../REALTIME_AUDIO.md).

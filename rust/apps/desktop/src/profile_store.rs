@@ -15,7 +15,7 @@
 
 use nf_eq::GlobalEq;
 use nf_profile::{
-    Correction, LatencyMode, OutputBinding, Profile, ProfileError, Safety, TargetRef, Tone,
+    Correction, LatencyMode, OutputBinding, Profile, ProfileEq, ProfileError, Safety, TargetRef,
     PROFILE_KIND, SCHEMA_VERSION,
 };
 use nf_target::TargetPreset;
@@ -299,7 +299,7 @@ fn summarize(profile: &Profile) -> ProfileSummary {
     let (kind, meta) = match &profile.correction {
         Correction::Headphone(_) => ("headphone", "Headphone · import only"),
         Correction::Room(_) => ("room", "Speaker & room"),
-        Correction::None => match profile.tone.target.preset {
+        Correction::None => match profile.eq.target.preset {
             TargetPreset::Flat => ("flat", "No correction"),
             _ => ("room", "Speaker & room"),
         },
@@ -320,7 +320,7 @@ fn seed_profile(id: &str, name: &str, preset: TargetPreset) -> Profile {
         name: name.to_string(),
         output: OutputBinding::portable(48_000),
         correction: Correction::None,
-        tone: Tone {
+        eq: ProfileEq {
             target: TargetRef::with_params(preset, preset.params()),
             user_eq: GlobalEq::default(),
         },
@@ -390,7 +390,7 @@ mod tests {
         assert!(store.root().join(ACTIVE_FILE).exists());
 
         let flat = store.get("flat").expect("flat");
-        assert_eq!(flat.tone.target.preset, TargetPreset::Flat);
+        assert_eq!(flat.eq.target.preset, TargetPreset::Flat);
 
         // Seeding twice is a no-op, not a duplicate.
         store.ensure_seeded().expect("seed again");
@@ -415,7 +415,7 @@ mod tests {
         let mut profile = store.get("flat").expect("flat");
         profile.id = "my-room".to_string();
         profile.name = "My treated room".to_string();
-        profile.tone.target =
+        profile.eq.target =
             TargetRef::with_params(TargetPreset::GentleTilt, TargetPreset::GentleTilt.params());
         store.save(&profile).expect("save");
 

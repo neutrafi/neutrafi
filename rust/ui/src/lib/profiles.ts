@@ -54,7 +54,7 @@ function baseProfile(
       channelMap: ['L', 'R'],
     },
     correction: { mode: 'none' },
-    tone: {
+    eq: {
       target: {
         preset: PROFILE_PRESET_BY_ID[presetId],
         params: targetParams(values),
@@ -82,7 +82,7 @@ export function seedProfiles(): Profile[] {
   )
   // A small demonstration correction keeps the browser mock on the same
   // signal path as the desktop app: correction bands live on the dedicated
-  // Correction stage, never in tone.userEq.
+  // Correction stage, never in eq.userEq.
   studio.correction = {
     mode: 'room',
     profileId: 'room-studio-room',
@@ -112,14 +112,14 @@ export function seedProfiles(): Profile[] {
 }
 
 export function targetPresetIdFromProfile(profile: Profile): TargetPresetId {
-  return TARGET_ID_BY_PROFILE_PRESET[profile.tone.target.preset] ?? 'preference'
+  return TARGET_ID_BY_PROFILE_PRESET[profile.eq.target.preset] ?? 'preference'
 }
 
 export function targetValuesFromProfile(profile: Profile): TargetValues {
   const presetId = targetPresetIdFromProfile(profile)
   const preset = presetById(presetId)
-  const params = profile.tone.target.params
-  const shape = profile.tone.target.shape
+  const params = profile.eq.target.params
+  const shape = profile.eq.target.shape
   return {
     bassDb: params?.bassDb ?? preset.values.bassDb,
     tiltDb: params?.tiltDbAt20k ?? preset.values.tiltDb,
@@ -146,7 +146,7 @@ export function profileSummary(profile: Profile): ProfileSummary {
   return { id: profile.id, name: profile.name, kind, meta }
 }
 
-/** Replace the profile's tone target with the current slider values. */
+/** Replace the profile's EQ target with the current slider values. */
 export function applyTargetValues(
   profile: Profile,
   presetId: TargetPresetId,
@@ -154,8 +154,8 @@ export function applyTargetValues(
 ): Profile {
   return {
     ...profile,
-    tone: {
-      ...profile.tone,
+    eq: {
+      ...profile.eq,
       target: {
         preset: PROFILE_PRESET_BY_ID[presetId],
         params: targetParams(values),
@@ -195,7 +195,7 @@ export function makeHeadphoneProfile(
       channelMap: ['L', 'R'],
     },
     correction: { mode: 'headphone', ...correction },
-    tone: {
+    eq: {
       target: {
         preset: PROFILE_PRESET_BY_ID.preference,
         params: targetParams(values),

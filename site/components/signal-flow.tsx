@@ -1,7 +1,7 @@
 const stages = [
   { id: 'apps', label: 'Apps' },
   { id: 'correction', label: 'Correction' },
-  { id: 'tone', label: 'Tone' },
+  { id: 'eq', label: 'EQ' },
   { id: 'safety', label: 'Safety' },
   { id: 'output', label: 'Output' },
 ];
@@ -9,7 +9,7 @@ const stages = [
 const horizontal = [
   { id: 'apps', label: 'Apps', x: 10, width: 100, textX: 60 },
   { id: 'correction', label: 'Correction', x: 150, width: 120, textX: 210 },
-  { id: 'tone', label: 'Tone', x: 310, width: 100, textX: 360 },
+  { id: 'eq', label: 'EQ', x: 310, width: 100, textX: 360 },
   { id: 'safety', label: 'Safety', x: 450, width: 100, textX: 500 },
   { id: 'output', label: 'Output', x: 580, width: 90, textX: 625 },
 ];
@@ -24,8 +24,8 @@ const horizontalWires = [
 const captions: Record<string, string> = {
   correction:
     'Your headphone file lives in the Correction stage. EQ and Safety still run after it.',
-  tone: 'Target and EQ shape the sound in the Tone stage. Correction and Safety still run around it.',
-  default: 'Every app follows one signal path: Apps, Correction, Tone, Safety, Output.',
+  eq: 'Target and EQ shape the sound in the EQ stage. Correction and Safety still run around it.',
+  default: 'Every app follows one signal path: Apps, Correction, EQ, Safety, Output.',
 };
 
 export function SignalFlow({ active, caption }: { active?: string; caption?: string }) {

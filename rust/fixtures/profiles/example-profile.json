@@ -52,7 +52,7 @@
     "points": [],
     "preampDb": -6.0
   },
-  "tone": {
+  "eq": {
     "target": {
       "preset": "preference"
     },

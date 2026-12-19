@@ -2,7 +2,7 @@
 //!
 //! The live chain bumps a counter (one relaxed atomic add) for a block whose
 //! pre-limiter signal reaches full scale while the chain input stays at or
-//! below full scale, so an EQ or tone boost still shows Clipping but an app
+//! below full scale, so an EQ or EQ boost still shows Clipping but an app
 //! boosted above 100 percent does not. A control-side thread polls it, holds
 //! Clip for [`HOLD`] after the last counted block, and reports each change:
 //! the tray re-renders and every window gets [`CLIP_EVENT`] with the new state.

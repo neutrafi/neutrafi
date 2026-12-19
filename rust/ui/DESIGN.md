@@ -5,7 +5,7 @@
 **Surface:** one top-tab application shell. There is no sidebar. The shell is
 `Home · Calibrate · EQ · Check · Apps · Outputs · Settings`; a 28 px signal
 strip under the tabs reports the active signal path
-(`Apps › Correction › Tone › Safety › Output`). The title bar carries the app
+(`Apps › Correction › EQ › Safety › Output`). The title bar carries the app
 mark, profile chip, correction status and the settings gear. `⌘1…7` /
 `Ctrl+1…7` switch tabs; the tablist is a roving-tabindex ARIA tablist.
 On Windows and Linux the header is also the title bar: 48 px high on Windows

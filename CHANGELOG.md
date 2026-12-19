@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The Tone stage is now called EQ everywhere, including the profile file key.
 - Phone connections now use the aws-lc-rs crypto library, so a phone that supports it agrees post-quantum TLS keys with the desktop. Existing pairings keep working.
 - The Monitor Correction plugin now builds on nice-plug 0.4 and nice-plug-egui 0.6 with egui 0.37. Its parameters, saved state and editor look stay compatible, and the plugin framework is no longer vendored.
 - Import correction saves a normal Profile from a room measurement or a finished correction, with stereo left and right filters, a fit difference for finished corrections, and profile JSON, CamillaDSP 4.1 YAML and 32-bit float WAV export at a chosen rate. A saved Profile is not active until you choose Use now.
@@ -99,7 +100,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - On macOS, Correction on an output that has its own inputs, such as an audio interface or BlackHole, no longer plays that device's input or silence instead of system audio when no app has its own level.
 - The live macOS tap leaves out Neutrafi's own output, so system audio is no longer re-captured, fed back or muted while Correction runs.
 - On macOS, per-app levels and mute now work when the output is a loopback device such as BlackHole or runs at a different sample rate from the tap (48 kHz against a 96 kHz output), so boosted apps reach the limiter.
-- Changing room, headphone or tone filter banks now crossfades the old and new filters instead of clearing their state, so no click sounds when a band is added, removed or retuned.
+- Changing room, headphone or EQ filter banks now crossfades the old and new filters instead of clearing their state, so no click sounds when a band is added, removed or retuned.
 - Speaker arrival alignment now uses an exact Kaiser-windowed sinc delay instead of linear interpolation, keeping the level within 0.05 dB up to 20 kHz. Without a speaker delay the correction stage passes samples straight through with no added latency; with one, the plug-in reports its 24-sample (0.54 ms at 44.1 kHz, 0.50 ms at 48 kHz) delay to the host.
 - Filter cascades now keep the signal in 64-bit floating point between every stage, preamp and gain ramp, so boosts and cuts no longer take 32-bit rounding between bands.
 - The live safety limiter is now a true-peak limiter with 4x oversampled detection, a 1.5 ms lookahead and a ceiling that follows the profile's limiter ceiling (default -0.3 dBTP), so inter-sample overs stay below it; the 1 kHz +6 dB THD drops from 0.15% to 0.023%. The desktop chain reports its total latency: 66 samples, 1.50 ms at 44.1 kHz, and 72 samples, 1.50 ms at 48 kHz, or 24 samples more when speaker delay is on (90 samples, 2.04 ms at 44.1 kHz, and 96 samples, 2.00 ms at 48 kHz).

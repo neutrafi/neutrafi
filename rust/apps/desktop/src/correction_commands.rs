@@ -51,9 +51,9 @@ pub struct CorrectionControl {
     bypassed: Arc<AtomicBool>,
     producer: Option<Producer<CorrectionBank>>,
     sample_rate: u32,
-    /// The tone (user EQ) the live engine plays, used for the whole-chain
-    /// headroom search. Set from the app's settings via [`set_tone`](Self::set_tone).
-    tone: GlobalEq,
+    /// The EQ (user EQ) the live engine plays, used for the whole-chain
+    /// headroom search. Set from the app's settings via [`set_eq`](Self::set_eq).
+    eq: GlobalEq,
     /// `safety.autoGain` of the active profile. On by default, as in the profile.
     auto_headroom: bool,
     /// Applied whole-chain headroom per branch (<= 0 dB each), the values the
@@ -62,12 +62,12 @@ pub struct CorrectionControl {
     /// Listen-step loudness offset in dB, folded into one branch gain so the
     /// corrected and uncorrected sound play at matched loudness. 0 when closed.
     compare_offset_db: f32,
-    /// Control side of the tone hand-off, present while a session is attached.
-    tone_producer: Option<Producer<TonePacket>>,
-    /// Sequence number of the last published [`TonePacket`].
-    tone_seq: u64,
+    /// Control side of the EQ hand-off, present while a session is attached.
+    eq_producer: Option<Producer<EqPacket>>,
+    /// Sequence number of the last published [`EqPacket`].
+    eq_seq: u64,
     /// Rate the audio thread actually runs at (0 until `prepare`), reported
-    /// by the live chain so later bank and tone builds match it.
+    /// by the live chain so later bank and EQ builds match it.
     live_rate: Arc<AtomicU32>,
     /// Software volume level `0.0..=1.0` as f32 bits, read by the live chain.
     software_volume: Arc<AtomicU32>,
@@ -85,7 +85,7 @@ pub struct CorrectionControl {
     /// Count of output blocks that reached 0 dBFS, bumped by the live chain.
     /// Shared across sessions so one watcher serves every session.
     clip_blocks: Arc<AtomicU32>,
-    /// Temporary Check-tab override, published to the stage after Tone. It
+    /// Temporary Check-tab override, published to the stage after EQ. It
     /// shares the session's lifetime and is never saved.
     pub(crate) check: CheckControl,
     /// Night strength 0..=1 from the active room profile's target.
@@ -112,12 +112,12 @@ impl Default for CorrectionControl {
             bypassed: Arc::new(AtomicBool::new(false)),
             producer: None,
             sample_rate,
-            tone: GlobalEq::default(),
+            eq: GlobalEq::default(),
             auto_headroom: true,
             applied_headroom: ChainHeadroom::default(),
             compare_offset_db: 0.0,
-            tone_producer: None,
-            tone_seq: 0,
+            eq_producer: None,
+            eq_seq: 0,
             live_rate: Arc::new(AtomicU32::new(0)),
             check: CheckControl::default(),
             night_amount: 0.0,
@@ -251,11 +251,11 @@ impl CorrectionControl {
         Ok(self.snapshot())
     }
 
-    /// Record the tone (user EQ) the app plays and recompute the whole-chain
+    /// Record the EQ (user EQ) the app plays and recompute the whole-chain
     /// headroom against it. Called whenever the app's EQ settings change.
-    pub fn set_tone(&mut self, tone: GlobalEq) {
+    pub fn set_eq(&mut self, eq: GlobalEq) {
         self.sync_live_rate();
-        self.tone = tone;
+        self.eq = eq;
         self.refresh_headroom();
     }
 
@@ -279,7 +279,7 @@ impl CorrectionControl {
     }
 
     /// If the audio thread reported a rate other than the one the bank and
-    /// tone were built for (Core Audio started at a different rate than the
+    /// EQ were built for (Core Audio started at a different rate than the
     /// probe), adopt it and republish the bank at that rate. Control thread only.
     fn sync_live_rate(&mut self) {
         let live = self.live_rate.load(Ordering::Acquire);
@@ -300,7 +300,7 @@ impl CorrectionControl {
     }
 
     /// Call once the live session has started: picks up the rate the audio
-    /// thread settled on and republishes bank, tone and headroom at it.
+    /// thread settled on and republishes bank, EQ and headroom at it.
     #[cfg(target_os = "macos")]
     pub fn refresh_after_start(&mut self) {
         self.sync_live_rate();
@@ -308,29 +308,29 @@ impl CorrectionControl {
     }
 
     /// Recompute the whole-chain automatic headroom for the current correction
-    /// and tone, store it for the snapshot, and publish tone and headroom to
-    /// the audio thread as one [`TonePacket`]. The headroom is zero when
+    /// and EQ, store it for the snapshot, and publish EQ and headroom to
+    /// the audio thread as one [`EqPacket`]. The headroom is zero when
     /// `safety.autoGain` is off. Control thread only.
     fn refresh_headroom(&mut self) {
-        let engine = EqEngine::new(self.sample_rate, 2, self.tone.clone()).ok();
+        let engine = EqEngine::new(self.sample_rate, 2, self.eq.clone()).ok();
         let applied = match (&engine, self.auto_headroom) {
             (Some(engine), true) => chain_headroom(&self.bank, engine),
             _ => ChainHeadroom::default(),
         };
         let applied = with_compare_offset(applied, self.compare_offset_db);
         self.applied_headroom = applied;
-        self.publish_tone(engine, applied);
+        self.publish_eq(engine, applied);
     }
 
-    /// Hand a freshly built tone engine and its headroom to the audio thread.
+    /// Hand a freshly built EQ engine and its headroom to the audio thread.
     /// The value the triple buffer returns is the engine the audio thread
     /// swapped out earlier (or an unread one); it is dropped here, never on the
     /// audio thread.
-    fn publish_tone(&mut self, engine: Option<EqEngine>, headroom: ChainHeadroom) {
-        if let Some(producer) = self.tone_producer.as_mut() {
-            self.tone_seq += 1;
-            let retired = producer.write(TonePacket {
-                seq: self.tone_seq,
+    fn publish_eq(&mut self, engine: Option<EqEngine>, headroom: ChainHeadroom) {
+        if let Some(producer) = self.eq_producer.as_mut() {
+            self.eq_seq += 1;
+            let retired = producer.write(EqPacket {
+                seq: self.eq_seq,
                 engine: engine.map(Box::new),
                 headroom,
             });
@@ -581,24 +581,24 @@ impl CorrectionControl {
             .map_err(str::to_string)?;
         self.bank = bank;
         self.refresh_headroom();
-        let tone = EqEngine::new(sample_rate, 2, self.tone.clone()).map_err(|e| e.to_string())?;
+        let eq = EqEngine::new(sample_rate, 2, self.eq.clone()).map_err(|e| e.to_string())?;
         let (producer, consumer) = triple_buffer(bank);
         self.producer = Some(producer);
-        let initial = TonePacket {
+        let initial = EqPacket {
             seq: 0,
             engine: None,
             headroom: self.applied_headroom,
         };
-        let (tone_producer, tone_consumer) = triple_buffer(initial);
-        self.tone_producer = Some(tone_producer);
-        self.tone_seq = 0;
+        let (eq_producer, eq_consumer) = triple_buffer(initial);
+        self.eq_producer = Some(eq_producer);
+        self.eq_seq = 0;
         Ok(CorrectionRuntime {
             stage: CorrectionStage::with_bank(bank),
             consumer,
             bypassed: self.bypassed_flag(),
-            tone: Box::new(tone),
+            eq: Box::new(eq),
             headroom: self.applied_headroom,
-            tone_consumer,
+            eq_consumer,
             live_rate: Arc::clone(&self.live_rate),
             software_volume: Arc::clone(&self.software_volume),
             software_muted: Arc::clone(&self.software_muted),
@@ -616,7 +616,7 @@ impl CorrectionControl {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub fn clear_session(&mut self) {
         self.producer = None;
-        self.tone_producer = None;
+        self.eq_producer = None;
         self.check.detach();
         self.live_rate.store(0, Ordering::Release);
     }
@@ -634,12 +634,12 @@ pub struct CorrectionRuntime {
     pub stage: CorrectionStage,
     pub consumer: Consumer<CorrectionBank>,
     pub bypassed: Arc<AtomicBool>,
-    /// The tone engine at the session rate, owned by the audio thread.
-    pub tone: Box<EqEngine>,
-    /// Whole-chain headroom of both branches that goes with `tone`.
+    /// The EQ engine at the session rate, owned by the audio thread.
+    pub eq: Box<EqEngine>,
+    /// Whole-chain headroom of both branches that goes with `EQ`.
     pub headroom: ChainHeadroom,
-    /// Later tone and headroom updates, adopted together.
-    pub tone_consumer: Consumer<TonePacket>,
+    /// Later EQ and headroom updates, adopted together.
+    pub eq_consumer: Consumer<EqPacket>,
     /// The audio thread stores its actual sample rate here in `prepare`.
     pub live_rate: Arc<AtomicU32>,
     /// Software volume level shared with the control side.
@@ -654,18 +654,18 @@ pub struct CorrectionRuntime {
     pub limiter_ceiling_dbfs: Arc<AtomicU32>,
     /// Bumped once per output block with a sample at or past 0 dBFS.
     pub clip_blocks: Arc<AtomicU32>,
-    /// Check-stage packets (mix, gain, emulation), adopted after the tone.
+    /// Check-stage packets (mix, gain, emulation), adopted after the EQ.
     pub check: Consumer<CheckPacket>,
 }
 
-/// A tone engine and the whole-chain headroom of both branches computed for it,
+/// An EQ engine and the whole-chain headroom of both branches computed for it,
 /// published as one unit so the audio thread can never apply one without the
 /// other.
 ///
 /// `engine` is `None` only in the initial buffer contents and when the engine
 /// could not be built (the audio thread then keeps what it has).
 #[derive(Clone)]
-pub struct TonePacket {
+pub struct EqPacket {
     pub seq: u64,
     pub engine: Option<Box<EqEngine>>,
     pub headroom: ChainHeadroom,
@@ -856,7 +856,7 @@ mod tests {
     use nf_correction::CorrectionSource;
     use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
     use nf_profile::{
-        Correction, LatencyMode, OutputBinding, Profile, RoomRef, Safety, TargetRef, Tone,
+        Correction, LatencyMode, OutputBinding, Profile, ProfileEq, RoomRef, Safety, TargetRef,
         PROFILE_KIND, SCHEMA_VERSION,
     };
 
@@ -894,7 +894,7 @@ mod tests {
                 target: None,
                 saved_targets: Vec::new(),
             }),
-            tone: Tone {
+            eq: ProfileEq {
                 target: TargetRef::default(),
                 user_eq: nf_eq::GlobalEq::default(),
             },
@@ -930,7 +930,7 @@ mod tests {
         assert!(snapshot.settings.enabled);
         assert!(snapshot.headroom_db <= 0.0);
         assert!(snapshot.preamp_db <= 0.0);
-        assert!(profile.tone.user_eq.parametric.bands.is_empty());
+        assert!(profile.eq.user_eq.parametric.bands.is_empty());
     }
 
     #[test]
@@ -1088,12 +1088,12 @@ mod tests {
 
     #[test]
     fn reported_headroom_is_the_whole_chain_value_and_follows_auto_gain() {
-        // A tone boost alone overshoots; the reported headroom must cover it,
+        // An EQ boost alone overshoots; the reported headroom must cover it,
         // and turning safety.autoGain off must report and apply zero.
         let mut control = CorrectionControl::default();
-        let mut tone = GlobalEq::default();
-        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
-        control.set_tone(tone);
+        let mut eq = GlobalEq::default();
+        eq.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_eq(eq);
         let snapshot = control.set_enabled(false).expect("snapshot");
         assert!(
             snapshot.headroom_db < -6.0,
@@ -1122,9 +1122,9 @@ mod tests {
     #[test]
     fn session_start_publishes_the_headroom_for_the_audio_thread() {
         let mut control = CorrectionControl::default();
-        let mut tone = GlobalEq::default();
-        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
-        control.set_tone(tone);
+        let mut eq = GlobalEq::default();
+        eq.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_eq(eq);
         let runtime = control.prepare_session(48_000).expect("session");
         assert!(control.applied_headroom.active_db < -6.0);
         assert!(control.applied_headroom.bypass_db < -6.0);
@@ -1135,9 +1135,9 @@ mod tests {
     #[test]
     fn compare_offset_turns_down_the_louder_branch() {
         let mut control = CorrectionControl::default();
-        let mut tone = GlobalEq::default();
-        tone.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
-        control.set_tone(tone);
+        let mut eq = GlobalEq::default();
+        eq.graphic.bands_db = vec![12.0; nf_eq::GRAPHIC_BAND_COUNT];
+        control.set_eq(eq);
         let base = control.applied_headroom;
 
         // Negative offset: the uncorrected branch is louder, so only its gain drops.

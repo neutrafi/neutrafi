@@ -155,7 +155,7 @@ impl CorrectionSettings {
     ///
     /// * `Correction::Room` reads the executable bands carried by the room
     ///   reference (the authoritative room document remains the source of the
-    ///   design, but the profile no longer mirrors it into `tone.userEq`).
+    ///   design, but the profile no longer mirrors it into `eq.userEq`).
     /// * `Correction::Headphone` uses the parametric bands directly. Graphic
     ///   and response imports are sampled at the ten ISO graphic centres, the
     ///   same approximation the plugin uses, so they never fall back to the

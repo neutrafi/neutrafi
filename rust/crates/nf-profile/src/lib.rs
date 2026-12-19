@@ -1,7 +1,7 @@
 //! # Neutrafi Profile document (schema version 1)
 //!
 //! A **Profile** is the unit of recall in Neutrafi: one output binding, one
-//! correction (room, headphone, or none), one tone/target, and one safety
+//! correction (room, headphone, or none), one EQ/target, and one safety
 //! configuration. Profiles never embed audio blobs and never store absolute
 //! paths; room data is referenced by a relative path plus SHA-256.
 //!
@@ -47,7 +47,7 @@
 //!     "points": [],
 //!     "preampDb": -3.0
 //!   },
-//!   "tone": {
+//!   "eq": {
 //!     "target": { "preset": "preference" },
 //!     "userEq": {
 //!       "enabled": true,
@@ -91,8 +91,8 @@
 //! }
 //! ```
 //!
-//! Correction bands never live in `tone.userEq`. Legacy profiles that mirrored
-//! room bands into `tone.userEq` are migrated only when those bands are
+//! Correction bands never live in `eq.userEq`. Legacy profiles that mirrored
+//! room bands into `eq.userEq` are migrated only when those bands are
 //! explicitly tagged (`source`/`origin`/`tag` = `room`, `headphone` or
 //! `correction`); untagged user EQ is left untouched.
 //!
@@ -494,7 +494,7 @@ impl HeadphoneCorrection {
 /// are the compiled design carried by the profile so the live processing path
 /// does not need to parse the room document on the audio thread. Older profiles
 /// without these fields load as a reference-only room correction; legacy
-/// mirrors are migrated out of `tone.userEq` when they are tagged as room data.
+/// mirrors are migrated out of `eq.userEq` when they are tagged as room data.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoomRef {
@@ -515,7 +515,7 @@ pub struct RoomRef {
     pub preamp_db: f32,
     /// Room target the bands were designed toward. `None` for corrections
     /// designed before room targets existed; those used the legacy Preference
-    /// parameters kept in `tone.target`.
+    /// parameters kept in `eq.target`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<RoomTarget>,
     /// Targets the user saved by name for this room, to switch without
@@ -726,17 +726,17 @@ impl TargetRef {
     }
 }
 
-/// Tone stage: the preference target plus the user's own EQ.
+/// EQ stage: the preference target plus the user's own EQ.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Tone {
+pub struct ProfileEq {
     /// Preference target reference.
     pub target: TargetRef,
     /// User EQ, using the existing `nf-eq` document and its ±24 dB limits.
     pub user_eq: GlobalEq,
 }
 
-impl Tone {
+impl ProfileEq {
     fn validate(&self) -> Result<(), ProfileError> {
         self.target.validate()?;
         self.user_eq.validate()?;
@@ -748,7 +748,7 @@ impl Tone {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Safety {
-    /// Static attenuation applied before the correction/tone chain, in dB.
+    /// Static attenuation applied before the correction/EQ chain, in dB.
     pub headroom_db: f32,
     /// Recompute headroom from the largest boost when settings change.
     pub auto_gain: bool,
@@ -840,8 +840,8 @@ pub struct Profile {
     pub output: OutputBinding,
     /// Active correction.
     pub correction: Correction,
-    /// Tone stage.
-    pub tone: Tone,
+    /// EQ stage.
+    pub eq: ProfileEq,
     /// Safety stage.
     pub safety: Safety,
     /// Latency mode.
@@ -874,7 +874,7 @@ impl Profile {
         }
         self.output.validate()?;
         self.correction.validate()?;
-        self.tone.validate()?;
+        self.eq.validate()?;
         self.safety.validate()?;
         if self.provenance.len() > MAX_PROVENANCE_ENTRIES {
             return Err(ProfileError::TooManyProvenanceEntries(
@@ -961,20 +961,20 @@ pub fn migrate_value(value: &mut Value, from_version: u32) -> Result<(), Profile
     object.insert("schemaVersion".to_string(), json!(SCHEMA_VERSION));
 
     // Same-version compatibility migration: early room saves mirrored the
-    // designed bands into `tone.userEq`. Bands explicitly tagged as room /
+    // designed bands into `eq.userEq`. Bands explicitly tagged as room /
     // headphone correction are moved to the dedicated `correction` field.
     // Untagged user EQ is never touched.
     migrate_tagged_correction_bands(value);
     Ok(())
 }
 
-/// Move correction-tagged bands out of `tone.userEq` into `correction.bands`.
+/// Move correction-tagged bands out of `eq.userEq` into `correction.bands`.
 ///
 /// This is intentionally conservative: only bands carrying an explicit
 /// `source`/`origin`/`tag` of `room`, `headphone` or `correction` (or a
 /// `"correction": true` marker) move. Old mirrors written before tagging was
 /// introduced are indistinguishable from user edits, so they stay in
-/// `tone.userEq` exactly as before.
+/// `eq.userEq` exactly as before.
 fn migrate_tagged_correction_bands(value: &mut Value) {
     let Some(object) = value.as_object_mut() else {
         return;
@@ -1009,10 +1009,10 @@ fn migrate_tagged_correction_bands(value: &mut Value) {
     }
 
     let (bands, user_preamp, graphic_flat) = {
-        let Some(tone) = object.get("tone") else {
+        let Some(eq) = object.get("eq") else {
             return;
         };
-        let Some(user_eq) = tone.get("userEq").and_then(Value::as_object) else {
+        let Some(user_eq) = eq.get("userEq").and_then(Value::as_object) else {
             return;
         };
         let Some(bands) = user_eq
@@ -1077,10 +1077,10 @@ fn migrate_tagged_correction_bands(value: &mut Value) {
     // Write phase 2: remove the moved bands from the user EQ (and move the
     // mirrored preamp only when the whole user EQ was the mirror).
     {
-        let Some(tone) = object.get_mut("tone") else {
+        let Some(eq) = object.get_mut("eq") else {
             return;
         };
-        let Some(user_eq) = tone.get_mut("userEq").and_then(Value::as_object_mut) else {
+        let Some(user_eq) = eq.get_mut("userEq").and_then(Value::as_object_mut) else {
             return;
         };
         if let Some(parametric) = user_eq.get_mut("parametric").and_then(Value::as_object_mut) {
@@ -1265,7 +1265,7 @@ mod tests {
                 "name",
                 "output",
                 "correction",
-                "tone",
+                "eq",
                 "safety",
                 "provenance",
                 "bands",
@@ -1590,7 +1590,7 @@ mod tests {
             "path": "room/rm_legacy/profile.json",
             "sha256": "a".repeat(64)
         });
-        value["tone"]["userEq"]["preampDb"] = json!(-4.0);
+        value["eq"]["userEq"]["preampDb"] = json!(-4.0);
         let mut band = json!({
             "enabled": true,
             "kind": "peaking",
@@ -1602,7 +1602,7 @@ mod tests {
         if tagged {
             band["source"] = json!("room");
         }
-        value["tone"]["userEq"]["parametric"]["bands"] = json!([band]);
+        value["eq"]["userEq"]["parametric"]["bands"] = json!([band]);
         Profile::from_value(value).expect("legacy room profile")
     }
 
@@ -1638,8 +1638,8 @@ mod tests {
         assert_eq!(room.bands.len(), 1);
         assert_eq!(room.bands[0].frequency_hz, 80.0);
         assert!((room.preamp_db + 4.0).abs() < 1e-6);
-        assert!(profile.tone.user_eq.parametric.bands.is_empty());
-        assert!(profile.tone.user_eq.preamp_db.abs() < 1e-6);
+        assert!(profile.eq.user_eq.parametric.bands.is_empty());
+        assert!(profile.eq.user_eq.preamp_db.abs() < 1e-6);
         profile.validate().expect("migrated profile validates");
     }
 
@@ -1650,8 +1650,8 @@ mod tests {
             panic!("expected room correction");
         };
         assert!(room.bands.is_empty());
-        assert_eq!(profile.tone.user_eq.parametric.bands.len(), 1);
-        assert!((profile.tone.user_eq.preamp_db + 4.0).abs() < 1e-6);
+        assert_eq!(profile.eq.user_eq.parametric.bands.len(), 1);
+        assert!((profile.eq.user_eq.preamp_db + 4.0).abs() < 1e-6);
     }
 
     #[test]

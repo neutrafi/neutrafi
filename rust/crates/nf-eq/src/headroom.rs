@@ -1,7 +1,7 @@
 //! Shared automatic-headroom search.
 //!
 //! The plugin (`nf-plugin`) and the desktop live path both need the peak of a
-//! whole composite response, correction and tone together, so that a full-scale
+//! whole composite response, correction and EQ together, so that a full-scale
 //! input never exceeds 0 dBFS. The search lives here so both paths measure the
 //! same thing: a log grid from [`PEAK_GRID_MIN_HZ`] to just under Nyquist, the
 //! ISO centres, and a golden-section refinement of every local maximum near the

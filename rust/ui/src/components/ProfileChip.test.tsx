@@ -37,7 +37,7 @@ function roomProfile(retrievedAt: string): Profile {
       path: 'room/room-living-room/profile.json',
       sha256: 'a'.repeat(64),
     },
-    tone: { target: { preset: 'preference' }, userEq: defaultSettings() },
+    eq: { target: { preset: 'preference' }, userEq: defaultSettings() },
     safety: { headroomDb: 3, autoGain: true, limiterCeilingDbfs: -0.3 },
     latencyMode: 'zeroLatency',
     provenance: [

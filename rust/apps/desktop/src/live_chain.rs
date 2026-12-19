@@ -1,16 +1,16 @@
 //! Platform-neutral live audio chain:
-//! Correction -> headroom -> tone -> Check -> safety clip -> software volume.
+//! Correction -> headroom -> EQ -> Check -> safety clip -> software volume.
 //!
 //! The macOS `StereoProcessor` is a thin wrapper around [`LiveChain`], which
 //! keeps the real-time logic testable without Core Audio.
 //!
-//! Tone hand-off: the control thread builds a complete `EqEngine` at the
+//! EQ hand-off: the control thread builds a complete `EqEngine` at the
 //! session rate together with the headroom computed for it and publishes both
-//! as one [`TonePacket`] through a lock-free triple buffer. At the top of each
+//! as one [`EqPacket`] through a lock-free triple buffer. At the top of each
 //! block the audio thread adopts a new packet by swapping engine contents with
 //! the packet's slot (pointer moves, no allocation, no lock) and takes the
 //! headroom targets of both branches (active and bypass) from the same packet,
-//! so tone and headroom change in the same block. Each branch gain is applied
+//! so EQ and headroom change in the same block. Each branch gain is applied
 //! inside the correction stage before its bypass crossfade, so it fades with
 //! its branch. The swapped-out engine stays in the slot and is dropped by the
 //! control thread when it next writes; the audio thread never frees memory.
@@ -22,7 +22,7 @@
 //! crossfade, keeping the old engine's filter memory alive until the fade ends.
 //!
 //! Check: the temporary Check-tab override ([`CheckStage`]) runs after the
-//! tone and before the limiter, so the limiter still bounds any boost it
+//! EQ and before the limiter, so the limiter still bounds any boost it
 //! makes. While no override is active it is skipped entirely.
 //!
 //! Clip metering: a block whose pre-limiter signal reaches full scale while the
@@ -31,7 +31,7 @@
 //! polls it and latches the Clip state on the control side.
 
 use crate::check_commands::CheckPacket;
-use crate::correction_commands::{CorrectionRuntime, TonePacket};
+use crate::correction_commands::{CorrectionRuntime, EqPacket};
 use nf_correction::{ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -539,22 +539,22 @@ fn limiter_sanitize(value: f32) -> f32 {
     }
 }
 
-/// Tone layout crossfade length, matching the correction bypass ramp.
-const TONE_CROSSFADE_MS: f32 = 10.0;
+/// EQ layout crossfade length, matching the correction bypass ramp.
+const EQ_CROSSFADE_MS: f32 = 10.0;
 
 pub struct LiveChain {
     correction: CorrectionStage,
     correction_consumer: Consumer<CorrectionBank>,
     bypassed: Arc<AtomicBool>,
-    tone_consumer: Consumer<TonePacket>,
+    eq_consumer: Consumer<EqPacket>,
     live_rate: Arc<AtomicU32>,
-    tone: Box<EqEngine>,
-    /// The engine the last tone change replaced. It fades out while
-    /// `tone_mix < 1`, then stays parked until the next packet carries it back
+    eq: Box<EqEngine>,
+    /// The engine the last EQ change replaced. It fades out while
+    /// `eq_mix < 1`, then stays parked until the next packet carries it back
     /// to the control thread, so the audio thread never frees an engine.
-    tone_previous: Option<Box<EqEngine>>,
-    tone_mix: f32,
-    tone_fade_buffer: Vec<f32>,
+    eq_previous: Option<Box<EqEngine>>,
+    eq_mix: f32,
+    eq_fade_buffer: Vec<f32>,
     seen_seq: u64,
     headroom: ChainHeadroom,
     scratch: Vec<f32>,
@@ -578,12 +578,12 @@ impl LiveChain {
             correction: runtime.stage,
             correction_consumer: runtime.consumer,
             bypassed: runtime.bypassed,
-            tone_consumer: runtime.tone_consumer,
+            eq_consumer: runtime.eq_consumer,
             live_rate: runtime.live_rate,
-            tone: runtime.tone,
-            tone_previous: None,
-            tone_mix: 1.0,
-            tone_fade_buffer: Vec::new(),
+            eq: runtime.eq,
+            eq_previous: None,
+            eq_mix: 1.0,
+            eq_fade_buffer: Vec::new(),
             seen_seq: 0,
             headroom: runtime.headroom,
             scratch: Vec::new(),
@@ -608,14 +608,14 @@ impl LiveChain {
     pub fn prepare(&mut self, sample_rate: f64, max_frames: usize) {
         let rate = sample_rate.round() as u32;
         // The control side builds at the probed session rate. If Core Audio
-        // starts at another rate, rebuild locally so the tone matches.
-        if self.tone.sample_rate().round() as u32 != rate {
-            if let Ok(engine) = EqEngine::new(rate, 2, self.tone.settings().clone()) {
-                *self.tone = engine;
+        // starts at another rate, rebuild locally so the EQ matches.
+        if self.eq.sample_rate().round() as u32 != rate {
+            if let Ok(engine) = EqEngine::new(rate, 2, self.eq.settings().clone()) {
+                *self.eq = engine;
             }
         }
-        self.tone_previous = None;
-        self.tone_mix = 1.0;
+        self.eq_previous = None;
+        self.eq_mix = 1.0;
         // Tell the control side the real rate so its next publish matches.
         self.live_rate.store(rate, Ordering::Release);
         self.adopt_published();
@@ -625,29 +625,29 @@ impl LiveChain {
         self.limiter.prepare(sample_rate);
         self.volume.prepare(sample_rate);
         self.scratch = vec![0.0; max_frames.max(4096) * 2];
-        self.tone_fade_buffer = vec![0.0; self.scratch.len()];
+        self.eq_fade_buffer = vec![0.0; self.scratch.len()];
     }
 
-    /// Adopt the newest correction bank and tone packet. Real-time safe.
+    /// Adopt the newest correction bank and EQ packet. Real-time safe.
     fn adopt_published(&mut self) {
         let bank = *self.correction_consumer.read();
         self.correction.set_bank_if_newer(bank);
         // A packet that arrives during a fade waits in the triple buffer; the
         // newest one is adopted once the fade ends. Only adopt a packet whose
         // engine matches the running rate, and take its headroom with it. A
-        // mismatched packet is skipped whole (seq not advanced) so tone and
+        // mismatched packet is skipped whole (seq not advanced) so EQ and
         // headroom stay consistent and a later matching packet is still adopted.
-        if self.tone_mix < 1.0 {
+        if self.eq_mix < 1.0 {
             return;
         }
-        let packet = self.tone_consumer.read();
+        let packet = self.eq_consumer.read();
         if packet.seq == self.seen_seq {
             return;
         }
         let Some(new) = packet.engine.as_ref() else {
             return;
         };
-        if new.sample_rate() != self.tone.sample_rate() {
+        if new.sample_rate() != self.eq.sample_rate() {
             return;
         }
         let Some(mut incoming) = packet.engine.take() else {
@@ -657,16 +657,16 @@ impl LiveChain {
         self.headroom = packet.headroom;
         // The emptied slot carries the parked engine back to the control
         // thread, which frees it.
-        packet.engine = self.tone_previous.take();
+        packet.engine = self.eq_previous.take();
         // Same layout: the state carries over and no fade is needed.
-        let fade = !incoming.adopt_state_from(&mut self.tone);
-        self.tone_previous = Some(std::mem::replace(&mut self.tone, incoming));
+        let fade = !incoming.adopt_state_from(&mut self.eq);
+        self.eq_previous = Some(std::mem::replace(&mut self.eq, incoming));
         if fade {
-            self.tone_mix = 0.0;
+            self.eq_mix = 0.0;
         }
     }
 
-    /// Apps -> Correction (with per-branch headroom) -> tone -> Check ->
+    /// Apps -> Correction (with per-branch headroom) -> EQ -> Check ->
     /// limiter -> software volume -> output. An oversized scratch fails open,
     /// passing through the limiter and software volume. Either way the output
     /// is metered for clipping.
@@ -703,7 +703,7 @@ impl LiveChain {
             self.headroom.active_db,
             self.headroom.bypass_db,
         );
-        self.process_tone(count);
+        self.process_eq(count);
         self.check.process(&mut self.scratch[..count]);
         let pre_limiter_full = reaches_full_scale(&self.scratch[..count]);
         self.limiter.process(&mut self.scratch[..count]);
@@ -712,29 +712,29 @@ impl LiveChain {
         self.meter_clip(pre_limiter_full && !input_over);
     }
 
-    fn process_tone(&mut self, count: usize) {
-        let step = 1.0 / (self.tone.sample_rate() * TONE_CROSSFADE_MS / 1_000.0).max(1.0);
-        if self.tone_mix < 1.0 {
-            if let Some(old) = self.tone_previous.as_deref_mut() {
-                self.tone_fade_buffer[..count].copy_from_slice(&self.scratch[..count]);
-                let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
-                let _ = old.process_interleaved(&mut self.tone_fade_buffer[..count]);
-                let mut alpha = self.tone_mix;
+    fn process_eq(&mut self, count: usize) {
+        let step = 1.0 / (self.eq.sample_rate() * EQ_CROSSFADE_MS / 1_000.0).max(1.0);
+        if self.eq_mix < 1.0 {
+            if let Some(old) = self.eq_previous.as_deref_mut() {
+                self.eq_fade_buffer[..count].copy_from_slice(&self.scratch[..count]);
+                let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
+                let _ = old.process_interleaved(&mut self.eq_fade_buffer[..count]);
+                let mut alpha = self.eq_mix;
                 for (frame, old) in self.scratch[..count]
                     .chunks_mut(2)
-                    .zip(self.tone_fade_buffer[..count].chunks(2))
+                    .zip(self.eq_fade_buffer[..count].chunks(2))
                 {
                     frame[0] = old[0] + alpha * (frame[0] - old[0]);
                     frame[1] = old[1] + alpha * (frame[1] - old[1]);
                     alpha = (alpha + step).min(1.0);
                 }
-                self.tone_mix = alpha;
+                self.eq_mix = alpha;
             } else {
-                self.tone_mix = 1.0;
-                let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
+                self.eq_mix = 1.0;
+                let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
             }
         } else {
-            let _ = self.tone.process_interleaved(&mut self.scratch[..count]);
+            let _ = self.eq.process_interleaved(&mut self.scratch[..count]);
         }
     }
 
@@ -763,7 +763,7 @@ mod tests {
 
     const RATE: u32 = 44_100;
 
-    fn peak_tone(gain_db: f32) -> GlobalEq {
+    fn peak_eq(gain_db: f32) -> GlobalEq {
         let mut eq = GlobalEq::default();
         eq.parametric.enabled = true;
         eq.parametric.bands = vec![ParametricBand {
@@ -777,9 +777,9 @@ mod tests {
         eq
     }
 
-    fn setup(tone: GlobalEq) -> (CorrectionControl, LiveChain) {
+    fn setup(eq: GlobalEq) -> (CorrectionControl, LiveChain) {
         let mut control = CorrectionControl::default();
-        control.set_tone(tone);
+        control.set_eq(eq);
         let runtime = control.prepare_session(RATE).expect("session");
         let mut chain = LiveChain::new(runtime);
         chain.prepare(f64::from(RATE), 512);
@@ -791,7 +791,7 @@ mod tests {
     fn sine_block(chain: &mut LiveChain, index: usize) -> f32 {
         let mut input = vec![0.0_f32; 1024];
         for frame in 0..512 {
-            let t = (index * 512 + frame) as f32 / chain.tone.sample_rate();
+            let t = (index * 512 + frame) as f32 / chain.eq.sample_rate();
             let v = 0.1 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
             input[frame * 2] = v;
             input[frame * 2 + 1] = v;
@@ -811,12 +811,12 @@ mod tests {
     }
 
     #[test]
-    fn published_tone_is_audible_at_the_session_rate() {
+    fn published_eq_is_audible_at_the_session_rate() {
         let (mut control, mut chain) = setup(GlobalEq::default());
         let flat = sine_rms(&mut chain, 20);
         assert!(db(flat / (0.1 / 2.0_f32.sqrt())).abs() < 0.1);
 
-        control.set_tone(peak_tone(6.0));
+        control.set_eq(peak_eq(6.0));
         let headroom = control.snapshot().headroom_db;
         let boosted = sine_rms(&mut chain, 60);
         // +6 dB peak, minus whatever automatic headroom the chain applied.
@@ -828,9 +828,9 @@ mod tests {
     }
 
     #[test]
-    fn tone_and_headroom_are_adopted_in_the_same_block() {
+    fn eq_and_headroom_are_adopted_in_the_same_block() {
         let (mut control, mut chain) = setup(GlobalEq::default());
-        control.set_tone(peak_tone(12.0));
+        control.set_eq(peak_eq(12.0));
         let snapshot = control.snapshot();
         let (headroom, preamp) = (snapshot.headroom_db, snapshot.preamp_db);
         assert!(headroom < -6.0);
@@ -845,23 +845,23 @@ mod tests {
             chain.headroom.active_db.min(chain.headroom.bypass_db) + preamp,
             headroom
         );
-        assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 12.0);
+        assert_eq!(chain.eq.settings().parametric.bands[0].gain_db, 12.0);
     }
 
     #[test]
     fn edit_is_heard_when_core_audio_rate_differs_from_the_probe() {
         let mut control = CorrectionControl::default();
-        control.set_tone(GlobalEq::default());
+        control.set_eq(GlobalEq::default());
         let runtime = control.prepare_session(44_100).expect("session");
         let mut chain = LiveChain::new(runtime);
         chain.prepare(48_000.0, 512);
-        assert_eq!(chain.tone.sample_rate(), 48_000.0);
+        assert_eq!(chain.eq.sample_rate(), 48_000.0);
         let flat = sine_rms(&mut chain, 20);
 
-        control.set_tone(peak_tone(6.0));
+        control.set_eq(peak_eq(6.0));
         let headroom = control.snapshot().headroom_db;
         let boosted = sine_rms(&mut chain, 60);
-        assert_eq!(chain.tone.sample_rate(), 48_000.0);
+        assert_eq!(chain.eq.sample_rate(), 48_000.0);
         assert_eq!(
             chain.headroom.active_db + control.snapshot().preamp_db,
             headroom
@@ -875,21 +875,21 @@ mod tests {
 
     #[test]
     fn same_layout_update_keeps_filter_state() {
-        let (mut control, mut chain) = setup(peak_tone(6.0));
+        let (mut control, mut chain) = setup(peak_eq(6.0));
         for i in 0..40 {
             sine_block(&mut chain, i);
         }
         let steady = sine_block(&mut chain, 40);
-        // Identical tone republished: with state carried over there is no
+        // Identical EQ republished: with state carried over there is no
         // startup transient, so the first block matches steady state.
-        control.set_tone(peak_tone(6.0));
+        control.set_eq(peak_eq(6.0));
         let after = sine_block(&mut chain, 41);
         assert!(db(after / steady).abs() < 0.1, "{}", db(after / steady));
-        assert_eq!(chain.tone.stage_count(), 1);
+        assert_eq!(chain.eq.stage_count(), 1);
     }
 
     fn render_step(chain: &mut LiveChain, frame: &mut usize) -> f32 {
-        let rate = chain.tone.sample_rate();
+        let rate = chain.eq.sample_rate();
         let mut input = vec![0.0_f32; 1_024];
         for index in 0..512 {
             let t = (*frame + index) as f32 / rate;
@@ -908,7 +908,7 @@ mod tests {
     }
 
     #[test]
-    fn tone_layout_change_crossfades_without_a_step() {
+    fn eq_layout_change_crossfades_without_a_step() {
         let (mut control, mut chain) = setup(GlobalEq::default());
         let mut frame = 0;
         for _ in 0..10 {
@@ -916,8 +916,8 @@ mod tests {
         }
         let before = render_step(&mut chain, &mut frame);
 
-        let mut tone = GlobalEq::default();
-        tone.parametric.bands = vec![
+        let mut eq = GlobalEq::default();
+        eq.parametric.bands = vec![
             ParametricBand {
                 enabled: true,
                 kind: FilterKind::Peaking,
@@ -935,7 +935,7 @@ mod tests {
                 channel: Channel::Right,
             },
         ];
-        control.set_tone(tone);
+        control.set_eq(eq);
         let mut transition = 0.0_f32;
         for _ in 0..3 {
             transition = transition.max(render_step(&mut chain, &mut frame));
@@ -947,24 +947,24 @@ mod tests {
         let normal = before.max(after);
         assert!(
             transition <= normal * 1.1 + 1.0e-5,
-            "tone layout change stepped {transition}, normal step {normal}"
+            "EQ layout change stepped {transition}, normal step {normal}"
         );
     }
 
     #[test]
     fn adopting_does_not_allocate_or_free_on_the_audio_thread() {
-        let (mut control, mut chain) = setup(peak_tone(3.0));
+        let (mut control, mut chain) = setup(peak_eq(3.0));
         let input = vec![0.05_f32; 1024];
         let mut output = vec![0.0_f32; 1024];
         chain.process(&input, &mut output, 512);
 
         // Includes a layout change so both adoption paths are exercised.
         for (i, gain) in [4.0_f32, 5.0, 0.0, 6.0].into_iter().enumerate() {
-            let mut tone = peak_tone(gain);
+            let mut eq = peak_eq(gain);
             if i == 2 {
-                tone.parametric.bands.clear();
+                eq.parametric.bands.clear();
             }
-            control.set_tone(tone);
+            control.set_eq(eq);
             assert_no_alloc(|| chain.process(&input, &mut output, 512));
         }
 
@@ -1020,7 +1020,7 @@ mod tests {
                 preamp_db: 0.0,
             })
             .expect("correction settings");
-        control.set_tone(peak_tone(3.0));
+        control.set_eq(peak_eq(3.0));
         let runtime = control.prepare_session(RATE).expect("session");
         let mut chain = LiveChain::new(runtime);
         chain.prepare(f64::from(RATE), 512);
@@ -1092,11 +1092,11 @@ mod tests {
     }
 
     #[test]
-    fn tone_layout_change_and_handback_do_not_allocate_or_free() {
+    fn eq_layout_change_and_handback_do_not_allocate_or_free() {
         let (mut control, mut chain) = setup(GlobalEq::default());
         warm_chain(&mut chain);
-        let mut layout_tone = GlobalEq::default();
-        layout_tone.parametric.bands = vec![
+        let mut layout_eq = GlobalEq::default();
+        layout_eq.parametric.bands = vec![
             ParametricBand {
                 enabled: true,
                 kind: FilterKind::Peaking,
@@ -1114,15 +1114,15 @@ mod tests {
                 channel: Channel::Right,
             },
         ];
-        control.set_tone(layout_tone);
+        control.set_eq(layout_eq);
         let first_blocks = alloc_signal_blocks(1, Some(0));
         let mut output = vec![0.0_f32; 1024];
         assert_no_alloc(|| {
             chain.process(&first_blocks[0], &mut output, 512);
         });
-        assert_eq!(chain.tone.stage_count(), 2);
-        assert!(chain.tone_previous.is_some());
-        assert_eq!(chain.tone_mix, 1.0);
+        assert_eq!(chain.eq.stage_count(), 2);
+        assert!(chain.eq_previous.is_some());
+        assert_eq!(chain.eq_mix, 1.0);
 
         let mut same_layout = GlobalEq::default();
         same_layout.parametric.bands = vec![
@@ -1143,7 +1143,7 @@ mod tests {
                 channel: Channel::Right,
             },
         ];
-        control.set_tone(same_layout);
+        control.set_eq(same_layout);
         let next_blocks = alloc_signal_blocks(2, Some(1));
         let mut output = vec![0.0_f32; 1024];
         assert_no_alloc(|| {
@@ -1151,19 +1151,19 @@ mod tests {
                 chain.process(block, &mut output, 512);
             }
         });
-        assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 9.0);
-        assert!(chain.tone_previous.is_some());
+        assert_eq!(chain.eq.settings().parametric.bands[0].gain_db, 9.0);
+        assert!(chain.eq_previous.is_some());
         assert!(
-            chain.tone_consumer.read().engine.is_some(),
+            chain.eq_consumer.read().engine.is_some(),
             "the parked engine should be handed back through the next packet"
         );
     }
 
     #[test]
-    fn same_layout_tone_update_does_not_allocate_or_free() {
-        let (mut control, mut chain) = setup(peak_tone(3.0));
+    fn same_layout_eq_update_does_not_allocate_or_free() {
+        let (mut control, mut chain) = setup(peak_eq(3.0));
         warm_chain(&mut chain);
-        control.set_tone(peak_tone(6.0));
+        control.set_eq(peak_eq(6.0));
         let blocks = alloc_signal_blocks(3, Some(2));
         let mut output = vec![0.0_f32; 1024];
         assert_no_alloc(|| {
@@ -1171,9 +1171,9 @@ mod tests {
                 chain.process(block, &mut output, 512);
             }
         });
-        assert_eq!(chain.tone.settings().parametric.bands[0].gain_db, 6.0);
-        assert_eq!(chain.tone_mix, 1.0);
-        assert!(chain.tone_previous.is_some());
+        assert_eq!(chain.eq.settings().parametric.bands[0].gain_db, 6.0);
+        assert_eq!(chain.eq_mix, 1.0);
+        assert!(chain.eq_previous.is_some());
     }
 
     #[test]
@@ -1619,7 +1619,7 @@ mod tests {
     fn a_chain_boost_overshoot_with_full_scale_input_inside_bounds_counts_clipping() {
         use crate::check_commands::CheckSettings;
         let mut control = CorrectionControl::default();
-        control.set_tone(GlobalEq::default());
+        control.set_eq(GlobalEq::default());
         control
             .check
             .set(CheckSettings {
@@ -1670,9 +1670,9 @@ mod tests {
 
         const RATE: u32 = 48_000;
 
-        fn chain_with(tone: GlobalEq) -> (CorrectionControl, LiveChain) {
+        fn chain_with(eq: GlobalEq) -> (CorrectionControl, LiveChain) {
             let mut control = CorrectionControl::default();
-            control.set_tone(tone);
+            control.set_eq(eq);
             let runtime = control.prepare_session(RATE).expect("session");
             let mut chain = LiveChain::new(runtime);
             chain.prepare(f64::from(RATE), 512);
@@ -1841,11 +1841,11 @@ mod tests {
         }
 
         #[test]
-        fn check_runs_after_tone() {
-            // A left-only tone boost, then mono: both outputs carry the same
-            // sum. Were Check before tone, only the left would be boosted.
-            let mut tone = GlobalEq::default();
-            tone.parametric.bands.push(ParametricBand {
+        fn check_runs_after_eq() {
+            // A left-only EQ boost, then mono: both outputs carry the same
+            // sum. Were Check before EQ, only the left would be boosted.
+            let mut eq = GlobalEq::default();
+            eq.parametric.bands.push(ParametricBand {
                 enabled: true,
                 kind: FilterKind::Peaking,
                 frequency_hz: 1_000.0,
@@ -1853,17 +1853,14 @@ mod tests {
                 q: 1.0,
                 channel: Channel::Left,
             });
-            let (mut control, mut chain) = chain_with(tone);
+            let (mut control, mut chain) = chain_with(eq);
             check(&mut control, mix(CheckMix::Mono));
             let out = run(&mut chain, 40, sine(1_000.0, 0.05), sine(1_000.0, 0.05));
             assert!(out.chunks(2).all(|f| f[0] == f[1]));
-            // The left-only tone (less its headroom) shaped the sum Check made.
+            // The left-only EQ (less its headroom) shaped the sum Check made.
             let unity = 0.05 / 2.0_f32.sqrt();
             let ratio = channel_rms(&out, 0) / unity;
-            assert!(
-                (ratio - 1.0).abs() > 0.2,
-                "tone did not reach Check: {ratio}"
-            );
+            assert!((ratio - 1.0).abs() > 0.2, "EQ did not reach Check: {ratio}");
         }
 
         #[test]
@@ -1886,13 +1883,13 @@ mod tests {
         #[test]
         fn switching_devices_never_steps_the_output() {
             let (mut control, mut chain) = chain_with(GlobalEq::default());
-            let tone = sine(300.0, 0.2);
+            let eq = sine(300.0, 0.2);
             let mut frame = 0;
             // Largest sample-to-sample change of the next block, phase continuous.
             let mut next_step = |chain: &mut LiveChain| {
                 let offset = frame;
                 frame += 512;
-                let block = run(chain, 1, |n| tone(offset + n), |n| tone(offset + n));
+                let block = run(chain, 1, |n| eq(offset + n), |n| eq(offset + n));
                 block
                     .chunks(2)
                     .zip(block.chunks(2).skip(1))

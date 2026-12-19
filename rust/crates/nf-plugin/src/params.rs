@@ -133,7 +133,7 @@ pub struct PluginParams {
     /// The correction stage switch. For legacy stored-correction documents,
     /// turning this off is a bit-exact pass-through, independent of `bypass`.
     /// For desktop profiles it selects the same level-matched preamp-only path
-    /// as `bypass`; the tone stage keeps running.
+    /// as `bypass`; the EQ stage keeps running.
     #[id = "corr"]
     pub correction_enabled: BoolParam,
 
@@ -218,7 +218,7 @@ pub struct PluginParams {
     pub processing_topology: Mutex<u32>,
 }
 
-/// Version of the Correction/Tone/dry-wet topology written by this build.
+/// Version of the Correction/EQ/dry-wet topology written by this build.
 ///
 /// * `1`: before the Correction stage split (`5742325`). The dry branch was the
 ///   uncorrected input, and the wet branch was the whole merged chain.

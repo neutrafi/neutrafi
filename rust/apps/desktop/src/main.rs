@@ -246,7 +246,7 @@ fn replace_settings(
     *guard = settings.clone();
     drop(guard);
     if let Ok(mut control) = state.correction.lock() {
-        control.set_tone(settings.clone());
+        control.set_eq(settings.clone());
     }
     ui_state(settings)
 }
@@ -335,8 +335,8 @@ struct LiveEqProcessor(live_chain::LiveChain);
 
 #[cfg(target_os = "macos")]
 impl LiveEqProcessor {
-    /// The tone comes from the runtime, which the control side built from its
-    /// current tone at the session rate.
+    /// The EQ comes from the runtime, which the control side built from its
+    /// current EQ at the session rate.
     fn new(runtime: correction_commands::CorrectionRuntime) -> Self {
         Self(live_chain::LiveChain::new(runtime))
     }
@@ -436,7 +436,7 @@ async fn start_audio(
         }
         let settings = current_settings(&state)?;
         if let Ok(mut control) = state.correction.lock() {
-            control.set_tone(settings);
+            control.set_eq(settings);
         }
         let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
             .await
@@ -473,7 +473,7 @@ async fn start_audio(
             }
         };
         // Core Audio may have settled on a rate other than the probe's; have
-        // the control side rebuild bank, tone and headroom at the live rate.
+        // the control side rebuild bank, EQ and headroom at the live rate.
         if let Ok(mut control) = state.correction.lock() {
             control.refresh_after_start();
         }
@@ -1111,7 +1111,7 @@ mod tests {
             channel: nf_eq::Channel::Both,
         });
         let mut control = correction_commands::CorrectionControl::default();
-        control.set_tone(eq);
+        control.set_eq(eq);
         let headroom_db = control.snapshot().headroom_db;
         let runtime = control.prepare_session(48_000).expect("correction runtime");
         let mut processor = LiveEqProcessor::new(runtime);
@@ -1172,7 +1172,7 @@ mod tests {
                 preamp_db: 0.0,
             })
             .expect("correction settings");
-        control.set_tone(user_eq);
+        control.set_eq(user_eq);
         let runtime = control.prepare_session(48_000).expect("runtime");
         let bypassed = control.bypassed_flag();
         let mut processor = LiveEqProcessor::new(runtime);

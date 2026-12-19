@@ -29,8 +29,8 @@ type Status =
 
 const TARGETS: ReadonlyArray<{ id: ImportTarget; title: string; detail: string }> = [
   {
-    id: 'tone',
-    title: 'Tone EQ',
+    id: 'eq',
+    title: 'EQ',
     detail: 'Loads into the editor and the library. Your correction stays as it is.',
   },
   {
@@ -80,7 +80,7 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
   const [status, setStatus] = useState<Status>(initial ? { kind: 'loading' } : { kind: 'idle' })
   const [pasting, setPasting] = useState(false)
   const [pasteText, setPasteText] = useState('')
-  const [target, setTarget] = useState<ImportTarget>('tone')
+  const [target, setTarget] = useState<ImportTarget>('eq')
   const [autoPreamp, setAutoPreamp] = useState(true)
   const [importing, setImporting] = useState(false)
   const [importError, setImportError] = useState('')
@@ -91,7 +91,7 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
     setImportError('')
     try {
       const result = await api.eqImportPreview(next.text, next.name ?? undefined)
-      setTarget('tone')
+      setTarget('eq')
       setStatus({ kind: 'preview', preview: result })
     } catch (error) {
       setStatus({
@@ -130,7 +130,7 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
   const ready = status.kind === 'preview' ? status.preview : null
   const correctionAvailable = Boolean(ready?.correction)
   const canImport =
-    ready !== null && !importing && !ready.overBudget && (target === 'tone' || correctionAvailable)
+    ready !== null && !importing && !ready.overBudget && (target === 'eq' || correctionAvailable)
 
   const runImport = async () => {
     if (!ready || !source || !canImport) return
@@ -412,8 +412,8 @@ function PreviewBody({
           )}
           {graphic && (
             <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-              {preview.pointCount} GraphicEQ points. As Tone EQ they map onto the 10-band graphic EQ
-              (±12 dB); as a correction they are kept point for point.
+              {preview.pointCount} GraphicEQ points. As EQ they map onto the 10-band graphic EQ (±12
+              dB); as a correction they are kept point for point.
             </p>
           )}
         </div>
@@ -423,7 +423,7 @@ function PreviewBody({
             <legend className="nf-group-label mb-1.5">Apply as</legend>
             {TARGETS.map((option) => {
               const disabled =
-                preview.overBudget || (option.id !== 'tone' && preview.correction === null)
+                preview.overBudget || (option.id !== 'eq' && preview.correction === null)
               return (
                 <label
                   key={option.id}
@@ -446,7 +446,7 @@ function PreviewBody({
                     <span className="mt-0.5 block text-[11.5px] leading-[15px] text-[var(--nf-color-text-tertiary)]">
                       {option.detail}
                     </span>
-                    {option.id !== 'tone' && preview.correctionError && (
+                    {option.id !== 'eq' && preview.correctionError && (
                       <span className="mt-1 block text-[11.5px] leading-[15px] text-[var(--nf-color-feedback-danger)]">
                         Not available: {preview.correctionError}
                       </span>
@@ -457,7 +457,7 @@ function PreviewBody({
             })}
           </fieldset>
 
-          {target === 'tone' ? (
+          {target === 'eq' ? (
             <div className="flex flex-col gap-2 text-[12.5px]">
               <p className="font-medium">
                 Preamp from file {minus(formatDb(preview.eq.preampDb))} dB

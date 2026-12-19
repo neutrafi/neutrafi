@@ -102,14 +102,14 @@ describe('import apply', () => {
     expect(importedEq(preview, true).parametric.bands).toEqual(eq.parametric.bands)
   })
 
-  it('saves to Imported and loads the EQ for Tone EQ', async () => {
+  it('saves to Imported and loads the EQ', async () => {
     const saveEntry = vi.fn(async (draft) => ({
       ...entry('new', draft.name, 'imported'),
       ...draft,
     }))
     const loadEq = vi.fn(async () => undefined)
     const saveCorrection = vi.fn(async () => undefined)
-    const saved = await applyImport(choice('tone'), { saveEntry, loadEq, saveCorrection })
+    const saved = await applyImport(choice('eq'), { saveEntry, loadEq, saveCorrection })
     expect(saveEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Desk speakers',

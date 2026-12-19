@@ -61,7 +61,7 @@ pub use profile::{
 ///
 /// Real-time discipline: `process()` performs no allocation, deallocation,
 /// locking, logging or I/O. Profile files are read and converted to a
-/// [`BankSet`] (dedicated `nf-correction` bank plus the plugin's tone bank) by
+/// [`BankSet`] (dedicated `nf-correction` bank plus the plugin's EQ bank) by
 /// a background worker thread; the audio thread adopts a published set with a
 /// fixed-size copy and clears only the changed fixed-size state arrays.
 pub struct MonitorCorrection {
@@ -325,7 +325,7 @@ impl Plugin for MonitorCorrection {
         let right: &mut [f32] = &mut *rest[0];
         // `process_block` owns the bypass policy: legacy stored corrections
         // are bit-exact pass-through, profiles use the level-matched
-        // correction preamp and keep the tone stage running.
+        // correction preamp and keep the EQ stage running.
         self.processor.process_block(left, right, &settings);
         self.repaint_notifier.request_repaint();
 
@@ -361,7 +361,7 @@ mod tests {
     #[test]
     fn default_instance_has_a_flat_bank() {
         let plugin = MonitorCorrection::default();
-        assert!(plugin.processor.tone_bank().is_flat());
+        assert!(plugin.processor.eq_bank().is_flat());
         assert_eq!(plugin.processor.correction_bank().stage_count(), 0);
         assert_eq!(plugin.processor.sample_rate(), 48_000);
         assert_eq!(plugin.sample_rate, 48_000);

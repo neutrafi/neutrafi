@@ -68,7 +68,7 @@ pub struct InputStream {
 ///
 /// Core Audio sample-rate-converts tap streams to the aggregate's rate before
 /// calling the IOProc: on this Mac a 48 kHz tap inside a 96 kHz aggregate
-/// delivered 512-frame callbacks every 5.33 ms with the source tone unchanged.
+/// delivered 512-frame callbacks every 5.33 ms with the source EQ unchanged.
 /// The aggregate callback rate is therefore authoritative, while the taps must
 /// agree with each other on their reported native format.
 pub fn tap_input_offsets(

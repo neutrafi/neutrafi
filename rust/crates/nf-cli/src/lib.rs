@@ -12,7 +12,7 @@ use nf_eq::{response_frequencies, EqEngine, GlobalEq, MAX_CHANNELS};
 use nf_headphone::import_file;
 use nf_profile::{
     Correction, HeadphoneCorrection, HeadphoneCorrectionKind, LatencyMode, OutputBinding, Profile,
-    ProvenanceEntry, Safety, Tone, PROFILE_KIND, SCHEMA_VERSION,
+    ProfileEq, ProvenanceEntry, Safety, PROFILE_KIND, SCHEMA_VERSION,
 };
 use nf_target::{sample, TargetParams};
 use serde::Serialize;
@@ -462,7 +462,7 @@ fn build_imported_profile(
             channel_map,
         },
         correction: Correction::Headphone(correction),
-        tone: Tone::default(),
+        eq: ProfileEq::default(),
         safety: Safety {
             headroom_db,
             auto_gain: true,
@@ -496,7 +496,7 @@ fn print_profile_summary(profile: &Profile) {
         profile.output.channel_map.join(", ")
     );
     println!("  correction: {}", describe_correction(&profile.correction));
-    let target = &profile.tone.target;
+    let target = &profile.eq.target;
     let params = target.resolved_params();
     println!(
         "  target: {} (bass {:+.1} dB, tilt {:+.1} dB at 20 kHz, treble {:+.1} dB)",
@@ -714,7 +714,7 @@ mod tests {
         .unwrap();
         profile.validate().unwrap();
         assert_eq!(
-            profile.tone.target.preset,
+            profile.eq.target.preset,
             nf_target::TargetPreset::Preference
         );
         assert_eq!(profile.safety.headroom_db, 5.5);

@@ -182,7 +182,7 @@ pub fn impulse_channels(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LatencyMode, OutputBinding, Safety, TargetRef, Tone};
+    use crate::{LatencyMode, OutputBinding, ProfileEq, Safety, TargetRef};
     use nf_eq::ParametricBand;
     use nf_target::TargetPreset;
 
@@ -203,7 +203,7 @@ mod tests {
                 target: None,
                 saved_targets: Vec::new(),
             }),
-            tone: Tone {
+            eq: ProfileEq {
                 target: TargetRef::from_preset(TargetPreset::Flat),
                 user_eq: nf_eq::GlobalEq::default(),
             },

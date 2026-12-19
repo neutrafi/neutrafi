@@ -20,7 +20,7 @@ Main entry points: `platform_backend()`, `DeviceBackend`, `DeviceService`,
 
 Outside the audio path. It is the control plane the desktop uses to choose and
 adjust outputs. Sound itself moves through the platform's own audio stack and
-the Correction and Tone stages (see [ARCHITECTURE.md](../../../ARCHITECTURE.md)).
+the Correction and EQ stages (see [ARCHITECTURE.md](../../../ARCHITECTURE.md)).
 
 The macOS and Windows backends are behind `cfg` gates and compile only on their
 own platform.

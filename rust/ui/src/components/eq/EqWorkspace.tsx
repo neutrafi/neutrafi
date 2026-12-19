@@ -243,8 +243,8 @@ export function EqWorkspace({
   }
 
   const onImport = async (choice: ImportChoice) => {
-    // A Tone EQ import replaces the editor; a failure here keeps the sheet open with the error.
-    if (choice.target === 'tone') await keepUnsaved()
+    // An EQ import replaces the editor; a failure here keeps the sheet open with the error.
+    if (choice.target === 'eq') await keepUnsaved()
     const entry = await applyImport(choice, {
       saveEntry: library.save,
       loadEq: onLoadSettings,
@@ -252,7 +252,7 @@ export function EqWorkspace({
     })
     setImportOpen(null)
     setCompare('B')
-    if (choice.target === 'tone') setSelectedId(entry.id)
+    if (choice.target === 'eq') setSelectedId(entry.id)
   }
 
   const addBand = (band = defaultBand()) => {
@@ -335,7 +335,7 @@ export function EqWorkspace({
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="nf-eyebrow">Tone EQ</p>
+            <p className="nf-eyebrow">EQ</p>
             <h2 className="mt-0.5 truncate text-[20px] font-semibold leading-7 tracking-[-0.02em]">
               {selected?.name ?? 'Untitled EQ'}
             </h2>

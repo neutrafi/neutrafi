@@ -27,7 +27,7 @@ interface AppShellProps {
   checkLabel?: string | null
 }
 
-const SIGNAL_STAGES = ['Apps', 'Correction', 'Tone', 'Safety', 'Output']
+const SIGNAL_STAGES = ['Apps', 'Correction', 'EQ', 'Safety', 'Output']
 
 /** Map legacy status words onto the shared status vocabulary. */
 function normalizeStatus(label: string): string {

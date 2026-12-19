@@ -22,7 +22,7 @@
 //! (path + SHA-256) and also carries its executable `bands`/`preampDb` so the
 //! dedicated Correction stage can run without parsing the room document on the
 //! audio thread. `room_save_profile` no longer mirrors the designed bands into
-//! `Profile.tone.user_eq`; room correction and the user's tone EQ stay in
+//! `Profile.eq.user_eq`; room correction and the user's EQ stay in
 //! different stages (see `nf-correction`).
 //!
 //! All analysis IDs are process-local. Live survey IRs never cross IPC: the
@@ -37,8 +37,8 @@ use crate::AppState;
 use nf_eq::{FilterKind, ParametricBand};
 use nf_profile::export::{camilla_yaml, impulse_channels, ExportError};
 use nf_profile::{
-    Correction, LatencyMode, OutputBinding, Profile, ProvenanceEntry, RoomRef as ProfileRoomRef,
-    Safety, TargetRef, Tone, PROFILE_KIND, SCHEMA_VERSION,
+    Correction, LatencyMode, OutputBinding, Profile, ProfileEq, ProvenanceEntry,
+    RoomRef as ProfileRoomRef, Safety, TargetRef, PROFILE_KIND, SCHEMA_VERSION,
 };
 use nf_room::{
     add_white_noise, analyze, design_filter, deviation_metrics, fractional_octave_smoothing,
@@ -2614,7 +2614,7 @@ fn build_profile_document(
 ) -> Profile {
     // The room profile remains the source of truth. Its executable bands live
     // on the dedicated Correction stage (`correction.bands`), never in the
-    // user's tone EQ, so room correction and the user's tone EQ cannot mix.
+    // user's EQ, so room correction and the user's EQ cannot mix.
     let correction_bands = profile_bands(design);
     let licence = if analysis.kind == "simulated" {
         "synthetic image-source simulation; no third-party data"
@@ -2641,7 +2641,7 @@ fn build_profile_document(
             target: design.room_target.clone(),
             saved_targets: Vec::new(),
         }),
-        tone: Tone {
+        eq: ProfileEq {
             target: TargetRef {
                 preset: TargetPreset::Preference,
                 params: Some(design.target_params),
@@ -2742,7 +2742,7 @@ fn redesign_blocking(
             points: stored.analysis.magnitude.clone(),
             analysis: Some(stored.analysis.clone()),
         },
-        profile.tone.target.params.unwrap_or_default(),
+        profile.eq.target.params.unwrap_or_default(),
         Some(stored.caps.into()),
         stored.correct_level,
         Some(stored.align_arrival),
@@ -3021,7 +3021,7 @@ fn save_room_profile_blocking(
             sample_rate: profile.output.sample_rate,
             ..previous.output
         };
-        profile.tone.user_eq = previous.tone.user_eq;
+        profile.eq.user_eq = previous.eq.user_eq;
         profile.extra = previous.extra;
         if let (Correction::Room(room), Correction::Room(old)) =
             (&mut profile.correction, previous.correction)
@@ -3926,14 +3926,14 @@ mod tests {
             result.room_profile.filter.bands[0].gain_db
         );
         assert!(
-            result.profile.tone.user_eq.parametric.bands.is_empty(),
+            result.profile.eq.user_eq.parametric.bands.is_empty(),
             "room correction must not be mirrored into the user EQ"
         );
-        assert!(result.profile.tone.user_eq.preamp_db.abs() < 1e-6);
+        assert!(result.profile.eq.user_eq.preamp_db.abs() < 1e-6);
         assert_eq!(
             result
                 .profile
-                .tone
+                .eq
                 .target
                 .shape
                 .as_ref()
@@ -5091,7 +5091,7 @@ mod tests {
                 target: None,
                 saved_targets: Vec::new(),
             }),
-            tone: Tone {
+            eq: ProfileEq {
                 target: TargetRef::from_preset(TargetPreset::Flat),
                 user_eq: nf_eq::GlobalEq::default(),
             },

@@ -89,7 +89,7 @@ interface TargetRef {
   shape?: TargetShape
 }
 
-interface Tone {
+interface ProfileEq {
   target: TargetRef
   userEq: GlobalEq
 }
@@ -240,7 +240,7 @@ export interface Profile {
   name: string
   output: OutputBinding
   correction: Correction
-  tone: Tone
+  eq: ProfileEq
   safety: Safety
   latencyMode: LatencyMode
   provenance: ProvenanceEntry[]

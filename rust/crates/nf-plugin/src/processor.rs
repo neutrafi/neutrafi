@@ -5,18 +5,18 @@
 //! [`crate::MonitorCorrection`] only lifts host buffers into channel slices.
 //!
 //! The dedicated room/headphone Correction stage lives in `nf-correction` and
-//! runs first; this module owns the plugin's **target/tone** bank that follows
+//! runs first; this module owns the plugin's **target/EQ** bank that follows
 //! it (target curve, user EQ and safety headroom). Filter coefficients come
 //! from [`nf_eq::BiquadCoeffs`] and the stage order follows [`nf_eq::EqEngine`]
 //! exactly: graphic peaking bands first, then enabled parametric bands, with
-//! the tone preamp applied before the stages. The plugin keeps its own filter
+//! the EQ preamp applied before the stages. The plugin keeps its own filter
 //! state instead of reusing `EqEngine` so it can:
 //!
 //! * reset state on the audio thread (no allocation in `Plugin::reset`),
 //! * flush denormals in the recursive state, not only at the output, and
 //! * guarantee that a non-finite input can never poison the filter state.
 //!
-//! The correction and tone banks are swapped together through a lock-free
+//! The correction and EQ banks are swapped together through a lock-free
 //! triple buffer as a [`BankSet`]; no coefficients are ever computed on the
 //! audio thread.
 
@@ -86,11 +86,11 @@ impl Stage {
 /// (`from_settings`) performs the only coefficient math in the plugin and must
 /// run on the control thread.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ToneBank {
+pub struct EqBank {
     /// Correction gain only, one biquad per ISO centre. The dry branch.
     graphic_correction: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
     /// Target and user gain only. The wet branch while the correction is bypassed.
-    graphic_tone: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
+    graphic_eq: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
     /// Correction, target and user gain summed into one biquad per centre. The
     /// wet branch while the correction is active.
     graphic_summed: [BiquadCoeffs; GRAPHIC_BAND_COUNT],
@@ -103,7 +103,7 @@ pub struct ToneBank {
     build_id: u64,
 }
 
-impl ToneBank {
+impl EqBank {
     /// Compile a bank from an `nf-eq` configuration with no correction graphic
     /// gains. Used for stored (legacy whole-chain) corrections and tests.
     pub fn from_settings(sample_rate: u32, settings: &GlobalEq) -> Result<Self, nf_eq::EqError> {
@@ -139,7 +139,7 @@ impl ToneBank {
             }
         }
 
-        let mut tone_graphic_db = [0.0_f32; GRAPHIC_BAND_COUNT];
+        let mut eq_graphic_db = [0.0_f32; GRAPHIC_BAND_COUNT];
         let mut stages = [Stage::identity(); MAX_PARAMETRIC_BANDS];
         let mut stage_count = 0;
         let mut preamp_linear = 1.0;
@@ -150,7 +150,7 @@ impl ToneBank {
             if settings.graphic.enabled {
                 // `settings.validate()` guarantees exactly `GRAPHIC_BAND_COUNT`
                 // bands, so the zip covers every centre.
-                for (slot, gain_db) in tone_graphic_db
+                for (slot, gain_db) in eq_graphic_db
                     .iter_mut()
                     .zip(settings.graphic.bands_db.iter())
                 {
@@ -183,19 +183,19 @@ impl ToneBank {
         }
 
         let mut graphic_correction = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
-        let mut graphic_tone = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
+        let mut graphic_eq = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
         let mut graphic_summed = [BiquadCoeffs::identity(); GRAPHIC_BAND_COUNT];
         for index in 0..GRAPHIC_BAND_COUNT {
             let correction_db = correction_graphic_db[index];
-            let tone_db = tone_graphic_db[index];
+            let eq_db = eq_graphic_db[index];
             graphic_correction[index] = graphic_coeffs(sample_rate, index, correction_db);
-            graphic_tone[index] = graphic_coeffs(sample_rate, index, tone_db);
-            graphic_summed[index] = graphic_coeffs(sample_rate, index, correction_db + tone_db);
+            graphic_eq[index] = graphic_coeffs(sample_rate, index, eq_db);
+            graphic_summed[index] = graphic_coeffs(sample_rate, index, correction_db + eq_db);
         }
 
         Ok(Self {
             graphic_correction,
-            graphic_tone,
+            graphic_eq,
             graphic_summed,
             correction_graphic_db: *correction_graphic_db,
             stages,
@@ -257,7 +257,7 @@ impl ToneBank {
     }
 
     /// Active response in dB at one frequency: the summed graphic stage, the
-    /// user parametric bands and the tone preamp. The correction stage's own
+    /// user parametric bands and the EQ preamp. The correction stage's own
     /// response is separate, see `CorrectionBank::response_db`.
     ///
     /// A channel-specific stage is counted once: the graph shows the response
@@ -268,11 +268,11 @@ impl ToneBank {
     }
 
     /// Response in dB with the correction switched off: target and user
-    /// graphic gains, user parametric bands and the tone preamp. This is what a
+    /// graphic gains, user parametric bands and the EQ preamp. This is what a
     /// bypassed chain plays.
     #[cfg(test)]
     pub fn bypass_response_db(&self, frequency_hz: f32) -> f32 {
-        self.response_with(frequency_hz, &self.graphic_tone)
+        self.response_with(frequency_hz, &self.graphic_eq)
     }
 
     fn response_with(
@@ -296,7 +296,7 @@ impl ToneBank {
     }
 
     /// Response in dB for one channel, for the automatic headroom search: the
-    /// tone preamp, the given graphic ladder and the user stages that apply to
+    /// EQ preamp, the given graphic ladder and the user stages that apply to
     /// that channel. Control-thread only.
     fn channel_response_db(
         &self,
@@ -356,7 +356,7 @@ fn graphic_coeffs(sample_rate: u32, index: usize, gain_db: f32) -> BiquadCoeffs 
 
 /// The complete published processing document.
 ///
-/// The dedicated correction stage (`nf-correction`) and the tone stage are
+/// The dedicated correction stage (`nf-correction`) and the EQ stage are
 /// compiled together off the audio thread and published as one fixed-size
 /// value, so the audio thread never sees a half-updated chain.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -364,7 +364,7 @@ pub struct BankSet {
     /// Dedicated room/headphone correction, compiled by `nf-correction`.
     pub correction: CorrectionCoreBank,
     /// Target curve, user EQ and safety headroom, processed after correction.
-    pub tone: ToneBank,
+    pub eq: EqBank,
     /// `true` for legacy stored-correction documents, which predate the split
     /// and contain the whole chain. In that mode the Correction switch and
     /// bypass keep their original bit-exact pass-through semantics instead of
@@ -390,18 +390,18 @@ impl BankSet {
     ///
     /// Automatic headroom is on. The composite peak search runs here, on the
     /// control thread, so the audio thread only copies three gains.
-    pub fn new(correction: CorrectionCoreBank, tone: ToneBank, full_chain_bypass: bool) -> Self {
-        // The tone graphic stage must have been merged with exactly this
+    pub fn new(correction: CorrectionCoreBank, eq: EqBank, full_chain_bypass: bool) -> Self {
+        // The EQ graphic stage must have been merged with exactly this
         // correction's graphic gains, or the bypass and dry paths disagree with
         // the summed path.
         debug_assert!(
-            correction.merged_graphic_db() == tone.correction_graphic_db(),
-            "tone bank was not merged with this correction's graphic gains"
+            correction.merged_graphic_db() == eq.correction_graphic_db(),
+            "EQ bank was not merged with this correction's graphic gains"
         );
-        let headroom = compute_auto_headroom(&correction, &tone);
+        let headroom = compute_auto_headroom(&correction, &eq);
         Self {
             correction,
-            tone,
+            eq,
             full_chain_bypass,
             auto_headroom: true,
             headroom,
@@ -431,7 +431,7 @@ impl BankSet {
     pub fn flat(sample_rate: u32) -> Self {
         Self::new(
             CorrectionCoreBank::flat(sample_rate),
-            ToneBank::flat(sample_rate),
+            EqBank::flat(sample_rate),
             false,
         )
     }
@@ -441,7 +441,7 @@ impl BankSet {
     }
 
     pub fn sample_rate(&self) -> u32 {
-        self.tone.sample_rate()
+        self.eq.sample_rate()
     }
 }
 
@@ -451,9 +451,9 @@ impl BankSet {
 /// on the channel it plays on. The gain for a branch is the negative of its
 /// composite peak, clamped to [`nf_eq::headroom::MIN_AUTO_HEADROOM_DB`]. A branch with no
 /// overshoot gets exactly 0 dB.
-fn compute_auto_headroom(correction: &CorrectionCoreBank, tone: &ToneBank) -> AutoHeadroom {
+fn compute_auto_headroom(correction: &CorrectionCoreBank, eq: &EqBank) -> AutoHeadroom {
     let gain_for = |branch| {
-        let (peak_db, _) = branch_peak(correction, tone, branch);
+        let (peak_db, _) = branch_peak(correction, eq, branch);
         headroom_gain_db(peak_db)
     };
     let active_db = gain_for(Branch::Active);
@@ -469,41 +469,37 @@ fn compute_auto_headroom(correction: &CorrectionCoreBank, tone: &ToneBank) -> Au
 /// gain that branch plays except automatic headroom itself.
 fn branch_response_db(
     correction: &CorrectionCoreBank,
-    tone: &ToneBank,
+    eq: &EqBank,
     branch: Branch,
     channel: usize,
     frequency_hz: f32,
 ) -> f32 {
     let correction_preamp = correction.preamp_db();
     match branch {
-        // Dry: the correction cascade and the correction graphic, no tone.
+        // Dry: the correction cascade and the correction graphic, no EQ.
         Branch::Dry => {
             correction_preamp
                 + correction.channel_filter_response_db(channel, frequency_hz)
-                + graphic_db(
-                    &tone.graphic_correction,
-                    tone.sample_rate as f32,
-                    frequency_hz,
-                )
+                + graphic_db(&eq.graphic_correction, eq.sample_rate as f32, frequency_hz)
         }
-        // Active: the cascade, then the tone chain with the summed graphic.
+        // Active: the cascade, then the EQ chain with the summed graphic.
         Branch::Active => {
             correction_preamp
                 + correction.channel_filter_response_db(channel, frequency_hz)
-                + tone.channel_response_db(channel, frequency_hz, &tone.graphic_summed)
+                + eq.channel_response_db(channel, frequency_hz, &eq.graphic_summed)
         }
-        // Bypass: the correction stage plays its preamp only, then the tone
+        // Bypass: the correction stage plays its preamp only, then the EQ
         // chain without the correction graphic.
         Branch::Bypass => {
-            correction_preamp + tone.channel_response_db(channel, frequency_hz, &tone.graphic_tone)
+            correction_preamp + eq.channel_response_db(channel, frequency_hz, &eq.graphic_eq)
         }
     }
 }
 
 /// Peak of one branch's composite response, in dB and Hz, over both channels.
-fn branch_peak(correction: &CorrectionCoreBank, tone: &ToneBank, branch: Branch) -> (f32, f32) {
-    composite_peak(tone.sample_rate, |channel, frequency_hz| {
-        branch_response_db(correction, tone, branch, channel, frequency_hz)
+fn branch_peak(correction: &CorrectionCoreBank, eq: &EqBank, branch: Branch) -> (f32, f32) {
+    composite_peak(eq.sample_rate, |channel, frequency_hz| {
+        branch_response_db(correction, eq, branch, channel, frequency_hz)
     })
 }
 
@@ -637,7 +633,7 @@ impl MeterState {
 pub struct MonitorProcessor {
     sample_rate: u32,
     correction: CorrectionStage,
-    tone: ToneBank,
+    eq: EqBank,
     /// Legacy stored corrections contain the whole chain, so their Correction
     /// switch and bypass remain a bit-exact pass-through.
     full_chain_bypass: bool,
@@ -645,22 +641,22 @@ pub struct MonitorProcessor {
     banks_build_id: u64,
     /// User parametric stages.
     states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
-    /// One filter ladder per graphic coefficient set in [`ToneBank`]. All three
+    /// One filter ladder per graphic coefficient set in [`EqBank`]. All three
     /// run on every block so the crossfade between them never resets state.
     graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_eq_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    /// Previous tone bank and its filter memory, kept running during a layout
+    /// Previous EQ bank and its filter memory, kept running during a layout
     /// change crossfade so no coefficient change clears state under a signal.
-    previous_tone: ToneBank,
+    previous_eq: EqBank,
     previous_states: [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
     previous_graphic_correction_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    previous_graphic_tone_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    previous_graphic_eq_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     previous_graphic_summed_states: [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    /// 0.0 = only previous tone, 1.0 = only current tone (no fade active).
-    tone_mix: f64,
-    /// Newest tone published during a fade; starts a fade when this one ends.
-    tone_pending: Option<ToneBank>,
+    /// 0.0 = only previous EQ, 1.0 = only current EQ (no fade active).
+    eq_mix: f64,
+    /// Newest EQ published during a fade; starts a fade when this one ends.
+    eq_pending: Option<EqBank>,
     /// 1.0 = correction active, 0.0 = bypassed. Ramped over the same
     /// [`BYPASS_CROSSFADE_MS`] as the correction stage's own bypass.
     graphic_mix: f64,
@@ -700,20 +696,20 @@ impl MonitorProcessor {
         Self {
             sample_rate,
             correction,
-            tone: ToneBank::flat(sample_rate),
+            eq: EqBank::flat(sample_rate),
             full_chain_bypass: false,
             banks_build_id: 0,
             states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            graphic_tone_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            graphic_eq_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            previous_tone: ToneBank::flat(sample_rate),
+            previous_eq: EqBank::flat(sample_rate),
             previous_states: [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS],
             previous_graphic_correction_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            previous_graphic_tone_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
+            previous_graphic_eq_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
             previous_graphic_summed_states: [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT],
-            tone_mix: 1.0,
-            tone_pending: None,
+            eq_mix: 1.0,
+            eq_pending: None,
             graphic_mix,
             graphic_step: crossfade_step(sample_rate),
             chain_mix: 1.0,
@@ -739,10 +735,10 @@ impl MonitorProcessor {
         self.sample_rate
     }
 
-    /// The target/tone bank that follows the correction stage.
+    /// The target/EQ bank that follows the correction stage.
     #[cfg(test)]
-    pub fn tone_bank(&self) -> &ToneBank {
-        &self.tone
+    pub fn eq_bank(&self) -> &EqBank {
+        &self.eq
     }
 
     /// The dedicated correction bank currently applied.
@@ -773,18 +769,18 @@ impl MonitorProcessor {
         if banks.correction.build_id() != self.correction.bank().build_id() {
             self.correction.set_bank(banks.correction);
         }
-        if banks.tone.build_id() != self.tone.build_id() {
-            if first_publish || banks.tone.sample_rate() != self.tone.sample_rate() {
-                self.tone = banks.tone;
-                self.previous_tone = banks.tone;
-                self.reset_tone_states();
-                self.reset_previous_tone_states();
-                self.tone_mix = 1.0;
-                self.tone_pending = None;
-            } else if self.tone_mix < 1.0 {
-                self.tone_pending = Some(banks.tone);
+        if banks.eq.build_id() != self.eq.build_id() {
+            if first_publish || banks.eq.sample_rate() != self.eq.sample_rate() {
+                self.eq = banks.eq;
+                self.previous_eq = banks.eq;
+                self.reset_eq_states();
+                self.reset_previous_eq_states();
+                self.eq_mix = 1.0;
+                self.eq_pending = None;
+            } else if self.eq_mix < 1.0 {
+                self.eq_pending = Some(banks.eq);
             } else {
-                self.start_tone_fade(banks.tone);
+                self.start_eq_fade(banks.eq);
             }
         }
         self.graphic_step = crossfade_step(self.sample_rate);
@@ -797,32 +793,32 @@ impl MonitorProcessor {
         ];
     }
 
-    fn reset_tone_states(&mut self) {
+    fn reset_eq_states(&mut self) {
         self.states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
         self.graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-        self.graphic_tone_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.graphic_eq_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
-    fn reset_previous_tone_states(&mut self) {
+    fn reset_previous_eq_states(&mut self) {
         self.previous_states = [[BiquadState::default(); 2]; MAX_PARAMETRIC_BANDS];
         self.previous_graphic_correction_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
-        self.previous_graphic_tone_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
+        self.previous_graphic_eq_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
         self.previous_graphic_summed_states = [[BiquadState::default(); 2]; GRAPHIC_BAND_COUNT];
     }
 
-    fn start_tone_fade(&mut self, tone: ToneBank) {
-        self.previous_tone = self.tone;
+    fn start_eq_fade(&mut self, eq: EqBank) {
+        self.previous_eq = self.eq;
         self.previous_states = self.states;
         self.previous_graphic_correction_states = self.graphic_correction_states;
-        self.previous_graphic_tone_states = self.graphic_tone_states;
+        self.previous_graphic_eq_states = self.graphic_eq_states;
         self.previous_graphic_summed_states = self.graphic_summed_states;
-        self.tone = tone;
-        self.reset_tone_states();
-        self.tone_mix = 0.0;
+        self.eq = eq;
+        self.reset_eq_states();
+        self.eq_mix = 0.0;
     }
 
-    /// Rebuild the tone coefficients for a new sample rate. Test/control-thread
+    /// Rebuild the EQ coefficients for a new sample rate. Test/control-thread
     /// convenience; the plugin publishes a [`BankSet`] instead.
     #[cfg(test)]
     pub fn set_sample_rate(
@@ -830,10 +826,10 @@ impl MonitorProcessor {
         sample_rate: u32,
         settings: &GlobalEq,
     ) -> Result<(), nf_eq::EqError> {
-        let tone = ToneBank::from_settings(sample_rate, settings)?;
+        let eq = EqBank::from_settings(sample_rate, settings)?;
         self.set_banks(BankSet::new(
             CorrectionCoreBank::flat(sample_rate),
-            tone,
+            eq,
             false,
         ));
         Ok(())
@@ -852,10 +848,10 @@ impl MonitorProcessor {
     /// legacy pass-through skipped it, so filters never start from stale state.
     fn reset_processed_state(&mut self) {
         self.correction.reset();
-        self.reset_tone_states();
-        self.reset_previous_tone_states();
-        self.tone_mix = 1.0;
-        self.tone_pending = None;
+        self.reset_eq_states();
+        self.reset_previous_eq_states();
+        self.eq_mix = 1.0;
+        self.eq_pending = None;
         let active = self.correction.bank().enabled();
         self.graphic_mix = if active { 1.0 } else { 0.0 };
         // Like the graphic mix, the headroom gains snap to their targets on reset.
@@ -867,10 +863,10 @@ impl MonitorProcessor {
 
     /// Process one stereo block in place.
     ///
-    /// The dedicated correction stage runs first, followed by the target/tone
+    /// The dedicated correction stage runs first, followed by the target/EQ
     /// stage. For profiles, `bypass` and "correction disabled" both select the
     /// correction stage's level-matched preamp-only path (desktop semantics);
-    /// the tone stage keeps running. Legacy stored-correction documents keep
+    /// the EQ stage keeps running. Legacy stored-correction documents keep
     /// their original bit-exact pass-through so old sessions sound unchanged,
     /// but changing the effective state crossfades between the processed chain
     /// and the raw input over [`BYPASS_CROSSFADE_MS`] instead of stepping.
@@ -914,7 +910,7 @@ impl MonitorProcessor {
             self.reset_processed_state();
         }
 
-        // Apps -> Correction -> Tone -> Safety -> Output.
+        // Apps -> Correction -> EQ -> Safety -> Output.
         let preamp = db_to_gain(settings.preamp_db);
         let wet = if settings.dry_wet.is_finite() {
             f64::from(settings.dry_wet.clamp(0.0, 1.0))
@@ -935,10 +931,10 @@ impl MonitorProcessor {
             0.0
         };
         let step = self.graphic_step;
-        let tone_step = crossfade_step(self.sample_rate);
+        let eq_step = crossfade_step(self.sample_rate);
         let chain_step = crossfade_step(self.sample_rate);
-        let fading = self.tone_mix < 1.0;
-        let mut tone_mix = self.tone_mix;
+        let fading = self.eq_mix < 1.0;
+        let mut eq_mix = self.eq_mix;
         let mut graphic_mix = self.graphic_mix;
         let mut chain_mix = self.chain_mix;
         let mut head_dry = self.head_dry;
@@ -986,42 +982,42 @@ impl MonitorProcessor {
                 head_active = approach(head_active, active_target, step);
                 head_bypass = approach(head_bypass, bypass_target, step);
 
-                let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = tone_frame(
-                    &self.tone,
-                    ToneStates {
+                let (new_dry_l, new_dry_r, new_wet_l, new_wet_r) = eq_frame(
+                    &self.eq,
+                    EqStates {
                         parametric: &mut self.states,
                         graphic_correction: &mut self.graphic_correction_states,
-                        graphic_tone: &mut self.graphic_tone_states,
+                        graphic_eq: &mut self.graphic_eq_states,
                         graphic_summed: &mut self.graphic_summed_states,
                     },
                     input_l,
                     input_r,
-                    ToneGains {
+                    EqGains {
                         graphic_mix,
                         head_dry,
                         head_active,
                         head_bypass,
                     },
                 );
-                let (dry_l, dry_r, wet_l, wet_r) = if fading && tone_mix < 1.0 {
-                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = tone_frame(
-                        &self.previous_tone,
-                        ToneStates {
+                let (dry_l, dry_r, wet_l, wet_r) = if fading && eq_mix < 1.0 {
+                    let (old_dry_l, old_dry_r, old_wet_l, old_wet_r) = eq_frame(
+                        &self.previous_eq,
+                        EqStates {
                             parametric: &mut self.previous_states,
                             graphic_correction: &mut self.previous_graphic_correction_states,
-                            graphic_tone: &mut self.previous_graphic_tone_states,
+                            graphic_eq: &mut self.previous_graphic_eq_states,
                             graphic_summed: &mut self.previous_graphic_summed_states,
                         },
                         input_l,
                         input_r,
-                        ToneGains {
+                        EqGains {
                             graphic_mix,
                             head_dry,
                             head_active,
                             head_bypass,
                         },
                     );
-                    let alpha = tone_mix;
+                    let alpha = eq_mix;
                     (
                         old_dry_l + alpha * (new_dry_l - old_dry_l),
                         old_dry_r + alpha * (new_dry_r - old_dry_r),
@@ -1032,7 +1028,7 @@ impl MonitorProcessor {
                     (new_dry_l, new_dry_r, new_wet_l, new_wet_r)
                 };
                 if fading {
-                    tone_mix = (tone_mix + tone_step).min(1.0);
+                    eq_mix = (eq_mix + eq_step).min(1.0);
                 }
 
                 // A dry/wet blend weights the two branches by `dry_factor` and
@@ -1076,10 +1072,10 @@ impl MonitorProcessor {
         }
 
         if fading {
-            self.tone_mix = tone_mix;
-            if self.tone_mix >= 1.0 {
-                if let Some(next) = self.tone_pending.take() {
-                    self.start_tone_fade(next);
+            self.eq_mix = eq_mix;
+            if self.eq_mix >= 1.0 {
+                if let Some(next) = self.eq_pending.take() {
+                    self.start_eq_fade(next);
                 }
             }
         }
@@ -1092,39 +1088,39 @@ impl MonitorProcessor {
     }
 }
 
-/// The filter memory one tone bank runs on, borrowed from its owner.
-struct ToneStates<'a> {
+/// The filter memory one EQ bank runs on, borrowed from its owner.
+struct EqStates<'a> {
     parametric: &'a mut [[BiquadState; 2]; MAX_PARAMETRIC_BANDS],
     graphic_correction: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
-    graphic_tone: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
+    graphic_eq: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
     graphic_summed: &'a mut [[BiquadState; 2]; GRAPHIC_BAND_COUNT],
 }
 
 /// Per-sample gains: the graphic crossfade and the three headroom branches.
-struct ToneGains {
+struct EqGains {
     graphic_mix: f64,
     head_dry: f64,
     head_active: f64,
     head_bypass: f64,
 }
 
-/// Run one stereo frame through one tone bank, returning the dry and wet
+/// Run one stereo frame through one EQ bank, returning the dry and wet
 /// branch pair before the dry/wet blend.
 #[inline]
-fn tone_frame(
-    bank: &ToneBank,
-    filters: ToneStates<'_>,
+fn eq_frame(
+    bank: &EqBank,
+    filters: EqStates<'_>,
     input_l: f64,
     input_r: f64,
-    gains: ToneGains,
+    gains: EqGains,
 ) -> (f64, f64, f64, f64) {
-    let ToneStates {
+    let EqStates {
         parametric: states,
         graphic_correction: graphic_correction_states,
-        graphic_tone: graphic_tone_states,
+        graphic_eq: graphic_eq_states,
         graphic_summed: graphic_summed_states,
     } = filters;
-    let ToneGains {
+    let EqGains {
         graphic_mix,
         head_dry,
         head_active,
@@ -1150,20 +1146,20 @@ fn tone_frame(
     let dry_l = input_l + graphic_mix * (corrected_l - input_l);
     let dry_r = input_r + graphic_mix * (corrected_r - input_r);
 
-    // Wet branch: tone preamp, then the merged graphic stage. Bypassed
+    // Wet branch: EQ preamp, then the merged graphic stage. Bypassed
     // it is the target and user gains alone; active it is the summed
     // biquad per centre. Both run every frame, so the crossfade moves
     // between two live filters rather than restarting one.
     let wet_in_l = input_l * bank.preamp_gain();
     let wet_in_r = input_r * bank.preamp_gain();
-    let tone_l = run_graphic(graphic_tone_states, &bank.graphic_tone, 0, wet_in_l) * head_bypass;
-    let tone_r = run_graphic(graphic_tone_states, &bank.graphic_tone, 1, wet_in_r) * head_bypass;
+    let eq_l = run_graphic(graphic_eq_states, &bank.graphic_eq, 0, wet_in_l) * head_bypass;
+    let eq_r = run_graphic(graphic_eq_states, &bank.graphic_eq, 1, wet_in_r) * head_bypass;
     let summed_l =
         run_graphic(graphic_summed_states, &bank.graphic_summed, 0, wet_in_l) * head_active;
     let summed_r =
         run_graphic(graphic_summed_states, &bank.graphic_summed, 1, wet_in_r) * head_active;
-    let mut wet_l = tone_l + graphic_mix * (summed_l - tone_l);
-    let mut wet_r = tone_r + graphic_mix * (summed_r - tone_r);
+    let mut wet_l = eq_l + graphic_mix * (summed_l - eq_l);
+    let mut wet_r = eq_r + graphic_mix * (summed_r - eq_r);
     for (stage_index, state_pair) in states.iter_mut().enumerate().take(bank.stage_count()) {
         let stage = &bank.stages[stage_index];
         if stage.channel.applies_to(0) {
@@ -1301,7 +1297,7 @@ mod tests {
     fn legacy_correction_bank(sample_rate: u32) -> BankSet {
         BankSet::new(
             CorrectionCoreBank::flat(sample_rate),
-            ToneBank::from_settings(sample_rate, &peaking(1_000.0, 6.0)).expect("tone bank"),
+            EqBank::from_settings(sample_rate, &peaking(1_000.0, 6.0)).expect("EQ bank"),
             true,
         )
     }
@@ -1372,11 +1368,11 @@ mod tests {
     }
 
     #[test]
-    fn tone_layout_change_crossfades_without_a_step() {
+    fn eq_layout_change_crossfades_without_a_step() {
         let rate = 48_000;
         let correction = CorrectionCoreBank::flat(rate);
         let mut processor = MonitorProcessor::new(rate);
-        processor.set_banks(BankSet::new(correction, ToneBank::flat(rate), false));
+        processor.set_banks(BankSet::new(correction, EqBank::flat(rate), false));
         let mut frame = 0;
         for _ in 0..10 {
             render_processor_step(&mut processor, &mut frame);
@@ -1405,8 +1401,8 @@ mod tests {
                 channel: Channel::Right,
             },
         ];
-        let tone = ToneBank::from_settings(rate, &eq).expect("tone bank");
-        processor.set_banks(BankSet::new(correction, tone, false));
+        let eq = EqBank::from_settings(rate, &eq).expect("EQ bank");
+        processor.set_banks(BankSet::new(correction, eq, false));
         let mut transition = 0.0_f32;
         for _ in 0..3 {
             transition = transition.max(render_processor_step(&mut processor, &mut frame));
@@ -1418,7 +1414,7 @@ mod tests {
         let normal = before.max(after);
         assert!(
             transition <= normal * 1.1 + 1.0e-5,
-            "tone layout change stepped {transition}, normal step {normal}"
+            "EQ layout change stepped {transition}, normal step {normal}"
         );
     }
 
@@ -1430,7 +1426,7 @@ mod tests {
         let mut processor = MonitorProcessor::new(48_000);
         processor.set_banks(BankSet::new(
             CorrectionCoreBank::flat(48_000),
-            ToneBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("tone bank"),
+            EqBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("EQ bank"),
             true,
         ));
         let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
@@ -1465,7 +1461,7 @@ mod tests {
             let mut processor = MonitorProcessor::new(48_000);
             processor.set_banks(BankSet::new(
                 CorrectionCoreBank::flat(48_000),
-                ToneBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("tone bank"),
+                EqBank::from_settings(48_000, &peaking(1_000.0, 6.0)).expect("EQ bank"),
                 true,
             ));
             let mut left = vec![0.1, -0.25, 0.5, -0.75, 1.0e-20];
@@ -1827,7 +1823,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_bypass_applies_only_the_correction_preamp_and_keeps_tone() {
+    fn profile_bypass_applies_only_the_correction_preamp_and_keeps_eq() {
         let correction = correction_bank(nf_correction::CorrectionSettings {
             enabled: true,
             source: nf_correction::CorrectionSource::Room,
@@ -1843,18 +1839,18 @@ mod tests {
         });
         let preamp = correction.preamp_linear();
         assert!(preamp < 1.0);
-        let tone = ToneBank::from_settings(
+        let eq = EqBank::from_settings(
             48_000,
             &GlobalEq {
                 preamp_db: -2.0,
                 ..GlobalEq::default()
             },
         )
-        .expect("tone bank");
-        let tone_preamp = tone.preamp_linear();
+        .expect("EQ bank");
+        let eq_preamp = eq.preamp_linear();
 
         let mut processor = MonitorProcessor::new(48_000);
-        processor.set_banks(BankSet::new(correction, tone, false));
+        processor.set_banks(BankSet::new(correction, eq, false));
 
         // Let the 10 ms bypass ramp settle, then check the steady state.
         let frames = 1_024;
@@ -1873,10 +1869,10 @@ mod tests {
             },
         );
         let last = frames - 1;
-        let expected = if last % 2 == 0 { 0.5 } else { -0.25 } * preamp * tone_preamp;
+        let expected = if last % 2 == 0 { 0.5 } else { -0.25 } * preamp * eq_preamp;
         assert!(
             (left[last] - expected).abs() < 1e-6,
-            "bypass should apply the correction preamp and keep the tone stage: {} vs {expected}",
+            "bypass should apply the correction preamp and keep the EQ stage: {} vs {expected}",
             left[last]
         );
     }
@@ -1897,7 +1893,7 @@ mod tests {
             preamp_db: 0.0,
         });
         let mut processor = MonitorProcessor::new(48_000);
-        processor.set_banks(BankSet::new(correction, ToneBank::flat(48_000), false));
+        processor.set_banks(BankSet::new(correction, EqBank::flat(48_000), false));
 
         let frames = 2_048;
         let mut left = vec![0.0_f32; frames];
@@ -1957,11 +1953,11 @@ mod tests {
             }],
             preamp_db: 0.0,
         });
-        let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
+        let eq = EqBank::from_settings(48_000, &eq).expect("EQ bank");
         let mut bypass = MonitorProcessor::new(48_000);
-        bypass.set_banks(BankSet::new(correction, tone, false));
+        bypass.set_banks(BankSet::new(correction, eq, false));
         let mut switch_off = MonitorProcessor::new(48_000);
-        switch_off.set_banks(BankSet::new(correction, tone, false));
+        switch_off.set_banks(BankSet::new(correction, eq, false));
 
         let mut bypassed = input_left.clone();
         let mut bypassed_right = input_right.clone();
@@ -2032,7 +2028,7 @@ mod tests {
             delayed.latency_samples(),
             nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES
         );
-        processor.set_banks(BankSet::new(delayed, ToneBank::flat(rate), false));
+        processor.set_banks(BankSet::new(delayed, EqBank::flat(rate), false));
         assert_eq!(
             processor.latency_samples(),
             nf_correction::FRACTIONAL_DELAY_LATENCY_SAMPLES as u32
@@ -2115,8 +2111,8 @@ mod tests {
     #[test]
     fn sample_rate_change_rebuilds_coefficients() {
         let eq = peaking(1_000.0, 6.0);
-        let at_48k = ToneBank::from_settings(48_000, &eq).expect("48 kHz bank");
-        let at_96k = ToneBank::from_settings(96_000, &eq).expect("96 kHz bank");
+        let at_48k = EqBank::from_settings(48_000, &eq).expect("48 kHz bank");
+        let at_96k = EqBank::from_settings(96_000, &eq).expect("96 kHz bank");
 
         assert_eq!(at_48k.stage_count(), 1);
         assert_eq!(at_96k.stage_count(), 1);
@@ -2150,7 +2146,7 @@ mod tests {
             &MonitorSettings::default(),
         );
 
-        assert_eq!(processor_96k.tone_bank().sample_rate(), 96_000);
+        assert_eq!(processor_96k.eq_bank().sample_rate(), 96_000);
         assert_ne!(
             bits(&left_48k),
             bits(&left_96k),
@@ -2264,7 +2260,7 @@ mod tests {
         ours.set_banks(
             BankSet::new(
                 CorrectionCoreBank::flat(48_000),
-                ToneBank::from_settings(48_000, &eq).expect("tone bank"),
+                EqBank::from_settings(48_000, &eq).expect("EQ bank"),
                 false,
             )
             .with_auto_headroom(false),
@@ -2313,14 +2309,14 @@ mod tests {
 
     #[test]
     fn flat_bank_response_is_zero_db() {
-        let bank = ToneBank::flat(48_000);
+        let bank = EqBank::flat(48_000);
         for frequency in [20.0, 100.0, 1_000.0, 10_000.0, 20_000.0] {
             assert!(bank.response_db(frequency).abs() < 0.001);
         }
     }
 
     #[test]
-    fn tone_cascade_keeps_f64_precision_between_stages() {
+    fn eq_cascade_keeps_f64_precision_between_stages() {
         let eq = GlobalEq {
             preamp_db: -2.0,
             graphic: nf_eq::GraphicEq {
@@ -2346,10 +2342,11 @@ mod tests {
             },
             ..GlobalEq::default()
         };
-        let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
+        let eq_bank = EqBank::from_settings(48_000, &eq).expect("EQ bank");
         let mut processor = MonitorProcessor::new(48_000);
         processor.set_banks(
-            BankSet::new(CorrectionCoreBank::flat(48_000), tone, false).with_auto_headroom(false),
+            BankSet::new(CorrectionCoreBank::flat(48_000), eq_bank, false)
+                .with_auto_headroom(false),
         );
 
         let frames = 1_024;
@@ -2368,7 +2365,7 @@ mod tests {
             &MonitorSettings::default(),
         );
 
-        let preamp = tone.preamp_gain();
+        let preamp = eq_bank.preamp_gain();
         let mut stages = Vec::new();
         for (index, gain) in eq.graphic.bands_db.iter().enumerate() {
             if gain.abs() >= 0.0001 {
@@ -2424,7 +2421,7 @@ mod tests {
     #[test]
     fn response_db_matches_the_filter_bank_at_the_band_centre() {
         let eq = peaking(1_000.0, 6.0);
-        let bank = ToneBank::from_settings(48_000, &eq).expect("valid bank");
+        let bank = EqBank::from_settings(48_000, &eq).expect("valid bank");
         let at_centre = bank.response_db(1_000.0);
         assert!(
             (at_centre - 6.0).abs() < 0.2,
@@ -2535,19 +2532,19 @@ mod tests {
     }
 
     /// A processor built the way the plugin publishes one: the correction's
-    /// ISO gains are merged with the tone's graphic gains into one biquad per
+    /// ISO gains are merged with the EQ's graphic gains into one biquad per
     /// centre, and the correction bank is headroom-compensated.
     fn merged_processor(
         sample_rate: u32,
         correction_db: [f32; GRAPHIC_BAND_COUNT],
-        tone_eq: &GlobalEq,
+        eq: &GlobalEq,
         correction_enabled: bool,
     ) -> MonitorProcessor {
         let mut processor = MonitorProcessor::new(sample_rate);
         processor.set_banks(merged_banks(
             sample_rate,
             correction_db,
-            tone_eq,
+            eq,
             correction_enabled,
         ));
         processor
@@ -2557,7 +2554,7 @@ mod tests {
     fn merged_banks(
         sample_rate: u32,
         correction_db: [f32; GRAPHIC_BAND_COUNT],
-        tone_eq: &GlobalEq,
+        eq: &GlobalEq,
         correction_enabled: bool,
     ) -> BankSet {
         let settings = nf_correction::CorrectionSettings {
@@ -2572,37 +2569,33 @@ mod tests {
             correction_db,
         )
         .expect("merged correction");
-        let tone = ToneBank::from_settings_with_correction(
-            sample_rate,
-            tone_eq,
-            &correction.merged_graphic_db(),
-        )
-        .expect("merged tone");
-        BankSet::new(correction, tone, false)
+        let eq =
+            EqBank::from_settings_with_correction(sample_rate, eq, &correction.merged_graphic_db())
+                .expect("merged EQ");
+        BankSet::new(correction, eq, false)
     }
 
-    /// The preamp a branch plays, in dB: the correction and tone preamps plus
+    /// The preamp a branch plays, in dB: the correction and EQ preamps plus
     /// that branch's automatic headroom.
     fn played_preamp_db(banks: &BankSet, branch_headroom_db: f32) -> f32 {
-        20.0 * (banks.correction.preamp_linear() * banks.tone.preamp_linear()).log10()
+        20.0 * (banks.correction.preamp_linear() * banks.eq.preamp_linear()).log10()
             + branch_headroom_db
     }
 
     /// Correction gains and target+user gains used by the merged tests. The
-    /// tone gains are the sum of a target and a user graphic.
+    /// EQ gains are the sum of a target and a user graphic.
     const CORRECTION_DB: [f32; GRAPHIC_BAND_COUNT] =
         [-4.0, -2.5, -1.0, 0.0, 1.5, 2.5, 1.0, -1.5, -3.0, -4.5];
-    const TONE_DB: [f32; GRAPHIC_BAND_COUNT] =
-        [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -0.5, 0.5, 1.0];
+    const EQ_DB: [f32; GRAPHIC_BAND_COUNT] = [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -0.5, 0.5, 1.0];
 
     #[test]
     fn merged_active_response_matches_single_stage_reference() {
         let mut summed = CORRECTION_DB;
-        for (slot, tone) in summed.iter_mut().zip(TONE_DB.iter()) {
-            *slot += tone;
+        for (slot, eq) in summed.iter_mut().zip(EQ_DB.iter()) {
+            *slot += eq;
         }
         for sample_rate in [44_100_u32, 48_000, 96_000] {
-            let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+            let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(EQ_DB), true);
             let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
@@ -2631,7 +2624,7 @@ mod tests {
             ..MonitorSettings::default()
         };
         for sample_rate in [44_100_u32, 48_000, 96_000] {
-            let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+            let banks = merged_banks(sample_rate, CORRECTION_DB, &graphic_eq(EQ_DB), true);
             // Bypass keeps the correction preamp for level matching, and removes
             // only the correction's graphic gains from the wet branch. Its own
             // headroom is added on top.
@@ -2640,7 +2633,7 @@ mod tests {
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
             for frequency in check_frequencies() {
-                let reference = single_stage_db(sample_rate, frequency, &TONE_DB, preamp_db);
+                let reference = single_stage_db(sample_rate, frequency, &EQ_DB, preamp_db);
                 let measured = measured_gain_db(&mut processor, &bypass, sample_rate, frequency);
                 worst = worst.max((measured - reference).abs());
             }
@@ -2655,12 +2648,12 @@ mod tests {
     fn disabled_correction_bank_does_not_apply_merged_graphic_gains() {
         // The correction switch can be on while its bank is disabled. The
         // merged graphic gains belong to that bank and must not play either.
-        let banks = merged_banks(48_000, CORRECTION_DB, &graphic_eq(TONE_DB), false);
+        let banks = merged_banks(48_000, CORRECTION_DB, &graphic_eq(EQ_DB), false);
         let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
         let mut processor = MonitorProcessor::new(48_000);
         processor.set_banks(banks);
         for frequency in GRAPHIC_FREQUENCIES_HZ {
-            let reference = single_stage_db(48_000, frequency, &TONE_DB, preamp_db);
+            let reference = single_stage_db(48_000, frequency, &EQ_DB, preamp_db);
             let measured = measured_gain_db(
                 &mut processor,
                 &MonitorSettings::default(),
@@ -2677,17 +2670,17 @@ mod tests {
     #[test]
     fn split_response_helpers_match_their_branches() {
         let mut summed = CORRECTION_DB;
-        for (slot, tone) in summed.iter_mut().zip(TONE_DB.iter()) {
-            *slot += tone;
+        for (slot, eq) in summed.iter_mut().zip(EQ_DB.iter()) {
+            *slot += eq;
         }
-        let processor = merged_processor(48_000, CORRECTION_DB, &graphic_eq(TONE_DB), true);
-        let tone = processor.tone_bank();
-        let tone_preamp_db = 20.0 * tone.preamp_linear().log10();
+        let processor = merged_processor(48_000, CORRECTION_DB, &graphic_eq(EQ_DB), true);
+        let eq = processor.eq_bank();
+        let eq_preamp_db = 20.0 * eq.preamp_linear().log10();
         for frequency in check_frequencies() {
-            let active = single_stage_db(48_000, frequency, &summed, tone_preamp_db);
-            let bypassed = single_stage_db(48_000, frequency, &TONE_DB, tone_preamp_db);
-            assert!((tone.response_db(frequency) - active).abs() < 1e-3);
-            assert!((tone.bypass_response_db(frequency) - bypassed).abs() < 1e-3);
+            let active = single_stage_db(48_000, frequency, &summed, eq_preamp_db);
+            let bypassed = single_stage_db(48_000, frequency, &EQ_DB, eq_preamp_db);
+            assert!((eq.response_db(frequency) - active).abs() < 1e-3);
+            assert!((eq.bypass_response_db(frequency) - bypassed).abs() < 1e-3);
         }
     }
 
@@ -2704,14 +2697,14 @@ mod tests {
             [0.0; GRAPHIC_BAND_COUNT],
         )
         .expect("zero correction");
-        let tone = ToneBank::from_settings_with_correction(
+        let eq = EqBank::from_settings_with_correction(
             48_000,
             &GlobalEq::default(),
             &correction.merged_graphic_db(),
         )
-        .expect("zero tone");
+        .expect("zero EQ");
         let mut processor = MonitorProcessor::new(48_000);
-        processor.set_banks(BankSet::new(correction, tone, false));
+        processor.set_banks(BankSet::new(correction, eq, false));
 
         let input: Vec<f32> = (0..512).map(|n| (n as f32 * 0.37).sin() * 0.5).collect();
         for settings in [
@@ -2731,13 +2724,13 @@ mod tests {
 
     #[test]
     fn merged_gains_are_validated_on_the_control_thread() {
-        let tone_eq = GlobalEq::default();
+        let eq = GlobalEq::default();
         let mut gains = [0.0_f32; GRAPHIC_BAND_COUNT];
-        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_ok());
+        assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_ok());
         gains[2] = f32::NAN;
-        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_err());
+        assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
         gains[2] = 13.0;
-        assert!(ToneBank::from_settings_with_correction(48_000, &tone_eq, &gains).is_err());
+        assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
     }
 
     /// Real per-centre gain limits behind the merged graphic stage, as enforced
@@ -2749,16 +2742,16 @@ mod tests {
     ///   enforced by `GraphicEq::validate`. The plugin's `profile::finalize_eq`
     ///   clamps the summed target + user band to the same range.
     /// * the merged gain per centre is therefore `-24 ..= +18` dB. Nothing clamps
-    ///   that sum: `ToneBank` builds one biquad from `correction + tone` unchanged.
+    ///   that sum: `EqBank` builds one biquad from `correction + EQ` unchanged.
     const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_CORRECTION_GAIN_DB;
     const CORRECTION_LIMIT_MAX_DB: f32 = nf_correction::MAX_CORRECTION_BOOST_DB;
-    const TONE_LIMIT_DB: f32 = MAX_GRAPHIC_GAIN_DB;
+    const EQ_LIMIT_DB: f32 = MAX_GRAPHIC_GAIN_DB;
     const SAMPLE_RATES: [u32; 3] = [44_100, 48_000, 96_000];
 
     struct StressCase {
         name: &'static str,
         correction_db: [f32; GRAPHIC_BAND_COUNT],
-        tone_db: [f32; GRAPHIC_BAND_COUNT],
+        eq_db: [f32; GRAPHIC_BAND_COUNT],
     }
 
     fn stress_cases() -> Vec<StressCase> {
@@ -2769,11 +2762,11 @@ mod tests {
                 CORRECTION_LIMIT_MIN_DB
             }
         });
-        let alternating_tone = core::array::from_fn(|index| {
+        let alternating_eq = core::array::from_fn(|index| {
             if index % 2 == 0 {
-                TONE_LIMIT_DB
+                EQ_LIMIT_DB
             } else {
-                -TONE_LIMIT_DB
+                -EQ_LIMIT_DB
             }
         });
 
@@ -2786,10 +2779,10 @@ mod tests {
             treble_db: 0.0,
         };
         let user_db = [-4.0, -2.0, 0.0, 0.0, 2.0, 4.0, 3.0, 0.0, -3.0, -6.0];
-        let realistic_tone = core::array::from_fn(|index| {
+        let realistic_eq = core::array::from_fn(|index| {
             let target_db =
                 nf_target::response_db(&target, f64::from(GRAPHIC_FREQUENCIES_HZ[index])) as f32;
-            (target_db + user_db[index]).clamp(-TONE_LIMIT_DB, TONE_LIMIT_DB)
+            (target_db + user_db[index]).clamp(-EQ_LIMIT_DB, EQ_LIMIT_DB)
         });
         // A measured room correction: deep cut at 62 Hz, boost at 8 kHz.
         let room_correction = [-4.0, -12.0, -3.0, 0.0, -1.5, -1.0, 1.0, 2.5, 6.0, -2.0];
@@ -2798,31 +2791,31 @@ mod tests {
             StressCase {
                 name: "max boost at every centre",
                 correction_db: [CORRECTION_LIMIT_MAX_DB; GRAPHIC_BAND_COUNT],
-                tone_db: [TONE_LIMIT_DB; GRAPHIC_BAND_COUNT],
+                eq_db: [EQ_LIMIT_DB; GRAPHIC_BAND_COUNT],
             },
             StressCase {
                 name: "max cut at every centre",
                 correction_db: [CORRECTION_LIMIT_MIN_DB; GRAPHIC_BAND_COUNT],
-                tone_db: [-TONE_LIMIT_DB; GRAPHIC_BAND_COUNT],
+                eq_db: [-EQ_LIMIT_DB; GRAPHIC_BAND_COUNT],
             },
             StressCase {
                 name: "alternating +max/-max",
                 correction_db: alternating_correction,
-                tone_db: alternating_tone,
+                eq_db: alternating_eq,
             },
             StressCase {
                 name: "room cut 62 Hz + boost 8 kHz with strong target and user EQ",
                 correction_db: room_correction,
-                tone_db: realistic_tone,
+                eq_db: realistic_eq,
             },
         ]
     }
 
     fn summed_db(
         correction_db: &[f32; GRAPHIC_BAND_COUNT],
-        tone_db: &[f32; GRAPHIC_BAND_COUNT],
+        eq_db: &[f32; GRAPHIC_BAND_COUNT],
     ) -> [f32; GRAPHIC_BAND_COUNT] {
-        core::array::from_fn(|index| correction_db[index] + tone_db[index])
+        core::array::from_fn(|index| correction_db[index] + eq_db[index])
     }
 
     /// Full-scale (0 dBFS peak) sine through `process_block`. Returns the peak
@@ -2860,12 +2853,12 @@ mod tests {
     #[test]
     fn stress_merged_response_matches_single_stage_reference() {
         for case in stress_cases() {
-            let summed = summed_db(&case.correction_db, &case.tone_db);
+            let summed = summed_db(&case.correction_db, &case.eq_db);
             for sample_rate in SAMPLE_RATES {
                 let banks = merged_banks(
                     sample_rate,
                     case.correction_db,
-                    &graphic_eq(case.tone_db),
+                    &graphic_eq(case.eq_db),
                     true,
                 );
                 let preamp_db = played_preamp_db(&banks, banks.applied_headroom().active_db);
@@ -2903,7 +2896,7 @@ mod tests {
                 let banks = merged_banks(
                     sample_rate,
                     case.correction_db,
-                    &graphic_eq(case.tone_db),
+                    &graphic_eq(case.eq_db),
                     true,
                 );
                 let preamp_db = played_preamp_db(&banks, banks.applied_headroom().bypass_db);
@@ -2911,8 +2904,7 @@ mod tests {
                 processor.set_banks(banks);
                 let mut worst = 0.0_f32;
                 for frequency in check_frequencies() {
-                    let reference =
-                        single_stage_db(sample_rate, frequency, &case.tone_db, preamp_db);
+                    let reference = single_stage_db(sample_rate, frequency, &case.eq_db, preamp_db);
                     let measured =
                         measured_gain_db(&mut processor, &bypass, sample_rate, frequency);
                     worst = worst.max((measured - reference).abs());
@@ -2965,12 +2957,12 @@ mod tests {
     #[test]
     fn stress_output_peak_matches_the_analytic_composite_peak() {
         for case in stress_cases() {
-            let summed = summed_db(&case.correction_db, &case.tone_db);
+            let summed = summed_db(&case.correction_db, &case.eq_db);
             for sample_rate in SAMPLE_RATES {
                 let banks = merged_banks(
                     sample_rate,
                     case.correction_db,
-                    &graphic_eq(case.tone_db),
+                    &graphic_eq(case.eq_db),
                     true,
                 )
                 .with_auto_headroom(false);
@@ -3063,7 +3055,7 @@ mod tests {
                 let banks = merged_banks(
                     sample_rate,
                     case.correction_db,
-                    &graphic_eq(case.tone_db),
+                    &graphic_eq(case.eq_db),
                     true,
                 );
                 let head = banks.applied_headroom();
@@ -3079,7 +3071,7 @@ mod tests {
                         "{}, {sample_rate} Hz, {name}: headroom hit the {MIN_AUTO_HEADROOM_DB} dB floor",
                         case.name
                     );
-                    let (_, peak_hz) = branch_peak(&banks.correction, &banks.tone, *branch);
+                    let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, *branch);
                     let mut processor = MonitorProcessor::new(sample_rate);
                     processor.set_banks(banks);
                     let mut worst_settled = 0.0_f32;
@@ -3135,11 +3127,11 @@ mod tests {
             let banks = merged_banks(
                 sample_rate,
                 case.correction_db,
-                &graphic_eq(case.tone_db),
+                &graphic_eq(case.eq_db),
                 true,
             );
             let head = banks.applied_headroom();
-            let (_, peak_hz) = branch_peak(&banks.correction, &banks.tone, Branch::Active);
+            let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
@@ -3194,12 +3186,12 @@ mod tests {
                 let banks = merged_banks(
                     sample_rate,
                     case.correction_db,
-                    &graphic_eq(case.tone_db),
+                    &graphic_eq(case.eq_db),
                     true,
                 );
                 let peaks = [
-                    branch_peak(&banks.correction, &banks.tone, Branch::Active).1,
-                    branch_peak(&banks.correction, &banks.tone, Branch::Bypass).1,
+                    branch_peak(&banks.correction, &banks.eq, Branch::Active).1,
+                    branch_peak(&banks.correction, &banks.eq, Branch::Bypass).1,
                 ];
                 let mut processor = MonitorProcessor::new(sample_rate);
                 processor.set_banks(banks);
@@ -3260,7 +3252,7 @@ mod tests {
                 applied_db < -6.0,
                 "{sample_rate} Hz: a +12 dB target and user boost needs headroom, got {applied_db} dB"
             );
-            let (_, peak_hz) = branch_peak(&banks.correction, &banks.tone, Branch::Active);
+            let (_, peak_hz) = branch_peak(&banks.correction, &banks.eq, Branch::Active);
             let mut processor = MonitorProcessor::new(sample_rate);
             processor.set_banks(banks);
             let mut worst = 0.0_f32;
@@ -3282,7 +3274,7 @@ mod tests {
         }
     }
 
-    /// Switching the headroom on or off changes only a gain. The tone bank is
+    /// Switching the headroom on or off changes only a gain. The EQ bank is
     /// the same build, so the filter state is kept, and the gain must ramp over
     /// the crossfade time rather than step.
     #[test]
@@ -3291,8 +3283,8 @@ mod tests {
             preamp_db: 6.0,
             ..GlobalEq::default()
         };
-        let tone = ToneBank::from_settings(48_000, &eq).expect("tone bank");
-        let on = BankSet::new(CorrectionCoreBank::flat(48_000), tone, false);
+        let eq = EqBank::from_settings(48_000, &eq).expect("EQ bank");
+        let on = BankSet::new(CorrectionCoreBank::flat(48_000), eq, false);
         let off = on.with_auto_headroom(false);
         assert!(on.applied_headroom().active_db < -5.9);
         assert_eq!(off.applied_headroom(), AutoHeadroom::default());
@@ -3378,7 +3370,7 @@ mod tests {
     fn steady_block_processing_does_not_allocate_or_free() {
         use crate::test_alloc::assert_no_alloc;
 
-        let banks = merged_banks(ALLOC_RATE, CORRECTION_DB, &graphic_eq(TONE_DB), true);
+        let banks = merged_banks(ALLOC_RATE, CORRECTION_DB, &graphic_eq(EQ_DB), true);
         let mut processor = MonitorProcessor::new(ALLOC_RATE);
         processor.set_banks(banks);
         let settings = MonitorSettings::default();
@@ -3392,13 +3384,13 @@ mod tests {
     }
 
     #[test]
-    fn tone_bank_changes_do_not_allocate_or_free() {
+    fn eq_bank_changes_do_not_allocate_or_free() {
         use crate::test_alloc::assert_no_alloc;
 
         let rate = ALLOC_RATE;
         let correction = CorrectionCoreBank::flat(rate);
-        let flat = ToneBank::flat(rate);
-        let tone_b = ToneBank::from_settings(rate, &peaking(1_000.0, 6.0)).expect("tone b");
+        let flat = EqBank::flat(rate);
+        let eq_b = EqBank::from_settings(rate, &peaking(1_000.0, 6.0)).expect("EQ b");
         let mut eq_c = peaking(1_000.0, -6.0);
         eq_c.parametric.bands.push(ParametricBand {
             enabled: true,
@@ -3408,9 +3400,9 @@ mod tests {
             q: 2.0,
             channel: Channel::Right,
         });
-        let tone_c = ToneBank::from_settings(rate, &eq_c).expect("tone c");
-        let banks_b = BankSet::new(correction, tone_b, false);
-        let banks_c = BankSet::new(correction, tone_c, false);
+        let eq_c = EqBank::from_settings(rate, &eq_c).expect("EQ c");
+        let banks_b = BankSet::new(correction, eq_b, false);
+        let banks_c = BankSet::new(correction, eq_c, false);
 
         let mut processor = MonitorProcessor::new(rate);
         processor.set_banks(BankSet::new(correction, flat, false));
@@ -3432,8 +3424,8 @@ mod tests {
                 processor.process_block(left, right, &settings);
             }
         });
-        assert_eq!(processor.tone_bank().build_id(), tone_c.build_id());
-        assert_eq!(processor.tone_bank().stage_count(), 2);
+        assert_eq!(processor.eq_bank().build_id(), eq_c.build_id());
+        assert_eq!(processor.eq_bank().stage_count(), 2);
     }
 
     #[test]
@@ -3441,10 +3433,10 @@ mod tests {
         use crate::test_alloc::assert_no_alloc;
 
         let rate = ALLOC_RATE;
-        let tone = ToneBank::flat(rate);
+        let eq = EqBank::flat(rate);
         let flat_correction = CorrectionCoreBank::flat(rate);
         let mut processor = MonitorProcessor::new(rate);
-        processor.set_banks(BankSet::new(flat_correction, tone, false));
+        processor.set_banks(BankSet::new(flat_correction, eq, false));
         let settings = MonitorSettings::default();
         warm_processor(&mut processor, &settings);
 
@@ -3465,7 +3457,7 @@ mod tests {
             },
         )
         .expect("correction bank");
-        let banks = BankSet::new(correction, tone, false);
+        let banks = BankSet::new(correction, eq, false);
         let (mut left_blocks, mut right_blocks) = alloc_stereo_blocks(4, Some(1));
         assert_no_alloc(|| {
             processor.set_banks(banks);

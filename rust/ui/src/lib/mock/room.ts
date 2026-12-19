@@ -664,7 +664,7 @@ function browserProfile(name: string, input: RoomSaveInput, id = `room-${slug(na
       preampDb: input.design.preampDb,
       channelDelayMs: input.design.channelDelayMs,
     },
-    tone: {
+    eq: {
       target: {
         preset: 'preference',
         params: input.design.targetParams,

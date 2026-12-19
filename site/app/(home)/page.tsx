@@ -134,7 +134,7 @@ export default function HomePage() {
           <i>›</i>
           <span>Correction</span>
           <i>›</i>
-          <span>Tone</span>
+          <span>EQ</span>
           <i>›</i>
           <span>Safety</span>
           <i>›</i>

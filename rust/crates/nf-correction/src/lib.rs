@@ -1,8 +1,8 @@
 //! Neutrafi **Correction** stage.
 //!
-//! Product signal path: **Apps → Correction → Tone → Safety → Output**. This
+//! Product signal path: **Apps → Correction → EQ → Safety → Output**. This
 //! crate owns the dedicated Correction stage so room and headphone correction
-//! never leak into the user's tone EQ (`nf-eq`).
+//! never leak into the user's EQ (`nf-eq`).
 //!
 //! The stage is a per-channel biquad cascade with a conservative automatic
 //! preamp/headroom gain derived from the *summed* cascade response, so a

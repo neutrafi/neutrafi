@@ -55,28 +55,28 @@ export function popoverStatus(
   return { label: 'Live', tone: 'live' }
 }
 
-const SIGNAL_STAGES = ['Apps', 'Corr', 'Tone', 'Safe', 'Out'] as const
+const SIGNAL_STAGES = ['Apps', 'Correction', 'EQ', 'Safety', 'Output'] as const
 
 /** Which stages change the sound right now, apart from the output itself. */
 export interface StageActivity {
   apps: boolean
-  corr: boolean
-  tone: boolean
-  safe: boolean
+  correction: boolean
+  eq: boolean
+  safety: boolean
 }
 
 /**
  * Lit stages of the footer signal path. Nothing lights unless audio flows to
- * an output; then Out lights and each other stage lights while it acts.
+ * an output; then Output lights and each other stage lights while it acts.
  */
 export function litStages(live: boolean, active: StageActivity): ReadonlySet<string> {
   const lit = new Set<string>()
   if (!live) return lit
-  lit.add('Out')
+  lit.add('Output')
   if (active.apps) lit.add('Apps')
-  if (active.corr) lit.add('Corr')
-  if (active.tone) lit.add('Tone')
-  if (active.safe) lit.add('Safe')
+  if (active.correction) lit.add('Correction')
+  if (active.eq) lit.add('EQ')
+  if (active.safety) lit.add('Safety')
   return lit
 }
 
@@ -92,11 +92,11 @@ export function appsActive(state: AppsState | null): boolean {
 }
 
 /**
- * Tone: the user EQ is on with at least one band that changes the sound. The
+ * EQ: the user EQ is on with at least one band that changes the sound. The
  * desktop live chain plays the profile target only inside a room correction
- * (Corr), so the target alone does not light Tone.
+ * (Correction), so the target alone does not light EQ.
  */
-export function toneActive(eq: GlobalEq | null): boolean {
+export function eqActive(eq: GlobalEq | null): boolean {
   if (!eq?.enabled) return false
   const graphic = eq.graphic.enabled && eq.graphic.bandsDb.some((gain) => Math.abs(gain) >= 0.05)
   const parametric =
@@ -107,7 +107,7 @@ export function toneActive(eq: GlobalEq | null): boolean {
   return graphic || parametric
 }
 
-/** Safe: the automatic headroom pulls the level down (the meter's non-zero reading). */
+/** Safety: the automatic headroom pulls the level down (the meter's non-zero reading). */
 export function safeActive(headroomDb: number | null): boolean {
   return typeof headroomDb === 'number' && headroomDb <= -0.05
 }
@@ -118,8 +118,8 @@ export function outputLine(name: string, path: string): string {
   return `${name} · ${label === 'USB' ? label : label.toLowerCase()} volume`
 }
 
-/** Apps and Tone sources for the footer, read once per popover show. */
-function useStageSources(): { apps: boolean; tone: boolean } {
+/** Apps and EQ sources for the footer, read once per popover show. */
+function useStageSources(): { apps: boolean; eq: boolean } {
   const [apps, setApps] = useState<AppsState | null>(null)
   const [eq, setEq] = useState<GlobalEq | null>(null)
   useEffect(() => {
@@ -141,7 +141,7 @@ function useStageSources(): { apps: boolean; tone: boolean } {
       cancelled = true
     }
   }, [])
-  return { apps: appsActive(apps), tone: toneActive(eq) }
+  return { apps: appsActive(apps), eq: eqActive(eq) }
 }
 
 /**
@@ -283,9 +283,9 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
   const status = popoverStatus(outputMissing, running, audio.busy, bypassed, clipped, enabled)
   const lit = litStages(running && !outputMissing, {
     apps: sources.apps,
-    corr: enabled && !bypassed,
-    tone: sources.tone,
-    safe: safeActive(headroomDb),
+    correction: enabled && !bypassed,
+    eq: sources.eq,
+    safety: safeActive(headroomDb),
   })
   const list = profiles.profiles.length > 0 ? profiles.profiles : FALLBACK_PROFILE_SUMMARIES
   const profileName = (list.find((profile) => profile.id === profiles.activeId) ?? list[0]).name
@@ -405,11 +405,11 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
         </div>
 
         <div className="-mx-[15px] flex h-[63px] shrink-0 items-center border-t border-[var(--nf-color-border-subtle)] px-[15px] pb-1">
-          <ol className="flex items-center gap-[14px]" aria-label="Signal path">
+          <ol className="flex items-center gap-[9px]" aria-label="Signal path">
             {SIGNAL_STAGES.map((stage) => {
               const on = lit.has(stage)
               return (
-                <li key={stage} className="flex items-center gap-[5px]">
+                <li key={stage} className="flex items-center gap-1">
                   <span
                     className={cn(
                       'h-1.5 w-1.5 rounded-full',
@@ -421,7 +421,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
                   />
                   <span
                     className={cn(
-                      'text-[11.5px] leading-4',
+                      'text-[11px] leading-4',
                       on
                         ? 'font-semibold text-foreground'
                         : 'font-medium text-[var(--nf-color-text-tertiary)]',

@@ -58,7 +58,7 @@ export function CheckOverview({
 
       <p className="mt-4 max-w-[110ch] text-[11.5px] leading-4 text-[var(--nf-color-text-tertiary)]">
         Checks change what you hear while system audio runs through Neutrafi. They play after your
-        tone and before the safety clip, and end when you leave the screen or stop processing.
+        EQ and before the safety clip, and end when you leave the screen or stop processing.
         Translation works best with correction on, but still runs when it is off.
       </p>
     </div>

@@ -87,9 +87,9 @@ describe('ImportSheet', () => {
     const onImport = vi.fn(async () => undefined)
     renderSheet({ initial: source, onClose: vi.fn(), onImport })
 
-    const tone = await screen.findByRole('radio', { name: /Tone EQ/ })
+    const eqOption = await screen.findByRole('radio', { name: /EQ/ })
     const correctionRadio = screen.getByRole('radio', { name: /Correction for this output/ })
-    expect(tone).toBeChecked()
+    expect(eqOption).toBeChecked()
     expect(correctionRadio).toBeEnabled()
 
     fireEvent.click(correctionRadio)

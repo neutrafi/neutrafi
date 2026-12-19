@@ -26,7 +26,7 @@ const profile: Profile = {
       },
     ],
   },
-  tone: { target: { preset: 'flat' }, userEq: defaultSettings() },
+  eq: { target: { preset: 'flat' }, userEq: defaultSettings() },
   safety: { headroomDb: 1.5, autoGain: true, limiterCeilingDbfs: -0.3 },
   latencyMode: 'zeroLatency',
   provenance: [],

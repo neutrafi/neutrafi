@@ -12,7 +12,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-eq` | Sample-rate-aware global EQ engine: 10-band graphic EQ, up to 16 parametric bands, preamp, response calculation |
 | `crates/nf-apo` | Equalizer APO-compatible parser/exporter for the supported IIR subset |
 | `crates/nf-target` | Neutrafi's authored Preference target curve: bass/tilt/treble parametric stages plus a configurable ear-gain placeholder; presets Preference, Flat, Gentle tilt, Bass-forward |
-| `crates/nf-profile` | Versioned Profile document (output + correction + tone + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
+| `crates/nf-profile` | Versioned Profile document (output + correction + EQ + safety + provenance), validation, caps, SHA-256 sidecar references, JSON load/save/migration hook |
 | `crates/nf-headphone` | Import user-supplied AutoEQ `ParametricEQ`/`GraphicEQ` or two-column CSV; line-numbered errors, original file SHA-256, no extrapolation |
 | `crates/nf-room` | Room-correction offline bench (R0): ESS sweep/deconvolution, synthetic image-source rooms, IR analysis, WAV/REW and mic-calibration import, IIR designer preview, versioned room-profile schema |
 | `crates/nf-cli` | Offline EQ tools library used by `neutrafi tools`: response curve, WAV processing, APO↔JSON, `profile validate`, `target sample`, `headphone import` |
@@ -130,7 +130,7 @@ Includes) are intentionally rejected, not silently ignored.
 ## Profile document
 
 A Profile is the recall unit: `output` binding, `correction` (none, headphone,
-or a room reference), `tone` (target + user EQ), `safety`, `latencyMode` and
+or a room reference), `eq` (target + user EQ), `safety`, `latencyMode` and
 `provenance`. It is versioned JSON (`schemaVersion: 1`) with a migration hook;
 newer versions are rejected, never silently reinterpreted. Room data is a
 relative path plus SHA-256; profiles never store absolute paths or audio blobs.

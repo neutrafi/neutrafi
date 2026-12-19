@@ -609,7 +609,7 @@ impl LiveTapHook for DesktopLiveTapHook {
             .map(|info| info.sample_rate.round() as u32)
             .unwrap_or(48_000);
         let Ok(runtime) = state.correction.lock().map(|mut control| {
-            control.set_tone(self.settings.clone());
+            control.set_eq(self.settings.clone());
             control.prepare_session(sample_rate)
         }) else {
             return;

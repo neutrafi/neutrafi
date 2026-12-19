@@ -87,7 +87,7 @@ input
   -> dedicated Correction stage (nf-correction; room or headphone bands)
        active: correction preamp + per-channel biquad cascade
        bypassed/off: correction preamp only (A/B level matching)
-  -> Tone stage: preamp -> target + user-EQ bank
+  -> EQ stage: preamp -> target + user-EQ bank
        wet mixed with preamped post-correction dry
        automatic headroom applied to each branch before the crossfade
   -> output trim
@@ -98,17 +98,17 @@ input
 
 For profiles, **Bypass** and **Correction enabled = off** both select the
 dedicated correction stage's preamp-only path, exactly like the desktop: the
-tone/target stage keeps running, so the A/B compares correction at matched
+EQ/target stage keeps running, so the A/B compares correction at matched
 level rather than muting the whole chain. Legacy stored-correction documents
 predate the split and contain the whole chain, so their switch and bypass keep
 the original bit-exact pass-through; this is why old sessions sound unchanged.
 
 | Parameter ID | Name | Range / default | Notes |
 |---|---|---|---|
-| `corr` | Correction enabled | on | Off is the level-matched correction preamp; tone keeps running (stored legacy documents are bit-exact) |
+| `corr` | Correction enabled | on | Off is the level-matched correction preamp; EQ keeps running (stored legacy documents are bit-exact) |
 | `bypass` | Bypass | off | Independent of `corr`; same preamp-only A/B |
 | `trim` | Output trim | −24…+12 dB, 0 | Applied after correction/monitoring |
-| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the tone stage before its filters. Automatic headroom is separate (see below) |
+| `preamp` | Preamp / auto-headroom | −24…+12 dB, 0 | Manual preamp, applied in the EQ stage before its filters. Automatic headroom is separate (see below) |
 
 **Automatic headroom** cancels the composite peak of each played branch
 (correction cascade, correction graphic, target and user graphic, user
@@ -142,18 +142,18 @@ them logs one warning during initialization and uses the same engine.
 
 ## Dry/wet topology
 
-`drywet` mixes the dry branch with the tone-stage wet branch, after the
+`drywet` mixes the dry branch with the EQ-stage wet branch, after the
 dedicated Correction stage. The saved 0-100 value keeps the same meaning as in
 the first commit, but the signal it mixes changed when the Correction stage was
 split out (`5742325`):
 
 | Topology | Dry branch | Wet branch | Output |
 |---|---|---|---|
-| 1 (first commit to `5742325^`) | uncorrected input x preamp | whole merged chain (correction + tone) | dry x (1 - w) + wet x w |
-| 2 (`5742325` onward, current) | corrected signal x preamp | tone stage applied to the corrected signal | dry x (1 - w) + wet x w |
+| 1 (first commit to `5742325^`) | uncorrected input x preamp | whole merged chain (correction + EQ) | dry x (1 - w) + wet x w |
+| 2 (`5742325` onward, current) | corrected signal x preamp | EQ stage applied to the corrected signal | dry x (1 - w) + wet x w |
 
 So at `drywet` below 100 %, topology 1 blended uncorrected and corrected audio,
-while topology 2 always applies the correction and only blends tone. Sessions
+while topology 2 always applies the correction and only blends the EQ. Sessions
 saved with topology 1 and `drywet` < 100 therefore sound more corrected now.
 At 0 % topology 1 is the uncorrected input and topology 2 is the corrected
 signal; at 100 % the two differ only by the pre-split merged-gain approximation.
@@ -214,7 +214,7 @@ parser's own limit and validation still apply), then stores the document in
 `storedCorrection`. An invalid file keeps the last good correction and shows
 the parser error, with line and column, in the editor's red notice. `storedCorrection` is the
 default, so sessions created before profile loading keep their exact correction.
-A stored document is published as one legacy tone bank with a bit-exact
+A stored document is published as one legacy EQ bank with a bit-exact
 Correction switch; profile modes split the correction into the dedicated
 `nf-correction` stage.
 An invalid or oversized selection falls back to the default instead of failing
@@ -225,7 +225,7 @@ state load.
 The plugin can follow the desktop app's active profile. A background worker
 thread resolves the profile store, reads and validates one `nf-profile`
 document, splits it into a dedicated `nf-correction` bank and the plugin's
-target/tone bank, compiles both for the host sample rate, and publishes them
+target/EQ bank, compiles both for the host sample rate, and publishes them
 together as a [`BankSet`](src/processor.rs) through the existing triple buffer.
 `process()` never reads a file, allocates, or locks; see the realtime contract
 below.
@@ -248,20 +248,20 @@ state or clicks. `storedCorrection` mode never polls; it refreshes on
 `initialize()` and state loads.
 
 **Conversion.** `src/profile.rs` splits the profile into the dedicated
-correction stage and the plugin's tone stage:
+correction stage and the plugin's EQ stage:
 
 | Profile input | Plugin conversion |
 |---|---|
 | Room correction | `RoomRef.bands` (including per-channel bands) and `preampDb` become an `nf-correction` bank, identical to the desktop stage |
 | Headphone correction, parametric | Bands copied directly to `nf-correction` parametric bands, including per-channel bands |
 | Headphone correction, graphic/response | Sampled at the ten `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the response stays 0 dB, matching `nf-profile`'s no-extrapolation rule |
-| `tone.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) into the tone bank |
-| `tone.userEq` | Graphic bands summed; parametric bands appended within the tone bank's 16-band budget |
-| `safety.headroomDb` | Subtracted from the tone bank preamp (attenuation only) |
+| `eq.target` | `nf-target` response sampled at the same ten graphic centres (approximate 10-band fit) into the EQ bank |
+| `eq.userEq` | Graphic bands summed; parametric bands appended within the EQ bank's 16-band budget |
+| `safety.headroomDb` | Subtracted from the EQ bank preamp (attenuation only) |
 | `headphone.preampDb` / `room.preampDb` | Carried by the correction stage; its automatic headroom uses whichever attenuation is larger |
-| `userEq.preampDb` | Added to the tone bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
+| `userEq.preampDb` | Added to the EQ bank preamp, then clamped to `nf-eq`'s −24…+24 dB range |
 
-If the target fit and user EQ together exceed 16 tone bands, the remaining
+If the target fit and user EQ together exceed 16 EQ bands, the remaining
 user-EQ bands are dropped and the status carries a note rather than failing the
 whole profile.
 
@@ -302,7 +302,7 @@ parameter. The worker publishes them when they change.
 
 - Both stages are compiled off the audio thread by a background profile worker
   into a fixed-size, `Copy` [`BankSet`](src/processor.rs): an `nf-correction`
-  bank (16 per-channel stages max) plus the tone bank (26 stages max: 10
+  bank (16 per-channel stages max) plus the EQ bank (26 stages max: 10
   graphic + 16 parametric). The audio thread receives the set through the SPSC
   triple buffer from `nf-correction`; adopting a publication is two atomic
   operations plus a fixed-size copy.
@@ -398,7 +398,7 @@ Run from `rust/` with `CARGO_HOME=/tmp/nf-cargo`:
 
 | Command | Result |
 |---|---|
-| `cargo test -p nf-plugin` | 137 passed, 2 ignored (headless PNG render, release-only stress sweep) (correction/tone split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
+| `cargo test -p nf-plugin` | 137 passed, 2 ignored (headless PNG render, release-only stress sweep) (correction/EQ split and pre-split compatibility, processing core, JSON state + size guard, params and persisted appearance, profile loading/composition, room profiles, target override, response graph, theme contrast, headless editor layout) |
 | `cargo test -p nf-eq -p nf-apo` | existing suites pass |
 | `cargo clippy -p nf-plugin --all-targets -- -D warnings` | clean (also fixed the pre-existing `nf-eq` `clippy::manual_is_multiple_of` lint under Rust 1.98) |
 | `clap-validator validate "target/bundled/Neutrafi Monitor Correction.clap"` | After the nice-plug port, on Linux x86_64 with clap-validator 0.4.1-127-g152b982 (2026-12-18): **33 passed, 0 failed, 1 warning (`process-audio-denormals`), 10 skipped**. CI runs it on every plug-in change (`clap-validator.yml`). Before the port: 34 passed, 0 failed, 0 warnings, 10 skipped |

@@ -1,7 +1,7 @@
 //! Temporary Check stage: control side and Tauri commands.
 //!
 //! The Check tab's listening overrides (mono, solo, a level offset and a
-//! playback-device emulation) play in their own stage after Tone and before
+//! playback-device emulation) play in their own stage after EQ and before
 //! the safety clip (`live_chain::CheckStage`):
 //!
 //! ```text
@@ -16,7 +16,7 @@
 //! the default output changes ([`end`]); the UI also clears them when the
 //! Check tab or one of its screens closes. Every change emits `check://changed`.
 //!
-//! The hand-off mirrors the tone stage: the control thread builds a complete
+//! The hand-off mirrors the EQ stage: the control thread builds a complete
 //! `EqEngine` for the emulation and publishes it with the mix matrix and gain
 //! as one [`CheckPacket`] through the lock-free triple buffer. The audio side
 //! swaps it in without allocating; the engine it swaps out is dropped here.

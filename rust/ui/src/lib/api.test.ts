@@ -15,7 +15,7 @@ describe('profile mock API', () => {
 
     const activated = await api.profileActivate('flat')
     expect(activated.id).toBe('flat')
-    expect(activated.tone.target.preset).toBe('flat')
+    expect(activated.eq.target.preset).toBe('flat')
     expect((await api.profileList()).activeId).toBe('flat')
   })
 

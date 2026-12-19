@@ -13,7 +13,7 @@ It is an alpha. Public-release qualification, multi-device hardware testing, and
 - **System-wide EQ** with a 10-band graphic EQ, up to 16 parametric bands and a preamp, plus an Equalizer APO-compatible import and export subset (`rust/crates/nf-eq`, `nf-apo`).
 - **Headphone correction** from AutoEQ-style or CSV files you supply. Neutrafi bundles no headphone profiles (`nf-headphone`).
 - **Room correction** with sine-sweep measurement, impulse-response analysis and an IIR correction designer. The phone captures microphone audio and streams it to the desktop (`nf-room`, `nf-correction`, `mobile/`).
-- **Profiles and a Preference target** that bundle output, correction, tone and safety settings (`nf-profile`, `nf-target`).
+- **Profiles and a Preference target** that bundle output, correction, EQ and safety settings (`nf-profile`, `nf-target`).
 - **Monitor Correction plugin** (CLAP, with VST3 and AUv2 wrappers on macOS only) that loads the desktop profile in a DAW (`nf-plugin`, `rust/plugin-wrapper`).
 - **Phone companion** (Expo / React Native) that talks to the desktop over the local network with a pinned-TLS pairing flow, under the [Neutrafi Remote Protocol](docs/protocol/LOCAL_PROTOCOL.md) (`mobile/`).
 

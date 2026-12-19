@@ -47,7 +47,7 @@
 //! * The profile's correction (room **or** headphone, including per-channel
 //!   bands) becomes an `nf-correction` [`CorrectionSettings`], compiled by
 //!   [`nf_correction::CorrectionBank`]. It runs in the dedicated correction
-//!   stage, before the plugin's target/tone stage.
+//!   stage, before the plugin's target/EQ stage.
 //! * Parametric headphone corrections map directly to correction parametric
 //!   bands. Graphic/response headphone corrections are sampled at the ten
 //!   `nf-eq` graphic centres (31 Hz…16 kHz); outside the imported range the
@@ -55,12 +55,12 @@
 //! * The preference target is fitted to the same ten graphic bands by sampling
 //!   `nf-target`'s response. This is an approximate 10-band fit, not a
 //!   parametric reconstruction of the target stages.
-//! * The user EQ joins the target in the tone stage. Its parametric bands share
+//! * The user EQ joins the target in the EQ stage. Its parametric bands share
 //!   the 16-band budget with the target fit; bands that do not fit are dropped
 //!   with a note in the status rather than failing the whole profile.
-//! * `safety.headroomDb` becomes attenuation in the tone bank preamp.
+//! * `safety.headroomDb` becomes attenuation in the EQ bank preamp.
 //! * Legacy stored-correction documents predate the split and still contain the
-//!   whole chain, so they are published as a single tone bank with a bit-exact
+//!   whole chain, so they are published as a single EQ bank with a bit-exact
 //!   pass-through Correction switch.
 
 use std::io;
@@ -80,7 +80,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::correction::parse_correction_json;
 use crate::params::PluginParams;
-use crate::processor::{BankSet, ToneBank};
+use crate::processor::{BankSet, EqBank};
 use crate::snapshot::{graph_frequencies, EditorSnapshot};
 use crate::target::{TargetMode, TargetSettings};
 
@@ -314,7 +314,7 @@ pub struct ProfileListEntry {
     pub name: String,
 }
 
-/// A profile that has been validated and split into the correction and tone
+/// A profile that has been validated and split into the correction and EQ
 /// stages.
 #[derive(Debug, Clone)]
 pub struct LoadedProfile {
@@ -330,18 +330,18 @@ pub struct LoadedProfile {
     /// `correction_graphic_db`.
     pub correction: CorrectionSettings,
     /// ISO-centre gains of a sampled graphic/response headphone correction.
-    /// They are merged with the target and user gains into the tone stage's
+    /// They are merged with the target and user gains into the EQ stage's
     /// graphic biquads, one per centre.
     pub correction_graphic_db: [f32; GRAPHIC_BAND_COUNT],
     pub channel_delay_ms: [f32; 2],
     /// Automatic headroom switch, from the profile's `safety.autoGain`.
     pub auto_headroom: bool,
-    /// Tone stage: selected target, user EQ and safety headroom. This is the
-    /// document compiled into the plugin's tone bank after correction.
-    pub tone_eq: GlobalEq,
-    /// The same tone document without the target stage. The editor graph uses
+    /// EQ stage: selected target, user EQ and safety headroom. This is the
+    /// document compiled into the plugin's EQ bank after correction.
+    pub eq: GlobalEq,
+    /// The same EQ document without the target stage. The editor graph uses
     /// it to draw correction-only response.
-    pub tone_eq_without_target: GlobalEq,
+    pub eq_without_target: GlobalEq,
     /// Target selected for this load. `None` in Profile mode without a target.
     pub target: Option<TargetRef>,
     /// Whether the desktop pointer reports systemwide correction as active.
@@ -522,10 +522,10 @@ pub fn load_profile_by_id_with_target(
         });
     }
 
-    let selected_target = target.resolved(Some(&profile.tone.target));
+    let selected_target = target.resolved(Some(&profile.eq.target));
     // Room correction is designed toward the profile's own target, so in
     // Profile mode the target is already in the correction bank. Adding it
-    // again in the tone stage would count it twice.
+    // again in the EQ stage would count it twice.
     let selected_target = match (&profile.correction, &target.mode) {
         (nf_profile::Correction::Room(_), TargetMode::Profile) => None,
         _ => selected_target,
@@ -535,8 +535,8 @@ pub fn load_profile_by_id_with_target(
     // lives in `nf-correction` so the plugin cannot drift from the desktop.
     let (correction, correction_graphic_db) = CorrectionSettings::from_profile_split(&profile)
         .map_err(|error| ProfileLoadError::Correction(error.to_string()))?;
-    let (tone_eq_without_target, mut notes) = compose_tone_eq(&profile, None)?;
-    let (tone_eq, target_notes) = compose_tone_eq(&profile, selected_target.as_ref())?;
+    let (eq_without_target, mut notes) = compose_eq(&profile, None)?;
+    let (eq, target_notes) = compose_eq(&profile, selected_target.as_ref())?;
     notes.extend(target_notes);
     let channel_delay_ms = match &profile.correction {
         nf_profile::Correction::Room(room) => {
@@ -553,8 +553,8 @@ pub fn load_profile_by_id_with_target(
         designed_sample_rate: profile.output.sample_rate,
         correction,
         correction_graphic_db,
-        tone_eq,
-        tone_eq_without_target,
+        eq,
+        eq_without_target,
         target: selected_target,
         systemwide_correction: false,
         systemwide_device_uid: None,
@@ -562,16 +562,14 @@ pub fn load_profile_by_id_with_target(
     })
 }
 
-/// Convert the profile's tone stage using its own target. Kept as the
+/// Convert the profile's EQ stage using its own target. Kept as the
 /// pre-editor entry point for tests and callers that do not override the target.
 #[allow(dead_code)]
-pub fn compose_profile_tone(
-    profile: &Profile,
-) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
-    compose_tone_eq(profile, Some(&profile.tone.target))
+pub fn compose_profile_eq(profile: &Profile) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
+    compose_eq(profile, Some(&profile.eq.target))
 }
 
-/// Convert a validated profile into the plugin's target/tone `nf-eq` document.
+/// Convert a validated profile into the plugin's target/EQ `nf-eq` document.
 ///
 /// The profile's correction is *not* included: it is compiled into the
 /// dedicated `nf-correction` bank instead. This function therefore only
@@ -579,7 +577,7 @@ pub fn compose_profile_tone(
 ///
 /// Deterministic and allocation-light: it runs once per profile load on the
 /// background worker, never in `process()`.
-pub fn compose_tone_eq(
+pub fn compose_eq(
     profile: &Profile,
     target: Option<&TargetRef>,
 ) -> Result<(GlobalEq, Vec<String>), ProfileLoadError> {
@@ -591,20 +589,20 @@ pub fn compose_tone_eq(
         apply_target_to_eq(&mut eq, target);
     }
 
-    if profile.tone.user_eq.enabled {
-        preamp_db += f64::from(profile.tone.user_eq.preamp_db);
-        if profile.tone.user_eq.graphic.enabled {
+    if profile.eq.user_eq.enabled {
+        preamp_db += f64::from(profile.eq.user_eq.preamp_db);
+        if profile.eq.user_eq.graphic.enabled {
             for (target, source) in eq
                 .graphic
                 .bands_db
                 .iter_mut()
-                .zip(profile.tone.user_eq.graphic.bands_db.iter())
+                .zip(profile.eq.user_eq.graphic.bands_db.iter())
             {
                 *target += source;
             }
         }
-        if profile.tone.user_eq.parametric.enabled {
-            for band in &profile.tone.user_eq.parametric.bands {
+        if profile.eq.user_eq.parametric.enabled {
+            for band in &profile.eq.user_eq.parametric.bands {
                 if eq.parametric.bands.len() >= MAX_PARAMETRIC_BANDS {
                     notes.push(format!(
                         "user EQ band at {:.1} Hz was dropped: the {MAX_PARAMETRIC_BANDS}-band limit is already used",
@@ -650,7 +648,7 @@ fn finalize_eq(
     let clamped_preamp = preamp_db.clamp(f64::from(MIN_PREAMP_DB), f64::from(MAX_PREAMP_DB));
     if (clamped_preamp - preamp_db).abs() > f64::EPSILON {
         notes.push(format!(
-            "tone preamp {preamp_db:.1} dB was clamped to {clamped_preamp:.1} dB"
+            "EQ preamp {preamp_db:.1} dB was clamped to {clamped_preamp:.1} dB"
         ));
     }
     eq.preamp_db = clamped_preamp as f32;
@@ -751,7 +749,7 @@ fn read_capped(path: &Path, max: usize) -> Result<String, ProfileLoadError> {
 fn read_correction_file(path: &Path, sample_rate: u32) -> Result<String, String> {
     let text = read_capped(path, MAX_CORRECTION_FILE_BYTES).map_err(|error| error.to_string())?;
     let eq = parse_correction_json(&text).map_err(|error| error.to_string())?;
-    ToneBank::from_settings(sample_rate, &eq).map_err(|error| error.to_string())?;
+    EqBank::from_settings(sample_rate, &eq).map_err(|error| error.to_string())?;
     Ok(text)
 }
 
@@ -784,20 +782,20 @@ struct CurvePreview {
 impl CurvePreview {
     fn compute(
         correction_bank: &CorrectionCoreBank,
-        tone_bank: &ToneBank,
-        tone_without_target: &ToneBank,
+        eq_bank: &EqBank,
+        eq_without_target: &EqBank,
         target: Option<&TargetRef>,
         headroom_active_db: f32,
     ) -> Self {
         let frequencies = graph_frequencies();
         // Correction view: profile correction plus user EQ/safety, without the
-        // target. Result view: the complete correction + tone chain, plus the
+        // target. Result view: the complete correction + EQ chain, plus the
         // automatic headroom the active branch plays.
         let correction_db: Vec<f32> = frequencies
             .iter()
             .map(|frequency| {
                 (correction_bank.response_db(*frequency)
-                    + tone_without_target.response_db(*frequency))
+                    + eq_without_target.response_db(*frequency))
                 .clamp(-120.0, 48.0)
             })
             .collect();
@@ -814,7 +812,7 @@ impl CurvePreview {
             .iter()
             .map(|frequency| {
                 (correction_bank.response_db(*frequency)
-                    + tone_bank.response_db(*frequency)
+                    + eq_bank.response_db(*frequency)
                     + headroom_active_db)
                     .clamp(-120.0, 48.0)
             })
@@ -977,7 +975,7 @@ impl ProfileRuntime {
                         return None;
                     }
                 };
-                let tone_bank = match ToneBank::from_settings(sample_rate, &applied) {
+                let eq_bank = match EqBank::from_settings(sample_rate, &applied) {
                     Ok(bank) => bank,
                     Err(error) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
@@ -985,7 +983,7 @@ impl ProfileRuntime {
                         return None;
                     }
                 };
-                let base_bank = match ToneBank::from_settings(sample_rate, &base) {
+                let base_bank = match EqBank::from_settings(sample_rate, &base) {
                     Ok(bank) => bank,
                     Err(error) => {
                         self.status = self.base_status(ProfileRuntimeState::Error);
@@ -1004,11 +1002,11 @@ impl ProfileRuntime {
                 let flat_correction = CorrectionCoreBank::flat(sample_rate);
                 // Stored documents have no safety block, so automatic headroom
                 // keeps its default (on).
-                let banks = BankSet::new(flat_correction, tone_bank, true);
+                let banks = BankSet::new(flat_correction, eq_bank, true);
                 self.latency_samples = banks.correction.latency_samples() as u32;
                 self.preview = CurvePreview::compute(
                     &flat_correction,
-                    &tone_bank,
+                    &eq_bank,
                     &base_bank,
                     selected_target.as_ref(),
                     banks.applied_headroom().active_db,
@@ -1063,12 +1061,12 @@ impl ProfileRuntime {
                                         .fail(ProfileLoadError::Correction(error.to_string()));
                                 }
                             };
-                        // The tone graphic stage merges the correction gains into
+                        // The EQ graphic stage merges the correction gains into
                         // the same biquad as the target and user gains.
                         let merged_graphic = correction_bank.merged_graphic_db();
-                        let tone_bank = match ToneBank::from_settings_with_correction(
+                        let eq_bank = match EqBank::from_settings_with_correction(
                             sample_rate,
-                            &loaded.tone_eq,
+                            &loaded.eq,
                             &merged_graphic,
                         ) {
                             Ok(bank) => bank,
@@ -1076,9 +1074,9 @@ impl ProfileRuntime {
                                 return self.fail(ProfileLoadError::Eq(error));
                             }
                         };
-                        let tone_without_target = match ToneBank::from_settings_with_correction(
+                        let eq_without_target = match EqBank::from_settings_with_correction(
                             sample_rate,
-                            &loaded.tone_eq_without_target,
+                            &loaded.eq_without_target,
                             &merged_graphic,
                         ) {
                             Ok(bank) => bank,
@@ -1100,13 +1098,13 @@ impl ProfileRuntime {
                         } else {
                             loaded.notes.join("; ")
                         };
-                        let banks = BankSet::new(correction_bank, tone_bank, false)
+                        let banks = BankSet::new(correction_bank, eq_bank, false)
                             .with_auto_headroom(loaded.auto_headroom);
                         self.latency_samples = banks.correction.latency_samples() as u32;
                         self.preview = CurvePreview::compute(
                             &correction_bank,
-                            &tone_bank,
-                            &tone_without_target,
+                            &eq_bank,
+                            &eq_without_target,
                             loaded.target.as_ref(),
                             banks.applied_headroom().active_db,
                         );
@@ -1122,8 +1120,8 @@ impl ProfileRuntime {
                                 && previous.correction_graphic_db == loaded.correction_graphic_db
                                 && previous.channel_delay_ms == loaded.channel_delay_ms
                                 && previous.auto_headroom == loaded.auto_headroom
-                                && previous.tone_eq == loaded.tone_eq
-                                && previous.tone_eq_without_target == loaded.tone_eq_without_target
+                                && previous.eq == loaded.eq
+                                && previous.eq_without_target == loaded.eq_without_target
                                 && previous.target == loaded.target
                         });
                         self.last_good = Some(loaded);
@@ -1482,7 +1480,8 @@ mod tests {
 
     use nf_eq::{Channel, FilterKind, ParametricBand};
     use nf_profile::{
-        Correction, HeadphoneCorrectionKind, LatencyMode, OutputBinding, Safety, TargetRef, Tone,
+        Correction, HeadphoneCorrectionKind, LatencyMode, OutputBinding, ProfileEq, Safety,
+        TargetRef,
     };
     use nf_target::TargetPreset;
     use serde_json::json;
@@ -1526,7 +1525,7 @@ mod tests {
             name: name.to_string(),
             output: OutputBinding::portable(48_000),
             correction: Correction::None,
-            tone: Tone {
+            eq: ProfileEq {
                 target: TargetRef::with_params(
                     TargetPreset::Preference,
                     TargetPreset::Preference.params(),
@@ -1729,7 +1728,7 @@ mod tests {
     }
 
     #[test]
-    fn compose_splits_correction_and_tone_stages() {
+    fn compose_splits_correction_and_eq_stages() {
         let mut selected = profile("merge", "Merge");
         selected.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
             model_name: "Test".to_string(),
@@ -1741,8 +1740,8 @@ mod tests {
             preamp_db: -2.0,
         });
         selected.safety.headroom_db = 3.0;
-        selected.tone.user_eq.preamp_db = -1.0;
-        selected.tone.user_eq.graphic.bands_db[0] = 2.0;
+        selected.eq.user_eq.preamp_db = -1.0;
+        selected.eq.user_eq.graphic.bands_db[0] = 2.0;
 
         // The headphone correction, including its own preamp, belongs to the
         // dedicated correction stage.
@@ -1751,15 +1750,15 @@ mod tests {
         assert_eq!(correction.bands[0].gain_db, -3.0);
         assert!((correction.preamp_db - -2.0).abs() < 1e-4);
 
-        // The tone stage carries the target, user EQ and safety headroom only.
-        let (tone, notes) = compose_profile_tone(&selected).expect("composition succeeds");
+        // The EQ stage carries the target, user EQ and safety headroom only.
+        let (eq, notes) = compose_profile_eq(&selected).expect("composition succeeds");
         assert!(notes.is_empty());
-        assert!(tone.parametric.bands.is_empty());
+        assert!(eq.parametric.bands.is_empty());
         // -1 (user EQ) - 3 (safety headroom)
-        assert!((tone.preamp_db - -4.0).abs() < 1e-4);
+        assert!((eq.preamp_db - -4.0).abs() < 1e-4);
         // The target's bass shelf plus the user's +2 dB on the lowest band.
-        assert!(tone.graphic.bands_db[0] > 2.0);
-        tone.validate().expect("composed tone EQ is valid");
+        assert!(eq.graphic.bands_db[0] > 2.0);
+        eq.validate().expect("composed EQ is valid");
     }
 
     /// A representative graphic (GraphicEQ-style) headphone curve with a steep
@@ -1791,10 +1790,10 @@ mod tests {
             preamp_db: -1.5,
         });
         // Correction only: the target and user EQ are a separate stage. The
-        // desktop side has no tone stage, so the safety headroom that the tone
+        // desktop side has no EQ stage, so the safety headroom that the EQ
         // stage would attenuate by is zero too.
-        selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
-        selected.tone.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
+        selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
+        selected.eq.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
         selected.safety.headroom_db = 0.0;
         selected
     }
@@ -1811,9 +1810,9 @@ mod tests {
         let loaded = load_profile_by_id(dir.path(), "graphic-parity").expect("plugin load");
 
         for sample_rate in [44_100_u32, 48_000, 96_000] {
-            // The plugin's graphic correction is merged into its tone graphic
+            // The plugin's graphic correction is merged into its EQ graphic
             // stage, so the plugin response is the correction stage plus the
-            // tone stage. The target is flat here, so the tone adds nothing.
+            // EQ stage. The target is flat here, so the EQ adds nothing.
             let plugin = CorrectionCoreBank::from_settings_with_merged_graphic(
                 sample_rate,
                 &loaded.correction,
@@ -1822,19 +1821,19 @@ mod tests {
             .expect("plugin bank")
             .with_channel_delay_ms(loaded.channel_delay_ms)
             .expect("plugin delay");
-            let plugin_tone = ToneBank::from_settings_with_correction(
+            let plugin_eq = EqBank::from_settings_with_correction(
                 sample_rate,
-                &loaded.tone_eq,
+                &loaded.eq,
                 &plugin.merged_graphic_db(),
             )
-            .expect("plugin tone");
+            .expect("plugin EQ");
             let desktop =
                 CorrectionCoreBank::from_profile(sample_rate, &selected).expect("desktop bank");
 
             let mut worst = 0.0_f32;
             let mut frequency = 20.0_f32;
             while frequency <= 20_000.0 {
-                let plugin_db = plugin.response_db(frequency) + plugin_tone.response_db(frequency);
+                let plugin_db = plugin.response_db(frequency) + plugin_eq.response_db(frequency);
                 let deviation = (plugin_db - desktop.response_db(frequency)).abs();
                 worst = worst.max(deviation);
                 frequency *= 1.005;
@@ -1866,8 +1865,8 @@ mod tests {
         });
         // Remove the target contribution so this test only observes the
         // imported table.
-        selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
-        selected.tone.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
+        selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
+        selected.eq.target.shape = Some(nf_target::TargetShape { ear_gain_db: 0.0 });
 
         let correction = CorrectionSettings::from_profile(&selected).expect("correction settings");
         assert_eq!(
@@ -1960,22 +1959,22 @@ mod tests {
         if let Some(target) = target {
             apply_target_to_eq(&mut eq, target);
         }
-        if profile.tone.user_eq.enabled {
-            preamp_db += f64::from(profile.tone.user_eq.preamp_db);
-            if profile.tone.user_eq.graphic.enabled {
+        if profile.eq.user_eq.enabled {
+            preamp_db += f64::from(profile.eq.user_eq.preamp_db);
+            if profile.eq.user_eq.graphic.enabled {
                 for (slot, source) in eq
                     .graphic
                     .bands_db
                     .iter_mut()
-                    .zip(profile.tone.user_eq.graphic.bands_db.iter())
+                    .zip(profile.eq.user_eq.graphic.bands_db.iter())
                 {
                     *slot += source;
                 }
             }
-            if profile.tone.user_eq.parametric.enabled {
+            if profile.eq.user_eq.parametric.enabled {
                 eq.parametric
                     .bands
-                    .extend(profile.tone.user_eq.parametric.bands.iter().cloned());
+                    .extend(profile.eq.user_eq.parametric.bands.iter().cloned());
             }
         }
         preamp_db -= f64::from(profile.safety.headroom_db);
@@ -2017,27 +2016,27 @@ mod tests {
             points: Vec::new(),
             preamp_db: -4.0,
         });
-        selected.tone.user_eq.preamp_db = -1.0;
-        selected.tone.user_eq.graphic.bands_db[3] = 1.5;
+        selected.eq.user_eq.preamp_db = -1.0;
+        selected.eq.user_eq.graphic.bands_db[3] = 1.5;
         selected.safety.headroom_db = 2.0;
 
         let target = TargetSettings::default();
-        let selected_target = target.resolved(Some(&selected.tone.target));
-        let (tone_eq, _) = compose_tone_eq(&selected, selected_target.as_ref()).expect("tone eq");
+        let selected_target = target.resolved(Some(&selected.eq.target));
+        let (eq, _) = compose_eq(&selected, selected_target.as_ref()).expect("composed EQ");
         let correction_settings =
             CorrectionSettings::from_profile(&selected).expect("correction settings");
         let old_eq = legacy_compose_profile_eq(&selected, selected_target.as_ref());
 
-        let old_bank = ToneBank::from_settings(48_000, &old_eq).expect("old bank");
+        let old_bank = EqBank::from_settings(48_000, &old_eq).expect("old bank");
         let new_correction = CorrectionCoreBank::from_settings(48_000, &correction_settings)
             .expect("new correction");
-        let new_tone = ToneBank::from_settings(48_000, &tone_eq).expect("new tone");
+        let new_eq = EqBank::from_settings(48_000, &eq).expect("new EQ");
 
         // Magnitude response at the editor graph frequencies must stay within
         // 0.1 dB of the pre-split chain.
         for frequency in crate::snapshot::graph_frequencies() {
             let old_db = old_bank.response_db(frequency);
-            let new_db = new_correction.response_db(frequency) + new_tone.response_db(frequency);
+            let new_db = new_correction.response_db(frequency) + new_eq.response_db(frequency);
             assert!(
                 (old_db - new_db).abs() < 0.1,
                 "{frequency} Hz: old {old_db} dB, new {new_db} dB"
@@ -2070,7 +2069,7 @@ mod tests {
         let mut new_l = signal_l;
         let mut new_r = signal_r;
         let mut new_processor = MonitorProcessor::new(48_000);
-        new_processor.set_banks(BankSet::new(new_correction, new_tone, false));
+        new_processor.set_banks(BankSet::new(new_correction, new_eq, false));
         new_processor.process_block(&mut new_l, &mut new_r, &MonitorSettings::default());
 
         let rms = |samples: &[f32]| {
@@ -2169,12 +2168,12 @@ mod tests {
             target: None,
             saved_targets: Vec::new(),
         });
-        selected.tone.target = TargetRef::from_preset(TargetPreset::Preference);
+        selected.eq.target = TargetRef::from_preset(TargetPreset::Preference);
         write_profile(temp.path(), &selected);
 
         let profile_mode = load_profile_by_id(temp.path(), "room-target").expect("room profile");
         assert!(profile_mode.target.is_none());
-        assert_eq!(profile_mode.tone_eq, profile_mode.tone_eq_without_target);
+        assert_eq!(profile_mode.eq, profile_mode.eq_without_target);
 
         let explicit = load_profile_by_id_with_target(
             temp.path(),
@@ -2186,7 +2185,7 @@ mod tests {
         )
         .expect("explicit target");
         assert!(explicit.target.is_some());
-        assert_ne!(explicit.tone_eq, explicit.tone_eq_without_target);
+        assert_ne!(explicit.eq, explicit.eq_without_target);
     }
 
     #[test]
@@ -2365,7 +2364,7 @@ mod tests {
         let expected_preamp = 10.0_f32.powf(-4.0 / 20.0);
         loop {
             let loaded = params.correction_file_name().as_deref() == Some("good.json");
-            let preamp = consumer.read().tone.preamp_linear();
+            let preamp = consumer.read().eq.preamp_linear();
             if loaded && (preamp - expected_preamp).abs() < 1e-4 {
                 break;
             }
@@ -2401,7 +2400,7 @@ mod tests {
         }
         assert_eq!(params.correction_file_name().as_deref(), Some("good.json"));
         assert_eq!(params.correction_json_string(), good_text);
-        let preamp = consumer.read().tone.preamp_linear();
+        let preamp = consumer.read().eq.preamp_linear();
         assert!(
             (preamp - expected_preamp).abs() < 1e-4,
             "last good bank changed: {preamp}"
@@ -2475,7 +2474,7 @@ mod tests {
     fn target_override_replaces_the_profile_target_in_the_compiled_bank() {
         let temp = TempDir::new();
         let mut selected = profile("target", "Target");
-        selected.tone.target = TargetRef::from_preset(TargetPreset::Flat);
+        selected.eq.target = TargetRef::from_preset(TargetPreset::Flat);
         write_profile(temp.path(), &selected);
 
         let flat = load_profile_by_id(temp.path(), "target").expect("flat target profile");
@@ -2489,14 +2488,14 @@ mod tests {
         )
         .expect("preference target profile");
 
-        let flat_low = flat.tone_eq.graphic.bands_db[0];
-        let preference_low = preference.tone_eq.graphic.bands_db[0];
+        let flat_low = flat.eq.graphic.bands_db[0];
+        let preference_low = preference.eq.graphic.bands_db[0];
         assert!(
             preference_low > flat_low + 1.0,
             "Preference should lift the low band above Flat ({preference_low} vs {flat_low})"
         );
         assert!(preference.target.is_some());
-        assert_ne!(preference.tone_eq_without_target, preference.tone_eq);
+        assert_ne!(preference.eq_without_target, preference.eq);
     }
 
     #[test]

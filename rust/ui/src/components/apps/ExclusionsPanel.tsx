@@ -241,7 +241,7 @@ export function ExclusionsPanel({
       </section>
 
       <PlatformNote title="Why exclude a DAW?">
-        An excluded app is not processed at all: no correction, no tone tools and no per-app level.
+        An excluded app is not processed at all: no correction, no EQ tools and no per-app level.
         Its playback still uses the device directly.
       </PlatformNote>
 

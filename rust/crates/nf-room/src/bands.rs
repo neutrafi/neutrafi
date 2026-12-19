@@ -183,7 +183,7 @@ fn rms_dbfs(samples: &[f32]) -> Option<f32> {
 mod tests {
     use super::*;
 
-    fn tone(hz: f64, amplitude: f32, frames: usize, sample_rate: u32) -> Vec<f32> {
+    fn eq(hz: f64, amplitude: f32, frames: usize, sample_rate: u32) -> Vec<f32> {
         (0..frames)
             .map(|index| {
                 let phase = 2.0 * std::f64::consts::PI * hz * index as f64 / f64::from(sample_rate);
@@ -193,20 +193,20 @@ mod tests {
     }
 
     #[test]
-    fn each_band_finds_its_own_tone() {
+    fn each_band_finds_its_own_eq() {
         let rate = 48_000;
         let frames = 24_000;
-        let low = band_levels(&[], &tone(60.0, 0.5, frames, rate), rate);
+        let low = band_levels(&[], &eq(60.0, 0.5, frames, rate), rate);
         assert!(low.low.rms_dbfs > low.mid.rms_dbfs + 15.0, "{low:?}");
         assert!(low.low.rms_dbfs > low.high.rms_dbfs + 30.0, "{low:?}");
         assert!((low.full.rms_dbfs - (-9.03)).abs() < 0.1, "{low:?}");
         assert!((low.full.peak_dbfs - (-6.02)).abs() < 0.1, "{low:?}");
 
-        let mid = band_levels(&[], &tone(500.0, 0.5, frames, rate), rate);
+        let mid = band_levels(&[], &eq(500.0, 0.5, frames, rate), rate);
         assert!(mid.mid.rms_dbfs > mid.low.rms_dbfs + 12.0, "{mid:?}");
         assert!(mid.mid.rms_dbfs > mid.high.rms_dbfs + 18.0, "{mid:?}");
 
-        let high = band_levels(&[], &tone(10_000.0, 0.5, frames, rate), rate);
+        let high = band_levels(&[], &eq(10_000.0, 0.5, frames, rate), rate);
         assert!(high.high.rms_dbfs > high.low.rms_dbfs + 30.0, "{high:?}");
         assert!(high.high.rms_dbfs > high.mid.rms_dbfs + 15.0, "{high:?}");
     }
@@ -215,8 +215,8 @@ mod tests {
     fn noise_floor_is_measured_per_band_and_empty_noise_is_none() {
         let rate = 48_000;
         let frames = 4_800;
-        let noise = tone(1_000.0, 0.001, frames, rate);
-        let burst = tone(1_000.0, 0.5, frames, rate);
+        let noise = eq(1_000.0, 0.001, frames, rate);
+        let burst = eq(1_000.0, 0.5, frames, rate);
         let levels = band_levels(&noise, &burst, rate);
         assert!(levels.mid.noise_floor_dbfs.unwrap() < levels.mid.rms_dbfs - 40.0);
         assert!(levels.low.noise_floor_dbfs.unwrap() < levels.low.rms_dbfs);

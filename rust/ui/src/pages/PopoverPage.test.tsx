@@ -13,10 +13,10 @@ import {
   outputLine,
   popoverStatus,
   safeActive,
-  toneActive,
+  eqActive,
 } from './PopoverPage'
 
-const IDLE = { apps: false, corr: false, tone: false, safe: false }
+const IDLE = { apps: false, correction: false, eq: false, safety: false }
 
 function appsState(patch: Partial<AppsState> = {}): AppsState {
   return {
@@ -109,13 +109,16 @@ describe('PopoverPage', () => {
     expect(popoverStatus(false, false, false, false, true).label).toBe('Not running')
   })
 
-  it('lights Out while audio flows and each stage only while it acts', () => {
-    expect([...litStages(true, { ...IDLE, corr: true })].sort()).toEqual(['Corr', 'Out'])
-    expect([...litStages(true, IDLE)]).toEqual(['Out'])
-    expect([...litStages(true, { apps: true, corr: true, tone: true, safe: true })].sort()).toEqual(
-      ['Apps', 'Corr', 'Out', 'Safe', 'Tone'],
-    )
-    expect(litStages(false, { apps: true, corr: true, tone: true, safe: true }).size).toBe(0)
+  it('lights Output while audio flows and each stage only while it acts', () => {
+    expect([...litStages(true, { ...IDLE, correction: true })].sort()).toEqual([
+      'Correction',
+      'Output',
+    ])
+    expect([...litStages(true, IDLE)]).toEqual(['Output'])
+    expect(
+      [...litStages(true, { apps: true, correction: true, eq: true, safety: true })].sort(),
+    ).toEqual(['Apps', 'Correction', 'EQ', 'Output', 'Safety'])
+    expect(litStages(false, { apps: true, correction: true, eq: true, safety: true }).size).toBe(0)
   })
 
   it('lights Apps for a per-app level, mute or ducking the engine applies', () => {
@@ -150,31 +153,31 @@ describe('PopoverPage', () => {
     ).toBe(false)
   })
 
-  it('lights Tone only for an enabled user EQ that changes the sound', () => {
+  it('lights EQ only for an enabled user EQ that changes the sound', () => {
     const flat: GlobalEq = defaultSettings()
-    expect(toneActive(null)).toBe(false)
-    expect(toneActive(flat)).toBe(false)
+    expect(eqActive(null)).toBe(false)
+    expect(eqActive(flat)).toBe(false)
     const graphic = {
       ...flat,
       graphic: { enabled: true, bandsDb: flat.graphic.bandsDb.map((_, i) => (i === 3 ? 2 : 0)) },
     }
-    expect(toneActive(graphic)).toBe(true)
-    expect(toneActive({ ...graphic, enabled: false })).toBe(false)
+    expect(eqActive(graphic)).toBe(true)
+    expect(eqActive({ ...graphic, enabled: false })).toBe(false)
     const band = { ...defaultBand(), gainDb: -3, enabled: true }
-    expect(toneActive({ ...flat, parametric: { enabled: true, bands: [band] } })).toBe(true)
+    expect(eqActive({ ...flat, parametric: { enabled: true, bands: [band] } })).toBe(true)
     expect(
-      toneActive({ ...flat, parametric: { enabled: true, bands: [{ ...band, gainDb: 0 }] } }),
+      eqActive({ ...flat, parametric: { enabled: true, bands: [{ ...band, gainDb: 0 }] } }),
     ).toBe(false)
-    expect(toneActive({ ...flat, parametric: { enabled: false, bands: [band] } })).toBe(false)
+    expect(eqActive({ ...flat, parametric: { enabled: false, bands: [band] } })).toBe(false)
     expect(
-      toneActive({
+      eqActive({
         ...flat,
         parametric: { enabled: true, bands: [{ ...band, kind: 'highPass', gainDb: 0 }] },
       }),
     ).toBe(true)
   })
 
-  it('lights Safe while the automatic headroom reduces the level', () => {
+  it('lights Safety while the automatic headroom reduces the level', () => {
     expect(safeActive(null)).toBe(false)
     expect(safeActive(0)).toBe(false)
     expect(safeActive(-0.01)).toBe(false)
@@ -193,11 +196,11 @@ describe('PopoverPage', () => {
     expect(screen.getByRole('button', { name: 'Popover settings' })).toBeInTheDocument()
     const status = await screen.findByTestId('correction-status')
     await waitFor(() => expect(status).toHaveTextContent(/Not running/))
-    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr off/)
+    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction off/)
     fireEvent.click(await screen.findByTestId('audio-start'))
     await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
     expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
-    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Corr on/)
+    expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
   })
 
   it('says Stopped, not Correction on, after a correction fault', async () => {

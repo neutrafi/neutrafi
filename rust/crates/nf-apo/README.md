@@ -16,7 +16,7 @@ run.
 Not on the audio path. It is a file converter at the edge of the EQ: the
 desktop app, `nf-headphone` (for AutoEQ `ParametricEQ` text) and the
 `neutrafi tools` CLI (`nf-cli`) use it to move between Equalizer APO files and
-Neutrafi's `GlobalEq`. The EQ itself runs in `nf-eq`, the Tone stage after
+Neutrafi's `GlobalEq`. The EQ itself runs in `nf-eq`, the EQ stage after
 Correction (see [ARCHITECTURE.md](../../../ARCHITECTURE.md)).
 
 ## License

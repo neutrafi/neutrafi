@@ -1963,13 +1963,13 @@ fn start_group_engine(
         }
         error
     };
-    let tone = crate::current_settings(&state).map_err(fail)?;
+    let eq = crate::current_settings(&state).map_err(fail)?;
     let runtime = state
         .correction
         .lock()
         .map_err(|_| fail(CommandError::internal("correction state lock poisoned")))
         .and_then(|mut control| {
-            control.set_tone(tone);
+            control.set_eq(eq);
             // A group mixes to several devices, so its level is the software volume.
             control.set_hardware_controls(false, false);
             control
