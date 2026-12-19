@@ -225,3 +225,65 @@ pub(super) fn check_settings_round_trip_the_ui_shape() {
     let empty: CheckSettings = serde_json::from_str("{}").expect("defaults");
     assert!(!empty.is_active());
 }
+
+#[test]
+pub(super) fn an_idle_packet_is_identity_with_no_engine() {
+    let packet = CheckPacket::default();
+    assert_eq!(packet.seq, 0);
+    assert!(packet.engine.is_none());
+    assert_eq!(packet.matrix, CheckPacket::IDENTITY);
+    assert_eq!(packet.gain, 1.0);
+}
+
+#[test]
+pub(super) fn a_file_at_the_size_limit_parses_and_one_byte_more_is_refused() {
+    let (mut check, _consumer) = attached();
+    let file = |text: String| CheckSettings {
+        device: Some(CheckDevice::File {
+            name: "size.txt".to_string(),
+            text,
+        }),
+        ..CheckSettings::default()
+    };
+    check
+        .set(file("\n".repeat(MAX_FILE_BYTES)))
+        .expect("a file of exactly the limit parses");
+    let error = check
+        .set(file("\n".repeat(MAX_FILE_BYTES + 1)))
+        .expect_err("one byte over the limit");
+    assert_eq!(error.code, "check.file");
+    assert_eq!(error.line, None);
+    assert_eq!(
+        error.message,
+        "That file is too large for an Equalizer APO filter list."
+    );
+}
+
+#[test]
+pub(super) fn an_out_of_range_band_is_refused_at_its_line() {
+    let (mut check, _consumer) = attached();
+    let error = check
+        .set(CheckSettings {
+            device: Some(CheckDevice::File {
+                name: "loud.txt".to_string(),
+                text: "Filter 1: ON PK Fc 1000 Hz Gain 500 dB Q 1\n".to_string(),
+            }),
+            ..CheckSettings::default()
+        })
+        .expect_err("gain out of range");
+    assert_eq!((error.code.as_str(), error.line), ("check.file", Some(1)));
+    assert_eq!(error.message, "gain must be within ±24 dB");
+}
+
+#[test]
+pub(super) fn a_session_rate_that_cannot_compile_falls_back_to_identity() {
+    let mut check = CheckControl::default();
+    check.set(built_in("laptop")).expect("laptop while stopped");
+    let mut consumer = check.attach(0, Arc::new(AtomicU32::new(0)));
+    let snapshot = check.snapshot();
+    assert!(!snapshot.active);
+    assert_eq!(snapshot.settings, CheckSettings::default());
+    let packet = consumer.read();
+    assert!(packet.engine.is_none());
+    assert_eq!(packet.matrix, CheckPacket::IDENTITY);
+}
