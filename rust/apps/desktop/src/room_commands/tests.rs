@@ -3,6 +3,7 @@ use super::*;
 mod captures;
 mod catalog_import;
 mod design;
+mod design_input;
 mod encoding;
 mod export;
 mod import;
