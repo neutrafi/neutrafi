@@ -75,6 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The volume OSD shows long device names in full.
 - On macOS, VoiceOver, Voice Control and Switch Control can open the menu bar popover, and VoiceOver names the icon Neutrafi.
 - Import and Export in the menu bar popover's profile manager now open the main window and show the file dialog there, instead of closing without a dialog.
 - Saving `config.toml` from another app no longer briefly applies default settings while that app is still writing the file.

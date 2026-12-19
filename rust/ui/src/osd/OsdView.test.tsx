@@ -73,6 +73,15 @@ describe('OsdView', () => {
     expect(fill()).toBe('25%')
   })
 
+  it('keeps the full device name in the title when the row truncates it', () => {
+    const name = 'MacBook Air Speakers, Built-in Output Device Extended Name'
+    render(<OsdView initial={change({ deviceName: name })} />)
+    const device = screen.getByTestId('osd-device')
+    expect(device).toHaveAttribute('title', name)
+    expect(device).toHaveTextContent(name)
+    expect(device).toHaveClass('truncate')
+  })
+
   it('follows volume://changed, including mute and the software path', async () => {
     render(<OsdView initial={change()} />)
     expect(screen.getByRole('status')).toHaveAccessibleName('Volume 50 percent')

@@ -102,10 +102,13 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
   const fill = barFill(volume.level, volume.muted)
   const percent = Math.round(Math.max(0, Math.min(1, volume.level)) * 100)
 
-  // drawOsd in 28-liquid-glass.mjs: the capsule fills the 240×64 window (the
-  // native material has the same 32 px radius); a lit 40 px speaker well, the
-  // name over a 6 px glowing level bar, the path over the level. Offsets
+  // Layout in the 240×64 capsule (the native material has the same 32 px
+  // radius): a lit 40 px speaker well on the left, then two rows that take the
+  // rest of the width. The top row is the device name alone, truncated with
+  // the full name in `title`. The bottom row is the level bar, the path tag and
+  // the percent on one baseline. The two rows are centred vertically. Offsets
   // allow for the 1 px glass rim.
+  const name = volume.deviceName ?? 'Output'
   return (
     <div
       role="status"
@@ -122,40 +125,44 @@ export function OsdView({ initial = null }: { initial?: VolumeChange | null }) {
       >
         <SpeakerIcon level={volume.level} muted={volume.muted} />
       </span>
-      <div className="flex w-[112px] shrink-0 flex-col pt-[13px]">
+      <div className="flex min-w-0 flex-1 flex-col justify-center self-stretch">
         <span
           className="truncate text-[12px] font-semibold leading-[15px]"
           data-testid="osd-device"
+          title={name}
         >
-          {volume.deviceName ?? 'Output'}
+          {name}
         </span>
-        <div className="nf-meter-track nf-osd-track mt-[9px] h-1.5" aria-hidden="true">
-          {fill > 0 && (
-            <span
-              data-testid="osd-fill"
-              className="nf-meter-fill min-w-1.5 transition-[width] duration-100 ease-out motion-reduce:transition-none"
-              style={{ width: `${fill * 100}%` }}
-            />
-          )}
+        <div className="mt-1.5 flex items-baseline gap-2">
+          <div
+            className="nf-meter-track nf-osd-track h-1.5 min-w-0 flex-1 self-center"
+            aria-hidden="true"
+          >
+            {fill > 0 && (
+              <span
+                data-testid="osd-fill"
+                className="nf-meter-fill min-w-1.5 transition-[width] duration-100 ease-out motion-reduce:transition-none"
+                style={{ width: `${fill * 100}%` }}
+              />
+            )}
+          </div>
+          <span
+            className="shrink-0 text-[10.5px] font-semibold leading-[13px] text-[var(--nf-color-text-tertiary)]"
+            data-testid="osd-path"
+          >
+            {volumePathLabel(volume.path)}
+          </span>
+          <span
+            className={
+              volume.muted
+                ? 'shrink-0 min-w-[3ch] text-right text-[12px] font-semibold leading-[18px] text-[var(--nf-osd-danger)]'
+                : 'shrink-0 min-w-[3ch] text-right text-[15px] font-semibold leading-[18px] tabular-nums'
+            }
+            data-testid="osd-percent"
+          >
+            {volume.muted ? 'Muted' : percent}
+          </span>
         </div>
-      </div>
-      <div className="flex min-w-0 flex-1 flex-col items-end pt-[14px]">
-        <span
-          className="text-[10.5px] font-semibold leading-[13px] text-[var(--nf-color-text-tertiary)]"
-          data-testid="osd-path"
-        >
-          {volumePathLabel(volume.path)}
-        </span>
-        <span
-          className={
-            volume.muted
-              ? 'mt-1 text-[12px] font-semibold leading-[18px] text-[var(--nf-osd-danger)]'
-              : 'mt-1 text-[15px] font-semibold leading-[18px] tabular-nums'
-          }
-          data-testid="osd-percent"
-        >
-          {volume.muted ? 'Muted' : percent}
-        </span>
       </div>
     </div>
   )
