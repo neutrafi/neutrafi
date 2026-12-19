@@ -12,8 +12,8 @@ mod model;
 use model::{parse_sink_inputs, parse_sinks, scaled_volumes, scaled_volumes_to, Sink, SinkInput};
 
 use crate::types::{
-    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, Platform,
-    ProcessAudioCapability,
+    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, OutputFormat,
+    Platform, ProcessAudioCapability,
 };
 use std::io::{self, BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
@@ -213,6 +213,19 @@ impl DeviceBackend for LinuxBackend {
     fn set_sample_rate(&self, _uid: &str, _rate: f64) -> Result<AudioDevice, DeviceError> {
         Err(DeviceError::Unsupported(
             "PipeWire and PulseAudio choose the output sample rate; Neutrafi cannot set it on Linux."
+                .to_string(),
+        ))
+    }
+
+    fn set_buffer_frames(&self, _uid: &str, _frames: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "PipeWire chooses the buffer size. Setting it comes with the Linux engine.".to_string(),
+        ))
+    }
+
+    fn set_bit_depth(&self, _uid: &str, _bits: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "PipeWire chooses the format the device receives. Setting it comes with the Linux engine."
                 .to_string(),
         ))
     }

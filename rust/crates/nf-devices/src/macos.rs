@@ -6,11 +6,12 @@
 use crate::service::{DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
-    Platform, ProcessAudioCapability, Transport,
+    OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
 use std::ffi::{c_char, c_void, CStr};
 use std::sync::mpsc;
 
+mod format;
 mod midi;
 mod usb;
 pub use usb::probe_report as usb_probe_report;
@@ -482,6 +483,20 @@ impl DeviceBackend for MacOsBackend {
             .into_iter()
             .find(|device| device.uid == uid)
             .ok_or_else(|| DeviceError::NotFound(uid.to_string()))
+    }
+
+    fn output_format(&self, uid: &str) -> Result<OutputFormat, DeviceError> {
+        format::read(uid)
+    }
+
+    fn set_buffer_frames(&self, uid: &str, frames: u32) -> Result<OutputFormat, DeviceError> {
+        format::set_buffer_frames(uid, frames)?;
+        format::read(uid)
+    }
+
+    fn set_bit_depth(&self, uid: &str, bits: u32) -> Result<OutputFormat, DeviceError> {
+        format::set_bit_depth(uid, bits)?;
+        format::read(uid)
     }
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {

@@ -4,8 +4,9 @@ use crate::coalesce::CoalesceSink;
 use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
-    Platform, ProcessAudioCapability, Transport,
+    FrameRange, OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 
@@ -16,6 +17,21 @@ struct FakeState {
     processes: Vec<AudioProcess>,
     monitor_senders: Vec<(u64, Sender<DeviceEvent>)>,
     next_monitor_id: u64,
+    formats: HashMap<String, OutputFormat>,
+}
+
+/// The format a fake device reports until a test sets one: a 256-frame buffer
+/// in 16–4096 frames, and 24-bit with 16 and 32 also offered. Writable.
+fn default_format(device: &AudioDevice) -> OutputFormat {
+    OutputFormat {
+        channels: device.output_channels,
+        buffer_frames: Some(256),
+        buffer_frames_range: Some(FrameRange { min: 16, max: 4096 }),
+        buffer_writable: true,
+        bit_depth: Some(24),
+        available_bit_depths: vec![16, 24, 32],
+        bit_depth_writable: true,
+    }
 }
 
 /// Fully in-memory backend. It mirrors the semantics of the CoreAudio backend
@@ -54,6 +70,20 @@ impl FakeBackend {
     pub fn with_process_capability(mut self, capability: ProcessAudioCapability) -> Self {
         self.capability = capability;
         self
+    }
+
+    /// Replace the format one device reports, for tests that need a specific
+    /// buffer range, bit depths or a read-only format.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the fake's state lock was poisoned by an earlier panic.
+    pub fn set_format(&self, uid: &str, format: OutputFormat) {
+        self.state
+            .lock()
+            .expect("fake state")
+            .formats
+            .insert(uid.to_string(), format);
     }
 
     /// # Panics
@@ -118,6 +148,14 @@ impl FakeBackend {
             .ok_or_else(|| DeviceError::NotFound(uid.to_string()))?;
         f(device)?;
         Ok(device.clone())
+    }
+
+    fn store_format(&self, uid: &str, format: OutputFormat) {
+        self.state
+            .lock()
+            .expect("fake state")
+            .formats
+            .insert(uid.to_string(), format);
     }
 
     fn update_app(&self, app: &str, f: impl Fn(&mut AudioProcess)) -> Result<(), DeviceError> {
@@ -208,6 +246,50 @@ impl DeviceBackend for FakeBackend {
         })?
         .mute
         .ok_or_else(|| DeviceError::Unsupported(format!("`{uid}` exposes no mute control")))
+    }
+
+    fn output_format(&self, uid: &str) -> Result<OutputFormat, DeviceError> {
+        let device = self.find(uid)?;
+        Ok(self
+            .with_state(|state| state.formats.get(uid).cloned())
+            .unwrap_or_else(|| default_format(&device)))
+    }
+
+    fn set_buffer_frames(&self, uid: &str, frames: u32) -> Result<OutputFormat, DeviceError> {
+        let mut format = self.output_format(uid)?;
+        if !format.buffer_writable {
+            return Err(DeviceError::Unsupported(format!(
+                "`{uid}` reports its buffer size read-only"
+            )));
+        }
+        if let Some(range) = format.buffer_frames_range {
+            if !(range.min..=range.max).contains(&frames) {
+                return Err(DeviceError::Invalid(format!(
+                    "buffer size must be {}–{} frames, got {frames}",
+                    range.min, range.max
+                )));
+            }
+        }
+        format.buffer_frames = Some(frames);
+        self.store_format(uid, format.clone());
+        Ok(format)
+    }
+
+    fn set_bit_depth(&self, uid: &str, bits: u32) -> Result<OutputFormat, DeviceError> {
+        let mut format = self.output_format(uid)?;
+        if !format.bit_depth_writable {
+            return Err(DeviceError::Unsupported(format!(
+                "`{uid}` reports its bit depth read-only"
+            )));
+        }
+        if !format.available_bit_depths.contains(&bits) {
+            return Err(DeviceError::Unsupported(format!(
+                "`{uid}` does not offer {bits}-bit"
+            )));
+        }
+        format.bit_depth = Some(bits);
+        self.store_format(uid, format.clone());
+        Ok(format)
     }
 
     fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
@@ -416,3 +498,7 @@ mod tests {
 #[cfg(test)]
 #[path = "fake/tests/more.rs"]
 mod more;
+
+#[cfg(test)]
+#[path = "fake/tests/format.rs"]
+mod format;

@@ -4,6 +4,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/macos/shim_volume.m");
     println!("cargo:rerun-if-changed=src/macos/shim_processes.m");
     println!("cargo:rerun-if-changed=src/macos/shim_monitor.m");
+    println!("cargo:rerun-if-changed=src/macos/shim_format.m");
     println!("cargo:rerun-if-changed=src/macos/shim_private.h");
     println!("cargo:rerun-if-changed=src/macos/usb.c");
     println!("cargo:rerun-if-changed=src/macos/midi.c");
@@ -18,6 +19,7 @@ fn main() {
         .file("src/macos/shim_volume.m")
         .file("src/macos/shim_processes.m")
         .file("src/macos/shim_monitor.m")
+        .file("src/macos/shim_format.m")
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_devices");

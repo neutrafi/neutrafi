@@ -36,7 +36,7 @@ pub use resolve::{
 pub use service::{AppMixer, DeviceBackend, DeviceMonitor, DeviceService};
 pub use types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
-    Platform, ProcessAudioCapability, Transport,
+    FrameRange, OutputFormat, Platform, ProcessAudioCapability, Transport,
 };
 
 pub fn platform_backend() -> Box<dyn DeviceBackend> {

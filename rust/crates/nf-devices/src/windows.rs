@@ -13,8 +13,8 @@ use names::{file_description, file_name, process_exe, session_display_name, with
 use notifier::Notifier;
 
 use crate::types::{
-    AudioDevice, AudioProcess, DeviceError, DeviceKind, DeviceMute, DeviceVolume, Platform,
-    ProcessAudioCapability, Transport,
+    AudioDevice, AudioProcess, DeviceError, DeviceKind, DeviceMute, DeviceVolume, OutputFormat,
+    Platform, ProcessAudioCapability, Transport,
 };
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -514,6 +514,20 @@ impl DeviceBackend for WindowsBackend {
     fn set_sample_rate(&self, _uid: &str, _rate: f64) -> Result<AudioDevice, DeviceError> {
         Err(DeviceError::Unsupported(
             "Windows sets the shared-mode sample rate in Sound settings (device properties, Advanced); Neutrafi cannot set it on Windows."
+                .to_string(),
+        ))
+    }
+
+    fn set_buffer_frames(&self, _uid: &str, _frames: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "Windows sets the buffer size. Change it in the device's Sound settings (Advanced)."
+                .to_string(),
+        ))
+    }
+
+    fn set_bit_depth(&self, _uid: &str, _bits: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "Windows sets the format the device receives. Change it in the device's Sound settings (Advanced)."
                 .to_string(),
         ))
     }

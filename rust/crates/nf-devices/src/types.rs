@@ -104,6 +104,44 @@ pub struct DeviceMute {
     pub writable: bool,
 }
 
+/// Inclusive buffer-size bounds in frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameRange {
+    pub min: u32,
+    pub max: u32,
+}
+
+/// The output format a backend can read. A `None` field is a value the
+/// backend cannot read; `*_writable` says whether `set_*` may change it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputFormat {
+    pub channels: u32,
+    pub buffer_frames: Option<u32>,
+    pub buffer_frames_range: Option<FrameRange>,
+    pub buffer_writable: bool,
+    /// Bits per channel the device receives (its physical format).
+    pub bit_depth: Option<u32>,
+    pub available_bit_depths: Vec<u32>,
+    pub bit_depth_writable: bool,
+}
+
+impl OutputFormat {
+    /// What a backend reports when it cannot read the buffer or bit depth.
+    pub fn unreported(channels: u32) -> Self {
+        Self {
+            channels,
+            buffer_frames: None,
+            buffer_frames_range: None,
+            buffer_writable: false,
+            bit_depth: None,
+            available_bit_depths: Vec::new(),
+            bit_depth_writable: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevice {

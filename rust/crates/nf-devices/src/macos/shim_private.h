@@ -55,6 +55,24 @@ typedef struct {
     const char *path;
 } NFVolumeAddress;
 
+#define NF_FORMAT_DEPTH_MAX 8
+
+// Buffer size and bit depth as shim_format.m reads them.
+typedef struct {
+    uint32_t channels;
+    uint8_t has_buffer;
+    uint8_t buffer_settable;
+    uint32_t buffer_frames;
+    uint8_t has_buffer_range;
+    uint32_t buffer_min;
+    uint32_t buffer_max;
+    uint8_t has_bit_depth;
+    uint8_t bit_depth_settable;
+    uint32_t bit_depth;
+    uint32_t depth_count;
+    uint32_t depths[NF_FORMAT_DEPTH_MAX];
+} NFFormatInfo;
+
 void nf_dev_set_error(char *err, size_t err_len, const char *message);
 OSStatus nf_dev_get_uint32(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, UInt32 *value);
 OSStatus nf_dev_get_double(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, double *value);

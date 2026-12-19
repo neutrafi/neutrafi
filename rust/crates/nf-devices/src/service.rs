@@ -1,8 +1,8 @@
 //! The backend trait and the thin service facade the desktop shell uses.
 
 use crate::types::{
-    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, Platform,
-    ProcessAudioCapability,
+    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceMute, DeviceVolume, OutputFormat,
+    Platform, ProcessAudioCapability,
 };
 use std::sync::mpsc::Receiver;
 
@@ -55,6 +55,31 @@ pub trait DeviceBackend: Send + Sync {
     fn set_mute(&self, uid: &str, muted: bool) -> Result<DeviceMute, DeviceError>;
 
     fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError>;
+
+    /// The output format as far as this backend can read it. The default
+    /// reports only the channel count, which every backend can list.
+    fn output_format(&self, uid: &str) -> Result<OutputFormat, DeviceError> {
+        let device = self
+            .list_devices()?
+            .into_iter()
+            .find(|device| device.uid == uid && device.is_output())
+            .ok_or_else(|| DeviceError::NotFound(uid.to_string()))?;
+        Ok(OutputFormat::unreported(device.output_channels))
+    }
+
+    /// Set the buffer size in frames and return the format that results.
+    fn set_buffer_frames(&self, _uid: &str, _frames: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "this backend cannot set the buffer size".to_string(),
+        ))
+    }
+
+    /// Set the bits per channel the device receives and return the format that results.
+    fn set_bit_depth(&self, _uid: &str, _bits: u32) -> Result<OutputFormat, DeviceError> {
+        Err(DeviceError::Unsupported(
+            "this backend cannot set the bit depth".to_string(),
+        ))
+    }
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError>;
 
