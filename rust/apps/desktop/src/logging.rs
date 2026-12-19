@@ -104,14 +104,20 @@ pub fn prune(dir: &Path, now: SystemTime) -> io::Result<usize> {
     prune_with(dir, now, MAX_AGE, MAX_TOTAL_BYTES)
 }
 
+/// True for the files Neutrafi writes into the log folder: app logs, phone logs
+/// and crash reports. Pruning and the report bundle take exactly these.
+pub fn is_log_folder_file(name: &str) -> bool {
+    name.starts_with(LOG_FILE_PREFIX)
+        || name.starts_with(PHONE_LOG_PREFIX)
+        || (name.starts_with(CRASH_FILE_PREFIX) && name.ends_with(".txt"))
+}
+
 fn prune_with(dir: &Path, now: SystemTime, max_age: Duration, max_total: u64) -> io::Result<usize> {
     let mut removed = 0;
     let mut kept: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
     for entry in fs::read_dir(dir)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
-        let ours = name.starts_with(LOG_FILE_PREFIX)
-            || name.starts_with(PHONE_LOG_PREFIX)
-            || (name.starts_with(CRASH_FILE_PREFIX) && name.ends_with(".txt"));
+        let ours = is_log_folder_file(&name);
         let Ok(meta) = entry.metadata() else { continue };
         if !ours || !meta.is_file() {
             continue;

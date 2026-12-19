@@ -6,7 +6,7 @@
 //! the logs would push the zip past GitHub's attachment limit, the oldest log
 //! files are left out and `system.txt` names them.
 
-use crate::logging::{CRASH_FILE_PREFIX, LOG_FILE_PREFIX};
+use crate::logging::{is_log_folder_file, CRASH_FILE_PREFIX};
 use crate::redact::{redact_log_line, Redactor};
 use std::fs;
 use std::io::{self, Cursor, Write};
@@ -17,16 +17,6 @@ use zip::{CompressionMethod, ZipWriter};
 
 /// GitHub accepts issue attachments up to 25 MiB.
 pub const MAX_BUNDLE_BYTES: u64 = 25 * 1024 * 1024;
-/// Prefix of the phone companion's log files, written by the phone log.
-pub const PHONE_LOG_PREFIX: &str = "phone.log";
-
-/// True for the files the bundle takes from the log folder.
-pub fn is_bundled_file(name: &str) -> bool {
-    name.starts_with(LOG_FILE_PREFIX)
-        || name.starts_with(PHONE_LOG_PREFIX)
-        || (name.starts_with(CRASH_FILE_PREFIX) && name.ends_with(".txt"))
-}
-
 /// The newest crash report in the log folder, by modification time.
 pub fn newest_crash_report(dir: &Path) -> Option<String> {
     collect_logs(dir)
@@ -69,7 +59,7 @@ fn collect_logs(dir: &Path) -> Vec<LogFile> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let meta = entry.metadata().ok()?;
-            (is_bundled_file(&name) && meta.is_file()).then(|| LogFile {
+            (is_log_folder_file(&name) && meta.is_file()).then(|| LogFile {
                 crash: name.starts_with(CRASH_FILE_PREFIX),
                 modified: meta.modified().unwrap_or(UNIX_EPOCH),
                 path: entry.path(),
@@ -260,11 +250,11 @@ mod tests {
 
     #[test]
     fn bundles_only_logs_crashes_and_phone_logs() {
-        assert!(is_bundled_file("neutrafi.log.2026-12-19"));
-        assert!(is_bundled_file("phone.log.2026-12-19"));
-        assert!(is_bundled_file("crash-20261219-100000.txt"));
-        assert!(!is_bundled_file("crash-notes.md"));
-        assert!(!is_bundled_file("config.toml"));
+        assert!(is_log_folder_file("neutrafi.log.2026-12-19"));
+        assert!(is_log_folder_file("phone.log.2026-12-19"));
+        assert!(is_log_folder_file("crash-20261219-100000.txt"));
+        assert!(!is_log_folder_file("crash-notes.md"));
+        assert!(!is_log_folder_file("config.toml"));
 
         let logs = temp_dir("names");
         write_aged(&logs, "neutrafi.log.2026-12-19", b"ok\n", 1);
