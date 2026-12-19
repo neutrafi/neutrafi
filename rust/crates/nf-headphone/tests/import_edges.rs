@@ -28,9 +28,11 @@ fn import(text: &str) -> Result<nf_profile::HeadphoneCorrection, ImportError> {
     import_text(text, "Model", "model.txt", SHA)
 }
 
-/// A fresh directory for this test binary, removed and recreated on each run.
-fn scratch_dir() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nf-headphone-edges-{}", std::process::id()));
+/// A fresh directory for one test, removed and recreated on each run. Tests
+/// run in parallel, so each needs its own.
+fn scratch_dir(test: &str) -> PathBuf {
+    let dir =
+        std::env::temp_dir().join(format!("nf-headphone-edges-{}-{test}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("scratch dir");
     dir
@@ -133,7 +135,7 @@ fn import_text_refuses_blank_labels() {
 
 #[test]
 fn import_file_reads_the_exact_bytes_and_keeps_only_the_file_name() {
-    let dir = scratch_dir();
+    let dir = scratch_dir("import_file_reads_the_exact_bytes_and_keeps_only_the_file_name");
     let path = dir.join("headphone.txt");
     let bytes = b"Filter 1: ON PK Fc 1000 Hz Gain -2 dB Q 1\n";
     std::fs::write(&path, bytes).expect("write");
@@ -144,7 +146,7 @@ fn import_file_reads_the_exact_bytes_and_keeps_only_the_file_name() {
 
 #[test]
 fn import_file_reports_non_utf8_and_missing_files() {
-    let dir = scratch_dir();
+    let dir = scratch_dir("import_file_reports_non_utf8_and_missing_files");
     let path = dir.join("binary.txt");
     std::fs::write(&path, [0xff_u8, 0xfe, 0x00]).expect("write");
     assert!(matches!(
