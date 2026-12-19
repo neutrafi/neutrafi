@@ -50,39 +50,14 @@ use backend::{CorrectionEventSink, DesktopRemoteBackend, VolumeEventSink};
 #[tauri::command]
 pub async fn remote_enable(
     app: AppHandle,
-    store: State<'_, ProfileStore>,
-    state: State<'_, AppState>,
     remember: Option<bool>,
 ) -> Result<RemoteStatus, RemoteError> {
     if remember.unwrap_or(false) {
         set_remote_preference(&app, true)?;
     }
+    sync_remote_config(&app, true).await?;
     let manager = manager(&app)?;
-    if let Some(server) = manager.current() {
-        manager.set_error(None);
-        return status_for(Some(server), &manager, &app);
-    }
-
-    let store = store.inner().clone();
-    let correction = Arc::clone(&state.correction);
-    let config = server_config_for_launch(
-        true,
-        manager.data_dir.clone(),
-        computer_name(),
-        app.package_info().version.to_string(),
-    )
-    .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
-    match start_server(&app, &manager, config, store, correction).await {
-        Ok(server) => {
-            manager.replace(Some(server.clone()));
-            manager.set_error(None);
-            status_for(Some(server), &manager, &app)
-        }
-        Err(error) => {
-            manager.set_error(Some(error.message.clone()));
-            Err(error)
-        }
-    }
+    status_for(manager.current(), &manager, &app)
 }
 
 #[tauri::command]

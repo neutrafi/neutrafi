@@ -83,9 +83,16 @@ impl RemoteError {
     }
 }
 
+/// Error code for a Remote start that found no local network yet; it is retried.
+pub(crate) const NO_NETWORK_CODE: &str = "remote.no_network";
+
 impl From<ServerError> for RemoteError {
     fn from(error: ServerError) -> Self {
-        Self::new("remote", error.to_string())
+        let code = match error {
+            ServerError::NoLocalNetwork => NO_NETWORK_CODE,
+            _ => "remote",
+        };
+        Self::new(code, error.to_string())
     }
 }
 

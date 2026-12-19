@@ -31,7 +31,7 @@ pub(crate) fn status_for(
         })
     } else {
         Ok(RemoteStatus {
-            enabled: false,
+            enabled: manager.waiting(),
             running: false,
             desktop_name: computer_name(),
             pin: None,

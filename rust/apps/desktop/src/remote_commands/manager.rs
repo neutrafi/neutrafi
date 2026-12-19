@@ -3,10 +3,12 @@ use super::{
     CorrectionEventSink, CorrectionSnapshot, DesktopRemoteBackend, Emitter, KeptTracking, Manager,
     MicStreamChunk, Mutex, NoticeSink, OnceLock, PathBuf, ProfileStore, RemoteActionNotice,
     RemoteError, RemoteServer, RemoteServerConfig, SurveyEvent, SurveyHub, TrackingNotice,
-    TrackingWorker, VolumeChange, VolumeEventSink, CORRECTION_EVENT, TRACKING_EVENT, VOLUME_EVENT,
+    TrackingWorker, VolumeChange, VolumeEventSink, CORRECTION_EVENT, NO_NETWORK_CODE,
+    TRACKING_EVENT, VOLUME_EVENT,
 };
 #[cfg(target_os = "macos")]
 use neutrafi_desktop::survey_session::PlaybackReport;
+use std::sync::atomic::Ordering::SeqCst;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "macos")]
@@ -14,6 +16,19 @@ use std::time::Duration;
 
 /// Default remote data directory under the app-data folder.
 pub(super) const REMOTE_DIR: &str = "remote";
+
+/// Status line while Remote waits for the computer to get a local network.
+pub(super) const WAITING_FOR_NETWORK: &str =
+    "Waiting for a local network. Connect to Wi-Fi or Ethernet and Remote starts by itself.";
+
+/// Pause between start attempts while the Mac has no local network.
+const NETWORK_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Whether a failed start is tried again: only for a missing local network,
+/// and only while the wait that started it is still the current one.
+pub(super) fn should_retry_start(error: &RemoteError, still_waiting: bool) -> bool {
+    still_waiting && error.code == NO_NETWORK_CODE
+}
 
 /// Event the desktop UI receives when the phone picks an action on the
 /// remote view; the survey screen applies it as if clicked on the Mac.
@@ -35,6 +50,10 @@ pub(crate) struct RemoteManager {
     pub(super) on_action: Arc<dyn Fn(&RemoteActionNotice) + Send + Sync>,
     /// Why the listener could not start, shown in Settings > Remote devices.
     pub(super) start_error: Mutex<Option<String>>,
+    /// Id of the active wait for a local network; 0 when none runs.
+    network_wait: AtomicU64,
+    /// Last wait id handed out.
+    wait_seq: AtomicU64,
 }
 
 /// Live locating for the active phone survey: the click train, the phone's
@@ -120,6 +139,8 @@ impl RemoteManager {
                 let _ = action_app.emit(REMOTE_ACTION_EVENT, notice);
             }),
             start_error: Mutex::new(None),
+            network_wait: AtomicU64::new(0),
+            wait_seq: AtomicU64::new(0),
         }
     }
 
@@ -253,6 +274,31 @@ impl RemoteManager {
         if let Ok(mut slot) = self.server.lock() {
             *slot = server;
         }
+    }
+
+    /// Start waiting for a local network; the id names this wait.
+    fn begin_wait(&self) -> u64 {
+        let id = self.wait_seq.fetch_add(1, SeqCst) + 1;
+        self.network_wait.store(id, SeqCst);
+        id
+    }
+
+    pub(super) fn waiting(&self) -> bool {
+        self.network_wait.load(SeqCst) != 0
+    }
+
+    fn still_waiting(&self, id: u64) -> bool {
+        self.network_wait.load(SeqCst) == id
+    }
+
+    /// Clear the wait only if it is still `id`.
+    fn end_wait(&self, id: u64) {
+        let _ = self.network_wait.compare_exchange(id, 0, SeqCst, SeqCst);
+    }
+
+    /// Stop any wait for a local network.
+    pub(super) fn cancel_wait(&self) {
+        self.network_wait.store(0, SeqCst);
     }
 }
 
@@ -427,6 +473,7 @@ pub(crate) async fn start_server(
 }
 
 pub(super) fn stop_remote(manager: &RemoteManager) {
+    manager.cancel_wait();
     manager.stop_tracking();
     if let Some(server) = manager.current() {
         server.shutdown();
@@ -485,6 +532,17 @@ pub(super) async fn sync_remote_config(app: &AppHandle, enabled: bool) -> Result
         stop_remote(&manager);
         return Ok(());
     }
+    match start_listener(app, &manager).await {
+        Err(error) if error.code == NO_NETWORK_CODE => {
+            wait_for_network(app, &manager);
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+/// Start the listener unless it runs. A failure sets the status line.
+async fn start_listener(app: &AppHandle, manager: &Arc<RemoteManager>) -> Result<(), RemoteError> {
     if manager.current().is_some() {
         manager.set_error(None);
         return Ok(());
@@ -504,17 +562,45 @@ pub(super) async fn sync_remote_config(app: &AppHandle, enabled: bool) -> Result
         app.package_info().version.to_string(),
     )
     .ok_or_else(|| RemoteError::new("remote.config", "Remote is off."))?;
-    match start_server(app, &manager, config, store, correction).await {
+    match start_server(app, manager, config, store, correction).await {
         Ok(server) => {
             manager.replace(Some(server));
             manager.set_error(None);
+            manager.cancel_wait();
             Ok(())
         }
         Err(error) => {
-            manager.set_error(Some(error.message.clone()));
+            let message = if error.code == NO_NETWORK_CODE {
+                WAITING_FOR_NETWORK.to_string()
+            } else {
+                error.message.clone()
+            };
+            manager.set_error(Some(message));
             Err(error)
         }
     }
+}
+
+/// Retry the start every 10 seconds until it works, Remote is switched off
+/// (which cancels the wait) or the app quits.
+fn wait_for_network(app: &AppHandle, manager: &Arc<RemoteManager>) {
+    let id = manager.begin_wait();
+    let app = app.clone();
+    let manager = Arc::clone(manager);
+    // A thread, not a runtime task: the sleep must not hold a runtime worker.
+    std::thread::spawn(move || loop {
+        std::thread::sleep(NETWORK_RETRY);
+        if !manager.still_waiting(id) {
+            return;
+        }
+        let result = tauri::async_runtime::block_on(start_listener(&app, &manager));
+        let retry =
+            matches!(&result, Err(error) if should_retry_start(error, manager.still_waiting(id)));
+        if !retry {
+            manager.end_wait(id);
+            return;
+        }
+    });
 }
 
 /// Sends each notice to the desktop UI and each dot to the phone.
