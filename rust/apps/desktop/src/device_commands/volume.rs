@@ -101,6 +101,23 @@ pub(crate) fn save_media_keys_prompted_build(
     Ok(())
 }
 
+/// Whether the Close-to-tray notice was shown. Unreadable state gives `false`.
+pub(crate) fn tray_close_notice_shown(app: &AppHandle) -> bool {
+    device_settings_path(app)
+        .ok()
+        .and_then(|path| DeviceSettings::load(&path).ok())
+        .is_some_and(|settings| settings.tray_close_notice_shown)
+}
+
+pub(crate) fn save_tray_close_notice_shown(app: &AppHandle) -> Result<(), CommandError> {
+    let path = device_settings_path(app)?;
+    let _guard = settings_guard();
+    let mut settings = DeviceSettings::load(&path)?;
+    settings.tray_close_notice_shown = true;
+    settings.save(&path)?;
+    Ok(())
+}
+
 /// The login item value Neutrafi last applied. Unreadable state gives `None`.
 pub(crate) fn launch_at_login_applied(app: &AppHandle) -> Option<bool> {
     device_settings_path(app)

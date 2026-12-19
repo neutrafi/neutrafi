@@ -63,6 +63,9 @@ pub(super) struct DeviceSettings {
     /// the system settings must not get it switched on again at each start.
     #[serde(default)]
     pub(super) launch_at_login_applied: Option<bool>,
+    /// The first Close has explained that Neutrafi keeps running in the tray.
+    #[serde(default)]
+    pub(super) tray_close_notice_shown: bool,
 }
 
 fn unity_level() -> f32 {
@@ -80,6 +83,7 @@ impl Default for DeviceSettings {
             software_volume: unity_level(),
             media_keys_prompted_build: None,
             launch_at_login_applied: None,
+            tray_close_notice_shown: false,
         }
     }
 }

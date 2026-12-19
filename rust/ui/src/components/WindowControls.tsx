@@ -13,10 +13,6 @@ import {
 import { getWindowChromeState, subscribeWindowChrome } from '@/lib/windowChromeApi'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
-import { readPref, writePref } from '@/lib/uiPrefs'
-
-/** Set once the person has seen the notice that Close keeps Neutrafi in the tray. */
-export const TRAY_NOTICE_KEY = 'neutrafi.trayNotice.v1'
 
 function labelFor(kind: WindowButtonId, maximized: boolean): string {
   if (kind === 'maximize') return maximized ? 'Restore' : 'Maximize'
@@ -188,6 +184,28 @@ export function WindowControls() {
     }
   }, [frame, snapActive, chrome])
 
+  // Close hides the window in the desktop, which asks for this notice the
+  // first time. Answering it is what the desktop waits for.
+  useEffect(() => {
+    if (!isTauri) return
+    let disposed = false
+    let unlisten: (() => void) | null = null
+    void subscribe<null>('window://close-notice', () => {
+      if (disposed) return
+      void call('tray_close_notice_seen').catch(() => {})
+      setTrayNoticeOpen(true)
+    })
+      .then((off) => {
+        if (disposed) off()
+        else unlisten = off
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+      unlisten?.()
+    }
+  }, [])
+
   useEffect(() => {
     if (!snapActive) return
     let disposed = false
@@ -239,8 +257,38 @@ export function WindowControls() {
     }
   }, [frame, chrome, maximized, focused])
 
-  if (!frame || !chrome || frame === 'mac' || chrome.title_bar !== 'neutrafi') return null
-  if (chrome.left.length === 0 && chrome.right.length === 0) return null
+  const acceptTrayNotice = () => {
+    setTrayNoticeOpen(false)
+    void call('tray_close_notice_accept').catch(() => {})
+  }
+
+  // macOS calls the tray the menu bar.
+  const place = frame === 'mac' ? 'menu bar' : 'tray'
+  const trayNotice = trayNoticeOpen ? (
+    <AccessibleDialog
+      title={`Neutrafi keeps running in the ${place}`}
+      description={`Closing the window hides Neutrafi to the ${place}.`}
+      onClose={() => setTrayNoticeOpen(false)}
+      testId="tray-notice"
+      widthClass="max-w-[440px]"
+      closeLabel="Close tray notice"
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => setTrayNoticeOpen(false)}>
+            Cancel
+          </Button>
+          <Button onClick={acceptTrayNotice}>Hide to {place}</Button>
+        </>
+      }
+    >
+      <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+        Open it again or quit it from the Neutrafi icon in the {place}.
+      </p>
+    </AccessibleDialog>
+  ) : null
+
+  if (!frame || !chrome || frame === 'mac' || chrome.title_bar !== 'neutrafi') return trayNotice
+  if (chrome.left.length === 0 && chrome.right.length === 0) return trayNotice
 
   const act = (kind: WindowButtonId) => {
     if (!isTauri) return
@@ -261,15 +309,8 @@ export function WindowControls() {
         .catch(() => {})
       return
     }
-    // Close hides to the tray (tray/mod.rs); the first time, say so first.
-    if (readPref<boolean>(TRAY_NOTICE_KEY, false)) hideToTray()
-    else setTrayNoticeOpen(true)
-  }
-
-  const hideToTray = () => {
-    writePref(TRAY_NOTICE_KEY, true)
-    setTrayNoticeOpen(false)
-    void getCurrentWindow().close()
+    // Close hides to the tray (tray/popover.rs), which explains it the first time.
+    void windowApi.close()
   }
 
   const renderSide = (side: 'left' | 'right', buttons: WindowButtonId[]) => (
@@ -308,28 +349,7 @@ export function WindowControls() {
         {chrome.left.length > 0 && renderSide('left', chrome.left)}
         {chrome.right.length > 0 && renderSide('right', chrome.right)}
       </div>
-      {trayNoticeOpen && (
-        <AccessibleDialog
-          title="Neutrafi keeps running in the tray"
-          description="Closing the window hides Neutrafi to the system tray."
-          onClose={() => setTrayNoticeOpen(false)}
-          testId="tray-notice"
-          widthClass="max-w-[440px]"
-          closeLabel="Close tray notice"
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setTrayNoticeOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={hideToTray}>Hide to tray</Button>
-            </>
-          }
-        >
-          <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
-            Neutrafi keeps running in the tray. Quit is in the tray menu.
-          </p>
-        </AccessibleDialog>
-      )}
+      {trayNotice}
     </>
   )
 }

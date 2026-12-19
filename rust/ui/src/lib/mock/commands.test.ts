@@ -13,6 +13,9 @@ const UI = join(__dirname, '..', '..', '..')
 const EXEMPT: Record<string, string> = {
   window_chrome_state: 'desktop window frame; the preview reads ?frame= instead',
   snap_picker_set_rect: 'native Windows snap picker; the UI calls it only in Tauri',
+  capture_release_handles: 'frees desktop-side recordings; the browser preview keeps none',
+  tray_close_notice_seen: 'desktop tray notice; the browser preview has no tray',
+  tray_close_notice_accept: 'desktop tray notice; the browser preview has no tray',
 }
 
 /** Command names in `generate_handler![...]`, last path segment only. */

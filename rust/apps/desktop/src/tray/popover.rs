@@ -1,8 +1,8 @@
 use super::{
-    apply_profile, device_commands, geometry, open_main, popover_origin, AppHandle, CommandError,
-    Emitter, Instant, Manager, MouseButton, MouseButtonState, PhysicalPosition, PxRect, RunEvent,
-    Tray, TrayIconEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent, MAIN_WINDOW,
-    POPOVER_SHOWN_EVENT, POPOVER_SIZE, POPOVER_WINDOW, REOPEN_GUARD,
+    apply_profile, close_to_tray, device_commands, geometry, open_main, popover_origin, AppHandle,
+    CommandError, Emitter, Instant, Manager, MouseButton, MouseButtonState, PhysicalPosition,
+    PxRect, RunEvent, Tray, TrayIconEvent, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+    MAIN_WINDOW, POPOVER_SHOWN_EVENT, POPOVER_SIZE, POPOVER_WINDOW, REOPEN_GUARD,
 };
 #[cfg(target_os = "macos")]
 use super::{nf_panel_convert, nf_panel_show_key, nf_tray_accept_press};
@@ -204,7 +204,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             // close button keeps quitting.
             if app.try_state::<Tray>().is_some() {
                 api.prevent_close();
-                let _ = window.hide();
+                close_to_tray(app, window);
             }
         }
         (POPOVER_WINDOW, WindowEvent::Focused(false)) => hide_popover(app),

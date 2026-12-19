@@ -261,6 +261,7 @@ pub(crate) use volume::save_media_keys_prompted_build;
 pub(crate) use volume::save_software_volume;
 pub use volume::software_volume_get;
 pub use volume::software_volume_set;
+pub(crate) use volume::{save_tray_close_notice_shown, tray_close_notice_shown};
 
 pub(crate) const DEVICE_EVENT: &str = "device://changed";
 const APPS_EVENT: &str = "apps://changed";

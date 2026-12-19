@@ -4,8 +4,15 @@ import { WindowControls } from './WindowControls'
 
 const state = vi.hoisted(() => ({ isTauri: true }))
 
+const api = vi.hoisted(() => ({
+  call: vi.fn(async () => 0),
+  subscribe: vi.fn(async () => () => {}),
+}))
+
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  call: api.call,
+  subscribe: api.subscribe,
   get isTauri() {
     return state.isTauri
   },
@@ -69,6 +76,8 @@ describe('WindowControls', () => {
     windowApiMock.onFocusChanged.mockReset()
     windowApiMock.onFocusChanged.mockResolvedValue(() => {})
     getCurrentWindow.mockClear()
+    api.call.mockClear()
+    api.subscribe.mockClear()
     setup('win')
   })
 
@@ -244,29 +253,46 @@ describe('WindowControls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Maximize' }))
     expect(windowApiMock.toggleMaximize).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Hide to tray' }))
     expect(windowApiMock.close).toHaveBeenCalledTimes(1)
     expect(getCurrentWindow).toHaveBeenCalled()
   })
 
-  it('explains the tray once before Close hides the window, then hides at once', async () => {
-    window.localStorage.clear()
+  /** Fire the desktop's tray notice event, as a first Close does. */
+  async function desktopAsksForNotice() {
+    await waitFor(() =>
+      expect(api.subscribe).toHaveBeenCalledWith('window://close-notice', expect.any(Function)),
+    )
+    const calls = api.subscribe.mock.calls as unknown as Array<[string, () => void]>
+    const [, handler] = calls.find(([event]) => event === 'window://close-notice') ?? []
+    act(() => handler?.())
+  }
+
+  it('asks for the tray notice when the desktop reports a Close, then accepts or cancels it', async () => {
     await renderControls()
     const close = await screen.findByRole('button', { name: 'Close' })
     expect(close).toHaveAttribute('title', 'Close keeps Neutrafi running in the tray')
 
     fireEvent.click(close)
-    expect(screen.getByRole('dialog')).toHaveTextContent('Neutrafi keeps running in the tray')
-    expect(windowApiMock.close).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(windowApiMock.close).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Hide to tray' }))
     expect(windowApiMock.close).toHaveBeenCalledTimes(1)
+    await desktopAsksForNotice()
+    expect(screen.getByRole('dialog')).toHaveTextContent('Neutrafi keeps running in the tray')
+    expect(api.call).toHaveBeenCalledWith('tray_close_notice_seen')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(windowApiMock.close).toHaveBeenCalledTimes(2)
+    expect(api.call).not.toHaveBeenCalledWith('tray_close_notice_accept')
+
+    await desktopAsksForNotice()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide to tray' }))
+    expect(api.call).toHaveBeenCalledWith('tray_close_notice_accept')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('shows the notice on macOS, where the window has no in-app buttons, as the menu bar', async () => {
+    setup('mac')
+    render(<WindowControls />)
+    await desktopAsksForNotice()
+    expect(screen.getByRole('dialog')).toHaveTextContent('Neutrafi keeps running in the menu bar')
+    expect(screen.getByRole('button', { name: 'Hide to menu bar' })).toBeInTheDocument()
   })
 })

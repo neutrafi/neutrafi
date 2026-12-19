@@ -228,6 +228,8 @@ fn watch_appearance(app: &AppHandle, icon: &TrayIcon<Wry>) {
     MENU_BAR_DARK.store(dark.unwrap_or(false), Ordering::Relaxed);
 }
 
+mod close_notice;
+pub use close_notice::*;
 mod popover;
 pub use popover::*;
 
