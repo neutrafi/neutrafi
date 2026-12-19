@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getConfig } from '@/lib/configApi'
@@ -18,7 +18,7 @@ describe('RemoteDevices', () => {
 
     expect(await screen.findByText('Remote is off')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await user.click(screen.getByRole('switch', { name: 'Remote' }))
     expect(await screen.findByText('Remote is on')).toBeInTheDocument()
     expect(screen.queryByText(/LAN only · not listening/)).not.toBeInTheDocument()
 
@@ -37,10 +37,14 @@ describe('RemoteDevices', () => {
 
     expect(screen.getByText('Studio iPhone')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Forget Studio iPhone' }))
+    const confirm = await screen.findByTestId('remote-forget-confirm')
+    expect(confirm).toHaveTextContent('Forget Studio iPhone?')
+    expect(screen.getByText('Studio iPhone')).toBeInTheDocument()
+    await user.click(within(confirm).getByRole('button', { name: 'Forget phone' }))
     await waitFor(() => expect(screen.queryByText('Studio iPhone')).not.toBeInTheDocument())
     expect(screen.getByText(/No phones paired yet/)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await user.click(screen.getByRole('switch', { name: 'Remote' }))
     expect(await screen.findByText('Remote is off')).toBeInTheDocument()
     expect(screen.queryByTestId('phone-handoff-code')).not.toBeInTheDocument()
   })
@@ -67,11 +71,11 @@ describe('RemoteDevices', () => {
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(true))
     await user.click(screen.getByRole('button', { name: 'Done' }))
 
-    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await user.click(screen.getByRole('switch', { name: 'Remote' }))
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(false))
-    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await user.click(screen.getByRole('switch', { name: 'Remote' }))
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(true))
-    await user.click(screen.getByRole('switch', { name: 'Enable Remote' }))
+    await user.click(screen.getByRole('switch', { name: 'Remote' }))
     await waitFor(async () => expect((await getConfig()).config.remote.enabled).toBe(false))
   })
 

@@ -17,7 +17,7 @@ test('Remote devices is off by default and pairs in the browser mock', async ({ 
   await expect(page.getByTestId('settings-remote')).toBeVisible()
   await expect(page.getByText('Remote is off')).toBeVisible()
 
-  await page.getByRole('switch', { name: 'Enable Remote' }).click()
+  await page.getByRole('switch', { name: 'Remote' }).click()
   await expect(page.getByText('Remote is on')).toBeVisible()
 
   // The same pairing sheet the survey opens (F-08).

@@ -8,7 +8,7 @@ test('phone-pair', async ({ page }) => {
   await page.getByRole('button', { name: 'Remote devices' }).click()
   await expect(page.getByTestId('settings-remote')).toBeVisible()
   await expect(page.getByText('Remote is off')).toBeVisible()
-  const enable = page.getByRole('switch', { name: 'Enable Remote' })
+  const enable = page.getByRole('switch', { name: 'Remote' })
   await expect(enable).toBeEnabled()
 
   const sheet = page.getByTestId('phone-handoff-sheet')

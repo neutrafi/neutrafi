@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { PairingSheet } from '@/components/remote/PairingSheet'
@@ -34,6 +35,7 @@ export function RemoteDevices() {
   const [devices, setDevices] = useState<RemoteDevice[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [forgetting, setForgetting] = useState<RemoteDevice | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -66,7 +68,12 @@ export function RemoteDevices() {
       const nextDevices = await api.remoteDevicesList()
       setDevices(nextDevices.devices)
     } catch (toggleError) {
-      setError(errorMessage(toggleError))
+      if (next) {
+        // A failed start is shown by the status card beside the switch.
+        setStatus(await api.remoteStatus().catch(() => status))
+      } else {
+        setError(errorMessage(toggleError))
+      }
     } finally {
       setBusy(false)
     }
@@ -123,7 +130,7 @@ export function RemoteDevices() {
               checked={enabled}
               disabled={busy || status === null}
               onCheckedChange={(checked) => void toggleEnabled(checked)}
-              aria-label="Enable Remote"
+              aria-label="Remote"
             />
           </label>
         </div>
@@ -246,7 +253,7 @@ export function RemoteDevices() {
                   variant="outline"
                   size="xs"
                   disabled={busy}
-                  onClick={() => void revoke(device.id)}
+                  onClick={() => setForgetting(device)}
                   aria-label={`Forget ${device.label}`}
                 >
                   Forget
@@ -259,6 +266,32 @@ export function RemoteDevices() {
           A forgotten phone must pair again before it can connect.
         </p>
       </section>
+      {forgetting ? (
+        <AccessibleDialog
+          title={`Forget ${forgetting.label}?`}
+          description="It must pair again before it can connect."
+          onClose={() => setForgetting(null)}
+          testId="remote-forget-confirm"
+          widthClass="max-w-[440px]"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setForgetting(null)} data-autofocus>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  const id = forgetting.id
+                  setForgetting(null)
+                  void revoke(id)
+                }}
+              >
+                Forget phone
+              </Button>
+            </>
+          }
+        />
+      ) : null}
       {pairOpen ? <PairingSheet variant="pair" onClose={() => void closePairing()} /> : null}
     </div>
   )
