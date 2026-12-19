@@ -7,6 +7,7 @@
  */
 import React from 'react'
 import { Button, Screen } from '../components/ui'
+import { Notice, openAppSettings } from '../components/Notice'
 import {
   apply as applyAction,
   blindAnswer,
@@ -66,7 +67,7 @@ function ActionButtons({
   if (offers('start_capture')) {
     buttons.push({
       key: 'start_capture',
-      label: 'Capture',
+      label: 'Measure',
       variant: 'primary',
       run: () => onAction(startCapture(ref)),
     })
@@ -158,6 +159,10 @@ export function RemoteSurveyView({
   onAction,
   recording = false,
   captureProgress = 0,
+  notice = null,
+  onClearNotice,
+  micBlocked = false,
+  onLeave,
 }: {
   view: RemoteView
   position: PositionUpdate | null
@@ -166,6 +171,13 @@ export function RemoteSurveyView({
   recording?: boolean
   /** How far the recording is, 0–100. */
   captureProgress?: number
+  /** A message from the phone or the desktop, shown above the view. */
+  notice?: string | null
+  onClearNotice?: () => void
+  /** Microphone access was refused: offer Settings. */
+  micBlocked?: boolean
+  /** Leave this phone's part of the survey; always offered, even with no actions. */
+  onLeave?: () => void
 }) {
   const title = view.data.title ?? ''
   const bodyText = view.data.body
@@ -268,15 +280,32 @@ export function RemoteSurveyView({
   }
   return (
     <Screen contentStyle={{ gap: 14 }}>
+      {notice ? <Notice text={notice} onDismiss={onClearNotice ?? (() => undefined)} /> : null}
+      {micBlocked ? (
+        <Button label="Open Settings" variant="secondary" height={44} onPress={openAppSettings} />
+      ) : null}
       {body}
       <ActionButtons view={view} onAction={onAction} />
+      {onLeave ? (
+        <Button label="Leave survey" variant="secondary" height={48} onPress={onLeave} />
+      ) : null}
     </Screen>
   )
 }
 
 /** The calibration tab while the desktop drives a survey through `remote_view`. */
 export function RemoteSurveyScreen() {
-  const { remoteView, remotePosition, sendRemoteAction, surveyView, captureProgress } = useApp()
+  const {
+    remoteView,
+    remotePosition,
+    sendRemoteAction,
+    surveyView,
+    captureProgress,
+    notice,
+    clearNotice,
+    micBlocked,
+    leaveSurvey,
+  } = useApp()
   if (!remoteView) return null
   return (
     <RemoteSurveyView
@@ -285,6 +314,10 @@ export function RemoteSurveyScreen() {
       onAction={sendRemoteAction}
       recording={surveyView === 'capturing'}
       captureProgress={captureProgress}
+      notice={notice}
+      onClearNotice={clearNotice}
+      micBlocked={micBlocked}
+      onLeave={leaveSurvey}
     />
   )
 }
