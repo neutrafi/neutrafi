@@ -1,0 +1,379 @@
+use super::{
+    profile_not_available, volume_control, AppHandle, Arc, BackendError, CaptureOutcome,
+    CapturedPoint, CorrectionControl, CorrectionSnapshot, DeviceBackend, DeviceError,
+    MicStreamChunk, Mutex, OutputInfo, ProfileKind, ProfileList, ProfileStore, RemoteActionId,
+    RemoteActionNotice, RemoteBackend, RemoteProfileSummary, RemoteState, StoreError, SurveyHub,
+    SurveyRole, SurveySession, Value, VolumeChange, MANAGER, MAX_STATE_OUTPUTS,
+};
+
+/// Sink used to forward a live Correction snapshot to the desktop UI.
+pub(super) type CorrectionEventSink = Arc<dyn Fn(&CorrectionSnapshot) + Send + Sync>;
+
+/// Sink for the follow-up to a phone volume or mute change on the desktop.
+pub(super) type VolumeEventSink = Arc<dyn Fn(&VolumeChange) + Send + Sync>;
+
+/// Backend implementation over the profile store and the live desktop
+/// controls.
+///
+/// Volume and mute go through [`volume_control`], the same path as the volume
+/// keys and the tray: the output's own volume and mute when the device allows
+/// it, otherwise Neutrafi's software volume. Correction is the same
+/// [`CorrectionControl`] the desktop UI drives, so phone commands update the
+/// live stage, publish a new bank and emit the desktop's correction event.
+#[derive(Clone)]
+pub(super) struct DesktopRemoteBackend {
+    /// Present in the desktop app so `switch_output` can use the Outputs page
+    /// path and its profile, fallback and saved-output rules.
+    pub(super) app: Option<AppHandle>,
+    pub(super) store: ProfileStore,
+    pub(super) surveys: Arc<SurveyHub>,
+    pub(super) correction: Arc<Mutex<CorrectionControl>>,
+    pub(super) events: Option<CorrectionEventSink>,
+    pub(super) devices: &'static dyn DeviceBackend,
+    pub(super) volume_events: Option<VolumeEventSink>,
+}
+
+impl DesktopRemoteBackend {
+    pub(super) fn new(
+        app: Option<AppHandle>,
+        store: ProfileStore,
+        surveys: Arc<SurveyHub>,
+        correction: Arc<Mutex<CorrectionControl>>,
+        events: Option<CorrectionEventSink>,
+        devices: &'static dyn DeviceBackend,
+        volume_events: Option<VolumeEventSink>,
+    ) -> Self {
+        Self {
+            app,
+            store,
+            surveys,
+            correction,
+            events,
+            devices,
+            volume_events,
+        }
+    }
+
+    pub(super) fn volume_changed(
+        &self,
+        result: Result<VolumeChange, DeviceError>,
+    ) -> Result<(), BackendError> {
+        let change = result.map_err(|error| {
+            BackendError::not_available(format!("The desktop could not change the volume: {error}"))
+        })?;
+        if let Some(events) = &self.volume_events {
+            events(&change);
+        }
+        Ok(())
+    }
+
+    /// One output as the phone shows it. None when it falls outside the
+    /// protocol's ranges, since an invalid `state` cannot be sent.
+    pub(super) fn output_from_device(device: &nf_devices::AudioDevice) -> Option<OutputInfo> {
+        let output = OutputInfo {
+            sample_rate_hz: device.nominal_sample_rate.round() as u32,
+            channels: u16::try_from(device.output_channels).ok()?,
+            device_id: device.uid.clone(),
+            name: device.name.clone(),
+        };
+        let fits = (1..=256).contains(&output.device_id.len())
+            && (1..=128).contains(&output.name.len())
+            && (8_000..=384_000).contains(&output.sample_rate_hz)
+            && (1..=32).contains(&output.channels);
+        fits.then_some(output)
+    }
+
+    /// The default output as the phone shows it. Absent when there is none or
+    /// it falls outside the protocol's ranges, since an invalid `state` cannot
+    /// be sent.
+    pub(super) fn output(&self) -> Option<OutputInfo> {
+        let uid = self.devices.default_output_uid().ok().flatten()?;
+        let device = self
+            .devices
+            .list_devices()
+            .ok()?
+            .into_iter()
+            .find(|device| device.uid == uid)?;
+        Self::output_from_device(&device)
+    }
+
+    /// Switchable outputs in the desktop's listing order. The Outputs page
+    /// hides inputs and non-stereo outputs; entries that do not fit the
+    /// protocol are left out and the list is capped at 32.
+    pub(super) fn outputs(&self) -> Vec<OutputInfo> {
+        let Ok(devices) = self.devices.list_devices() else {
+            return Vec::new();
+        };
+        devices
+            .iter()
+            .filter(|device| device.is_output() && device.alive && device.output_channels >= 2)
+            .filter_map(Self::output_from_device)
+            .take(MAX_STATE_OUTPUTS)
+            .collect()
+    }
+
+    pub(super) fn correction(
+        &self,
+    ) -> Result<std::sync::MutexGuard<'_, CorrectionControl>, BackendError> {
+        self.correction
+            .lock()
+            .map_err(|_| BackendError::internal("The desktop correction state is unavailable."))
+    }
+
+    pub(super) fn emit_correction(&self, snapshot: &CorrectionSnapshot) {
+        if let Some(events) = &self.events {
+            events(snapshot);
+        }
+    }
+
+    pub(super) fn store_error(error: StoreError) -> BackendError {
+        match error {
+            StoreError::NotFound(id) => profile_not_available(&id),
+            StoreError::InvalidId(id) => BackendError::new(
+                nf_remote_proto::ErrorCode::InvalidArgument,
+                format!("Invalid profile id `{id}`."),
+                false,
+            ),
+            other => BackendError::internal(other.to_string()),
+        }
+    }
+}
+
+impl RemoteBackend for DesktopRemoteBackend {
+    fn state(&self) -> RemoteState {
+        let list = self.store.list().unwrap_or(ProfileList {
+            profiles: Vec::new(),
+            active_id: None,
+        });
+        let volume = volume_control::current(self.devices, &self.correction);
+        // The live Correction stage is the source of truth, so the phone sees
+        // the same switch and A/B state as the desktop UI.
+        let (correction_enabled, bypassed, headroom_db) = self
+            .correction
+            .lock()
+            .ok()
+            .map(|control| {
+                let snapshot = control.snapshot();
+                (
+                    snapshot.settings.enabled,
+                    snapshot.bypassed,
+                    f64::from(snapshot.headroom_db),
+                )
+            })
+            .unwrap_or((false, false, 0.0));
+        RemoteState {
+            seq: 0,
+            // 0–100 on the wire, rounded to 0.01 so a phone value echoes back.
+            volume: (f64::from(volume.level) * 10_000.0).round() / 100.0,
+            mute: volume.muted,
+            correction_enabled,
+            bypassed,
+            active_profile_id: list.active_id.clone(),
+            profiles: list
+                .profiles
+                .iter()
+                .map(|profile| RemoteProfileSummary {
+                    id: profile.id.clone(),
+                    name: profile.name.clone(),
+                    kind: profile_kind(&profile.kind),
+                    correction_enabled: profile.kind != "flat",
+                })
+                .collect(),
+            output: self.output(),
+            outputs: Some(self.outputs()),
+            headroom_db,
+            survey: None,
+            updated_at: None,
+        }
+    }
+
+    fn set_volume(&self, volume: f64) -> Result<(), BackendError> {
+        let level = (volume / 100.0).clamp(0.0, 1.0) as f32;
+        self.volume_changed(volume_control::set_level(
+            self.devices,
+            &self.correction,
+            level,
+        ))
+    }
+
+    fn set_mute(&self, mute: bool) -> Result<(), BackendError> {
+        self.volume_changed(volume_control::set_muted(
+            self.devices,
+            &self.correction,
+            mute,
+        ))
+    }
+
+    fn set_correction(&self, enabled: bool) -> Result<(), BackendError> {
+        // Bypass is intentionally independent: disabling Correction while a
+        // hold is active leaves `bypassed` true until release. This is the
+        // same path as the desktop command, so the live bank is republished.
+        let snapshot = {
+            let mut control = self.correction()?;
+            let mut settings = control.snapshot().settings;
+            settings.enabled = enabled;
+            control
+                .set_settings(settings)
+                .map_err(BackendError::internal)?
+        };
+        self.emit_correction(&snapshot);
+        Ok(())
+    }
+
+    fn bypass_hold(&self) -> Result<(), BackendError> {
+        let snapshot = {
+            let mut control = self.correction()?;
+            let enabled = control.snapshot().settings.enabled;
+            if !enabled {
+                // Product rule: no correction to compare, so this is a no-op.
+                return Ok(());
+            }
+            control.set_bypass(true)
+        };
+        self.emit_correction(&snapshot);
+        Ok(())
+    }
+
+    fn bypass_release(&self) -> Result<(), BackendError> {
+        let snapshot = {
+            let mut control = self.correction()?;
+            control.set_bypass(false)
+        };
+        self.emit_correction(&snapshot);
+        Ok(())
+    }
+
+    fn switch_profile(&self, profile_id: &str) -> Result<(), BackendError> {
+        // `activate` both validates the id and returns the document, so the
+        // same profile the store points at is applied to the live stage.
+        let profile = self.store.activate(profile_id).map_err(Self::store_error)?;
+        let snapshot = {
+            let mut control = self.correction()?;
+            control
+                .apply_profile(&profile)
+                .map_err(BackendError::internal)?
+        };
+        self.emit_correction(&snapshot);
+        Ok(())
+    }
+
+    fn switch_output(&self, device_id: &str) -> Result<(), BackendError> {
+        let app = self.app.as_ref().ok_or_else(|| {
+            BackendError::not_available("This desktop cannot switch outputs in this session.")
+        })?;
+        // Same path as picking an output in the Outputs page: the profile
+        // bound to the device, saved last choice and fallback rules apply.
+        crate::device_commands::select_output_blocking(
+            app,
+            self.store.clone(),
+            device_id.to_string(),
+        )
+        .map(|_| ())
+        .map_err(|error| {
+            if error.code == "outputs.device_not_found" || error.code == "outputs.device_missing" {
+                return nf_remote_server::output_not_available(device_id);
+            }
+            let mut unavailable = BackendError::not_available(error.message);
+            unavailable.details = Some(serde_json::json!({ "deviceId": device_id }));
+            unavailable
+        })
+    }
+
+    fn accept_phone_log(&self, text: &str) -> Result<(), BackendError> {
+        let dir = crate::logging::log_dir_from(&|key| std::env::var(key).ok());
+        crate::logging::write_phone_log(
+            &dir,
+            text,
+            &crate::redact::Redactor::from_environment(),
+            std::time::SystemTime::now(),
+        )
+        .map(|_| ())
+        .map_err(|error| {
+            tracing::warn!(%error, "could not save the phone log");
+            BackendError::not_available("The desktop could not save the phone log.")
+        })
+    }
+
+    fn join_survey(
+        &self,
+        device_id: &str,
+        survey_id: Option<&str>,
+        role: SurveyRole,
+    ) -> Result<SurveySession, BackendError> {
+        self.surveys.join(device_id, survey_id, role)
+    }
+
+    fn resume_hint(&self, device_id: &str) -> Option<nf_remote_proto::SurveyResume> {
+        self.surveys.resume_hint(device_id)
+    }
+
+    fn capture_ready(&self, survey_id: &str, point_id: &str) -> Result<(), BackendError> {
+        self.surveys.capture_ready(survey_id, point_id)
+    }
+
+    fn capture_complete(&self, capture: CapturedPoint) -> Result<CaptureOutcome, BackendError> {
+        self.surveys.capture_complete(capture)
+    }
+
+    fn phone_left(&self, survey_id: &str) {
+        self.surveys.phone_left(survey_id);
+    }
+
+    fn mic_stream_chunk(&self, chunk: MicStreamChunk) {
+        if let Some(manager) = MANAGER.get() {
+            manager.tracking_chunk(chunk);
+        }
+    }
+
+    fn remote_action(
+        &self,
+        survey_id: &str,
+        action: RemoteActionId,
+        value: Option<&Value>,
+    ) -> Result<(), BackendError> {
+        let manager = MANAGER
+            .get()
+            .ok_or_else(|| BackendError::not_available("The survey is not open on the desktop."))?;
+        (manager.on_action)(&RemoteActionNotice {
+            survey_id: survey_id.to_string(),
+            action,
+            value: value.cloned(),
+        });
+        Ok(())
+    }
+
+    fn mic_stream_ended(&self, survey_id: &str, stream_no: u32, reason: &str) {
+        if let Some(manager) = MANAGER.get() {
+            if let Some(session) = manager.take_tracking(Some((survey_id, stream_no))) {
+                // Joining the worker and the click thread can take a moment;
+                // keep it off the connection task.
+                let reason = reason.to_string();
+                let manager = Arc::clone(manager);
+                std::thread::spawn(move || {
+                    #[cfg(target_os = "macos")]
+                    {
+                        let key = (session.survey_id.clone(), session.channels);
+                        if let Some(kept) = session.end_keeping(&reason) {
+                            if let Ok(mut slot) = manager.kept_tracking.lock() {
+                                *slot = Some((key.0, key.1, kept));
+                            }
+                        }
+                    }
+                    #[cfg(not(target_os = "macos"))]
+                    {
+                        let _ = &manager;
+                        session.end(&reason);
+                    }
+                });
+            }
+        }
+    }
+}
+
+pub(super) fn profile_kind(kind: &str) -> ProfileKind {
+    match kind {
+        "room" => ProfileKind::Speaker,
+        "headphone" => ProfileKind::Headphone,
+        _ => ProfileKind::None,
+    }
+}

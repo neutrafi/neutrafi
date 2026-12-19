@@ -1,0 +1,108 @@
+use super::{
+    AppHandle, Arc, RemoteError, RemoteManager, RemotePairing, RemoteServer, RemoteStatus,
+    RemoteSurveyStatus,
+};
+
+pub(crate) fn status_for(
+    server: Option<Arc<RemoteServer>>,
+    manager: &RemoteManager,
+    _app: &AppHandle,
+) -> Result<RemoteStatus, RemoteError> {
+    let error = manager.error();
+    if let Some(server) = server {
+        let info = server.info();
+        let pairing = server
+            .pairing_status()
+            .map(|ticket| pairing_view(&server, ticket));
+        let live = server.live_connections();
+        Ok(RemoteStatus {
+            enabled: true,
+            running: true,
+            desktop_name: info.desktop_name,
+            pin: Some(info.pin),
+            port: Some(info.local_addr.port()),
+            host: Some(info.advertised_host),
+            path: Some(info.path),
+            mdns: info.advertised,
+            pairing,
+            connected_phones: live.connections,
+            connected_device_ids: live.device_ids,
+            error,
+        })
+    } else {
+        Ok(RemoteStatus {
+            enabled: false,
+            running: false,
+            desktop_name: computer_name(),
+            pin: None,
+            port: None,
+            host: None,
+            path: None,
+            mdns: false,
+            pairing: None,
+            connected_phones: 0,
+            connected_device_ids: Vec::new(),
+            error,
+        })
+    }
+}
+
+pub(super) fn survey_status_for(
+    manager: &RemoteManager,
+    app: &AppHandle,
+) -> Result<RemoteSurveyStatus, RemoteError> {
+    let (pairing, remote) = match manager.current() {
+        Some(server) => {
+            let pairing = server
+                .pairing_status()
+                .map(|ticket| pairing_view(&server, ticket));
+            (pairing, status_for(Some(server), manager, app)?)
+        }
+        None => (None, status_for(None, manager, app)?),
+    };
+    Ok(RemoteSurveyStatus {
+        active: manager.surveys.is_active(),
+        phone_connected: manager
+            .current()
+            .is_some_and(|server| server.joined_phones() > 0),
+        survey: manager.surveys.snapshot(),
+        pairing,
+        remote,
+    })
+}
+
+pub(super) fn pairing_view(
+    server: &RemoteServer,
+    ticket: nf_remote_server::PairingTicket,
+) -> RemotePairing {
+    RemotePairing {
+        uri: server.pairing_uri(&ticket),
+        code: ticket.code,
+        expires_at_ms: ticket.expires_at_ms,
+        expires_in_sec: ticket.expires_in_sec,
+    }
+}
+
+/// The computer's name as the phone and mDNS advertise it, within the
+/// protocol's 128-character desktop name limit. Falls back to Neutrafi.
+pub(crate) fn computer_name_from(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Neutrafi".to_string();
+    }
+    let mut end = trimmed.len().min(128);
+    while end > 0 && !trimmed.is_char_boundary(end) {
+        end -= 1;
+    }
+    let fitted = trimmed[..end].trim();
+    if fitted.is_empty() {
+        "Neutrafi".to_string()
+    } else {
+        fitted.to_string()
+    }
+}
+
+pub(crate) fn computer_name() -> String {
+    let raw = gethostname::gethostname().to_string_lossy().into_owned();
+    computer_name_from(&raw)
+}
