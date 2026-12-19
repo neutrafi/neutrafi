@@ -4,8 +4,52 @@ use super::{
     Instant, OutputCommand, Parser, Path, PathBuf, ProfileCommand, Query, StateArg, Subcommand,
     Value, VolumeCommand,
 };
+use serde_json::json;
 
 pub(super) const START_TIMEOUT: Duration = Duration::from_secs(10);
+/// Exit code when the app is not running, so scripts can tell it apart from a failed action.
+pub(super) const EXIT_NOT_RUNNING: i32 = 3;
+pub(super) const CODE_NOT_RUNNING: &str = "not_running";
+/// The app's answer when the person keeps it open at the quit confirmation.
+const CODE_CANCELLED: &str = "cancelled";
+
+/// A failed CLI request. `code` is stable for `--json` callers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CliError {
+    pub(crate) code: String,
+    pub(crate) message: String,
+}
+
+impl CliError {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+
+    pub(super) fn not_running() -> Self {
+        Self::new(CODE_NOT_RUNNING, "Neutrafi is not running.")
+    }
+
+    pub(super) fn exit_code(&self) -> i32 {
+        if self.code == CODE_NOT_RUNNING {
+            EXIT_NOT_RUNNING
+        } else {
+            1
+        }
+    }
+}
+
+impl From<ClientError> for CliError {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Remote { code, message } => Self { code, message },
+            ClientError::Unavailable(_) => Self::not_running(),
+            other => Self::new("control_error", other.to_string()),
+        }
+    }
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -21,6 +65,8 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
     /// Print the running app's status.
+    ///
+    /// Does not start Neutrafi; exits with code 3 if it is not running.
     Status {
         #[arg(long)]
         json: bool,
@@ -36,9 +82,21 @@ pub(crate) enum Command {
         command: VolumeCommand,
     },
     /// Mute or unmute the active output.
-    Mute { action: StateArg },
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Mute {
+        action: StateArg,
+        #[arg(long)]
+        json: bool,
+    },
     /// Turn Correction on, off or toggle it.
-    Correction { action: StateArg },
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Correction {
+        action: StateArg,
+        #[arg(long)]
+        json: bool,
+    },
     /// List or activate Profiles.
     Profile {
         #[command(subcommand)]
@@ -50,8 +108,13 @@ pub(crate) enum Command {
         command: AppCommand,
     },
     /// Show the running app's main window.
+    ///
+    /// Starts Neutrafi if it is not running.
     Open,
     /// Quit the running app.
+    ///
+    /// Does not start Neutrafi; exits with code 3 if it is not running. While a
+    /// survey is running the app asks first: exits 1 with "cancelled" if you keep it open.
     Quit,
     /// Offline EQ and Profile file tools.
     Tools {
@@ -75,39 +138,53 @@ impl Request {
 }
 
 impl Command {
+    /// Whether `--json` was given. Commands without the flag print plain text.
+    pub(super) fn json(&self) -> bool {
+        match self {
+            Command::Status { json }
+            | Command::Mute { json, .. }
+            | Command::Correction { json, .. } => *json,
+            Command::Output { command } => command.json(),
+            Command::Volume { command } => command.json(),
+            Command::Profile { command } => command.json(),
+            Command::App { command } => command.json(),
+            Command::Open | Command::Quit | Command::Tools { .. } => false,
+        }
+    }
+
     /// Map a parsed command to its action. Queries, tools and anything that is
     /// not an action are refused; shortcuts share this grammar with the CLI.
     pub(super) fn into_action(self) -> Result<Action, String> {
         match self {
             Command::Output { command } => match command {
-                OutputCommand::Set { target } => Ok(Action::OutputSet { target }),
-                OutputCommand::Next => Ok(Action::OutputNext),
-                OutputCommand::Previous => Ok(Action::OutputPrevious),
+                OutputCommand::Set { target, .. } => Ok(Action::OutputSet { target }),
+                OutputCommand::Next { .. } => Ok(Action::OutputNext),
+                OutputCommand::Previous { .. } => Ok(Action::OutputPrevious),
                 OutputCommand::List { .. } => Err("queries are not actions".to_string()),
             },
             Command::Volume { command } => match command {
-                VolumeCommand::Set { percent } => Ok(Action::VolumeSet { percent }),
-                VolumeCommand::Up { step } => Ok(Action::VolumeUp { step }),
-                VolumeCommand::Down { step } => Ok(Action::VolumeDown { step }),
+                VolumeCommand::Set { percent, .. } => Ok(Action::VolumeSet { percent }),
+                VolumeCommand::Up { step, .. } => Ok(Action::VolumeUp { step }),
+                VolumeCommand::Down { step, .. } => Ok(Action::VolumeDown { step }),
                 VolumeCommand::Get { .. } => Err("queries are not actions".to_string()),
             },
-            Command::Mute { action } => Ok(match action {
+            Command::Mute { action, .. } => Ok(match action {
                 StateArg::On => Action::MuteOn,
                 StateArg::Off => Action::MuteOff,
                 StateArg::Toggle => Action::MuteToggle,
             }),
-            Command::Correction { action } => Ok(match action {
+            Command::Correction { action, .. } => Ok(match action {
                 StateArg::On => Action::CorrectionOn,
                 StateArg::Off => Action::CorrectionOff,
                 StateArg::Toggle => Action::CorrectionToggle,
             }),
             Command::Profile { command } => match command {
-                ProfileCommand::Use { target } => Ok(Action::ProfileUse { target }),
+                ProfileCommand::Use { target, .. } => Ok(Action::ProfileUse { target }),
                 ProfileCommand::List { .. } => Err("queries are not actions".to_string()),
             },
             Command::App { command } => match command {
-                AppCommand::Volume { app, percent } => Ok(Action::AppVolume { app, percent }),
-                AppCommand::Mute { app, action } => Ok(match action {
+                AppCommand::Volume { app, percent, .. } => Ok(Action::AppVolume { app, percent }),
+                AppCommand::Mute { app, action, .. } => Ok(match action {
                     StateArg::On => Action::AppMuteOn { app },
                     StateArg::Off => Action::AppMuteOff { app },
                     StateArg::Toggle => Action::AppMuteToggle { app },
@@ -124,80 +201,47 @@ impl Command {
 
 impl Cli {
     pub fn run(self) -> i32 {
+        let json = self.command.json();
         match self.command {
-            Command::Status { json } => emit_query(Query::Status, json, false, plain_status),
-            Command::Output { command } => match command {
-                OutputCommand::List { json } => {
-                    emit_query(Query::OutputList, json, true, plain_output_list)
-                }
-                command => run_cli_action(
-                    Command::Output { command }
-                        .into_action()
-                        .expect("action command"),
-                ),
-            },
-            Command::Volume { command } => match command {
-                VolumeCommand::Get { json } => volume_get(json),
-                command => run_cli_action(
-                    Command::Volume { command }
-                        .into_action()
-                        .expect("action command"),
-                ),
-            },
-            Command::Mute { action } => run_cli_action(
-                Command::Mute { action }
-                    .into_action()
-                    .expect("action command"),
-            ),
-            Command::Correction { action } => run_cli_action(
-                Command::Correction { action }
-                    .into_action()
-                    .expect("action command"),
-            ),
-            Command::Profile { command } => match command {
-                ProfileCommand::List { json } => {
-                    emit_query(Query::ProfileList, json, true, plain_profile_list)
-                }
-                command => run_cli_action(
-                    Command::Profile { command }
-                        .into_action()
-                        .expect("action command"),
-                ),
-            },
-            Command::App { command } => match command {
-                AppCommand::List { json } => emit_query(Query::AppList, json, true, plain_app_list),
-                command => run_cli_action(
-                    Command::App { command }
-                        .into_action()
-                        .expect("action command"),
-                ),
-            },
-            Command::Open => run_cli_action(Command::Open.into_action().expect("action command")),
-            Command::Quit => run_cli_action(Command::Quit.into_action().expect("action command")),
+            Command::Status { .. } => emit_query(Query::Status, json, false, plain_status),
+            Command::Output {
+                command: OutputCommand::List { .. },
+            } => emit_query(Query::OutputList, json, true, plain_output_list),
+            Command::Volume {
+                command: VolumeCommand::Get { .. },
+            } => volume_get(json),
+            Command::Profile {
+                command: ProfileCommand::List { .. },
+            } => emit_query(Query::ProfileList, json, true, plain_profile_list),
+            Command::App {
+                command: AppCommand::List { .. },
+            } => emit_query(Query::AppList, json, true, plain_app_list),
             Command::Tools { command } => match command.run() {
                 Ok(()) => 0,
                 Err(error) => fail(format!("{error:#}")),
             },
+            command => run_cli_action(command.into_action().expect("action command"), json),
         }
     }
 }
 
-pub(super) fn run_cli_action(action: Action) -> i32 {
-    match action {
-        Action::AppQuit => emit_action(action, false, |_| Ok(Vec::new())),
-        Action::WindowShow => emit_action(action, true, |_| Ok(Vec::new())),
-        action => {
-            let plain_action = action.clone();
-            emit_action(action, true, move |value| {
-                plain_action_change(&plain_action, value)
-            })
-        }
-    }
+pub(super) fn run_cli_action(action: Action, json: bool) -> i32 {
+    // `quit` never starts the app, so a stopped app is simply reported.
+    let allow_start = !matches!(action, Action::AppQuit);
+    let plain_action = action.clone();
+    emit_action(action, allow_start, json, move |value| {
+        plain_action_change(&plain_action, value)
+    })
 }
 
 pub(super) fn endpoint_path() -> Result<PathBuf, String> {
     control_ipc::default_socket_path()
         .ok_or_else(|| "the Neutrafi control endpoint is unavailable on this platform".to_string())
+}
+
+fn send_request(request: Request, allow_start: bool) -> Result<Value, CliError> {
+    let path = endpoint_path().map_err(|message| CliError::new("unsupported", message))?;
+    send_with_start(request, path, allow_start, START_TIMEOUT, &launch_hidden)
 }
 
 pub(super) fn send_with_start(
@@ -206,33 +250,35 @@ pub(super) fn send_with_start(
     allow_start: bool,
     timeout: Duration,
     launcher: &dyn Fn() -> Result<(), String>,
-) -> Result<Value, String> {
+) -> Result<Value, CliError> {
     match request.send_at(&path) {
         Ok(value) => Ok(value),
         Err(ClientError::Unavailable(_)) => {
             if !allow_start {
-                return Err("Neutrafi is not running.".to_string());
+                return Err(CliError::not_running());
             }
-            launcher()?;
+            launcher().map_err(|message| CliError::new("launch_failed", message))?;
             let deadline = Instant::now() + timeout;
             loop {
                 match request.send_at(&path) {
                     Ok(value) => return Ok(value),
                     Err(ClientError::Unavailable(error)) => {
                         if Instant::now() >= deadline {
-                            return Err(format!(
-                                "Neutrafi did not start within {} seconds (control socket `{}` is not ready: {error})",
-                                timeout.as_secs(),
-                                path.display()
+                            return Err(CliError::new(
+                                "start_timeout",
+                                format!(
+                                    "Neutrafi did not start within {} seconds ({error})",
+                                    timeout.as_secs()
+                                ),
                             ));
                         }
                         std::thread::sleep(Duration::from_millis(50));
                     }
-                    Err(error) => return Err(error.to_string()),
+                    Err(error) => return Err(error.into()),
                 }
             }
         }
-        Err(error) => Err(error.to_string()),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -258,96 +304,73 @@ pub(super) fn print_json(value: &Value) -> i32 {
     }
 }
 
+/// With `--json` a failure is a JSON object on stdout; the exit code still says it failed.
+pub(super) fn error_json(error: &CliError) -> Value {
+    json!({"error": {"code": error.code, "message": error.message}})
+}
+
+fn emit_error(error: &CliError, json: bool) -> i32 {
+    if json {
+        print_json(&error_json(error));
+    } else if error.code == CODE_CANCELLED {
+        eprintln!("cancelled");
+    } else {
+        eprintln!("error: {}", error.message);
+    }
+    error.exit_code()
+}
+
+fn emit(
+    result: Result<Value, CliError>,
+    json: bool,
+    plain: impl FnOnce(&Value) -> Result<Vec<String>, String>,
+) -> i32 {
+    match result {
+        Ok(value) if json => print_json(&value),
+        Ok(value) => match plain(&value) {
+            Ok(lines) => print_lines(lines),
+            Err(message) => fail(message),
+        },
+        Err(error) => emit_error(&error, json),
+    }
+}
+
 pub(super) fn emit_query(
     query: Query,
     json: bool,
     allow_start: bool,
     plain: impl FnOnce(&Value) -> Result<Vec<String>, String>,
 ) -> i32 {
-    let path = match endpoint_path() {
-        Ok(path) => path,
-        Err(message) => return fail(message),
-    };
-    match send_with_start(
-        Request::Query(query),
-        path,
-        allow_start,
-        START_TIMEOUT,
-        &launch_hidden,
-    ) {
-        Ok(value) => {
-            if json {
-                print_json(&value)
-            } else {
-                match plain(&value) {
-                    Ok(lines) => print_lines(lines),
-                    Err(message) => fail(message),
-                }
-            }
-        }
-        Err(message) => fail(message),
-    }
+    emit(
+        send_request(Request::Query(query), allow_start),
+        json,
+        plain,
+    )
 }
 
 pub(super) fn emit_action(
     action: Action,
     allow_start: bool,
+    json: bool,
     plain: impl FnOnce(&Value) -> Result<Vec<String>, String>,
 ) -> i32 {
-    let path = match endpoint_path() {
-        Ok(path) => path,
-        Err(message) => return fail(message),
-    };
-    match send_with_start(
-        Request::Action(action),
-        path,
-        allow_start,
-        START_TIMEOUT,
-        &launch_hidden,
-    ) {
-        Ok(value) => match plain(&value) {
-            Ok(lines) => print_lines(lines),
-            Err(message) => fail(message),
-        },
-        Err(message) => fail(message),
-    }
+    emit(
+        send_request(Request::Action(action), allow_start),
+        json,
+        plain,
+    )
 }
 
 pub(crate) fn volume_get(json: bool) -> i32 {
-    let path = match endpoint_path() {
-        Ok(path) => path,
-        Err(message) => return fail(message),
-    };
-    match send_with_start(
-        Request::Query(Query::Status),
-        path,
-        true,
-        START_TIMEOUT,
-        &launch_hidden,
-    ) {
-        Ok(value) => {
-            if json {
-                let mut object = value
-                    .get("volume")
-                    .and_then(Value::as_object)
-                    .cloned()
-                    .unwrap_or_default();
-                object.insert(
-                    "muted".to_string(),
-                    value.get("mute").cloned().unwrap_or(Value::Bool(false)),
-                );
-                print_json(&Value::Object(object))
-            } else {
-                let mut volume = value.get("volume").cloned().unwrap_or(Value::Null);
-                if let Some(object) = volume.as_object_mut() {
-                    object.insert(
-                        "muted".to_string(),
-                        value.get("mute").cloned().unwrap_or(Value::Bool(false)),
-                    );
-                }
-                print_lines(vec![volume_line(&volume)])
-            }
+    let result = send_request(Request::Query(Query::Status), true).map(|value| {
+        let mut volume = value.get("volume").cloned().unwrap_or(Value::Null);
+        if let Some(object) = volume.as_object_mut() {
+            object.insert(
+                "muted".to_string(),
+                value.get("mute").cloned().unwrap_or(Value::Bool(false)),
+            );
         }
-        Err(message) => fail(message),
-    }
+        volume
+    });
+    emit(result, json, |volume| Ok(vec![volume_line(volume)]))
 }

@@ -11,7 +11,7 @@ fn a_failed_launcher_is_reported_without_retrying() {
         &|| Err("launcher refused".to_string()),
     )
     .expect_err("launcher failed");
-    assert_eq!(error, "launcher refused");
+    assert_eq!(error.message, "launcher refused");
 }
 
 #[test]

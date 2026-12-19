@@ -67,7 +67,7 @@ fn app_actions_name_the_app_or_fall_back_to_the_target() {
     let empty = json!({});
     assert_eq!(
         plain_action_change(&volume, &empty).unwrap(),
-        vec!["spotify: volume set."]
+        vec!["spotify: volume 50%"]
     );
     assert_eq!(
         plain_action_change(&mute, &empty).unwrap(),
@@ -149,7 +149,7 @@ fn plain_status_marks_a_stopped_engine_and_missing_sections() {
     assert_eq!(lines[0], "Neutrafi unknown");
     assert_eq!(lines[1], "Output: none");
     assert_eq!(lines[3], "Mute: off");
-    assert_eq!(lines[4], "Correction: Not running");
+    assert_eq!(lines[4], "Correction: not running");
     assert_eq!(lines[6], "Engine: stopped - 0 Hz, 0 frames - idle");
 
     let empty = plain_status(&json!({})).unwrap();
@@ -254,11 +254,11 @@ fn plain_app_list_shows_levels_mute_and_the_unavailable_reason() {
 fn plain_app_change_uses_the_reported_name_and_level() {
     let value = json!({"app": {"name": "Spotify", "id": "sp", "level": 50}});
     assert_eq!(
-        plain_app_change(&value, "spotify", true).unwrap(),
+        plain_app_change(&value, "spotify", Some(50)).unwrap(),
         vec!["Spotify (sp): volume 50%"]
     );
     assert_eq!(
-        plain_app_change(&json!({}), "spotify", false).unwrap(),
+        plain_app_change(&json!({}), "spotify", None).unwrap(),
         vec!["spotify: mute changed."]
     );
 }

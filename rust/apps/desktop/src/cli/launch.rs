@@ -43,8 +43,7 @@ pub fn launch_hidden() -> Result<(), String> {
                 .map_err(|error| format!("could not start Neutrafi with open: {error}"))?;
             if !status.success() {
                 return Err(format!(
-                    "`/usr/bin/open` failed to start `{}` ({status})",
-                    bundle.display()
+                    "`/usr/bin/open` failed to start Neutrafi ({status})"
                 ));
             }
             return Ok(());

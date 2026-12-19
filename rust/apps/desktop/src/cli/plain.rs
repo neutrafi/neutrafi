@@ -13,9 +13,9 @@ pub(super) fn plain_action_change(action: &Action, value: &Value) -> Result<Vec<
             plain_correction_change(value)
         }
         Action::ProfileUse { .. } => plain_profile_change(value),
-        Action::AppVolume { app, .. } => plain_app_change(value, app, true),
+        Action::AppVolume { app, percent } => plain_app_change(value, app, Some(*percent)),
         Action::AppMuteOn { app } | Action::AppMuteOff { app } | Action::AppMuteToggle { app } => {
-            plain_app_change(value, app, false)
+            plain_app_change(value, app, None)
         }
         Action::WindowShow | Action::AppQuit => Ok(Vec::new()),
     }
@@ -77,7 +77,7 @@ pub(super) fn plain_status(value: &Value) -> Result<Vec<String>, String> {
                 return "off".to_string();
             }
             if !engine_running {
-                return "Not running".to_string();
+                return "not running".to_string();
             }
             let mut text = "on".to_string();
             if bypassed {
@@ -176,7 +176,7 @@ pub(super) fn plain_correction_change(value: &Value) -> Result<Vec<String>, Stri
         return Ok(vec!["Correction: off".to_string()]);
     }
     if !running {
-        return Ok(vec!["Correction: Not running".to_string()]);
+        return Ok(vec!["Correction: not running".to_string()]);
     }
     let mut text = "Correction: on".to_string();
     if bypassed {
@@ -249,21 +249,21 @@ pub(super) fn plain_app_list(value: &Value) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `requested` is the volume the person asked for, or `None` for a mute command.
 pub(super) fn plain_app_change(
     value: &Value,
     target: &str,
-    volume_command: bool,
+    requested: Option<u8>,
 ) -> Result<Vec<String>, String> {
     let Some(app) = value.get("app").and_then(Value::as_object) else {
-        return Ok(vec![if volume_command {
-            format!("{target}: volume set.")
-        } else {
-            format!("{target}: mute changed.")
+        return Ok(vec![match requested {
+            Some(percent) => format!("{target}: volume {percent}%"),
+            None => format!("{target}: mute changed."),
         }]);
     };
     let name = app.get("name").and_then(Value::as_str).unwrap_or(target);
     let id = app.get("id").and_then(Value::as_str).unwrap_or("");
-    if volume_command {
+    if requested.is_some() {
         let level = app.get("level").and_then(Value::as_u64).unwrap_or(0);
         Ok(vec![format!("{name} ({id}): volume {level}%")])
     } else {

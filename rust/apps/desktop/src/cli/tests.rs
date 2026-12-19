@@ -1,4 +1,5 @@
 mod args;
+mod json;
 mod plain;
 mod start;
 use super::plain::plain_correction_change;
@@ -19,19 +20,19 @@ pub(super) fn parses_every_cli_command() {
     assert!(matches!(
         parse(&["neutrafi", "output", "next"]).unwrap().command,
         Command::Output {
-            command: OutputCommand::Next
+            command: OutputCommand::Next { json: false }
         }
     ));
     assert!(matches!(
         parse(&["neutrafi", "output", "previous"]).unwrap().command,
         Command::Output {
-            command: OutputCommand::Previous
+            command: OutputCommand::Previous { json: false }
         }
     ));
     assert!(matches!(
         parse(&["neutrafi", "output", "set", "Desk DAC"]).unwrap().command,
         Command::Output {
-            command: OutputCommand::Set { ref target }
+            command: OutputCommand::Set { ref target, .. }
         } if target == "Desk DAC"
     ));
     assert!(matches!(
@@ -45,25 +46,26 @@ pub(super) fn parses_every_cli_command() {
     assert!(matches!(
         parse(&["neutrafi", "volume", "set", "42"]).unwrap().command,
         Command::Volume {
-            command: VolumeCommand::Set { percent: 42 }
+            command: VolumeCommand::Set { percent: 42, .. }
         }
     ));
     assert!(matches!(
         parse(&["neutrafi", "volume", "up"]).unwrap().command,
         Command::Volume {
-            command: VolumeCommand::Up { step: None }
+            command: VolumeCommand::Up { step: None, .. }
         }
     ));
     assert!(matches!(
         parse(&["neutrafi", "volume", "down", "5"]).unwrap().command,
         Command::Volume {
-            command: VolumeCommand::Down { step: Some(5) }
+            command: VolumeCommand::Down { step: Some(5), .. }
         }
     ));
     assert!(matches!(
         parse(&["neutrafi", "mute", "on"]).unwrap().command,
         Command::Mute {
-            action: StateArg::On
+            action: StateArg::On,
+            ..
         }
     ));
     assert!(matches!(
@@ -71,7 +73,8 @@ pub(super) fn parses_every_cli_command() {
             .unwrap()
             .command,
         Command::Correction {
-            action: StateArg::Toggle
+            action: StateArg::Toggle,
+            ..
         }
     ));
     assert!(matches!(
@@ -203,7 +206,7 @@ pub(super) fn plain_status_uses_not_running_when_the_engine_is_stopped() {
     });
     let lines = plain_status(&stopped).expect("plain status");
     assert!(
-        lines.iter().any(|line| line == "Correction: Not running"),
+        lines.iter().any(|line| line == "Correction: not running"),
         "{lines:?}"
     );
     let running = serde_json::json!({
@@ -228,7 +231,7 @@ pub(super) fn correction_change_reports_switch_and_path_separately() {
     let idle = serde_json::json!({ "enabled": true, "bypassed": false, "running": false });
     assert_eq!(
         plain_correction_change(&idle).unwrap(),
-        vec!["Correction: Not running"]
+        vec!["Correction: not running"]
     );
     let on = serde_json::json!({ "enabled": true, "bypassed": false, "running": true });
     assert_eq!(
@@ -254,7 +257,8 @@ pub(super) fn status_without_a_running_app_fails_without_starting_it() {
         },
     )
     .expect_err("not running");
-    assert_eq!(error, "Neutrafi is not running.");
+    assert_eq!(error.message, "Neutrafi is not running.");
+    assert_eq!(error.exit_code(), EXIT_NOT_RUNNING);
     assert!(!launched.load(Ordering::SeqCst));
 }
 
@@ -275,7 +279,11 @@ pub(super) fn start_timeout_is_clear_and_calls_the_launcher_once() {
         },
     )
     .expect_err("timeout");
-    assert!(error.contains("did not start within"), "{error}");
+    assert!(error.message.contains("did not start within"), "{error:?}");
+    assert!(
+        !error.message.contains("nf-cli-timeout"),
+        "no socket path in the message"
+    );
     assert_eq!(launches.load(Ordering::SeqCst), 1);
 }
 mod run_paths;

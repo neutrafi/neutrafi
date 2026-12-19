@@ -23,68 +23,159 @@ pub(crate) fn parse_action_command(input: &str) -> Result<Action, String> {
 #[derive(Debug, Subcommand)]
 pub(crate) enum OutputCommand {
     /// List connected outputs in backend order.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     List {
         #[arg(long)]
         json: bool,
     },
     /// Switch output by name or id.
-    Set { target: String },
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Set {
+        target: String,
+        #[arg(long)]
+        json: bool,
+    },
     /// Switch to the next connected output, wrapping around.
-    Next,
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Next {
+        #[arg(long)]
+        json: bool,
+    },
     /// Switch to the previous connected output, wrapping around.
-    Previous,
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Previous {
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+impl OutputCommand {
+    pub(super) fn json(&self) -> bool {
+        match self {
+            Self::List { json }
+            | Self::Set { json, .. }
+            | Self::Next { json }
+            | Self::Previous { json } => *json,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum VolumeCommand {
     /// Print the active output's volume and mute state.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     Get {
         #[arg(long)]
         json: bool,
     },
     /// Set volume from 0 to 100.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     Set {
         #[arg(value_parser = parse_percent)]
         percent: u8,
+        #[arg(long)]
+        json: bool,
     },
     /// Raise volume by `step` percentage points (default 2).
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     Up {
         #[arg(value_parser = parse_step)]
         step: Option<u8>,
+        #[arg(long)]
+        json: bool,
     },
     /// Lower volume by `step` percentage points (default 2).
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     Down {
         #[arg(value_parser = parse_step)]
         step: Option<u8>,
+        #[arg(long)]
+        json: bool,
     },
+}
+
+impl VolumeCommand {
+    pub(super) fn json(&self) -> bool {
+        match self {
+            Self::Get { json }
+            | Self::Set { json, .. }
+            | Self::Up { json, .. }
+            | Self::Down { json, .. } => *json,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum ProfileCommand {
     /// List Profiles.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     List {
         #[arg(long)]
         json: bool,
     },
     /// Activate a Profile by name or id.
-    Use { target: String },
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Use {
+        target: String,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+impl ProfileCommand {
+    pub(super) fn json(&self) -> bool {
+        match self {
+            Self::List { json } | Self::Use { json, .. } => *json,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum AppCommand {
     /// List configured apps.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     List {
         #[arg(long)]
         json: bool,
     },
     /// Set an app's level from 0 to 200.
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
     Volume {
         app: String,
         #[arg(value_parser = parse_app_percent)]
         percent: u8,
+        #[arg(long)]
+        json: bool,
     },
     /// Mute, unmute or toggle an app.
-    Mute { app: String, action: StateArg },
+    ///
+    /// Starts Neutrafi hidden in the tray if it is not running.
+    Mute {
+        app: String,
+        action: StateArg,
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+impl AppCommand {
+    pub(super) fn json(&self) -> bool {
+        match self {
+            Self::List { json } | Self::Volume { json, .. } | Self::Mute { json, .. } => *json,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]

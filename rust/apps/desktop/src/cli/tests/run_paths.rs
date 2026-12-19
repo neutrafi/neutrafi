@@ -51,18 +51,23 @@ fn mutating_commands_map_to_their_actions() {
         (
             Command::Mute {
                 action: StateArg::Toggle,
+                json: false,
             },
             Action::MuteToggle,
         ),
         (
             Command::Correction {
                 action: StateArg::Off,
+                json: false,
             },
             Action::CorrectionOff,
         ),
         (
             Command::Volume {
-                command: VolumeCommand::Set { percent: 40 },
+                command: VolumeCommand::Set {
+                    percent: 40,
+                    json: false,
+                },
             },
             Action::VolumeSet { percent: 40 },
         ),
@@ -70,6 +75,7 @@ fn mutating_commands_map_to_their_actions() {
             Command::Profile {
                 command: ProfileCommand::Use {
                     target: "Desk".to_string(),
+                    json: false,
                 },
             },
             Action::ProfileUse {
@@ -81,6 +87,7 @@ fn mutating_commands_map_to_their_actions() {
                 command: AppCommand::Mute {
                     app: "Music".to_string(),
                     action: StateArg::On,
+                    json: false,
                 },
             },
             Action::AppMuteOn {
@@ -92,6 +99,7 @@ fn mutating_commands_map_to_their_actions() {
                 command: AppCommand::Mute {
                     app: "Music".to_string(),
                     action: StateArg::Toggle,
+                    json: false,
                 },
             },
             Action::AppMuteToggle {
@@ -126,7 +134,10 @@ fn tools_subcommand_runs_offline_and_reports_failures_as_exit_codes() {
     let code = Cli {
         command: Command::Tools {
             command: nf_cli::ToolsCommand::Profile {
-                command: nf_cli::ProfileCommand::Validate { file: missing },
+                command: nf_cli::ProfileCommand::Validate {
+                    file: missing,
+                    json: false,
+                },
             },
         },
     }
