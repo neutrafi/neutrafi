@@ -330,7 +330,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     status = AudioHardwareCreateProcessTap(description, &tap);
     if (status != noErr || tap == kAudioObjectUnknown) {
         CFRelease(output_uid_ref);
-        nf_live_set_error(err, err_len, "cannot create system audio tap");
+        nf_live_set_error(err, err_len, "cannot create system audio tap: macOS may be blocking System Audio Recording. Check System Settings > Privacy & Security.");
         return -4;
     }
     g_tap = tap;
