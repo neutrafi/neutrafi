@@ -137,3 +137,6 @@ pub(super) fn headphone_import_text(
     let sha256 = nf_headphone::sha256_hex(text.as_bytes());
     nf_headphone::import_text(&text, &name, "imported file", &sha256).map_err(CommandError::from)
 }
+
+#[cfg(test)]
+mod tests;
