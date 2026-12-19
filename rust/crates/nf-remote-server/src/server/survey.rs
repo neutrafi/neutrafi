@@ -260,7 +260,7 @@ impl RemoteServer {
 
         let key = (upload.survey_id.clone(), upload.point_id.clone());
         if upload.sequence > connection.next_sequence(&key) {
-            connection.uploads.remove(&key);
+            connection.drop_upload(&key);
             let _ = self
                 .send_error(
                     websocket,
@@ -285,7 +285,7 @@ impl RemoteServer {
                 // Idempotent duplicate: no per-chunk ack, as §8.2 discourages.
                 return HandleOutcome::Continue;
             }
-            connection.uploads.remove(&key);
+            connection.drop_upload(&key);
             let _ = self
                 .send_error(
                     websocket,
@@ -315,9 +315,7 @@ impl RemoteServer {
             return HandleOutcome::Continue;
         }
 
-        let pending = connection.uploads.remove(&key).unwrap_or_default();
-        connection.upload_hashes.remove(&key);
-        connection.next_sequences.remove(&key);
+        let pending = connection.drop_upload(&key);
         if pending.bytes.len() != pending.sample_count as usize * 4 {
             let _ = self
                 .send_error(

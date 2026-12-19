@@ -120,4 +120,12 @@ impl ConnectionState {
     pub(crate) fn next_sequence(&self, key: &(String, String)) -> u64 {
         self.next_sequences.get(key).copied().unwrap_or(0)
     }
+
+    /// Forget one capture's chunks, hashes and sequence, so its next chunk
+    /// must start again at 0.
+    pub(crate) fn drop_upload(&mut self, key: &(String, String)) -> PendingUpload {
+        self.upload_hashes.remove(key);
+        self.next_sequences.remove(key);
+        self.uploads.remove(key).unwrap_or_default()
+    }
 }

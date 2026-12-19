@@ -192,6 +192,41 @@ async fn out_of_order_chunk_drops_the_pending_capture() {
 }
 
 #[tokio::test]
+async fn a_refused_chunk_makes_the_capture_restart_at_sequence_zero() {
+    let (server, backend, dir) = start_server("upload-restart").await;
+    let (mut socket, _) = joined_phone(&server, vec![Capability::SurveyMic]).await;
+
+    send_upload(&mut socket, "u-0", upload(0, &samples(16_000, 0.1), false)).await;
+    send_upload(&mut socket, "u-2", upload(2, &samples(16_000, 0.1), false)).await;
+    let error = next_error_for(&mut socket).await;
+    assert_eq!(error.reply_to.as_deref(), Some("u-2"));
+    // Chunk 0 was dropped with the refused chunk, so chunk 1 cannot follow it.
+    send_upload(&mut socket, "u-1", upload(1, &samples(16_000, 0.1), false)).await;
+    let error = next_error_for(&mut socket).await;
+    assert_eq!(error.reply_to.as_deref(), Some("u-1"));
+    assert_eq!(
+        error.message,
+        "Capture chunks must arrive in contiguous sequence order."
+    );
+
+    send_capture(&mut socket, 16_000, 3).await;
+    expect_ack_for(&mut socket, "u-2").await;
+    assert_eq!(
+        backend
+            .captured
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .samples
+            .len(),
+        48_000
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn identical_duplicate_chunk_is_ignored_without_a_reply() {
     let (server, backend, dir) = start_server("upload-dup").await;
     let (mut socket, _) = joined_phone(&server, vec![Capability::SurveyMic]).await;
@@ -223,7 +258,7 @@ async fn identical_duplicate_chunk_is_ignored_without_a_reply() {
 
 #[tokio::test]
 async fn duplicate_chunk_with_other_bytes_is_refused() {
-    let (server, _backend, dir) = start_server("upload-dup-diff").await;
+    let (server, backend, dir) = start_server("upload-dup-diff").await;
     let (mut socket, _) = joined_phone(&server, vec![Capability::SurveyMic]).await;
 
     send_upload(&mut socket, "u-0", upload(0, &samples(16_000, 0.1), false)).await;
@@ -242,8 +277,20 @@ async fn duplicate_chunk_with_other_bytes_is_refused() {
     );
     assert_eq!(error.details.expect("details")["field"], "sequence");
 
-    // Known gap: the refused duplicate drops the pending bytes but keeps the
-    // sequence counter, so sequence 1 is then accepted. See the report.
+    // The refused duplicate dropped the capture, so it restarts at chunk 0.
+    send_capture(&mut socket, 16_000, 3).await;
+    expect_ack_for(&mut socket, "u-2").await;
+    assert_eq!(
+        backend
+            .captured
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .samples
+            .len(),
+        48_000
+    );
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);
 }
