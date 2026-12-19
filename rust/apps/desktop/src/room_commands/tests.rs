@@ -1,13 +1,17 @@
 use super::*;
 
+mod cache_eviction;
 mod captures;
+mod captures_edges;
 mod catalog_import;
 mod channel_design;
 mod design;
+mod design_edges;
 mod design_input;
 mod encoding;
 mod export;
 mod import;
+mod mic_edges;
 mod persist_files;
 mod save_errors;
 mod saving;
