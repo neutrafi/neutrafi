@@ -1,5 +1,6 @@
 use super::*;
 
+mod maintenance;
 mod restore;
 
 use crate::survey_link::{self, SurveyLink};
