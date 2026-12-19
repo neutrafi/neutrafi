@@ -23,6 +23,11 @@ pub enum ServerError {
     /// mDNS failure that did not prevent the WebSocket server from starting.
     #[error(transparent)]
     Advertisement(#[from] AdvertiseError),
+    /// The LAN bind needs a private IPv4 address and this machine has none.
+    #[error(
+        "No local network connection found. Connect to Wi-Fi or Ethernet, then turn Remote on."
+    )]
+    NoLocalNetwork,
     /// Pairing could not be armed (rate limit or RNG failure).
     #[error("a new pairing session cannot be created right now")]
     PairingUnavailable,
@@ -51,6 +56,7 @@ impl std::fmt::Debug for ServerError {
             Self::Tls(error) => write!(formatter, "Tls({error})"),
             Self::Store(error) => write!(formatter, "Store({error})"),
             Self::Advertisement(error) => write!(formatter, "Advertisement({error})"),
+            Self::NoLocalNetwork => write!(formatter, "NoLocalNetwork"),
             Self::PairingUnavailable => write!(formatter, "PairingUnavailable"),
             Self::Auth(code, message) => write!(formatter, "Auth({code:?}, {message})"),
             Self::MicStream(message) => write!(formatter, "MicStream({message})"),

@@ -16,6 +16,15 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch, Notify};
 use tokio_rustls::TlsAcceptor;
 
+/// A phone cannot reach loopback, so a LAN bind without a private address
+/// fails instead of listening where no phone can connect.
+fn lan_bind_ip(private: Option<std::net::Ipv4Addr>) -> Result<IpAddr, ServerError> {
+    private.map(IpAddr::from).ok_or(ServerError::NoLocalNetwork)
+}
+
+#[cfg(test)]
+mod tests;
+
 impl RemoteServer {
     /// Start the server. The caller must stop it with [`RemoteServer::shutdown`]
     /// (or drop the process).
@@ -26,13 +35,14 @@ impl RemoteServer {
         config.validate()?;
         tls::install_crypto_provider();
 
-        let bind_ip = config.bind_addr.unwrap_or_else(|| match config.bind {
-            config::BindMode::Loopback => IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
-            config::BindMode::Lan => config::first_private_ipv4()
-                .map(IpAddr::from)
-                .unwrap_or_else(|| IpAddr::from(std::net::Ipv4Addr::LOCALHOST)),
-            config::BindMode::Any => IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED),
-        });
+        let bind_ip = match config.bind_addr {
+            Some(ip) => ip,
+            None => match config.bind {
+                config::BindMode::Loopback => IpAddr::from(std::net::Ipv4Addr::LOCALHOST),
+                config::BindMode::Lan => lan_bind_ip(config::first_private_ipv4())?,
+                config::BindMode::Any => IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED),
+            },
+        };
         let listener = TcpListener::bind(SocketAddr::new(bind_ip, config.port)).await?;
         let local_addr = listener.local_addr()?;
 
