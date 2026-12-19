@@ -1,0 +1,71 @@
+// Declarations shared by the Core Audio device sources (shim.m, shim_volume.m,
+// shim_processes.m and shim_monitor.m).
+#pragma once
+
+#import <CoreAudio/CoreAudio.h>
+#import <Foundation/Foundation.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#define NF_DEVICE_UID_MAX 256
+#define NF_DEVICE_NAME_MAX 256
+#define NF_DEVICE_PATH_MAX 32
+#define NF_DEVICE_RATE_MAX 32
+
+typedef struct {
+    char uid[NF_DEVICE_UID_MAX];
+    char name[NF_DEVICE_NAME_MAX];
+    uint32_t transport;
+    uint32_t output_channels;
+    uint32_t input_channels;
+    double nominal_sample_rate;
+    double sample_rates[NF_DEVICE_RATE_MAX];
+    uint32_t sample_rate_count;
+    uint8_t is_default_output;
+    uint8_t is_default_input;
+    uint8_t alive;
+    uint8_t has_volume;
+    uint8_t volume_settable;
+    float volume;
+    char volume_path[NF_DEVICE_PATH_MAX];
+    uint8_t has_mute;
+    uint8_t mute_settable;
+    uint8_t muted;
+} NFDeviceInfo;
+
+
+typedef struct {
+    int32_t pid;
+    char bundle_id[NF_DEVICE_NAME_MAX];
+    char name[NF_DEVICE_NAME_MAX];
+    uint8_t running_output;
+    uint8_t running_input;
+    uint32_t object_id;
+} NFProcessInfo;
+
+
+typedef void (*NFDeviceEventFn)(uint32_t kind, void *context);
+
+
+typedef struct {
+    AudioObjectPropertySelector selector;
+    AudioObjectPropertyScope scope;
+    AudioObjectPropertyElement element;
+    const char *path;
+} NFVolumeAddress;
+
+void nf_dev_set_error(char *err, size_t err_len, const char *message);
+OSStatus nf_dev_get_uint32(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, UInt32 *value);
+OSStatus nf_dev_get_double(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, double *value);
+OSStatus nf_dev_get_cfstring(AudioObjectID object, AudioObjectPropertySelector selector, AudioObjectPropertyScope scope, CFStringRef *value);
+bool nf_dev_device_for_uid(const char *uid, AudioObjectID *device);
+uint32_t nf_dev_transport_code(AudioObjectID device);
+OSStatus nf_dev_channel_count(AudioObjectID device, AudioObjectPropertyScope scope, uint32_t *channels);
+void nf_dev_fill_sample_rates(AudioObjectID device, NFDeviceInfo *info);
+bool nf_dev_resolve_volume(AudioObjectID device, NFVolumeAddress *out);
+bool nf_dev_volume_settable(AudioObjectID device, const NFVolumeAddress *volume);
+bool nf_dev_read_volume(AudioObjectID device, const NFVolumeAddress *volume, float *level);
+bool nf_dev_write_volume(AudioObjectID device, const NFVolumeAddress *volume, float level);
+void nf_dev_fill_volume(AudioObjectID device, NFDeviceInfo *info);
+void nf_dev_fill_mute(AudioObjectID device, NFDeviceInfo *info);

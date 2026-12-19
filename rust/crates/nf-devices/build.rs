@@ -1,6 +1,10 @@
 fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     println!("cargo:rerun-if-changed=src/macos/shim.m");
+    println!("cargo:rerun-if-changed=src/macos/shim_volume.m");
+    println!("cargo:rerun-if-changed=src/macos/shim_processes.m");
+    println!("cargo:rerun-if-changed=src/macos/shim_monitor.m");
+    println!("cargo:rerun-if-changed=src/macos/shim_private.h");
     println!("cargo:rerun-if-changed=src/macos/usb.c");
     println!("cargo:rerun-if-changed=src/macos/midi.c");
     println!("cargo:rerun-if-changed=build.rs");
@@ -11,6 +15,9 @@ fn main() {
 
     cc::Build::new()
         .file("src/macos/shim.m")
+        .file("src/macos/shim_volume.m")
+        .file("src/macos/shim_processes.m")
+        .file("src/macos/shim_monitor.m")
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
         .compile("nf_devices");

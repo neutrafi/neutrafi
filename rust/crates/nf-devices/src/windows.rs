@@ -6,34 +6,33 @@
 //! so no COM object outlives the call that created it.
 
 use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
+mod names;
+mod notifier;
+
+use names::{file_description, file_name, process_exe, session_display_name, without_exe};
+use notifier::Notifier;
+
 use crate::types::{
-    AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
-    Platform, ProcessAudioCapability, Transport,
+    AudioDevice, AudioProcess, DeviceError, DeviceKind, DeviceMute, DeviceVolume, Platform,
+    ProcessAudioCapability, Transport,
 };
 use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::thread;
-use windows::core::{implement, Interface, HRESULT, PCWSTR, PWSTR};
+use windows::core::{Interface, HRESULT, PCWSTR};
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, PROPERTYKEY, S_OK};
+use windows::Win32::Foundation::S_OK;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::{
-    eCapture, eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
-    EDataFlow, ERole, IAudioClient, IAudioSessionControl, IAudioSessionControl2,
-    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient,
-    IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator, DEVICE_STATE,
+    eConsole, eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired,
+    IAudioClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator,
+    IMMEndpoint, IMMNotificationClient, ISimpleAudioVolume, MMDeviceEnumerator,
     DEVICE_STATE_ACTIVE, ENDPOINT_HARDWARE_SUPPORT_VOLUME,
-};
-use windows::Win32::Storage::FileSystem::{
-    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
 use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToBSTR};
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     COINIT_MULTITHREADED, STGM_READ,
-};
-use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
 /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`, returned for an unknown endpoint ID
@@ -229,162 +228,6 @@ fn read_mute(endpoint: &IAudioEndpointVolume) -> windows::core::Result<DeviceMut
         muted: unsafe { endpoint.GetMute() }?.as_bool(),
         writable: true,
     })
-}
-
-fn utf16z(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain([0]).collect()
-}
-
-fn take_wide(raw: PWSTR) -> String {
-    if raw.0.is_null() {
-        return String::new();
-    }
-    // SAFETY: `raw` is non-null, checked above. Per GetDisplayName's contract it points to a
-    // NUL-terminated string that stays valid until the CoTaskMemFree below. The slice is read only
-    // before that free.
-    let text = unsafe { raw.as_wide() };
-    let text = String::from_utf16_lossy(text);
-    // SAFETY: `raw` was returned by a COM call that transfers ownership of a CoTaskMemAlloc'd
-    // buffer to the caller, so it is freed exactly once here. The borrowed slice above is no longer
-    // used.
-    unsafe { CoTaskMemFree(Some(raw.0 as *const _)) };
-    text
-}
-
-fn session_display_name(control: &IAudioSessionControl) -> Option<String> {
-    // SAFETY: `control` is a live IAudioSessionControl. GetDisplayName returns an owned PWSTR, or
-    // fails and allocates nothing. take_wide takes ownership of a successful result.
-    let raw = unsafe { control.GetDisplayName() }.ok()?;
-    let text = take_wide(raw);
-    let text = text.trim();
-    (!text.is_empty() && !text.starts_with('@')).then(|| text.to_string())
-}
-
-fn file_name(path: &str) -> Option<&str> {
-    let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    (!name.is_empty()).then_some(name)
-}
-
-fn without_exe(file: &str) -> &str {
-    if file.len() >= 4
-        && file
-            .get(file.len() - 4..)
-            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(".exe"))
-    {
-        &file[..file.len() - 4]
-    } else {
-        file
-    }
-}
-
-fn file_description(path: &str) -> Option<String> {
-    let path = utf16z(path);
-    // SAFETY: `path` and the keys are NUL-terminated buffers that live for their calls.
-    // GetFileVersionInfoW writes at most `size` bytes into `data`, which holds ceil(size/4) u32s,
-    // so the buffer is large enough. VerQueryValueW returns pointers into `data`, which is not
-    // changed here. The translation table is read as u32 pairs within the length reported (version
-    // resources are DWORD-aligned), and the description is read as at most `text_len` UTF-16 units,
-    // stopping at NUL. Null pointers are rejected before any read.
-    unsafe {
-        let size = GetFileVersionInfoSizeW(PCWSTR(path.as_ptr()), None);
-        if size == 0 {
-            return None;
-        }
-        // `u32` units, because the translation table is read as `u32` pairs.
-        let mut data = vec![0u32; (size as usize).div_ceil(4)];
-        if GetFileVersionInfoW(PCWSTR(path.as_ptr()), None, size, data.as_mut_ptr().cast()).is_err()
-        {
-            return None;
-        }
-        let mut translations = Vec::new();
-        let translation_key = utf16z("\\VarFileInfo\\Translation");
-        let mut block: *mut core::ffi::c_void = std::ptr::null_mut();
-        let mut len = 0u32;
-        if VerQueryValueW(
-            data.as_ptr().cast(),
-            PCWSTR(translation_key.as_ptr()),
-            &mut block,
-            &mut len,
-        )
-        .as_bool()
-            && !block.is_null()
-        {
-            let pairs = std::slice::from_raw_parts(block.cast::<u32>(), len as usize / 4);
-            for pair in pairs {
-                // Low word language, high word code page.
-                translations.push(((pair & 0xffff) as u16, (pair >> 16) as u16));
-            }
-        }
-        if translations.is_empty() {
-            translations.push((0x0409, 0x04b0));
-        }
-        for (language, codepage) in translations {
-            let key = utf16z(&format!(
-                "\\StringFileInfo\\{language:04x}{codepage:04x}\\FileDescription"
-            ));
-            let mut text_ptr: *mut core::ffi::c_void = std::ptr::null_mut();
-            let mut text_len = 0u32;
-            if VerQueryValueW(
-                data.as_ptr().cast(),
-                PCWSTR(key.as_ptr()),
-                &mut text_ptr,
-                &mut text_len,
-            )
-            .as_bool()
-                && !text_ptr.is_null()
-            {
-                let units = text_ptr.cast::<u16>();
-                let mut chars = Vec::new();
-                for index in 0..text_len as usize {
-                    let unit = *units.add(index);
-                    if unit == 0 {
-                        break;
-                    }
-                    chars.push(unit);
-                }
-                let text = String::from_utf16_lossy(&chars);
-                let text = text.trim();
-                if !text.is_empty() {
-                    return Some(text.to_string());
-                }
-            }
-        }
-        None
-    }
-}
-
-struct ProcessHandle(HANDLE);
-
-impl Drop for ProcessHandle {
-    fn drop(&mut self) {
-        // SAFETY: the handle came from a successful OpenProcess. This Drop is its only close, so it
-        // is closed exactly once and never used after.
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
-
-fn process_exe(pid: u32) -> Option<String> {
-    // SAFETY: OpenProcess takes no pointers and accepts any pid. Failure returns Err, which
-    // `.ok()?` turns into None. On success the handle is owned by ProcessHandle, which closes it.
-    let raw = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-    let handle = ProcessHandle(raw);
-    let mut buffer = vec![0u16; 32768];
-    let mut size = buffer.len() as u32;
-    // SAFETY: `handle` is open with PROCESS_QUERY_LIMITED_INFORMATION, which this query needs.
-    // `buffer` has 32768 units, and `size` is set to that capacity, as lpdwSize requires. On
-    // success `size` is the number of units written, so `buffer[..size]` is in bounds.
-    unsafe {
-        QueryFullProcessImageNameW(
-            handle.0,
-            PROCESS_NAME_WIN32,
-            PWSTR(buffer.as_mut_ptr()),
-            &mut size,
-        )
-    }
-    .ok()?;
-    Some(String::from_utf16_lossy(&buffer[..size as usize]))
 }
 
 struct SessionInfo {
@@ -780,104 +623,5 @@ impl AppMixer for WindowsBackend {
     }
 }
 
-/// Forwards endpoint notifications into the monitor channel. Windows calls it
-/// on its own threads; `Sender` is `Sync`, so no lock is needed.
-#[implement(IMMNotificationClient)]
-struct Notifier(mpsc::Sender<DeviceEvent>);
-
-impl IMMNotificationClient_Impl for Notifier_Impl {
-    fn OnDeviceStateChanged(
-        &self,
-        _id: &PCWSTR,
-        _state: DEVICE_STATE,
-    ) -> windows::core::Result<()> {
-        let _ = self.0.send(DeviceEvent::Devices);
-        Ok(())
-    }
-
-    fn OnDeviceAdded(&self, _id: &PCWSTR) -> windows::core::Result<()> {
-        let _ = self.0.send(DeviceEvent::Devices);
-        Ok(())
-    }
-
-    fn OnDeviceRemoved(&self, _id: &PCWSTR) -> windows::core::Result<()> {
-        let _ = self.0.send(DeviceEvent::Devices);
-        Ok(())
-    }
-
-    fn OnDefaultDeviceChanged(
-        &self,
-        flow: EDataFlow,
-        role: ERole,
-        _id: &PCWSTR,
-    ) -> windows::core::Result<()> {
-        // Windows fires once per role; report the console role only.
-        let event = match flow {
-            _ if role != eConsole => None,
-            flow if flow == eRender => Some(DeviceEvent::DefaultOutput),
-            flow if flow == eCapture => Some(DeviceEvent::DefaultInput),
-            _ => None,
-        };
-        if let Some(event) = event {
-            let _ = self.0.send(event);
-        }
-        Ok(())
-    }
-
-    fn OnPropertyValueChanged(
-        &self,
-        _id: &PCWSTR,
-        _key: &PROPERTYKEY,
-    ) -> windows::core::Result<()> {
-        // Fires for many unrelated properties; device list refreshes come from the calls above.
-        Ok(())
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn windows_backend_lists_outputs_or_skips_cleanly() {
-        let backend = WindowsBackend::new();
-        match backend.list_devices() {
-            Ok(devices) => {
-                eprintln!("Windows reported {} render endpoints", devices.len());
-                assert!(devices
-                    .iter()
-                    .all(|device| device.is_output() && !device.uid.is_empty()));
-                assert!(
-                    devices
-                        .iter()
-                        .filter(|device| device.is_default_output)
-                        .count()
-                        <= 1
-                );
-            }
-            // Headless CI runners may have no audio service.
-            Err(error) => eprintln!("skipping endpoint list: {error}"),
-        }
-    }
-
-    #[test]
-    fn unknown_endpoint_is_not_found() {
-        match WindowsBackend::new()
-            .get_volume("{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}")
-        {
-            Err(DeviceError::NotFound(_)) => {}
-            Err(error) => eprintln!("skipping: {error}"),
-            Ok(volume) => panic!("a made-up endpoint returned {volume:?}"),
-        }
-    }
-
-    #[test]
-    fn per_app_audio_uses_the_windows_mixer() {
-        let backend = WindowsBackend::new();
-        let capability = backend.process_capability();
-        assert!(capability.system_mixer && capability.list_processes);
-        assert!(capability.per_app_volume && capability.per_app_mute);
-        assert_eq!(capability.max_level, 100);
-        assert!(!capability.exclusions && !capability.ducking);
-    }
-}
+mod tests;
