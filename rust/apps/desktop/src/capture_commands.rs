@@ -1,0 +1,29 @@
+use super::{capture_store, AppState, CommandError, State};
+
+#[tauri::command]
+pub(super) fn capture_restore_survey(
+    state: State<'_, AppState>,
+    survey_id: String,
+) -> Result<capture_store::RestoreResult, CommandError> {
+    // A draft with a saved phone link also gets the phone's recordings.
+    state
+        .captures
+        .restore_draft(&survey_id)
+        .map_err(|e| CommandError::new(e.code(), e.to_string()))
+}
+
+#[tauri::command]
+pub(super) fn capture_storage_usage(state: State<'_, AppState>) -> Result<u64, CommandError> {
+    state
+        .captures
+        .storage_usage()
+        .map_err(|e| CommandError::new("io", e.to_string()))
+}
+
+#[tauri::command]
+pub(super) fn capture_storage_clear(state: State<'_, AppState>) -> Result<(), CommandError> {
+    state
+        .captures
+        .clear_all()
+        .map_err(|e| CommandError::new("io", e.to_string()))
+}

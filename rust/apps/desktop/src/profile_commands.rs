@@ -1,0 +1,139 @@
+use super::{
+    offload, profile_store, tray, AppHandle, CommandError, Emitter, HeadphoneCorrection, Profile,
+    ProfileList, ProfileStore, State, TargetParams, TargetShape,
+};
+
+#[tauri::command]
+pub(super) async fn profile_list(
+    store: State<'_, ProfileStore>,
+) -> Result<ProfileList, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.list()).await
+}
+
+#[tauri::command]
+pub(super) async fn profile_get(
+    id: String,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.get(&id)).await
+}
+
+#[tauri::command]
+pub(super) async fn profile_save(
+    app: AppHandle,
+    profile: Profile,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    let saved = offload(move || store.save(&profile)).await;
+    tray::refresh(&app);
+    saved
+}
+
+#[tauri::command]
+pub(super) async fn profile_delete(
+    app: AppHandle,
+    id: String,
+    store: State<'_, ProfileStore>,
+) -> Result<ProfileList, CommandError> {
+    let store = store.inner().clone();
+    let list = offload(move || {
+        store.delete(&id)?;
+        store.list()
+    })
+    .await;
+    tray::refresh(&app);
+    list
+}
+
+pub(crate) async fn activate_profile(
+    app: &AppHandle,
+    store: ProfileStore,
+    id: String,
+) -> Result<Profile, CommandError> {
+    let profile = offload(move || store.activate(&id)).await?;
+    crate::correction_commands::apply_profile_document(app, &profile)?;
+    let _ = app.emit(tray::PROFILE_EVENT, ());
+    tray::refresh(app);
+    Ok(profile)
+}
+
+#[tauri::command]
+pub(super) async fn profile_activate(
+    id: String,
+    store: State<'_, ProfileStore>,
+    app: AppHandle,
+) -> Result<Profile, CommandError> {
+    activate_profile(&app, store.inner().clone(), id).await
+}
+
+/// Write a stored profile to the file the user chose in the Save panel.
+#[tauri::command]
+pub(super) async fn profile_export(
+    id: String,
+    path: String,
+    store: State<'_, ProfileStore>,
+) -> Result<(), CommandError> {
+    let store = store.inner().clone();
+    offload(move || store.export(&id, std::path::Path::new(&path))).await
+}
+
+/// Read and validate the profile file the user chose. Writes nothing: the UI
+/// picks a free id and saves it with `profile_create`.
+#[tauri::command]
+pub(super) async fn profile_import(path: String) -> Result<Profile, CommandError> {
+    offload(move || profile_store::read_import(std::path::Path::new(&path))).await
+}
+
+/// Save a new profile. Never replaces an existing one.
+#[tauri::command]
+pub(super) async fn profile_create(
+    app: AppHandle,
+    profile: Profile,
+    store: State<'_, ProfileStore>,
+) -> Result<Profile, CommandError> {
+    let store = store.inner().clone();
+    let created = offload(move || store.create(&profile)).await;
+    tray::refresh(&app);
+    created
+}
+
+/// Sample the authored Preference target through `nf-target`. The UI sends the
+/// slider params plus the displayed frequencies; this command owns no target
+/// math of its own.
+#[tauri::command]
+pub(super) fn target_sample(
+    params: TargetParams,
+    points: Vec<f64>,
+    shape: Option<TargetShape>,
+) -> Result<Vec<f64>, CommandError> {
+    params
+        .validate()
+        .map_err(|error| CommandError::new("target.invalid", error.to_string()))?;
+    let shape = shape.unwrap_or_default();
+    shape
+        .validate()
+        .map_err(|error| CommandError::new("target.invalid", error.to_string()))?;
+    Ok(nf_target::sample_with_shape(&params, &shape, &points))
+}
+
+#[tauri::command]
+pub(super) async fn headphone_import(
+    path: String,
+    name: String,
+) -> Result<HeadphoneCorrection, CommandError> {
+    offload(move || nf_headphone::import_file(&path, &name)).await
+}
+
+/// Import correction text from a browser file picker. The UI falls back to this
+/// command because the desktop shell does not bundle the Tauri dialog plugin.
+#[tauri::command]
+pub(super) fn headphone_import_text(
+    text: String,
+    name: String,
+) -> Result<HeadphoneCorrection, CommandError> {
+    let sha256 = nf_headphone::sha256_hex(text.as_bytes());
+    nf_headphone::import_text(&text, &name, "imported file", &sha256).map_err(CommandError::from)
+}

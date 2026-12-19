@@ -1,0 +1,33 @@
+use super::{GlobalEq, Serialize};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ResponsePoint {
+    pub(super) hz: f32,
+    pub(super) db: f32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct UiState {
+    pub(super) settings: GlobalEq,
+    pub(super) suggested_preamp_db: f32,
+    pub(super) sample_rate: u32,
+    pub(super) response: Vec<ResponsePoint>,
+    pub(super) stage_count: usize,
+    pub(super) band_count: usize,
+    pub(super) graphic_band_count: usize,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct AudioStatus {
+    pub(super) running: bool,
+    pub(super) sample_rate: f64,
+    pub(super) buffer_frames: u32,
+    pub(super) latency_samples: usize,
+    pub(super) latency_ms: f32,
+    pub(super) message: String,
+    /// A callback panicked: audio passes through uncorrected until restart.
+    pub(super) correction_faulted: bool,
+}
