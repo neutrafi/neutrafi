@@ -22,9 +22,10 @@ pub struct SampleRing {
 
 // SAFETY: the ring is internally synchronized by the SPSC protocol: the producer only
 // touches `write`/`overrun` and the consumer only touches `read`, with the
-// sample cells protected by the acquire/release pair. `split` runs once per ring
-// (CaptureSink::new), and the ring module is private, so there is one producer and
-// one consumer. The cells are UnsafeCell, so the shared buffer may be written through &self.
+// sample cells protected by the acquire/release pair. `SampleRing::new` returns the
+// only handles, one RingProducer and one RingConsumer, and no other code can reach
+// the ring, so there is exactly one producer and one consumer. The cells are
+// UnsafeCell, so the shared buffer may be written through &self.
 unsafe impl Send for SampleRing {}
 // SAFETY: shared access is only the producer and consumer halves above, each on its own
 // index, so a `&SampleRing` on two threads is sound for the same reason as Send.
@@ -32,14 +33,18 @@ unsafe impl Sync for SampleRing {}
 
 impl SampleRing {
     /// Create a ring holding at least `capacity_frames` frames of `channels`
-    /// interleaved samples. The capacity is rounded up to a power of two.
-    pub fn new(channels: usize, capacity_frames: usize) -> Arc<Self> {
+    /// interleaved samples, rounded up to a power of two, and return its two
+    /// halves. The halves are the only handles to the ring, so a ring cannot be
+    /// split twice.
+    // Returns the halves, not Self: that is the point of the constructor.
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(channels: usize, capacity_frames: usize) -> (RingProducer, RingConsumer) {
         assert!(channels >= 1, "ring needs at least one channel");
         let requested = capacity_frames.max(1);
         let capacity_frames = requested.next_power_of_two();
         let mut data = Vec::with_capacity(capacity_frames * channels);
         data.resize_with(capacity_frames * channels, || UnsafeCell::new(0.0));
-        Arc::new(Self {
+        let ring = Arc::new(Self {
             data: data.into_boxed_slice(),
             channels,
             capacity_frames,
@@ -47,7 +52,13 @@ impl SampleRing {
             write: AtomicUsize::new(0),
             read: AtomicUsize::new(0),
             overrun: AtomicBool::new(false),
-        })
+        });
+        (
+            RingProducer {
+                ring: Arc::clone(&ring),
+            },
+            RingConsumer { ring },
+        )
     }
 
     /// Channels per frame.
@@ -60,18 +71,6 @@ impl SampleRing {
     #[allow(dead_code)] // used by the ring tests and kept for diagnostics
     pub fn capacity_frames(&self) -> usize {
         self.capacity_frames
-    }
-
-    /// Split into the single producer and single consumer halves.
-    pub fn split(self: &Arc<Self>) -> (RingProducer, RingConsumer) {
-        (
-            RingProducer {
-                ring: Arc::clone(self),
-            },
-            RingConsumer {
-                ring: Arc::clone(self),
-            },
-        )
     }
 
     /// Whether a push ever found the ring full.
@@ -226,22 +225,20 @@ mod tests {
 
     #[test]
     fn ring_round_trips_interleaved_frames() {
-        let ring = SampleRing::new(2, 4);
-        let (producer, consumer) = ring.split();
+        let (producer, consumer) = SampleRing::new(2, 4);
         assert!(producer.push_interleaved(&[1.0, -1.0, 2.0, -2.0, 3.0, -3.0]));
         assert_eq!(consumer.available(), 3);
         let mut out = [0.0; 6];
         assert_eq!(consumer.pop_interleaved(&mut out), 3);
         assert_eq!(out, [1.0, -1.0, 2.0, -2.0, 3.0, -3.0]);
         assert_eq!(consumer.available(), 0);
-        assert!(!ring.overran());
+        assert!(!producer.overran());
     }
 
     #[test]
     fn ring_capacity_rounds_to_power_of_two_and_wraps() {
-        let ring = SampleRing::new(1, 5);
-        assert_eq!(ring.capacity_frames(), 8);
-        let (producer, consumer) = ring.split();
+        let (producer, consumer) = SampleRing::new(1, 5);
+        assert_eq!(consumer.ring.capacity_frames(), 8);
         for value in 0..8 {
             assert!(producer.push_interleaved(&[value as f32]));
         }
@@ -257,8 +254,7 @@ mod tests {
 
     #[test]
     fn full_ring_reports_overrun_and_keeps_old_data() {
-        let ring = SampleRing::new(1, 2);
-        let (producer, consumer) = ring.split();
+        let (producer, consumer) = SampleRing::new(1, 2);
         assert!(producer.push_interleaved(&[1.0, 2.0]));
         assert!(!producer.push_interleaved(&[3.0]));
         assert!(producer.overran());
@@ -269,15 +265,13 @@ mod tests {
 
     #[test]
     fn ring_rejects_partial_frames() {
-        let ring = SampleRing::new(2, 4);
-        let (producer, _consumer) = ring.split();
+        let (producer, _consumer) = SampleRing::new(2, 4);
         assert!(!producer.push_interleaved(&[1.0, 2.0, 3.0]));
     }
 
     #[test]
     fn drain_returns_all_pushed_samples() {
-        let ring = SampleRing::new(2, 8);
-        let (producer, consumer) = ring.split();
+        let (producer, consumer) = SampleRing::new(2, 8);
         assert!(producer.push_interleaved(&[0.25, -0.25, 0.5, -0.5]));
         assert!(producer.push_interleaved(&[0.75, -0.75]));
         assert_eq!(consumer.drain(), vec![0.25, -0.25, 0.5, -0.5, 0.75, -0.75]);

@@ -716,8 +716,7 @@ pub struct CaptureSink {
 
 impl CaptureSink {
     fn new(channels: usize, capacity_frames: usize) -> (Arc<Self>, RingConsumer) {
-        let ring = SampleRing::new(channels, capacity_frames);
-        let (producer, consumer) = ring.split();
+        let (producer, consumer) = SampleRing::new(channels, capacity_frames);
         (
             Arc::new(Self {
                 producer,
