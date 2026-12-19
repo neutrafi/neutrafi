@@ -70,6 +70,8 @@ pub struct TrayState {
     pub volume_keys_blocked: bool,
     /// The output clipped within the last couple of seconds.
     pub clipping: bool,
+    /// Correction is off and Neutrafi is out of the audio path (macOS).
+    pub stepped_aside: bool,
 }
 
 /// Tray status, most urgent first (see [`TrayState::status`]).
@@ -149,6 +151,7 @@ impl TrayState {
             Status::OutputMissing => "Output missing",
             Status::NotRunning => "Not running",
             Status::Clip => "Clipping",
+            Status::CorrectionOff if self.stepped_aside => "Direct to device",
             Status::CorrectionOff => "Correction off",
             Status::Bypassed => "Bypassed",
             Status::Live => "Live",
@@ -398,6 +401,7 @@ mod tests {
             volume_keys: None,
             volume_keys_blocked: false,
             clipping: false,
+            stepped_aside: false,
         }
     }
 
@@ -651,6 +655,8 @@ mod tests {
         state.clipping = false;
         state.correction_enabled = false;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Correction off");
+        state.stepped_aside = true;
+        assert_eq!(state.tooltip(), "Neutrafi · Studio room · Direct to device");
         state.correction_enabled = true;
         state.processing = false;
         assert_eq!(state.tooltip(), "Neutrafi · Studio room · Not running");

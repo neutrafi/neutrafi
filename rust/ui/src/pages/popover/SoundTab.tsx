@@ -241,7 +241,13 @@ function PopoverCorrection() {
   const running = audio.running
   const faulted = audio.correctionFaulted === true
   // The same words as the glossary and the spoken status.
-  const shown = correctionStatusWord(enabled, bypassed, running, faulted)
+  const shown = correctionStatusWord(
+    enabled,
+    bypassed,
+    running,
+    faulted,
+    audio.steppedAside === true,
+  )
 
   return (
     <>

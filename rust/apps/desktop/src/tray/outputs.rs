@@ -34,6 +34,7 @@ pub(super) struct RouteView {
 pub(super) async fn gather(app: &AppHandle) -> TrayState {
     let mut state = TrayState {
         processing_supported: crate::host_commands::live_correction_supported(),
+        stepped_aside: crate::bit_perfect::stepped_aside(),
         ..TrayState::default()
     };
 
