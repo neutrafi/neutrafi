@@ -132,3 +132,6 @@ pub(crate) fn percent_encode(value: &str) -> String {
     }
     output
 }
+
+#[cfg(test)]
+mod tests;
