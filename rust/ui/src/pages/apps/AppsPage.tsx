@@ -28,6 +28,7 @@ import {
   type AppLevel,
   type AppsState,
 } from '@/lib/appsApi'
+import { perAppAccess, STEPPED_ASIDE_REASON } from '@/lib/appsAccess'
 import {
   perAppCaptureSummary,
   perAppNote,
@@ -36,9 +37,6 @@ import {
 } from '@/lib/platform'
 
 type AppsView = 'levels' | 'exclusions'
-
-const STEPPED_ASIDE_REASON =
-  'App controls are paused while Neutrafi is out of the audio path. Turn Correction on to use them.'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -194,23 +192,11 @@ export function AppsPage() {
   }
 
   const permissionDenied = state?.permission === 'denied'
-  const processingOff = state ? !state.processingEnabled : false
   const capability = state?.capabilities
   const maxLevel = capability?.maxLevel ?? 100
-  const perAppUnsupported = capability ? !capability.perAppVolume : false
   const duckingUnsupported = capability ? !capability.ducking : false
   const steppedAside = state?.steppedAside === true
-  const levelsDisabled = permissionDenied || processingOff || perAppUnsupported || steppedAside
-  const disabledReason = permissionDenied
-    ? 'Per-app levels are paused until System Audio Recording is allowed.'
-    : steppedAside
-      ? STEPPED_ASIDE_REASON
-      : processingOff
-        ? 'Correction is off. Saved levels apply when you turn it on.'
-        : perAppUnsupported
-          ? (capability?.detail ??
-            'Per-app gain is not available in this build. Apps are listed read-only.')
-          : null
+  const { levelsDisabled, disabledReason, perAppUnsupported } = perAppAccess(state)
 
   return (
     <div className="nf-page">
