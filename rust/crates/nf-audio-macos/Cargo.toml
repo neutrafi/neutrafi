@@ -15,6 +15,7 @@ nf-devices = { path = "../nf-devices" }
 tracing.workspace = true
 
 [dev-dependencies]
+nf-test-support.workspace = true
 nf-eq = { path = "../nf-eq" }
 
 [build-dependencies]

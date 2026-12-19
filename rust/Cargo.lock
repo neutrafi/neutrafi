@@ -2942,6 +2942,7 @@ dependencies = [
  "nf-remote-server",
  "nf-room",
  "nf-target",
+ "nf-test-support",
  "notify",
  "rustls",
  "serde",
@@ -2991,6 +2992,7 @@ dependencies = [
  "nf-devices",
  "nf-eq",
  "nf-room",
+ "nf-test-support",
  "thiserror 2.0.21",
  "tracing",
 ]
@@ -3020,6 +3022,7 @@ dependencies = [
  "nf-profile",
  "nf-room",
  "nf-target",
+ "nf-test-support",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -3044,6 +3047,7 @@ dependencies = [
 name = "nf-eq"
 version = "0.1.0"
 dependencies = [
+ "nf-test-support",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

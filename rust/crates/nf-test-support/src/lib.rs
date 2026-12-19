@@ -6,6 +6,13 @@
 
 use proptest::prelude::*;
 
+pub mod counting_alloc;
+
+// Registered here so this crate's own tests cover the counter in `counting_alloc`.
+#[cfg(test)]
+#[global_allocator]
+static ALLOCATOR: counting_alloc::CountingAlloc = counting_alloc::CountingAlloc;
+
 /// Case count for a proptest block: the `PROPTEST_CASES` environment variable
 /// when it parses, otherwise `default`.
 pub fn env_cases(default: u32) -> u32 {
