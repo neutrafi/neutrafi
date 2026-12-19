@@ -70,6 +70,10 @@ export interface EqWorkspaceProps {
   onTarget: (id: TargetPresetId) => void
 }
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 function isEditable(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
@@ -171,8 +175,9 @@ export function EqWorkspace({
     setCompare(next)
     try {
       await onAudition(next === 'A' && selected ? selected.eq : null)
-    } catch {
+    } catch (error) {
       setCompare('B')
+      setNotice(`Could not play that version: ${messageOf(error)}`)
     }
   }
 
@@ -200,18 +205,27 @@ export function EqWorkspace({
     await replace()
   }
 
+  // Select only after the load succeeds, so a failed load never shows the wrong name.
   const loadEntry = (entry: EqLibraryEntry) =>
     replaceEditor(async () => {
       setCompare('B')
-      setSelectedId(entry.id)
-      await onLoadSettings(entry.eq, `Loaded ${entry.name}.`).catch(() => undefined)
+      try {
+        await onLoadSettings(entry.eq, `Loaded ${entry.name}.`)
+        setSelectedId(entry.id)
+      } catch (error) {
+        setNotice(`Could not load ${entry.name}: ${messageOf(error)}`)
+      }
     })
 
   const newEq = () =>
     replaceEditor(async () => {
       setCompare('B')
-      setSelectedId(null)
-      await onLoadSettings(defaultSettings(), 'New EQ loaded.').catch(() => undefined)
+      try {
+        await onLoadSettings(defaultSettings(), 'New EQ loaded.')
+        setSelectedId(null)
+      } catch (error) {
+        setNotice(`Could not start a new EQ: ${messageOf(error)}`)
+      }
     })
 
   const saveCurrent = async () => {
