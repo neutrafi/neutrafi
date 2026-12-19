@@ -239,7 +239,8 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
         }
     } else if cfg!(windows) {
         match pane {
-            "microphone" | "systemAudio" => Some("ms-settings:privacy-microphone"),
+            // Windows has no system-audio privacy pane: that row has no button.
+            "microphone" => Some("ms-settings:privacy-microphone"),
             _ => None,
         }
     } else {
@@ -385,6 +386,9 @@ mod tests {
         assert!(settings_link("bogus").is_none());
         if cfg!(target_os = "macos") {
             assert!(settings_link("microphone").is_some());
+        }
+        if cfg!(windows) {
+            assert!(settings_link("systemAudio").is_none());
         }
     }
 
