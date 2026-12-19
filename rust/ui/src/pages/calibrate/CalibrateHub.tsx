@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlertTriangle,
   Armchair,
@@ -17,6 +18,8 @@ import {
   Wifi,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
+import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import { PairingSheet } from '@/components/remote/PairingSheet'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { hasUnresumableDraft, loadRefineRecord, loadSavedDraft } from '@/lib/survey'
@@ -25,6 +28,7 @@ import { HUB_IR_IMPORT, hubRoomModel, mockDraft } from '@/pages/calibrate/calibr
 import type { HubStateTone } from '@/pages/calibrate/calibrateMock'
 import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
 
 export type CalibrateRoute =
   | 'hub'
@@ -41,6 +45,18 @@ interface CalibrateHubProps {
   onNavigate: (route: CalibrateRoute) => void
   onDiscardDraft: () => Promise<void>
   revision?: number
+}
+
+/** Why room measurement is off here, and the imports that do work on this system. */
+function RoomUnavailableNote({ onNavigate }: { onNavigate: (route: CalibrateRoute) => void }) {
+  return (
+    <>
+      {ROOM_MEASUREMENT_UNAVAILABLE} On this system you can{' '}
+      <TextButton onClick={() => onNavigate('headphones')}>import a headphone profile</TextButton>,{' '}
+      <TextButton onClick={() => onNavigate('import-ir')}>import an impulse response</TextButton>,
+      or use EQ.
+    </>
+  )
 }
 
 /** Status pill tone (styles.css .nf-badge): status colours stay fixed, a draft uses the accent. */
@@ -95,6 +111,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const [discardBusy, setDiscardBusy] = useState(false)
   const [draftDismissed, setDraftDismissed] = useState(false)
   const [pairOpen, setPairOpen] = useState(false)
+  const [managing, setManaging] = useState(false)
   const [micDefault, setMicDefault] = useState(() => defaultMic(loadMicLibrary()))
   // The row reports the saved default, so re-read it when the hub revisits.
   useEffect(() => {
@@ -181,9 +198,11 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   Calibrate speakers
                 </h2>
                 <p className="mt-2 max-w-[560px] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
-                  {canMeasure
-                    ? 'Hold the mic at each speaker, set your level, then measure a few spots around your seat.'
-                    : 'Room measurement needs macOS 14.2 or newer in this build.'}
+                  {canMeasure ? (
+                    'Hold the mic at each speaker, set your level, then measure a few spots around your seat.'
+                  ) : (
+                    <RoomUnavailableNote onNavigate={onNavigate} />
+                  )}
                 </p>
               </div>
               <div className="px-6 pt-5">
@@ -449,7 +468,7 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   <Button onClick={() => onNavigate('survey')}>Start measurement</Button>
                 ) : (
                   <p className="text-[12px] leading-[17px] text-[var(--nf-color-text-secondary)]">
-                    Room measurement needs macOS 14.2 or newer in this build.
+                    <RoomUnavailableNote onNavigate={onNavigate} />
                   </p>
                 )}
               </div>
@@ -483,17 +502,25 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                 : 'Import an AutoEQ or Equalizer APO file for your model.'}
             </p>
           </div>
-          <Button variant="secondary" size="sm" asChild>
-            <a
-              href="/calibrate/headphones"
-              onClick={(event) => {
-                event.preventDefault()
-                onNavigate('headphones')
-              }}
-            >
-              {headphoneCount > 0 ? 'Manage' : 'Set up'}
-            </a>
-          </Button>
+          {headphoneCount > 0 ? (
+            <Button variant="secondary" size="sm" onClick={() => setManaging(true)}>
+              Manage
+            </Button>
+          ) : (
+            <Button variant="secondary" size="sm" asChild>
+              <a
+                href="/calibrate/headphones"
+                onClick={(event) => {
+                  event.preventDefault()
+                  onNavigate('headphones')
+                }}
+              >
+                Set up
+              </a>
+            </Button>
+          )}
+          {managing &&
+            createPortal(<ProfileManagerSheet onClose={() => setManaging(false)} />, document.body)}
         </section>
 
         <section
@@ -540,9 +567,11 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               {draft.draft.name}
             </p>
           </div>
-          <Button size="sm" onClick={() => onNavigate('survey-resume')}>
-            Resume
-          </Button>
+          {canMeasure && (
+            <Button size="sm" onClick={() => onNavigate('survey-resume')}>
+              Resume
+            </Button>
+          )}
           <Button variant="ghost" size="sm" onClick={() => setDiscardOpen(true)}>
             Discard
           </Button>
@@ -582,39 +611,13 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
       </p>
 
       {discardOpen && (
-        <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-[var(--nf-color-surface-scrim)]"
-            onClick={() => setDiscardOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="discard-draft-title"
-            aria-describedby="discard-draft-copy"
-            className="nf-dialog relative z-10 w-full max-w-[420px] p-6 animate-nf-rise-in"
-          >
-            <h2 id="discard-draft-title" className="text-[17px] font-semibold leading-6">
-              Discard this draft?
-            </h2>
-            <p
-              id="discard-draft-copy"
-              className="mt-1.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
-            >
-              {draft.captured} sample points will be lost. No profile has been saved from this
-              survey.
-            </p>
-            {discardError && (
-              <p
-                role="alert"
-                data-tone="danger"
-                className="nf-notice mt-3 px-3.5 py-2.5 text-[12px] leading-[18px]"
-              >
-                {discardError}
-              </p>
-            )}
-            <div className="mt-5 flex justify-end gap-2">
+        <AccessibleDialog
+          title="Discard this draft?"
+          description={`${draft.captured} spots will be lost. No profile has been saved from this survey.`}
+          onClose={() => setDiscardOpen(false)}
+          widthClass="max-w-[420px]"
+          footer={
+            <>
               <Button
                 variant="ghost"
                 size="sm"
@@ -641,9 +644,19 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               >
                 Discard draft
               </Button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        >
+          {discardError && (
+            <p
+              role="alert"
+              data-tone="danger"
+              className="nf-notice px-3.5 py-2.5 text-[12px] leading-[18px]"
+            >
+              {discardError}
+            </p>
+          )}
+        </AccessibleDialog>
       )}
     </div>
   )

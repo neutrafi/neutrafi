@@ -58,8 +58,9 @@ describe('Calibrate start', () => {
     const user = userEvent.setup()
     const { onNavigate } = renderHub()
     expect(
-      await screen.findByText('Room measurement needs macOS 14.2 or newer in this build.'),
+      await screen.findByText(/Room measurement needs macOS 14.2 or newer\./),
     ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'import a headphone profile' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Calibrate speakers' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Try with a demo room' }))
     expect(onNavigate).toHaveBeenCalledWith('survey-demo')
