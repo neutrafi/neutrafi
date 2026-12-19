@@ -92,3 +92,44 @@ export function createLoadDevices(deps: CaptureTaskDeps) {
     }
   }
 }
+
+/** Mic and output swaps the person picks after a vanished device pauses the survey. */
+export function createDeviceSwaps(deps: Pick<CaptureTaskDeps, 'getState' | 'commit'>) {
+  const { getState, commit } = deps
+  return {
+    setInput(uid: string) {
+      const device = getState().inputs.find((candidate) => candidate.uid === uid)
+      if (!device) return
+      commit({
+        type: 'setSetup',
+        patch: {
+          input: device.name,
+          inputUid: device.uid,
+          sampleRate: Math.round(device.nominalSampleRate),
+          inputChannels: device.inputChannels,
+        },
+      })
+      commit({ type: 'inputSwapResolved' })
+    },
+    keepInputWaiting() {
+      commit({ type: 'inputSwapResolved' })
+    },
+    confirmOutput() {
+      const next = getState().pendingOutput?.to
+      if (!next) return
+      commit({
+        type: 'setSetup',
+        patch: {
+          output: next.name,
+          outputUid: next.uid,
+          outputChannels: next.outputChannels,
+          outputPair: 0,
+        },
+      })
+      commit({ type: 'outputSwapResolved' })
+    },
+    keepOutputWaiting() {
+      commit({ type: 'outputSwapResolved' })
+    },
+  }
+}

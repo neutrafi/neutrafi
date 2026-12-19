@@ -528,6 +528,8 @@ export interface SurveyState {
   draftSaveFailed?: boolean
   /** The chosen mic vanished: the survey waits for the person to confirm the replacement. */
   pendingInput?: { from: string; to: MeasureInputDevice } | null
+  /** The chosen output vanished: `to.name` is empty when the device list does not name it. */
+  pendingOutput?: { from: string; to: { uid: string; name: string; outputChannels: number } } | null
   /** Live input dBFS while a level check or capture runs. */
   levelLive: number | null
   /** The newest level check clipped a fixed-gain mic, so the test level was lowered. */
@@ -575,6 +577,8 @@ export interface SurveyEngine {
   loadDevices(): Promise<void>
   requestPermission(): Promise<void>
   setInput(uid: string): void
+  /** Use the replacement output the survey is waiting on. */
+  confirmOutput(): void
   importMic(text: string, fileName: string): Promise<boolean>
   cancelCapture(): Promise<void>
   retryPoint(id: string, channel?: SurveyChannel): Promise<void>
@@ -634,5 +638,7 @@ export interface SurveyEngine {
   dismissError(): void
   /** Keep the vanished mic chosen and stay paused until it is back. */
   keepInputWaiting(): void
+  /** Keep the vanished output chosen and stay paused until it is back. */
+  keepOutputWaiting(): void
   dispose(): void
 }

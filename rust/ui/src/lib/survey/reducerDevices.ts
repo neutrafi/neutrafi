@@ -41,6 +41,22 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
           sampleRate: Math.round(selected.nominalSampleRate),
           inputChannels: selected.inputChannels,
         }
+  // Mid-survey, a chosen output that vanished (or was replaced) waits for the person too.
+  const outputVanished =
+    !state.refine &&
+    state.stepIndex > STEP_INDEX.setup &&
+    setup.outputUid !== '' &&
+    (action.outputUid ?? '') !== setup.outputUid
+  const outputName = devices.find((device) => device.uid === action.outputUid)?.name
+  const outputSetup = outputVanished
+    ? setup
+    : {
+        ...setup,
+        outputUid: action.outputUid || setup.outputUid,
+        output: action.outputUid ? (outputName ?? (setup.output || 'System output')) : setup.output,
+        outputChannels: action.outputChannels ?? setup.outputChannels,
+        outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
+      }
   const loaded: SurveyState = {
     ...state,
     inputs: devices,
@@ -52,17 +68,23 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
       : current
         ? null
         : state.pendingInput,
+    pendingOutput: outputVanished
+      ? {
+          from: setup.output,
+          to: {
+            uid: action.outputUid ?? '',
+            name: outputName ?? '',
+            outputChannels: action.outputChannels ?? 0,
+          },
+        }
+      : (action.outputUid ?? '') === setup.outputUid
+        ? null
+        : state.pendingOutput,
     permission:
       action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
     draft: {
       ...state.draft,
-      setup: {
-        ...setup,
-        outputUid: action.outputUid || setup.outputUid,
-        output: action.outputUid ? 'System output' : setup.output,
-        outputChannels: action.outputChannels ?? setup.outputChannels,
-        outputPair: outputPairFor(setup, action.outputChannels ?? setup.outputChannels ?? 0),
-      },
+      setup: outputSetup,
     },
   }
   // Refine keeps setup and speakers only while the output stays the same.
@@ -87,6 +109,10 @@ function inputSwapResolved(state: SurveyState): SurveyState {
   return { ...state, pendingInput: null }
 }
 
+function outputSwapResolved(state: SurveyState): SurveyState {
+  return { ...state, pendingOutput: null }
+}
+
 function permissionBusy(state: SurveyState): SurveyState {
   return { ...state, permissionBusy: true, error: null }
 }
@@ -102,11 +128,13 @@ export const deviceActions: ActionGroup<
   | 'permissionBusy'
   | 'permissionLoaded'
   | 'inputSwapResolved'
+  | 'outputSwapResolved'
 > = {
   devicesLoading,
   devicesLoaded,
   devicesFailed,
   inputSwapResolved,
+  outputSwapResolved,
   permissionBusy,
   permissionLoaded,
 }

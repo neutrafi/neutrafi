@@ -34,7 +34,13 @@ import {
 } from './selectors'
 import { buildAnalysis, buildDesign } from './curves'
 import { normalizePermission, surveyReducer } from './reducer'
-import { captureKey, createLoadDevices, createRestoreCaptures, providerError } from './engineTasks'
+import {
+  captureKey,
+  createDeviceSwaps,
+  createLoadDevices,
+  createRestoreCaptures,
+  providerError,
+} from './engineTasks'
 import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
@@ -256,7 +262,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       : suggestedPoint(state)
     if (!point) return Promise.resolve()
     // A vanished mic pauses measuring until the person picks its replacement.
-    if (state.pendingInput) return Promise.resolve()
+    if (state.pendingInput || state.pendingOutput) return Promise.resolve()
     if (!providers?.capture) {
       return run('capture')
     }
@@ -328,6 +334,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   }
 
   const loadDevicesTask = createLoadDevices({ providers, captures, getState: () => state, commit })
+  const deviceSwaps = createDeviceSwaps({ getState: () => state, commit })
   return {
     getState: () => state,
     subscribe(listener) {
@@ -381,23 +388,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         commit({ type: 'error', message: measureErrorCopy(error) })
       }
     },
-    setInput(uid) {
-      const device = state.inputs.find((candidate) => candidate.uid === uid)
-      if (!device) return
-      commit({
-        type: 'setSetup',
-        patch: {
-          input: device.name,
-          inputUid: device.uid,
-          sampleRate: Math.round(device.nominalSampleRate),
-          inputChannels: device.inputChannels,
-        },
-      })
-      commit({ type: 'inputSwapResolved' })
-    },
-    keepInputWaiting() {
-      commit({ type: 'inputSwapResolved' })
-    },
+    ...deviceSwaps,
     async importMic(text, fileName) {
       if (!providers?.importMic) return false
       try {

@@ -347,6 +347,25 @@ export function RoomSurvey({
               </Button>
             </div>
           )}
+          {state.pendingOutput && (
+            <div
+              role="alert"
+              data-tone="warning"
+              className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
+            >
+              <p className="flex-1 text-[12px] leading-[18px]">
+                {state.pendingOutput.from} is no longer the output. Neutrafi would measure with{' '}
+                {state.pendingOutput.to.name || 'the new output'} instead. Measuring is paused until
+                you confirm.
+              </p>
+              <Button size="sm" onClick={() => engine.confirmOutput()}>
+                Use {state.pendingOutput.to.name || 'the new output'}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => engine.keepOutputWaiting()}>
+                Keep {state.pendingOutput.from}
+              </Button>
+            </div>
+          )}
           {state.error && (
             <div
               role="alert"

@@ -67,3 +67,68 @@ describe('a chosen mic that vanishes', () => {
     expect(state.draft.setup.inputUid).toBe('umik')
   })
 })
+
+describe('a chosen output that vanishes', () => {
+  const speakers = device('spk', 'MacBook Speakers', true)
+  const headphones = device('hp', 'USB Headphones')
+
+  /** A survey on `stepIndex` whose chosen output is `uid`, last named `name`. */
+  function outputAt(stepIndex: number, uid: string, name: string) {
+    const base = createInitialState(createDraft())
+    const draft = { ...base.draft, setup: { ...base.draft.setup, output: name, outputUid: uid } }
+    return { ...base, draft, stepIndex }
+  }
+
+  it('mid-survey pauses and keeps the old output until confirmed', () => {
+    const state = surveyReducer(outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers'), {
+      type: 'devicesLoaded',
+      devices: [device('umik', 'UMIK-1')],
+      outputUid: 'hp',
+      outputChannels: 2,
+    })
+    expect(state.pendingOutput).toEqual({
+      from: 'MacBook Speakers',
+      to: { uid: 'hp', name: '', outputChannels: 2 },
+    })
+    expect(state.draft.setup.outputUid).toBe('spk')
+    expect(state.draft.setup.output).toBe('MacBook Speakers')
+  })
+
+  it('names the replacement from the device list when it is there', () => {
+    const state = surveyReducer(outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers'), {
+      type: 'devicesLoaded',
+      devices: [headphones],
+      outputUid: 'hp',
+      outputChannels: 2,
+    })
+    expect(state.pendingOutput?.to.name).toBe('USB Headphones')
+  })
+
+  it('clears the pause when the chosen output is back or confirmed', () => {
+    const paused = surveyReducer(outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers'), {
+      type: 'devicesLoaded',
+      devices: [speakers],
+      outputUid: 'hp',
+      outputChannels: 2,
+    })
+    expect(surveyReducer(paused, { type: 'outputSwapResolved' }).pendingOutput).toBeNull()
+    const back = surveyReducer(paused, {
+      type: 'devicesLoaded',
+      devices: [speakers],
+      outputUid: 'spk',
+      outputChannels: 2,
+    })
+    expect(back.pendingOutput).toBeNull()
+  })
+
+  it('on the Setup step the new output is picked without a pause', () => {
+    const state = surveyReducer(outputAt(STEP_INDEX.setup, 'spk', 'MacBook Speakers'), {
+      type: 'devicesLoaded',
+      devices: [headphones],
+      outputUid: 'hp',
+      outputChannels: 2,
+    })
+    expect(state.pendingOutput).toBeFalsy()
+    expect(state.draft.setup.outputUid).toBe('hp')
+  })
+})

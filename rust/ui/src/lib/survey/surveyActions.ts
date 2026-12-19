@@ -128,3 +128,4 @@ export type SurveyAction =
   | { type: 'error'; message: string }
   | { type: 'dismissError' }
   | { type: 'inputSwapResolved' }
+  | { type: 'outputSwapResolved' }

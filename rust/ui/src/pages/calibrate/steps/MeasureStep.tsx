@@ -172,7 +172,20 @@ export function MeasureStep({
   const asking = retry !== null && retry.attempts >= 2 && !sweeping
   const failed = state.lastCapture?.accepted === false ? state.lastCapture : null
   const deviceGone = !sweeping && state.error !== null && DEVICE_GONE.has(failed?.code ?? '')
-  const blocked = state.busy !== null || asking || deviceGone || phoneGone || noPhone || finished
+  // A vanished mic or output holds capture until the person confirms its replacement.
+  const pendingReason = state.pendingInput
+    ? 'Confirm the new microphone first.'
+    : state.pendingOutput
+      ? 'Confirm the new output first.'
+      : null
+  const blocked =
+    state.busy !== null ||
+    asking ||
+    deviceGone ||
+    phoneGone ||
+    noPhone ||
+    finished ||
+    pendingReason !== null
   // The seat is wherever the listener sits; every other ring sits around the seat anchor.
   const seatRing = ring !== null && ring.id === seat?.id
   const centre = ringCentres(state.draft.points, anchor)?.find((item) => item.id === ring?.id)
@@ -472,12 +485,17 @@ export function MeasureStep({
           size="sm"
           className="mt-3"
           onClick={() => void engine.capturePoint()}
-          disabled={state.busy !== null || !ring || deviceGone || noPhone}
+          disabled={state.busy !== null || !ring || deviceGone || noPhone || pendingReason !== null}
           data-testid="capture-now"
         >
           <Play className="h-3.5 w-3.5" aria-hidden="true" />
           Capture
         </Button>
+        {pendingReason && (
+          <p className="nf-meta mt-2" data-testid="capture-blocked-reason">
+            {pendingReason}
+          </p>
+        )}
       </div>
     )
   } else {
@@ -498,7 +516,7 @@ export function MeasureStep({
           testId="device-disconnected"
           tone="danger"
           icon={<Unlink className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          title={`${state.pendingInput?.from ?? (state.draft.setup.output || 'The output')} disconnected`}
+          title={`${state.pendingInput?.from ?? state.pendingOutput?.from ?? (state.draft.setup.output || 'The output')} disconnected`}
           body="Measuring is paused. Reconnect it to go on. Measured spots are saved."
         >
           <Button

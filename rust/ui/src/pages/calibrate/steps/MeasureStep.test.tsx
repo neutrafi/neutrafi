@@ -196,6 +196,22 @@ describe('MeasureStep with live locating', () => {
 })
 
 describe('MeasureStep without live locating', () => {
+  it('holds Capture with a reason while a vanished output is unconfirmed', () => {
+    const engine = measuringEngine()
+    const state: SurveyState = {
+      ...engine.getState(),
+      pendingOutput: {
+        from: 'MacBook Speakers',
+        to: { uid: 'hp', name: 'USB Headphones', outputChannels: 2 },
+      },
+    }
+    render(<MeasureStep state={state} engine={engine} onCancel={() => undefined} />)
+    expect(screen.getByTestId('capture-now')).toBeDisabled()
+    expect(screen.getByTestId('capture-blocked-reason')).toHaveTextContent(
+      'Confirm the new output first.',
+    )
+  })
+
   it('numbers the spots and captures on tap', async () => {
     const engine = measuringEngine()
     const capture = vi.spyOn(engine, 'capturePoint').mockResolvedValue()
