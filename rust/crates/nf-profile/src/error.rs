@@ -24,6 +24,8 @@ pub enum ProfileError {
     EmptyName,
     #[error("output platform must not be empty")]
     EmptyPlatform,
+    #[error("output platform must be any, macos, windows or linux (got {0})")]
+    UnknownPlatform(String),
     #[error("output deviceUid must not be empty")]
     EmptyDeviceUid,
     #[error("sample rate must be between 8000 and 384000 Hz (got {0})")]

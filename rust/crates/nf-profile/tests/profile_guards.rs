@@ -91,6 +91,13 @@ fn output_binding_names_a_platform_device_and_channels() {
         ProfileError::EmptyPlatform.to_string()
     );
 
+    let mut unknown_platform = example();
+    unknown_platform.output.platform = "ios".into();
+    assert_eq!(
+        unknown_platform.validate().unwrap_err().to_string(),
+        ProfileError::UnknownPlatform("ios".into()).to_string()
+    );
+
     let mut no_device = example();
     no_device.output.device_uid = " ".into();
     assert_eq!(

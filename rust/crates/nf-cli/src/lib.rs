@@ -82,7 +82,12 @@ pub enum ToolsCommand {
 #[derive(Debug, Subcommand)]
 pub enum ProfileCommand {
     /// Validate a Profile JSON file and print a summary.
-    Validate { file: PathBuf },
+    Validate {
+        file: PathBuf,
+        /// Emit a JSON summary instead of text.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -120,7 +125,7 @@ pub enum HeadphoneCommand {
         #[arg(long)]
         out: PathBuf,
         /// Output platform binding (any, macos, windows, linux).
-        #[arg(long, default_value = "any")]
+        #[arg(long, default_value = "any", value_parser = ["any", "macos", "windows", "linux"])]
         platform: String,
         /// Output device UID binding; "any" means not device-specific.
         #[arg(long, default_value = "any")]
@@ -236,10 +241,23 @@ impl ToolsCommand {
                 println!("wrote {}", output.display());
             }
             ToolsCommand::Profile { command } => match command {
-                ProfileCommand::Validate { file } => {
+                ProfileCommand::Validate { file, json } => {
                     let profile = Profile::load(&file)
                         .with_context(|| format!("validating {}", file.display()))?;
-                    print_profile_summary(&profile);
+                    if json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&serde_json::json!({
+                                "valid": true,
+                                "id": profile.id,
+                                "name": profile.name,
+                                "schemaVersion": profile.schema_version,
+                                "output": profile.output,
+                            }))?
+                        );
+                    } else {
+                        print_profile_summary(&profile);
+                    }
                 }
             },
             ToolsCommand::Target { command } => match command {

@@ -201,7 +201,10 @@ fn profile_validate_accepts_saved_profile_and_rejects_garbage() {
     let good = dir.join("good.json");
     profile.save(&good).unwrap();
     ToolsCommand::Profile {
-        command: ProfileCommand::Validate { file: good },
+        command: ProfileCommand::Validate {
+            file: good,
+            json: false,
+        },
     }
     .run()
     .unwrap();
@@ -209,7 +212,10 @@ fn profile_validate_accepts_saved_profile_and_rejects_garbage() {
     let bad = dir.join("bad.json");
     fs::write(&bad, "{}").unwrap();
     let err = run_error(ToolsCommand::Profile {
-        command: ProfileCommand::Validate { file: bad },
+        command: ProfileCommand::Validate {
+            file: bad,
+            json: false,
+        },
     });
     assert!(err.starts_with("validating "), "{err}");
     fs::remove_dir_all(dir).ok();

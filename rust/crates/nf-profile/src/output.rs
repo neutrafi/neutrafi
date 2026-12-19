@@ -30,6 +30,12 @@ impl OutputBinding {
         if self.platform.trim().is_empty() {
             return Err(ProfileError::EmptyPlatform);
         }
+        if !matches!(
+            self.platform.as_str(),
+            "any" | "macos" | "windows" | "linux"
+        ) {
+            return Err(ProfileError::UnknownPlatform(self.platform.clone()));
+        }
         if self.device_uid.trim().is_empty() {
             return Err(ProfileError::EmptyDeviceUid);
         }
