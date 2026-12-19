@@ -31,6 +31,7 @@
 pub mod app_mix;
 mod app_taps;
 mod audio_callback;
+mod dropouts;
 mod group;
 pub mod measurement;
 mod tap;
@@ -38,6 +39,7 @@ mod tap;
 pub use app_mix::MAX_APP_TAPS;
 pub use app_taps::{AppControls, AppLevel};
 pub use audio_callback::in_audio_callback;
+pub use dropouts::{snapshot as dropout_snapshot, DropoutCounts};
 pub use group::{group_playing, GroupDestination, GroupError, GroupSession};
 pub use measurement::{
     default_output_uid, level_check, level_check_with, list_input_devices, output_channel_count,
@@ -151,6 +153,7 @@ fn run_guarded(faulted: &AtomicBool, body: impl FnOnce()) -> bool {
     }))
     .is_ok();
     if !finished {
+        dropouts::note_panic();
         faulted.store(true, Ordering::Relaxed);
     }
     finished

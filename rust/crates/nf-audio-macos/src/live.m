@@ -14,6 +14,10 @@
 #define NF_LIVE_BUNDLE_MAX 256
 #define NF_LIVE_MAX_FRAMES 8192
 
+// Rust counters (dropouts.rs). Each is a single relaxed atomic increment.
+extern void nf_dropout_note_overload(void);
+extern void nf_dropout_note_underrun(void);
+
 typedef void (*NFLiveProcessFn)(void *ctx, const float *input, float *output, uint32_t frames);
 typedef void (*NFLiveProcessListFn)(void *ctx);
 
@@ -49,6 +53,34 @@ static AudioObjectPropertyAddress g_process_list_address = {
     kAudioObjectPropertyScopeGlobal,
     kAudioObjectPropertyElementMain
 };
+
+static const AudioObjectPropertyAddress g_overload_address = {
+    kAudioDeviceProcessorOverload,
+    kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyElementMain
+};
+
+// HAL notification thread, not the IOProc: one atomic increment in Rust.
+static OSStatus overload_listener(AudioObjectID object,
+                                  UInt32 count,
+                                  const AudioObjectPropertyAddress addresses[],
+                                  void *client_data) {
+    (void)object; (void)count; (void)addresses; (void)client_data;
+    nf_dropout_note_overload();
+    return noErr;
+}
+
+// Count processor overloads of a device Neutrafi drives. Shared with group.m.
+// A failed add only loses the count; audio is unaffected.
+void nf_dropout_watch_device(AudioObjectID device) {
+    if (device == kAudioObjectUnknown) return;
+    AudioObjectAddPropertyListener(device, &g_overload_address, overload_listener, NULL);
+}
+
+void nf_dropout_unwatch_device(AudioObjectID device) {
+    if (device == kAudioObjectUnknown) return;
+    AudioObjectRemovePropertyListener(device, &g_overload_address, overload_listener, NULL);
+}
 
 static void set_error(char *err, size_t err_len, const char *message) {
     if (err && err_len > 0) {
@@ -162,13 +194,22 @@ static OSStatus live_io_proc(AudioObjectID device,
         }
     }
 
-    if (!g_running || !g_process || !input_data || input_data->mNumberBuffers == 0) return noErr;
+    if (!g_running || !g_process) return noErr;
+    // No input frames at all: the output stays silent, which is an underrun.
+    if (!input_data || input_data->mNumberBuffers == 0) {
+        nf_dropout_note_underrun();
+        return noErr;
+    }
     uint32_t frames = 0;
     NFAppMixFn app_mix = nf_app_taps_mixer();
     if (app_mix) {
         // Per-app taps: Rust sums the main tap and every app pair into g_input.
         frames = app_mix(g_ctx, input_data, g_input, g_max_frames);
-        if (frames == 0 || frames > g_max_frames) return noErr;
+        if (frames == 0) {
+            nf_dropout_note_underrun();
+            return noErr;
+        }
+        if (frames > g_max_frames) return noErr;
     } else {
         // Any other buffer count means the tap stream is missing; play
         // silence rather than the output device's own input.
@@ -177,7 +218,11 @@ static OSStatus live_io_proc(AudioObjectID device,
         if (!source->mData || source->mNumberChannels != 2) return noErr;
 
         frames = (uint32_t)(source->mDataByteSize / (2 * sizeof(float)));
-        if (frames == 0 || frames > g_max_frames) return noErr;
+        if (frames == 0) {
+            nf_dropout_note_underrun();
+            return noErr;
+        }
+        if (frames > g_max_frames) return noErr;
 
         const float *input = (const float *)source->mData;
         for (uint32_t i = 0; i < frames * 2; i++) g_input[i] = input[i];
@@ -189,6 +234,11 @@ static OSStatus live_io_proc(AudioObjectID device,
     if (!destination->mData || destination->mNumberChannels < 2) return noErr;
     float *output = (float *)destination->mData;
     const uint32_t channels = destination->mNumberChannels;
+    // The output asked for more frames than the tap delivered: the tail stays
+    // the silence written above, which is an underrun.
+    if (destination->mDataByteSize / (channels * sizeof(float)) > frames) {
+        nf_dropout_note_underrun();
+    }
     for (uint32_t i = 0; i < frames; i++) {
         output[i * channels + 0] = g_output[i * 2 + 0];
         output[i * channels + 1] = g_output[i * 2 + 1];
@@ -202,6 +252,7 @@ static OSStatus live_io_proc(AudioObjectID device,
 static void cleanup_pipeline(void) {
     g_running = false;
     if (g_aggregate != kAudioObjectUnknown) {
+        nf_dropout_unwatch_device(g_aggregate);
         if (g_proc) {
             AudioDeviceStop(g_aggregate, g_proc);
             AudioDeviceDestroyIOProcID(g_aggregate, g_proc);
@@ -367,6 +418,7 @@ static int start_pipeline(NSArray<NSNumber *> *excluded,
     }
     g_aggregate = aggregate;
     g_output_device = output;
+    nf_dropout_watch_device(aggregate);
 
     Float64 actual_rate = 0;
     UInt32 actual_frames = 0;

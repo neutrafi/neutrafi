@@ -20,6 +20,10 @@
 #include <string.h>
 #include <unistd.h>
 
+// Overload counting, shared with live.m.
+extern void nf_dropout_watch_device(AudioObjectID device);
+extern void nf_dropout_unwatch_device(AudioObjectID device);
+
 #define NF_GROUP_MAX_STREAMS 64
 
 typedef void (*NFGroupRenderFn)(void *ctx, const AudioBufferList *input, AudioBufferList *output);
@@ -155,6 +159,7 @@ static int read_streams(AudioObjectID device, AudioObjectPropertyScope scope, NF
 static void cleanup(void) {
     atomic_store(&g_running, false);
     if (g_aggregate != kAudioObjectUnknown) {
+        nf_dropout_unwatch_device(g_aggregate);
         if (g_proc) {
             AudioDeviceStop(g_aggregate, g_proc);
             AudioDeviceDestroyIOProcID(g_aggregate, g_proc);
@@ -307,6 +312,7 @@ int nf_group_create(const char *const *uids,
             return -6;
         }
         g_aggregate = aggregate;
+        nf_dropout_watch_device(aggregate);
     }
     return 0;
 }

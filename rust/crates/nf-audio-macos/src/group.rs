@@ -22,6 +22,7 @@
 //! and drift compensation resamples the non-master devices.
 
 use crate::audio_callback::AudioCallbackGuard;
+use crate::dropouts;
 use crate::{
     excluded_bundles, exclusions_supported, last_error, resolve_bundles, LiveInfo, StereoProcessor,
     ACTIVE,
@@ -477,7 +478,13 @@ impl GroupRenderer {
             return;
         };
         if frames == 0 {
+            dropouts::note_underrun();
             return;
+        }
+        if self.short_of_output(outputs, frames) {
+            // The tap delivered fewer frames than the destinations asked for;
+            // the tail stays silent.
+            dropouts::note_underrun();
         }
         let count = frames * 2;
         // SAFETY: `frames` checked the tap holds `count` interleaved floats.
@@ -513,6 +520,19 @@ impl GroupRenderer {
         }
     }
 
+    /// True when some destination has room for more frames than the tap
+    /// delivered. `frames` was checked against the layout, so capacity is at
+    /// least `frames`.
+    fn short_of_output(&self, outputs: &[AudioBuffer], frames: usize) -> bool {
+        outputs
+            .iter()
+            .zip(&self.mapping.outputs)
+            .any(|(buffer, &channels)| {
+                let frame_bytes = channels as usize * size_of::<f32>();
+                frame_bytes > 0 && buffer.bytes as usize / frame_bytes > frames
+            })
+    }
+
     /// `render` behind a panic guard. After a panic, or once panicked, each
     /// destination gets the tap unprocessed at its trim and mute gain.
     fn render_guarded(&mut self, inputs: &[AudioBuffer], outputs: &[AudioBuffer]) {
@@ -525,6 +545,7 @@ impl GroupRenderer {
             }))
             .is_ok();
         if !finished {
+            dropouts::note_panic();
             self.panicked.store(true, Ordering::Relaxed);
             self.pass_through(inputs, outputs);
         }
@@ -1138,6 +1159,18 @@ mod tests {
             input.storage[1][frame * 2 + 1] = -0.4;
         }
         input
+    }
+
+    #[test]
+    fn a_tap_shorter_than_the_output_counts_an_underrun() {
+        // Relaxed global counter: other tests may add to it, so only require growth.
+        let (mut renderer, _, _) = renderer(&[1.0, 0.0]);
+        let mut short = Buffers::new(&[2, 2], FRAMES - 1, 0.0);
+        let mut output = Buffers::new(&[2, 4], FRAMES, 9.0);
+        let before = dropouts::snapshot().underruns;
+        let (inputs, outputs) = (short.list(), output.list());
+        renderer.render(&inputs, &outputs);
+        assert!(dropouts::snapshot().underruns > before);
     }
 
     #[test]

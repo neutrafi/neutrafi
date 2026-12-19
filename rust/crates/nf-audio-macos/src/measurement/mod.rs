@@ -255,6 +255,7 @@ pub unsafe extern "C" fn nf_measure_render_output(
     }))
     .is_ok();
     if !finished {
+        crate::dropouts::note_panic();
         output.fill(0.0);
     }
 }
@@ -346,6 +347,7 @@ pub unsafe extern "C" fn nf_measure_render_loop(args: *const MeasureLoopArgs) {
     }))
     .is_ok();
     if !finished {
+        crate::dropouts::note_panic();
         output.fill(0.0);
     }
 }
