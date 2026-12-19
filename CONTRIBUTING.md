@@ -30,6 +30,8 @@ Describe the observed behavior, proposed change, and relevant tests. Hardware re
 
 ## Rules
 
+Keep every source file at 700 lines or fewer, tests included: split a long file into modules by topic. `python3 -I rust/scripts/check-file-size.py` checks this in CI; only vendored code in `rust/third_party` is exempt.
+
 Never copy proprietary code, images, logos or marketing assets. Use primary API documentation for platform behavior. Never commit captured audio, personal settings, secrets or signing material. Existing user edits belong to their author; preserve unrelated changes.
 
 AI-assisted contributions are welcome under the [AI policy](AI_POLICY.md): disclose the tool, and understand every line you submit.

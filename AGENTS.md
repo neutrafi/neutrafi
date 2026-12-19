@@ -27,6 +27,7 @@ Run the checks for every area you changed. The work is done when all of them pas
 - Website, in `site/`: `npm run typecheck`, `npm run build`.
 - Dependencies, in `rust/`: `cargo deny check`.
 - License boundary, at repository root: `python3 -I rust/scripts/check-license-boundary.py`.
+- File size, at repository root: `python3 -I rust/scripts/check-file-size.py`. No source file may exceed 700 lines, tests included; split a long file into modules by topic.
 
 Run `npm run build` in `rust/ui` before workspace clippy or build: the desktop crate embeds `rust/ui/dist`. `rust/scripts/test-all.sh` runs the Rust and UI checks in one go.
 

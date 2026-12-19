@@ -72,6 +72,10 @@ jobs:
         run: python3 -I rust/scripts/check-license-boundary.py --self-test
       - name: License boundary
         run: python3 -I rust/scripts/check-license-boundary.py
+      - name: File size self-test
+        run: python3 -I rust/scripts/check-file-size.py --self-test
+      - name: File size
+        run: python3 -I rust/scripts/check-file-size.py
       - name: Unused dependencies
         working-directory: rust
         run: cargo machete
