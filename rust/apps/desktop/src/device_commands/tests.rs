@@ -4,6 +4,7 @@ mod app_list;
 mod apps;
 mod groups;
 mod outputs;
+mod routes;
 mod settings;
 mod types;
 
