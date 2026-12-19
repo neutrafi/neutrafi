@@ -8,8 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- On macOS, first launch explains why Neutrafi asks for Accessibility to handle the volume keys, with Allow or Not now, and Settings › Permissions shows the Accessibility status. The app no longer asks at launch.
-- The window's Close button explains once that Neutrafi keeps running in the tray and where to quit it.
+- On macOS, first launch explains why Neutrafi asks for Accessibility to handle the volume keys, with Allow or Not now, and says so when Accessibility is already allowed. Settings › Permissions shows the Accessibility status. The app no longer asks at launch.
+- The first Close, including the red window button on macOS, explains once that Neutrafi keeps running in the tray (the menu bar on macOS) and where to quit it.
 - `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
 - A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
 - Survey charts have a short text summary for screen readers.
@@ -61,7 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - The phone feature is called Remote everywhere.
-- Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it.
+- Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
 - `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
 - Correction status uses the glossary words everywhere: Correction on, Correction off, Bypassed and System audio idle.
 - EQ edits reach the running audio at once, so the Apply live button is gone. Reset asks before it sets the EQ to flat, and forgetting a paired phone asks first.
@@ -105,10 +105,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The menu bar popover no longer shows sample profiles when the profile list is empty or fails to load.
 - On Linux a global shortcut the desktop refused is tried again when you change it.
 - On Windows, Settings › Permissions no longer opens the microphone page for system audio.
-- A microphone that disappears during a survey pauses it until you confirm the replacement, a revoked microphone permission returns to Setup with Open System Settings, and a draft that could not be saved says Draft not saved.
+- A microphone or output that disappears during a survey pauses it, names the old and new device and waits until you confirm the replacement, a revoked microphone permission returns to Setup with Open System Settings, and a draft that could not be saved says Draft not saved.
 - The plugin shows a neutral note instead of Profile load failed when Neutrafi is closed or has no active profile, and it shows a failed profile choice or file load.
 - The phone explains pairing errors in plain words and keeps the typed code unless the desktop refused it, shows notices and Leave survey during a desktop-led survey, offers Reconnect on Home and Open Settings when camera or microphone access is refused, and has screen reader labels, announcements and touch targets of at least 44 pt. Android no longer asks for overlay or storage permissions.
 - `neutrafi` error messages no longer include file paths.
+- Switching profile while the Target has unsaved changes asks whether to save them into the current profile, discard them or stay.
+- With no profiles, the profile chip in the main window offers Manage profiles instead of being disabled.
+- The plugin footer fits at the minimum editor width: the latency moves into its hover text when both do not fit, and a sample-rate mismatch reads Rate mismatch · recomputed.
+- A phone that disconnects while holding bypass no longer leaves the desktop bypassed.
+- Discarding a refine deletes the recordings of the spots it added and keeps the saved measurement's own.
+- On macOS, a failed system audio tap names the System Audio Recording permission.
 - The volume OSD shows long device names in full.
 - On macOS, VoiceOver, Voice Control and Switch Control can open the menu bar popover, and VoiceOver names the icon Neutrafi.
 - Import and Export in the menu bar popover's profile manager now open the main window and show the file dialog there, instead of closing without a dialog.
