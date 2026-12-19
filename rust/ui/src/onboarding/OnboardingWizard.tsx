@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import {
@@ -125,6 +125,7 @@ function OutputStep() {
   const [devices, setDevices] = useState<AudioDevice[] | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -139,6 +140,19 @@ function OutputStep() {
       cancelled = true
     }
   }, [])
+
+  // The same read the Outputs page uses for Scan again.
+  const scan = () => {
+    setScanning(true)
+    getOutputsState()
+      .then((state) => {
+        setDevices(state.devices.filter((device) => device.kind === 'output' && device.connected))
+        setActiveId(state.activeOutputId ?? null)
+        setError(null)
+      })
+      .catch((e: unknown) => setError(messageOf(e)))
+      .finally(() => setScanning(false))
+  }
 
   const choose = async (id: string) => {
     try {
@@ -163,17 +177,44 @@ function OutputStep() {
       )}
       {devices === null && !error && <p className="mt-3 text-[12px]">Looking for outputs…</p>}
       {devices?.length === 0 && (
-        <p className="mt-3 text-[12px]">No connected output found. Plug one in, then reopen.</p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="mr-auto text-[12px]">
+            No connected output found. Plug one in, then reopen.
+          </p>
+          <Button variant="secondary" size="sm" disabled={scanning} onClick={scan}>
+            Scan again
+          </Button>
+        </div>
       )}
       <div role="radiogroup" aria-label="Output device" className="mt-3 flex flex-col gap-2">
-        {devices?.map((device) => {
+        {devices?.map((device, index) => {
           const selected = device.id === activeId
+          // Roving tabindex: the chosen output (or the first) is the one Tab reaches.
+          const chosen = devices.findIndex((row) => row.id === activeId)
+          const tabStop = (chosen === -1 ? 0 : chosen) === index
+          const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+            const step =
+              event.key === 'ArrowDown' || event.key === 'ArrowRight'
+                ? 1
+                : event.key === 'ArrowUp' || event.key === 'ArrowLeft'
+                  ? -1
+                  : 0
+            if (step === 0) return
+            event.preventDefault()
+            const next = devices[(index + step + devices.length) % devices.length]
+            const siblings = event.currentTarget.parentElement?.children
+            const target = siblings?.[(index + step + devices.length) % devices.length]
+            if (target instanceof HTMLElement) target.focus()
+            void choose(next.id)
+          }
           return (
             <button
               key={device.id}
               type="button"
               role="radio"
               aria-checked={selected}
+              tabIndex={tabStop ? 0 : -1}
+              onKeyDown={onKeyDown}
               onClick={() => void choose(device.id)}
               className="nf-tile flex items-center gap-3 !rounded-[14px] px-3.5 py-2.5 text-left text-[13px]"
             >
