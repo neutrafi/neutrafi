@@ -84,6 +84,27 @@ fn revoke_removes_the_device_and_its_token_immediately() {
 }
 
 #[test]
+fn failed_writes_leave_the_paired_devices_unchanged() {
+    let dir = temp_dir("write-fails");
+    let store = DeviceStore::open(&dir).unwrap();
+    let kept = store.add("Kept", "kept-token").unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+
+    assert!(store.add("Lost", "lost-token").is_err());
+    assert_eq!(
+        store.find_by_token("lost-token").unwrap(),
+        None,
+        "a phone whose pairing failed cannot sign in"
+    );
+    assert!(store.revoke(&kept.id).is_err());
+    assert!(
+        store.contains(&kept.id).unwrap(),
+        "a failed revoke keeps the phone, as the next launch will"
+    );
+    assert_eq!(store.list().unwrap(), vec![kept]);
+}
+
+#[test]
 fn touch_sets_last_seen_for_known_devices_and_ignores_unknown_ids() {
     let dir = temp_dir("touch");
     let store = DeviceStore::open(&dir).unwrap();

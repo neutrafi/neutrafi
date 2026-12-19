@@ -93,20 +93,26 @@ impl DeviceStore {
         };
         let row = public_row(&device);
         let mut devices = self.devices.lock().map_err(|_| StoreError::Poisoned)?;
-        devices.push(device);
-        self.persist(&devices)?;
+        let mut next = devices.clone();
+        next.push(device);
+        self.persist(&next)?;
+        *devices = next;
         Ok(row)
     }
 
     /// Remove a device. Returns `true` when a row was revoked.
     pub fn revoke(&self, id: &str) -> Result<bool, StoreError> {
         let mut devices = self.devices.lock().map_err(|_| StoreError::Poisoned)?;
-        let before = devices.len();
-        devices.retain(|device| device.id != id);
-        if devices.len() == before {
+        let next: Vec<StoredDevice> = devices
+            .iter()
+            .filter(|device| device.id != id)
+            .cloned()
+            .collect();
+        if next.len() == devices.len() {
             return Ok(false);
         }
-        self.persist(&devices)?;
+        self.persist(&next)?;
+        *devices = next;
         Ok(true)
     }
 
