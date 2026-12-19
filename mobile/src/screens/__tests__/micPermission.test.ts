@@ -1,4 +1,7 @@
-import { micPermissionLabel } from '../micPermission'
+import { PermissionsAndroid, Platform } from 'react-native'
+import { Camera } from 'expo-camera'
+
+import { micPermissionLabel, readMicPermission } from '../micPermission'
 
 describe('microphone permission label', () => {
   test('shows a checking state before the permission resolves', () => {
@@ -24,5 +27,31 @@ describe('microphone permission label', () => {
       value: 'Off. Turn it on in Settings',
       allowed: false,
     })
+  })
+})
+
+describe('readMicPermission reads the API that asked', () => {
+  const originalOs = Platform.OS
+
+  afterEach(() => {
+    Platform.OS = originalOs
+    jest.restoreAllMocks()
+  })
+
+  test('Android reads PermissionsAndroid after a request', async () => {
+    Platform.OS = 'android'
+    const check = jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(false)
+    const camera = jest.spyOn(Camera, 'getMicrophonePermissionsAsync')
+    await expect(readMicPermission()).resolves.toEqual({ granted: false, canAskAgain: true })
+    expect(check).toHaveBeenCalled()
+    expect(camera).not.toHaveBeenCalled()
+  })
+
+  test('iOS reads the expo-camera microphone status', async () => {
+    Platform.OS = 'ios'
+    jest
+      .spyOn(Camera, 'getMicrophonePermissionsAsync')
+      .mockResolvedValue({ granted: true, canAskAgain: false } as never)
+    await expect(readMicPermission()).resolves.toEqual({ granted: true, canAskAgain: false })
   })
 })

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 
+import { Notice } from '../components/Notice'
 import { ProfilePicker } from '../components/ProfilePicker'
 import { VolumeKnob } from '../components/VolumeKnob'
 import {
@@ -20,7 +21,25 @@ import {
   Toggle,
 } from '../components/ui'
 import { useApp } from '../state/AppState'
+import {
+  bypassActivate,
+  bypassPressIn,
+  bypassPressOut,
+  initialBypassGesture,
+  type BypassGesture,
+} from '../state/bypassLatch'
 import { useTheme } from '../theme/ThemeProvider'
+
+/** Clock time of the next automatic reconnect try, for the offline copy. */
+function retryText(retryAt: number | null): string | null {
+  if (retryAt === null) return null
+  const time = new Date(retryAt).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  })
+  return `Reconnecting… next try at ${time}`
+}
 
 // Filled icon paths from the Neutrafi icon set (settings, volume-2, mute, chevron-down).
 // Re-copy a path when its icon changes.
@@ -60,6 +79,8 @@ function ChevronDown({ color }: { color: string }) {
 export function HomeScreen() {
   const { theme } = useTheme()
   const {
+    phase,
+    mode,
     snapshot,
     capabilities,
     connection,
@@ -76,17 +97,37 @@ export function HomeScreen() {
     switchProfile,
     switchOutput,
     openPair,
+    reconnect,
+    retryAt,
     setTab,
   } = useApp()
   const [picker, setPicker] = useState<'profile' | 'output' | null>(null)
   const controlsEnabled = connection === 'connected'
+  // Hold-to-bypass gesture state; a latched bypass is released by the next press.
+  const gesture = useRef<BypassGesture>(initialBypassGesture)
+  const desktopLabel = mode === 'mock' ? 'Demo desktop' : desktopName || 'Desktop'
+  const retryLine = connection === 'offline' ? retryText(retryAt) : null
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- close the picker when the desktop disconnects, once per transition
     if (!controlsEnabled) setPicker(null)
   }, [controlsEnabled])
 
+  useEffect(() => {
+    // A latch belongs to one connection; the desktop's state is shown after a reconnect.
+    if (!controlsEnabled) gesture.current = initialBypassGesture
+  }, [controlsEnabled])
+
   if (!snapshot) {
+    const paired = phase === 'ready'
+    const title =
+      connection === 'connecting'
+        ? 'Connecting to your desktop…'
+        : connection === 'connected'
+          ? 'Connected. Waiting for the desktop state…'
+          : paired
+            ? 'Desktop offline'
+            : 'No desktop connected'
     return (
       <Screen>
         <View
@@ -94,19 +135,63 @@ export function HomeScreen() {
         >
           <Title>Home</Title>
           <StatusBadge
-            label={connection === 'connecting' ? 'Connecting' : 'Offline'}
-            tone="neutral"
+            label={
+              connection === 'connecting'
+                ? 'Connecting'
+                : connection === 'connected'
+                  ? 'Connected'
+                  : 'Offline'
+            }
+            tone={connection === 'connected' ? 'live' : 'neutral'}
           />
         </View>
         <Card style={{ gap: 8 }}>
-          <SectionTitle>
-            {connection === 'connecting' ? 'Connecting to your desktop…' : 'No desktop connected'}
-          </SectionTitle>
-          <Body muted>Open Neutrafi on the same Wi-Fi network, then pair this phone.</Body>
-          <Button label="Pair a desktop" height={48} onPress={openPair} style={{ marginTop: 4 }} />
+          <SectionTitle>{title}</SectionTitle>
+          {paired ? (
+            <>
+              <Body muted>
+                This phone is paired with {desktopLabel}, but it cannot reach it right now.
+              </Body>
+              {retryText(retryAt) ? <Meta>{retryText(retryAt)}</Meta> : null}
+              <Button
+                label="Reconnect"
+                height={48}
+                onPress={() => void reconnect()}
+                style={{ marginTop: 4 }}
+              />
+            </>
+          ) : (
+            <>
+              <Body muted>Open Neutrafi on the same Wi-Fi network, then pair this phone.</Body>
+              <Button
+                label="Pair a desktop"
+                height={48}
+                onPress={openPair}
+                style={{ marginTop: 4 }}
+              />
+            </>
+          )}
         </Card>
       </Screen>
     )
+  }
+
+  const onBypassIn = () => {
+    const next = bypassPressIn(gesture.current, Date.now())
+    gesture.current = next.state
+    if (next.send === 'hold') bypassHold()
+    else if (next.send === 'release') bypassRelease()
+  }
+  const onBypassOut = () => {
+    const next = bypassPressOut(gesture.current, Date.now())
+    gesture.current = next.state
+    if (next.send === 'release') bypassRelease()
+  }
+  const onBypassActivate = () => {
+    const next = bypassActivate(gesture.current)
+    gesture.current = next.state
+    if (next.send === 'hold') bypassHold()
+    else if (next.send === 'release') bypassRelease()
   }
 
   const volume = snapshot.volume
@@ -148,9 +233,10 @@ export function HomeScreen() {
         <View style={{ gap: 2, flex: 1 }}>
           <Title>Home</Title>
           <Meta numberOfLines={1}>
-            {desktopName || 'Desktop'} · {snapshot.output?.name ?? 'No output'} ·{' '}
+            {desktopLabel} · {snapshot.output?.name ?? 'No output'} ·{' '}
             {snapshot.output ? `${Math.round(snapshot.output.sampleRateHz / 1000)} kHz` : '—'}
           </Meta>
+          {retryLine ? <Meta numberOfLines={1}>{retryLine}</Meta> : null}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <StatusBadge
@@ -159,7 +245,7 @@ export function HomeScreen() {
           />
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Paired desktop settings"
+            accessibilityLabel="Pair or manage desktop"
             onPress={openPair}
             style={[
               glass(theme.glass.control, 22),
@@ -171,20 +257,7 @@ export function HomeScreen() {
         </View>
       </View>
 
-      {notice ? (
-        <Pressable
-          onPress={clearNotice}
-          style={[
-            tinted(theme, theme.signal.warning, theme.radius.tile),
-            { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
-          ]}
-        >
-          <Dot color={theme.signal.warning} />
-          <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>
-            {notice}
-          </Text>
-        </Pressable>
-      ) : null}
+      {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
 
       <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
         <Pressable
@@ -270,8 +343,8 @@ export function HomeScreen() {
             </Text>
             <Text style={{ color: theme.color.inkSecondary, fontSize: 13, marginTop: 2 }}>
               {correctionOn
-                ? `On · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}`
-                : 'Off · normal playback'}
+                ? `Correction on · ${activeProfile?.kind === 'headphone' ? 'headphone' : 'speaker & room'}`
+                : 'Correction off · normal playback'}
             </Text>
           </View>
           <Toggle
@@ -284,10 +357,15 @@ export function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Hold to bypass correction"
+          accessibilityHint="Hold to hear the original sound. Hold longer to keep it on until you tap again."
+          accessibilityActions={[
+            { name: 'activate', label: bypassed ? 'Release bypass' : 'Bypass correction' },
+          ]}
+          onAccessibilityAction={onBypassActivate}
           accessibilityState={{ disabled: !controlsEnabled || !correctionOn, selected: bypassed }}
           disabled={!controlsEnabled || !correctionOn}
-          onPressIn={bypassHold}
-          onPressOut={bypassRelease}
+          onPressIn={onBypassIn}
+          onPressOut={onBypassOut}
           style={({ pressed }) => [
             bypassed || pressed
               ? tinted(theme, theme.signal.warning, 24)
@@ -304,7 +382,7 @@ export function HomeScreen() {
         >
           {bypassed ? <Dot color={theme.signal.warning} /> : null}
           <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-            {bypassed ? 'Bypassing · release to restore' : 'Hold to bypass'}
+            {bypassed ? 'Bypassed · release to restore' : 'Hold to bypass'}
           </Text>
         </Pressable>
         <Meta>

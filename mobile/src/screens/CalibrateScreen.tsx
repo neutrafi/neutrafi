@@ -1,6 +1,7 @@
+import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { useMicrophonePermissions } from 'expo-camera'
 
+import { Notice, openAppSettings, useAnnouncement } from '../components/Notice'
 import { ResponseChart } from '../components/ResponseChart'
 import { TopDownMap } from '../components/TopDownMap'
 import {
@@ -22,9 +23,10 @@ import {
   Title,
   WarningCard,
 } from '../components/ui'
+import { onAppForeground } from '../state/foreground'
 import { useApp } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
-import { micPermissionLabel } from './micPermission'
+import { micPermissionLabel, readMicPermission, type MicReading } from './micPermission'
 import { RemoteSurveyScreen } from './RemoteSurveyScreen'
 
 /** True minus for negative numbers. */
@@ -121,10 +123,32 @@ export function CalibrateScreen() {
     dismissSurvey,
     setTab,
     openPair,
+    reconnect,
     notice,
     clearNotice,
+    micBlocked,
   } = useApp()
-  const [micPermission] = useMicrophonePermissions()
+  const [micReading, setMicReading] = useState<MicReading | null>(null)
+  // The status line is announced to screen readers as the survey moves on.
+  const statusLine =
+    surveyView === 'capturing' ? 'Hold the phone still' : (guidance?.guidance.text ?? null)
+  useAnnouncement(statusLine)
+
+  // Re-read the microphone status when a join is refused and when the app returns.
+  useEffect(() => {
+    let live = true
+    const refresh = () => {
+      void readMicPermission().then((reading) => {
+        if (live) setMicReading(reading)
+      })
+    }
+    refresh()
+    const unsubscribe = onAppForeground(refresh)
+    return () => {
+      live = false
+      unsubscribe()
+    }
+  }, [micBlocked, surveyView])
 
   // While the desktop drives the survey through `remote_view`, the phone is a
   // thin renderer of that view (LOCAL_PROTOCOL §7).
@@ -132,7 +156,7 @@ export function CalibrateScreen() {
     return <RemoteSurveyScreen />
   }
 
-  if (phase !== 'ready' || !snapshot) {
+  if (phase === 'pair') {
     return (
       <Screen>
         <Title>Calibrate</Title>
@@ -142,6 +166,27 @@ export function CalibrateScreen() {
             A room survey runs on your desktop. Pair this phone to join it as a microphone.
           </Body>
           <Button label="Pair a desktop" height={48} onPress={openPair} />
+        </Card>
+      </Screen>
+    )
+  }
+
+  if (!snapshot) {
+    // Paired, but the desktop has not sent its state yet, or cannot be reached.
+    const offline = phase === 'ready' && connection === 'offline'
+    return (
+      <Screen>
+        <Title>Calibrate</Title>
+        <Card style={{ gap: 10 }}>
+          <SectionTitle>{offline ? 'Desktop offline' : 'Connecting to your desktop…'}</SectionTitle>
+          <Body muted>
+            {offline
+              ? 'This phone is paired, but it cannot reach your desktop right now.'
+              : 'A room survey runs on your desktop. It is available once this phone is connected.'}
+          </Body>
+          {offline ? (
+            <Button label="Reconnect" height={48} onPress={() => void reconnect()} />
+          ) : null}
         </Card>
       </Screen>
     )
@@ -251,7 +296,7 @@ export function CalibrateScreen() {
             />
           </>
         ) : (
-          <Meta style={{ textAlign: 'center' }}>The next point is started on the computer.</Meta>
+          <Meta style={{ textAlign: 'center' }}>The next point is started on the desktop.</Meta>
         )}
         <Pressable
           onPress={leaveSurvey}
@@ -304,19 +349,9 @@ export function CalibrateScreen() {
           </Card>
         )}
 
-        {notice ? (
-          <Pressable
-            onPress={clearNotice}
-            style={[
-              tinted(theme, theme.signal.warning, theme.radius.tile),
-              { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
-            ]}
-          >
-            <Dot color={theme.signal.warning} />
-            <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>
-              {notice}
-            </Text>
-          </Pressable>
+        {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
+        {micBlocked ? (
+          <Button label="Open Settings" variant="secondary" height={44} onPress={openAppSettings} />
         ) : null}
 
         <Card style={{ gap: 8 }}>
@@ -328,7 +363,7 @@ export function CalibrateScreen() {
               gap: 12,
             }}
           >
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1 }} accessibilityLiveRegion="polite">
               <SectionTitle>
                 {capturing
                   ? 'Hold the phone still'
@@ -364,7 +399,7 @@ export function CalibrateScreen() {
                 }}
               >
                 <Text style={{ color: theme.color.ink, fontSize: 15, fontWeight: '600' }}>
-                  {index !== undefined ? `Capturing point ${index}` : 'Capturing'}
+                  {index !== undefined ? `Measuring point ${index}` : 'Measuring'}
                 </Text>
                 {secondsLeft !== null ? <Meta>{secondsLeft} s left</Meta> : null}
               </View>
@@ -372,7 +407,7 @@ export function CalibrateScreen() {
               <Meta>{Math.round(captureProgress)} % · nothing leaves this network</Meta>
             </Card>
             <Button
-              label="Cancel capture"
+              label="Cancel measure"
               variant="secondary"
               height={48}
               onPress={cancelCapture}
@@ -382,7 +417,7 @@ export function CalibrateScreen() {
         ) : (
           <>
             <Button
-              label={waiting ? 'Preparing capture…' : 'Capture here'}
+              label={waiting ? 'Preparing measure…' : 'Measure here'}
               height={52}
               onPress={beginCapture}
               disabled={waiting}
@@ -390,6 +425,7 @@ export function CalibrateScreen() {
             <Meta style={{ textAlign: 'center' }}>
               Hold still while the sweep runs. Nothing leaves this network.
             </Meta>
+            <Button label="Leave survey" variant="secondary" height={48} onPress={leaveSurvey} />
           </>
         )}
 
@@ -398,14 +434,10 @@ export function CalibrateScreen() {
             label="Mic level"
             value={level ? `${signed(level.dbfs)} dBFS` : '—'}
             level={level ? Math.min(1, Math.max(0, (level.dbfs + 60) / 60)) : undefined}
-            note={level ? (level.clipping ? 'clipping' : 'in range') : undefined}
+            note={level?.clipping ? 'clipping' : undefined}
             tone={level?.clipping ? theme.color.danger : undefined}
           />
-          <MetricCard
-            label="SNR"
-            value={level ? `${level.snrDb} dB` : '—'}
-            note={level ? 'quiet enough' : undefined}
-          />
+          <MetricCard label="SNR" value={level ? `${level.snrDb} dB` : '—'} />
         </View>
 
         <WarningCard title="Phone mics are not reference-grade">
@@ -417,7 +449,9 @@ export function CalibrateScreen() {
   }
 
   // Consent (idle): the desktop has not asked this phone to join yet.
-  const mic = micPermissionLabel(micPermission)
+  const mic = micBlocked
+    ? { value: 'Off. Turn it on in Settings', allowed: false }
+    : micPermissionLabel(micReading)
   const survey = snapshot.survey
   const surveyInfo = survey
     ? { pointIndex: survey.pointIndex, pointCount: survey.pointCount, active: true }
@@ -443,22 +477,12 @@ export function CalibrateScreen() {
           <Meta>{`Point ${surveyInfo.pointIndex} of ${surveyInfo.pointCount}`}</Meta>
         ) : null}
       </View>
-      {notice ? (
-        <Pressable
-          onPress={clearNotice}
-          style={[
-            tinted(theme, theme.signal.warning, theme.radius.tile),
-            { padding: 12, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
-          ]}
-        >
-          <Dot color={theme.signal.warning} />
-          <Text style={{ color: theme.color.ink, fontSize: 13, lineHeight: 18, flex: 1 }}>
-            {notice}
-          </Text>
-        </Pressable>
+      {notice ? <Notice text={notice} onDismiss={clearNotice} /> : null}
+      {micBlocked ? (
+        <Button label="Open Settings" variant="secondary" height={44} onPress={openAppSettings} />
       ) : null}
       <Text style={{ color: theme.color.ink, fontSize: 22, lineHeight: 28, fontWeight: '600' }}>
-        Use this phone as the mic
+        Use your phone as the mic
       </Text>
       <Body muted>
         {surveyReady
@@ -514,7 +538,14 @@ export function CalibrateScreen() {
 
       <Footnote>Captures stay on this phone and your desktop. Nothing is uploaded.</Footnote>
 
-      <Button label="Use anyway" height={52} onPress={joinSurvey} disabled={!canJoin} />
+      {canJoin ? null : (
+        <Meta style={{ textAlign: 'center' }}>
+          {connection === 'connected'
+            ? 'No measurement is running on the desktop. Start one there, then join from here.'
+            : 'Connect to your desktop to join. Joining needs a connection.'}
+        </Meta>
+      )}
+      <Button label="Join survey" height={52} onPress={joinSurvey} disabled={!canJoin} />
       <Button label="Cancel" variant="secondary" height={48} onPress={() => setTab('home')} />
       <Meta style={{ textAlign: 'center' }}>A calibrated USB mic is always the better source.</Meta>
     </Screen>
