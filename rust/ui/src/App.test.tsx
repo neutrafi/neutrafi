@@ -76,7 +76,7 @@ describe('App', () => {
     await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
     fireEvent.click(screen.getByTestId('audio-start'))
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /),
+      expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction on · /),
     )
     const switchControl = await screen.findByRole('switch', { name: 'Correction' })
     expect(switchControl).toBeChecked()
@@ -86,20 +86,21 @@ describe('App', () => {
     expect(screen.getByTestId('correction-status')).toHaveTextContent('Bypassed')
     fireEvent.pointerUp(bypass)
     expect(switchControl).toBeChecked()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction On · /)
+    expect(screen.getByTestId('correction-status')).toHaveTextContent(/^Correction on · /)
   })
 
-  it('saves the Correction switch on Linux without offering to start audio', async () => {
+  it('locks the Correction switch off on Linux with the reason and no audio start', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
     render(<App />)
     const toggle = await screen.findByRole('switch', { name: 'Correction' })
     await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
-    expect(screen.getByText('Correction cannot run on this system yet.')).toBeInTheDocument()
+    expect(screen.getByText('Live correction runs on macOS in this build.')).toBeInTheDocument()
     expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument()
+    // Correction starts on in the mock: it can still be turned off, then the switch locks.
+    expect(toggle).toBeEnabled()
     fireEvent.click(toggle)
     await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(false))
-    fireEvent.click(toggle)
-    await waitFor(async () => expect((await api.getCorrection()).settings.enabled).toBe(true))
+    await waitFor(() => expect(toggle).toBeDisabled())
     window.history.replaceState({}, '', '/')
   })
 

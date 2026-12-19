@@ -38,7 +38,7 @@ describe('CorrectionControls', () => {
   it('says Not running until the system-audio path starts', async () => {
     render(<Harness />)
     await waitFor(() =>
-      expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Not running'),
+      expect(screen.getByTestId('correction-status')).toHaveTextContent('Not running'),
     )
     expect(screen.getByTestId('correction-status')).toHaveClass(
       'text-[var(--nf-color-feedback-warning)]',
@@ -46,7 +46,7 @@ describe('CorrectionControls', () => {
     await startAudio()
     await waitFor(() =>
       expect(screen.getByTestId('correction-status')).toHaveTextContent(
-        'Correction On · speaker & room',
+        'Correction on · speaker & room',
       ),
     )
   })
@@ -64,7 +64,7 @@ describe('CorrectionControls', () => {
 
     fireEvent.click(screen.getByTestId('correction-restart'))
     await waitFor(() => expect(screen.queryByTestId('correction-fault')).not.toBeInTheDocument())
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction On')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction on')
   })
 
   it('bypasses momentarily without turning Correction off', async () => {
@@ -120,7 +120,7 @@ describe('CorrectionControls', () => {
     expect(screen.getByTestId('enabled')).toHaveTextContent('on')
     expect(screen.getByTestId('bypass-button')).toHaveAttribute('aria-pressed', 'false')
     expect(screen.getByTestId('correction-status')).toHaveTextContent(
-      'Correction On · speaker & room',
+      'Correction on · speaker & room',
     )
   })
 
@@ -130,7 +130,8 @@ describe('CorrectionControls', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Correction' }))
     expect(screen.getByTestId('enabled')).toHaveTextContent('off')
     expect(screen.getByTestId('bypass-button')).toBeDisabled()
-    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction Off')
+    expect(screen.getByTestId('correction-status')).toHaveTextContent('Correction off')
+    expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
   })
 
   it('holds bypass with the B key and releases on key up', async () => {

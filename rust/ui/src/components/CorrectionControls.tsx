@@ -104,16 +104,15 @@ export function CorrectionControls({
       )}
       data-testid="correction-status"
     >
-      <span className="sr-only">Correction </span>
       {!enabled
-        ? 'Off'
+        ? 'Correction off'
         : !audio.running
           ? 'Not running'
           : faulted
             ? 'Stopped'
             : bypassed
               ? 'Bypassed'
-              : `On · ${profileLabel}`}
+              : `Correction on · ${profileLabel}`}
     </p>
   )
 
@@ -177,6 +176,8 @@ export function CorrectionControls({
         <Switch
           id="correction-enabled"
           checked={enabled}
+          // Without live correction the switch can still turn an enabled Correction off.
+          disabled={!canRun && !enabled}
           onCheckedChange={onSwitch}
           aria-label="Correction"
           data-testid="correction-switch"
@@ -211,29 +212,35 @@ export function CorrectionControls({
         </p>
       )}
 
-      {pathIdle && perms !== null && (
+      {perms !== null && !canRun && (
+        <p
+          className={cn(
+            'font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]',
+            !compact && 'mt-1 text-[11px]',
+          )}
+          data-testid="correction-unavailable"
+        >
+          Live correction runs on macOS in this build.
+        </p>
+      )}
+
+      {pathIdle && perms !== null && canRun && (
         <p
           className={cn(
             'font-mono text-[10px] leading-4 text-[var(--nf-color-text-tertiary)]',
             !compact && 'mt-1 text-[11px]',
           )}
         >
-          {!canRun ? (
-            'Correction cannot run on this system yet.'
-          ) : (
-            <>
-              {error ? 'Audio failed · ' : compact ? 'Audio idle · ' : 'System audio idle · '}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void start()}
-                data-testid="audio-start"
-                className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
-              >
-                {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
-              </button>
-            </>
-          )}
+          {error ? 'Audio failed · ' : 'System audio idle · '}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void start()}
+            data-testid="audio-start"
+            className="text-[var(--accent-focus)] hover:underline disabled:opacity-60"
+          >
+            {busy ? 'Starting…' : error ? 'Retry' : 'Start'}
+          </button>
         </p>
       )}
 
@@ -246,6 +253,11 @@ export function CorrectionControls({
         </div>
       ) : (
         <div className="mt-6">{bypassButton}</div>
+      )}
+      {!enabled && (
+        <p className="mt-1.5 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+          Turn Correction on to bypass.
+        </p>
       )}
       <span id="bypass-hint" className="sr-only">
         Hold the button or the B key to hear the original sound. Hold longer than half a second to
