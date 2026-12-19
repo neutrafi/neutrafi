@@ -271,7 +271,7 @@ int nf_group_create(const char *const *uids,
         AudioObjectID tap = kAudioObjectUnknown;
         OSStatus status = AudioHardwareCreateProcessTap(description, &tap);
         if (status != noErr || tap == kAudioObjectUnknown) {
-            set_error(err, err_len, "cannot create system audio tap");
+            set_error(err, err_len, "cannot create system audio tap: macOS may be blocking System Audio Recording. Check System Settings > Privacy & Security.");
             return -4;
         }
         g_tap = tap;
