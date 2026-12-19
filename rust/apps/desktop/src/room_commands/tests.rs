@@ -4,6 +4,7 @@ mod captures;
 mod catalog_import;
 mod design;
 mod encoding;
+mod export;
 mod saving;
 
 struct TempDir {
