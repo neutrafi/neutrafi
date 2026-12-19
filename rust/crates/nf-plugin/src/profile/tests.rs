@@ -1,7 +1,9 @@
+mod discovery;
 mod graphic;
 mod load;
 mod misc;
 mod runtime;
+mod selection;
 mod worker;
 
 use std::fs;
