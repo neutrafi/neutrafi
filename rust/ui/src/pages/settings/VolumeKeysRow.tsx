@@ -112,6 +112,11 @@ export function VolumeKeysRow() {
       }
     >
       <span data-testid="volume-keys-status">{status ? volumeKeysText(status) : 'Checking…'}</span>
+      {status?.platform === 'windows' && (
+        <span className="block">
+          Neutrafi watches the volume keys with a keyboard hook and reads no other keys.
+        </span>
+      )}
       {error && (
         <span role="alert" className="block text-[var(--nf-color-feedback-danger)]">
           {error}

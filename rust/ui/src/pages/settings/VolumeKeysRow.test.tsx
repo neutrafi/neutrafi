@@ -32,6 +32,16 @@ describe('VolumeKeysRow', () => {
     expect(screen.queryByTestId('open-accessibility')).not.toBeInTheDocument()
   })
 
+  it('says on Windows that a keyboard hook reads only the volume keys', async () => {
+    vi.mocked(getMediaKeysStatus).mockResolvedValue(status({ platform: 'windows' }))
+    render(<VolumeKeysRow />)
+    expect(
+      await screen.findByText(
+        /watches the volume keys with a keyboard hook and reads no other keys/,
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('hides the switch on Linux', async () => {
     vi.mocked(getMediaKeysStatus).mockResolvedValue(
       status({ platform: 'linux', enabled: false, trusted: false, active: false }),
