@@ -55,6 +55,7 @@ export function PairScreen() {
   const [manualOpen, setManualOpen] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const paired = phase === 'ready'
+  const connected = connection === 'connected'
   const desktopLabel = desktopName || 'Desktop'
   const output = snapshot?.output
   const outputLine = output
@@ -68,8 +69,9 @@ export function PairScreen() {
       host: host.trim(),
       port: Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : undefined,
       fingerprint: fingerprint.trim() || undefined,
-    }).then((ok) => {
-      if (!ok) setCode('')
+    }).then((result) => {
+      // Only a refused code is stale; other failures keep it for another try.
+      if (result === 'refused') setCode('')
     })
   }
 
@@ -92,7 +94,6 @@ export function PairScreen() {
   }
 
   const confirmForget = () => {
-    const connected = connection === 'connected'
     Alert.alert(
       'Forget this desktop?',
       connected
@@ -106,10 +107,16 @@ export function PairScreen() {
   }
 
   const confirmPairAnother = () => {
-    Alert.alert('Pair another desktop?', 'This removes the saved pairing on this phone first.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Continue', style: 'destructive', onPress: () => void forget() },
-    ])
+    Alert.alert(
+      'Pair another desktop?',
+      connected
+        ? 'This removes the saved pairing on this phone first, and the desktop will forget this phone too.'
+        : 'This removes the saved pairing on this phone first. The desktop still lists this phone until you remove it there.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Continue', style: 'destructive', onPress: () => void forget() },
+      ],
+    )
   }
 
   const field = [
@@ -193,7 +200,7 @@ export function PairScreen() {
                   />
                 </View>
                 <Divider />
-                <Meta>Pairing token stored on this phone. The token never leaves it.</Meta>
+                <Meta>Stored on this phone and sent only to your desktop.</Meta>
               </Card>
 
               <Button
@@ -301,6 +308,7 @@ export function PairScreen() {
                       fontSize: 14,
                       fontWeight: '600',
                       paddingVertical: 12,
+                      minHeight: 44,
                       textAlign: 'center',
                     }}
                   >

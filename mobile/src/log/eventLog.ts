@@ -180,5 +180,7 @@ export const eventLogTailForSend = () => eventLog().tailForSend()
 /** Log a caught error under `event`, with its message only. */
 export function logError(event: string, error: unknown): Promise<void> {
   const message = error instanceof Error ? error.message : String(error)
-  return logEvent('error', event, message)
+  // The code stays in the log even when the person sees a plain sentence.
+  const code = (error as { code?: unknown } | null)?.code
+  return logEvent('error', event, typeof code === 'string' ? `${code}: ${message}` : message)
 }

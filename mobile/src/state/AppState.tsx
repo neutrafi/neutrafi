@@ -8,8 +8,10 @@ import React, {
   useState,
 } from 'react'
 import * as SecureStore from 'expo-secure-store'
+import { Platform } from 'react-native'
 import type { CaptureBackend } from '../protocol/capture'
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client'
+import { plainErrorText } from '../protocol/errorText'
 import { makeMessage } from '../protocol/messages'
 import { assertLocalHost } from '../protocol/pairing'
 import { phoneName } from '../protocol/deviceName'
@@ -40,7 +42,14 @@ import type {
 } from '../protocol/types'
 import type { RemoteSurveyEvent } from './remoteSurvey'
 import { initialRemoteSurvey, remoteSurveyReducer } from './remoteSurvey'
-import type { AppContextValue, ConnectionState, Phase, SurveyView, Tab } from './appStateTypes'
+import type {
+  AppContextValue,
+  ConnectionState,
+  PairResult,
+  Phase,
+  SurveyView,
+  Tab,
+} from './appStateTypes'
 import {
   DEMO_KEY,
   DESKTOP_KEY,
@@ -209,7 +218,8 @@ export function AppStateProvider({
     applyRemote({ type: 'leave' })
     // A hold-to-bypass on the phone is never left shown as active offline.
     setSnapshot((current) => (current ? { ...current, bypassed: false } : current))
-    setNotice('Desktop disconnected')
+    // Keep the desktop's own removal reason if it arrived just before the socket closed.
+    setNotice((current) => current ?? 'Desktop disconnected')
     if (session.mode === 'network' && pairedRef.current) reconnector.start()
   }, [applyRemote, clearCaptureTimer, markOnline, reconnector, session, setResume])
 
@@ -433,30 +443,36 @@ export function AppStateProvider({
   }, [])
 
   const pair = useCallback(
-    async (options: PairOptions) => {
+    async (options: PairOptions): Promise<PairResult> => {
       setPairingError(null)
       const code = options.code?.trim() ?? ''
       if (!options.demo && !options.token && code.length > 0 && !/^[0-9]{6}$/.test(code)) {
         setPairingError('Enter the six-digit code shown on your desktop.')
-        return false
+        return 'failed'
       }
       if (!options.demo && !options.token && code.length === 0) {
         setPairingError('Enter the six-digit code, or scan the QR code.')
-        return false
+        return 'failed'
+      }
+      if (!options.demo && !(options.host ?? '').trim()) {
+        setPairingError(
+          'Scan the QR code on your desktop, or open Desktop not found? to enter its address.',
+        )
+        return 'failed'
       }
       if (!options.demo) {
         try {
           assertLocalHost(options.host ?? '')
         } catch (error) {
           setPairingError(error instanceof Error ? error.message : 'Enter a local desktop address.')
-          return false
+          return 'failed'
         }
       }
       if (session.mode === 'network' && !options.demo && !options.fingerprint && !options.token) {
         setPairingError(
           'Enter the long code under Settings > Remote devices > Details on the desktop.',
         )
-        return false
+        return 'failed'
       }
       setPhase('connecting')
       setPairing(true)
@@ -470,7 +486,7 @@ export function AppStateProvider({
         const info = await session.connect({ ...options, code, deviceName: phoneName() })
         if (generation !== pairingGenerationRef.current) {
           session.disconnect()
-          return false
+          return 'failed'
         }
         pairedRef.current = true
         await rememberPairing(info, options)
@@ -481,15 +497,15 @@ export function AppStateProvider({
         setShowPair(false)
         setTabState('home')
         void logEvent('info', 'pair.succeeded')
-        return true
+        return 'paired'
       } catch (error) {
-        if (generation !== pairingGenerationRef.current) return false
+        if (generation !== pairingGenerationRef.current) return 'failed'
         pairedRef.current = false
         markOnline(false)
         setPhase('pair')
         void logError('pair.failed', error)
-        setPairingError(error instanceof Error ? error.message : 'Could not reach that desktop.')
-        return false
+        setPairingError(plainErrorText(error))
+        return isPairingRefused(error) ? 'refused' : 'failed'
       } finally {
         if (generation === pairingGenerationRef.current) setPairing(false)
       }
@@ -517,7 +533,11 @@ export function AppStateProvider({
     setNotice(null)
     const result = await reconnector.reconnectNow()
     if (result === 'failed') {
-      setNotice('Could not reach your desktop. Check it is on the same local network.')
+      setNotice(
+        Platform.OS === 'ios'
+          ? 'Could not reach your desktop. Check it is on the same local network. On iPhone, turn on Settings › Neutrafi Remote › Local Network.'
+          : 'Could not reach your desktop. Check it is on the same local network.',
+      )
     }
   }, [handleDisconnect, reconnector])
 

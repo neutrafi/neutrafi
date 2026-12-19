@@ -2,6 +2,7 @@ import { act } from 'react'
 import { createRoot, type TestInstance } from 'test-renderer'
 import * as SecureStore from 'expo-secure-store'
 
+import { RemoteProtocolError } from '../../protocol/client'
 import type { RemoteSession } from '../../protocol/session'
 import { AppStateProvider } from '../../state/AppState'
 import { PairScreen } from '../PairScreen'
@@ -66,63 +67,94 @@ function pressNode(node: Exclude<TestInstance['children'][number], string>): voi
   throw new Error(`no press handler for ${node.type}`)
 }
 
+function sessionThatFails(error: Error): RemoteSession {
+  return {
+    mode: 'network',
+    onMessage: () => () => undefined,
+    onClose: () => () => undefined,
+    connect: jest.fn(async () => {
+      throw error
+    }),
+    disconnect: () => undefined,
+    forget: async () => undefined,
+    send: () => undefined,
+    sendPhoneLog: async () => undefined,
+    captureReady: () => undefined,
+    requestCapture: () => undefined,
+    nextPoint: () => undefined,
+    redoPoint: () => undefined,
+    endSurvey: () => undefined,
+  }
+}
+
+function mountPair(session: RemoteSession) {
+  const root = createRoot()
+  act(() => {
+    root.render(
+      <AppStateProvider session={session}>
+        <PairScreen />
+      </AppStateProvider>,
+    )
+  })
+  const snapshot = () => {
+    const nodes: Array<Exclude<TestInstance['children'][number], string>> = []
+    flatten(root.container, nodes)
+    return nodes
+  }
+  const input = (placeholder: string, value: string) => {
+    const target = snapshot().find(
+      (node) =>
+        node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
+    )
+    expect(target).toBeDefined()
+    act(() => {
+      ;(target!.props.onChangeText as (next: string) => void)(value)
+    })
+  }
+  const inputValue = (placeholder: string): string => {
+    const target = snapshot().find(
+      (node) =>
+        node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
+    )
+    expect(target).toBeDefined()
+    return String((target!.props.value as unknown) ?? '')
+  }
+  const codeValue = () =>
+    snapshot().find(
+      (node) =>
+        node.props.accessibilityLabel === 'Pairing code' &&
+        typeof node.props.onChangeText === 'function',
+    )?.props.value
+  const typeCode = (value: string) => {
+    const codeInput = snapshot().find(
+      (node) =>
+        node.props.accessibilityLabel === 'Pairing code' &&
+        typeof node.props.onChangeText === 'function',
+    )
+    expect(codeInput).toBeDefined()
+    act(() => {
+      ;(codeInput!.props.onChangeText as (next: string) => void)(value)
+    })
+  }
+  const pressConnect = () => {
+    const connect = snapshot().find((node) => node.props.testID === 'pair-connect')
+    expect(connect).toBeDefined()
+    pressNode(connect!)
+  }
+  return { root, snapshot, input, inputValue, codeValue, typeCode, pressConnect }
+}
+
 describe('PairScreen failed pairing', () => {
   beforeEach(() => {
     ;(SecureStore as unknown as { __data: Map<string, string> }).__data.clear()
     jest.clearAllMocks()
   })
 
-  test('keeps the manual fields open and clears only the six-digit code', async () => {
-    const session: RemoteSession = {
-      mode: 'network',
-      onMessage: () => () => undefined,
-      onClose: () => () => undefined,
-      connect: jest.fn(async () => {
-        throw new Error('That pairing code is not valid.')
-      }),
-      disconnect: () => undefined,
-      forget: async () => undefined,
-      send: () => undefined,
-      sendPhoneLog: async () => undefined,
-      captureReady: () => undefined,
-      requestCapture: () => undefined,
-      nextPoint: () => undefined,
-      redoPoint: () => undefined,
-      endSurvey: () => undefined,
-    }
-    const root = createRoot()
-    act(() => {
-      root.render(
-        <AppStateProvider session={session}>
-          <PairScreen />
-        </AppStateProvider>,
-      )
-    })
+  test('keeps the manual fields open and the typed code after a failure that is not a refusal', async () => {
+    const session = sessionThatFails(new Error('Timed out waiting for hello.'))
+    const { root, snapshot, input, inputValue, codeValue, typeCode, pressConnect } =
+      mountPair(session)
     await settle()
-
-    const snapshot = () => {
-      const nodes: Array<Exclude<TestInstance['children'][number], string>> = []
-      flatten(root.container, nodes)
-      return nodes
-    }
-    const input = (placeholder: string, value: string) => {
-      const target = snapshot().find(
-        (node) =>
-          node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
-      )
-      expect(target).toBeDefined()
-      act(() => {
-        ;(target!.props.onChangeText as (next: string) => void)(value)
-      })
-    }
-    const inputValue = (placeholder: string): string => {
-      const target = snapshot().find(
-        (node) =>
-          node.props.placeholder === placeholder && typeof node.props.onChangeText === 'function',
-      )
-      expect(target).toBeDefined()
-      return String((target!.props.value as unknown) ?? '')
-    }
 
     const toggle = snapshot().find(
       (node) =>
@@ -137,34 +169,55 @@ describe('PairScreen failed pairing', () => {
     input('192.168.1.24', 'studio.local')
     input('47931', '12345')
     input('sha256:…', 'sha256:abc')
-
-    const codeInput = snapshot().find(
-      (node) =>
-        node.props.accessibilityLabel === 'Pairing code' &&
-        typeof node.props.onChangeText === 'function',
-    )
-    expect(codeInput).toBeDefined()
-    act(() => {
-      ;(codeInput!.props.onChangeText as (next: string) => void)('428137')
-    })
-
-    const connect = snapshot().find((node) => node.props.testID === 'pair-connect')
-    expect(connect).toBeDefined()
-    pressNode(connect!)
+    typeCode('428137')
+    pressConnect()
     await settle()
 
     expect(session.connect).toHaveBeenCalled()
     expect(inputValue('192.168.1.24')).toBe('studio.local')
     expect(inputValue('47931')).toBe('12345')
     expect(inputValue('sha256:…')).toBe('sha256:abc')
-    expect(
+    expect(codeValue()).toBe('428137')
+    act(() => root.unmount())
+  })
+
+  test('clears the typed code when the desktop refuses it', async () => {
+    const session = sessionThatFails(new RemoteProtocolError('pairing_invalid', 'Wrong code.'))
+    const { root, snapshot, typeCode, codeValue, pressConnect, input } = mountPair(session)
+    await settle()
+    pressNode(
       snapshot().find(
         (node) =>
-          node.props.accessibilityLabel === 'Pairing code' &&
-          typeof node.props.onChangeText === 'function',
-      )?.props.value,
-    ).toBe('')
-    expect(snapshot().some((node) => node.props.placeholder === '192.168.1.24')).toBe(true)
+          typeof node.props.onPress === 'function' &&
+          node.props.children === 'Desktop not found? Enter it manually',
+      )!,
+    )
+    input('192.168.1.24', '192.168.1.24')
+    input('sha256:…', `sha256:${'a'.repeat(64)}`)
+    typeCode('428137')
+    pressConnect()
+    await settle()
+
+    expect(codeValue()).toBe('')
+    act(() => root.unmount())
+  })
+
+  test('asks for the desktop address when only the code is typed', async () => {
+    const session = sessionThatFails(new Error('unused'))
+    const { root, snapshot, typeCode, pressConnect } = mountPair(session)
+    await settle()
+    typeCode('428137')
+    pressConnect()
+    await settle()
+
+    expect(session.connect).not.toHaveBeenCalled()
+    expect(
+      snapshot().some(
+        (node) =>
+          node.props.children ===
+          'Scan the QR code on your desktop, or open Desktop not found? to enter its address.',
+      ),
+    ).toBe(true)
     act(() => root.unmount())
   })
 })

@@ -24,6 +24,8 @@ export const FORGOTTEN_REASON =
   'This desktop no longer lists this phone. Pair it again to reconnect.'
 
 export type Phase = 'boot' | 'pair' | 'connecting' | 'ready'
+/** `refused`: the desktop rejected the code or token, so the typed code is stale. */
+export type PairResult = 'paired' | 'refused' | 'failed'
 export type Tab = 'home' | 'calibrate' | 'settings'
 export type SurveyView = 'idle' | 'position' | 'capturing' | 'result' | 'ended'
 export type ConnectionState = 'connecting' | 'connected' | 'offline'
@@ -45,7 +47,7 @@ export interface AppContextValue {
   openPair: () => void
   closePair: () => void
   pairingError: string | null
-  pair: (options: PairOptions) => Promise<boolean>
+  pair: (options: PairOptions) => Promise<PairResult>
   forget: () => Promise<void>
   /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
   reconnect: () => Promise<void>

@@ -19,7 +19,6 @@ import type {
   ClientMessage,
   ErrorCode,
   ErrorMessage,
-  ErrorPayload,
   Hello,
   HelloAck,
   Message,
@@ -41,6 +40,14 @@ export interface ClientTransport {
   stopMicStream?(): void
   /** The stream ended by itself: `final` after maxSeconds, or `failed`. */
   onMicStreamEnd?(handler: (streamNo: number, reason: string) => void): () => void
+}
+
+/** No reply arrived in time; the message names the request for the phone log. */
+export class RequestTimeoutError extends Error {
+  constructor(type: MessageType) {
+    super(`Timed out waiting for ${type}.`)
+    this.name = 'RequestTimeoutError'
+  }
 }
 
 export class RemoteProtocolError extends Error {
@@ -156,7 +163,7 @@ export class ProtocolClient {
         reject,
         timer: setTimeout(() => {
           this.clearWaiter(waiter)
-          reject(new Error(`Timed out waiting for ${type}.`))
+          reject(new RequestTimeoutError(type))
         }, timeoutMs),
       }
       this.pendingById.set(id, waiter)
@@ -199,9 +206,7 @@ export class ProtocolClient {
         if (waiter) {
           this.clearWaiter(waiter)
           if (message.type === 'error')
-            waiter.reject(
-              new RemoteProtocolError(message.payload.code, formatError(message.payload)),
-            )
+            waiter.reject(new RemoteProtocolError(message.payload.code, message.payload.message))
           else waiter.resolve(message.payload)
         }
       }
@@ -223,8 +228,4 @@ export class ProtocolClient {
     this.pendingByType.clear()
     this.pendingById.clear()
   }
-}
-
-function formatError(error: ErrorPayload): string {
-  return `${error.code}: ${error.message}`
 }
