@@ -1,0 +1,229 @@
+import { mockState } from './mockState'
+import { defaultSettings } from '../eq'
+import { DEFAULT_PROFILE_ID, seedProfiles } from '../profiles'
+import { IDLE_CHECK, MAX_CHECK_OFFSET_DB, MIN_CHECK_OFFSET_DB, TRANSLATION_DEVICES } from '../check'
+import type {
+  AudioStatus,
+  CheckSettings,
+  CheckSnapshot,
+  CorrectionSettings,
+  CorrectionSnapshot,
+  GlobalEq,
+  Profile,
+} from '../../types'
+import { FILTER_TYPES, GRAPHIC_FREQUENCIES } from '../../types'
+import { mockError } from './index'
+import { clone, parseMockApo } from './mockParse'
+import { MOCK_CONFIG_KEY, seedRemoteDevices } from './mockFixtures'
+
+export function correctionSnapshot(
+  settings: CorrectionSettings,
+  compareOffsetDb = 0,
+): CorrectionSnapshot {
+  let peakGainDb = 0
+  let peakFrequencyHz = 0
+  let stageCount = 0
+  for (const band of settings.bands) {
+    if (!band.enabled) continue
+    stageCount += 1
+    if (band.kind === 'peaking' || band.kind === 'lowShelf' || band.kind === 'highShelf') {
+      if (band.gainDb > peakGainDb) {
+        peakGainDb = band.gainDb
+        peakFrequencyHz = band.frequencyHz
+      }
+    }
+  }
+  // Whole-chain automatic headroom (mirrors CorrectionSnapshot::headroom_db with
+  // safety.autoGain on): the correction preamp plus the cut needed to cover the
+  // largest boost. Zero when Correction is off, so toggling it moves the meter.
+  const headroomDb = settings.enabled
+    ? Math.min(0, Math.min(settings.preampDb, 0) - Math.max(0, peakGainDb))
+    : 0
+  return {
+    settings,
+    bypassed: false,
+    compareOffsetDb,
+    headroomDb,
+    activeHeadroomDb: headroomDb,
+    bypassHeadroomDb: 0,
+    preampDb: Math.min(settings.preampDb, 0),
+    peakGainDb,
+    peakFrequencyHz,
+    stageCount,
+    sampleRate: 48000,
+    // The browser mock does not model the Align arrival times delay.
+    channelDelayMs: [0, 0],
+  }
+}
+
+export function correctionSettingsFromProfile(profile: Profile): CorrectionSettings {
+  if (profile.correction.mode === 'none') {
+    return { enabled: false, source: 'none', bands: [], preampDb: 0 }
+  }
+  if (profile.correction.mode === 'room') {
+    return {
+      enabled: true,
+      source: 'room',
+      bands: profile.correction.bands ?? [],
+      preampDb: profile.correction.preampDb ?? 0,
+    }
+  }
+  const correction = profile.correction
+  if (correction.kind === 'parametric') {
+    return {
+      enabled: true,
+      source: 'headphone',
+      bands: correction.bands,
+      preampDb: correction.preampDb,
+    }
+  }
+  const points = correction.points
+  const interpolate = (hz: number): number => {
+    if (points.length === 0 || hz < points[0].hz || hz > points[points.length - 1].hz) return 0
+    for (let index = 1; index < points.length; index += 1) {
+      if (hz <= points[index].hz) {
+        const low = points[index - 1]
+        const high = points[index]
+        const span = Math.log(high.hz / low.hz)
+        if (Math.abs(span) < 1e-9) return high.db
+        const t = Math.log(hz / low.hz) / span
+        return low.db + (high.db - low.db) * t
+      }
+    }
+    return points[points.length - 1].db
+  }
+  return {
+    enabled: true,
+    source: 'headphone',
+    bands: GRAPHIC_FREQUENCIES.map((frequencyHz) => ({
+      enabled: true,
+      kind: 'peaking' as const,
+      frequencyHz,
+      gainDb: interpolate(frequencyHz),
+      q: 1,
+      channel: 'both' as const,
+    })),
+    preampDb: correction.preampDb,
+  }
+}
+
+/** Correction state matching the active seed profile, as the desktop publishes on launch. */
+export function initialCorrection(): CorrectionSnapshot {
+  const active = mockState.profiles.find((profile) => profile.id === mockState.activeProfileId)
+  return correctionSnapshot(
+    active
+      ? correctionSettingsFromProfile(active)
+      : { enabled: false, source: 'none', bands: [], preampDb: 0 },
+  )
+}
+
+/** Reset all in-memory backend state (used by Vitest between cases). */
+export function resetMockBackend(): void {
+  mockState.settings = defaultSettings()
+  mockState.audioRunning = false
+  mockState.correctionFaulted = false
+  mockState.profiles = seedProfiles()
+  mockState.activeProfileId = DEFAULT_PROFILE_ID
+  mockState.correction = initialCorrection()
+  mockState.checkSettings = IDLE_CHECK
+  mockState.remoteOn = false
+  mockState.remoteError = null
+  mockState.remotePairing = null
+  mockState.remoteDevices = seedRemoteDevices()
+  mockState.remoteSurvey = null
+  mockState.diagnosticsVolume = 0.4
+  mockState.mockSavedDraftId = null
+  mockState.mockLinkExpired = false
+  mockState.mockPhoneCaptureRun = 0
+  mockState.mockProfileFiles = new Map()
+  mockState.mockEqLibrary = []
+  mockState.mockEqId = 0
+  mockState.mockConfig = null
+  mockState.mockConfigProblem = null
+  mockState.mockShortcutErrors = {}
+  mockState.mockLaunchAtLoginError = null
+  try {
+    window.localStorage.removeItem(MOCK_CONFIG_KEY)
+  } catch {
+    // Storage unavailable.
+  }
+}
+
+export function exportApo(value: GlobalEq): string {
+  const lines: string[] = []
+  if (Math.abs(value.preampDb) > 0.0001) lines.push(`Preamp: ${value.preampDb.toFixed(1)} dB`)
+  lines.push(
+    `GraphicEQ: ${value.graphic.bandsDb
+      .map(
+        (gain, index) =>
+          `${[31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000][index]} ${gain.toFixed(1)}`,
+      )
+      .join('; ')}`,
+  )
+  for (const band of value.parametric.bands) {
+    const type = FILTER_TYPES.find((item) => item.value === band.kind)?.label ?? 'PK'
+    lines.push(
+      `Filter: ${band.enabled ? 'ON' : 'OFF'} ${type} Fc ${band.frequencyHz.toFixed(0)} Hz` +
+        `${band.gainDb ? ` Gain ${band.gainDb.toFixed(1)} dB` : ''} Q ${band.q.toFixed(2)}`,
+    )
+  }
+  return `${lines.join('\n')}\n`
+}
+
+/** Test hook: the next status reports a correction fault until restart. */
+export function mockSetCorrectionFault(faulted: boolean): void {
+  mockState.correctionFaulted = faulted
+}
+
+export function audioStatus(): AudioStatus {
+  return mockState.audioRunning
+    ? {
+        running: true,
+        sampleRate: 48000,
+        bufferFrames: 256,
+        message: 'Preview audio session active.',
+        correctionFaulted: mockState.correctionFaulted,
+      }
+    : {
+        running: false,
+        sampleRate: 0,
+        bufferFrames: 0,
+        message: 'Preview only — mock audio session.',
+      }
+}
+
+/** The preview plays no audio, so it reports no level match. */
+export function checkSnapshot(): CheckSnapshot {
+  const settings = clone(mockState.checkSettings)
+  return {
+    settings,
+    active: settings.mix !== 'stereo' || settings.offsetDb !== 0 || settings.device !== null,
+    live: mockState.audioRunning,
+    matchDb: 0,
+  }
+}
+
+/** Mirrors the checks in check_commands.rs `compile`. */
+export function validateCheck(settings: CheckSettings | undefined): CheckSettings {
+  if (!settings) mockError('check.invalid', 'missing check settings')
+  const offset = settings.offsetDb
+  if (!Number.isFinite(offset) || offset < MIN_CHECK_OFFSET_DB || offset > MAX_CHECK_OFFSET_DB) {
+    mockError(
+      'check.offset',
+      `The level offset must be between ${MIN_CHECK_OFFSET_DB} and +${MAX_CHECK_OFFSET_DB} dB.`,
+    )
+  }
+  const device = settings.device
+  if (device?.kind === 'builtIn') {
+    const known = TRANSLATION_DEVICES.some((d) => d.kind === 'built-in' && d.id === device.id)
+    if (!known) mockError('check.device', `Unknown device \`${device.id}\`.`)
+  }
+  if (device?.kind === 'file') {
+    try {
+      parseMockApo(device.text)
+    } catch (error) {
+      mockError('check.file', error instanceof Error ? error.message : String(error))
+    }
+  }
+  return clone(settings)
+}

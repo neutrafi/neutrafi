@@ -1,0 +1,434 @@
+import { call, ApiError, isTauri } from './api'
+import * as api from './api'
+import { saveMockCapture } from './capturePersistence'
+import { followPhoneSweep } from './phoneSweep'
+import type { MeasureBandSnr, MeasureLevelCheck, MeasureTake } from './measureApi'
+import { measurementClient } from './measureApi'
+import { loadMicLibrary } from './micLibrary'
+import { testLevelDbfs } from './levelPrompts'
+import { roomTargetValues, targetResponsePoints } from './target'
+import type {
+  CaptureSummary,
+  CorrectionDesign,
+  ImportedMicInfo,
+  LevelReading,
+  SurveyCapture,
+  SurveyCaptureOutcome,
+  SurveyChannel,
+  SurveyDraft,
+  SurveyPoint,
+  SurveyVerificationOutcome,
+} from './survey'
+import { curveDeviation } from './survey'
+import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
+import { roomAnalyzeCaptures } from './roomApiRoom'
+
+/** The level check through the phone's mic stream (desktop only; needs live locating). */
+export async function roomPhoneLevelCheck(request: {
+  outputChannel: number | null
+  levelDbfs: number
+  sampleRate: number
+}): Promise<MeasureLevelCheck> {
+  return call<MeasureLevelCheck>('room_phone_level_check', { request })
+}
+
+export function levelReadingFrom(check: MeasureLevelCheck): LevelReading {
+  const noiseFloorDb = check.noiseFloorDbfs ?? -70
+  const snrDb = check.snrDb ?? Math.max(0, check.rmsDbfs - noiseFloorDb)
+  const base = {
+    levelDb: check.rmsDbfs,
+    noiseFloorDb,
+    snrDb,
+    bands: check.bands,
+    driftMs: 0,
+    clipping: check.clipped ? 'input clipped' : 'none',
+  }
+  if (check.clipped) {
+    return {
+      ...base,
+      state: 'clipping',
+      title: 'The input is clipping.',
+      fix: 'Lower the interface gain by 6 dB and check again.',
+    }
+  }
+  if (check.rmsDbfs < -40) {
+    return {
+      ...base,
+      state: 'too-quiet',
+      title: 'The mic hears almost nothing.',
+      fix: 'Raise the interface gain or choose another input.',
+    }
+  }
+  if (snrDb < 20) {
+    return {
+      ...base,
+      state: 'noisy',
+      title: 'Noise is too high for a clean sweep.',
+      fix: 'Pause HVAC or close the window, then check again.',
+    }
+  }
+  return {
+    ...base,
+    state: 'good',
+    title: 'Room is quiet enough.',
+    fix: 'Keep the mic where the seat is.',
+  }
+}
+
+function loopbackChannelFor(draft: SurveyDraft): number | null {
+  // A single-channel USB microphone has no electrical loopback on the input.
+  if (draft.setup.timing !== 'loopback') return null
+  return (draft.setup.inputChannels ?? 1) >= 2 ? 1 : null
+}
+
+/** The take with the weakest bass SNR, which decides whether a spot is measured again (W9). */
+export function weakestBandSnr(takes: MeasureTake[]): MeasureBandSnr | null {
+  let weakest: MeasureBandSnr | null = null
+  for (const take of takes) {
+    if (take.bandSnr && (!weakest || take.bandSnr.lowDb < weakest.lowDb)) weakest = take.bandSnr
+  }
+  return weakest
+}
+
+function captureErrorMessage(done: { clipped: boolean; tooQuiet: boolean }): string | null {
+  if (done.clipped) {
+    return 'The capture clipped, so the impulse response was discarded. Lower the output level and retry this position.'
+  }
+  if (done.tooQuiet) {
+    return 'The captured sweep was too quiet to trust. Raise the gain and retry this position.'
+  }
+  return null
+}
+
+/** The output channel for a speaker; `swapped` follows the person's channel swap. */
+export function outputChannelFor(channel: SurveyChannel, first = 0, swapped = false): number {
+  if (channel === 'both') return first
+  return first + ((channel === 'right') !== swapped ? 1 : 0)
+}
+
+/** The phone records; progress follows the desktop's sweep. */
+async function phoneCapture(
+  request: Parameters<typeof api.remoteSurveyCapture>[0],
+  onProgress?: (progress: number) => void,
+): Promise<Awaited<ReturnType<typeof api.remoteSurveyCapture>>> {
+  const stop = onProgress ? await followPhoneSweep(request.pointId, onProgress) : null
+  try {
+    return await api.remoteSurveyCapture(request)
+  } finally {
+    stop?.()
+  }
+}
+
+/** Measure one spot: the phone records when it is the mic, else the wired input. */
+export async function capturePosition(
+  draft: SurveyDraft,
+  point: SurveyPoint,
+  channel: SurveyChannel,
+  onLevel?: (levelDb: number) => void,
+  onProgress?: (progress: number) => void,
+  keepLiveProcessing = false,
+): Promise<SurveyCaptureOutcome> {
+  const label = point.note ?? `Point ${point.label}`
+  const pair = draft.setup.outputPair ?? 0
+  const done = await (draft.setup.micSource === 'phone'
+    ? // The phone records; the desktop plays the sweep on the same outputs a wired mic would.
+      phoneCapture(
+        {
+          draftId: draft.id,
+          pointId: point.id,
+          channel,
+          label,
+          outputRoute:
+            channel === 'both'
+              ? [pair, pair + 1]
+              : [outputChannelFor(channel, pair, draft.setup.outputSwapped)],
+          keepLiveProcessing,
+        },
+        onProgress,
+      )
+    : measurementClient.capture(
+        {
+          outputUid: draft.setup.outputUid,
+          outputChannel: outputChannelFor(
+            channel,
+            draft.setup.outputPair ?? 0,
+            draft.setup.outputSwapped,
+          ),
+          outputRoute:
+            channel === 'both'
+              ? [draft.setup.outputPair ?? 0, (draft.setup.outputPair ?? 0) + 1]
+              : undefined,
+          inputUid: draft.setup.inputUid,
+          inputChannel: 0,
+          loopbackChannel: loopbackChannelFor(draft),
+          sampleRate: draft.setup.sampleRate || 48_000,
+          durationS: 5,
+          levelDbfs: testLevelDbfs(draft),
+          repeats: 1,
+          keepLiveProcessing,
+          capture: {
+            surveyId: draft.id,
+            pointId: point.id,
+            label,
+            channel,
+          },
+        },
+        {
+          onLevel: (level) => onLevel?.(level.rmsDbfs),
+          onProgress: (progress) => onProgress?.(progress.fraction),
+        },
+      ))
+  const stored = done.capture
+  if (!stored) {
+    throw new ApiError({
+      code: 'measure.no_signal',
+      message: 'The measurement finished without a usable impulse response.',
+    })
+  }
+  const failure = captureErrorMessage(done)
+  if (failure) {
+    throw new ApiError({
+      code: done.clipped ? 'measure.clipped' : 'measure.too_quiet',
+      message: failure,
+    })
+  }
+  const storedChannel: SurveyChannel =
+    stored.channel === 'left' || stored.channel === 'right' || stored.channel === 'both'
+      ? stored.channel
+      : channel
+  const warnings = done.warnings ?? []
+  const drift = stored.driftPpm === null ? null : `${stored.driftPpm.toFixed(1)} ppm`
+  const channelName = storedChannel === 'left' ? 'L' : storedChannel === 'right' ? 'R' : 'Both'
+  const message = [
+    `Point ${point.label} ${channelName} accepted`,
+    stored.snrDb === null ? null : `${stored.snrDb.toFixed(0)} dB SNR`,
+    drift ? `drift ${drift}` : null,
+    warnings.length > 0 ? `${warnings.length} warning${warnings.length === 1 ? '' : 's'}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const capture: SurveyCapture = {
+    handle: stored.handle,
+    pointId: point.id,
+    label,
+    channel: storedChannel,
+    sampleRate: stored.sampleRate,
+    preview: stored.preview,
+    peakDb: stored.peakDb,
+    levelDb: stored.levelDb,
+    directDelayMs: stored.directDelayMs,
+    snrDb: stored.snrDb,
+    rt60S: stored.rt60S,
+    driftPpm: stored.driftPpm,
+    driftWarning: stored.driftWarning,
+    clipped: stored.clipped,
+  }
+  if (!isTauri && !keepLiveProcessing) saveMockCapture(draft.id, capture)
+  const summary: CaptureSummary = {
+    pointId: point.id,
+    channel: storedChannel,
+    handle: stored.handle,
+    accepted: true,
+    message,
+    sampleRate: stored.sampleRate,
+    preview: stored.preview,
+    peakDb: stored.peakDb,
+    levelDb: stored.levelDb,
+    directDelayMs: stored.directDelayMs,
+    snrDb: stored.snrDb,
+    rt60S: stored.rt60S,
+    driftPpm: stored.driftPpm,
+    driftWarning: stored.driftWarning,
+    clipped: done.clipped,
+    tooQuiet: done.tooQuiet,
+    bandSnr: done.bandSnr ?? weakestBandSnr(done.takes),
+    warnings,
+  }
+  return {
+    capture,
+    summary,
+    analysisHint: {
+      directDelayMs: stored.directDelayMs,
+      snrDb: stored.snrDb,
+      rt60S: stored.rt60S,
+    },
+  }
+}
+
+/** Stop the capture in flight on whichever mic is recording it. */
+export async function cancelSurveyCapture(draft: SurveyDraft): Promise<void> {
+  if (draft.setup.micSource === 'phone') await api.remoteSurveyCaptureCancel()
+  else await measurementClient.cancel()
+}
+
+function verificationOutcome(
+  after: { rms100To300Db: number },
+  before: { rms100To300Db: number },
+): 'pass' | 'marginal' | 'fail' {
+  if (after.rms100To300Db <= 2.0 && after.rms100To300Db <= before.rms100To300Db) return 'pass'
+  if (after.rms100To300Db <= 3.0 || after.rms100To300Db < before.rms100To300Db) return 'marginal'
+  return 'fail'
+}
+
+function rowState(pass: boolean, marginal: boolean): 'pass' | 'marginal' | 'fail' {
+  return pass ? 'pass' : marginal ? 'marginal' : 'fail'
+}
+
+export async function verifyPosition(
+  draft: SurveyDraft,
+  design: CorrectionDesign | null,
+): Promise<SurveyVerificationOutcome> {
+  if (!design?.room) {
+    throw new ApiError({
+      code: 'room.verify.no_design',
+      message: 'Design and save the correction before verifying it.',
+    })
+  }
+  const seat = draft.points[0]
+  // A separate position id keeps the verification sweep from overwriting the
+  // seat IRs the saved profile and its design were built from.
+  const verifyPoint: SurveyPoint = { ...seat, id: `${seat.id}-verify` }
+  const channels: SurveyChannel[] =
+    draft.setup.channelMode === 'both' ? ['both'] : ['left', 'right']
+  const outcomes: SurveyCaptureOutcome[] = []
+  for (const channel of channels) {
+    outcomes.push(await capturePosition(draft, verifyPoint, channel, undefined, undefined, true))
+  }
+  const handles = outcomes
+    .map((outcome) => outcome.capture?.handle)
+    .filter((handle): handle is string => Boolean(handle))
+  if (handles.length !== outcomes.length) {
+    throw new ApiError({
+      code: 'measure.no_signal',
+      message: 'The verification sweep produced no impulse response.',
+    })
+  }
+  const analysis = await roomAnalyzeCaptures({ surveyId: draft.id, handles, purpose: 'verify' })
+  const target =
+    design.room.target.length > 0
+      ? design.room.target
+      : targetResponsePoints(roomTargetValues(draft.targetValues))
+  const before = design.room.deviationBefore
+  const measured = analysis.magnitude
+  const after = curveDeviation(measured, target)
+  const predicted = design.room.deviationAfter
+  const result = verificationOutcome(after, before)
+  const channelCurves =
+    design.room.channels && analysis.channels
+      ? {
+          left:
+            design.room.channels.left && analysis.channels.left
+              ? {
+                  before: design.room.channels.left.measured,
+                  after: analysis.channels.left.magnitude,
+                  target: design.room.channels.left.target,
+                }
+              : undefined,
+          right:
+            design.room.channels.right && analysis.channels.right
+              ? {
+                  before: design.room.channels.right.measured,
+                  after: analysis.channels.right.magnitude,
+                  target: design.room.channels.right.target,
+                }
+              : undefined,
+        }
+      : undefined
+  return {
+    verification: {
+      outcome: result,
+      rmsBeforeDb: before.rms100To300Db,
+      rmsAfterDb: after.rms100To300Db,
+      spatialBeforeDb: before.rms200To10kDb,
+      spatialAfterDb: after.rms200To10kDb,
+      rt60S: analysis.rt60?.rt60S ?? 0.31,
+      latencyMs: design.latencyMs,
+      clipping: 'none',
+      note:
+        result === 'pass'
+          ? `Measured with the saved correction active. 100–300 Hz deviation improved to ${after.rms100To300Db.toFixed(2)} dB (predicted ${predicted.rms100To300Db.toFixed(2)} dB).`
+          : result === 'marginal'
+            ? `Measured with the saved correction active. 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB; the predicted ${predicted.rms100To300Db.toFixed(2)} dB was not fully reached. Check the mic position and room changes.`
+            : `Measured with the saved correction active, but 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB against ${before.rms100To300Db.toFixed(2)} dB before. Keep the previous filter and re-run the survey.`,
+      rows: [
+        {
+          label: 'RMS 100–300 Hz',
+          before: `${before.rms100To300Db.toFixed(2)} dB`,
+          after: `${after.rms100To300Db.toFixed(2)} dB`,
+          state: rowState(result === 'pass', result === 'marginal'),
+        },
+        {
+          label: 'RMS 20–200 Hz',
+          before: `${before.rms20To200Db.toFixed(2)} dB`,
+          after: `${after.rms20To200Db.toFixed(2)} dB`,
+          state: rowState(
+            after.rms20To200Db <= before.rms20To200Db,
+            after.rms20To200Db <= before.rms20To200Db * 1.25,
+          ),
+        },
+        {
+          label: 'RMS 200 Hz–10 kHz',
+          before: `${before.rms200To10kDb.toFixed(2)} dB`,
+          after: `${after.rms200To10kDb.toFixed(2)} dB`,
+          state: rowState(
+            after.rms200To10kDb <= before.rms200To10kDb,
+            after.rms200To10kDb <= before.rms200To10kDb * 1.25,
+          ),
+        },
+        {
+          label: 'RT60',
+          before: 'not corrected',
+          after: `${(analysis.rt60?.rt60S ?? 0.31).toFixed(2)} s`,
+          state: 'pass',
+        },
+        {
+          label: 'Latency',
+          before: `${design.latencyMs.toFixed(1)} ms`,
+          after: `${design.latencyMs.toFixed(1)} ms`,
+          state: 'pass',
+        },
+      ],
+      curves: {
+        before: design.room.measured.length > 0 ? design.room.measured : measured,
+        after: measured,
+        target,
+        channels: channelCurves,
+      },
+    },
+  }
+}
+
+export function importedMicFrom(summary: RoomMicSummary, fileName: string): ImportedMicInfo {
+  const value = summary.orientation
+  const orientation =
+    value === '0' || value === '30' || value === '90' ? (Number(value) as 0 | 30 | 90) : null
+  return {
+    fileName,
+    model: summary.model ?? fileName.replace(/\.[^.]+$/, ''),
+    serial: summary.serial,
+    orientation,
+    pointCount: summary.pointCount,
+    minHz: summary.minHz,
+    maxHz: summary.maxHz,
+  }
+}
+
+/** The mic metadata attached to a saved room profile. */
+export function micFor(draft: SurveyDraft, calibrationText: string | null): RoomSaveInput['mic'] {
+  const imported = draft.importedMic
+  // A resumed survey has no in-memory file text; the library keeps every imported file.
+  const text =
+    calibrationText ??
+    (imported
+      ? loadMicLibrary().mics.find((mic) => mic.fileName === imported.fileName)?.calibrationText
+      : undefined)
+  if (draft.micId === 'imported' && draft.importedMic && text) {
+    return {
+      model: draft.importedMic.model,
+      serial: draft.importedMic.serial ?? undefined,
+      orientation: String(draft.orientation),
+      calibrationText: text,
+    }
+  }
+  return { orientation: String(draft.orientation) }
+}

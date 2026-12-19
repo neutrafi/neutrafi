@@ -1,0 +1,215 @@
+import { sampleRateNote, supportsSampleRateChange } from '../platform'
+import type {
+  AudioDevice,
+  OutputRoute,
+  OutputsState,
+  PriorityOutput,
+  RouteDraft,
+} from '../outputsApi'
+import type { FallbackPolicy } from '../outputsApi'
+import { clone, ensureStore } from './outputsState'
+import { SAMPLE_RATES } from './outputs'
+
+export function outputDevice(state: OutputsState, id: string): AudioDevice {
+  const device = state.devices.find((entry) => entry.id === id)
+  if (!device || device.kind !== 'output') {
+    throw new OutputsApiError('outputs.device_not_found', 'That output is not connected.')
+  }
+  return device
+}
+
+export function findRoute(state: OutputsState, id: string): OutputRoute {
+  const route = state.routes.find((entry) => entry.id === id)
+  if (!route) throw new OutputsApiError('outputs.route_not_found', 'That route no longer exists.')
+  return route
+}
+
+export function routeAvailable(state: OutputsState, route: OutputRoute): boolean {
+  if (route.unavailable) return false
+  const device = state.devices.find((entry) => entry.id === route.deviceId)
+  return Boolean(device?.connected)
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}-${Math.random().toString(36).slice(2, 9)}`
+}
+
+export class OutputsApiError extends Error {
+  readonly code: string
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.name = 'OutputsApiError'
+    this.code = code
+  }
+}
+
+export async function selectOutput(id: string): Promise<OutputsState> {
+  const state = ensureStore()
+  const device = outputDevice(state, id)
+  if (!device.connected) {
+    throw new OutputsApiError('outputs.device_missing', 'That output is disconnected.')
+  }
+  state.activeOutputId = id
+
+  let route = state.routes.find((entry) => entry.deviceId === id && !entry.unavailable)
+  if (!route) {
+    route = {
+      id: newId('route'),
+      name: 'Main Monitors',
+      deviceId: id,
+      leftChannel: 1,
+      rightChannel: 2,
+      mode: 'stereo',
+      trimDb: 0,
+      balance: 0,
+    }
+    state.routes.push(route)
+  }
+  state.activeRouteId = route.id
+  return clone(state)
+}
+
+export async function setDefaultProfile(
+  deviceId: string,
+  profileId: string | null,
+): Promise<OutputsState> {
+  const state = ensureStore()
+  const device = outputDevice(state, deviceId)
+  if (profileId && !state.profiles.some((entry) => entry.id === profileId)) {
+    throw new OutputsApiError('outputs.profile_not_found', 'That profile no longer exists.')
+  }
+  device.defaultProfileId = profileId
+  return clone(state)
+}
+
+export async function setFollowSystemOutput(enabled: boolean): Promise<OutputsState> {
+  const state = ensureStore()
+  state.followSystemOutput = enabled
+  return clone(state)
+}
+
+export async function setFallback(policy: FallbackPolicy): Promise<OutputsState> {
+  const state = ensureStore()
+  state.fallback = policy
+  return clone(state)
+}
+
+export async function setPriority(priority: PriorityOutput[]): Promise<OutputsState> {
+  const state = ensureStore()
+  state.priority = priority.map((entry) => ({ ...entry }))
+  return clone(state)
+}
+
+export async function setReturnWhenReappears(enabled: boolean): Promise<OutputsState> {
+  const state = ensureStore()
+  state.returnWhenReappears = enabled
+  return clone(state)
+}
+
+export async function changeSampleRate(deviceId: string, rate: number): Promise<OutputsState> {
+  const state = ensureStore()
+  if (!supportsSampleRateChange(state.platform)) {
+    throw new OutputsApiError('outputs.sample_rate_unsupported', sampleRateNote(state.platform))
+  }
+  if (state.surveyActive) {
+    throw new OutputsApiError('outputs.survey_active', 'Finish or exit the measurement first.')
+  }
+  if (!SAMPLE_RATES.includes(rate as (typeof SAMPLE_RATES)[number])) {
+    throw new OutputsApiError('outputs.sample_rate_invalid', 'That sample rate is not supported.')
+  }
+  const device = outputDevice(state, deviceId)
+  if (!device.connected) {
+    throw new OutputsApiError('outputs.device_missing', 'That output is disconnected.')
+  }
+  device.sampleRate = rate
+  return clone(state)
+}
+
+export async function setActiveRoute(id: string): Promise<OutputsState> {
+  const state = ensureStore()
+  const route = findRoute(state, id)
+  if (!routeAvailable(state, route)) {
+    throw new OutputsApiError(
+      'outputs.route_unavailable',
+      'Device not connected. Rebind this route first.',
+    )
+  }
+  state.activeRouteId = id
+  return clone(state)
+}
+
+export async function saveRoute(draft: RouteDraft): Promise<OutputsState> {
+  const state = ensureStore()
+  const name = draft.name.trim()
+  if (!name) {
+    throw new OutputsApiError('outputs.route_name_required', 'Give the route a name.')
+  }
+  const device = outputDevice(state, draft.deviceId)
+  if (
+    !Number.isInteger(draft.leftChannel) ||
+    !Number.isInteger(draft.rightChannel) ||
+    draft.leftChannel < 1 ||
+    draft.rightChannel < 1 ||
+    draft.leftChannel > device.channels ||
+    draft.rightChannel > device.channels
+  ) {
+    throw new OutputsApiError(
+      'outputs.route_channel_invalid',
+      'Those channels are not on this device.',
+    )
+  }
+  if (draft.leftChannel === draft.rightChannel) {
+    throw new OutputsApiError(
+      'outputs.route_channels_equal',
+      'Choose different channels for left and right.',
+    )
+  }
+  const trimDb = Math.round(Math.max(-24, Math.min(12, draft.trimDb)) * 10) / 10
+  const balance = Math.round(Math.max(-50, Math.min(50, draft.balance)))
+  const existing = draft.id ? state.routes.find((entry) => entry.id === draft.id) : undefined
+  if (existing) {
+    Object.assign(existing, {
+      name,
+      deviceId: draft.deviceId,
+      leftChannel: draft.leftChannel,
+      rightChannel: draft.rightChannel,
+      mode: draft.mode,
+      trimDb,
+      balance,
+      unavailable: false,
+    })
+    return clone(state)
+  }
+  const route: OutputRoute = {
+    id: newId('route'),
+    name,
+    deviceId: draft.deviceId,
+    leftChannel: draft.leftChannel,
+    rightChannel: draft.rightChannel,
+    mode: draft.mode,
+    trimDb,
+    balance,
+  }
+  state.routes.push(route)
+  if (!state.activeRouteId) state.activeRouteId = route.id
+  return clone(state)
+}
+
+export async function deleteRoute(id: string): Promise<OutputsState> {
+  const state = ensureStore()
+  if (state.routes.length <= 1) {
+    throw new OutputsApiError('outputs.last_route', 'The last route cannot be deleted.')
+  }
+  findRoute(state, id)
+  state.routes = state.routes.filter((entry) => entry.id !== id)
+  state.abPair = state.abPair.filter((entry) => entry !== id)
+  if (state.activeRouteId === id) {
+    state.activeRouteId = state.routes.find((entry) => routeAvailable(state, entry))?.id ?? null
+  }
+  for (const group of state.groups) {
+    group.destinations = group.destinations.filter((entry) => entry.routeId !== id)
+  }
+  state.groups = state.groups.filter((group) => group.destinations.length >= 2)
+  return clone(state)
+}

@@ -2,22 +2,14 @@ import { ApiError } from '@/lib/api'
 import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
 import { measureErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
-import type { MeasureInputDevice } from '@/lib/measureApi'
 import type {
-  AnalysisResult,
   CaptureSummary,
-  CorrectionDesign,
-  ImportedMicInfo,
-  LevelReading,
   SavedRoomProfile,
   SurveyBusy,
   SurveyCapture,
   SurveyChannel,
-  SurveyDraft,
   SurveyEngine,
-  SurveyPoint,
   SurveyState,
-  VerificationResult,
 } from './types'
 import { STEP_INDEX } from './flow'
 import {
@@ -42,111 +34,10 @@ import {
 } from './selectors'
 import { buildAnalysis, buildDesign } from './curves'
 import { normalizePermission, surveyReducer } from './reducer'
+import { captureKey, createLoadDevices, createRestoreCaptures, providerError } from './engineTasks'
 import type { SurveyAction } from './reducer'
-
-interface SurveyProviderInput {
-  draft: SurveyDraft
-  /** A refine replaces this saved room profile instead of creating one. */
-  profileId?: string
-  analysis: AnalysisResult | null
-  design: CorrectionDesign | null
-  verification: VerificationResult | null
-}
-
-/**
- * Optional real-backend hooks. The mock engine falls back to its deterministic
- * builders when a hook is absent, so browser mode keeps working unchanged.
- */
-export interface SurveyCaptureOutcome {
-  capture: SurveyCapture | null
-  summary: CaptureSummary
-  analysisHint?: { directDelayMs: number | null; snrDb: number | null; rt60S: number | null }
-}
-
-export interface SurveyVerificationOutcome {
-  verification: VerificationResult
-}
-
-export interface SurveyProviders {
-  analyze?(
-    draft: SurveyDraft,
-    captures: SurveyCapture[],
-  ): Promise<{ analysis: AnalysisResult; design?: CorrectionDesign | null }>
-  design?(draft: SurveyDraft, analysis: AnalysisResult): Promise<CorrectionDesign>
-  save?(input: SurveyProviderInput): Promise<SavedRoomProfile>
-  demo?(
-    draft: SurveyDraft,
-  ): Promise<{ draft: SurveyDraft; analysis: AnalysisResult; design: CorrectionDesign | null }>
-  restore?(draft: SurveyDraft): Promise<{
-    restored: SurveyCapture[]
-    failures: Array<{ position: string; channel: string; reason: string }>
-  }>
-  /** Live measurement hooks; absent in the plain mock engine. */
-  listInputs?(): Promise<MeasureInputDevice[]>
-  permission?(): Promise<{ status: string; authorized: boolean }>
-  requestPermission?(): Promise<{ status: string; authorized: boolean }>
-  defaultOutput?(): Promise<{ uid: string; outputChannels?: number } | null>
-  levelCheck?(
-    draft: SurveyDraft,
-    onLevel?: (levelDb: number) => void,
-    onProgress?: (progress: number) => void,
-  ): Promise<LevelReading>
-  capture?(
-    draft: SurveyDraft,
-    point: SurveyPoint,
-    channel: SurveyChannel,
-    onLevel?: (levelDb: number) => void,
-    onProgress?: (progress: number) => void,
-  ): Promise<SurveyCaptureOutcome>
-  cancelCapture?(draft: SurveyDraft): Promise<void>
-  /** Free the desktop-side IRs when the survey is cancelled or completed. */
-  release?(draft: SurveyDraft): Promise<void>
-  verify?(draft: SurveyDraft, design: CorrectionDesign | null): Promise<SurveyVerificationOutcome>
-  importMic?(text: string, fileName: string): Promise<ImportedMicInfo>
-}
-
-export interface SurveyEngineOptions {
-  tickMs?: number
-  ticks?: number
-  persist?: boolean
-  initialDraft?: SurveyDraft | null
-  providers?: SurveyProviders
-  /** Refine the saved room profile `profileId`; `initialDraft` is its kept survey. */
-  refine?: { profileId: string; seatAnchor?: { xM: number; yM: number } | null }
-}
-
-/** The busy states the mock engine simulates on a timer. */
-type SimulatedBusy = 'analysis' | 'verify' | 'level' | 'capture' | 'design'
-
-/**
- * What each simulated run shows while it ticks, and the action that ends it.
- * Adding a run means adding a row here and calling `run` with its key.
- */
-const SIMULATED_RUNS: Record<
-  SimulatedBusy,
-  { progress: (progress: number) => SurveyAction; done: SurveyAction }
-> = {
-  analysis: {
-    progress: (progress) => ({ type: 'analysisProgress', progress }),
-    done: { type: 'analysisDone' },
-  },
-  verify: {
-    progress: (progress) => ({ type: 'verifyProgress', progress }),
-    done: { type: 'verifyDone' },
-  },
-  level: {
-    progress: (progress) => ({ type: 'busy', busy: 'level', progress }),
-    done: { type: 'levelDone' },
-  },
-  capture: {
-    progress: (progress) => ({ type: 'captureProgress', progress }),
-    done: { type: 'captureDone' },
-  },
-  design: {
-    progress: (progress) => ({ type: 'designProgress', progress }),
-    done: { type: 'designDone' },
-  },
-}
+import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
+import { SIMULATED_RUNS } from './engineTypes'
 
 /**
  * Deterministic mock implementation. Every simulated run advances a progress
@@ -211,7 +102,6 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         }
       }, tickMs)
     })
-  const providerError = (error: unknown) => (error instanceof Error ? error.message : String(error))
   const runProvider = <T>(
     busy: Exclude<SurveyBusy, null>,
     task: () => Promise<T>,
@@ -347,47 +237,13 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       },
     )
   }
-  const captureKey = (pointId: string, channel: SurveyChannel) => `${pointId}:${channel}`
   /** Restore only recordings that actually survived on disk. */
-  const restoreCaptures = () => {
-    if (!providers?.restore) return
-    const surveyId = state.draft.id
-    commit({ type: 'busy', busy: 'capture' })
-    void providers
-      .restore(state.draft)
-      .then((result) => {
-        if (state.status !== 'active' || state.draft.id !== surveyId) return
-        captures.clear()
-        const accepted = result.restored.filter((capture) => {
-          const point = state.draft.points.find((item) => item.id === capture.pointId)
-          if (!point || capture.handle !== `${surveyId}/${capture.pointId}/${capture.channel}`) {
-            return false
-          }
-          // The desktop has already picked the newest recording per position, so
-          // a phone recording is accepted even when the draft never saved it.
-          if (capture.channel === 'both') return true
-          return (
-            requiredChannels(state).includes(capture.channel) &&
-            (pointChannelDone(point, capture.channel) || (point.captured && !point.channels))
-          )
-        })
-        for (const capture of accepted)
-          captures.set(captureKey(capture.pointId, capture.channel), capture)
-        commit({ type: 'restored', captures: accepted, failures: result.failures })
-      })
-      .catch((error: unknown) => {
-        if (state.status !== 'active' || state.draft.id !== surveyId) return
-        const reason = providerError(error)
-        const failures = state.draft.points.flatMap((point) =>
-          requiredChannels(state)
-            .filter(
-              (channel) => pointChannelDone(point, channel) || (point.captured && !point.channels),
-            )
-            .map((channel) => ({ position: point.id, channel, reason })),
-        )
-        commit({ type: 'restored', captures: [], failures })
-      })
-  }
+  const restoreCaptures = createRestoreCaptures({
+    providers,
+    captures,
+    getState: () => state,
+    commit,
+  })
   const captureTask = (pointId?: string, onlyChannel?: SurveyChannel) => {
     const point = pointId
       ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
@@ -462,31 +318,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       })
     })
   }
-  const loadDevicesTask = async () => {
-    if (!providers?.listInputs && !providers?.permission) return
-    commit({ type: 'devicesLoading' })
-    commit({ type: 'permissionBusy' })
-    try {
-      const devices = providers.listInputs ? await providers.listInputs() : state.inputs
-      const permission = providers.permission ? await providers.permission() : null
-      const output = providers.defaultOutput
-        ? await providers.defaultOutput().catch(() => null)
-        : null
-      commit({
-        type: 'devicesLoaded',
-        devices,
-        outputUid: output?.uid ?? null,
-        outputChannels: output?.outputChannels,
-        permission: permission
-          ? normalizePermission(permission.authorized ? 'authorized' : permission.status)
-          : null,
-      })
-    } catch (error: unknown) {
-      commit({ type: 'devicesFailed', message: measureErrorCopy(error) })
-      commit({ type: 'permissionLoaded', status: 'unknown' })
-    }
-  }
 
+  const loadDevicesTask = createLoadDevices({ providers, captures, getState: () => state, commit })
   return {
     getState: () => state,
     subscribe(listener) {
@@ -839,3 +672,10 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     },
   }
 }
+
+export type {
+  SurveyCaptureOutcome,
+  SurveyEngineOptions,
+  SurveyProviders,
+  SurveyVerificationOutcome,
+} from './engineTypes'

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { mockCommandNames } from './index'
@@ -27,10 +27,14 @@ function desktopCommands(): string[] {
     .map((line) => line.replace(/,$/, '').split('::').pop() ?? '')
 }
 
-/** Commands answered by the switch in mock/index.ts. */
+/** Commands answered by the switches in the mock modules (`mockInvoke` and its domain helpers). */
 function switchCommands(): string[] {
-  const source = readFileSync(join(__dirname, 'index.ts'), 'utf8')
-  return [...source.matchAll(/case '([a-z0-9_]+)':/g)].map((match) => match[1])
+  return readdirSync(__dirname)
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+    .flatMap((file) => {
+      const source = readFileSync(join(__dirname, file), 'utf8')
+      return [...source.matchAll(/case '([a-z0-9_]+)':/g)].map((match) => match[1])
+    })
 }
 
 describe('browser mock coverage', () => {
