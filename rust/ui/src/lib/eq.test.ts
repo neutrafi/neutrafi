@@ -6,6 +6,36 @@ import {
   responseFrequencies,
   suggestedPreamp,
 } from './eq'
+import { mockInvoke } from './mock'
+
+describe('make_band mock', () => {
+  it('builds a band from a filter name or a short APO name', async () => {
+    expect(
+      await mockInvoke('make_band', { typeName: 'lowShelf', frequencyHz: 80, gainDb: 3, q: 0.707 }),
+    ).toEqual({
+      enabled: true,
+      kind: 'lowShelf',
+      frequencyHz: 80,
+      gainDb: 3,
+      q: 0.707,
+      channel: 'both',
+    })
+    expect(await mockInvoke('make_band', { typeName: 'HP' })).toEqual({
+      enabled: true,
+      kind: 'highPass',
+      frequencyHz: 1000,
+      gainDb: 0,
+      q: 1,
+      channel: 'both',
+    })
+  })
+
+  it('names an unknown filter type as the desktop does', async () => {
+    await expect(mockInvoke('make_band', { typeName: 'nope' })).rejects.toThrow(
+      'unknown filter type nope',
+    )
+  })
+})
 
 describe('EQ helpers', () => {
   it('reports flat response and zero headroom for the default EQ', () => {

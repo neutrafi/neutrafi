@@ -7,22 +7,12 @@ import { mockCommandNames } from './index'
 const UI = join(__dirname, '..', '..', '..')
 
 /**
- * Desktop commands the browser mock does not answer yet. Each is a gap, not a
- * design choice: remove the entry when its mock lands, or the stale check fails.
+ * Desktop commands the browser mock deliberately does not answer, with the reason.
+ * Remove an entry when its command gets a mock, or the stale check fails.
  */
 const EXEMPT: Record<string, string> = {
-  window_chrome_state: 'not mocked yet',
-  snap_picker_set_rect: 'not mocked yet',
-  make_band: 'not mocked yet',
-  measure_list_inputs: 'not mocked yet',
-  measure_permission_status: 'not mocked yet',
-  measure_default_output: 'not mocked yet',
-  measure_level_check: 'not mocked yet',
-  measure_start: 'not mocked yet',
-  measure_cancel: 'not mocked yet',
-  room_phone_level_check: 'not mocked yet',
-  volume_step: 'not mocked yet',
-  volume_toggle_mute: 'not mocked yet',
+  window_chrome_state: 'desktop window frame; the preview reads ?frame= instead',
+  snap_picker_set_rect: 'native Windows snap picker; the UI calls it only in Tauri',
 }
 
 /** Command names in `generate_handler![...]`, last path segment only. */

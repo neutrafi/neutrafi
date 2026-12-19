@@ -6,7 +6,14 @@ import { hostCommands } from './host'
 import { volumeCommands } from './volume'
 import { phoneCommands } from './phone'
 import { trayCommands } from './tray'
-import { approximateResponse, defaultSettings, responsePoints, suggestedPreamp } from '../eq'
+import { measureCommands } from './measure'
+import {
+  approximateResponse,
+  defaultBand,
+  defaultSettings,
+  responsePoints,
+  suggestedPreamp,
+} from '../eq'
 import { DEFAULT_PROFILE_ID, profileSummary, seedProfiles } from '../profiles'
 import { targetResponseDb } from '../target'
 import type { PhoneCaptureRequest } from '../api'
@@ -31,6 +38,7 @@ import {
   type EqLibraryEntry,
   type CorrectionSettings,
   type CorrectionSnapshot,
+  type FilterKind,
   type GlobalEq,
   type HeadphoneCorrection,
   type HeadphoneCorrectionKind,
@@ -993,6 +1001,34 @@ function parseHeadphoneCorrection(text: string, name: string): HeadphoneCorrecti
   }
 }
 
+/** Short filter names the desktop's make_band also takes (lower case). */
+const FILTER_SHORT_NAMES = new Map<string, FilterKind>([
+  ['pk', 'peaking'],
+  ['ls', 'lowShelf'],
+  ['hs', 'highShelf'],
+  ['lp', 'lowPass'],
+  ['hp', 'highPass'],
+  ['no', 'notch'],
+  ['bp', 'bandPass'],
+  ['ap', 'allPass'],
+])
+
+/** make_band: a default band of the named type; numbers not given keep the default. */
+function mockMakeBand(args: Record<string, unknown>): ParametricBand {
+  const name = String(args.typeName).toLowerCase()
+  const kind =
+    FILTER_TYPES.find((type) => type.value.toLowerCase() === name)?.value ??
+    FILTER_SHORT_NAMES.get(name)
+  // The desktop rejects an unknown name with this text as a plain string error.
+  if (!kind) throw new Error(`unknown filter type ${name}`)
+  const band = defaultBand()
+  band.kind = kind
+  if (typeof args.frequencyHz === 'number') band.frequencyHz = args.frequencyHz
+  if (typeof args.gainDb === 'number') band.gainDb = args.gainDb
+  if (typeof args.q === 'number') band.q = args.q
+  return band
+}
+
 // Looked up at call time, so the domain modules may import this one back.
 const domainCommandMaps = [
   appsCommands,
@@ -1003,6 +1039,7 @@ const domainCommandMaps = [
   volumeCommands,
   phoneCommands,
   trayCommands,
+  measureCommands,
 ]
 
 const domainCommand = (command: string) =>
@@ -1129,6 +1166,8 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       const frequencies = (args?.frequencies as number[] | undefined) ?? []
       return frequencies.map((hz) => approximateResponse(settings, hz)) as T
     }
+    case 'make_band':
+      return mockMakeBand(args ?? {}) as T
     case 'audio_status':
       return audioStatus() as T
     case 'start_audio':

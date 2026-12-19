@@ -14,6 +14,15 @@ import {
 import type { MeasureTake } from './measureApi'
 import { onTracking, trackingHold, trackingStart, trackingStop } from './trackingApi'
 import { createDraft } from '@/lib/survey'
+import { mockInvoke } from './mock'
+
+describe('phone level check mock', () => {
+  it('needs the desktop app', async () => {
+    await expect(
+      mockInvoke('room_phone_level_check', { request: { levelDbfs: -20, sampleRate: 48_000 } }),
+    ).rejects.toMatchObject({ code: 'room.phone_level.desktop' })
+  })
+})
 
 function handles(count: number): string[] {
   return Array.from({ length: count }, (_, index) => `survey-a/p${index}/left`)

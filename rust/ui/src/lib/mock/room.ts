@@ -948,8 +948,16 @@ export const roomCommands: Record<string, (args: Record<string, unknown>) => unk
         message: 'Calibrating a phone needs the desktop app.',
       }),
     ),
+  room_phone_level_check: () => phoneNeedsDesktop(),
 }
 
 function exportNeedsDesktop(): never {
   throw new ApiError({ code: 'room.export.desktop', message: 'Export needs the desktop app.' })
+}
+
+function phoneNeedsDesktop(): never {
+  throw new ApiError({
+    code: 'room.phone_level.desktop',
+    message: 'Checking the level with the phone needs the desktop app.',
+  })
 }

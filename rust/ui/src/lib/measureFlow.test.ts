@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
+import { mockInvoke } from '@/lib/mock'
 import { buildAnalysis } from '@/lib/survey/curves'
 import { testLevelDbfs } from '@/lib/levelPrompts'
 import {
@@ -100,6 +101,31 @@ function captureSummary(
     warnings,
   }
 }
+
+describe('measurement command mocks', () => {
+  it('answers inputs, output, permission and cancel like the desktop', async () => {
+    const inputs = await mockInvoke<Array<{ name: string }>>('measure_list_inputs')
+    expect(inputs.map((device) => device.name)).toEqual(['UMIK-1', 'Volt 2', 'Built-in microphone'])
+    expect(await mockInvoke('measure_default_output')).toEqual({
+      uid: 'mock-system-output',
+      outputChannels: 2,
+    })
+    expect(await mockInvoke('measure_permission_status')).toEqual({
+      status: 'authorized',
+      authorized: true,
+    })
+    expect(await mockInvoke('measure_cancel')).toEqual({ cancelled: false })
+  })
+
+  it('needs the desktop app for a level check or a measurement', async () => {
+    await expect(mockInvoke('measure_level_check', { request: {} })).rejects.toMatchObject({
+      code: 'measure.desktop',
+    })
+    await expect(mockInvoke('measure_start', { request: {} })).rejects.toMatchObject({
+      code: 'measure.desktop',
+    })
+  })
+})
 
 describe('live measurement wizard flow', () => {
   it('restores available channels and marks damaged recordings for re-measurement', async () => {

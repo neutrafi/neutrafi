@@ -254,3 +254,24 @@ export class BrowserMeasurementClient implements MeasurementClient {
     this.cancelled = true
   }
 }
+
+function measureNeedsDesktop(): never {
+  throw new ApiError({
+    code: 'measure.desktop',
+    message: 'Measuring the room needs the desktop app.',
+  })
+}
+
+/**
+ * The raw measurement commands. The browser client above simulates the flow for the
+ * wizard; a real level check or sweep needs the desktop's audio device.
+ */
+export const measureCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
+  measure_list_inputs: () => MOCK_INPUT_DEVICES.map((device) => ({ ...device })),
+  measure_default_output: () => ({ ...MOCK_OUTPUT }),
+  measure_permission_status: (): MeasurePermission => ({ status: 'authorized', authorized: true }),
+  measure_level_check: () => measureNeedsDesktop(),
+  measure_start: () => measureNeedsDesktop(),
+  // Nothing runs in the browser, so there is never a job to cancel.
+  measure_cancel: () => ({ cancelled: false }),
+}
