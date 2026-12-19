@@ -39,8 +39,16 @@ export function CorrectionControls({
   compact = false,
   profileLabel = 'speaker & room',
 }: CorrectionControlsProps) {
-  const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
-    useCorrection()
+  const {
+    enabled,
+    bypassed,
+    latched,
+    error: correctionError,
+    setEnabled,
+    beginBypass,
+    endBypass,
+    releaseBypass,
+  } = useCorrection()
   const { audio, busy, error, start, restart } = useSystemAudio()
   const perms = useHostPermissions()
   const canRun = perms?.liveCorrection !== false
@@ -181,6 +189,12 @@ export function CorrectionControls({
       </div>
 
       {compact && statusLine}
+
+      {correctionError && (
+        <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="correction-error">
+          {correctionError}
+        </p>
+      )}
 
       {faulted && (
         <p role="alert" className="nf-note mt-2" data-tone="danger" data-testid="correction-fault">

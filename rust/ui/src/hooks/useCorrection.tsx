@@ -18,6 +18,8 @@ export interface CorrectionContextValue {
   latched: boolean
   /** Live whole-chain headroom (<= 0 dB), or null before the first snapshot. */
   headroomDb: number | null
+  /** Last Correction command or load error, shown beside the switch. */
+  error: string | null
   setEnabled: (enabled: boolean) => void
   beginBypass: () => void
   endBypass: () => void
@@ -85,6 +87,7 @@ export function CorrectionProvider({
   enabled,
   bypassed: bypassedProp = false,
   headroomDb = null,
+  error = null,
   onEnabledChange,
   onBypassChange,
   children,
@@ -92,6 +95,7 @@ export function CorrectionProvider({
   enabled: boolean
   bypassed?: boolean
   headroomDb?: number | null
+  error?: string | null
   onEnabledChange: (enabled: boolean) => void
   onBypassChange?: (bypassed: boolean) => void
   children: ReactNode
@@ -234,6 +238,7 @@ export function CorrectionProvider({
       bypassed,
       latched,
       headroomDb,
+      error,
       setEnabled,
       beginBypass,
       endBypass,
@@ -245,6 +250,7 @@ export function CorrectionProvider({
       bypassed,
       latched,
       headroomDb,
+      error,
       setEnabled,
       beginBypass,
       endBypass,

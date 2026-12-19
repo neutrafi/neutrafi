@@ -5,10 +5,10 @@ import { CorrectionControls } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
-function Harness({ initial = true }: { initial?: boolean }) {
+function Harness({ initial = true, error = null }: { initial?: boolean; error?: string | null }) {
   const [enabled, setEnabled] = useState(initial)
   return (
-    <CorrectionProvider enabled={enabled} onEnabledChange={setEnabled}>
+    <CorrectionProvider enabled={enabled} onEnabledChange={setEnabled} error={error}>
       <CorrectionControls />
       <output data-testid="enabled">{enabled ? 'on' : 'off'}</output>
     </CorrectionProvider>
@@ -24,6 +24,11 @@ async function startAudio() {
 describe('CorrectionControls', () => {
   beforeEach(() => {
     resetMockBackend()
+  })
+
+  it('shows a Correction error next to the switch', () => {
+    render(<Harness error="Correction could not be saved." />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Correction could not be saved.')
   })
 
   afterEach(() => {

@@ -240,6 +240,7 @@ function MainWindow() {
       enabled={correctionSnapshot?.settings.enabled ?? false}
       bypassed={correctionSnapshot?.bypassed ?? false}
       headroomDb={correctionSnapshot?.headroomDb ?? null}
+      error={correction.error}
       onEnabledChange={setCorrectionEnabled}
       onBypassChange={setCorrectionBypass}
     >
