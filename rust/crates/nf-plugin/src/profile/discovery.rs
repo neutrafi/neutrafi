@@ -121,7 +121,14 @@ pub fn list_profiles(profiles_dir: &Path) -> Vec<ProfileListEntry> {
 /// Read and validate only the `active.json` pointer.
 pub(super) fn read_active_pointer(profiles_dir: &Path) -> Result<ActivePointer, ProfileLoadError> {
     let path = profiles_dir.join(ACTIVE_FILE);
-    let text = read_capped(&path, MAX_ACTIVE_JSON_BYTES)?;
+    let text = match read_capped(&path, MAX_ACTIVE_JSON_BYTES) {
+        Err(ProfileLoadError::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::NotFound =>
+        {
+            return Err(ProfileLoadError::ActiveMissing);
+        }
+        other => other?,
+    };
     let pointer: ActivePointer = serde_json::from_str(&text)?;
     validate_profile_id(&pointer.id)?;
     Ok(pointer)

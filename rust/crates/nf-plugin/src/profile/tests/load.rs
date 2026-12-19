@@ -36,13 +36,14 @@ fn missing_or_invalid_profile_keeps_the_last_good_bank() {
     let first = runtime.refresh(48_000, "{}", Some(temp.path()));
     assert!(first.is_some(), "the initial profile must compile");
 
-    // Missing active.json: no bank, status still names the last good one.
+    // Missing active.json: no bank, and the desktop has no active profile,
+    // which is a neutral state rather than an error. The last good one stays.
     fs::remove_file(temp.path().join(ACTIVE_FILE)).expect("remove active");
     assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_none());
     let status = runtime.status();
-    assert_eq!(status.state, ProfileRuntimeState::Error);
+    assert_eq!(status.state, ProfileRuntimeState::NoProfile);
+    assert_eq!(status.detail, NO_PROFILE_HINT);
     assert_eq!(status.profile_name.as_deref(), Some("Studio room"));
-    assert!(!status.detail.is_empty());
 
     // Active pointer to a corrupt document: still no panic and still the
     // previous profile remains the named last-good configuration.

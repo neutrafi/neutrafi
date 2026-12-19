@@ -19,8 +19,23 @@ fn a_fixed_selection_without_an_id_or_a_store_is_an_error_and_publishes_nothing(
         profile_id: None,
     });
     assert!(no_store.refresh(48_000, "{}", None).is_none());
-    assert_eq!(no_store.status().state, ProfileRuntimeState::Error);
-    assert!(no_store.status().detail.contains("staying flat"));
+    assert_eq!(no_store.status().state, ProfileRuntimeState::NoProfile);
+    assert_eq!(no_store.status().detail, NO_PROFILE_HINT);
+}
+
+#[test]
+fn a_missing_active_pointer_is_no_profile_and_a_bad_one_is_an_error() {
+    let temp = TempDir::new();
+    let mut runtime = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::FollowActiveDesktop,
+        profile_id: None,
+    });
+    assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_none());
+    assert_eq!(runtime.status().state, ProfileRuntimeState::NoProfile);
+
+    fs::write(temp.path().join(ACTIVE_FILE), "not json").expect("corrupt pointer");
+    assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_none());
+    assert_eq!(runtime.status().state, ProfileRuntimeState::Error);
 }
 
 #[test]

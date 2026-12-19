@@ -3,6 +3,9 @@
 
 use super::*;
 
+/// Shown when the desktop app has no profile store or no active profile.
+pub(crate) const NO_PROFILE_HINT: &str = "Open Neutrafi to use its profiles.";
+
 /// Synchronous loader state, separated from the thread so it can be tested
 /// deterministically without sleeping or racing a worker.
 pub struct ProfileRuntime {
@@ -300,20 +303,33 @@ impl ProfileRuntime {
     }
 
     pub(super) fn fail(&mut self, error: ProfileLoadError) -> Option<BankSet> {
-        self.status = self.base_status(ProfileRuntimeState::Error);
+        // No desktop app or no active profile is a normal state, not a load
+        // error: say how to fix it instead of showing a raw error.
+        let no_profile = matches!(
+            error,
+            ProfileLoadError::ActiveMissing | ProfileLoadError::StoreMissing
+        );
+        let state = if no_profile {
+            ProfileRuntimeState::NoProfile
+        } else {
+            ProfileRuntimeState::Error
+        };
+        self.status = self.base_status(state);
         if let Some(last_good) = &self.last_good {
             self.status.profile_name = Some(last_good.name.clone());
             self.status.profile_id = Some(last_good.id.clone());
             self.status.designed_sample_rate = Some(last_good.designed_sample_rate);
             self.status.systemwide_correction = last_good.systemwide_correction;
             self.status.systemwide_device_uid = last_good.systemwide_device_uid.clone();
-            self.status.detail = format!(
+        }
+        self.status.detail = match &self.last_good {
+            _ if no_profile => NO_PROFILE_HINT.to_string(),
+            Some(last_good) => format!(
                 "{error}; keeping the last good profile \"{}\"",
                 last_good.name
-            );
-        } else {
-            self.status.detail = format!("{error}; no previous profile, staying flat");
-        }
+            ),
+            None => format!("{error}; no previous profile, staying flat"),
+        };
         None
     }
 

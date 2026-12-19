@@ -100,7 +100,14 @@ pub(super) fn footer_status(
             FooterTone::Warning,
         )
     } else if snapshot.status.state == ProfileRuntimeState::Error {
-        ("Profile error · last good kept", FooterTone::Danger)
+        // `profile_id` is only set when a last good profile is still in use.
+        if snapshot.status.profile_id.is_some() {
+            ("Profile error · last good kept", FooterTone::Danger)
+        } else {
+            ("Profile error · staying flat", FooterTone::Danger)
+        }
+    } else if snapshot.status.state == ProfileRuntimeState::NoProfile {
+        ("No desktop profile", FooterTone::Idle)
     } else if snapshot.status.state == ProfileRuntimeState::Loading {
         ("Loading profile…", FooterTone::Idle)
     } else if snapshot.status.state == ProfileRuntimeState::StoredCorrection {

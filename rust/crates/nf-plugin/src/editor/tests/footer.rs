@@ -46,7 +46,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             false,
             false,
-            "Profile error \u{00B7} last good kept",
+            "Profile error \u{00B7} staying flat",
             FooterTone::Danger,
         ),
         (
@@ -78,8 +78,8 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             false,
             false,
-            "Correction active \u{00B7} local only",
-            FooterTone::Active,
+            "No desktop profile",
+            FooterTone::Idle,
         ),
     ];
     for (state, systemwide, mismatch, bypassed, text, tone) in cases {
@@ -157,4 +157,14 @@ fn footer_draws_the_format_line_the_status_and_the_latency() {
         draw_footer(ui, &state, &snapshot, false, &theme);
     });
     assert!(texts.iter().any(|text| text == "Bypassed"));
+}
+
+#[test]
+fn a_profile_error_names_the_last_good_profile_only_when_one_is_kept() {
+    let mut snapshot = EditorSnapshot::default();
+    snapshot.status.state = ProfileRuntimeState::Error;
+    snapshot.status.profile_id = Some("studio".to_string());
+    let (text, tone) = footer_status(&snapshot, false, false);
+    assert_eq!(text, "Profile error \u{00B7} last good kept");
+    assert_eq!(tone, FooterTone::Danger);
 }
