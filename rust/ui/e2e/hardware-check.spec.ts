@@ -27,5 +27,5 @@ test('Hardware check runs its quiet checks and exports a local report in the bro
   await expect(page.getByTestId('check-survey').getByTestId('check-status')).toHaveText('Pass')
 
   await page.getByRole('button', { name: 'Export report' }).click()
-  await expect(page.getByTestId('report-exported')).toContainText('Neutrafi-hardware-check-')
+  await expect(page.getByTestId('report-exported')).toContainText('Neutrafi-report-')
 })

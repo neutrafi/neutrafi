@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { save } from '@tauri-apps/plugin-dialog'
 import { PlatformNote } from '@/components/apps/PlatformNote'
 import { Button } from '@/components/ui/button'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { isTauri } from '@/lib/api'
 import * as diag from '@/lib/diagnosticsApi'
+import { saveReportBundle } from '@/lib/reportBundle'
 import type {
   AppExclusionCheck,
   CheckInput,
@@ -83,6 +83,9 @@ const STATUS_TONE: Record<CheckStatus, string> = {
   notRun: 'neutral',
 }
 
+/** Checks that play or record through Core Audio, so they only run on macOS. */
+const AUDIO_CHECK_IDS: readonly CheckId[] = ['sweep', 'loopback']
+
 const CHANNEL_CHOICES: ReadonlyArray<{ route: SweepRoute; label: string; channels: number[] }> = [
   { route: 'left', label: 'Left', channels: [0] },
   { route: 'right', label: 'Right', channels: [1] },
@@ -96,16 +99,18 @@ function errorText(error: unknown): string {
   return String(error)
 }
 
-function StatusBadge({ status }: { status: CheckStatus }) {
+function StatusBadge({ status, unavailable }: { status: CheckStatus; unavailable?: boolean }) {
+  // A check that needs another platform says so instead of "Not run".
+  const label = unavailable ? 'Not available' : STATUS_LABEL[status]
   return (
     <span
       data-testid="check-status"
-      data-status={status}
-      data-tone={STATUS_TONE[status]}
+      data-status={unavailable ? 'unavailable' : status}
+      data-tone={unavailable ? 'neutral' : STATUS_TONE[status]}
       className="nf-badge !text-[11px]"
     >
       <span className="nf-badge-dot" aria-hidden="true" />
-      {STATUS_LABEL[status]}
+      {label}
     </span>
   )
 }
@@ -117,6 +122,7 @@ function CheckCard({
   result,
   children,
   action,
+  unavailable = false,
 }: {
   id: CheckId
   title: string
@@ -124,6 +130,8 @@ function CheckCard({
   result: Result | undefined
   children?: ReactNode
   action?: ReactNode
+  /** The check needs macOS and this system is not macOS. */
+  unavailable?: boolean
 }) {
   const status = result?.status ?? 'notRun'
   return (
@@ -142,7 +150,7 @@ function CheckCard({
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <StatusBadge status={status} />
+          <StatusBadge status={status} unavailable={unavailable && !result} />
           {action}
         </div>
       </div>
@@ -238,6 +246,8 @@ function SelectField({
 export function HardwareCheck() {
   const host = useHostPermissions()
   const audioChecksAvailable = host?.platform === 'macos'
+  // Known only once the platform has loaded; until then nothing is marked unavailable.
+  const audioUnavailable = host !== null && !audioChecksAvailable
   const [results, setResults] = useState<Results>({})
   const [busy, setBusy] = useState<CheckId | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -404,10 +414,18 @@ export function HardwareCheck() {
     }
   }
 
-  const exportReport = async () => {
-    setError(null)
-    const checks: CheckInput[] = ORDER.map(({ id, title }) => {
+  /** What the report says about each check. Checks that need macOS are skipped here. */
+  const reportChecks = (): CheckInput[] =>
+    ORDER.map(({ id, title }) => {
       const result = results[id]
+      if (audioUnavailable && AUDIO_CHECK_IDS.includes(id)) {
+        return {
+          id,
+          title,
+          status: 'skipped',
+          summary: 'Not available on this system. It needs macOS Core Audio.',
+        }
+      }
       return {
         id,
         title,
@@ -417,19 +435,22 @@ export function HardwareCheck() {
         details: result?.details ?? null,
       }
     })
+
+  const exportReport = async () => {
+    setError(null)
     try {
-      let base = reportPath
-      if (isTauri) {
-        // The native Save panel picks the folder; the backend writes `<stem>.md`
-        // and `<stem>.json` next to it. Cancelling leaves the report unwritten.
-        const chosen = await save({
-          defaultPath: reportPath ? `${reportPath}.md` : undefined,
-          filters: [{ name: 'Markdown report', extensions: ['md'] }],
-        })
-        if (!chosen) return
-        base = chosen
-      }
-      setExported(await diag.diagnosticsExportReport(base, checks))
+      // Cancelling the Save panel writes nothing.
+      const result = await saveReportBundle(reportChecks(), reportPath)
+      if (result) setExported(result)
+    } catch (caught) {
+      setError(errorText(caught))
+    }
+  }
+
+  const reportOnGitHub = async () => {
+    setError(null)
+    try {
+      await diag.diagnosticsOpenBugReport(reportChecks())
     } catch (caught) {
       setError(errorText(caught))
     }
@@ -502,8 +523,14 @@ export function HardwareCheck() {
         )}
       </CheckCard>
 
-      <CheckCard id="sweep" title={ORDER[1].title} hint={ORDER[1].hint} result={results.sweep}>
-        {host !== null && !audioChecksAvailable && (
+      <CheckCard
+        id="sweep"
+        title={ORDER[1].title}
+        hint={ORDER[1].hint}
+        result={results.sweep}
+        unavailable={audioUnavailable}
+      >
+        {audioUnavailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
             The hardware check plays audio through Core Audio, so sweep playback and loopback run on
             macOS.
@@ -563,6 +590,7 @@ export function HardwareCheck() {
         title={ORDER[2].title}
         hint={ORDER[2].hint}
         result={results.loopback}
+        unavailable={audioUnavailable}
         action={
           <Button
             size="sm"
@@ -575,7 +603,7 @@ export function HardwareCheck() {
           </Button>
         }
       >
-        {host !== null && !audioChecksAvailable && (
+        {audioUnavailable && (
           <PlatformNote className="mt-3" tone="warning" title="Not available on this system">
             The hardware check plays audio through Core Audio, so sweep playback and loopback run on
             macOS.
@@ -705,15 +733,16 @@ export function HardwareCheck() {
             Export report
           </h3>
           <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-            Writes a Markdown and a JSON file with the same name. The home folder appears as ~. No
-            email, account name, serial numbers or device IDs are included. Nothing is uploaded.
+            Saves one .zip file: the check results, your recent logs, crash reports and system
+            details. Everything in it is redacted, and it stays on this computer until you attach it
+            to an issue. The home folder appears as ~. Nothing is uploaded.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {!isTauri && (
             // Browser preview only: there is no native Save panel to ask.
             <label className="flex min-w-[260px] flex-1 flex-col gap-1 text-[11px] text-[var(--nf-color-text-secondary)]">
-              Report path (without extension)
+              Report file (.zip)
               <input
                 type="text"
                 aria-label="Report path"
@@ -731,11 +760,22 @@ export function HardwareCheck() {
           >
             Export report…
           </Button>
+          <Button variant="secondary" size="sm" onClick={() => void reportOnGitHub()}>
+            Report on GitHub
+          </Button>
         </div>
         {exported && (
-          <p className="text-[11px]" data-testid="report-exported">
-            Saved {exported.markdownPath} and {exported.jsonPath}. Overall: {exported.overall}.
-          </p>
+          <div className="flex flex-col gap-1 text-[11px]" data-testid="report-exported">
+            <p>
+              Saved {exported.path}. Overall: {exported.overall}. Attach this file to your GitHub
+              issue; the form does not include logs.
+            </p>
+            {exported.leftOut.length > 0 && (
+              <p className="text-[var(--nf-color-text-secondary)]">
+                Older logs were left out to keep the zip under 25 MB: {exported.leftOut.join(', ')}.
+              </p>
+            )}
+          </div>
         )}
       </section>
     </div>

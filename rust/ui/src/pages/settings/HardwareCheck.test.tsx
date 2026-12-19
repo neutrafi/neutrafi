@@ -156,7 +156,7 @@ describe('HardwareCheck', () => {
     render(<HardwareCheck />)
     await waitFor(() =>
       expect(screen.getByRole('textbox', { name: 'Report path' })).toHaveValue(
-        '~/Documents/Neutrafi-hardware-check-20261120-100000',
+        '~/Documents/Neutrafi-report-20261120-100000.zip',
       ),
     )
     await user.click(within(cardFor('survey')).getByRole('button', { name: 'Run' }))
@@ -166,7 +166,7 @@ describe('HardwareCheck', () => {
 
     await user.click(screen.getByRole('button', { name: 'Export report…' }))
     expect(await screen.findByTestId('report-exported')).toHaveTextContent(
-      '~/Documents/Neutrafi-hardware-check-20261120-100000.md',
+      'Saved ~/Documents/Neutrafi-report-20261120-100000.zip',
     )
   })
 

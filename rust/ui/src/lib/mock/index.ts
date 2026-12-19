@@ -1273,6 +1273,8 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'diagnostics_phone_link':
     case 'diagnostics_report_path':
     case 'diagnostics_export_report':
+    case 'diagnostics_report_link':
+    case 'diagnostics_pending_crash':
       return mockDiagnostics<T>(command, args)
     case 'remote_enable':
       remoteOn = true
@@ -1584,16 +1586,21 @@ function mockDiagnostics<T>(command: string, args?: Record<string, unknown>): T 
             }
       ) as T
     case 'diagnostics_report_path':
-      return { path: '~/Documents/Neutrafi-hardware-check-20261120-100000' } as T
+      return { path: '~/Documents/Neutrafi-report-20261120-100000.zip' } as T
     case 'diagnostics_export_report': {
       const path = String(args?.path ?? '')
       if (!path) throw { code: 'report.path', message: 'Enter a report path.' }
       return {
-        markdownPath: `${path}.md`,
-        jsonPath: `${path}.json`,
+        path: path.endsWith('.zip') ? path : `${path}.zip`,
         overall: 'incomplete',
+        leftOut: [],
       } as T
     }
+    case 'diagnostics_report_link':
+      // The browser preview has no logs or devices to put in the form.
+      return 'https://github.com/neutrafi/neutrafi/issues/new?template=bug_report.yml&component=Desktop%20app' as T
+    case 'diagnostics_pending_crash':
+      return null as T
     default:
       throw { code: 'error', message: `unknown command: ${command}` }
   }

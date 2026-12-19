@@ -127,9 +127,11 @@ export interface PhoneLinkCheck {
 }
 
 export interface ExportResult {
-  markdownPath: string
-  jsonPath: string
+  /** The report zip that was written. */
+  path: string
   overall: string
+  /** Log files left out to keep the zip under GitHub's 25 MB limit, oldest first. */
+  leftOut: string[]
 }
 
 export interface CheckInput {
@@ -181,8 +183,18 @@ export const diagnosticsPhoneLink = () => run<PhoneLinkCheck>('diagnostics_phone
 
 export const diagnosticsReportPath = () => run<ReportPathSuggestion>('diagnostics_report_path')
 
+/** Writes the report zip to `path`. With no check run, the zip holds a short report. */
 export const diagnosticsExportReport = (path: string, checks: CheckInput[]) =>
   run<ExportResult>('diagnostics_export_report', { path, checks })
+
+/** The newest crash report file name in the log folder, if any. */
+export const diagnosticsPendingCrash = () => run<string | null>('diagnostics_pending_crash')
+
+/** Opens the GitHub bug report form, prefilled from the redacted report. */
+export const diagnosticsOpenBugReport = async (checks: CheckInput[]): Promise<void> => {
+  const url = await run<string>('diagnostics_report_link', { checks })
+  await call('host_open_url', { url })
+}
 
 /** Sweep level bounds, mirrored from the Rust validation. */
 export const CHECK_LEVEL_MIN_DBFS = -60
