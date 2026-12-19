@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Panel, KV, Hint, ProgressBar, SeriesLegend, type StepProps } from './shared'
+import { Panel, KV, Hint, SeriesLegend, type StepProps } from './shared'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { activePoints, capturedPoints, spotSpread } from '@/lib/survey'
+import { activePoints, capturedPoints, curveSummary, spotSpread } from '@/lib/survey'
 
 const SPOT_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 40%, transparent)'
 const SPREAD_COLOUR = 'color-mix(in srgb, var(--nf-color-text-primary) 15%, transparent)'
@@ -66,9 +67,13 @@ export function AnalysisStep({ state, engine }: StepProps) {
         <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
           Windowing, drift checks and the field model take a few seconds.
         </p>
-        <div className="mt-3">
-          <ProgressBar value={state.progress} label="Analysis progress" />
-        </div>
+        <p
+          role="status"
+          className="mt-3 flex items-center gap-2 text-[11px] text-[var(--nf-color-text-secondary)]"
+        >
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          Analysing the spots…
+        </p>
         <p className="mt-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
           Excluded points are left out of the average.
         </p>
@@ -87,6 +92,7 @@ export function AnalysisStep({ state, engine }: StepProps) {
             spots={spotCurves}
             band={spread}
             height={252}
+            summary={`Average of ${capturedPoints(state).length} spots. ${curveSummary(analysis.measuredLeft)}`}
             showLegend={false}
             ariaLabel={
               state.draft.setup.channelMode === 'both'

@@ -1,21 +1,12 @@
 import { useState } from 'react'
-import {
-  Panel,
-  KV,
-  ProgressBar,
-  Segmented,
-  FieldLabel,
-  Details,
-  SeriesLegend,
-  type StepProps,
-} from './shared'
-import { AlertTriangle, Check, Sparkles } from 'lucide-react'
+import { Panel, KV, Segmented, FieldLabel, Details, SeriesLegend, type StepProps } from './shared'
+import { AlertTriangle, Check, Loader2, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { channelDelayFor, mockRoomCurve, strengthCorrection } from '@/lib/survey'
+import { channelDelayFor, curveSummary, mockRoomCurve, strengthCorrection } from '@/lib/survey'
 import {
   MIC_RANGE_HZ,
   STRENGTH_PRESETS,
@@ -177,6 +168,7 @@ export function DesignStep({ state, engine }: StepProps) {
               height={224}
               showLegend={false}
               ariaLabel="Predicted before and after response against the target"
+              summary={design?.after ? `Predicted. ${curveSummary(design.after)}` : undefined}
             />
           )}
           {state.draft.setup.channelMode === 'both' && (
@@ -192,13 +184,13 @@ export function DesignStep({ state, engine }: StepProps) {
             />
           </div>
           {busy && (
-            <div className="mt-3">
-              <ProgressBar value={state.progress} label="Design progress" />
-              <p className="mt-1 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
-                Solving band {Math.max(1, Math.round((state.progress / 100) * 14))} of 14 · previous
-                filter stays active.
-              </p>
-            </div>
+            <p
+              role="status"
+              className="mt-3 flex items-center gap-2 font-mono text-[11px] text-[var(--nf-color-text-tertiary)]"
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              Designing the correction. The previous filter stays active.
+            </p>
           )}
         </Panel>
 
