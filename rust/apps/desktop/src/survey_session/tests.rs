@@ -2,7 +2,9 @@ use super::*;
 
 use std::sync::atomic::AtomicUsize;
 
+mod active_capture;
 mod hub_state;
+mod phone_paths;
 mod pure_helpers;
 mod sweep_settings;
 
