@@ -1,6 +1,6 @@
-mod parse;
 #[cfg(target_os = "linux")]
-mod portal;
+mod bind_errors;
+mod parse;
 mod state;
 use super::*;
 
