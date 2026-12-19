@@ -1,0 +1,74 @@
+# Commits that only moved code between files (700-line split). Use with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# refactor(desktop): split room_commands into modules
+9e2193d91932acae0bc32f15dca50b94b93c74b3
+# refactor(desktop): split device_commands into modules
+6afc1358404a80a00c9217a7a0fd71b91199eb16
+# refactor(desktop): split diagnostics_commands into modules
+fc2385ad77adf891ce4017e831e76edaf44b4c27
+# refactor(desktop): split capture_store into modules
+8fd7b052dc5ed55af87663afd1ee02b232067e68
+# refactor(desktop): split survey_session into modules
+dbfbb4dddb0a6bcc950091017eb168ace0be25e1
+# refactor(desktop): split app_icons into modules
+58cd18e4913b035a97d658ec9ae76612827ae7a3
+# refactor(desktop): split check_commands into modules
+7942079d7534ceb55cdb8bcdd439845a86549711
+# refactor(cli): split cli into modules
+31600926de9a138907c3afbe09de77fdf64746c5
+# refactor(desktop): split config into modules
+63a0e5d85eefa1089af65778b393fc202087f6ec
+# refactor(desktop): split control_ipc into modules
+6b5dd24765b090b86a251f811e83a8bd39930a67
+# refactor(desktop): split correction_commands into modules
+9c7f5d301aedb78ec38fa5080fda35bcf15c8225
+# refactor(desktop): split live_chain into modules
+924458c4745baefac43e48eeea582bdfc4253321
+# refactor(desktop): split live_tracking into modules
+3583015fcaaa71f5f9ce7a9715baadbdba4ad216
+# refactor(desktop): split main into modules
+5c7b853ae59542d4c58eb23e964942fdd5fe3f12
+# refactor(desktop): split measure_commands into modules
+c4c185d24be70f6fbdf7d9666632b456000cd22f
+# refactor(desktop): split media_keys into modules
+86ddd809029e1c2576057f661d25807bf6d97f2f
+# refactor(desktop): split output_fallback into modules
+faa6f59cf83160df63772b818714bd658d0208d0
+# refactor(desktop): split remote_commands into modules
+9b947bfc3868a14dccf4e33f42ecfb7d2dbe4912
+# refactor(desktop): split shortcuts into modules
+3dfd60a800ec595006da957600dea81b6dd0c7e0
+# refactor(tray): split tray into modules
+61aba2330758caca7d0fc057effd98e574db78a2
+# refactor(desktop): split remote_survey into modules
+3135465804ac850d6172a19df01f9e81957ed016
+# refactor(eq): split nf-apo files into modules
+e5ebc7b8ac158aa94ea58acb2bfefdb3ecea495a
+# refactor(audio): split nf-audio-macos files into modules
+b46928451d0cd612e542278e19b507c59396175b
+# refactor(eq): split nf-eq files into modules
+490e57a04fa26cd2ee813d022ade2fb770f359ae
+# refactor(cli): split nf-cli files into modules
+230eae7c9d0069563c921a6c1e8d3e0186b85547
+# refactor(audio): split nf-correction files into modules
+256da0c588b3416e4b5720c55a31bd6b6324d9db
+# refactor(devices): split nf-devices files into modules
+cf18ea5e81d274d3ebc2d7a0194a8b14899c4b6f
+# refactor(profiles): split nf-headphone into modules
+a6905b0d67d695aba36d32a12e60b705515c6b45
+# refactor(profiles): split nf-profile into modules
+c53f4caf201b02c89f1d817b1b8e090ce0e48ab0
+# refactor(protocol): split nf-remote-proto into modules
+794f140cf0a1db35ba20cef4f7f1cd89a05dac43
+# refactor(protocol): split nf-remote-server into modules
+f2e4cc44bd7a7545e3b5ea01d25876540b6be119
+# refactor(room): split nf-room into modules
+b2e13b0cd5355be7c8b25bfc7f90b5bc0dd305ff
+# refactor(correction): split nf-target into modules
+62cc029c682302f37ee6b3eed7d0a5a545fc9cf6
+# refactor(plugin): split plug-in files into modules
+5dc293a3795977d3b80c963ddf3717e99db8f703
+# refactor(ui): split large ui modules
+ee595308d3597743207a81a91abffcb2e69598e2
+# refactor(mobile): split app state
+cbb65d1ab2dfe5e812191fc355a07d9a4c5ad8b1
