@@ -23,6 +23,17 @@ fn expect_error(message: Message) -> ErrorPayload {
     }
 }
 
+fn is_reset(error: &tokio_tungstenite::tungstenite::Error) -> bool {
+    matches!(
+        error,
+        tokio_tungstenite::tungstenite::Error::Io(io)
+            if matches!(
+                io.kind(),
+                std::io::ErrorKind::ConnectionAborted | std::io::ErrorKind::ConnectionReset
+            )
+    )
+}
+
 async fn send_raw(socket: &mut Socket, text: &str) {
     socket.send(WsMessage::Text(text.into())).await.unwrap();
 }
@@ -269,14 +280,30 @@ async fn oversized_text_frame_is_refused_and_the_socket_ends() {
     let (server, _backend, _dir) = start_server("too-large").await;
     let mut socket = connect(&server, &server.pin()).await.unwrap();
     let padding = "x".repeat(300 * 1024);
-    send_raw(
-        &mut socket,
-        &format!(r#"{{"id":"big-1","type":"hello","version":1,"pad":"{padding}"}}"#),
-    )
-    .await;
-    let error = expect_error(receive(&mut socket).await);
-    assert_eq!(error.code, ErrorCode::MessageTooLarge);
-    assert!(!error.retryable);
+    let frame = format!(r#"{{"id":"big-1","type":"hello","version":1,"pad":"{padding}"}}"#);
+    // The server may drop the connection before the client has written the
+    // whole frame (Windows reports ConnectionAborted): the reset is the refusal.
+    if let Err(error) = socket.send(WsMessage::Text(frame.into())).await {
+        assert!(is_reset(&error), "unexpected send error: {error:?}");
+        return;
+    }
+    loop {
+        let next = tokio::time::timeout(std::time::Duration::from_secs(5), socket.next())
+            .await
+            .expect("receive timeout");
+        match next {
+            Some(Ok(WsMessage::Text(text))) => {
+                let error = expect_error(Message::parse_json(text.as_str()).unwrap());
+                assert_eq!(error.code, ErrorCode::MessageTooLarge);
+                assert!(!error.retryable);
+                break;
+            }
+            Some(Ok(WsMessage::Ping(_) | WsMessage::Pong(_))) => {}
+            // The reset can also beat the reply to the client.
+            Some(Err(error)) if is_reset(&error) => return,
+            other => panic!("expected message_too_large, got {other:?}"),
+        }
+    }
     // The close frame may race with the peer reset, so only the end is fixed.
     match socket.next().await {
         None | Some(Err(_)) | Some(Ok(WsMessage::Close(_))) => {}
