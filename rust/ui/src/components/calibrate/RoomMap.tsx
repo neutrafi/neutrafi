@@ -85,7 +85,7 @@ export function RoomMap({
   heat = [],
   compact = false,
   className,
-  ariaLabel = 'Top-down room map with sample points',
+  ariaLabel = 'Top-down room map with spots',
   area,
   dot = null,
   numbered = false,

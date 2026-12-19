@@ -33,7 +33,7 @@ describe('HardwareCheck', () => {
       'Correction stage',
       'App exclusions',
       'Measurement persistence',
-      'Phone link',
+      'Remote',
     ]) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument()
     }

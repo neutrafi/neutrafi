@@ -45,7 +45,7 @@ export const ORDER: ReadonlyArray<{ id: CheckId; title: string; hint: string }> 
   },
   {
     id: 'phone',
-    title: 'Phone link',
+    title: 'Remote',
     hint: 'Remote listener, pinned certificate and whether a paired phone is connected right now. Never shows secrets.',
   },
 ]

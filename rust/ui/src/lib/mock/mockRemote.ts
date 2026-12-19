@@ -55,14 +55,14 @@ export function resumeRemoteSurvey(draftId: string): RemoteSurveyResume {
   if (!mockState.mockSavedDraftId || mockState.mockSavedDraftId !== draftId) {
     mockError(
       'remote.survey.link_unknown',
-      'No phone pairing was saved for this measurement on this desktop. Start a phone hand-off to pair a phone.',
+      'No phone pairing was saved for this measurement on this desktop. Pair a phone in Remote first.',
     )
   }
   if (!mockState.remoteOn) mockError('remote.disabled', 'Turn on Remote to reconnect your phone.')
   if (mockState.mockLinkExpired) {
     mockError(
       'remote.survey.link_expired',
-      "This survey's phone pairing expired after 30 days. Start a new phone hand-off from the calibration survey.",
+      "This survey's phone pairing expired after 30 days. Pair the phone again from the calibration survey.",
     )
   }
   if (mockState.remoteSurvey)
