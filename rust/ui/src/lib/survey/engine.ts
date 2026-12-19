@@ -41,6 +41,7 @@ import {
   createRestoreCaptures,
   providerError,
 } from './engineTasks'
+import { releaseAddedSpots } from './refineDiscard'
 import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
@@ -472,6 +473,9 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
             draft: state.draft,
             seatAnchor: state.seatAnchor ?? null,
           })
+        } else {
+          // Discard frees only the spots this refine added; the record's own stay.
+          releaseAddedSpots(state.draft.id, captures, options.initialDraft)
         }
         captures.clear()
         commit({ type: 'exit', keepDraft })

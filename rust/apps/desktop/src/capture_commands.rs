@@ -12,6 +12,19 @@ pub(super) fn capture_restore_survey(
         .map_err(|e| CommandError::new(e.code(), e.to_string()))
 }
 
+/// Free the recordings of spots a refine discarded; the rest stay for the record.
+#[tauri::command]
+pub(super) fn capture_release_handles(
+    state: State<'_, AppState>,
+    survey_id: String,
+    handles: Vec<String>,
+) -> Result<usize, CommandError> {
+    state
+        .captures
+        .release_handles(&survey_id, &handles)
+        .map_err(|e| CommandError::new("io", e.to_string()))
+}
+
 #[tauri::command]
 pub(super) fn capture_storage_usage(state: State<'_, AppState>) -> Result<u64, CommandError> {
     state

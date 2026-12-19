@@ -93,7 +93,7 @@ pub(crate) use profile_commands::{
 
 mod capture_commands;
 pub(crate) use capture_commands::{
-    capture_restore_survey, capture_storage_clear, capture_storage_usage,
+    capture_release_handles, capture_restore_survey, capture_storage_clear, capture_storage_usage,
 };
 
 fn main() {
@@ -322,6 +322,7 @@ fn run_gui(hidden: bool) {
             room_commands::room_export_camilla,
             room_commands::room_export_wav,
             capture_restore_survey,
+            capture_release_handles,
             capture_storage_usage,
             capture_storage_clear,
             remote_commands::remote_enable,

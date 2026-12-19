@@ -60,6 +60,7 @@ const APP_COMMANDS: &[&str] = &[
     "room_export_camilla",
     "room_export_wav",
     "capture_restore_survey",
+    "capture_release_handles",
     "capture_storage_usage",
     "capture_storage_clear",
     "remote_enable",

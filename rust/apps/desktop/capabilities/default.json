@@ -70,6 +70,7 @@
     "allow-room-export-camilla",
     "allow-room-export-wav",
     "allow-capture-restore-survey",
+    "allow-capture-release-handles",
     "allow-capture-storage-usage",
     "allow-capture-storage-clear",
     "allow-remote-enable",

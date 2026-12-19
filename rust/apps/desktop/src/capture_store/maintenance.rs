@@ -19,6 +19,58 @@ impl CaptureStore {
         released
     }
 
+    /// Free and delete only the recordings `handles` name in one survey, and
+    /// keep the rest. Returns the number released.
+    pub fn release_handles(
+        &self,
+        survey_id: &str,
+        handles: &[String],
+    ) -> Result<usize, std::io::Error> {
+        if !valid_id(survey_id) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid survey id",
+            ));
+        }
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| std::io::Error::other("store lock poisoned"))?;
+        let Some(captures) = inner.surveys.get_mut(survey_id) else {
+            return Ok(0);
+        };
+        let chosen = |capture: &StoredCapture| handles.contains(&capture.summary.handle);
+        // Files go first: a failed delete keeps the recording in memory too.
+        if let Some(dir) = self.capture_dir(survey_id) {
+            for capture in captures.iter().filter(|capture| chosen(capture)) {
+                let name = format!(
+                    "{}-{}",
+                    capture.summary.point_id,
+                    capture.summary.channel.as_str()
+                );
+                for extension in ["wav", "json"] {
+                    match std::fs::remove_file(dir.join(format!("{name}.{extension}"))) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                        Err(error) => return Err(error),
+                    }
+                }
+            }
+        }
+        let freed: usize = captures
+            .iter()
+            .filter(|capture| chosen(capture))
+            .map(|capture| capture.samples.len())
+            .sum();
+        let released = captures.iter().filter(|capture| chosen(capture)).count();
+        captures.retain(|capture| !chosen(capture));
+        if captures.is_empty() {
+            inner.surveys.remove(survey_id);
+        }
+        inner.total_samples = inner.total_samples.saturating_sub(freed);
+        Ok(released)
+    }
+
     /// Delete a survey's persisted files and release its in-memory recordings.
     pub fn delete_survey(&self, survey_id: &str) -> Result<usize, std::io::Error> {
         if !valid_id(survey_id) {
