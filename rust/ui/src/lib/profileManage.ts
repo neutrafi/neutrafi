@@ -87,16 +87,3 @@ export function profileRequestFromPath(path: string | undefined): ProfileRequest
   if (params.get('profiles') === 'export' && id) return { action: 'export', id }
   return null
 }
-
-/** Unsaved Target edits kept as a new profile named "My target" before another profile replaces them. */
-export function keptTargetProfile(
-  edited: Profile,
-  rows: ReadonlyArray<{ id: string; name: string }>,
-): Profile {
-  const ids = rows.map((row) => row.id)
-  return importedProfile(
-    duplicateProfile(edited, ids, 'My target'),
-    ids,
-    rows.map((row) => row.name),
-  )
-}

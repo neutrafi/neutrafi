@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { CrashReportBanner } from '@/components/CrashReportBanner'
+import { ProfileSwitchDialog } from '@/components/ProfileSwitchDialog'
 import { Button } from '@/components/ui/button'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
@@ -13,7 +14,6 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
-import { keptTargetProfile } from '@/lib/profileManage'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -81,7 +81,9 @@ function MainWindow() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
-  const [profileNotice, setProfileNotice] = useState<string | null>(null)
+  const [pendingProfile, setPendingProfile] = useState<ProfileSummary | null>(null)
+  const [pendingError, setPendingError] = useState<string | null>(null)
+  const [pendingSaving, setPendingSaving] = useState(false)
   const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
@@ -150,23 +152,8 @@ function MainWindow() {
     }
   }, [applyCorrectionProfile, applyProfile, profilesRevision])
 
-  const onProfileSelect = useCallback(
+  const switchProfile = useCallback(
     async (profile: ProfileSummary) => {
-      setProfileNotice(null)
-      if (targetDirty && activeProfile) {
-        // Unsaved Target edits become a My target profile, as unsaved EQ edits become My EQ.
-        try {
-          const edited = applyTargetValues(activeProfile, targetPreset, targetValues)
-          const kept = await api.profileSave(keptTargetProfile(edited, profiles))
-          setProfiles((previous) => mergeProfileSummary(previous, kept))
-          setProfileNotice(`Kept your unsaved target as ${kept.name}.`)
-        } catch (error) {
-          setProfileError(
-            `Your unsaved target could not be saved, so the profile did not change: ${errorMessage(error)}`,
-          )
-          return
-        }
-      }
       try {
         const activated = await api.profileActivate(profile.id)
         applyProfile(activated)
@@ -177,15 +164,20 @@ function MainWindow() {
         setProfileError(errorMessage(error))
       }
     },
-    [
-      activeProfile,
-      applyCorrectionProfile,
-      applyProfile,
-      profiles,
-      targetDirty,
-      targetPreset,
-      targetValues,
-    ],
+    [applyCorrectionProfile, applyProfile],
+  )
+
+  const onProfileSelect = useCallback(
+    async (profile: ProfileSummary) => {
+      // Unsaved Target edits are not dropped silently: the dialog asks first.
+      if (targetDirty) {
+        setPendingError(null)
+        setPendingProfile(profile)
+        return
+      }
+      await switchProfile(profile)
+    },
+    [switchProfile, targetDirty],
   )
 
   const onTargetPreset = useCallback((id: TargetPresetId) => {
@@ -209,6 +201,30 @@ function MainWindow() {
     setProfiles((previous) => mergeProfileSummary(previous, saved))
     setProfileError(null)
   }, [activeProfile, applyProfile, targetPreset, targetValues])
+
+  const onSaveAndSwitch = useCallback(async () => {
+    const next = pendingProfile
+    if (!next) return
+    setPendingSaving(true)
+    try {
+      await onSaveTarget()
+    } catch (error) {
+      // A failed save keeps the dialog and the current profile.
+      setPendingError(errorMessage(error))
+      return
+    } finally {
+      setPendingSaving(false)
+    }
+    setPendingProfile(null)
+    await switchProfile(next)
+  }, [onSaveTarget, pendingProfile, switchProfile])
+
+  const onSwitchDiscard = useCallback(async () => {
+    const next = pendingProfile
+    if (!next) return
+    setPendingProfile(null)
+    await switchProfile(next)
+  }, [pendingProfile, switchProfile])
 
   const onRoomProfile = useCallback(
     (saved: Profile) => {
@@ -254,7 +270,6 @@ function MainWindow() {
         onProfileSelect={onProfileSelect}
         profileError={profileError}
         onRetryProfiles={() => setProfilesRevision((value) => value + 1)}
-        profileNotice={profileNotice}
         correction={correctionSnapshot}
         soundView={soundView}
         onSoundViewChange={setSoundView}
@@ -272,6 +287,16 @@ function MainWindow() {
         busy={busy}
         notice={toast}
       />
+      {pendingProfile && (
+        <ProfileSwitchDialog
+          currentName={activeSummary.name}
+          busy={pendingSaving}
+          error={pendingError}
+          onSave={() => void onSaveAndSwitch()}
+          onDiscard={() => void onSwitchDiscard()}
+          onCancel={() => setPendingProfile(null)}
+        />
+      )}
       <WindowControls />
     </CorrectionProvider>
   )
@@ -287,7 +312,6 @@ function MainShell({
   onProfileSelect,
   profileError,
   onRetryProfiles,
-  profileNotice,
   correction,
   soundView,
   onSoundViewChange,
@@ -312,7 +336,6 @@ function MainShell({
   onProfileSelect: (profile: ProfileSummary) => void
   profileError: string | null
   onRetryProfiles: () => void
-  profileNotice: string | null
   correction: CorrectionSnapshot | null
   soundView: 'eq' | 'target'
   onSoundViewChange: (view: 'eq' | 'target') => void
@@ -390,11 +413,6 @@ function MainShell({
       checkLabel={check.active ? checkSummary(check.settings) : null}
     >
       <CrashReportBanner />
-      {profileNotice && !profileError && (
-        <p role="status" className="nf-note mx-4 mt-3">
-          {profileNotice}
-        </p>
-      )}
       {profileError && (
         <div
           role="alert"

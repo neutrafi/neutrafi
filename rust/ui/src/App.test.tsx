@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import * as api from './lib/api'
 import { getConfig } from './lib/configApi'
@@ -38,9 +38,7 @@ describe('App', () => {
     expect(screen.getByLabelText('Type')).toBeInTheDocument()
   })
 
-  it('keeps unsaved Target edits as My target when another profile is chosen', async () => {
-    const user = userEvent.setup()
-    render(<App />)
+  async function editFlatTarget(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByTestId('profile-chip'))
     await user.click(await screen.findByRole('menuitemradio', { name: /Flat/ }))
     await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat'))
@@ -53,12 +51,72 @@ describe('App', () => {
     )
     if (!preset) throw new Error('Flat preset not found')
     await user.click(preset)
+  }
+
+  it('asks before a profile switch drops unsaved Target edits', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await editFlatTarget(user)
 
     await user.click(screen.getByTestId('profile-chip'))
     await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
 
-    expect(await screen.findByText('Kept your unsaved target as My target.')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog', { name: 'Save target changes?' })
+    expect(dialog).toHaveTextContent('Your unsaved Target edits belong to Flat.')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat')
+  })
+
+  it('discards Target edits and switches when asked to', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await editFlatTarget(user)
+
+    await user.click(screen.getByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
+    await user.click(await screen.findByRole('button', { name: 'Discard and switch' }))
+
     await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('saves Target edits into the current profile, then switches', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await editFlatTarget(user)
+
+    await user.click(screen.getByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
+    const save = vi.spyOn(api, 'profileSave')
+    await user.click(await screen.findByRole('button', { name: 'Save and switch' }))
+
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    // The edits go into the profile being left, not into a new one.
+    const flat = (await api.profileList()).profiles.find((row) => row.name === 'Flat')
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0].id).toBe(flat?.id)
+    save.mockRestore()
+    expect(screen.queryByText('Kept your unsaved target as My target.')).not.toBeInTheDocument()
+    const saved = await api.profileList()
+    expect(saved.profiles.map((row) => row.name)).not.toContain('My target')
+  })
+
+  it('shows a failed save in the dialog and stays on the current profile', async () => {
+    const user = userEvent.setup()
+    const save = vi.spyOn(api, 'profileSave').mockRejectedValueOnce(new Error('disk full'))
+    render(<App />)
+    await editFlatTarget(user)
+
+    await user.click(screen.getByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
+    await user.click(await screen.findByRole('button', { name: 'Save and switch' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('disk full')
+    expect(screen.getByRole('dialog', { name: 'Save target changes?' })).toBeInTheDocument()
+    expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat')
+    save.mockRestore()
   })
 
   it('only shows Correction on while the system-audio path runs', async () => {
