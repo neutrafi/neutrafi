@@ -29,7 +29,7 @@ pub(super) fn draw_footer(
                         ui.label(
                             RichText::new("CLAP · VST3 · AU")
                                 .monospace()
-                                .size(8.0)
+                                .size(10.5)
                                 .strong()
                                 .color(theme.text_secondary),
                         );
@@ -39,7 +39,7 @@ pub(super) fn draw_footer(
                                 snapshot.sample_rate as f32 / 1000.0
                             ))
                             .monospace()
-                            .size(8.0)
+                            .size(10.5)
                             .color(theme.text_tertiary),
                         );
                     },
@@ -53,7 +53,7 @@ pub(super) fn draw_footer(
                         ui.label(
                             RichText::new(status)
                                 .monospace()
-                                .size(8.0)
+                                .size(10.5)
                                 .color(status_color(tone, theme)),
                         );
                         let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
@@ -68,7 +68,7 @@ pub(super) fn draw_footer(
                                 snapshot.sample_rate,
                             ))
                             .monospace()
-                            .size(8.0)
+                            .size(10.5)
                             .color(theme.text_tertiary),
                         );
                     },

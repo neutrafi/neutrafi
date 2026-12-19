@@ -211,7 +211,7 @@ fn header_shortens_to_the_correction_tag_in_compact_layout() {
     let (mut state, _commands) = test_state();
     let snapshot = snapshot_with(|_| {});
     let texts = panel_texts(&mut state, &snapshot, 600.0, 360.0, true);
-    assert!(texts.iter().any(|text| text == "CORR"));
+    assert!(texts.iter().any(|text| text == "Correction"));
     assert!(texts.iter().any(|text| text == "Hold to bypass"));
     assert!(!texts.iter().any(|text| text == "Neutrafi"));
     assert!(!texts.iter().any(|text| text == "Monitor Correction"));

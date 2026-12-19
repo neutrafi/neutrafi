@@ -118,7 +118,7 @@ fn monitor_column_flags_latency_modes_that_are_not_built_yet() {
         assert!(texts.iter().any(|text| text == "LATENCY"));
         let reserved = texts
             .iter()
-            .any(|text| text == "reserved \u{00B7} zero-latency engine");
+            .any(|text| text == "Not available yet. Zero latency is used.");
         assert_eq!(reserved, !mode.is_implemented(), "{mode:?}");
     }
 }

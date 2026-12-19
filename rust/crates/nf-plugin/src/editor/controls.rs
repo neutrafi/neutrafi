@@ -204,7 +204,7 @@ pub(super) fn draw_target_column(
             RichText::new(
                 "Using the target stored in the desktop profile. Choose Preference, Flat or Custom to override it.",
             )
-            .size(8.5)
+            .size(10.5)
             .color(theme.text_tertiary),
         );
     }
@@ -239,11 +239,21 @@ pub(super) fn draw_monitor_column(
                     LatencyMode::Balanced,
                     LatencyMode::LinearPhase,
                 ] {
-                    if ui
-                        .selectable_label(mode == candidate, latency_label(candidate))
-                        .clicked()
-                    {
-                        mode = candidate;
+                    if candidate.is_implemented() {
+                        if ui
+                            .selectable_label(mode == candidate, latency_label(candidate))
+                            .clicked()
+                        {
+                            mode = candidate;
+                        }
+                    } else {
+                        ui.add_enabled(
+                            false,
+                            egui::Button::new(format!(
+                                "{} · Not available yet",
+                                latency_label(candidate)
+                            )),
+                        );
                     }
                 }
             });
@@ -256,8 +266,8 @@ pub(super) fn draw_monitor_column(
     let mode = state.params.latency_mode.value();
     if !mode.is_implemented() {
         ui.label(
-            RichText::new("reserved · zero-latency engine")
-                .size(8.0)
+            RichText::new("Not available yet. Zero latency is used.")
+                .size(10.5)
                 .color(theme.warning),
         );
     }
@@ -314,15 +324,20 @@ pub(super) fn draw_output_column(
             setter.set_parameter(&state.params.preamp_db, preamp);
             setter.end_set_parameter(&state.params.preamp_db);
         }
-        if ui
+        let auto = ui
             .add(
                 egui::Button::new(RichText::new("Auto").size(9.0))
                     .fill(theme.sunken)
                     .stroke(Stroke::new(1.0_f32, theme.border)),
             )
-            .on_hover_text("Set headroom to cancel the largest correction boost")
-            .clicked()
-        {
+            .on_hover_text("Set headroom to cancel the largest correction boost");
+        // egui exposes no accessible description, so the short description is
+        // the placeholder, which screen readers read without a hover.
+        auto.widget_info(|| egui::WidgetInfo {
+            hint_text: Some("Cancels the largest correction boost".to_string()),
+            ..egui::WidgetInfo::labeled(egui::Role::Button, true, "Auto headroom")
+        });
+        if auto.clicked() {
             let auto = (-snapshot.max_boost_db).clamp(-24.0, 12.0);
             setter.begin_set_parameter(&state.params.preamp_db);
             setter.set_parameter(&state.params.preamp_db, auto);
@@ -416,6 +431,9 @@ pub(super) fn decay(held: f32, current: f32) -> f32 {
     }
 }
 
+/// Trim change per arrow-key press on the focused output knob.
+const KNOB_KEY_STEP_DB: f32 = 0.5;
+
 pub(super) fn output_knob(
     ui: &mut egui::Ui,
     state: &EditorState,
@@ -426,7 +444,29 @@ pub(super) fn output_knob(
     let size = if compact { 46.0 } else { 54.0 };
     let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), Sense::click_and_drag());
     let value = state.params.output_trim_db.value();
+    response.widget_info(|| egui::WidgetInfo::slider(true, f64::from(value), "Output trim"));
     let mut changed = false;
+    if response.has_focus() {
+        // Arrow keys step the trim while the knob has keyboard focus.
+        let direction = ui.input(|input| {
+            let up =
+                input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowRight);
+            let down =
+                input.key_pressed(egui::Key::ArrowDown) || input.key_pressed(egui::Key::ArrowLeft);
+            match (up, down) {
+                (true, false) => 1.0,
+                (false, true) => -1.0,
+                _ => 0.0,
+            }
+        });
+        if direction != 0.0 {
+            let next = (value + direction * KNOB_KEY_STEP_DB).clamp(-24.0, 12.0);
+            setter.begin_set_parameter(&state.params.output_trim_db);
+            setter.set_parameter(&state.params.output_trim_db, next);
+            setter.end_set_parameter(&state.params.output_trim_db);
+            changed = true;
+        }
+    }
     if response.dragged() {
         let delta = ui.input(|input| input.pointer.delta().y);
         if delta.abs() > 0.0 {

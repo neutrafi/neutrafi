@@ -5,6 +5,9 @@ use super::*;
 
 pub(super) fn draw_switch(ui: &mut egui::Ui, checked: bool, theme: &Theme) -> Response {
     let (rect, response) = ui.allocate_exact_size(Vec2::new(36.0, 20.0), Sense::click());
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::Role::Switch, true, checked, "Correction")
+    });
     let painter = ui.painter();
     let fill = if checked { theme.accent } else { theme.sunken };
     painter.rect_filled(rect, CornerRadius::same(10), fill);
