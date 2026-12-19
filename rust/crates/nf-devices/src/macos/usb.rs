@@ -149,6 +149,8 @@ fn match_device(uid: &str, attached: &[FfiUsbDevice]) -> Option<FfiUsbDevice> {
 fn attached() -> Result<Vec<FfiUsbDevice>, DeviceError> {
     let mut devices = vec![FfiUsbDevice::default(); DEVICE_CAPACITY];
     let mut count = 0_usize;
+    // SAFETY: `devices` holds `DEVICE_CAPACITY` records and the shim writes at most that many.
+    // `count` is always set; the truncate below clamps it to the capacity.
     let status = unsafe { nf_usb_list(devices.as_mut_ptr(), devices.len(), &mut count) };
     check(status, "list USB devices")?;
     devices.truncate(count.min(DEVICE_CAPACITY));
@@ -159,6 +161,9 @@ fn configuration(location_id: u32) -> Result<Vec<u8>, DeviceError> {
     let mut buffer = vec![0_u8; DESCRIPTOR_START];
     for _ in 0..2 {
         let mut length = 0_usize;
+        // SAFETY: the shim writes `wTotalLength` bytes only when `capacity` covers them. Otherwise
+        // it returns NF_USB_BUFFER_TOO_SMALL with the needed length, so `buffer` is never written
+        // past its length. `length` is a local.
         let status =
             unsafe { nf_usb_config(location_id, buffer.as_mut_ptr(), buffer.len(), &mut length) };
         if status == 5 && length > buffer.len() {
@@ -180,6 +185,9 @@ fn transfer(
     data: &mut [u8],
 ) -> Result<usize, DeviceError> {
     let mut actual = 0_u16;
+    // SAFETY: `data` is valid for `length` bytes. `length` is `data.len()`, or u16::MAX when that
+    // is larger, so it never exceeds the buffer. The shim moves at most `length` bytes and sets
+    // `actual` to the count it reports.
     let status = unsafe {
         nf_usb_control(
             location_id,

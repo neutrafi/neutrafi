@@ -166,6 +166,8 @@ fn listen(uid: &str, route: &Route) -> Result<(), DeviceError> {
         }
         listeners.insert(source, (uid.to_string(), mv::SysexAssembler::default()));
     }
+    // SAFETY: `on_midi` is a plain extern "C" fn with a 'static lifetime, so the shim can
+    // keep the pointer. Its LISTENERS entry was inserted above, so the first callback finds it.
     let status = unsafe { nf_midi_listen(source, on_midi) };
     if status != 0 {
         forget(source);
@@ -186,6 +188,8 @@ extern "C" fn on_midi(source: i32, bytes: *const u8, length: usize) {
     if bytes.is_null() {
         return;
     }
+    // SAFETY: CoreMIDI's read proc passes `bytes` as one packet's data with `length` readable
+    // bytes. The slice is used only inside this call. `bytes` was checked for null above.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, length) };
     let Ok(mut listeners) = LISTENERS.lock() else {
         return;
@@ -207,6 +211,9 @@ extern "C" fn on_midi(source: i32, bytes: *const u8, length: usize) {
 }
 
 fn send(route: &Route, message: &[u8]) -> Result<(), DeviceError> {
+    // SAFETY: `message` is a live slice for the call. The shim copies the bytes into its own
+    // packet list and rejects an empty message or one over 256 bytes, so the copy stays inside
+    // its 512-byte buffer.
     let status = unsafe { nf_midi_send(route.destination, message.as_ptr(), message.len()) };
     if status == 0 {
         return Ok(());
@@ -232,6 +239,7 @@ fn error(model: &MidiDevice, action: &str, status: i32) -> DeviceError {
 
 fn usb_ids(location: u32) -> Option<(u16, u16)> {
     let (mut vendor, mut product) = (0_u16, 0_u16);
+    // SAFETY: `vendor` and `product` are locals. The shim writes them only when it returns 0.
     (unsafe { nf_midi_usb_ids(location, &mut vendor, &mut product) } == 0)
         .then_some((vendor, product))
 }
@@ -241,6 +249,8 @@ fn endpoints() -> Result<Vec<MidiEndpoint>, DeviceError> {
     loop {
         let mut items = vec![FfiMidiEndpoint::default(); capacity];
         let mut count = 0_usize;
+        // SAFETY: `items` holds `capacity` records. The shim fills at most `capacity` of them and
+        // sets `count` to the total; a count above `capacity` makes the loop retry.
         let status = unsafe { nf_midi_list(items.as_mut_ptr(), items.len(), &mut count) };
         if status != 0 {
             return Err(DeviceError::Io(format!(
@@ -261,6 +271,8 @@ fn endpoints() -> Result<Vec<MidiEndpoint>, DeviceError> {
                 entity: item.entity,
                 index: item.index,
                 is_source: item.is_source != 0,
+                // SAFETY: the shim zeroes each record, then writes the name with CFStringGetCString
+                // into the whole array, so it ends in a NUL. Only records below `count` are read.
                 name: unsafe { CStr::from_ptr(item.name.as_ptr()) }
                     .to_string_lossy()
                     .into_owned(),

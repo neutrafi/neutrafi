@@ -157,6 +157,9 @@ unsafe extern "C" {
 }
 
 fn c_string(value: &[c_char]) -> String {
+    // SAFETY: `value` is a fixed `c_char` array that every writer fills with strlcpy
+    // or leaves zeroed, so a NUL ends the string inside the array. The text is copied
+    // into an owned String before the array is used again.
     unsafe {
         CStr::from_ptr(value.as_ptr())
             .to_string_lossy()
@@ -272,6 +275,9 @@ impl MacOsBackend {
         let mut settable = 0_u8;
         let mut path = [0_i8; PATH_MAX];
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. The out
+        // pointers are locals, and `path` and `err` are local arrays passed with their
+        // lengths. The shim writes the outputs only on success and keeps strings NUL-terminated.
         let code = unsafe {
             nf_devices_get_volume(
                 value.as_ptr(),
@@ -303,6 +309,9 @@ impl MacOsBackend {
             let mut items = vec![FfiDeviceInfo::default(); capacity as usize];
             let mut count = 0_u32;
             let mut err = [0_i8; 512];
+            // SAFETY: `items` holds `capacity` records and the shim writes at most `capacity` of
+            // them. `count` is written on every path; above `capacity` the loop retries with a
+            // bigger buffer. `err` is a local array passed with its length.
             let code = unsafe {
                 nf_devices_list(
                     items.as_mut_ptr(),
@@ -337,6 +346,8 @@ impl DeviceBackend for MacOsBackend {
     fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
         let mut out = [0_i8; UID_MAX];
         let mut err = [0_i8; 512];
+        // SAFETY: `out` is a UID_MAX-byte array passed with its length, so the shim's
+        // strlcpy cannot write past it. `err` is a local array passed with its length.
         let code = unsafe {
             nf_devices_default_output_uid(out.as_mut_ptr(), out.len(), err.as_mut_ptr(), err.len())
         };
@@ -351,6 +362,8 @@ impl DeviceBackend for MacOsBackend {
         let value = std::ffi::CString::new(uid)
             .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. The shim only
+        // reads the UID, and `err` is a local array passed with its length.
         let code =
             unsafe { nf_devices_set_default_output(value.as_ptr(), err.as_mut_ptr(), err.len()) };
         if code != 0 {
@@ -394,6 +407,9 @@ impl DeviceBackend for MacOsBackend {
         let value = std::ffi::CString::new(uid)
             .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. The shim rejects
+        // a level outside 0..=1 (NaN included) before any property write. `err` is passed with
+        // its length.
         let code =
             unsafe { nf_devices_set_volume(value.as_ptr(), level, err.as_mut_ptr(), err.len()) };
         if code != 0 {
@@ -410,6 +426,8 @@ impl DeviceBackend for MacOsBackend {
         let mut present = 0_u8;
         let mut settable = 0_u8;
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. The three output
+        // bytes are locals the shim writes only on success. `err` is passed with its length.
         let code = unsafe {
             nf_devices_get_mute(
                 value.as_ptr(),
@@ -436,6 +454,8 @@ impl DeviceBackend for MacOsBackend {
         let value = std::ffi::CString::new(uid)
             .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. `muted` is a
+        // 0 or 1 byte from a bool. `err` is passed with its length.
         let code = unsafe {
             nf_devices_set_mute(value.as_ptr(), u8::from(muted), err.as_mut_ptr(), err.len())
         };
@@ -450,6 +470,8 @@ impl DeviceBackend for MacOsBackend {
         let value = std::ffi::CString::new(uid)
             .map_err(|_| DeviceError::Invalid("device UID contains a NUL".to_string()))?;
         let mut err = [0_i8; 512];
+        // SAFETY: `value` is a NUL-terminated CString that lives past the call. The shim rejects
+        // a rate that is not positive. `err` is passed with its length.
         let code = unsafe {
             nf_devices_set_sample_rate(value.as_ptr(), rate, err.as_mut_ptr(), err.len())
         };
@@ -468,6 +490,9 @@ impl DeviceBackend for MacOsBackend {
             let mut items = vec![FfiProcessInfo::default(); capacity as usize];
             let mut count = 0_u32;
             let mut err = [0_i8; 512];
+            // SAFETY: `items` holds `capacity` records and the shim writes at most `capacity` of
+            // them. `count` is written on every path; above `capacity` the loop retries with a
+            // bigger buffer. `err` is a local array passed with its length.
             let code = unsafe {
                 nf_devices_list_processes(
                     items.as_mut_ptr(),
@@ -503,7 +528,10 @@ impl DeviceBackend for MacOsBackend {
     }
 
     fn process_capability(&self) -> ProcessAudioCapability {
+        // SAFETY: the shim takes no pointers and returns a bool from an `@available` version
+        // check, so the call has no precondition.
         if unsafe { nf_devices_process_listing_supported() } {
+            // SAFETY: as above: no pointers, and a version check with no precondition.
             if unsafe { nf_devices_exclusion_supported() } {
                 // Per-app taps and exclusions share the macOS 14.4 floor.
                 ProcessAudioCapability::per_app(
@@ -544,6 +572,10 @@ impl DeviceBackend for MacOsBackend {
         let context = Box::into_raw(Box::new(MonitorContext { sender }));
         let context_addr = context as usize;
         let mut err = [0_i8; 512];
+        // SAFETY: `context` is the pointer from Box::into_raw above. It stays valid until the
+        // stop closure reclaims it or the failure path below frees it, and the shim holds it
+        // only while the monitor is registered. `callback` is a plain extern "C" fn. `err` is
+        // passed with its length.
         let code = unsafe {
             nf_devices_monitor_start(
                 Some(callback),
@@ -553,10 +585,14 @@ impl DeviceBackend for MacOsBackend {
             )
         };
         if code != 0 {
+            // SAFETY: the shim returned an error, so it registered no listener and kept no pointer
+            // to `context`. This is the only owner, and the Box came from Box::into_raw above.
             drop(unsafe { Box::from_raw(context) });
             return Err(mapped_error(code, last_error(&err), None));
         }
         Ok(DeviceMonitor::new(receiver, move || {
+            // SAFETY: DeviceMonitor runs this closure at most once (it is FnOnce), so the Box is
+            // reclaimed exactly once. nf_devices_monitor_stop removes the HAL listeners first.
             unsafe {
                 nf_devices_monitor_stop();
                 // A listener callback may already be in flight on a HAL
