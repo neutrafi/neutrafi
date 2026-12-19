@@ -98,6 +98,10 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "params/tests/persisted.rs"]
+mod tests_persisted;
+
+#[cfg(test)]
 mod profile_state_tests {
     use super::*;
     use crate::profile::{ProfileMode, MAX_PROFILE_SETTINGS_BYTES};
