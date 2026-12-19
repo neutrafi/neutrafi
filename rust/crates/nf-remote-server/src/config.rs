@@ -220,3 +220,6 @@ pub(crate) fn is_lan_peer(ip: IpAddr) -> bool {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

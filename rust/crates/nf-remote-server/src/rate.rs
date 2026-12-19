@@ -88,3 +88,6 @@ impl SlidingWindow {
             .unwrap_or(0)
     }
 }
+
+#[cfg(test)]
+mod tests;

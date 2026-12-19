@@ -1,0 +1,274 @@
+//! Config validation, advertised host and LAN peer classes.
+
+use super::*;
+use std::net::Ipv6Addr;
+
+fn valid() -> RemoteServerConfig {
+    RemoteServerConfig::new("/unused")
+}
+
+#[test]
+fn defaults_validate_and_stay_off_the_public_network() {
+    let config = valid();
+    assert!(config.validate().is_ok());
+    assert_eq!(config.port, DEFAULT_PORT);
+    assert_eq!(config.path, "/v1");
+    assert!(config.lan_only);
+    assert_eq!(config.bind, BindMode::Lan);
+}
+
+#[test]
+fn validate_rejects_each_out_of_range_field() {
+    let cases: Vec<(&str, RemoteServerConfig, &str)> = vec![
+        (
+            "empty name",
+            RemoteServerConfig {
+                desktop_name: "  ".into(),
+                ..valid()
+            },
+            "InvalidDesktopName",
+        ),
+        (
+            "129-byte name",
+            RemoteServerConfig {
+                desktop_name: "n".repeat(129),
+                ..valid()
+            },
+            "InvalidDesktopName",
+        ),
+        (
+            "empty version",
+            RemoteServerConfig {
+                app_version: String::new(),
+                ..valid()
+            },
+            "InvalidAppVersion",
+        ),
+        (
+            "129-byte version",
+            RemoteServerConfig {
+                app_version: "v".repeat(129),
+                ..valid()
+            },
+            "InvalidAppVersion",
+        ),
+        (
+            "path without slash",
+            RemoteServerConfig {
+                path: "v1".into(),
+                ..valid()
+            },
+            "InvalidPath",
+        ),
+        (
+            "65-byte path",
+            RemoteServerConfig {
+                path: format!("/{}", "a".repeat(64)),
+                ..valid()
+            },
+            "InvalidPath",
+        ),
+        (
+            "zero pairing window",
+            RemoteServerConfig {
+                pairing_window: Duration::ZERO,
+                ..valid()
+            },
+            "InvalidPairingWindow",
+        ),
+        (
+            "601 s pairing window",
+            RemoteServerConfig {
+                pairing_window: Duration::from_secs(601),
+                ..valid()
+            },
+            "InvalidPairingWindow",
+        ),
+        (
+            "59 s session",
+            RemoteServerConfig {
+                session_lifetime: Duration::from_secs(59),
+                ..valid()
+            },
+            "InvalidSessionLifetime",
+        ),
+        (
+            "86401 s session",
+            RemoteServerConfig {
+                session_lifetime: Duration::from_secs(86_401),
+                ..valid()
+            },
+            "InvalidSessionLifetime",
+        ),
+        (
+            "zero ping",
+            RemoteServerConfig {
+                ping_interval: Duration::ZERO,
+                ..valid()
+            },
+            "InvalidPingInterval",
+        ),
+        (
+            "3601 s ping",
+            RemoteServerConfig {
+                ping_interval: Duration::from_secs(3_601),
+                ..valid()
+            },
+            "InvalidPingInterval",
+        ),
+        (
+            "zero idle",
+            RemoteServerConfig {
+                idle_timeout: Duration::ZERO,
+                ..valid()
+            },
+            "InvalidIdleTimeout",
+        ),
+        (
+            "3601 s idle",
+            RemoteServerConfig {
+                idle_timeout: Duration::from_secs(3_601),
+                ..valid()
+            },
+            "InvalidIdleTimeout",
+        ),
+    ];
+    for (label, config, expected) in cases {
+        let error = config.validate().expect_err(label);
+        assert!(
+            format!("{error:?}").starts_with(expected),
+            "{label}: got {error:?}, want {expected}"
+        );
+    }
+}
+
+#[test]
+fn validate_accepts_the_boundary_values() {
+    let edges = [
+        RemoteServerConfig {
+            desktop_name: "n".repeat(128),
+            ..valid()
+        },
+        RemoteServerConfig {
+            app_version: "v".repeat(128),
+            ..valid()
+        },
+        RemoteServerConfig {
+            path: format!("/{}", "a".repeat(63)),
+            ..valid()
+        },
+        RemoteServerConfig {
+            pairing_window: Duration::from_secs(1),
+            ..valid()
+        },
+        RemoteServerConfig {
+            pairing_window: Duration::from_secs(600),
+            ..valid()
+        },
+        RemoteServerConfig {
+            session_lifetime: Duration::from_secs(60),
+            ..valid()
+        },
+        RemoteServerConfig {
+            session_lifetime: Duration::from_secs(86_400),
+            ..valid()
+        },
+        RemoteServerConfig {
+            ping_interval: Duration::from_millis(1),
+            ..valid()
+        },
+        RemoteServerConfig {
+            idle_timeout: Duration::from_secs(3_600),
+            ..valid()
+        },
+    ];
+    for config in edges {
+        assert!(config.validate().is_ok(), "{config:?}");
+    }
+}
+
+#[test]
+fn loopback_for_tests_binds_ephemeral_local_without_mdns() {
+    let config = RemoteServerConfig::loopback_for_tests("/unused");
+    assert_eq!(config.port, 0);
+    assert_eq!(config.bind, BindMode::Loopback);
+    assert_eq!(config.bind_addr, Some(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+    assert!(!config.advertise);
+    assert!(config.validate().is_ok());
+}
+
+#[test]
+fn advertised_host_prefers_the_explicit_override() {
+    let config = RemoteServerConfig {
+        advertised_host: Some("studio.local".into()),
+        ..valid()
+    };
+    let bound = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 20));
+    assert_eq!(advertised_host(&config, bound), "studio.local");
+}
+
+#[test]
+fn advertised_host_uses_a_concrete_bound_address_verbatim() {
+    let cases = [
+        (IpAddr::V4(Ipv4Addr::new(10, 0, 0, 7)), "10.0.0.7"),
+        (IpAddr::V4(Ipv4Addr::LOCALHOST), "127.0.0.1"),
+        (IpAddr::V6(Ipv6Addr::LOCALHOST), "::1"),
+    ];
+    for (bound, want) in cases {
+        assert_eq!(advertised_host(&valid(), bound), want);
+    }
+}
+
+#[test]
+fn advertised_host_never_returns_an_unspecified_address() {
+    for bound in [
+        IpAddr::V4(Ipv4Addr::UNSPECIFIED),
+        IpAddr::V6(Ipv6Addr::UNSPECIFIED),
+    ] {
+        let host = advertised_host(&valid(), bound);
+        assert_ne!(host, "0.0.0.0");
+        assert_ne!(host, "::");
+        assert!(host.parse::<IpAddr>().is_ok(), "{host} is an IP");
+    }
+}
+
+#[test]
+fn lan_peer_classes_are_private_loopback_or_link_local_only() {
+    let cases: &[(&str, bool)] = &[
+        ("127.0.0.1", true),
+        ("10.1.2.3", true),
+        ("172.16.0.1", true),
+        ("192.168.0.9", true),
+        ("169.254.10.10", true),
+        ("8.8.8.8", false),
+        ("1.1.1.1", false),
+        ("::1", true),
+        ("fd00::5", true),
+        ("fe80::1", true),
+        ("2001:4860:4860::8888", false),
+        ("::ffff:192.168.1.5", true),
+        ("::ffff:8.8.4.4", false),
+    ];
+    for (text, want) in cases {
+        let ip: IpAddr = text.parse().unwrap();
+        assert_eq!(is_lan_peer(ip), *want, "{text}");
+    }
+}
+
+#[test]
+fn first_private_ipv4_result_is_private_when_present() {
+    if let Some(ip) = first_private_ipv4() {
+        assert!(ip.is_private());
+        assert!(!ip.is_loopback());
+    }
+}
+
+#[test]
+fn local_ipv4s_starts_with_loopback_and_has_no_duplicates() {
+    let addresses = local_ipv4s();
+    assert_eq!(addresses.first(), Some(&Ipv4Addr::LOCALHOST));
+    let mut unique = addresses.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), addresses.len());
+}
