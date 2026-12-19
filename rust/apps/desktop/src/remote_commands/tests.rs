@@ -1,4 +1,6 @@
 use super::*;
+
+mod errors;
 use crate::correction_commands::CorrectionControl;
 use nf_correction::{CorrectionSettings, CorrectionSource};
 use nf_devices::{sample_output, DeviceVolume, FakeBackend};
