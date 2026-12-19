@@ -264,3 +264,4 @@ fn default_path_honours_the_environment_override() {
 
 mod client;
 mod stream;
+mod stream_edges;
