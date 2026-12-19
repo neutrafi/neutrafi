@@ -8,6 +8,7 @@ mod design_input;
 mod encoding;
 mod export;
 mod import;
+mod persist_files;
 mod saving;
 mod spectrum;
 
