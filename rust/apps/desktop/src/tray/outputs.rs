@@ -1,0 +1,154 @@
+use super::{
+    build_menu, clip, device_commands, menu_entries, saved_targets, tray_image, AppHandle,
+    AppState, Choice, Deserialize, Manager, Mute, Ordering, ProfileStore, Tray, TrayState,
+    MENU_BAR_DARK,
+};
+
+/// The parts of `outputs_state` the tray reads. Deserialized from the same
+/// JSON the Outputs page receives, so the tray needs no second device model.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct OutputsView {
+    pub(super) devices: Vec<DeviceView>,
+    pub(super) routes: Vec<RouteView>,
+    pub(super) active_output_id: Option<String>,
+    pub(super) active_route_id: Option<String>,
+    pub(super) ab_pair: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DeviceView {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) kind: String,
+    pub(super) connected: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct RouteView {
+    pub(super) id: String,
+    pub(super) name: String,
+}
+
+pub(super) async fn gather(app: &AppHandle) -> TrayState {
+    let mut state = TrayState {
+        processing_supported: crate::host_commands::live_correction_supported(),
+        ..TrayState::default()
+    };
+
+    let store = app.state::<ProfileStore>().inner().clone();
+    if let Ok(Ok(list)) = tauri::async_runtime::spawn_blocking(move || store.list()).await {
+        state.profiles = list
+            .profiles
+            .into_iter()
+            .map(|profile| Choice {
+                id: profile.id,
+                name: profile.name,
+            })
+            .collect();
+        state.active_profile = list.active_id;
+    }
+    if let Some((targets, active)) = saved_targets(app, state.active_profile.clone()).await {
+        state.targets = targets;
+        state.active_target = active;
+    }
+
+    {
+        let app_state = app.state::<AppState>();
+        if let Ok(control) = app_state.correction.lock() {
+            let snapshot = control.snapshot();
+            state.correction_enabled = snapshot.settings.enabled;
+            state.bypassed = snapshot.bypassed;
+        }
+        state.processing = crate::live_tap_running(&app_state);
+    }
+    state.clipping = clip::clipped();
+    {
+        let app = app.clone();
+        if let Ok(change) = tauri::async_runtime::spawn_blocking(move || {
+            let app_state = app.state::<AppState>();
+            crate::volume_control::current(
+                device_commands::service().backend(),
+                &app_state.correction,
+            )
+        })
+        .await
+        {
+            state.mute = Mute::Available {
+                muted: change.muted,
+            };
+        }
+    }
+    let keys = crate::media_keys::media_keys_status();
+    state.volume_keys = (keys.platform != "linux").then_some(keys.enabled);
+    state.volume_keys_blocked = keys.platform == "macos" && keys.enabled && !keys.trusted;
+
+    if let Some(outputs) = read_outputs(app).await {
+        apply_outputs(&mut state, outputs);
+    }
+    state
+}
+
+pub(super) async fn read_outputs(app: &AppHandle) -> Option<OutputsView> {
+    let outputs = device_commands::outputs_state(app.clone(), app.state())
+        .await
+        .ok()?;
+    serde_json::to_value(outputs)
+        .and_then(serde_json::from_value)
+        .ok()
+}
+
+pub(super) fn apply_outputs(state: &mut TrayState, view: OutputsView) {
+    state.outputs_known = true;
+    state.outputs = view
+        .devices
+        .iter()
+        .filter(|device| device.kind == "output" && device.connected)
+        .map(|device| Choice {
+            id: device.id.clone(),
+            name: device.name.clone(),
+        })
+        .collect();
+    state.active_output = view.active_output_id.clone();
+    // Same choice as `outputs_switch_ab`: from the first route go to the
+    // second, from anything else go to the first.
+    if let [first, second] = view.ab_pair.as_slice() {
+        let target = if view.active_route_id.as_ref() == Some(first) {
+            second
+        } else {
+            first
+        };
+        state.ab_target = view
+            .routes
+            .iter()
+            .find(|route| &route.id == target)
+            .map(|route| route.name.clone());
+    }
+}
+
+pub(super) fn apply(app: &AppHandle, tray: &Tray, state: TrayState) -> tauri::Result<()> {
+    // The icon also changes with the menu bar alone, so it is checked first.
+    let key = (
+        state.status().glyph(),
+        MENU_BAR_DARK.load(Ordering::Relaxed),
+    );
+    let mut shown = tray.shown.lock().unwrap_or_else(|p| p.into_inner());
+    if *shown != Some(key) {
+        if let Some(image) = tray_image(tray.app_icon.as_ref(), key.0, key.1) {
+            tray.icon.set_icon(Some(image))?;
+        }
+        *shown = Some(key);
+    }
+    drop(shown);
+
+    let mut last = tray.last.lock().unwrap_or_else(|p| p.into_inner());
+    if last.as_ref() == Some(&state) {
+        return Ok(());
+    }
+    let menu = build_menu(app, &menu_entries(&state))?;
+    tray.icon.set_menu(Some(menu))?;
+    tray.icon.set_tooltip(Some(state.tooltip()))?;
+    *last = Some(state);
+    Ok(())
+}
