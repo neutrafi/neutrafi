@@ -1,0 +1,353 @@
+use super::{
+    control_ipc, launch_hidden, plain_action_change, plain_app_list, plain_output_list,
+    plain_profile_list, plain_status, volume_line, Action, AppCommand, ClientError, Duration,
+    Instant, OutputCommand, Parser, Path, PathBuf, ProfileCommand, Query, StateArg, Subcommand,
+    Value, VolumeCommand,
+};
+
+pub(super) const START_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "neutrafi",
+    version,
+    about = "Neutrafi global EQ desktop app and command-line control"
+)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub(super) command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub(crate) enum Command {
+    /// Print the running app's status.
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// List or switch the active output.
+    Output {
+        #[command(subcommand)]
+        command: OutputCommand,
+    },
+    /// Read or change the active output's volume.
+    Volume {
+        #[command(subcommand)]
+        command: VolumeCommand,
+    },
+    /// Mute or unmute the active output.
+    Mute { action: StateArg },
+    /// Turn Correction on, off or toggle it.
+    Correction { action: StateArg },
+    /// List or activate Profiles.
+    Profile {
+        #[command(subcommand)]
+        command: ProfileCommand,
+    },
+    /// List or control per-app levels.
+    App {
+        #[command(subcommand)]
+        command: AppCommand,
+    },
+    /// Show the running app's main window.
+    Open,
+    /// Quit the running app.
+    Quit,
+    /// Offline EQ and Profile file tools.
+    Tools {
+        #[command(subcommand)]
+        command: nf_cli::ToolsCommand,
+    },
+}
+
+pub(crate) enum Request {
+    Query(Query),
+    Action(Action),
+}
+
+impl Request {
+    pub(super) fn send_at(&self, path: &Path) -> Result<Value, ClientError> {
+        match self {
+            Self::Query(query) => control_ipc::query_at(path, *query),
+            Self::Action(action) => control_ipc::action_at(path, action.clone()),
+        }
+    }
+}
+
+impl Command {
+    /// Map a parsed command to its action. Queries, tools and anything that is
+    /// not an action are refused; shortcuts share this grammar with the CLI.
+    pub(super) fn into_action(self) -> Result<Action, String> {
+        match self {
+            Command::Output { command } => match command {
+                OutputCommand::Set { target } => Ok(Action::OutputSet { target }),
+                OutputCommand::Next => Ok(Action::OutputNext),
+                OutputCommand::Previous => Ok(Action::OutputPrevious),
+                OutputCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Volume { command } => match command {
+                VolumeCommand::Set { percent } => Ok(Action::VolumeSet { percent }),
+                VolumeCommand::Up { step } => Ok(Action::VolumeUp { step }),
+                VolumeCommand::Down { step } => Ok(Action::VolumeDown { step }),
+                VolumeCommand::Get { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Mute { action } => Ok(match action {
+                StateArg::On => Action::MuteOn,
+                StateArg::Off => Action::MuteOff,
+                StateArg::Toggle => Action::MuteToggle,
+            }),
+            Command::Correction { action } => Ok(match action {
+                StateArg::On => Action::CorrectionOn,
+                StateArg::Off => Action::CorrectionOff,
+                StateArg::Toggle => Action::CorrectionToggle,
+            }),
+            Command::Profile { command } => match command {
+                ProfileCommand::Use { target } => Ok(Action::ProfileUse { target }),
+                ProfileCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::App { command } => match command {
+                AppCommand::Volume { app, percent } => Ok(Action::AppVolume { app, percent }),
+                AppCommand::Mute { app, action } => Ok(match action {
+                    StateArg::On => Action::AppMuteOn { app },
+                    StateArg::Off => Action::AppMuteOff { app },
+                    StateArg::Toggle => Action::AppMuteToggle { app },
+                }),
+                AppCommand::List { .. } => Err("queries are not actions".to_string()),
+            },
+            Command::Open => Ok(Action::WindowShow),
+            Command::Quit => Ok(Action::AppQuit),
+            Command::Status { .. } => Err("queries are not actions".to_string()),
+            Command::Tools { .. } => Err("tools are not actions".to_string()),
+        }
+    }
+}
+
+impl Cli {
+    pub fn run(self) -> i32 {
+        match self.command {
+            Command::Status { json } => emit_query(Query::Status, json, false, plain_status),
+            Command::Output { command } => match command {
+                OutputCommand::List { json } => {
+                    emit_query(Query::OutputList, json, true, plain_output_list)
+                }
+                command => run_cli_action(
+                    Command::Output { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
+            },
+            Command::Volume { command } => match command {
+                VolumeCommand::Get { json } => volume_get(json),
+                command => run_cli_action(
+                    Command::Volume { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
+            },
+            Command::Mute { action } => run_cli_action(
+                Command::Mute { action }
+                    .into_action()
+                    .expect("action command"),
+            ),
+            Command::Correction { action } => run_cli_action(
+                Command::Correction { action }
+                    .into_action()
+                    .expect("action command"),
+            ),
+            Command::Profile { command } => match command {
+                ProfileCommand::List { json } => {
+                    emit_query(Query::ProfileList, json, true, plain_profile_list)
+                }
+                command => run_cli_action(
+                    Command::Profile { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
+            },
+            Command::App { command } => match command {
+                AppCommand::List { json } => emit_query(Query::AppList, json, true, plain_app_list),
+                command => run_cli_action(
+                    Command::App { command }
+                        .into_action()
+                        .expect("action command"),
+                ),
+            },
+            Command::Open => run_cli_action(Command::Open.into_action().expect("action command")),
+            Command::Quit => run_cli_action(Command::Quit.into_action().expect("action command")),
+            Command::Tools { command } => match command.run() {
+                Ok(()) => 0,
+                Err(error) => fail(format!("{error:#}")),
+            },
+        }
+    }
+}
+
+pub(super) fn run_cli_action(action: Action) -> i32 {
+    match action {
+        Action::AppQuit => emit_action(action, false, |_| Ok(Vec::new())),
+        Action::WindowShow => emit_action(action, true, |_| Ok(Vec::new())),
+        action => {
+            let plain_action = action.clone();
+            emit_action(action, true, move |value| {
+                plain_action_change(&plain_action, value)
+            })
+        }
+    }
+}
+
+pub(super) fn endpoint_path() -> Result<PathBuf, String> {
+    control_ipc::default_socket_path()
+        .ok_or_else(|| "the Neutrafi control endpoint is unavailable on this platform".to_string())
+}
+
+pub(super) fn send_with_start(
+    request: Request,
+    path: PathBuf,
+    allow_start: bool,
+    timeout: Duration,
+    launcher: &dyn Fn() -> Result<(), String>,
+) -> Result<Value, String> {
+    match request.send_at(&path) {
+        Ok(value) => Ok(value),
+        Err(ClientError::Unavailable(_)) => {
+            if !allow_start {
+                return Err("Neutrafi is not running.".to_string());
+            }
+            launcher()?;
+            let deadline = Instant::now() + timeout;
+            loop {
+                match request.send_at(&path) {
+                    Ok(value) => return Ok(value),
+                    Err(ClientError::Unavailable(error)) => {
+                        if Instant::now() >= deadline {
+                            return Err(format!(
+                                "Neutrafi did not start within {} seconds (control socket `{}` is not ready: {error})",
+                                timeout.as_secs(),
+                                path.display()
+                            ));
+                        }
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                }
+            }
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+pub(crate) fn fail(message: impl AsRef<str>) -> i32 {
+    eprintln!("error: {}", message.as_ref());
+    1
+}
+
+pub(super) fn print_lines(lines: Vec<String>) -> i32 {
+    for line in lines {
+        println!("{line}");
+    }
+    0
+}
+
+pub(super) fn print_json(value: &Value) -> i32 {
+    match serde_json::to_string_pretty(value) {
+        Ok(text) => {
+            println!("{text}");
+            0
+        }
+        Err(error) => fail(format!("could not encode JSON: {error}")),
+    }
+}
+
+pub(super) fn emit_query(
+    query: Query,
+    json: bool,
+    allow_start: bool,
+    plain: impl FnOnce(&Value) -> Result<Vec<String>, String>,
+) -> i32 {
+    let path = match endpoint_path() {
+        Ok(path) => path,
+        Err(message) => return fail(message),
+    };
+    match send_with_start(
+        Request::Query(query),
+        path,
+        allow_start,
+        START_TIMEOUT,
+        &launch_hidden,
+    ) {
+        Ok(value) => {
+            if json {
+                print_json(&value)
+            } else {
+                match plain(&value) {
+                    Ok(lines) => print_lines(lines),
+                    Err(message) => fail(message),
+                }
+            }
+        }
+        Err(message) => fail(message),
+    }
+}
+
+pub(super) fn emit_action(
+    action: Action,
+    allow_start: bool,
+    plain: impl FnOnce(&Value) -> Result<Vec<String>, String>,
+) -> i32 {
+    let path = match endpoint_path() {
+        Ok(path) => path,
+        Err(message) => return fail(message),
+    };
+    match send_with_start(
+        Request::Action(action),
+        path,
+        allow_start,
+        START_TIMEOUT,
+        &launch_hidden,
+    ) {
+        Ok(value) => match plain(&value) {
+            Ok(lines) => print_lines(lines),
+            Err(message) => fail(message),
+        },
+        Err(message) => fail(message),
+    }
+}
+
+pub(crate) fn volume_get(json: bool) -> i32 {
+    let path = match endpoint_path() {
+        Ok(path) => path,
+        Err(message) => return fail(message),
+    };
+    match send_with_start(
+        Request::Query(Query::Status),
+        path,
+        true,
+        START_TIMEOUT,
+        &launch_hidden,
+    ) {
+        Ok(value) => {
+            if json {
+                let mut object = value
+                    .get("volume")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default();
+                object.insert(
+                    "muted".to_string(),
+                    value.get("mute").cloned().unwrap_or(Value::Bool(false)),
+                );
+                print_json(&Value::Object(object))
+            } else {
+                let mut volume = value.get("volume").cloned().unwrap_or(Value::Null);
+                if let Some(object) = volume.as_object_mut() {
+                    object.insert(
+                        "muted".to_string(),
+                        value.get("mute").cloned().unwrap_or(Value::Bool(false)),
+                    );
+                }
+                print_lines(vec![volume_line(&volume)])
+            }
+        }
+        Err(message) => fail(message),
+    }
+}
