@@ -53,7 +53,7 @@ describe('settings panels', () => {
     expect(screen.getByTestId('about-third-party').children.length).toBeGreaterThan(0)
   })
 
-  it('Permissions says Correction cannot run on Linux without an audio prompt', async () => {
+  it('Permissions says live correction runs on macOS, not on Linux, with no audio prompt', async () => {
     window.history.replaceState({}, '', '/?platform=linux')
     render(<PermissionsPanel />)
     expect(await screen.findByTestId('permission-system-audio')).toBeInTheDocument()
@@ -63,7 +63,7 @@ describe('settings panels', () => {
       ),
     )
     expect(screen.getByTestId('permission-system-audio').parentElement).toHaveTextContent(
-      'Correction cannot run on this system yet.',
+      'Live correction runs on macOS in this build.',
     )
     expect(screen.queryByText(/asks the first time/)).not.toBeInTheDocument()
     window.history.replaceState({}, '', '/')

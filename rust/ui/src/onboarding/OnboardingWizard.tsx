@@ -6,6 +6,7 @@ import {
   hostPermissions,
   hostRequestMicrophone,
   isHostSimulated,
+  LIVE_CORRECTION_UNAVAILABLE,
   permissionLabel,
   type HostPermissions,
 } from '@/lib/hostApi'
@@ -282,7 +283,7 @@ function PermissionsStep() {
     <div data-testid="wizard-step-permissions" className="flex flex-col gap-3">
       <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
         {perms?.liveCorrection === false
-          ? 'Correction cannot run on this system yet, so there is no audio access prompt to complete here. Nothing is recorded or uploaded.'
+          ? `${LIVE_CORRECTION_UNAVAILABLE} There is no audio access prompt to complete here. Nothing is recorded or uploaded.`
           : 'The microphone is only used when you measure your room. System audio access lets Neutrafi correct what other apps play. Neither is recorded or uploaded.'}
       </p>
       {isHostSimulated() && (
@@ -324,7 +325,7 @@ function PermissionsStep() {
             <p className="text-[13px] font-medium">System audio</p>
             <p className="text-[11px] text-[var(--nf-color-text-secondary)]">
               {perms?.liveCorrection === false
-                ? 'Correction cannot run on this system yet.'
+                ? LIVE_CORRECTION_UNAVAILABLE
                 : 'Your system asks the first time Neutrafi starts correcting. It cannot be checked before that.'}
             </p>
           </div>

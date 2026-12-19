@@ -26,6 +26,9 @@ export interface HostPermissions {
   liveCorrection: boolean
 }
 
+/** Shown where Correction cannot run here; the Correction switch says the same. */
+export const LIVE_CORRECTION_UNAVAILABLE = 'Live correction runs on macOS in this build.'
+
 export type PermissionPane = 'microphone' | 'systemAudio' | 'accessibility'
 
 type PluginFormat = 'AU' | 'VST3' | 'CLAP'

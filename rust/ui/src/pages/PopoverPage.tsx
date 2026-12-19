@@ -29,6 +29,7 @@ import { applyProfile, hidePopover, onTrayEvent, openMain, TRAY_EVENTS } from '@
 import { calibrateActionPath } from '@/onboarding/navigation'
 import type { GlobalEq, ProfileList, ProfileSummary } from '@/types'
 import { cn } from '@/lib/utils'
+import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /**
  * Header status word (S-HOME-MAC-POPOVER microcopy, GLOSSARY status words).
@@ -571,7 +572,7 @@ function PopoverCorrection() {
       {enabled && !audio.running && perms !== null && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
           {!canRun ? (
-            'Correction cannot run on this system yet.'
+            LIVE_CORRECTION_UNAVAILABLE
           ) : (
             <>
               {error ? 'Audio failed · ' : 'Audio idle · '}

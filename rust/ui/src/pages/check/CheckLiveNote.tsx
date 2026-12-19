@@ -1,5 +1,6 @@
 import { Volume2, VolumeX } from 'lucide-react'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /** Says plainly whether the Check override is heard right now. */
 export function CheckLiveNote({ live, active }: { live: boolean; active: boolean }) {
@@ -16,7 +17,7 @@ export function CheckLiveNote({ live, active }: { live: boolean; active: boolean
       {!live
         ? canRun
           ? 'System audio is not running through Neutrafi, so checks are not heard. Start it from Home.'
-          : 'Correction cannot run on this system yet, so checks are not heard.'
+          : `${LIVE_CORRECTION_UNAVAILABLE} Checks are not heard.`
         : active
           ? 'Check active · you are hearing the override'
           : 'No check active'}

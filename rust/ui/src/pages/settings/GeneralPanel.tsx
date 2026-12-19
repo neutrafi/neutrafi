@@ -10,6 +10,7 @@ import { openWizard } from '@/onboarding/onboardingStore'
 import { LaunchAtLoginRow } from './LaunchAtLoginRow'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 import { VolumeKeysRow } from './VolumeKeysRow'
+import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /** General: system audio, setup, volume keys, login item and preferences. */
 export function GeneralPanel() {
@@ -36,7 +37,7 @@ export function GeneralPanel() {
           {perms === null
             ? 'Checking system audio…'
             : perms.liveCorrection === false
-              ? 'Correction cannot run on this system yet.'
+              ? LIVE_CORRECTION_UNAVAILABLE
               : systemAudio.audio.running
                 ? "Neutrafi is applying Correction to your computer's sound. Stop it to hear the original sound."
                 : 'System audio is idle. Start it from Correction on Home.'}

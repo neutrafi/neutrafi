@@ -12,6 +12,7 @@ import {
 } from '@/lib/hostApi'
 import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
+import { LIVE_CORRECTION_UNAVAILABLE } from '@/lib/hostApi'
 
 /** Status text: a failed read says Unknown, not Checking forever. */
 function stateText(perms: HostPermissions | null, loadFailed: boolean, state?: PermissionState) {
@@ -126,7 +127,7 @@ export function PermissionsPanel() {
           {perms === null
             ? stateText(perms, loadFailed)
             : perms.liveCorrection === false
-              ? 'Correction cannot run on this system yet.'
+              ? LIVE_CORRECTION_UNAVAILABLE
               : perms.platform === 'macos'
                 ? 'macOS asks the first time Neutrafi starts correcting other apps, and offers no way to check beforehand.'
                 : 'Needed to correct the sound other apps play.'}
