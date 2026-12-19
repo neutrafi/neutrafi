@@ -364,7 +364,7 @@ exists beyond the `auth` result.
 | `clientName` | string | yes | User-visible phone name, 1–64 chars. |
 | `clientVersion` | string | yes | App version, 1–32 chars. |
 | `platform` | `"ios"` \| `"android"` \| `"other"` | yes | |
-| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` \| `"switch_output"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
+| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` \| `"switch_output"` | `"phone_log"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
 
 #### `auth`
 
@@ -482,6 +482,27 @@ last chosen output and the fallback rules behave the same. Unknown, vanished
 or disconnected devices are `not_available` (retryable, with `deviceId` in
 `details`), change nothing and the phone shows the message. An older desktop
 answers `unknown_message`; an older phone never sends it.
+
+#### `phone_log`
+
+Since v1.6; only when `phone_log` is in the desktop's `auth_ok.capabilities`.
+
+```json
+{ "text": "2026-12-19T10:00:00.000Z info pair.started\n" }
+```
+
+The phone's own event log: one line per event, `<ISO time> <level> <event>
+<detail>`. The phone redacts it before sending: no IP addresses, pairing codes,
+tokens, keys or audio. `text` is UTF-8 and 1 to 131072 bytes; the phone sends
+at most the newest 64 KiB. Oversize text is `invalid_argument`, and a phone
+that has not authenticated gets `not_authenticated`.
+
+The desktop redacts the text again and saves it in its log folder as
+`phone.log.<YYYY-MM-DD>` (UTC day), next to `neutrafi.log.<YYYY-MM-DD>`. A later
+send on the same day replaces that file, because each send holds the phone's
+whole recent log. The reply is `ack`; a desktop that cannot save the file
+answers `not_available`. An older desktop answers `unknown_message`; an older
+phone never sends it.
 
 #### `survey_join`
 
@@ -612,7 +633,7 @@ advertises the capability in `hello` nor sends `motion_state`.
 | `desktopName` | string | yes | Same value for display; retained separately for future multi-server use. |
 | `protocolVersion` | integer | yes | Exactly `1`. |
 | `authMethods` | array of auth method names | yes | Advertised methods. |
-| `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5. |
+| `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5 and `phone_log` from v1.6. |
 
 #### `auth_ok`
 

@@ -196,6 +196,14 @@ impl RemoteBackend for TestBackend {
         Ok(())
     }
 
+    fn accept_phone_log(&self, text: &str) -> Result<(), BackendError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("phone_log:{}", text.len()));
+        Ok(())
+    }
+
     fn join_survey(
         &self,
         _device_id: &str,
@@ -2184,4 +2192,76 @@ async fn a_phone_without_remote_actions_sees_no_views() {
         }
     }
     panic!("never received the not_available error");
+}
+
+#[tokio::test]
+async fn phone_log_reaches_the_backend_only_from_a_paired_phone() {
+    use nf_remote_proto::Capability;
+    let (server, backend, _dir) = start_server("phone-log").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut phone, _, _, _) = pair_phone(
+        &server,
+        &ticket,
+        "Log Phone",
+        vec![Capability::Control, Capability::PhoneLog],
+    )
+    .await;
+    let text = "2026-12-19T10:00:00.000Z info pair.started\n".to_string();
+    let length = text.len();
+    send(
+        &mut phone,
+        "l-1",
+        MessageBody::PhoneLog(nf_remote_proto::PhoneLog { text }),
+    )
+    .await;
+    let ack = receive_ack(&mut phone, "phone_log").await;
+    assert!(matches!(ack.body, MessageBody::Ack(_)));
+    assert!(backend.calls().contains(&format!("phone_log:{length}")));
+}
+
+#[tokio::test]
+async fn phone_log_is_refused_before_pairing_and_when_oversize() {
+    let (server, backend, _dir) = start_server("phone-log-refuse").await;
+    let mut anonymous = connect(&server, &server.pin()).await.expect("connect");
+    send(
+        &mut anonymous,
+        "l-2",
+        MessageBody::PhoneLog(nf_remote_proto::PhoneLog {
+            text: "info pair.started".to_string(),
+        }),
+    )
+    .await;
+    match receive(&mut anonymous).await.body {
+        MessageBody::Error(error) => {
+            assert_eq!(error.code, ErrorCode::NotAuthenticated);
+            assert_eq!(error.reply_to.as_deref(), Some("l-2"));
+        }
+        other => panic!("expected error, got {other:?}"),
+    }
+
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut phone, _, _, _) = pair_phone(
+        &server,
+        &ticket,
+        "Big Log Phone",
+        vec![nf_remote_proto::Capability::PhoneLog],
+    )
+    .await;
+    // Valid frame size, but over the phone_log text limit: refused by validation.
+    let oversize = format!(
+        r#"{{"protocol":"neutrafi.remote","version":1,"id":"l-3","type":"phone_log","payload":{{"text":"{}"}}}}"#,
+        "x".repeat(nf_remote_proto::MAX_PHONE_LOG_TEXT_BYTES + 1)
+    );
+    phone
+        .send(WsMessage::Text(oversize.into()))
+        .await
+        .expect("send");
+    match receive(&mut phone).await.body {
+        MessageBody::Error(error) => assert_eq!(error.code, ErrorCode::InvalidArgument),
+        other => panic!("expected error, got {other:?}"),
+    }
+    assert!(!backend
+        .calls()
+        .iter()
+        .any(|call| call.starts_with("phone_log:")));
 }

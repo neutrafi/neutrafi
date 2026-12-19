@@ -83,6 +83,7 @@ describe('PairScreen failed pairing', () => {
       disconnect: () => undefined,
       forget: async () => undefined,
       send: () => undefined,
+      sendPhoneLog: async () => undefined,
       captureReady: () => undefined,
       requestCapture: () => undefined,
       nextPoint: () => undefined,

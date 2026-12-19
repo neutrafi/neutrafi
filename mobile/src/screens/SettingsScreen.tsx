@@ -46,8 +46,10 @@ export function SettingsScreen() {
   const {
     desktopName,
     connection,
+    capabilities,
     forget,
     reconnect,
+    sendPhoneLog,
     snapshot,
     notice,
     clearNotice,
@@ -55,12 +57,30 @@ export function SettingsScreen() {
   const [licencesOpen, setLicencesOpen] = useState(false)
   const [protocolOpen, setProtocolOpen] = useState(false)
   const [logStatus, setLogStatus] = useState<string | null>(null)
+  const canSendLog = connection === 'connected' && capabilities.includes('phone_log')
+  const sendLogHint =
+    connection !== 'connected'
+      ? 'Connect to your desktop to send the log.'
+      : 'This desktop is too old to keep phone logs.'
+
   const onShareLog = async () => {
     try {
       const result = await shareEventLog()
       if (result === 'empty') setLogStatus('The phone log is empty.')
     } catch (error) {
       setLogStatus(error instanceof Error ? error.message : 'The log could not be shared.')
+    }
+  }
+
+  const onSendLog = async () => {
+    setLogStatus('Sending the log…')
+    try {
+      await sendPhoneLog()
+      setLogStatus('Log sent to the desktop. It is saved next to the desktop app log.')
+    } catch (error) {
+      setLogStatus(
+        `Could not send the log: ${error instanceof Error ? error.message : 'unknown error'}`,
+      )
     }
   }
 
@@ -195,7 +215,7 @@ export function SettingsScreen() {
         <Body muted style={{ fontSize: 13, lineHeight: 19 }}>
           One line per event: pairing, connection, survey steps, microphone permission and errors.
           IP addresses, codes, tokens and audio are never written. Nothing leaves the phone until
-          you share the file.
+          you share the file or send it to the desktop.
         </Body>
         <Button
           label="Share log"
@@ -203,6 +223,14 @@ export function SettingsScreen() {
           height={44}
           onPress={() => void onShareLog()}
         />
+        <Button
+          label="Send log to desktop"
+          variant="secondary"
+          height={44}
+          disabled={!canSendLog}
+          onPress={() => void onSendLog()}
+        />
+        {canSendLog ? null : <Meta>{sendLogHint}</Meta>}
         {logStatus ? <Meta>{logStatus}</Meta> : null}
       </Card>
 

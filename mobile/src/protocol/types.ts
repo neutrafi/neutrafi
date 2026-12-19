@@ -13,7 +13,13 @@ export const CAPTURE_SAMPLE_RATE_HZ = 48_000
 type ProtocolVersion = typeof PROTOCOL_VERSION
 export type Platform = 'ios' | 'android' | 'other'
 export type Capability =
-  'control' | 'survey_mic' | 'remote_actions' | 'mic_stream' | 'motion' | 'switch_output'
+  | 'control'
+  | 'survey_mic'
+  | 'remote_actions'
+  | 'mic_stream'
+  | 'motion'
+  | 'switch_output'
+  | 'phone_log'
 export type AuthMethod = 'pairing_token' | 'pairing_code' | 'session_token'
 type ProfileKind = 'speaker' | 'headphone' | 'none'
 type PointStatus = 'pending' | 'current' | 'captured'
@@ -152,6 +158,10 @@ interface SwitchProfile {
 }
 interface SwitchOutput {
   deviceId: string
+}
+/** Redacted phone event log for the desktop log folder (v1.6). */
+interface PhoneLog {
+  text: string
 }
 
 interface SurveyJoin {
@@ -531,6 +541,7 @@ type BypassReleaseMessage = Envelope<'bypass_release', BypassRelease>
 type ForgetDeviceMessage = Envelope<'forget_device', ForgetDevice>
 type SwitchProfileMessage = Envelope<'switch_profile', SwitchProfile>
 type SwitchOutputMessage = Envelope<'switch_output', SwitchOutput>
+type PhoneLogMessage = Envelope<'phone_log', PhoneLog>
 type SurveyJoinMessage = Envelope<'survey_join', SurveyJoin>
 type SurveyLeaveMessage = Envelope<'survey_leave', SurveyLeave>
 type PositionGuidanceMessage = Envelope<'position_guidance', PositionGuidance>
@@ -562,6 +573,7 @@ export type Message =
   | ForgetDeviceMessage
   | SwitchProfileMessage
   | SwitchOutputMessage
+  | PhoneLogMessage
   | SurveyJoinMessage
   | SurveyLeaveMessage
   | PositionGuidanceMessage
@@ -593,6 +605,7 @@ export type ClientMessage = Extract<
       | 'forget_device'
       | 'switch_profile'
       | 'switch_output'
+      | 'phone_log'
       | 'survey_join'
       | 'survey_leave'
       | 'capture_ready'

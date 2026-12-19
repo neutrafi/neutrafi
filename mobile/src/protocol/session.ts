@@ -55,6 +55,8 @@ export interface RemoteSession {
   /** Ask the desktop to forget this phone when connected; best effort. */
   forget(): Promise<void>
   send(message: ClientMessage): void
+  /** Send the redacted phone log; resolves once the desktop acknowledges it (v1.6). */
+  sendPhoneLog(text: string): Promise<void>
   captureReady(request: CaptureRequest): void
   requestCapture(): void
   nextPoint(): void
@@ -94,6 +96,10 @@ export class MockSession implements RemoteSession {
 
   send(message: ClientMessage): void {
     this.server.send(message)
+  }
+
+  async sendPhoneLog(): Promise<void> {
+    throw new Error('The demo desktop does not keep phone logs.')
   }
 
   captureReady(request: CaptureRequest): void {
@@ -196,7 +202,13 @@ export class NetworkSession implements RemoteSession {
       transport.onMicStreamEnd?.((streamNo, reason) => this.micStreamEnded(streamNo, reason)) ??
       null
 
-    const capabilities: Capability[] = ['control', 'survey_mic', 'remote_actions', 'switch_output']
+    const capabilities: Capability[] = [
+      'control',
+      'survey_mic',
+      'remote_actions',
+      'switch_output',
+      'phone_log',
+    ]
     if (transport.canStreamMic?.()) capabilities.push('mic_stream')
     const hello: Hello = {
       clientName: deviceName.slice(0, 64),
@@ -293,6 +305,11 @@ export class NetworkSession implements RemoteSession {
 
   send(message: ClientMessage): void {
     this.sendNow(message)
+  }
+
+  async sendPhoneLog(text: string): Promise<void> {
+    if (!this.client) throw new Error('Connect to your desktop to send the log.')
+    await this.client.sendCommand('phone_log', { text }, 10_000)
   }
 
   captureReady(request: CaptureRequest): void {
@@ -466,6 +483,10 @@ export class SwitchableSession implements RemoteSession {
 
   send(message: ClientMessage): void {
     this.current.send(message)
+  }
+
+  sendPhoneLog(text: string): Promise<void> {
+    return this.current.sendPhoneLog(text)
   }
 
   captureReady(request: CaptureRequest): void {

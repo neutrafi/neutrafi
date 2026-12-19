@@ -78,6 +78,9 @@ pub const CAPTURE_CHANNELS: u16 = 1;
 pub const MAX_CAPTURE_CHUNK_BYTES: u32 = 131_072;
 /// Maximum sample count in one 128 KiB mono f32 chunk.
 pub const MAX_CAPTURE_CHUNK_SAMPLES: u32 = 32_768;
+/// Largest `phone_log` text, in UTF-8 bytes (v1.6). Below the 256 KiB frame
+/// limit even when every byte needs a JSON escape.
+pub const MAX_PHONE_LOG_TEXT_BYTES: usize = 131_072;
 
 /// One NFRP message. The `body` supplies the `type` and `payload` fields.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +130,7 @@ pub enum MessageBody {
     MicStreamStop(MicStreamStop),
     PositionUpdate(PositionUpdate),
     MotionState(MotionState),
+    PhoneLog(PhoneLog),
 }
 
 impl MessageBody {
@@ -162,6 +166,7 @@ impl MessageBody {
             Self::MicStreamStop(_) => "mic_stream_stop",
             Self::PositionUpdate(_) => "position_update",
             Self::MotionState(_) => "motion_state",
+            Self::PhoneLog(_) => "phone_log",
         }
     }
 }
@@ -234,6 +239,7 @@ impl Message {
             MessageBody::MicStreamStop(stop) => stop.validate(),
             MessageBody::PositionUpdate(update) => update.validate(),
             MessageBody::MotionState(motion) => motion.validate(),
+            MessageBody::PhoneLog(log) => log.validate(),
         }
     }
 }
@@ -807,6 +813,24 @@ impl SwitchOutput {
     }
 }
 
+/// `phone_log` (v1.6). The phone's event log, already redacted on the phone.
+/// The desktop redacts it again and keeps it next to its own app log.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneLog {
+    /// Log text, one event per line, newest last.
+    pub text: String,
+}
+
+impl PhoneLog {
+    fn validate(&self) -> Result<(), ProtocolError> {
+        if self.text.is_empty() || self.text.len() > MAX_PHONE_LOG_TEXT_BYTES {
+            return Err(invalid("text", "must be 1..=131072 bytes"));
+        }
+        Ok(())
+    }
+}
+
 /// `survey_join`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1307,6 +1331,8 @@ pub enum Capability {
     Motion,
     /// The phone may switch the desktop output (v1.5).
     SwitchOutput,
+    /// The phone may send its redacted event log for the desktop log folder (v1.6).
+    PhoneLog,
 }
 
 /// Deserialize a capability list, ignoring names this build does not know

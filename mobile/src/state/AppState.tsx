@@ -18,7 +18,13 @@ import { demoPcm, pcmChunk } from '../protocol/pcm'
 import { phoneName } from '../protocol/deviceName'
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
 import { createSession, type PairOptions, type RemoteSession } from '../protocol/session'
-import { logError, logEvent, registerSecret, startEventLog } from '../log/eventLog'
+import {
+  eventLogTailForSend,
+  logError,
+  logEvent,
+  registerSecret,
+  startEventLog,
+} from '../log/eventLog'
 import { onAppForeground } from './foreground'
 import { Reconnector, type ReconnectResult } from './reconnect'
 import type {
@@ -108,6 +114,8 @@ interface AppContextValue {
   bypassRelease: () => void
   switchProfile: (profileId: string) => void
   switchOutput: (deviceId: string) => void
+  /** Send the redacted phone log to the desktop. Rejects with the reason on failure. */
+  sendPhoneLog: () => Promise<void>
 
   profiles: ProfileSummary[]
   activeProfile: ProfileSummary | null
@@ -584,6 +592,17 @@ export function AppStateProvider({
     }
   }, [handleDisconnect, reconnector])
 
+  const sendPhoneLog = useCallback(async () => {
+    const text = await eventLogTailForSend()
+    if (!text) throw new Error('The phone log is empty.')
+    try {
+      await session.sendPhoneLog(text)
+    } catch (error) {
+      void logError('phone_log.send.failed', error)
+      throw error
+    }
+  }, [session])
+
   const setTab = useCallback((next: Tab) => {
     setTabState(next)
     setNotice(null)
@@ -902,6 +921,7 @@ export function AppStateProvider({
     bypassRelease,
     switchProfile,
     switchOutput,
+    sendPhoneLog,
     profiles,
     activeProfile,
     notice,

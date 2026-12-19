@@ -66,6 +66,7 @@ describe('NFRP v1 fixtures', () => {
       'mic_stream_request',
       'mic_stream_stop',
       'motion_state',
+      'phone_log',
       'position_guidance',
       'position_update',
       'remote_action',
@@ -119,6 +120,16 @@ describe('NFRP v1 fixtures', () => {
     fixture.payload.outputs = Array.from({ length: 33 }, () => ({ ...outputs[0] }))
     expect(validate(fixture)).toBe(false)
     expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/outputs/)
+  })
+
+  test('phone_log requires text within the protocol limit', () => {
+    const fixture = JSON.parse(fs.readFileSync(path.join(EXAMPLES, 'phone_log.json'), 'utf8'))
+    expect(validate(fixture)).toBe(true)
+    fixture.payload.text = ''
+    expect(validate(fixture)).toBe(false)
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/text/)
+    fixture.payload.text = 'x'.repeat(131_073)
+    expect(() => parseMessage(JSON.stringify(fixture))).toThrow(/text/)
   })
 
   test('switch_output requires a device id', () => {

@@ -1084,6 +1084,7 @@ impl RemoteServer {
                 Capability::MicStream,
                 Capability::Motion,
                 Capability::SwitchOutput,
+                Capability::PhoneLog,
             ],
         };
         if self
@@ -1394,6 +1395,16 @@ impl RemoteServer {
                     &id,
                     &request_type,
                     self.inner.backend.switch_output(&device_id),
+                )
+                .await
+            }
+            MessageBody::PhoneLog(log) => {
+                self.apply(
+                    websocket,
+                    connection,
+                    &id,
+                    &request_type,
+                    self.inner.backend.accept_phone_log(&log.text),
                 )
                 .await
             }
@@ -2364,6 +2375,7 @@ fn is_client_body(body: &MessageBody) -> bool {
             | MessageBody::MicStreamStop(_)
             | MessageBody::MotionState(_)
             | MessageBody::RemoteAction(_)
+            | MessageBody::PhoneLog(_)
     )
 }
 
@@ -2376,6 +2388,7 @@ fn session_capabilities(client: &[Capability]) -> Vec<Capability> {
         Capability::MicStream,
         Capability::Motion,
         Capability::SwitchOutput,
+        Capability::PhoneLog,
     ] {
         if client.contains(&optional) {
             capabilities.push(optional);
@@ -2416,6 +2429,7 @@ fn is_known_type(value: &str) -> bool {
             | "mic_stream_stop"
             | "position_update"
             | "motion_state"
+            | "phone_log"
     )
 }
 

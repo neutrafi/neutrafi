@@ -39,7 +39,8 @@
         "remote_actions",
         "mic_stream",
         "motion",
-        "switch_output"
+        "switch_output",
+        "phone_log"
       ]
     },
     "authMethod": {
@@ -920,6 +921,21 @@
       },
       "required": [
         "deviceId"
+      ]
+    },
+    "phoneLog": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 131072,
+          "description": "UTF-8 log text, at most 131072 bytes. Readers enforce the byte limit; maxLength counts characters."
+        }
+      },
+      "required": [
+        "text"
       ]
     },
     "surveyJoin": {
@@ -1838,6 +1854,34 @@
         }
       }
     },
+    "message_phone_log": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "version",
+        "id",
+        "type",
+        "payload"
+      ],
+      "properties": {
+        "protocol": {
+          "const": "neutrafi.remote"
+        },
+        "version": {
+          "const": 1
+        },
+        "id": {
+          "$ref": "#/$defs/messageId"
+        },
+        "type": {
+          "const": "phone_log"
+        },
+        "payload": {
+          "$ref": "#/$defs/phoneLog"
+        }
+      }
+    },
     "message_survey_join": {
       "type": "object",
       "additionalProperties": false,
@@ -2353,6 +2397,9 @@
     },
     {
       "$ref": "#/$defs/message_motion_state"
+    },
+    {
+      "$ref": "#/$defs/message_phone_log"
     }
   ],
   "$comment": "Neutrafi Remote Protocol v1. Unknown fields must be ignored by readers; schema is strict for the produced fixtures."

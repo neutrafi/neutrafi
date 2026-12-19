@@ -55,6 +55,7 @@ Key types:
 | `State` | `state` | volume 0–100, mute, correction, bypass, profiles, output, outputs (up to 32), headroom, survey |
 | `SetVolume`, `SetMute`, `SetCorrection`, `BypassHold`, `BypassRelease`, `SwitchProfile`, `SwitchOutput` | control | exact command semantics in §9 |
 | `SurveyJoin`, `PositionGuidance`, `CaptureRequest`, `CaptureUpload`, `CaptureResult`, `SurveyEnded` | survey | 48 kHz mono f32le chunks; sequence + SHA-256 |
+| `PhoneLog` | `phone_log` | phone event log text, at most 131072 bytes (v1.6); the desktop redacts it again |
 
 `Message::validate()` checks the protocol name, version, message id charset,
 0–100 volume, −24…24 dB headroom, capture sample rate/channels/encoding, token

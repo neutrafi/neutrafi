@@ -83,6 +83,7 @@ fn fixtures_cover_every_message_type() {
         "mic_stream_request",
         "mic_stream_stop",
         "motion_state",
+        "phone_log",
         "position_guidance",
         "position_update",
         "remote_action",
@@ -297,4 +298,27 @@ fn switch_output_validates_a_device_id() {
     assert!(Message::parse_json(&payload.to_string()).is_err());
     payload["payload"]["deviceId"] = serde_json::json!("x".repeat(257));
     assert!(Message::parse_json(&payload.to_string()).is_err());
+}
+
+#[test]
+fn phone_log_round_trips_and_enforces_the_text_limit() {
+    let mut payload = serde_json::from_str::<Value>(
+        &fs::read_to_string(examples_dir().join("phone_log.json")).unwrap(),
+    )
+    .unwrap();
+    let parsed = Message::parse_json(&payload.to_string()).unwrap();
+    assert_eq!(parsed.body.type_name(), "phone_log");
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), payload);
+
+    payload["payload"]["text"] = serde_json::json!("");
+    assert!(Message::parse_json(&payload.to_string()).is_err());
+
+    let limit = nf_remote_proto::MAX_PHONE_LOG_TEXT_BYTES;
+    payload["payload"]["text"] = serde_json::json!("x".repeat(limit));
+    assert!(Message::parse_json(&payload.to_string()).is_ok());
+    payload["payload"]["text"] = serde_json::json!("x".repeat(limit + 1));
+    assert!(matches!(
+        Message::parse_json(&payload.to_string()),
+        Err(ProtocolError::Invalid(_))
+    ));
 }

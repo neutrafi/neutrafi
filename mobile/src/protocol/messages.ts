@@ -92,6 +92,7 @@ const CAPABILITIES: readonly Capability[] = [
   'mic_stream',
   'motion',
   'switch_output',
+  'phone_log',
 ]
 const AUTH_METHODS: readonly AuthMethod[] = ['pairing_token', 'pairing_code', 'session_token']
 const ERROR_CODES: readonly ErrorCode[] = [
@@ -411,6 +412,14 @@ function validatePayload(type: MessageType, payload: unknown): void {
       if (deviceId.length > 256) fail(`${path}.deviceId`, 'expected at most 256 characters')
       return
     }
+    case 'phone_log': {
+      const p = record(payload, path)
+      const text = stringValue(p.text, `${path}.text`)
+      if (text.length === 0) fail(`${path}.text`, 'expected at least 1 character')
+      // Readers enforce the 131072-byte limit; JS length is a cheap first check.
+      if (text.length > 131_072) fail(`${path}.text`, 'expected at most 131072 bytes')
+      return
+    }
     case 'survey_join': {
       const p = record(payload, path)
       optionalString(p.surveyId, `${path}.surveyId`)
@@ -657,6 +666,7 @@ const CLIENT_TYPES: readonly ClientMessage['type'][] = [
   'forget_device',
   'switch_profile',
   'switch_output',
+  'phone_log',
   'survey_join',
   'survey_leave',
   'capture_ready',

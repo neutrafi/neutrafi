@@ -45,6 +45,15 @@ pub trait RemoteBackend: Send + Sync + 'static {
         Err(output_not_available(_device_id))
     }
 
+    /// Keep the phone's redacted event log text (`phone_log`, v1.6). Called
+    /// only for an authenticated phone. The desktop redacts again and writes
+    /// it to its log folder. Default: the desktop does not keep phone logs.
+    fn accept_phone_log(&self, _text: &str) -> Result<(), BackendError> {
+        Err(BackendError::not_available(
+            "This desktop does not keep phone logs.",
+        ))
+    }
+
     /// Join the active survey, or the named one, as the authenticated
     /// `device_id`. The backend decides whether that phone may take part (for
     /// a resumed survey, only a phone paired to it). Default: no survey support.

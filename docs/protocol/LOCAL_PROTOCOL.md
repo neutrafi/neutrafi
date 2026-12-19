@@ -361,7 +361,7 @@ exists beyond the `auth` result.
 | `clientName` | string | yes | User-visible phone name, 1–64 chars. |
 | `clientVersion` | string | yes | App version, 1–32 chars. |
 | `platform` | `"ios"` \| `"android"` \| `"other"` | yes | |
-| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` \| `"switch_output"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
+| `capabilities` | array of `"control"` \| `"survey_mic"` \| `"remote_actions"` \| `"mic_stream"` \| `"motion"` \| `"switch_output"` | `"phone_log"` | yes | What the app can use. May be empty. Unknown names are ignored (§5.3). |
 
 #### `auth`
 
@@ -479,6 +479,27 @@ last chosen output and the fallback rules behave the same. Unknown, vanished
 or disconnected devices are `not_available` (retryable, with `deviceId` in
 `details`), change nothing and the phone shows the message. An older desktop
 answers `unknown_message`; an older phone never sends it.
+
+#### `phone_log`
+
+Since v1.6; only when `phone_log` is in the desktop's `auth_ok.capabilities`.
+
+```json
+{ "text": "2026-12-19T10:00:00.000Z info pair.started\n" }
+```
+
+The phone's own event log: one line per event, `<ISO time> <level> <event>
+<detail>`. The phone redacts it before sending: no IP addresses, pairing codes,
+tokens, keys or audio. `text` is UTF-8 and 1 to 131072 bytes; the phone sends
+at most the newest 64 KiB. Oversize text is `invalid_argument`, and a phone
+that has not authenticated gets `not_authenticated`.
+
+The desktop redacts the text again and saves it in its log folder as
+`phone.log.<YYYY-MM-DD>` (UTC day), next to `neutrafi.log.<YYYY-MM-DD>`. A later
+send on the same day replaces that file, because each send holds the phone's
+whole recent log. The reply is `ack`; a desktop that cannot save the file
+answers `not_available`. An older desktop answers `unknown_message`; an older
+phone never sends it.
 
 #### `survey_join`
 
@@ -609,7 +630,7 @@ advertises the capability in `hello` nor sends `motion_state`.
 | `desktopName` | string | yes | Same value for display; retained separately for future multi-server use. |
 | `protocolVersion` | integer | yes | Exactly `1`. |
 | `authMethods` | array of auth method names | yes | Advertised methods. |
-| `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5. |
+| `capabilities` | array of capabilities | yes | Server-side support. Includes `switch_output` from v1.5 and `phone_log` from v1.6. |
 
 #### `auth_ok`
 
@@ -995,6 +1016,7 @@ Sweep captures keep using `capture_request` / `capture_upload`.
 | `bypass_release` | momentary A/B | restores pre-hold Correction | Enable Correction that was off |
 | `switch_profile` | active profile | profile + side effects in one snapshot | Partially apply a profile |
 | `switch_output` | default output | output + profile binding side effects in one snapshot | Change the set of outputs |
+| `phone_log` | desktop log folder | none; the desktop saves a `phone.log.<day>` file | Change control state or the survey |
 | `survey_join` | survey | `survey` in state | Start capture without `capture_request` |
 | `capture_ready` | survey point | desktop starts sweep playback | Change control state |
 | `capture_upload` | survey point | no control state | Upload desktop audio |
@@ -1198,3 +1220,4 @@ remote support.
 | 1.4 | 2026-12-17 | Additive: client message `survey_leave` with empty payload so the phone leaves the survey without closing its connection; the desktop ends the mic stream and cancels a pending capture (§7.1, §8.2). |
 | 1.4 | 2026-12-17 | Keepalive and reconnect: desktop pings every 10 s and closes after 30 s without inbound frames; phone shows Offline/Connecting and reconnects at 1, 2, 5, 10, then 20 s, clearing only on explicit token refusal (§6, §8.2, §11.3). |
 | 1.5 | 2026-12-17 | Additive: optional `state.outputs` list (at most 32 entries), capability `switch_output`, and client message `switch_output` to switch the desktop default output on the same path as its Outputs page. No wire-major change; older peers ignore it (§7.1, §7.2). |
+| 1.6 | 2026-12-19 | Additive: capability `phone_log` and client message `phone_log`, carrying the phone's redacted event log (at most 131072 bytes). The desktop redacts it again and saves it as `phone.log.<day>` in its log folder (§7.1, §7.2). No wire-major change; older peers answer `unknown_message` and the phone never sends it. |

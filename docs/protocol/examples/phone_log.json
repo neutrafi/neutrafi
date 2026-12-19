@@ -1,0 +1,9 @@
+{
+  "protocol": "neutrafi.remote",
+  "version": 1,
+  "id": "c-017",
+  "type": "phone_log",
+  "payload": {
+    "text": "2026-12-19T10:00:00.000Z info pair.started\n2026-12-19T10:00:01.200Z info pair.succeeded\n2026-12-19T10:02:40.500Z error request.failed <ip> timed out\n"
+  }
+}
