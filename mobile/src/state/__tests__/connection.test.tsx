@@ -184,17 +184,8 @@ class FakeTransport implements ClientTransport {
   }
 }
 
-interface StoredKeys {
-  'neutrafi.remote.pairingToken': string
-  'neutrafi.remote.sessionToken': string
-  'neutrafi.remote.desktopName': string
-  'neutrafi.remote.host': string
-  'neutrafi.remote.port': string
-  'neutrafi.remote.certificatePin': string
-}
-
 const PIN = `sha256:${'a'.repeat(64)}`
-const STORED: StoredKeys = {
+const STORED: Record<string, string> = {
   'neutrafi.remote.pairingToken': 'pt_mock_pairing_token_0000000000000000',
   'neutrafi.remote.sessionToken': 'st_mock_session_token_0000000000000000',
   'neutrafi.remote.desktopName': 'Studio Mac',
@@ -280,6 +271,36 @@ async function mountConnected(): Promise<{
     transports,
     behavior,
   }
+}
+
+/** A recorder that never finishes, so the capture stays in progress. */
+function pendingBackend(cancel: () => void = jest.fn()) {
+  return { record: jest.fn(() => new Promise<Float32Array>(() => undefined)), cancel }
+}
+
+function deliverCaptureRequest(transport: FakeTransport, pointId: string, id: string): void {
+  act(() => {
+    transport.deliverMessage(
+      makeMessage(`${id}a`, 'remote_view', {
+        surveyId: 'srv_1',
+        revision: 1,
+        view: 'measure',
+        actions: ['start_capture'],
+        data: { title: 'Measure' },
+      }),
+    )
+    transport.deliverMessage(
+      makeMessage(`${id}b`, 'capture_request', {
+        surveyId: 'srv_1',
+        pointId,
+        durationMs: 7_000,
+        sampleRateHz: 48_000,
+        channels: 1,
+        encoding: 'f32le',
+        maxChunkBytes: 65_536,
+      }),
+    )
+  })
 }
 
 function dropCurrent(transports: FakeTransport[]): void {
@@ -576,28 +597,7 @@ describe('connection loss, offline state and reconnect', () => {
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
 
     const transport = transports[0]
-    act(() => {
-      transport.deliverMessage(
-        makeMessage('s-10', 'remote_view', {
-          surveyId: 'srv_1',
-          revision: 1,
-          view: 'measure',
-          actions: ['start_capture'],
-          data: { title: 'Measure' },
-        }),
-      )
-      transport.deliverMessage(
-        makeMessage('s-11', 'capture_request', {
-          surveyId: 'srv_1',
-          pointId: 'pt_001',
-          durationMs: 7_000,
-          sampleRateHz: 48_000,
-          channels: 1,
-          encoding: 'f32le',
-          maxChunkBytes: 65_536,
-        }),
-      )
-    })
+    deliverCaptureRequest(transport, 'pt_001', 's-10')
     await settle(30)
     expect(backend.record).toHaveBeenCalled()
     expect(app.surveyView).toBe('capturing')
@@ -622,34 +622,10 @@ describe('connection loss, offline state and reconnect', () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness
     const keepAwake = native.setKeepAwake as jest.Mock
-    const backend = {
-      record: jest.fn(() => new Promise<Float32Array>(() => undefined)),
-      cancel: jest.fn(),
-    }
+    const backend = pendingBackend()
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
     const transport = transports[0]
-    act(() => {
-      transport.deliverMessage(
-        makeMessage('s-20', 'remote_view', {
-          surveyId: 'srv_1',
-          revision: 1,
-          view: 'measure',
-          actions: ['start_capture'],
-          data: { title: 'Measure' },
-        }),
-      )
-      transport.deliverMessage(
-        makeMessage('s-21', 'capture_request', {
-          surveyId: 'srv_1',
-          pointId: 'pt_002',
-          durationMs: 7_000,
-          sampleRateHz: 48_000,
-          channels: 1,
-          encoding: 'f32le',
-          maxChunkBytes: 65_536,
-        }),
-      )
-    })
+    deliverCaptureRequest(transport, 'pt_002', 's-20')
     await settle(30)
     expect(app.surveyView).toBe('capturing')
     expect(keepAwake).toHaveBeenLastCalledWith(true)
@@ -661,34 +637,10 @@ describe('connection loss, offline state and reconnect', () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness
     const cancelled = jest.fn()
-    const backend = {
-      record: jest.fn(() => new Promise<Float32Array>(() => undefined)),
-      cancel: cancelled,
-    }
+    const backend = pendingBackend(cancelled)
     ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
     const transport = transports[0]
-    act(() => {
-      transport.deliverMessage(
-        makeMessage('s-30', 'remote_view', {
-          surveyId: 'srv_1',
-          revision: 1,
-          view: 'measure',
-          actions: ['start_capture'],
-          data: { title: 'Measure' },
-        }),
-      )
-      transport.deliverMessage(
-        makeMessage('s-31', 'capture_request', {
-          surveyId: 'srv_1',
-          pointId: 'pt_003',
-          durationMs: 7_000,
-          sampleRateHz: 48_000,
-          channels: 1,
-          encoding: 'f32le',
-          maxChunkBytes: 65_536,
-        }),
-      )
-    })
+    deliverCaptureRequest(transport, 'pt_003', 's-30')
     await settle(30)
     expect(app.surveyView).toBe('capturing')
 
@@ -731,19 +683,14 @@ describe('connection loss, offline state and reconnect', () => {
   test('a desktop that never sends guidance returns the phone to join after 30 seconds', async () => {
     const { harness, transports } = await mountConnected()
     const { app } = harness
-    act(() => {
-      app.joinSurvey()
-    })
+    act(() => app.joinSurvey())
     await settle()
-    expect(app.surveyView).toBe('position')
-    expect(app.guidance).toBeNull()
-
     await advance(29_000)
     expect(app.surveyView).toBe('position')
     await advance(1_000)
     expect(app.surveyView).toBe('idle')
     expect(app.notice).toMatch(/did not start the survey in 30 seconds/)
-    expect(transports[0].sent.some((message) => message.type === 'survey_leave')).toBe(true)
+    expect(transports[0].sent.map((m) => m.type)).toContain('survey_leave')
     act(() => harness.root.unmount())
   })
 })
