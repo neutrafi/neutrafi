@@ -1,0 +1,86 @@
+---
+title: Hardware check
+description: Run the hardware check in Settings › Diagnostics, read the dropout counts and the report, and find the Check tab.
+---
+
+The hardware check tests what automated tests cannot reach: your devices, your speakers, your microphone and your phone. It lives in <Ui>Settings</Ui> › <Ui>Diagnostics</Ui>. Audio plays only when you press a <Ui>Run</Ui> or <Ui>Play</Ui> button. The sound starts quiet and never goes near full scale.
+
+<Clip name="hardware-check" caption="In Settings › Diagnostics, read the dropout counts, press Run on Devices, and read the list of devices found." />
+
+<Callout type="warn" title="Hearing safety">
+Set your amplifier or speaker level first. The check's own level is quiet, but the output you hear still depends on your equipment.
+</Callout>
+
+## Read the dropouts card
+
+The card at the top of the page counts audio dropouts since Neutrafi launched. It updates while the page is open.
+
+- <Ui>Overloads</Ui> (macOS only): Core Audio missed a processing deadline.
+- <Ui>Underruns</Ui>: the audio callback ran short of input and played silence.
+- <Ui>Panics</Ui>: an audio callback failed, and audio passed through uncorrected.
+
+Neutrafi writes one log line a minute when a count changes. The card shows <Ui>No dropouts so far.</Ui> when all counts are zero. On Linux and Windows it says the audio engine runs on macOS only. Counts are also in the report.
+
+## Run the checks
+
+Each check has a short hint that says what it does. Run them in this order.
+
+<Steps>
+
+<Step>
+
+**Open the hardware check.** Open <Ui>Settings</Ui>, then choose <Ui>Diagnostics</Ui>.
+
+</Step>
+
+<Step>
+
+**Run Devices.** Press <Ui>Run</Ui> on the <Ui>Devices</Ui> card. It lists the inputs and outputs found. It also makes a one-step volume write and restores it. Tick <Ui>Include a one-point volume write (restored)</Ui> first if you want that write.
+
+</Step>
+
+<Step>
+
+**Play each channel.** On <Ui>Sweep playback</Ui>, press <Ui>Play left</Ui>, <Ui>Play right</Ui> or <Ui>Play both</Ui>. Answer <Ui>I heard it</Ui> or <Ui>Didn't hear it</Ui> after each sweep. The result states which channels you heard.
+
+</Step>
+
+<Step>
+
+**Measure loopback (macOS).** On <Ui>Loopback measurement</Ui>, choose the input and the loopback output, then press <Ui>Run</Ui>. It checks timing and level through the chosen input.
+
+</Step>
+
+<Step>
+
+**Check the rest.** <Ui>Correction stage</Ui> switches a test correction and bypass with no audio. <Ui>App exclusions</Ui> needs system audio running. <Ui>Measurement persistence</Ui> saves a synthetic recording, reloads it, checks its SHA-256 and deletes it. <Ui>Remote</Ui> reports the listener, the pinned certificate and whether a phone is connected. It never shows secrets.
+
+</Step>
+
+</Steps>
+
+Press <Ui>Stop</Ui> to end a sweep or loopback at once.
+
+On Linux and Windows, sweep playback and loopback need macOS, so those cards say they are not available. The other checks run on every platform.
+
+## Read the results
+
+Each card shows one of four results:
+
+- <Ui>Pass</Ui>: the check ran and its result is good.
+- <Ui>Fail</Ui>: the check ran and found a problem. Its summary says what to fix.
+- <Ui>Skipped</Ui>: the check did not run because a condition was missing, such as system audio not running.
+- <Ui>Not run</Ui>: you have not run the check yet.
+
+## Export the report
+
+The report is the zip you attach to a problem report. Press <Ui>Export report…</Ui> at the bottom of the page and save the zip. It holds the check results and the recent logs, and it is redacted. Then follow [Report a problem](/docs/guide/troubleshooting#report-a-problem). Nothing leaves your computer until you attach the zip to an issue.
+
+## The Check tab
+
+The <Ui>Check</Ui> tab is different from the hardware check. It lets you listen to your mix through other playback systems and compare settings. Checks are temporary and never change a saved Profile.
+
+- **Translation Check** plays your mix through up to four playback systems, such as a laptop, phone, earbuds, car, club or TV. Levels are matched without boosting past +6 dB.
+- **Compare** sets a reference level, plays mono or one channel alone, and switches Correction on and off with the gain matched. Everything reverts when you leave the screen.
+
+The <Ui>Note</Ui> on the Compare screen stays on this computer when you leave, and it comes back the next time you open Compare. Clear the field to empty it. The note is never sent or saved in a Profile. A check that is playing is said so by the status line on its screen.
