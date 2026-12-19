@@ -18,7 +18,22 @@
 #include <mach/mach_time.h>
 
 extern void nf_measure_render_output(const float *, uint32_t, uint32_t, float *, uint32_t, uint32_t, uint32_t, const uint8_t *);
-extern void nf_measure_render_loop(const float *, const float *, uint32_t, uint32_t, float *, uint32_t, uint32_t, uint32_t, const uint8_t *, uint32_t);
+// Mirrors `MeasureLoopArgs` in measurement/mod.rs: same field order, same
+// widths. Built on the caller's stack for each call; the Rust side does not keep it.
+typedef struct {
+    const float *playback;
+    const float *second;
+    uint32_t total_frames;
+    uint32_t position;
+    float *output;
+    uint32_t frames;
+    uint32_t channels;
+    uint32_t base;
+    const uint8_t *mask;
+    uint32_t second_channel;
+} NfMeasureLoopArgs;
+
+extern void nf_measure_render_loop(const NfMeasureLoopArgs *args);
 
 #define NF_MEASURE_UID_MAX 256
 #define NF_MEASURE_NAME_MAX 256
@@ -822,9 +837,19 @@ static OSStatus playback_io_proc(AudioObjectID device,
             continue;
         }
         if (g_play_looping) {
-            nf_measure_render_loop(g_play_playback, g_play_second, g_play_total_frames, play_pos,
-                                   buffer->mData, output_frames, channels, channels_base,
-                                   (const uint8_t *)g_play_output_route, g_play_second_channel);
+            NfMeasureLoopArgs loop_args = {
+                .playback = g_play_playback,
+                .second = g_play_second,
+                .total_frames = g_play_total_frames,
+                .position = play_pos,
+                .output = buffer->mData,
+                .frames = output_frames,
+                .channels = channels,
+                .base = channels_base,
+                .mask = (const uint8_t *)g_play_output_route,
+                .second_channel = g_play_second_channel,
+            };
+            nf_measure_render_loop(&loop_args);
         } else {
             nf_measure_render_output(g_play_playback, g_play_total_frames, play_pos, buffer->mData,
                                      output_frames, channels, channels_base, (const uint8_t *)g_play_output_route);
