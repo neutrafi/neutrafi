@@ -11,7 +11,7 @@ interface AccessibleDialogProps {
   description?: string
   eyebrow?: string
   onClose: () => void
-  children: ReactNode
+  children?: ReactNode
   footer?: ReactNode
   testId?: string
   widthClass?: string

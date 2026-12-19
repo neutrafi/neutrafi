@@ -27,11 +27,13 @@ export function PhoneCalibrationPanel({
   phoneName,
   library,
   importText,
+  onUnsavedChange,
 }: {
   state: SurveyState
   phoneName: string | null
   library: MicLibrary
   importText: (text: string, fileName: string) => Promise<boolean>
+  onUnsavedChange?: (unsaved: boolean) => void
 }) {
   const [takes, setTakes] = useState<Take[]>([])
   const [busy, setBusy] = useState(false)
@@ -53,6 +55,11 @@ export function PhoneCalibrationPanel({
   const done = takes.filter((take) => take.phone !== null).length
   const nextIsPhone = takes.length > 0 && takes[takes.length - 1].phone === null
 
+  // Takes live only in this panel: leaving Setup would drop them, so the survey asks first.
+  useEffect(() => {
+    onUnsavedChange?.(takes.length > 0)
+  }, [takes.length, onUnsavedChange])
+  useEffect(() => () => onUnsavedChange?.(false), [onUnsavedChange])
   useEffect(() => {
     if (autoUsed.current || !saved || state.draft.micId !== 'native') return
     autoUsed.current = true
@@ -163,7 +170,7 @@ export function PhoneCalibrationPanel({
   }
 
   return (
-    <Panel title="Calibrate this phone" right={`${done} of ${PHONE_CALIBRATION_TAKES} takes`}>
+    <Panel title="Calibrate this phone" right={`${done} of ${PHONE_CALIBRATION_TAKES} recordings`}>
       <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
         A measurement mic on this computer can calibrate the phone, so correction covers the full
         range. Put the mic&apos;s capsule at the listening spot and record. Then hold the
@@ -177,8 +184,8 @@ export function PhoneCalibrationPanel({
       ) : result ? (
         <div className="mt-2" data-testid="phone-cal-result">
           <p className="font-mono text-[11px] leading-4">
-            Takes agree within {result.spreadDb.toFixed(1)} dB · reference repeats within{' '}
-            {result.repeatDb.toFixed(1)} dB
+            Recordings agree within {result.spreadDb.toFixed(1)} dB · Repeat check: the wired mic
+            agrees within {result.repeatDb.toFixed(1)} dB
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Button
@@ -226,6 +233,9 @@ export function PhoneCalibrationPanel({
         <Hint>
           No calibration file for {referenceInput.name}, so the result assumes it is flat.
         </Hint>
+      )}
+      {!phoneName && done >= PHONE_CALIBRATION_TAKES && !nextIsPhone && !result && (
+        <Hint>Pair the phone so its calibration can be saved under its name.</Hint>
       )}
       {error && (
         <Hint warn>

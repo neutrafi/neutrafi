@@ -17,6 +17,8 @@ import { MIC_FILES, type MicSource } from '@/lib/survey'
 import { useMicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'
 import { ROOM_MEASUREMENT_UNAVAILABLE } from '@/lib/measureApi'
+import { hostOpenSystemSettings } from '@/lib/hostApi'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { PhoneCalibrationPanel } from './PhoneCalibrationPanel'
 
 /* ------------------------------------------------------------------ */
@@ -168,7 +170,11 @@ export function SetupStep({
   state,
   engine,
   measurementAvailable = true,
-}: StepProps & { measurementAvailable?: boolean }) {
+  onPhoneTakesChange,
+}: StepProps & {
+  measurementAvailable?: boolean
+  onPhoneTakesChange?: (unsaved: boolean) => void
+}) {
   const { draft } = state
   const authorized = state.permission === 'authorized'
   const denied = state.permission === 'denied' || state.permission === 'restricted'
@@ -185,6 +191,9 @@ export function SetupStep({
   const [uncalibratedFor, setUncalibratedFor] = useState<string | null>(null)
   const [phoneName, setPhoneName] = useState<string | null>(null)
   const micImport = useMicImport(state, engine)
+  const host = useHostPermissions()
+  const onMac = host?.platform === 'macos'
+  const [settingsError, setSettingsError] = useState<string | null>(null)
 
   // The phone names itself when it pairs; the label is what the row shows.
   useEffect(() => {
@@ -447,6 +456,7 @@ export function SetupStep({
             phoneName={phoneName}
             library={micImport.library}
             importText={micImport.importText}
+            onUnsavedChange={onPhoneTakesChange}
           />
         )}
         {!phoneMic && (
@@ -478,9 +488,11 @@ export function SetupStep({
                 <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
                   {authorized
                     ? `${state.inputs.length} input${state.inputs.length === 1 ? '' : 's'} found. Audio is captured locally; nothing is uploaded.`
-                    : denied
-                      ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
-                      : 'The first sweep asks macOS for permission. Denying it stops the measurement honestly instead of silently skipping the mic.'}
+                    : !onMac
+                      ? 'Room measurement needs macOS. Neutrafi uses the microphone only for it.'
+                      : denied
+                        ? 'Open System Settings › Privacy & Security › Microphone, enable Neutrafi, then check again.'
+                        : 'Allow microphone asks macOS for permission now. Denying it stops the measurement honestly instead of silently skipping the mic.'}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button
@@ -493,6 +505,19 @@ export function SetupStep({
                   >
                     {denied ? 'Check again' : 'Allow microphone'}
                   </Button>
+                  {denied && host?.canOpenSettings && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        void hostOpenSystemSettings('microphone').catch((error: unknown) =>
+                          setSettingsError(error instanceof Error ? error.message : String(error)),
+                        )
+                      }
+                    >
+                      Open System Settings
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -510,6 +535,15 @@ export function SetupStep({
                   >
                     <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
                     {state.devicesError}
+                  </p>
+                )}
+                {settingsError && (
+                  <p
+                    className="mt-2 flex items-start gap-1.5 text-[11px] leading-4 text-[var(--nf-color-feedback-warning)]"
+                    role="alert"
+                  >
+                    <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                    {settingsError}
                   </p>
                 )}
               </div>

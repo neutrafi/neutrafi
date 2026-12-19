@@ -31,6 +31,7 @@ export function SurveyStepBody({
   onRefine,
   onPairPhone,
   measurementAvailable = true,
+  onPhoneTakesChange,
 }: {
   state: SurveyState
   engine: SurveyEngine
@@ -38,6 +39,8 @@ export function SurveyStepBody({
   onRefine?: () => void
   onPairPhone?: () => void
   measurementAvailable?: boolean
+  /** Phone calibration takes are recorded but not saved yet. */
+  onPhoneTakesChange?: (unsaved: boolean) => void
 }) {
   switch (state.stepIndex) {
     case STEP_INDEX.speakers:
@@ -65,7 +68,12 @@ export function SurveyStepBody({
     default:
       return (
         <div className="space-y-4">
-          <SetupStep state={state} engine={engine} measurementAvailable={measurementAvailable} />
+          <SetupStep
+            state={state}
+            engine={engine}
+            measurementAvailable={measurementAvailable}
+            onPhoneTakesChange={onPhoneTakesChange}
+          />
           {state.draft.setup.micSource !== 'phone' && <MicStep state={state} engine={engine} />}
         </div>
       )
@@ -83,6 +91,12 @@ export function filterApplied(state: SurveyState): boolean {
   return state.stepIndex === STEP_INDEX.apply && Boolean(state.accepted || state.verification)
 }
 
+function draftNote(state: SurveyState): string {
+  return state.draftSaveFailed
+    ? 'Draft not saved. Keep this window open until the draft saves.'
+    : 'Draft saved after every spot.'
+}
+
 export function footerNote(state: SurveyState): string {
   switch (state.stepIndex) {
     case STEP_INDEX.levels:
@@ -96,9 +110,9 @@ export function footerNote(state: SurveyState): string {
     case STEP_INDEX.listen:
       return 'Play some music you know well.'
     case STEP_INDEX.apply:
-      return filterApplied(state) ? 'Correction is on.' : 'Draft saved after every spot.'
+      return filterApplied(state) ? 'Correction is on.' : draftNote(state)
     default:
-      return 'Draft saved after every spot.'
+      return draftNote(state)
   }
 }
 

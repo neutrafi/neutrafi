@@ -62,7 +62,7 @@ test('refines a saved survey into the same room profile', async ({ page }) => {
   await page.getByTestId('all-set-refine').click()
   await expect(page.getByText('Refine · 7 spots kept', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Exit measurement' }).click()
-  await page.getByRole('button', { name: 'Discard & exit' }).click()
+  await page.getByRole('button', { name: 'Discard and exit' }).click()
 
   await expect(page.getByRole('heading', { name: 'Calibrate', exact: true })).toBeVisible()
   await expect(page.getByTestId('hub-room')).toContainText('Verified')
