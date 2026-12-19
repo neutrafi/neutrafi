@@ -3,6 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { CRASH_OFFER_KEY, CrashReportBanner } from '@/components/CrashReportBanner'
 import * as diag from '@/lib/diagnosticsApi'
+import { saveReportBundle } from '@/lib/reportBundle'
+
+vi.mock('@/lib/reportBundle', () => ({
+  saveReportBundle: vi.fn(),
+}))
 
 vi.mock('@/lib/diagnosticsApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/diagnosticsApi')>()),
@@ -39,5 +44,25 @@ describe('CrashReportBanner', () => {
     render(<CrashReportBanner />)
     await waitFor(() => expect(diag.diagnosticsPendingCrash).toHaveBeenCalled())
     expect(screen.queryByTestId('crash-report-banner')).not.toBeInTheDocument()
+  })
+
+  it('shows where the report was saved and keeps Report on GitHub reachable', async () => {
+    const user = userEvent.setup()
+    vi.mocked(saveReportBundle).mockResolvedValue({
+      path: '/home/someone/Downloads/neutrafi-report.zip',
+      overall: 'ok',
+      leftOut: [],
+    })
+    render(<CrashReportBanner />)
+
+    await user.click(await screen.findByRole('button', { name: 'Save report' }))
+
+    expect(
+      await screen.findByText(
+        'Report saved to /home/someone/Downloads/neutrafi-report.zip. Attach this zip to a GitHub issue. It includes the crash file.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Save report' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report on GitHub' })).toBeInTheDocument()
   })
 })

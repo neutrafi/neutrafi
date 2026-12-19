@@ -16,6 +16,7 @@ export function CrashReportBanner() {
   const [crash, setCrash] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [savedTo, setSavedTo] = useState<string | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -39,11 +40,11 @@ export function CrashReportBanner() {
     setCrash(null)
   }
 
-  const run = async (action: () => Promise<boolean>) => {
+  const run = async (action: () => Promise<void>) => {
     setBusy(true)
     setError(null)
     try {
-      if (await action()) dealtWith()
+      await action()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
@@ -52,14 +53,21 @@ export function CrashReportBanner() {
   }
 
   // Both report actions save the zip first: the crash file is inside it.
-  const saveReport = () => run(async () => (await saveReportBundle([], '')) !== null)
+  // Saving keeps the banner open so the path is visible; Dismiss ends the offer.
+  const saveReport = () =>
+    run(async () => {
+      const saved = await saveReportBundle([], '')
+      if (saved === null) return
+      writePref(CRASH_OFFER_KEY, crash)
+      setSavedTo(saved.path)
+    })
 
   const reportOnGitHub = () =>
     run(async () => {
       const saved = await saveReportBundle([], '')
-      if (saved === null) return false
+      if (saved === null) return
       await diag.diagnosticsOpenBugReport([])
-      return true
+      dealtWith()
     })
 
   return (
@@ -69,9 +77,11 @@ export function CrashReportBanner() {
         title="Neutrafi quit unexpectedly"
         actions={
           <>
-            <Button size="sm" disabled={busy} onClick={() => void saveReport()}>
-              Save report
-            </Button>
+            {savedTo === null && (
+              <Button size="sm" disabled={busy} onClick={() => void saveReport()}>
+                Save report
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -86,8 +96,9 @@ export function CrashReportBanner() {
           </>
         }
       >
-        A crash report was written on this computer. Save the report, then attach the zip to a
-        GitHub issue. The zip includes the crash file and stays here until you attach it.
+        {savedTo === null
+          ? 'A crash report was written on this computer. Save the report, then attach the zip to a GitHub issue. The zip includes the crash file and stays here until you attach it.'
+          : `Report saved to ${savedTo}. Attach this zip to a GitHub issue. It includes the crash file.`}
       </PlatformNote>
       {error && (
         <p role="alert" className="mt-2 text-[12px] text-[var(--nf-color-feedback-warning)]">
