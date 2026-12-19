@@ -269,7 +269,6 @@ export function RemoteDevices() {
       {forgetting ? (
         <AccessibleDialog
           title={`Forget ${forgetting.label}?`}
-          description="It must pair again before it can connect."
           onClose={() => setForgetting(null)}
           testId="remote-forget-confirm"
           widthClass="max-w-[440px]"
@@ -290,7 +289,11 @@ export function RemoteDevices() {
               </Button>
             </>
           }
-        />
+        >
+          <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+            It must pair again before it can connect.
+          </p>
+        </AccessibleDialog>
       ) : null}
       {pairOpen ? <PairingSheet variant="pair" onClose={() => void closePairing()} /> : null}
     </div>
