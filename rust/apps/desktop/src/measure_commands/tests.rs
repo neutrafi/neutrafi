@@ -1,0 +1,72 @@
+use super::hook::band_snr_dto;
+use super::*;
+
+pub(crate) fn request() -> StartRequest {
+    StartRequest {
+        output_uid: "out".to_string(),
+        output_channel: 1,
+        output_route: None,
+        input_uid: "in".to_string(),
+        input_channel: 0,
+        loopback_channel: Some(2),
+        sample_rate: None,
+        start_hz: Some(30.0),
+        end_hz: Some(18_000.0),
+        duration_s: Some(2.0),
+        level_dbfs: Some(-24.0),
+        repeats: Some(2),
+        keep_live_processing: false,
+        capture: None,
+    }
+}
+
+#[test]
+pub(super) fn start_request_maps_to_a_valid_measure_config() {
+    let config = request().into_config().expect("config");
+    assert_eq!(config.sample_rate, 48_000);
+    assert_eq!(config.sweep_spec.sample_rate, 48_000);
+    assert!((config.sweep_spec.start_hz - 30.0).abs() < 1e-9);
+    assert!((config.sweep_spec.duration_s - 2.0).abs() < 1e-9);
+    assert_eq!(config.loopback_channel, Some(2));
+    assert_eq!(config.repeats, 2);
+    assert!((config.level_dbfs + 24.0).abs() < 1e-6);
+}
+
+#[test]
+pub(super) fn start_request_rejects_invalid_sweep_and_channels() {
+    let mut bad = request();
+    bad.duration_s = Some(0.0);
+    assert!(bad.into_config().is_err());
+    let mut bad = request();
+    bad.loopback_channel = Some(0);
+    assert!(bad.into_config().is_err());
+    let mut bad = request();
+    bad.output_uid.clear();
+    assert!(bad.into_config().is_err());
+}
+
+#[test]
+pub(super) fn level_check_request_maps_to_a_valid_config() {
+    let config = LevelCheckRequest {
+        output_uid: "out".to_string(),
+        output_channel: 0,
+        input_uid: "in".to_string(),
+        input_channel: 0,
+        sample_rate: Some(44_100),
+        level_dbfs: Some(-18.0),
+        burst_s: Some(2.0),
+    }
+    .into_config()
+    .expect("config");
+    assert_eq!(config.sample_rate, 44_100);
+    assert!((config.level_dbfs + 18.0).abs() < 1e-6);
+}
+
+#[test]
+pub(super) fn band_snr_dto_reports_a_clean_take() {
+    let mut ir = vec![0.0_f32; 96_000];
+    ir[480] = 1.0;
+    let dto = band_snr_dto(&ir, 48_000).expect("band snr");
+    assert!(dto.passes && !dto.bass_fails);
+    assert!(band_snr_dto(&ir[..2_000], 48_000).is_none());
+}
