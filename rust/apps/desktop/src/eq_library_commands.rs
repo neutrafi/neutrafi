@@ -333,6 +333,10 @@ pub async fn eq_export_file(
 }
 
 #[cfg(test)]
+#[path = "eq_library_commands/tests/errors.rs"]
+mod errors;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use nf_eq::{Channel, FilterKind, ParametricBand};
