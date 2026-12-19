@@ -1,8 +1,10 @@
+mod channel;
 mod discovery;
 mod graphic;
 mod load;
 mod misc;
 mod runtime;
+mod runtime_errors;
 mod selection;
 mod worker;
 

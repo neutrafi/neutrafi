@@ -1,0 +1,68 @@
+//! Runtime refusals: what the status says and whether the last good profile
+//! stays in use when a selection cannot be loaded.
+
+use super::*;
+
+#[test]
+fn a_fixed_selection_without_an_id_or_a_store_is_an_error_and_publishes_nothing() {
+    let temp = TempDir::new();
+
+    let mut no_id = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: None,
+    });
+    assert!(no_id.refresh(48_000, "{}", Some(temp.path())).is_none());
+    assert_eq!(no_id.status().state, ProfileRuntimeState::Error);
+
+    let mut no_store = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::FollowActiveDesktop,
+        profile_id: None,
+    });
+    assert!(no_store.refresh(48_000, "{}", None).is_none());
+    assert_eq!(no_store.status().state, ProfileRuntimeState::Error);
+    assert!(no_store.status().detail.contains("staying flat"));
+}
+
+#[test]
+fn an_unknown_profile_with_no_earlier_load_stays_flat_and_says_so() {
+    let temp = TempDir::new();
+    let mut runtime = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some("not-in-store".to_string()),
+    });
+    assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_none());
+    let status = runtime.status();
+    assert_eq!(status.state, ProfileRuntimeState::Error);
+    assert!(
+        status.detail.ends_with("no previous profile, staying flat"),
+        "{}",
+        status.detail
+    );
+}
+
+#[test]
+fn a_failed_switch_keeps_the_last_good_profile_in_the_status() {
+    let temp = TempDir::new();
+    write_profile(temp.path(), &profile("good-room", "Good room"));
+    let mut runtime = ProfileRuntime::new(ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some("good-room".to_string()),
+    });
+    assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_some());
+    assert_eq!(runtime.status().state, ProfileRuntimeState::Loaded);
+
+    runtime.set_selection(ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some("missing-room".to_string()),
+    });
+    assert!(runtime.refresh(48_000, "{}", Some(temp.path())).is_none());
+    let status = runtime.status();
+    assert_eq!(status.state, ProfileRuntimeState::Error);
+    assert!(
+        status
+            .detail
+            .ends_with("keeping the last good profile \"Good room\""),
+        "{}",
+        status.detail
+    );
+}
