@@ -219,8 +219,10 @@ fn choices(prefix: &str, list: &[Choice], active: &Option<String>) -> Vec<Entry>
 pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     let mut entries = vec![item(ids::OPEN, "Open Neutrafi", true), Entry::Separator];
 
+    // A disabled item says why in its label, since the menu gives no other hint.
     let profile_label = match state.active_name(&state.profiles, &state.active_profile) {
         Some(name) => format!("Profile: {name}"),
+        None if state.profiles.is_empty() => "Profile — none saved".to_string(),
         None => "Profile".to_string(),
     };
     entries.push(Entry::Submenu {
@@ -244,6 +246,8 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
 
     let output_label = if state.output_missing() {
         "Output: missing".to_string()
+    } else if state.outputs.is_empty() {
+        "Output — none connected".to_string()
     } else {
         match state.active_name(&state.outputs, &state.active_output) {
             Some(name) => format!("Output: {name}"),
@@ -260,12 +264,22 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         Mute::Available { muted } => (muted, true),
         Mute::Unavailable => (false, false),
     };
-    entries.push(check(ids::MUTE, "Mute", muted, mute_enabled));
+    let mute_label = if mute_enabled {
+        "Mute"
+    } else {
+        "Mute — no output"
+    };
+    entries.push(check(ids::MUTE, mute_label, muted, mute_enabled));
     entries.push(Entry::Separator);
 
+    let processing_label = if state.processing_supported {
+        "Processing"
+    } else {
+        "Processing — not supported here"
+    };
     entries.push(check(
         ids::PROCESSING,
-        "Processing",
+        processing_label,
         state.processing,
         state.processing_supported,
     ));
@@ -276,9 +290,14 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
         true,
     ));
     // A/B listening only means something while Correction is on (HOM-11).
+    let bypass_label = if state.correction_enabled {
+        "Bypass (latched)"
+    } else {
+        "Bypass (latched) — turn Correction on"
+    };
     entries.push(check(
         ids::BYPASS,
-        "Bypass correction",
+        bypass_label,
         state.correction_enabled && state.bypassed,
         state.correction_enabled,
     ));
@@ -289,7 +308,7 @@ pub fn menu_entries(state: &TrayState) -> Vec<Entry> {
     if let Some(enabled) = state.volume_keys {
         entries.push(check(
             ids::VOLUME_KEYS,
-            "Volume keys control Neutrafi",
+            "Volume keys",
             enabled,
             true,
         ));
@@ -511,6 +530,38 @@ mod tests {
         let entries = menu_entries(&state);
         assert!(!checked(&entries, ids::MUTE));
         assert!(!enabled(&entries, ids::MUTE));
+    }
+
+    #[test]
+    fn disabled_items_say_why_in_their_label() {
+        fn label_of<'a>(entries: &'a [Entry], id: &str) -> &'a str {
+            match find(entries, id) {
+                Some(Entry::Check { label, .. } | Entry::Item { label, .. }) => label,
+                _ => panic!("no item {id}"),
+            }
+        }
+        let mut state = live_state();
+        state.profiles.clear();
+        state.mute = Mute::Unavailable;
+        state.processing_supported = false;
+        state.correction_enabled = false;
+        let entries = menu_entries(&state);
+        assert!(entries.iter().any(|entry| matches!(
+            entry,
+            Entry::Submenu { label, enabled: false, .. } if label == "Profile — none saved"
+        )));
+        assert_eq!(label_of(&entries, ids::MUTE), "Mute — no output");
+        assert_eq!(label_of(&entries, ids::PROCESSING), "Processing — not supported here");
+        assert_eq!(
+            label_of(&entries, ids::BYPASS),
+            "Bypass (latched) — turn Correction on"
+        );
+        // Enabled items keep their plain names.
+        let mut live_keys = live_state();
+        live_keys.volume_keys = Some(true);
+        let live = menu_entries(&live_keys);
+        assert_eq!(label_of(&live, ids::BYPASS), "Bypass (latched)");
+        assert_eq!(label_of(&live, ids::VOLUME_KEYS), "Volume keys");
     }
 
     #[test]
