@@ -4,6 +4,7 @@ import Dispatch
 import ExpoModulesCore
 import Foundation
 import Security
+import UIKit
 
 /**
  * Local Expo module for Neutrafi Remote.
@@ -110,6 +111,13 @@ public class PinnedWebSocketModule: Module {
       let streamer = self.streamers.removeValue(forKey: id)
       self.lock.unlock()
       streamer?.stop()
+    }
+
+    // Keeps the screen awake during a survey capture (D22). UIKit is main-thread only.
+    Function("keepAwake") { (on: Bool) in
+      DispatchQueue.main.async {
+        UIApplication.shared.isIdleTimerDisabled = on
+      }
     }
   }
 

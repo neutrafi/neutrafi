@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.util.Base64
+import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
@@ -150,6 +151,19 @@ class PinnedWebSocketModule : Module() {
 
     Function("stopMicStream") { id: String ->
       streamers.remove(id)?.stop()
+    }
+
+    // Keeps the screen awake during a survey capture (D22); window flags are set on the UI thread.
+    Function("keepAwake") { on: Boolean ->
+      appContext.currentActivity?.let { activity ->
+        activity.runOnUiThread {
+          if (on) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+          }
+        }
+      }
     }
   }
 }
