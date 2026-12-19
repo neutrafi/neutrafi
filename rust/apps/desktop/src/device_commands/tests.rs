@@ -4,6 +4,7 @@ mod app_list;
 mod apps;
 mod groups;
 mod outputs;
+mod settings;
 
 use crate::profile_store::ProfileStore;
 use nf_devices::{sample_output, sample_process, DeviceBackend, FakeBackend};
