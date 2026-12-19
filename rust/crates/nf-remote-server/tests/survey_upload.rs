@@ -422,6 +422,11 @@ async fn desktop_outcome_sends_guidance_next_request_and_survey_end() {
         MessageBody::State(state) => assert!(state.survey.is_none()),
         other => panic!("expected state, got {other:?}"),
     }
+    assert_eq!(
+        server.joined_phones(),
+        0,
+        "the ended survey released the phone"
+    );
     send(
         &mut socket,
         "r-1",

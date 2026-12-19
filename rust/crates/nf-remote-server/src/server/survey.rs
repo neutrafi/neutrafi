@@ -403,9 +403,9 @@ impl RemoteServer {
                     {
                         return HandleOutcome::Close;
                     }
-                    // The phone leaves the survey after `survey_ended`; the
-                    // next state snapshot must not claim it is still joined.
-                    connection.joined = None;
+                    // The phone leaves the survey after `survey_ended`: its
+                    // joined count, stream and advertisement go with it.
+                    self.leave_joined_survey(connection, "ended");
                 }
                 self.publish_state();
                 HandleOutcome::Continue
