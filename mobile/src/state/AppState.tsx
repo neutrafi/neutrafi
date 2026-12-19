@@ -8,16 +8,15 @@ import React, {
   useState,
 } from 'react'
 import * as SecureStore from 'expo-secure-store'
-
-import { ensureMicPermission } from '../protocol/audio'
-import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture'
+import type { CaptureBackend } from '../protocol/capture'
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client'
 import { makeMessage } from '../protocol/messages'
 import { assertLocalHost } from '../protocol/pairing'
-import { demoPcm, pcmChunk } from '../protocol/pcm'
 import { phoneName } from '../protocol/deviceName'
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
-import { createSession, type PairOptions, type RemoteSession } from '../protocol/session'
+import type { PairOptions, RemoteSession } from '../protocol/session'
+import { createSession } from '../protocol/session'
+import { useSurveyCapture } from './useSurveyCapture'
 import {
   eventLogTailForSend,
   logError,
@@ -26,102 +25,32 @@ import {
   startEventLog,
 } from '../log/eventLog'
 import { onAppForeground } from './foreground'
-import { Reconnector, type ReconnectResult } from './reconnect'
+import type { ReconnectResult } from './reconnect'
+import { Reconnector } from './reconnect'
 import type {
   Capability,
   CaptureRequest,
   CaptureResult,
   PositionGuidance,
-  PositionUpdate,
-  ProfileSummary,
   RemoteAction,
   RemoteView,
   ServerEvent,
   State,
   SurveyResume,
 } from '../protocol/types'
+import type { RemoteSurveyEvent } from './remoteSurvey'
+import { initialRemoteSurvey, remoteSurveyReducer } from './remoteSurvey'
+import type { AppContextValue, ConnectionState, Phase, SurveyView, Tab } from './appStateTypes'
 import {
-  initialRemoteSurvey,
-  remoteSurveyReducer,
-  shouldAutoCapture,
-  type RemoteSurveyEvent,
-} from './remoteSurvey'
-
-const TOKEN_KEY = 'neutrafi.remote.pairingToken'
-const SESSION_KEY = 'neutrafi.remote.sessionToken'
-const DESKTOP_KEY = 'neutrafi.remote.desktopName'
-const HOST_KEY = 'neutrafi.remote.host'
-const PORT_KEY = 'neutrafi.remote.port'
-const PIN_KEY = 'neutrafi.remote.certificatePin'
-const DEMO_KEY = 'neutrafi.remote.demo'
-const MOCK_SURVEY_ID = 'srv_room01'
-const FORGOTTEN_REASON = 'This desktop no longer lists this phone. Pair it again to reconnect.'
-
-export type Phase = 'boot' | 'pair' | 'connecting' | 'ready'
-export type Tab = 'home' | 'calibrate' | 'settings'
-export type SurveyView = 'idle' | 'position' | 'capturing' | 'result' | 'ended'
-type ConnectionState = 'connecting' | 'connected' | 'offline'
-
-interface AppContextValue {
-  phase: Phase
-  tab: Tab
-  /** `mock` is the demo desktop; `network` is led by the real desktop. */
-  mode: RemoteSession['mode']
-  setTab: (tab: Tab) => void
-  connection: ConnectionState
-  desktopName: string
-  snapshot: State | null
-  /** Effective capabilities from the last `auth_ok`. */
-  capabilities: Capability[]
-  showPair: boolean
-  /** A pairing attempt is in progress, so the pair screen stays mounted. */
-  pairing: boolean
-  openPair: () => void
-  closePair: () => void
-  pairingError: string | null
-  pair: (options: PairOptions) => Promise<boolean>
-  forget: () => Promise<void>
-  /** Reconnect with the saved pairing; fall back to pairing if none or refused. */
-  reconnect: () => Promise<void>
-
-  surveyView: SurveyView
-  guidance: PositionGuidance | null
-  /** Latest `remote_view` for the survey this phone follows (v1.3). */
-  remoteView: RemoteView | null
-  /** Latest `position_update` dot for that survey (v1.3). */
-  remotePosition: PositionUpdate | null
-  /** Send a `remote_action` reply for the view on screen (v1.3). */
-  sendRemoteAction: (action: RemoteAction) => void
-  /** Saved survey this phone reconnected to, when the desktop has one. */
-  resume: SurveyResume | null
-  /** Copy for the resume banner, or null. */
-  resumeText: string | null
-  captureRequest: CaptureRequest | null
-  captureResult: CaptureResult | null
-  captureProgress: number
-  joinSurvey: () => void
-  beginCapture: () => void
-  cancelCapture: () => void
-  dismissSurvey: () => void
-  nextPoint: () => void
-  redoPoint: () => void
-  leaveSurvey: () => void
-
-  setVolume: (volume: number) => void
-  setMute: (mute: boolean) => void
-  setCorrection: (enabled: boolean) => void
-  bypassHold: () => void
-  bypassRelease: () => void
-  switchProfile: (profileId: string) => void
-  switchOutput: (deviceId: string) => void
-  /** Send the redacted phone log to the desktop. Rejects with the reason on failure. */
-  sendPhoneLog: () => Promise<void>
-
-  profiles: ProfileSummary[]
-  activeProfile: ProfileSummary | null
-  notice: string | null
-  clearNotice: () => void
-}
+  DEMO_KEY,
+  DESKTOP_KEY,
+  FORGOTTEN_REASON,
+  HOST_KEY,
+  PIN_KEY,
+  PORT_KEY,
+  SESSION_KEY,
+  TOKEN_KEY,
+} from './appStateTypes'
 
 const AppContext = createContext<AppContextValue | null>(null)
 
@@ -665,210 +594,38 @@ export function AppStateProvider({
     [nextId, session],
   )
 
-  const joinSurvey = useCallback(() => {
-    if (phase !== 'ready' || !onlineRef.current) return
-    void logEvent('info', 'survey.join.started')
-    const sendJoin = () => {
-      if (phase !== 'ready' || !onlineRef.current) return
-      void logEvent('info', 'survey.join.finished')
-      session.send(
-        makeMessage(
-          nextId('m'),
-          'survey_join',
-          session.mode === 'mock'
-            ? { surveyId: MOCK_SURVEY_ID, role: 'phone_mic' }
-            : { role: 'phone_mic' },
-        ),
-      )
-      setSurveyView('position')
-    }
-    if (session.mode === 'mock') {
-      sendJoin()
-      return
-    }
-    // Ask before the desktop starts live locating; a refusal still joins and
-    // the native mic stream answers permission_denied when asked.
-    void ensureMicPermission().then(sendJoin, sendJoin)
-  }, [nextId, phase, session])
-
-  const uploadNetworkCapture = useCallback(
-    async (request: CaptureRequest) => {
-      captureCancelled.current = false
-      if (!(await ensureMicPermission())) {
-        setNotice('Microphone permission is needed to capture this point.')
-        setSurveyView('position')
-        return
-      }
-      if (captureCancelled.current || !onlineRef.current) return
-      const backend = createCaptureBackend()
-      captureBackendRef.current = backend
-      setCaptureProgress(0)
-      setSurveyView('capturing')
-      clearCaptureTimer()
-      const started = Date.now()
-      void logEvent('info', 'survey.capture.started', `point=${request.pointId}`)
-      captureTimer.current = setInterval(() => {
-        const elapsed = Date.now() - started
-        setCaptureProgress(Math.min(99, (elapsed / request.durationMs) * 100))
-      }, 100)
-      try {
-        // Start the microphone first, then tell the desktop it may play. The
-        // request duration already includes a margin for this round trip.
-        const recording = backend.record(request.durationMs)
-        session.captureReady(request)
-        if (captureCancelled.current) {
-          backend.cancel()
-        }
-        const samples = await recording
-        clearCaptureTimer()
-        captureBackendRef.current = null
-        if (captureCancelled.current) return
-        if (samples.length === 0) throw new Error('The microphone returned no audio.')
-        const chunks = buildUploadChunks(samples, request.maxChunkBytes)
-        for (const chunk of chunks) {
-          if (captureCancelled.current || !onlineRef.current) return
-          session.send(
-            makeMessage(nextId('m'), 'capture_upload', {
-              surveyId: request.surveyId,
-              pointId: request.pointId,
-              sequence: chunk.sequence,
-              sampleCount: chunk.sampleCount,
-              pcmBase64: chunk.pcmBase64,
-              sha256: chunk.sha256,
-              final: chunk.final,
-              capturedAtMs: Date.now(),
-            }),
-          )
-        }
-        setCaptureProgress(100)
-        void logEvent('info', 'survey.capture.finished', `point=${request.pointId}`)
-      } catch (error) {
-        if (!captureCancelled.current) void logError('survey.capture.failed', error)
-        clearCaptureTimer()
-        captureBackendRef.current = null
-        if (captureCancelled.current) return
-        setSurveyView('position')
-        setCaptureProgress(0)
-        setNotice(error instanceof Error ? error.message : 'The capture could not be recorded.')
-      }
-    },
-    [clearCaptureTimer, nextId, session],
-  )
-
-  const startCapture = useCallback(
-    (request: CaptureRequest) => {
-      setCaptureProgress(0)
-      clearCaptureTimer()
-      if (session.mode === 'mock') {
-        session.captureReady(request)
-        setSurveyView('capturing')
-        captureTimer.current = setInterval(
-          () => {
-            setCaptureProgress((value) => Math.min(100, value + 5))
-          },
-          Math.max(20, request.durationMs / 20),
-        )
-        return
-      }
-      void uploadNetworkCapture(request)
-    },
-    [clearCaptureTimer, session, uploadNetworkCapture],
-  )
-
-  const beginCapture = useCallback(() => {
-    if (!captureRequest || surveyView !== 'position') return
-    startCapture(captureRequest)
-  }, [captureRequest, startCapture, surveyView])
-
-  // While the desktop leads the measurement through `remote_view`, it decides
-  // when to measure (automatic capture or its own Capture button), so each
-  // `capture_request` that arrives then starts recording without a tap.
-  useEffect(() => {
-    const capture = {
-      view: requestViewRef.current,
-      request: captureRequest,
-      capturing: surveyView === 'capturing',
-      lastStarted: autoStarted.current,
-    }
-    if (!captureRequest || !shouldAutoCapture(capture)) return
-    autoStarted.current = captureRequest
-    startCapture(captureRequest)
-  }, [captureRequest, startCapture, surveyView])
-
-  const uploadMockCapture = useCallback(() => {
-    if (!captureRequest) return
-    if (uploadedPoint.current === captureRequest.pointId) return
-    uploadedPoint.current = captureRequest.pointId
-    const chunks = 8
-    for (let sequence = 0; sequence < chunks; sequence += 1) {
-      const chunk = pcmChunk(demoPcm(48000, 100))
-      session.send(
-        makeMessage(nextId('m'), 'capture_upload', {
-          surveyId: captureRequest.surveyId,
-          pointId: captureRequest.pointId,
-          sequence,
-          sampleCount: chunk.sampleCount,
-          pcmBase64: chunk.base64,
-          sha256: chunk.sha256,
-          final: sequence === chunks - 1,
-          capturedAtMs: Date.now(),
-        }),
-      )
-    }
-  }, [captureRequest, nextId, session])
-
-  useEffect(() => {
-    if (session.mode !== 'mock') return
-    if (surveyView === 'capturing' && captureProgress >= 100) {
-      clearCaptureTimer()
-      uploadMockCapture()
-    }
-  }, [captureProgress, session.mode, surveyView, clearCaptureTimer, uploadMockCapture])
-
-  const cancelCapture = useCallback(() => {
-    clearCaptureTimer()
-    captureCancelled.current = true
-    captureBackendRef.current?.cancel()
-    captureBackendRef.current = null
-    setCaptureProgress(0)
-    setSurveyView('position')
-    if (session.mode === 'mock') session.requestCapture()
-  }, [clearCaptureTimer, session])
-
-  const dismissSurvey = useCallback(() => {
-    clearCaptureTimer()
-    setSurveyView('idle')
-    setGuidance(null)
-    setCaptureResult(null)
-    setCaptureRequest(null)
-    applyRemote({ type: 'leave' })
-    setTabState('home')
-  }, [applyRemote, clearCaptureTimer])
-
-  const nextPoint = useCallback(() => {
-    setCaptureResult(null)
-    setCaptureProgress(0)
-    session.nextPoint()
-  }, [session])
-
-  const redoPoint = useCallback(() => {
-    setCaptureResult(null)
-    setCaptureProgress(0)
-    session.redoPoint()
-  }, [session])
-
-  const leaveSurvey = useCallback(() => {
-    clearCaptureTimer()
-    session.endSurvey('desktop_ended')
-    setSurveyView('idle')
-    setGuidance(null)
-    setCaptureRequest(null)
-    setCaptureResult(null)
-    setCaptureProgress(0)
-    applyRemote({ type: 'leave' })
-    setTabState('home')
-  }, [applyRemote, clearCaptureTimer, session])
-
+  const {
+    joinSurvey,
+    beginCapture,
+    cancelCapture,
+    dismissSurvey,
+    nextPoint,
+    redoPoint,
+    leaveSurvey,
+  } = useSurveyCapture({
+    phase,
+    onlineRef,
+    session,
+    nextId,
+    setSurveyView,
+    captureCancelledRef: captureCancelled,
+    setNotice,
+    captureBackendRef,
+    setCaptureProgress,
+    clearCaptureTimer,
+    captureTimerRef: captureTimer,
+    captureRequest,
+    surveyView,
+    requestViewRef,
+    autoStartedRef: autoStarted,
+    uploadedPointRef: uploadedPoint,
+    captureProgress,
+    setGuidance,
+    setCaptureResult,
+    setCaptureRequest,
+    applyRemote,
+    setTabState,
+  })
   const profiles = snapshot?.profiles ?? []
   const activeProfile = profiles.find((profile) => profile.id === snapshot?.activeProfileId) ?? null
   const connection: ConnectionState =
@@ -936,3 +693,5 @@ export function useApp(): AppContextValue {
   if (!value) throw new Error('useApp must be used inside AppStateProvider')
   return value
 }
+
+export type { Phase, SurveyView, Tab } from './appStateTypes'
