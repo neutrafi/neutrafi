@@ -7,6 +7,8 @@
 //!
 //! This crate is a pure document model. It performs no audio I/O, device access
 //! or UI work. Audio processing reads the document through the DTOs here.
+//! [`export`] renders a saved room correction as CamillaDSP YAML or impulse-response
+//! samples, leaving the file write to the caller.
 //!
 //! ## JSON schema
 //!
@@ -119,6 +121,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
+
+pub mod export;
 
 /// Current on-disk schema version.
 pub const SCHEMA_VERSION: u32 = 1;

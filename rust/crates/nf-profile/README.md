@@ -12,6 +12,8 @@ saves it as JSON.
 - Correction is capped at +6 dB boost and −12 dB cut.
 - Room data is referenced by a relative path plus SHA-256. Profiles never embed
   audio or store absolute paths.
+- `export` renders a room correction as CamillaDSP 4.1 YAML or as impulse-response
+  samples for the WAV writer in `nf-room`; it returns text and samples only.
 
 ## Where it sits
 
