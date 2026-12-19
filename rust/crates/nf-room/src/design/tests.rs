@@ -1,0 +1,206 @@
+use super::*;
+use crate::analysis::fractional_octave_smoothing;
+use crate::analysis::{log_frequencies, magnitude_spectrum};
+use crate::image_source::{ShoeboxDimensions, ShoeboxRoom, Vec3};
+use nf_eq::{BiquadCoeffs, FilterKind};
+use nf_target::{response_db, TargetParams};
+use proptest::prelude::*;
+
+fn synthetic_room_response(fs: u32) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let room = ShoeboxRoom::with_rt60(
+        ShoeboxDimensions::new(5.0, 4.0, 3.0),
+        0.4,
+        Vec3::new(1.5, 1.2, 1.1),
+        Vec3::new(3.2, 2.4, 1.4),
+        fs,
+    )
+    .unwrap();
+    let ir = room.simulate().unwrap();
+    let spectrum = magnitude_spectrum(&ir, fs).unwrap();
+    let curve = spectrum
+        .normalized_log_curve(20.0, 20_000.0, 480, 1_000.0)
+        .unwrap();
+    let freqs: Vec<f64> = curve.iter().map(|(hz, _)| *hz).collect();
+    let raw: Vec<f64> = curve.iter().map(|(_, db)| *db).collect();
+    let measured = fractional_octave_smoothing(&freqs, &raw, 3.0).unwrap();
+    let target_params = TargetParams {
+        bass_db: 3.0,
+        tilt_db_at_20k: -3.0,
+        treble_db: 0.0,
+    };
+    let target: Vec<f64> = freqs
+        .iter()
+        .map(|hz| response_db(&target_params, *hz))
+        .collect();
+    (freqs, measured, target)
+}
+
+#[test]
+fn design_reduces_one_third_octave_deviation_by_thirty_percent() {
+    let (freqs, measured, target) = synthetic_room_response(48_000);
+    let before = deviation_metrics(&freqs, &measured, &target).unwrap();
+    let request = DesignRequest::new(&freqs, &measured, &target, 48_000);
+    let design = design_filter(&request).unwrap();
+    let after = design.deviation;
+    assert!(
+        after.rms_100_300_db <= before.rms_100_300_db * 0.70,
+        "before {:?} after {:?}",
+        before.rms_100_300_db,
+        after.rms_100_300_db
+    );
+    assert!(!design.bands.is_empty());
+    assert!(design.bands.len() <= 16);
+    for band in &design.bands {
+        assert!(band.gain_db >= -12.0 - 1e-6 && band.gain_db <= 6.0 + 1e-6);
+        assert!(band.q > 0.0 && band.q <= 18.0);
+        assert!(band_poles_inside_unit_circle(band, 48_000));
+    }
+    let max = design
+        .correction_db
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let min = design
+        .correction_db
+        .iter()
+        .copied()
+        .fold(f64::INFINITY, f64::min);
+    assert!(max <= 6.0 + 1e-6, "max correction {max}");
+    assert!(min >= -12.0 - 1e-6, "min correction {min}");
+    assert!(design.preamp_db <= 0.0);
+}
+
+#[test]
+fn narrow_null_is_not_boosted() {
+    let freqs = log_frequencies(20.0, 4_000.0, 400);
+    let mut measured = vec![0.0; freqs.len()];
+    let null = freqs
+        .iter()
+        .position(|hz| (*hz - 150.0).abs() < 2.0)
+        .unwrap();
+    measured[null] = -30.0;
+    let target = vec![0.0; freqs.len()];
+    let design = design_filter(&DesignRequest::new(&freqs, &measured, &target, 48_000)).unwrap();
+    let index = design
+        .correction_db
+        .iter()
+        .enumerate()
+        .min_by(|a, b| {
+            (freqs[a.0] - 150.0)
+                .abs()
+                .partial_cmp(&(freqs[b.0] - 150.0).abs())
+                .unwrap()
+        })
+        .map(|(index, _)| index)
+        .unwrap();
+    assert!(
+        design.correction_db[index] <= 1e-6,
+        "null got {} dB of boost",
+        design.correction_db[index]
+    );
+}
+
+#[test]
+fn caps_limit_large_cuts_and_boosts() {
+    let freqs = log_frequencies(20.0, 20_000.0, 400);
+    let mut measured = vec![0.0; freqs.len()];
+    let peak = freqs
+        .iter()
+        .position(|hz| (*hz - 100.0).abs() < 1.0)
+        .unwrap();
+    measured[peak] = 25.0;
+    let target = vec![0.0; freqs.len()];
+    let design = design_filter(&DesignRequest::new(&freqs, &measured, &target, 48_000)).unwrap();
+    assert!(design
+        .correction_db
+        .iter()
+        .all(|value| *value >= -12.0 - 1e-6 && *value <= 6.0 + 1e-6));
+    assert!(design.bands.iter().all(|band| band.gain_db >= -12.0 - 1e-6));
+}
+
+#[test]
+fn predicted_curve_matches_band_sum() {
+    let freqs = log_frequencies(20.0, 20_000.0, 120);
+    let bands = [
+        RoomBand {
+            frequency_hz: 100.0,
+            gain_db: -4.0,
+            q: 4.0,
+        },
+        RoomBand {
+            frequency_hz: 1_000.0,
+            gain_db: 2.0,
+            q: 1.0,
+        },
+    ];
+    let direct = predicted_correction_db(&bands, 48_000, &freqs).unwrap();
+    let manual: Vec<f64> = bands
+        .iter()
+        .flat_map(|band| {
+            let coeffs = BiquadCoeffs::new(
+                FilterKind::Peaking,
+                48_000.0,
+                band.frequency_hz as f32,
+                band.gain_db as f32,
+                band.q as f32,
+            );
+            freqs
+                .iter()
+                .map(move |hz| f64::from(coeffs.response_db(*hz as f32, 48_000.0)))
+        })
+        .collect();
+    let manual: Vec<f64> = freqs
+        .iter()
+        .enumerate()
+        .map(|(index, _)| manual[index] + manual[index + freqs.len()])
+        .collect();
+    for (a, b) in direct.iter().zip(manual.iter()) {
+        assert!((a - b).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn invalid_requests_return_errors() {
+    let freqs = log_frequencies(20.0, 20_000.0, 100);
+    let values = vec![0.0; 100];
+    let request = DesignRequest::new(&freqs, &values[..99], &values, 48_000);
+    assert!(design_filter(&request).is_err());
+    let request = DesignRequest::new(&freqs, &values, &values, 0);
+    assert!(design_filter(&request).is_err());
+    let empty: [f64; 0] = [];
+    let request = DesignRequest::new(&empty, &empty, &empty, 48_000);
+    assert!(design_filter(&request).is_err());
+    let mut bad_freqs = freqs.clone();
+    bad_freqs.swap(0, 1);
+    let request = DesignRequest::new(&bad_freqs, &values, &values, 48_000);
+    assert!(design_filter(&request).is_err());
+    let mut bad_values = values.clone();
+    bad_values[0] = f64::NAN;
+    let request = DesignRequest::new(&freqs, &bad_values, &values, 48_000);
+    assert!(design_filter(&request).is_err());
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn peaking_bands_are_always_stable(
+        frequency in 20.0f64..20_000.0,
+        gain in -12.0f64..6.0,
+        q in 0.1f64..18.0,
+        rate in prop::sample::select(vec![44_100u32, 48_000, 96_000]),
+    ) {
+        let band = RoomBand { frequency_hz: frequency.min(rate as f64 * 0.45), gain_db: gain, q };
+        prop_assert!(band_poles_inside_unit_circle(&band, rate));
+    }
+
+    #[test]
+    fn design_never_panics_on_random_curves(
+        values in prop::collection::vec(-40.0f64..40.0, 48..64),
+    ) {
+        let freqs = log_frequencies(20.0, 20_000.0, values.len());
+        let target: Vec<f64> = vec![0.0; values.len()];
+        let request = DesignRequest::new(&freqs, &values, &target, 48_000);
+        let _ = design_filter(&request);
+    }
+}
