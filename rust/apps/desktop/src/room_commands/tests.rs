@@ -5,6 +5,7 @@ mod catalog_import;
 mod design;
 mod encoding;
 mod export;
+mod import;
 mod saving;
 mod spectrum;
 
