@@ -197,3 +197,7 @@ mod tests {
         assert_eq!(next_power_of_two(1025), 2048);
     }
 }
+
+#[cfg(test)]
+#[path = "fft/tests/checks.rs"]
+mod checks;
