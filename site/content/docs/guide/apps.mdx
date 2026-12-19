@@ -1,0 +1,132 @@
+---
+title: Apps
+description: Set a level or mute for each app, pin or hide apps, exclude apps from Correction and read the activity bar.
+---
+
+The Apps page sets a level or a mute for each app that plays sound, without touching the master volume. Each app's level and mute apply on top of the master. Apps you exclude skip Correction.
+
+<Clip name="apps" caption="On Apps, drag an app's level, press Mute on the app, then open Exclusions to see the apps that skip Correction." />
+
+The page lists every app that is playing, every pinned app, and every app with a saved level or mute. The list is sorted by name, updates while you work and has no fixed limit.
+
+## Platform limits
+
+Each platform applies app levels in its own way. The page tells you when a control is not available.
+
+| | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Highest app level | 200 % | 150 % | 100 % |
+| How levels apply | Core Audio tap in Neutrafi | PipeWire or PulseAudio, through the system mixer | Windows audio session volume |
+| Activity bar | Apps with their own level, mute or ducking role | Hidden | Every playing app |
+| Exclusions | Available | Not available on this platform | Not available on this platform |
+| Ducking | Available | Not available | Not available |
+
+On Windows, the session volume also changes the app outside Neutrafi, so per-app levels are coarse. On Linux the system mixer applies a boost above 100 % itself, without Neutrafi's limiter.
+
+When Correction is off, saved levels wait and apply when you turn it on. When System Audio Recording is not allowed on macOS, the page pauses per-app levels. The master volume keeps working. See [Privacy](/docs/guide/privacy#permissions-by-platform).
+
+## Set an app's level
+
+<Steps>
+
+<Step>
+
+**Open Apps.** Open the <Ui>Apps</Ui> tab and keep the <Ui>Levels</Ui> view selected.
+
+</Step>
+
+<Step>
+
+**Change the level.** Drag the slider in the app's row, labelled with the app's name and <Ui>level</Ui>. The row shows the percentage. A value above 100 % boosts the app and is available only where the platform allows it.
+
+</Step>
+
+<Step>
+
+**Return to 100 %.** Open the app's actions button, which sits at the end of its row, and choose <Ui>Remove app level</Ui>. The app returns to 100 % and stays in the list while it plays or is pinned.
+
+</Step>
+
+</Steps>
+
+## Mute an app
+
+<Steps>
+
+<Step>
+
+**Press the app's mute button.** Each row has a mute button named with the app's name, such as <Ui>Mute Spotify</Ui>. The button shows the muted state, and its name changes to <Ui>Unmute Spotify</Ui> while the app is muted.
+
+</Step>
+
+<Step>
+
+**Check the row.** A muted app keeps its level. Unmute it to hear it again at the same level.
+
+</Step>
+
+</Steps>
+
+## Pin, hide or add an app
+
+<Steps>
+
+<Step>
+
+**Pin an app.** Open the app's actions button and choose <Ui>Pin to the list</Ui>. A pinned app stays in the list when it is not playing. Choose <Ui>Unpin</Ui> to remove the pin.
+
+</Step>
+
+<Step>
+
+**Hide an app.** Open the same menu and choose <Ui>Hide from the list</Ui>. A hidden app leaves the list, but its saved level still applies.
+
+</Step>
+
+<Step>
+
+**See hidden apps.** Press the count of hidden apps, such as <Ui>1 hidden</Ui>, above the list. Press <Ui>Show again</Ui> beside an app to bring it back.
+
+</Step>
+
+<Step>
+
+**Add an app that is not playing.** Press <Ui>Add app</Ui>, then pick a running app or type its identifier under <Ui>Or enter an identifier</Ui>. Identifiers are case-sensitive and 1 to 256 characters. Adding an app pins it.
+
+</Step>
+
+</Steps>
+
+## Exclude an app from Correction
+
+Excluded apps keep their original output path. Neutrafi does not apply Correction, EQ or a per-app level to them. Use exclusions for a DAW or a tool that must hear the unprocessed signal. Exclusions are available on macOS only.
+
+<Steps>
+
+<Step>
+
+**Open Exclusions.** Choose <Ui>Exclusions</Ui> at the top of the Apps page.
+
+</Step>
+
+<Step>
+
+**Add the app.** Type its identifier under <Ui>Add by identifier</Ui> and press <Ui>Exclude</Ui>. A running app is excluded at once. An app that is not running is excluded when it next starts.
+
+</Step>
+
+<Step>
+
+**Remove the exclusion.** Press <Ui>Remove</Ui> beside the app in <Ui>Excluded apps</Ui> and confirm. Its audio is processed again. Restart playback if you do not hear a change.
+
+</Step>
+
+</Steps>
+
+## The activity bar
+
+Each row can show a thin activity bar. It rises with the app's sound. On macOS it appears only for apps with their own level, mute or ducking role. On Windows it appears for every playing app. Linux hides it. An app with no sound yet shows <Ui>Waiting for audio</Ui>.
+
+## Ducking
+
+<Ui>Duck other apps</Ui> lowers everything else while a call app such as Zoom or FaceTime talks. <Ui>Duck level</Ui> sets how far the other apps are lowered. Ducking needs per-app peaks. Where the platform cannot report them, the control is disabled and says why.
