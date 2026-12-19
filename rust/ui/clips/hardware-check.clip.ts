@@ -18,7 +18,9 @@ test('hardware-check', async ({ page }) => {
     await page.waitForTimeout(300)
     await zoomOut(page)
 
-    const dropouts = page.getByRole('heading', { name: 'Dropouts since launch' }).locator('xpath=../..')
+    const dropouts = page
+      .getByRole('heading', { name: 'Dropouts since launch' })
+      .locator('xpath=../..')
     await zoomTo(page, dropouts, { scale: 1.5, ms: 600 })
     await glide(page, dropouts)
     await page.waitForTimeout(500)
