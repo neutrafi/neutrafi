@@ -136,6 +136,29 @@ pub struct PlaybackPlan {
 }
 
 impl PlaybackPlan {
+    /// Every timeline the shim reads must hold exactly `total_frames` samples,
+    /// or the shim reads past the end of the buffer.
+    #[cfg(any(target_os = "macos", test))]
+    fn check_lengths(&self) -> Result<(), MeasureError> {
+        if self.playback.len() != self.total_frames {
+            return Err(MeasureError::InvalidConfig(format!(
+                "playback length {} differs from the planned {} frames",
+                self.playback.len(),
+                self.total_frames
+            )));
+        }
+        if self
+            .second_playback
+            .as_ref()
+            .is_some_and(|second| second.len() != self.total_frames)
+        {
+            return Err(MeasureError::InvalidConfig(
+                "second timeline length differs from the first".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
     fn build(config: &SweepPlaybackConfig, sweep: &Sweep) -> Result<Self, MeasureError> {
         let sample_rate = config.sample_rate;
         let marked = config
@@ -607,15 +630,7 @@ impl PlaybackBackend for MacPlaybackBackend {
         self.stop();
         self.output_uid = std::ffi::CString::new(plan.output_uid.as_str())
             .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".to_string()))?;
-        if plan
-            .second_playback
-            .as_ref()
-            .is_some_and(|second| second.len() != plan.total_frames)
-        {
-            return Err(MeasureError::InvalidConfig(
-                "second timeline length differs from the first".to_string(),
-            ));
-        }
+        plan.check_lengths()?;
         let request = FfiPlaybackRequest {
             output_uid: self.output_uid.as_ptr(),
             output_channel: plan.output_channel,
@@ -778,6 +793,28 @@ mod tests {
             tail_s: 0.05,
             timing_marks: false,
         }
+    }
+
+    #[test]
+    fn plan_lengths_must_match_the_frame_count_the_shim_reads() {
+        let sweep = Sweep::new(config().sweep_spec).unwrap();
+        let mut plan = PlaybackPlan::build(&config(), &sweep).unwrap();
+        assert!(plan.check_lengths().is_ok());
+
+        plan.playback.pop();
+        assert!(matches!(
+            plan.check_lengths(),
+            Err(MeasureError::InvalidConfig(_))
+        ));
+        plan.playback.push(0.0);
+
+        plan.second_playback = Some(vec![0.0; plan.total_frames - 1]);
+        assert!(matches!(
+            plan.check_lengths(),
+            Err(MeasureError::InvalidConfig(_))
+        ));
+        plan.second_playback = Some(vec![0.0; plan.total_frames]);
+        assert!(plan.check_lengths().is_ok());
     }
 
     #[test]
