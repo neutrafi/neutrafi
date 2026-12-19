@@ -78,3 +78,5 @@ pub(super) fn hotkey_diff_registers_only_what_changed() {
     assert_eq!(diff.add, vec!["Ctrl+Alt+M", "Ctrl+Alt+V"]);
     assert!(!diff.add.contains(&"Ctrl+Alt+O".to_string()));
 }
+mod hotkeys_errors;
+mod keys_mapping;
