@@ -48,6 +48,10 @@ interface VolumeKeysConfig {
   enabled: boolean
 }
 
+interface EqConfig {
+  online_search: boolean
+}
+
 interface RemoteConfig {
   enabled: boolean
 }
@@ -73,6 +77,7 @@ export interface UserConfig {
   outputs: OutputsConfig
   volume_keys: VolumeKeysConfig
   remote: RemoteConfig
+  eq: EqConfig
   apps: AppsConfig
   hud: HudConfig
   window: WindowConfig
@@ -121,6 +126,7 @@ export function defaultUserConfig(): UserConfig {
     },
     volume_keys: { enabled: true },
     remote: { enabled: false },
+    eq: { online_search: false },
     apps: {
       ducking: true,
       duck_level: 35,

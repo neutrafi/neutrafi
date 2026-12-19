@@ -56,6 +56,10 @@ enabled = true
 # Start Remote with the app and reopen the local-network port.
 enabled = false
 
+[eq]
+# Search online for headphone EQ files. Off by default. Only sources that have given permission can be searched.
+online_search = false
+
 [apps]
 ducking = true
 # Duck level, 0 to 100.

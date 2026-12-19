@@ -188,6 +188,12 @@ pub struct RemoteConfig {
     pub enabled: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EqConfig {
+    pub online_search: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DiagnosticsConfig {
@@ -211,6 +217,7 @@ pub struct UserConfig {
     pub outputs: OutputsConfig,
     pub volume_keys: VolumeKeysConfig,
     pub remote: RemoteConfig,
+    pub eq: EqConfig,
     pub apps: AppsConfig,
     pub hud: HudConfig,
     pub window: WindowConfig,
@@ -241,6 +248,9 @@ defaults!(OutputsConfig {
 });
 defaults!(VolumeKeysConfig { enabled: true });
 defaults!(RemoteConfig { enabled: false });
+defaults!(EqConfig {
+    online_search: false
+});
 defaults!(AppsConfig {
     ducking: true,
     duck_level: 35,
@@ -264,6 +274,7 @@ defaults!(UserConfig {
     outputs: OutputsConfig::default(),
     volume_keys: VolumeKeysConfig::default(),
     remote: RemoteConfig::default(),
+    eq: EqConfig::default(),
     apps: AppsConfig::default(),
     hud: HudConfig::default(),
     window: WindowConfig::default(),
