@@ -1,0 +1,263 @@
+//! Accepting and deconvolving phone captures for the active survey.
+
+#[allow(clippy::wildcard_imports)]
+use super::*;
+
+impl ActiveSurvey {
+    /// The phone has started recording the requested capture: play the sweep.
+    /// Returns the sweep, whether the live correction stays on, and the flag
+    /// that stops it.
+    ///
+    /// Idempotent while playback/upload is already in flight, so a retried
+    /// `capture_ready` does not start a second sweep.
+    pub(super) fn capture_ready(
+        &mut self,
+        survey_id: &str,
+        point_id: &str,
+    ) -> Result<Option<(SweepSettings, bool, SweepStop)>, BackendError> {
+        if survey_id != self.survey_id || self.completed {
+            return Err(BackendError::survey_not_active());
+        }
+        let Some(pending) = self
+            .pending
+            .as_mut()
+            .filter(|pending| pending.request_id == point_id)
+        else {
+            return Err(BackendError::capture_rejected(
+                "The desktop is not waiting for that capture.",
+            ));
+        };
+        if matches!(
+            pending.phase,
+            CapturePhase::Playing | CapturePhase::Uploading
+        ) {
+            return Ok(None);
+        }
+        pending.phase = CapturePhase::Playing;
+        if let Some(sink) = &self.event_sink {
+            sink(SurveyEvent::SweepStarted {
+                survey_id: self.survey_id.clone(),
+                point_id: pending.ask.point_id.clone(),
+                duration_ms: pending.sweep.capture_duration_ms(),
+            });
+        }
+        Ok(Some((
+            pending.sweep.clone(),
+            pending.ask.keep_live_processing,
+            pending.stop.clone(),
+        )))
+    }
+
+    /// Playback worker result: wait for the upload, or fail the request.
+    pub(super) fn playback_finished(
+        &mut self,
+        point_id: &str,
+        result: Result<PlaybackReport, String>,
+    ) {
+        let matches = self
+            .pending
+            .as_ref()
+            .is_some_and(|pending| pending.request_id == point_id);
+        if !matches {
+            return;
+        }
+        match result {
+            Ok(_) => {
+                if let Some(pending) = self.pending.as_mut() {
+                    pending.phase = CapturePhase::Uploading;
+                }
+            }
+            Err(message) => {
+                // The recording would hold no sweep, so the upload is not awaited.
+                self.cancel_pending(SurveyError::Playback(message));
+            }
+        }
+    }
+
+    /// Accept a complete, hash-verified phone capture for the pending request.
+    pub fn capture_complete(
+        &mut self,
+        capture: CapturedPoint,
+    ) -> Result<CaptureOutcome, BackendError> {
+        if capture.survey_id != self.survey_id || self.completed {
+            return Err(BackendError::survey_not_active());
+        }
+        let pending = match self.pending.take() {
+            Some(pending) if pending.request_id == capture.point_id => pending,
+            other => {
+                self.pending = other;
+                return Err(BackendError::capture_rejected(
+                    "The desktop is not waiting for that capture.",
+                ));
+            }
+        };
+        match self.ingest(&pending, &capture) {
+            Ok((result, done)) => {
+                if let Some(sink) = &self.event_sink {
+                    sink(SurveyEvent::CaptureReceived {
+                        survey_id: self.survey_id.clone(),
+                        point_id: pending.ask.point_id.clone(),
+                        channel: pending.ask.channel,
+                        snr_db: done.summary.snr_db,
+                    });
+                }
+                pending.finish(Ok(done));
+                Ok(CaptureOutcome {
+                    result,
+                    guidance: None,
+                    capture_request: None,
+                    ended: None,
+                })
+            }
+            Err(error) => {
+                pending.finish(Err(SurveyError::CaptureFailed(error.message.clone())));
+                Err(error)
+            }
+        }
+    }
+
+    /// Deconvolve, correct drift and store one recording.
+    pub(super) fn ingest(
+        &self,
+        pending: &PendingCapture,
+        capture: &CapturedPoint,
+    ) -> Result<(CaptureResult, PhoneCaptureDone), BackendError> {
+        if capture.sample_rate_hz != CAPTURE_SAMPLE_RATE_HZ {
+            return Err(BackendError::capture_rejected(
+                "The capture must be 48 kHz mono audio.",
+            ));
+        }
+        if capture.samples.is_empty() {
+            return Err(BackendError::capture_rejected(
+                "The capture arrived with no audio samples.",
+            ));
+        }
+        if capture.samples.iter().any(|sample| !sample.is_finite()) {
+            return Err(BackendError::capture_rejected(
+                "The capture contained a non-finite sample.",
+            ));
+        }
+        let peak = capture
+            .samples
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let clipped = peak >= CLIP_LEVEL;
+        let peak_dbfs = 20.0 * f64::from(peak).max(1e-12).log10();
+
+        let recording: Vec<f64> = capture
+            .samples
+            .iter()
+            .map(|sample| f64::from(*sample))
+            .collect();
+        let sweep = Sweep::new(pending.sweep.spec()).map_err(|error| {
+            BackendError::capture_rejected(format!("Sweep setup failed: {error}."))
+        })?;
+        let deconvolution = sweep.deconvolve(&recording).map_err(|error| {
+            BackendError::capture_rejected(format!(
+                "The phone capture could not be deconvolved: {error}."
+            ))
+        })?;
+        let located = locate_response(deconvolution.aligned(), CAPTURE_SAMPLE_RATE_HZ)
+            .map_err(BackendError::capture_rejected)?;
+        // Timing marks around the sweep give the phone's clock drift; undo it
+        // and measure again. Without marks, fall back to the sweep estimate.
+        let marked = nf_room::timing::marked_sweep(&sweep);
+        let corrected = nf_room::timing::mark_drift(
+            &recording,
+            &marked,
+            located.peak_delay_samples,
+            CAPTURE_SAMPLE_RATE_HZ,
+        )
+        .and_then(|found| {
+            let resampled = nf_room::timing::undo_clock_drift(&recording, found.ppm)?;
+            let deconvolution = sweep.deconvolve(&resampled).ok()?;
+            let located = locate_response(deconvolution.aligned(), CAPTURE_SAMPLE_RATE_HZ).ok()?;
+            let nominal = (marked.mark_starts[1] - marked.mark_starts[0]) as f64;
+            Some((
+                located,
+                CaptureDrift {
+                    ppm: found.ppm,
+                    measured_span_samples: nominal * found.clock_ratio,
+                    nominal_span_samples: nominal,
+                },
+            ))
+        });
+        let drift_corrected = corrected.is_some();
+        let (located, drift) = match corrected {
+            Some((located, drift)) => (located, Some(drift)),
+            None => {
+                let drift = estimate_capture_drift(
+                    &recording,
+                    &sweep,
+                    located.peak_delay_samples,
+                    CAPTURE_SAMPLE_RATE_HZ,
+                );
+                (located, drift)
+            }
+        };
+        let ir = located.ir.clone();
+        let drift_ppm = drift.map(|drift| drift.ppm);
+        let drift_ms = drift.map(|drift| drift.drift_ms(pending.sweep.duration_s));
+        // A drift the marks corrected no longer costs timing or phase.
+        let warning = drift
+            .filter(|drift| !drift_corrected && drift.is_high())
+            .map(|drift| {
+                format!(
+                    "Clock drift {:.0} ppm is above the {:.0} ppm threshold; timing and phase may be less accurate.",
+                    drift.ppm, DRIFT_WARN_PPM
+                )
+            });
+        let sink = self
+            .capture_sink
+            .as_ref()
+            .ok_or_else(|| BackendError::internal("The desktop cannot store captures."))?;
+        let summary = sink(PhoneCapture {
+            survey_id: &pending.ask.draft_id,
+            point_id: &pending.ask.point_id,
+            label: &pending.ask.label,
+            channel: pending.ask.channel,
+            samples: &ir,
+            clipped,
+            sweep: &pending.sweep,
+            drift_ppm,
+            warning: warning.clone(),
+            upload_sha256: &capture.sha256,
+            captured_at_ms: unix_ms(),
+        })
+        .map_err(BackendError::internal)?;
+        let analysis = analyze(&ir, CAPTURE_SAMPLE_RATE_HZ).ok();
+        let radius_m = self.guidance().uncertainty.radius_m;
+        let result = CaptureResult {
+            survey_id: self.survey_id.clone(),
+            point_id: capture.point_id.clone(),
+            accepted: true,
+            reason: None,
+            warning: warning.clone(),
+            metrics: CaptureMetrics {
+                snr_db: summary.snr_db.unwrap_or(40.0).clamp(0.0, 120.0),
+                drift_ms: drift_ms.unwrap_or(0.0),
+                drift_ppm,
+                position_uncertainty_m: radius_m,
+            },
+            // Positions guide only; a capture never changes them.
+            uncertainty: UncertaintyDelta {
+                before_radius_m: radius_m,
+                after_radius_m: radius_m,
+                improved_pct: 0.0,
+            },
+            response_preview: response_preview(analysis.as_ref().map(|a| &a.magnitude)),
+        };
+        let done = PhoneCaptureDone {
+            band_snr: nf_room::band_snr(&ir, CAPTURE_SAMPLE_RATE_HZ),
+            summary,
+            peak_dbfs,
+            clipped,
+            too_quiet: peak_dbfs < MIN_PEAK_DBFS,
+            drift_ppm,
+            drift_ms,
+            onset_delay_samples: located.peak_delay_samples,
+            warning,
+        };
+        Ok((result, done))
+    }
+}
