@@ -403,3 +403,6 @@ pub(super) struct RasterTexture {
     pub(super) height: usize,
     pub(super) pixels: Vec<Color32>,
 }
+
+#[cfg(test)]
+mod graph;
