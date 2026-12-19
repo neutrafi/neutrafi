@@ -167,3 +167,6 @@ impl MeterState {
         self.clipped.store(false, Ordering::Relaxed);
     }
 }
+
+#[cfg(test)]
+mod tests;
