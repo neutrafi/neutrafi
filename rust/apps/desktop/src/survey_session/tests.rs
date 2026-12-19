@@ -2,6 +2,8 @@ use super::*;
 
 use std::sync::atomic::AtomicUsize;
 
+mod sweep_settings;
+
 #[test]
 fn sweep_settings_request_the_protocol_duration() {
     let sweep = SweepSettings::default();
