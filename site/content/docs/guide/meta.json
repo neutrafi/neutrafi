@@ -4,17 +4,21 @@
   "pages": [
     "index",
     "install",
+    "first-launch",
     "cli",
     "measure-your-room",
     "headphones",
     "eq",
     "profiles",
+    "apps",
+    "settings",
     "config-file",
     "shortcuts",
     "plugin",
     "phone",
     "privacy",
     "---Help---",
+    "hardware-check",
     "troubleshooting",
     "glossary"
   ]
