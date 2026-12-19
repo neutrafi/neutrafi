@@ -11,8 +11,14 @@ const initialAudio: AudioStatus = {
   message: 'Preview only',
 }
 
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
 export function useEq() {
   const [snapshot, setSnapshot] = useState<UiState>(defaultUiState)
+  /** Set when the saved EQ could not be read; the editor must not be used then. */
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [audio, setAudio] = useState<AudioStatus>(initialAudio)
   const [toast, setToast] = useState<ToastMessage>({ text: 'Loading…', tone: 'muted' })
   const [busy, setBusy] = useState(false)
@@ -35,6 +41,7 @@ export function useEq() {
       const state = await api.getState()
       setSnapshot(state)
       settingsRef.current = state.settings
+      setLoadError(null)
       try {
         const status = await api.audioStatus()
         setAudio(status)
@@ -47,7 +54,7 @@ export function useEq() {
         tone: 'muted',
       })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setLoadError(messageOf(error))
     }
   }, [])
 
@@ -73,12 +80,12 @@ export function useEq() {
       setSnapshot(state)
       settingsRef.current = state.settings
       setToast({
-        text: audioRef.current.running ? 'Applied — click Apply live to hear it.' : 'Applied',
+        text: 'Applied',
         tone: 'good',
       })
     } catch (error) {
       if (requestGeneration !== generation.current) return
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
     }
   }, [])
 
@@ -228,7 +235,7 @@ export function useEq() {
       settingsRef.current = state.settings
       setToast({ text: 'Equalizer APO config applied.', tone: 'good' })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
       throw error
     }
   }, [])
@@ -238,7 +245,7 @@ export function useEq() {
     try {
       return await api.exportApo()
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
       return ''
     }
   }, [flush])
@@ -256,7 +263,7 @@ export function useEq() {
       settingsRef.current = state.settings
       setToast({ text: 'Reset to flat.', tone: 'good' })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
     }
   }, [])
 
@@ -274,7 +281,7 @@ export function useEq() {
       settingsRef.current = state.settings
       setToast({ text: message, tone: 'good' })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
       throw error
     }
   }, [])
@@ -310,7 +317,7 @@ export function useEq() {
         tone: status.running ? 'good' : 'muted',
       })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -325,7 +332,7 @@ export function useEq() {
       audioRef.current = status
       setToast({ text: 'EQ updated.', tone: 'good' })
     } catch (error) {
-      setToast({ text: String(error), tone: 'error' })
+      setToast({ text: messageOf(error), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -343,6 +350,7 @@ export function useEq() {
     audio,
     toast,
     busy,
+    loadError,
     isTauri: api.isTauri,
     setEnabled,
     setPreamp,

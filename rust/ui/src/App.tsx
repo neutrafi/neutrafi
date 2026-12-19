@@ -406,6 +406,8 @@ function MainShell({
           onLoadSettings={eq.replaceSettings}
           onAudition={eq.audition}
           onSaveHeadphoneProfile={onSaveHeadphoneProfile}
+          eqLoadError={eq.loadError}
+          onRetryEqLoad={() => void eq.refresh()}
         />
       )}
       {activeTab === 'calibrate' && (

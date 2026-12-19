@@ -23,6 +23,9 @@ type SoundPageProps = Omit<EqWorkspaceProps, 'targetPreset' | 'onTarget'> & {
   /** The active profile; a room profile gets the room target library. */
   activeProfile?: Profile | null
   onRoomProfile?: (profile: Profile) => void
+  /** Why the saved EQ could not be read; the EQ editor is not shown then. */
+  eqLoadError?: string | null
+  onRetryEqLoad?: () => void
 }
 
 export function SoundPage({
@@ -40,6 +43,8 @@ export function SoundPage({
   onSaveTarget,
   activeProfile,
   onRoomProfile,
+  eqLoadError,
+  onRetryEqLoad,
   ...workspace
 }: SoundPageProps) {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
@@ -88,7 +93,19 @@ export function SoundPage({
         </div>
       </div>
 
-      {view === 'eq' ? (
+      {view === 'eq' && eqLoadError ? (
+        <section
+          role="alert"
+          className="nf-card mt-5 flex flex-col gap-3 p-5"
+          data-testid="eq-load-error"
+        >
+          <p className="text-[14px] font-semibold">Your EQ could not be loaded.</p>
+          <p className="text-[12px] text-[var(--nf-color-text-secondary)]">{eqLoadError}</p>
+          <div>
+            <Button onClick={() => onRetryEqLoad?.()}>Retry</Button>
+          </div>
+        </section>
+      ) : view === 'eq' ? (
         <EqWorkspace
           snapshot={snapshot}
           busy={busy}
