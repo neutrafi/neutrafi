@@ -14,6 +14,7 @@ mod diagnostics_commands;
 mod eq_library_commands;
 mod glass;
 mod host_commands;
+mod issue_link;
 mod launch_at_login;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod live_chain;
@@ -28,6 +29,7 @@ mod plugin_ipc;
 mod profile_store;
 mod redact;
 mod remote_commands;
+mod report_bundle;
 mod room_commands;
 mod shortcuts;
 #[cfg(target_os = "windows")]
@@ -956,6 +958,8 @@ fn run_gui(hidden: bool) {
             diagnostics_commands::diagnostics_phone_link,
             diagnostics_commands::diagnostics_report_path,
             diagnostics_commands::diagnostics_export_report,
+            diagnostics_commands::diagnostics_report_link,
+            diagnostics_commands::diagnostics_pending_crash,
             device_commands::outputs_state,
             device_commands::outputs_select_device,
             device_commands::outputs_set_default_profile,

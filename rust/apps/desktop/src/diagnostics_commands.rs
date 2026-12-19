@@ -18,8 +18,11 @@
 
 use crate::capture_store::{CaptureChannel, CaptureStore, NewCapture};
 use crate::device_commands;
+use crate::issue_link;
+use crate::logging;
 use crate::redact::Redactor;
 use crate::remote_commands::{self, RemoteStatus};
+use crate::report_bundle;
 use crate::{AppState, CommandError};
 use nf_devices::{AudioDevice, AudioProcess, DeviceBackend, DeviceKind};
 use serde::{Deserialize, Serialize};
@@ -1271,8 +1274,10 @@ pub struct AppInfo {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfo {
+    /// `macOS`, `Linux` or `Windows`.
     pub platform: String,
-    pub macos_version: String,
+    /// `15.4` on macOS, the PRETTY_NAME on Linux, `11 24H2 (build 26100)` on Windows.
+    pub os_version: String,
     pub arch: String,
 }
 
@@ -1387,18 +1392,25 @@ fn status_label(status: &str) -> &'static str {
 
 pub(crate) fn render_markdown(report: &Report) -> String {
     let mut out = String::new();
-    out.push_str("# Neutrafi hardware check\n\n");
+    if report.checks.is_empty() {
+        out.push_str("# Neutrafi report\n\n");
+    } else {
+        out.push_str("# Neutrafi hardware check\n\n");
+    }
     out.push_str(&format!("- Generated: {}\n", report.generated_at));
     out.push_str(&format!(
         "- App: {} {}\n",
         report.app.name, report.app.version
     ));
     out.push_str(&format!(
-        "- macOS: {} ({})\n",
-        report.system.macos_version, report.system.arch
+        "- OS: {} {}, {}\n",
+        report.system.platform, report.system.os_version, report.system.arch
     ));
     out.push_str(&format!("- Overall: {}\n\n", report.overall));
     out.push_str("Local report. Nothing was uploaded. The home folder appears as `~`.\n");
+    if report.checks.is_empty() {
+        out.push_str("\nNo hardware check was run before this report was saved.\n");
+    }
     for check in &report.checks {
         out.push_str(&format!(
             "\n## {} - {}\n\n",
@@ -1469,10 +1481,10 @@ fn unix_millis() -> u64 {
         .unwrap_or_default()
 }
 
-/// Turn the user's path into a base name for `<base>.md` and `<base>.json`.
-/// `~/` expands to the home folder; the path must be absolute and its parent
-/// folder must already exist.
-pub(crate) fn resolve_report_base(path: &str, home: Option<&str>) -> Result<PathBuf, CommandError> {
+/// Turn the user's path into the zip file to write. `~/` expands to the home
+/// folder; the path must be absolute, must not climb with `..`, and its folder
+/// must already exist. A missing `.zip` extension is added.
+pub(crate) fn resolve_bundle_path(path: &str, home: Option<&str>) -> Result<PathBuf, CommandError> {
     let trimmed = path.trim();
     let expanded = match (trimmed.strip_prefix("~/"), home) {
         (Some(rest), Some(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
@@ -1484,15 +1496,15 @@ pub(crate) fn resolve_report_base(path: &str, home: Option<&str>) -> Result<Path
         }
         _ => trimmed.to_string(),
     };
-    let mut base = PathBuf::from(&expanded);
-    if !base.is_absolute() {
+    let mut file = PathBuf::from(&expanded);
+    if !file.is_absolute() {
         return Err(CommandError::new(
             "report.path",
-            "Enter an absolute path, for example ~/Documents/hardware-check.",
+            "Enter an absolute path, for example ~/Documents/Neutrafi-report.zip.",
         ));
     }
     // The report stays in the folder the user picked; `..` could climb out.
-    if base
+    if file
         .components()
         .any(|part| matches!(part, std::path::Component::ParentDir))
     {
@@ -1501,39 +1513,139 @@ pub(crate) fn resolve_report_base(path: &str, home: Option<&str>) -> Result<Path
             "The report path cannot contain .. parts.",
         ));
     }
-    let lower = expanded.to_ascii_lowercase();
-    if lower.ends_with(".md") || lower.ends_with(".json") {
-        base.set_extension("");
+    if !expanded.to_ascii_lowercase().ends_with(".zip") {
+        file = PathBuf::from(format!("{expanded}.zip"));
     }
-    let name_ok = base
+    let name_ok = file
         .file_name()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| !name.trim().is_empty());
-    let parent_ok = base.parent().is_some_and(|parent| parent.is_dir());
+        .is_some_and(|name| name.len() > ".zip".len());
+    let parent_ok = file.parent().is_some_and(|parent| parent.is_dir());
     if !name_ok || !parent_ok {
         return Err(CommandError::new(
             "report.path",
             "The folder for the report must exist, and the file needs a name.",
         ));
     }
-    Ok(base)
+    Ok(file)
+}
+
+/// The OS family, version and architecture the report describes.
+pub(crate) fn system_info() -> SystemInfo {
+    let (platform, os_version) = os_details();
+    SystemInfo {
+        platform: platform.to_string(),
+        os_version,
+        arch: std::env::consts::ARCH.to_string(),
+    }
 }
 
 #[cfg(target_os = "macos")]
-fn macos_version() -> String {
-    std::process::Command::new("/usr/bin/sw_vers")
+fn os_details() -> (&'static str, String) {
+    let version = std::process::Command::new("/usr/bin/sw_vers")
         .arg("-productVersion")
         .output()
         .ok()
         .filter(|output| output.status.success())
         .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
         .filter(|version| !version.is_empty())
-        .unwrap_or_else(|| "unknown".to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    ("macOS", version)
 }
 
-#[cfg(not(target_os = "macos"))]
-fn macos_version() -> String {
-    "not macOS".to_string()
+#[cfg(windows)]
+fn os_details() -> (&'static str, String) {
+    ("Windows", windows_version())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn os_details() -> (&'static str, String) {
+    let text = fs::read_to_string("/etc/os-release").unwrap_or_default();
+    (
+        "Linux",
+        parse_os_release(&text).unwrap_or_else(|| "unknown".to_string()),
+    )
+}
+
+/// The `PRETTY_NAME` of an os-release file, else `NAME` and `VERSION_ID`.
+// Only the Linux branch of `os_details` calls this; the unit tests cover it everywhere.
+#[cfg_attr(any(target_os = "macos", windows), allow(dead_code))]
+pub(crate) fn parse_os_release(text: &str) -> Option<String> {
+    let value = |key: &str| {
+        text.lines().find_map(|line| {
+            let rest = line.strip_prefix(key)?.strip_prefix('=')?;
+            let unquoted = rest.trim().trim_matches(|c| c == '"' || c == '\'');
+            (!unquoted.is_empty()).then(|| unquoted.to_string())
+        })
+    };
+    value("PRETTY_NAME").or_else(|| match (value("NAME"), value("VERSION_ID")) {
+        (Some(name), Some(version)) => Some(format!("{name} {version}")),
+        (Some(name), None) => Some(name),
+        _ => None,
+    })
+}
+
+/// `11 24H2 (build 26100)` from the registry. Windows 11 starts at build 22000.
+#[cfg(windows)]
+fn windows_version() -> String {
+    use std::ptr::null_mut;
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let key: Vec<u16> = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    let read = |name: &str| -> Option<String> {
+        let value: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let mut len: u32 = 0;
+        // SAFETY: the key and value names are NUL-terminated; a null data
+        // pointer asks only for the size in bytes.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                null_mut(),
+                &mut len,
+            )
+        };
+        if status != 0 || len < 2 {
+            return None;
+        }
+        let mut buffer = vec![0u16; (len as usize).div_ceil(2)];
+        // SAFETY: the buffer holds `len` bytes, the size the first call reported.
+        let status = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                null_mut(),
+                buffer.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if status != 0 {
+            return None;
+        }
+        let text = String::from_utf16_lossy(&buffer);
+        let text = text.trim_end_matches('\0').trim().to_string();
+        (!text.is_empty()).then_some(text)
+    };
+    let build = read("CurrentBuild").unwrap_or_else(|| "unknown".to_string());
+    let release = read("DisplayVersion")
+        .or_else(|| read("ReleaseId"))
+        .unwrap_or_default();
+    let major = match build.parse::<u32>() {
+        Ok(number) if number >= 22_000 => "11",
+        _ => "10",
+    };
+    if release.is_empty() {
+        format!("{major} (build {build})")
+    } else {
+        format!("{major} {release} (build {build})")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -1542,7 +1654,7 @@ pub struct ReportPathSuggestion {
     pub path: String,
 }
 
-/// A suggested base path for the report: `~/Documents/Neutrafi-hardware-check-<stamp>`.
+/// A suggested zip path for the report: `~/Documents/Neutrafi-report-<stamp>.zip`.
 #[tauri::command]
 pub fn diagnostics_report_path() -> ReportPathSuggestion {
     let home = std::env::var("HOME").ok().filter(|value| !value.is_empty());
@@ -1563,7 +1675,7 @@ pub fn diagnostics_report_path() -> ReportPathSuggestion {
     let stamp = stamp.trim_end_matches('Z');
     ReportPathSuggestion {
         path: folder
-            .join(format!("Neutrafi-hardware-check-{stamp}"))
+            .join(format!("Neutrafi-report-{stamp}.zip"))
             .to_string_lossy()
             .into_owned(),
     }
@@ -1572,13 +1684,44 @@ pub fn diagnostics_report_path() -> ReportPathSuggestion {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportResult {
-    pub markdown_path: String,
-    pub json_path: String,
+    /// The zip file that was written.
+    pub path: String,
     pub overall: String,
+    /// Log files left out to keep the zip under GitHub's attachment limit.
+    pub left_out: Vec<String>,
 }
 
-/// Write the report as `<base>.md` and `<base>.json`. Everything in it passes
-/// through the redactor; the UI never sends identifiers it wants kept private.
+/// The report the bundle and the issue link describe. With no check run, a
+/// short report with app and system details only.
+pub(crate) fn current_report(
+    app: &AppHandle,
+    checks: &[CheckInput],
+    redactor: &Redactor,
+) -> Report {
+    let info = app.package_info();
+    let app_info = AppInfo {
+        name: info.name.clone(),
+        version: info.version.to_string(),
+    };
+    let generated_at = iso_utc(unix_secs());
+    let ran = checks
+        .iter()
+        .any(|check| normalize_status(&check.status) != "notRun");
+    if ran {
+        return build_report(checks, app_info, system_info(), redactor, generated_at);
+    }
+    Report {
+        schema: "neutrafi.report/1".to_string(),
+        generated_at,
+        app: app_info,
+        system: system_info(),
+        overall: "notRun".to_string(),
+        checks: Vec::new(),
+    }
+}
+
+/// Write the report bundle (`Neutrafi-report-<stamp>.zip`) to the chosen path:
+/// the report, logs, crash reports and system details. Nothing is uploaded.
 #[tauri::command]
 pub fn diagnostics_export_report(
     app: AppHandle,
@@ -1586,36 +1729,49 @@ pub fn diagnostics_export_report(
     checks: Vec<CheckInput>,
 ) -> Result<ExportResult, CommandError> {
     let redactor = Redactor::from_environment();
-    let base = resolve_report_base(&path, std::env::var("HOME").ok().as_deref())?;
-    let info = app.package_info();
-    let report = build_report(
-        &checks,
-        AppInfo {
-            name: info.name.clone(),
-            version: info.version.to_string(),
-        },
-        SystemInfo {
-            platform: "macOS".to_string(),
-            macos_version: macos_version(),
-            arch: std::env::consts::ARCH.to_string(),
-        },
-        &redactor,
-        iso_utc(unix_secs()),
-    );
+    let dest = resolve_bundle_path(&path, std::env::var("HOME").ok().as_deref())?;
+    let report = current_report(&app, &checks, &redactor);
     let markdown = render_markdown(&report);
     let json = serde_json::to_string_pretty(&report)
         .map_err(|error| CommandError::internal(error.to_string()))?;
-    let markdown_path = format!("{}.md", base.display());
-    let json_path = format!("{}.json", base.display());
-    fs::write(&markdown_path, markdown)
-        .map_err(|error| CommandError::new("io", format!("could not write the report: {error}")))?;
-    fs::write(&json_path, format!("{json}\n"))
-        .map_err(|error| CommandError::new("io", format!("could not write the report: {error}")))?;
+    let generated_at = report.generated_at.clone();
+    let parts = report_bundle::BundleParts {
+        report_markdown: &markdown,
+        report_json: &format!("{json}\n"),
+        app: &report.app.version,
+        os: &format!("{} {}", report.system.platform, report.system.os_version),
+        arch: &report.system.arch,
+        generated_at: &generated_at,
+    };
+    let outcome = report_bundle::write_bundle(
+        &dest,
+        &parts,
+        &logging::current_log_dir(),
+        &redactor,
+        report_bundle::MAX_BUNDLE_BYTES,
+    )
+    .map_err(|error| CommandError::new("io", format!("could not write the report: {error}")))?;
     Ok(ExportResult {
-        markdown_path,
-        json_path,
+        path: dest.display().to_string(),
         overall: report.overall,
+        left_out: outcome.left_out,
     })
+}
+
+/// The GitHub bug report link, prefilled from the redacted report. It carries
+/// the check table, never log lines.
+#[tauri::command]
+pub fn diagnostics_report_link(app: AppHandle, checks: Vec<CheckInput>) -> String {
+    let redactor = Redactor::from_environment();
+    let report = current_report(&app, &checks, &redactor);
+    issue_link::bug_report_url(&report)
+}
+
+/// The newest crash report in the log folder, by file name. The window asks
+/// once at start and shows its offer unless this file was already dealt with.
+#[tauri::command]
+pub fn diagnostics_pending_crash() -> Option<String> {
+    report_bundle::newest_crash_report(&logging::current_log_dir())
 }
 
 /// Details with identifiers and serials mixed in, for the sanitiser tests.
@@ -1666,7 +1822,7 @@ mod tests {
     fn system() -> SystemInfo {
         SystemInfo {
             platform: "macOS".to_string(),
-            macos_version: "15.4".to_string(),
+            os_version: "15.4".to_string(),
             arch: "aarch64".to_string(),
         }
     }
@@ -1764,19 +1920,55 @@ mod tests {
         assert!(markdown.contains("## Check sweep - PASS"));
         assert!(markdown.contains("User observation: I heard it"));
         assert!(markdown.contains("<details>"));
-        assert!(markdown.contains("macOS: 15.4 (aarch64)"));
+        assert!(markdown.contains("- OS: macOS 15.4, aarch64"));
     }
 
     #[test]
-    fn report_base_expands_home_and_drops_known_extensions() {
+    fn short_report_says_no_check_ran() {
+        let report = Report {
+            schema: "neutrafi.report/1".to_string(),
+            generated_at: "2026-12-19T10:00:00Z".to_string(),
+            app: AppInfo {
+                name: "neutrafi".to_string(),
+                version: "0.1.0".to_string(),
+            },
+            system: SystemInfo {
+                platform: "Linux".to_string(),
+                os_version: "Arch Linux".to_string(),
+                arch: "x86_64".to_string(),
+            },
+            overall: "notRun".to_string(),
+            checks: Vec::new(),
+        };
+        let markdown = render_markdown(&report);
+        assert!(markdown.starts_with("# Neutrafi report"));
+        assert!(markdown.contains("No hardware check was run"));
+        assert!(markdown.contains("- OS: Linux Arch Linux, x86_64"));
+    }
+
+    #[test]
+    fn os_release_prefers_pretty_name() {
+        let text = "NAME=\"Arch Linux\"\nPRETTY_NAME=\"Arch Linux\"\nID=arch\n";
+        assert_eq!(parse_os_release(text).as_deref(), Some("Arch Linux"));
+        let bare = "NAME=Ubuntu\nVERSION_ID=\"24.04\"\n";
+        assert_eq!(parse_os_release(bare).as_deref(), Some("Ubuntu 24.04"));
+        assert_eq!(parse_os_release("ID=x\n"), None);
+        assert_eq!(parse_os_release(""), None);
+    }
+
+    #[test]
+    fn bundle_path_gets_zip_and_refuses_bad_paths() {
         let temp = std::env::temp_dir();
         let temp_str = temp.to_string_lossy().into_owned();
-        let base = resolve_report_base(&format!("{temp_str}/report.md"), None).expect("base");
-        assert_eq!(base, temp.join("report"));
-        assert!(resolve_report_base("relative/report", None).is_err());
-        assert!(resolve_report_base("~/x", None).is_err());
-        assert!(resolve_report_base("/definitely/not/a/folder/report", None).is_err());
-        assert!(resolve_report_base(&format!("{temp_str}/../report.md"), None).is_err());
+        let zip = resolve_bundle_path(&format!("{temp_str}/report.zip"), None).expect("zip");
+        assert_eq!(zip, temp.join("report.zip"));
+        let added = resolve_bundle_path(&format!("{temp_str}/report"), None).expect("added");
+        assert_eq!(added, temp.join("report.zip"));
+        assert!(resolve_bundle_path("relative/report.zip", None).is_err());
+        assert!(resolve_bundle_path("~/x.zip", None).is_err());
+        assert!(resolve_bundle_path("/definitely/not/a/folder/report.zip", None).is_err());
+        assert!(resolve_bundle_path(&format!("{temp_str}/../report.zip"), None).is_err());
+        assert!(resolve_bundle_path(&format!("{temp_str}/.zip"), None).is_err());
     }
 
     #[test]
@@ -2125,6 +2317,7 @@ mod tests {
     fn report_path_suggestion_is_absolute_and_dated() {
         let suggestion = diagnostics_report_path();
         assert!(Path::new(&suggestion.path).is_absolute());
-        assert!(suggestion.path.contains("Neutrafi-hardware-check-"));
+        assert!(suggestion.path.contains("Neutrafi-report-"));
+        assert!(suggestion.path.ends_with(".zip"));
     }
 }

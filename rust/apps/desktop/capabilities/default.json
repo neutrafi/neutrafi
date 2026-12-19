@@ -106,6 +106,8 @@
     "allow-diagnostics-phone-link",
     "allow-diagnostics-report-path",
     "allow-diagnostics-export-report",
+    "allow-diagnostics-report-link",
+    "allow-diagnostics-pending-crash",
     "allow-outputs-state",
     "allow-outputs-select-device",
     "allow-outputs-set-default-profile",

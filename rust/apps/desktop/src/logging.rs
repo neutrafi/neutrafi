@@ -70,6 +70,11 @@ pub fn log_dir_from(env: &dyn Fn(&str) -> Option<String>) -> PathBuf {
     }
 }
 
+/// The log folder this process writes to, for the report bundle and crash offer.
+pub fn current_log_dir() -> PathBuf {
+    log_dir_from(&|key| std::env::var(key).ok())
+}
+
 /// Map `NEUTRAFI_LOG` values (`error` to `trace`, `off`) to a filter.
 pub fn parse_level(value: &str) -> Option<LevelFilter> {
     match value.trim().to_ascii_lowercase().as_str() {
