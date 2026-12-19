@@ -32,9 +32,14 @@ pub mod app_mix;
 mod app_taps;
 mod audio_callback;
 mod dropouts;
+mod exclusions;
 mod group;
 pub mod measurement;
 mod tap;
+mod watcher;
+
+#[cfg(test)]
+mod tests;
 
 pub use app_mix::MAX_APP_TAPS;
 pub use app_taps::{AppControls, AppLevel};
@@ -58,27 +63,22 @@ pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};
 use app_mix::{pass_main_only, AppMixShared, AppMixer, AudioBufferList, InputStream};
 use app_taps::TapPlan;
 use audio_callback::AudioCallbackGuard;
+use exclusions::{current_plan, note_applied, resolve_bundles, stage, APP_TAPS_DEGRADED};
+pub use exclusions::{
+    excluded_bundles, exclusions_supported, probe_tap_description, set_excluded_bundles,
+};
+use watcher::{process_list_changed, set_watcher_wake, spawn_watcher, wake_watcher};
 
-use std::collections::BTreeSet;
 use std::ffi::{c_char, c_void, CStr};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::thread::JoinHandle;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-/// True while the running session wanted app taps but runs without them.
-static APP_TAPS_DEGRADED: AtomicBool = AtomicBool::new(false);
-
-/// Bundle IDs the live tap should leave out of capture. Updated by the app
-/// commands; the running session wakes and rebuilds when this changes.
-static EXCLUSIONS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static WATCHER_WAKE: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 const LIVE_BUNDLE_MAX: usize = 256;
-const WATCHER_DEBOUNCE: Duration = Duration::from_millis(120);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -249,34 +249,6 @@ unsafe extern "C" {
     fn nf_live_process_listener_stop();
 }
 
-/// Snapshot of the saved exclusion list, normalised and sorted.
-pub fn excluded_bundles() -> Vec<String> {
-    lock(&EXCLUSIONS).clone()
-}
-
-/// Replace the saved exclusion list and wake a running session.
-pub fn set_excluded_bundles<I>(bundles: I)
-where
-    I: IntoIterator<Item = String>,
-{
-    let next: Vec<String> = bundles
-        .into_iter()
-        .map(|bundle| bundle.trim().to_lowercase())
-        .filter(|bundle| !bundle.is_empty())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let changed = {
-        let mut stored = lock(&EXCLUSIONS);
-        let changed = *stored != next;
-        *stored = next;
-        changed
-    };
-    if changed {
-        wake_watcher();
-    }
-}
-
 /// Replace the per-app levels and ducking settings. Gains, mute and ducking
 /// reach a running session immediately; a change to the set of apps that
 /// want their own tap wakes the session to rebuild.
@@ -296,51 +268,6 @@ pub fn take_app_peaks() -> Vec<(String, f32)> {
 /// so those apps play through the main tap without their level or mute.
 pub fn app_taps_degraded() -> bool {
     APP_TAPS_DEGRADED.load(Ordering::Relaxed)
-}
-
-fn note_applied(wanted: &TapPlan, applied: &TapPlan) {
-    APP_TAPS_DEGRADED.store(applied.apps != wanted.apps, Ordering::Relaxed);
-}
-
-/// True when this macOS build can exclude processes from the tap.
-pub fn exclusions_supported() -> bool {
-    // SAFETY: the shim takes no pointers and returns a bool from an `@available` check
-    // (macOS 14.4), so there is no precondition.
-    unsafe { nf_live_exclusions_supported() }
-}
-
-/// Build (but do not create) the tap description for a set of process objects.
-///
-/// This is the integration-test probe: it exercises the real
-/// `CATapDescription` initializer without asking for TCC and without starting
-/// an IOProc.
-pub fn probe_tap_description(process_objects: &[u32]) -> Result<(), MacAudioError> {
-    let mut err = [0_i8; 512];
-    // SAFETY: the shim copies `process_objects` into its own array, reading `len` entries
-    // while it builds the description. `err` is a 512-byte local that the shim NUL-terminates.
-    let code = unsafe {
-        nf_live_tap_description_probe(
-            process_objects.as_ptr(),
-            process_objects.len() as u32,
-            err.as_mut_ptr(),
-            err.len(),
-        )
-    };
-    if code == 0 {
-        Ok(())
-    } else {
-        Err(MacAudioError::CoreAudio(last_error(&err)))
-    }
-}
-
-fn wake_watcher() {
-    if let Some(sender) = lock(&WATCHER_WAKE).as_ref() {
-        let _ = sender.send(());
-    }
-}
-
-fn set_watcher_wake(sender: Option<Sender<()>>) {
-    *lock(&WATCHER_WAKE) = sender;
 }
 
 fn list_processes() -> Result<Vec<FfiLiveProcess>, MacAudioError> {
@@ -371,50 +298,6 @@ fn list_processes() -> Result<Vec<FfiLiveProcess>, MacAudioError> {
         items.truncate(count as usize);
         return Ok(items);
     }
-}
-
-/// Resolve the exclusions and the apps that want their own tap.
-fn current_plan(excluded: &[String]) -> Result<TapPlan, MacAudioError> {
-    let processes: Vec<(String, u32)> = list_processes()?
-        .into_iter()
-        .map(|process| (c_string(&process.bundle_id), process.object_id))
-        .collect();
-    Ok(app_taps::plan_taps(
-        excluded,
-        &app_taps::wanted_bundles(),
-        &processes,
-    ))
-}
-
-/// Process objects for the excluded bundles, for group playback's tap.
-fn resolve_bundles(bundles: &[String]) -> Result<Vec<u32>, MacAudioError> {
-    let processes = list_processes()?
-        .into_iter()
-        .map(|process| (c_string(&process.bundle_id), process.object_id));
-    Ok(nf_devices::resolve_exclusion_objects(bundles, processes).objects)
-}
-
-/// Hand the plan's app taps to the shim for the next pipeline.
-fn stage(plan: &TapPlan) {
-    app_taps::set_tapped(plan.bundles());
-    let objects: Vec<u32> = plan
-        .apps
-        .iter()
-        .flat_map(|(_, ids)| ids.iter().copied())
-        .collect();
-    let lengths: Vec<u32> = plan.apps.iter().map(|(_, ids)| ids.len() as u32).collect();
-    // SAFETY: `objects` and `lengths` are live Vecs for the call. The shim copies them into its
-    // own arrays and checks `count` against its app-tap limit. `objects.len()` is the sum of
-    // `lengths` by construction in this function, and the layout and mix callbacks are 'static fns.
-    unsafe {
-        nf_live_set_app_taps(
-            objects.as_ptr(),
-            lengths.as_ptr(),
-            lengths.len() as u32,
-            Some(app_taps::publish_layout),
-            Some(mix_callback),
-        )
-    };
 }
 
 fn c_string(value: &[c_char]) -> String {
@@ -742,146 +625,5 @@ unsafe fn mix_block(
     } else {
         // SAFETY: as above.
         unsafe { pass_main_only(shared, input, mixed) as u32 }
-    }
-}
-
-unsafe extern "C" fn process_list_changed(ctx: *mut c_void) {
-    if ctx.is_null() {
-        return;
-    }
-    // A panic must not unwind into Core Audio. Dropping the wake-up is safe:
-    // the watcher also wakes on its own timer.
-    let _ = catch_unwind(AssertUnwindSafe(|| {
-        let _audio = AudioCallbackGuard::enter();
-        // SAFETY: `ctx` is the `Sender` leaked by `Box::into_raw` when the
-        // listener started; that allocation is never freed, so the pointer stays valid.
-        let sender = unsafe { &*ctx.cast::<Sender<()>>() };
-        let _ = sender.send(());
-    }));
-}
-
-fn spawn_watcher(
-    receiver: mpsc::Receiver<()>,
-    stop: Arc<AtomicBool>,
-    rebuild_lock: Arc<Mutex<()>>,
-    info: Arc<Mutex<LiveInfo>>,
-    initial: TapPlan,
-) -> JoinHandle<()> {
-    thread::Builder::new()
-        .name("nf-tap-exclusions".to_string())
-        .spawn(move || {
-            let mut last = initial;
-            loop {
-                match receiver.recv_timeout(Duration::from_millis(500)) {
-                    Ok(()) => {}
-                    Err(RecvTimeoutError::Timeout) => continue,
-                    Err(RecvTimeoutError::Disconnected) => break,
-                }
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                // Launching a DAW creates several process objects in a burst.
-                thread::sleep(WATCHER_DEBOUNCE);
-                while receiver.try_recv().is_ok() {}
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-
-                let plan = match current_plan(&excluded_bundles()) {
-                    Ok(plan) => plan,
-                    Err(error) => {
-                        tracing::warn!("live tap: could not re-resolve exclusions: {error}");
-                        continue;
-                    }
-                };
-                if plan == last {
-                    continue;
-                }
-
-                let _guard = lock(&rebuild_lock);
-                if stop.load(Ordering::SeqCst) {
-                    break;
-                }
-                for candidate in plan.fallbacks() {
-                    stage(&candidate);
-                    let objects = candidate.main_exclusions();
-                    let mut actual = LiveInfo::default();
-                    let mut err = [0_i8; 512];
-                    // SAFETY: `objects` is alive for the call and `actual` and `err` are locals
-                    // with the lengths passed. The watcher holds rebuild_lock, so no stop or other
-                    // rebuild runs at the same time. With no IOProc running, the shim returns an
-                    // error instead of touching state.
-                    let code = unsafe {
-                        nf_live_rebuild(
-                            objects.as_ptr(),
-                            objects.len() as u32,
-                            &mut actual,
-                            err.as_mut_ptr(),
-                            err.len(),
-                        )
-                    };
-                    if code == 0 {
-                        *lock(&info) = actual;
-                        last = candidate;
-                        break;
-                    } else if code == 1 {
-                        // The tap restarted unfiltered and without app taps,
-                        // so audio keeps flowing. Try a smaller plan; if none
-                        // applies, the next process/list change retries.
-                        *lock(&info) = actual;
-                        stage(&TapPlan::default());
-                        last = TapPlan::default();
-                        tracing::warn!("live tap: rebuild fell back to an unfiltered tap");
-                    } else {
-                        stage(&TapPlan::default());
-                        tracing::warn!("live tap: exclusion rebuild failed: {}", last_error(&err));
-                        break;
-                    }
-                }
-                note_applied(&plan, &last);
-            }
-        })
-        .expect("spawn tap exclusion watcher")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exclusion_list_is_normalised_and_sorted() {
-        set_excluded_bundles(vec![
-            "  COM.Cockos.REAPER ".to_string(),
-            String::new(),
-            "com.ableton.live".to_string(),
-            "com.cockos.reaper".to_string(),
-        ]);
-        assert_eq!(
-            excluded_bundles(),
-            vec!["com.ableton.live", "com.cockos.reaper"]
-        );
-        set_excluded_bundles(Vec::<String>::new());
-        assert!(excluded_bundles().is_empty());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn tap_description_accepts_excluded_process_objects_without_starting_a_tap() {
-        if !exclusions_supported() {
-            eprintln!("skipping: process taps need macOS 14.4");
-            return;
-        }
-        probe_tap_description(&[1, 2, 3]).expect("tap description probe");
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn process_listing_and_exclusion_capability_agree() {
-        assert_eq!(
-            exclusions_supported(),
-            nf_devices::platform_backend()
-                .process_capability()
-                .exclusions
-        );
     }
 }

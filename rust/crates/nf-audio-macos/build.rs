@@ -5,8 +5,11 @@ fn main() {
     }
     cc::Build::new()
         .file("src/live.m")
+        .file("src/live_listeners.m")
         .file("src/app_taps.m")
         .file("src/measurement.m")
+        .file("src/measurement_devices.m")
+        .file("src/measurement_playback.m")
         .file("src/group.m")
         .flag("-fobjc-arc")
         .flag("-Wno-deprecated-declarations")
@@ -16,9 +19,14 @@ fn main() {
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=AVFoundation");
     println!("cargo:rerun-if-changed=src/live.m");
+    println!("cargo:rerun-if-changed=src/live_listeners.m");
+    println!("cargo:rerun-if-changed=src/live_private.h");
     println!("cargo:rerun-if-changed=src/app_taps.m");
     println!("cargo:rerun-if-changed=src/app_taps.h");
     println!("cargo:rerun-if-changed=src/measurement.m");
+    println!("cargo:rerun-if-changed=src/measurement_devices.m");
+    println!("cargo:rerun-if-changed=src/measurement_playback.m");
+    println!("cargo:rerun-if-changed=src/measurement_private.h");
     println!("cargo:rerun-if-changed=src/group.m");
 }
 
