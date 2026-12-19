@@ -60,6 +60,7 @@ pub(super) fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandE
                 }
                 .to_string(),
                 correction_faulted: session.faulted(),
+                stepped_aside: crate::bit_perfect::stepped_aside(),
             })
         }
         None => Ok(AudioStatus {
@@ -70,6 +71,7 @@ pub(super) fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandE
             latency_ms: 0.0,
             message: "Preview only — start system audio to apply EQ to playback.".to_string(),
             correction_faulted: false,
+            stepped_aside: crate::bit_perfect::stepped_aside(),
         }),
     }
 }
@@ -81,6 +83,12 @@ pub(crate) async fn start_audio(
 ) -> Result<AudioStatus, CommandError> {
     #[cfg(target_os = "macos")]
     {
+        if crate::bit_perfect::blocks_start(&app) {
+            return Err(CommandError::new(
+                "audio.stepped_aside",
+                "Neutrafi is out of the audio path while Correction is off. Turn Correction on to start system audio.",
+            ));
+        }
         if state
             .live
             .lock()
@@ -226,6 +234,7 @@ pub(crate) fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandE
             latency_ms: 0.0,
             message: "Live system audio is implemented for macOS in this slice.".to_string(),
             correction_faulted: false,
+            stepped_aside: false,
         })
     }
 }

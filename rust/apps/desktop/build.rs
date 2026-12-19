@@ -109,6 +109,7 @@ const APP_COMMANDS: &[&str] = &[
     "outputs_set_fallback",
     "outputs_set_priority",
     "outputs_set_return_when_reappears",
+    "outputs_set_bit_perfect_when_off",
     "outputs_change_sample_rate",
     "outputs_device_format",
     "outputs_set_buffer_frames",

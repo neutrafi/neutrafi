@@ -1,0 +1,117 @@
+//! Bit-perfect when Correction is off (macOS). With the setting on and
+//! Correction off, Neutrafi stops its live engine, which releases the tap and
+//! the aggregate device, so apps reach the output without Neutrafi in the
+//! path. Turning Correction on, or the setting off, starts the engine again
+//! through the same `start_audio` command the UI uses.
+
+use crate::{AppHandle, AppState, Manager};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+/// True while the setting and Correction ask Neutrafi to step aside. Read by
+/// the status and Apps commands and by `start_audio`, which refuses to start.
+static STEPPED_ASIDE: AtomicBool = AtomicBool::new(false);
+/// True when stepping aside stopped a running tap, so leaving the step-aside
+/// state (Correction on or the setting off) starts it again.
+static RESUME: AtomicBool = AtomicBool::new(false);
+/// One `apply` at a time: quick toggles must not interleave a stop and a start.
+static APPLY: Mutex<()> = Mutex::new(());
+
+/// Whether leaving the step-aside state restarts the tap: only when stepping
+/// aside stopped one, whichever of Correction or the setting changed.
+pub(crate) fn resumes(stopped_by_step_aside: bool, aside: bool) -> bool {
+    stopped_by_step_aside && !aside
+}
+
+/// The step-aside rule. Pure so every platform runs the same check.
+pub(crate) fn steps_aside(setting: bool, correction_on: bool, macos: bool) -> bool {
+    setting && !correction_on && macos
+}
+
+pub(crate) fn stepped_aside() -> bool {
+    STEPPED_ASIDE.load(Ordering::Acquire)
+}
+
+// Only the macOS `start_audio` calls this.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+/// Whether `start_audio` must refuse. Reads the setting and Correction now, not
+/// the flag `sync` sets later, so a Correction switch-on never races its own start.
+pub(crate) fn blocks_start(app: &AppHandle) -> bool {
+    let setting = crate::config::manager(app)
+        .config()
+        .outputs
+        .bit_perfect_when_off;
+    let correction_on = match app.state::<AppState>().correction.lock() {
+        Ok(control) => control.is_enabled(),
+        Err(_) => return false,
+    };
+    steps_aside(setting, correction_on, cfg!(target_os = "macos"))
+}
+
+/// Move the live path to match the setting and Correction. Runs on a blocking
+/// task, so callers may hold the correction lock when they call it.
+pub(crate) fn sync(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || apply(&app));
+}
+
+fn apply(app: &AppHandle) {
+    let _serial = APPLY
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let setting = crate::config::manager(app)
+        .config()
+        .outputs
+        .bit_perfect_when_off;
+    let correction_on = match app.state::<AppState>().correction.lock() {
+        Ok(control) => control.is_enabled(),
+        Err(_) => return,
+    };
+    let aside = steps_aside(setting, correction_on, cfg!(target_os = "macos"));
+    STEPPED_ASIDE.store(aside, Ordering::Release);
+    if aside {
+        if crate::live_tap_running(&app.state::<AppState>()) {
+            RESUME.store(true, Ordering::Release);
+            let _ = crate::stop_audio(app.clone(), app.state());
+        }
+    } else if resumes(RESUME.swap(false, Ordering::AcqRel), aside) {
+        // Turning Correction on does not start audio by itself, so restart here.
+        if let Err(error) =
+            tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
+        {
+            tracing::warn!("Could not restart system audio: {}", error.message);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn outputs_set_bit_perfect_when_off(
+    app: AppHandle,
+    enabled: bool,
+) -> Result<(), crate::CommandError> {
+    let mut outputs = crate::config::manager(&app).config().outputs;
+    outputs.bit_perfect_when_off = enabled;
+    crate::config::save_section(&app, "outputs", &outputs)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{resumes, steps_aside};
+
+    #[test]
+    fn leaving_step_aside_restarts_only_a_tap_it_stopped() {
+        assert!(resumes(true, false));
+        assert!(!resumes(false, false));
+        assert!(!resumes(true, true));
+    }
+
+    #[test]
+    fn steps_aside_only_on_macos_with_setting_on_and_correction_off() {
+        assert!(steps_aside(true, false, true));
+        assert!(!steps_aside(false, false, true));
+        assert!(!steps_aside(true, true, true));
+        assert!(!steps_aside(true, false, false));
+        assert!(!steps_aside(false, true, false));
+    }
+}

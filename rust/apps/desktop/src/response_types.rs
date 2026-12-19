@@ -30,4 +30,6 @@ pub(crate) struct AudioStatus {
     pub(super) message: String,
     /// A callback panicked: audio passes through uncorrected until restart.
     pub(super) correction_faulted: bool,
+    /// Bit-perfect when Correction is off: Neutrafi is out of the audio path.
+    pub(super) stepped_aside: bool,
 }

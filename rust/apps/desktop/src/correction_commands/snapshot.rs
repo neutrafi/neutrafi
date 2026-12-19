@@ -14,6 +14,7 @@ pub const CORRECTION_EVENT: &str = "correction://changed";
 pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
     let _ = app.emit(CORRECTION_EVENT, snapshot);
     crate::tray::sync(app, snapshot);
+    crate::bit_perfect::sync(app);
 }
 
 /// Audio-thread handles created by [`CorrectionControl::prepare_session`].

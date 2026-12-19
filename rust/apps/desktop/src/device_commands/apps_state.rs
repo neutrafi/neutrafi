@@ -231,6 +231,7 @@ pub(super) fn build_apps_state(
         platform: service.platform().as_str(),
         permission: "granted",
         processing_enabled: true,
+        stepped_aside: crate::bit_perfect::stepped_aside(),
         ducking_enabled: apps_config.ducking,
         duck_level: u32::from(apps_config.duck_level.min(100)),
         apps,

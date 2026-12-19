@@ -1,3 +1,4 @@
+mod bit_perfect;
 mod load;
 
 use super::*;

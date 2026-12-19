@@ -48,6 +48,8 @@ fallback = "system"
 # priority = [{ name = "Desk Speakers", id = "..." }]
 priority = []
 return_when_reappears = false
+# macOS: with Correction off, Neutrafi leaves the audio path so apps play straight to the output. Per-app levels pause meanwhile.
+bit_perfect_when_off = false
 
 [volume_keys]
 enabled = true

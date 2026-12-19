@@ -119,6 +119,7 @@
     "allow-outputs-set-fallback",
     "allow-outputs-set-priority",
     "allow-outputs-set-return-when-reappears",
+    "allow-outputs-set-bit-perfect-when-off",
     "allow-outputs-change-sample-rate",
     "allow-outputs-device-format",
     "allow-outputs-set-buffer-frames",

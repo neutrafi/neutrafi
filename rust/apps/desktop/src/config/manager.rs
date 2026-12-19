@@ -266,6 +266,7 @@ pub fn apply_live(app: &AppHandle, config: &UserConfig) {
     crate::remote_commands::apply_config(app, config.remote.enabled);
     crate::window_chrome::apply(app, &config.window);
     crate::output_fallback::follow_system_changed(config.outputs.follow_system_output);
+    crate::bit_perfect::sync(app);
 }
 
 pub fn publish_apps(app: &AppHandle, snapshot: &ConfigSnapshot) {
@@ -288,6 +289,7 @@ pub(super) fn publish_saved(app: &AppHandle, section: &str, snapshot: &ConfigSna
             }
             "hud" => crate::osd::set_enabled(snapshot.config.hud.osd),
             "window" => crate::window_chrome::apply(app, &snapshot.config.window),
+            "outputs" => crate::bit_perfect::sync(app),
             _ => {}
         }
     }

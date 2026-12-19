@@ -2,6 +2,7 @@
 
 use neutrafi_desktop::capture_store;
 mod app_icons;
+mod bit_perfect;
 mod check_commands;
 mod cli;
 mod config;
@@ -172,6 +173,7 @@ fn run_gui(hidden: bool) {
                 ..Default::default()
             });
             device_commands::restore_software_volume(app.handle(), &app.state::<AppState>());
+            bit_perfect::sync(app.handle());
             let root = app.path().app_data_dir()?.join("profiles");
             let store = ProfileStore::new(root);
             store.ensure_seeded()?;
@@ -370,6 +372,7 @@ fn run_gui(hidden: bool) {
             device_commands::outputs_set_fallback,
             device_commands::outputs_set_priority,
             device_commands::outputs_set_return_when_reappears,
+            bit_perfect::outputs_set_bit_perfect_when_off,
             device_commands::outputs_change_sample_rate,
             device_commands::outputs_device_format,
             device_commands::outputs_set_buffer_frames,

@@ -104,6 +104,8 @@ pub struct OutputsConfig {
     pub fallback: FallbackPolicy,
     pub priority: Vec<PriorityOutput>,
     pub return_when_reappears: bool,
+    /// macOS: with Correction off, step aside so apps reach the output directly.
+    pub bit_perfect_when_off: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -244,7 +246,8 @@ defaults!(OutputsConfig {
     follow_system_output: true,
     fallback: FallbackPolicy::System,
     priority: Vec::new(),
-    return_when_reappears: false
+    return_when_reappears: false,
+    bit_perfect_when_off: false
 });
 defaults!(VolumeKeysConfig { enabled: true });
 defaults!(RemoteConfig { enabled: false });
