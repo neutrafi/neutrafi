@@ -431,6 +431,21 @@ impl RemoteBackend for DesktopRemoteBackend {
         })
     }
 
+    fn accept_phone_log(&self, text: &str) -> Result<(), BackendError> {
+        let dir = crate::logging::log_dir_from(&|key| std::env::var(key).ok());
+        crate::logging::write_phone_log(
+            &dir,
+            text,
+            &crate::redact::Redactor::from_environment(),
+            std::time::SystemTime::now(),
+        )
+        .map(|_| ())
+        .map_err(|error| {
+            tracing::warn!(%error, "could not save the phone log");
+            BackendError::not_available("The desktop could not save the phone log.")
+        })
+    }
+
     fn join_survey(
         &self,
         device_id: &str,

@@ -25,6 +25,8 @@ use tracing_subscriber::{
 pub const LOG_FILE_PREFIX: &str = "neutrafi.log";
 /// Name prefix of crash reports written by the panic hook.
 pub const CRASH_FILE_PREFIX: &str = "crash-";
+/// File name prefix of phone logs sent over Remote: `phone.log.2026-12-19`.
+pub const PHONE_LOG_PREFIX: &str = "phone.log";
 const MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MAX_TOTAL_BYTES: u64 = 10 * 1024 * 1024;
 const LEVEL_ENV: &str = "NEUTRAFI_LOG";
@@ -108,6 +110,7 @@ fn prune_with(dir: &Path, now: SystemTime, max_age: Duration, max_total: u64) ->
     for entry in fs::read_dir(dir)?.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let ours = name.starts_with(LOG_FILE_PREFIX)
+            || name.starts_with(PHONE_LOG_PREFIX)
             || (name.starts_with(CRASH_FILE_PREFIX) && name.ends_with(".txt"));
         let Ok(meta) = entry.metadata() else { continue };
         if !ours || !meta.is_file() {
@@ -133,6 +136,34 @@ fn prune_with(dir: &Path, now: SystemTime, max_age: Duration, max_total: u64) ->
         }
     }
     Ok(removed)
+}
+
+/// Save a phone log next to the app log as `phone.log.<UTC day>`, redacting
+/// every line again. Each send holds the phone's whole recent log, so the
+/// newest send of the day replaces the earlier copy instead of repeating it.
+pub fn write_phone_log(
+    dir: &Path,
+    text: &str,
+    redactor: &Redactor,
+    now: SystemTime,
+) -> io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let mut body = String::with_capacity(text.len());
+    for line in text.lines() {
+        body.push_str(&redact_log_line(redactor, line));
+        body.push('\n');
+    }
+    let path = dir.join(format!("{PHONE_LOG_PREFIX}.{}", utc_day(now)));
+    fs::write(&path, body)?;
+    Ok(path)
+}
+
+/// `YYYY-MM-DD` in UTC, the same day `tracing-appender` uses for `neutrafi.log`.
+pub fn utc_day(now: SystemTime) -> String {
+    let secs = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    crate::diagnostics_commands::iso_utc(secs)[..10].to_string()
 }
 
 /// Writes whole lines to `inner`, redacting each line before it leaves.
@@ -400,5 +431,57 @@ mod tests {
             resolve_level(Some("nonsense"), LogLevel::Debug),
             LevelFilter::DEBUG
         );
+    }
+
+    fn day(days: u64) -> SystemTime {
+        std::time::UNIX_EPOCH + Duration::from_secs(days * 86_400 + 3_600)
+    }
+
+    #[test]
+    fn utc_day_follows_the_calendar_across_leap_days() {
+        assert_eq!(utc_day(std::time::UNIX_EPOCH), "1970-01-01");
+        assert_eq!(utc_day(day(10_957)), "2000-01-01");
+        assert_eq!(utc_day(day(11_016)), "2000-02-29");
+        assert_eq!(utc_day(day(11_017)), "2000-03-01");
+    }
+
+    #[test]
+    fn phone_log_is_named_by_day_and_redacted_line_by_line() {
+        let dir = temp_dir("phone-log");
+        let redactor = Redactor::new(Some("/home/alex"), Some("alex"));
+        let text = "2026-12-19T10:00:00.000Z info connect 192.168.1.5 from /home/alex/x\n\
+                    2026-12-19T10:00:01.000Z info token=abc123 kept\n";
+        let path = write_phone_log(&dir, text, &redactor, day(11_017)).expect("write");
+        assert_eq!(path, dir.join("phone.log.2000-03-01"));
+        let saved = fs::read_to_string(&path).expect("read");
+        assert_eq!(
+            saved,
+            "2026-12-19T10:00:00.000Z info connect <ip> from ~/x\n\
+             2026-12-19T10:00:01.000Z info token=<redacted> kept\n"
+        );
+        // A newer send of the same day replaces the copy rather than repeating it.
+        write_phone_log(
+            &dir,
+            "2026-12-19T10:00:02.000Z info later\n",
+            &redactor,
+            day(11_017),
+        )
+        .expect("rewrite");
+        assert_eq!(
+            fs::read_to_string(&path).expect("read"),
+            "2026-12-19T10:00:02.000Z info later\n"
+        );
+    }
+
+    #[test]
+    fn phone_logs_follow_the_app_log_retention() {
+        let dir = temp_dir("phone-log-prune");
+        let now = SystemTime::now();
+        let old = now - Duration::from_secs(8 * 24 * 3600);
+        write_aged(&dir, "phone.log.2000-01-01", 10, old);
+        write_aged(&dir, "phone.log.2000-01-02", 10, now);
+        assert_eq!(prune(&dir, now).expect("prune"), 1);
+        assert!(!dir.join("phone.log.2000-01-01").exists());
+        assert!(dir.join("phone.log.2000-01-02").exists());
     }
 }
