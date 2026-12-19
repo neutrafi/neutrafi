@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import {
   activePoints,
   isDemoSurvey,
+  curveSummary,
   loadRefineRecord,
   mockRoomCurve,
   type SurveyState,
@@ -369,6 +370,7 @@ function SeatGraph({ state }: { state: SurveyState }) {
               : mockRoomCurve('after', state.draft.targetValues))
           }
           height={286}
+          summary={curves?.after ? curveSummary(curves.after) : undefined}
           showLegend={false}
           ariaLabel="Response at your seat before, after and target"
         />

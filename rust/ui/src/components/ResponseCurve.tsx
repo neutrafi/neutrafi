@@ -22,6 +22,8 @@ export interface ResponseCurveProps {
   bypassed?: boolean
   ariaLabel?: string
   showLegend?: boolean
+  /** Short words for screen readers: the key values of this chart. */
+  summary?: string
   showNodes?: boolean
   title?: string
   /** Where the correction area fill stops: the plot floor, or 0 dB (EQ editor). */
@@ -83,6 +85,7 @@ export function ResponseCurve({
   bypassed = false,
   ariaLabel = 'Frequency response',
   showLegend = false,
+  summary,
   showNodes = true,
   title,
   fill = 'floor',
@@ -381,8 +384,8 @@ export function ResponseCurve({
         {children}
       </div>
       <p className="sr-only">
-        Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are corrected, target and measured
-        where present. Values are also available in the EQ tab.
+        {summary ? `${summary} ` : ''}Frequency response from 20 Hz to 20 kHz, ±18 dB. Lines are
+        corrected, target and measured where present.
       </p>
       {headroomLabel && !title && (
         <div className="mt-1.5 flex justify-end">

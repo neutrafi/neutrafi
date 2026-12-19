@@ -174,6 +174,17 @@ function interpolateCurve(points: ResponsePoint[], hz: number): number | null {
 }
 
 /** RMS deviation between a measured curve and the target, per band. */
+/** Words for a curve's peak and dip, read by screen readers beside its chart. */
+export function curveSummary(points: ResponsePoint[]): string {
+  const finite = points.filter((point) => Number.isFinite(point.db))
+  if (finite.length === 0) return ''
+  const hz = (value: number) =>
+    value >= 1000 ? `${+(value / 1000).toFixed(1)} kHz` : `${Math.round(value)} Hz`
+  const peak = finite.reduce((a, b) => (b.db > a.db ? b : a))
+  const dip = finite.reduce((a, b) => (b.db < a.db ? b : a))
+  return `Highest ${peak.db.toFixed(1)} dB at ${hz(peak.hz)}, lowest ${dip.db.toFixed(1)} dB at ${hz(dip.hz)}.`
+}
+
 export function curveDeviation(
   measured: ResponsePoint[],
   target: ResponsePoint[],
