@@ -2,6 +2,7 @@ mod channel;
 mod discovery;
 mod graphic;
 mod load;
+mod load_limits;
 mod misc;
 mod runtime;
 mod runtime_errors;
