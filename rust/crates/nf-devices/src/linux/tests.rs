@@ -412,3 +412,4 @@ fn malfunctioning_or_old_pactl_is_not_reported_as_a_mixer() {
         .unwrap_err()
         .is_unsupported());
 }
+mod model_edges;
