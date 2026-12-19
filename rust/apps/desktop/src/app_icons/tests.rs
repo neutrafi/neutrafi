@@ -4,6 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 mod desktop_entry;
+mod lookup;
 
 pub(super) struct Fixture(PathBuf);
 impl Fixture {
