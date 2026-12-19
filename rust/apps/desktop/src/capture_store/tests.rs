@@ -2,6 +2,7 @@ use super::*;
 
 mod maintenance;
 mod restore;
+mod restore_damage;
 
 use crate::survey_link::{self, SurveyLink};
 use crate::survey_session::SweepSettings;
