@@ -3,6 +3,8 @@ use super::*;
 use nf_devices::{sample_output, sample_process_with_object, FakeBackend};
 use serde_json::json;
 
+mod labels;
+
 fn redactor() -> Redactor {
     Redactor::new(Some("/Users/alex"), Some("alex"))
 }
