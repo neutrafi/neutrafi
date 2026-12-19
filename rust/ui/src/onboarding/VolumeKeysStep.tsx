@@ -7,7 +7,7 @@ function messageOf(error: unknown): string {
 }
 
 /** macOS only: explains the Accessibility prompt that the volume keys need. */
-export function VolumeKeysStep({ onDone }: { onDone: () => void }) {
+export function VolumeKeysStep({ trusted, onDone }: { trusted: boolean; onDone: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -20,6 +20,22 @@ export function VolumeKeysStep({ onDone }: { onDone: () => void }) {
       setError(messageOf(e))
       setBusy(false)
     }
+  }
+
+  if (trusted) {
+    return (
+      <div data-testid="wizard-step-volume-keys" className="flex flex-col gap-3">
+        <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+          Accessibility is already allowed, so Neutrafi handles the volume keys. You can switch them
+          off later in Settings.
+        </p>
+        <div className="flex justify-end">
+          <Button size="sm" onClick={onDone} data-testid="wizard-volume-next">
+            Next
+          </Button>
+        </div>
+      </div>
+    )
   }
 
   return (

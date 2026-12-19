@@ -11,6 +11,7 @@ import {
 } from '@/lib/hostApi'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
+import { getMediaKeysStatus } from '@/lib/volumeApi'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
 import { VolumeKeysStep } from './VolumeKeysStep'
@@ -40,7 +41,18 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(0)
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
   const host = useHostPermissions()
+  const [keysTrusted, setKeysTrusted] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    getMediaKeysStatus()
+      .then((status) => !cancelled && setKeysTrusted(status.trusted))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [])
   // The volume-keys step is only for macOS, where the Accessibility prompt exists.
+  // Granted access only changes its text, so the step list never shifts mid-wizard.
   const steps = STEPS.filter((name) => name !== 'Volume keys' || host?.platform === 'macos')
   const current = steps[step]
   const canMeasure = host?.liveCorrection !== false
@@ -110,7 +122,9 @@ export function OnboardingWizard() {
       </ol>
       {current === 'Output' && <OutputStep />}
       {current === 'Permissions' && <PermissionsStep />}
-      {current === 'Volume keys' && <VolumeKeysStep onDone={() => setStep(step + 1)} />}
+      {current === 'Volume keys' && (
+        <VolumeKeysStep trusted={keysTrusted === true} onDone={() => setStep(step + 1)} />
+      )}
       {current === 'Correction' && (
         <CorrectionStep choice={effectiveChoice} onChoice={setChoice} canMeasure={canMeasure} />
       )}

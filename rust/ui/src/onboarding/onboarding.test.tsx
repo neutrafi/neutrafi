@@ -1,7 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetHostMock } from '@/lib/hostApi'
+import * as volumeApi from '@/lib/volumeApi'
 import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
 import { HomeSetupChecklist, stepStates } from './HomeSetupChecklist'
@@ -63,6 +64,26 @@ describe('onboarding', () => {
     expect(screen.queryByTestId('wizard-next')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('wizard-volume-allow'))
     expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()
+  })
+
+  it('on macOS says Accessibility is already allowed instead of asking again', async () => {
+    const user = userEvent.setup()
+    const status = vi.spyOn(volumeApi, 'getMediaKeysStatus').mockResolvedValue({
+      enabled: true,
+      trusted: true,
+      active: true,
+      platform: 'macos',
+    })
+    render(<OnboardingHost />)
+    openWizard()
+    await user.click(await screen.findByRole('radio', { name: /Main Output/ }))
+    await user.click(screen.getByTestId('wizard-next'))
+    await user.click(await screen.findByTestId('wizard-next'))
+    expect(await screen.findByText(/Accessibility is already allowed/)).toBeInTheDocument()
+    expect(screen.queryByTestId('wizard-volume-allow')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('wizard-volume-next'))
+    expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()
+    status.mockRestore()
   })
 
   it('on Linux the wizard offers headphones and skip, not room measurement', async () => {
