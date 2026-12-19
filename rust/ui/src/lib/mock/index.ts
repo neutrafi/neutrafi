@@ -1275,6 +1275,7 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
     case 'diagnostics_export_report':
     case 'diagnostics_report_link':
     case 'diagnostics_pending_crash':
+    case 'diagnostics_dropouts':
       return mockDiagnostics<T>(command, args)
     case 'remote_enable':
       remoteOn = true
@@ -1587,6 +1588,12 @@ function mockDiagnostics<T>(command: string, args?: Record<string, unknown>): T 
       ) as T
     case 'diagnostics_report_path':
       return { path: '~/Documents/Neutrafi-report-20261120-100000.zip' } as T
+    case 'diagnostics_dropouts':
+      return {
+        available: true,
+        launchedAt: '2026-11-20T10:00:00Z',
+        counts: { overloads: 0, underruns: 0, panics: 0 },
+      } as T
     case 'diagnostics_export_report': {
       const path = String(args?.path ?? '')
       if (!path) throw { code: 'report.path', message: 'Enter a report path.' }

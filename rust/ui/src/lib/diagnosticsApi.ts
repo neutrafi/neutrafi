@@ -134,6 +134,19 @@ export interface ExportResult {
   leftOut: string[]
 }
 
+/** Audio dropout counts since launch. `counts` is null where the platform has no audio callbacks. */
+export interface DropoutCount {
+  overloads: number
+  underruns: number
+  panics: number
+}
+
+export interface DropoutStatus {
+  available: boolean
+  launchedAt: string
+  counts: DropoutCount | null
+}
+
 export interface CheckInput {
   id: string
   title: string
@@ -182,6 +195,8 @@ export const diagnosticsSurveyRoundtrip = () => run<SurveyCheck>('diagnostics_su
 export const diagnosticsPhoneLink = () => run<PhoneLinkCheck>('diagnostics_phone_link')
 
 export const diagnosticsReportPath = () => run<ReportPathSuggestion>('diagnostics_report_path')
+
+export const diagnosticsDropouts = () => run<DropoutStatus>('diagnostics_dropouts')
 
 /** Writes the report zip to `path`. With no check run, the zip holds a short report. */
 export const diagnosticsExportReport = (path: string, checks: CheckInput[]) =>

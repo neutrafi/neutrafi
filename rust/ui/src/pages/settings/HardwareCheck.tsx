@@ -5,6 +5,7 @@ import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { isTauri } from '@/lib/api'
 import * as diag from '@/lib/diagnosticsApi'
 import { saveReportBundle } from '@/lib/reportBundle'
+import { DropoutsCard } from '@/pages/settings/DropoutsCard'
 import type {
   AppExclusionCheck,
   CheckInput,
@@ -469,6 +470,8 @@ export function HardwareCheck() {
           quiet and never goes near full scale.
         </p>
       </div>
+
+      <DropoutsCard />
 
       {error && (
         <p role="alert" className="text-[12px] text-[var(--nf-color-feedback-warning)]">
