@@ -8,6 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- On macOS, first launch explains why Neutrafi asks for Accessibility to handle the volume keys, with Allow or Not now, and Settings › Permissions shows the Accessibility status. The app no longer asks at launch.
+- The window's Close button explains once that Neutrafi keeps running in the tray and where to quit it.
+- `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
+- A volume key or shortcut that fails shows its message in the volume display while the volume display is on.
+- Survey charts have a short text summary for screen readers.
+- The plugin editor's Hold to bypass works with Space or Enter, and a hold longer than 600 ms latches it. Arrow keys change the output trim.
+- The phone keeps its screen awake while it measures. If the app goes to the background, the measurement stops and the phone says why.
+- The phone's Hold to bypass latches after 600 ms, and a screen reader can turn it on and off.
 - The phone app keeps a redacted event log for seven days: pairing, connection, survey steps, microphone permission and errors, one line each, at most 1 MB. Settings › Phone log shares it as a text file through the system share sheet, or sends it to the desktop, which saves it next to the app log as `phone.log.<day>`. IP addresses, pairing codes, tokens, keys and audio are never written.
 - Local protocol 1.6 adds the `phone_log` message and capability. The desktop accepts it only from a paired, authenticated phone, redacts it again and refuses text over 128 KiB.
 - Settings › Diagnostics shows audio dropouts since launch (overloads, underruns and panics on macOS). The counts are in the hardware-check report, and a log line is written once a minute when one changes.
@@ -52,6 +60,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The phone feature is called Remote everywhere.
+- Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it.
+- `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
+- Correction status uses the glossary words everywhere: Correction on, Correction off, Bypassed and System audio idle.
+- EQ edits reach the running audio at once, so the Apply live button is gone. Reset asks before it sets the EQ to flat, and forgetting a paired phone asks first.
+- On Linux and Windows, live Correction, room measurement, Transparency and the window button position say why they are unavailable, and Calibrate points to headphone import, impulse-response import and EQ.
+- Leaving a room survey uses one set of words: Exit measurement, Keep draft and exit, Discard and exit. Design and analysis show a busy indicator instead of made-up progress.
+- The plugin's Balanced and Linear phase modes show as Not available yet, and its status text is larger.
+- On macOS the app no longer declares Input Monitoring or Screen Recording, and it declares local network use for Remote.
 - The Tone stage is now called EQ everywhere, including the profile file key.
 - Phone connections now use the aws-lc-rs crypto library, so a phone that supports it agrees post-quantum TLS keys with the desktop. Existing pairings keep working.
 - The Monitor Correction plugin now builds on nice-plug 0.4 and nice-plug-egui 0.6 with egui 0.37. Its parameters, saved state and editor look stay compatible, and the plugin framework is no longer vendored.
@@ -83,6 +100,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the popover profile switch, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
+- A status message that repeats shows again, and long errors wrap and can be dismissed.
+- The menu bar popover no longer shows sample profiles when the profile list is empty or fails to load.
+- On Linux a global shortcut the desktop refused is tried again when you change it.
+- On Windows, Settings › Permissions no longer opens the microphone page for system audio.
+- A microphone that disappears during a survey pauses it until you confirm the replacement, a revoked microphone permission returns to Setup with Open System Settings, and a draft that could not be saved says Draft not saved.
+- The plugin shows a neutral note instead of Profile load failed when Neutrafi is closed or has no active profile, and it shows a failed profile choice or file load.
+- The phone explains pairing errors in plain words and keeps the typed code unless the desktop refused it, shows notices and Leave survey during a desktop-led survey, offers Reconnect on Home and Open Settings when camera or microphone access is refused, and has screen reader labels, announcements and touch targets of at least 44 pt. Android no longer asks for overlay or storage permissions.
+- `neutrafi` error messages no longer include file paths.
 - The volume OSD shows long device names in full.
 - On macOS, VoiceOver, Voice Control and Switch Control can open the menu bar popover, and VoiceOver names the icon Neutrafi.
 - Import and Export in the menu bar popover's profile manager now open the main window and show the file dialog there, instead of closing without a dialog.
