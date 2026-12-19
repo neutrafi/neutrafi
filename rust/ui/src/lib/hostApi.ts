@@ -56,6 +56,11 @@ export async function hostRequestMicrophone(): Promise<PermissionState> {
   return result.status
 }
 
+/** macOS: show the Accessibility prompt for the volume keys now (onboarding). */
+export async function hostRequestAccessibility(): Promise<void> {
+  await call<void>('media_keys_request_trust')
+}
+
 export async function hostOpenSystemSettings(pane: PermissionPane): Promise<void> {
   await call<void>('host_open_system_settings', { pane })
 }

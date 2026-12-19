@@ -24,7 +24,7 @@ describe('onboarding', () => {
     expect(shouldAutoOpenWizard('?onboarding=1')).toBe(false)
   })
 
-  it('walks the four steps and then finishes', async () => {
+  it('walks the steps and then finishes', async () => {
     const user = userEvent.setup()
     render(<OnboardingHost />)
     openWizard()
@@ -40,12 +40,29 @@ describe('onboarding', () => {
     )
 
     await user.click(screen.getByTestId('wizard-next'))
+    expect(await screen.findByTestId('wizard-step-volume-keys')).toBeInTheDocument()
+    await user.click(screen.getByTestId('wizard-volume-later'))
     await user.click(screen.getByRole('radio', { name: /Skip for now/ }))
     await user.click(screen.getByTestId('wizard-next'))
     expect(screen.getByTestId('wizard-step-finish')).toBeInTheDocument()
     await user.click(screen.getByTestId('wizard-finish'))
     expect(screen.queryByTestId('onboarding-wizard')).not.toBeInTheDocument()
     expect(getOnboarding().wizardDone).toBe(true)
+  })
+
+  it('on macOS the volume-keys step asks for Accessibility, and Not now moves on', async () => {
+    const user = userEvent.setup()
+    render(<OnboardingHost />)
+    openWizard()
+    await user.click(await screen.findByRole('radio', { name: /Main Output/ }))
+    await user.click(screen.getByTestId('wizard-next'))
+    await user.click(await screen.findByTestId('wizard-next'))
+    expect(await screen.findByTestId('wizard-step-volume-keys')).toHaveTextContent(
+      /Accessibility access/,
+    )
+    expect(screen.queryByTestId('wizard-next')).not.toBeInTheDocument()
+    await user.click(screen.getByTestId('wizard-volume-allow'))
+    expect(await screen.findByTestId('wizard-step-correction')).toBeInTheDocument()
   })
 
   it('on Linux the wizard offers headphones and skip, not room measurement', async () => {

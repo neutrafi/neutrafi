@@ -13,10 +13,20 @@ import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { getOutputsState, selectOutput, type AudioDevice } from '@/lib/outputsApi'
 import { navigateTo } from './navigation'
 import { closeWizard, updateOnboarding } from './onboardingStore'
+import { VolumeKeysStep } from './VolumeKeysStep'
 
 export type CorrectionChoice = 'measure' | 'headphones' | 'skip'
 
-const STEPS = ['Output', 'Permissions', 'Correction', 'Finish'] as const
+const STEPS = ['Output', 'Permissions', 'Volume keys', 'Correction', 'Finish'] as const
+type StepName = (typeof STEPS)[number]
+
+const TITLES: Record<StepName, string> = {
+  Output: 'Choose where sound goes',
+  Permissions: 'Allow access',
+  'Volume keys': 'Allow the volume keys',
+  Correction: 'Correct your sound',
+  Finish: 'You are set',
+}
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -30,6 +40,9 @@ export function OnboardingWizard() {
   const [step, setStep] = useState(0)
   const [choice, setChoice] = useState<CorrectionChoice>('measure')
   const host = useHostPermissions()
+  // The volume-keys step is only for macOS, where the Accessibility prompt exists.
+  const steps = STEPS.filter((name) => name !== 'Volume keys' || host?.platform === 'macos')
+  const current = steps[step]
   const canMeasure = host?.liveCorrection !== false
   const effectiveChoice = !canMeasure && choice === 'measure' ? 'skip' : choice
 
@@ -41,7 +54,7 @@ export function OnboardingWizard() {
     closeWizard()
   }
 
-  const last = step === STEPS.length - 1
+  const last = step === steps.length - 1
   const footer = (
     <>
       <Button variant="ghost" onClick={skipAll} data-testid="wizard-skip">
@@ -63,25 +76,19 @@ export function OnboardingWizard() {
           {effectiveChoice === 'skip' ? 'Done' : 'Done, take me there'}
         </Button>
       ) : (
-        <Button onClick={() => setStep(step + 1)} data-testid="wizard-next">
-          Next
-        </Button>
+        current !== 'Volume keys' && (
+          <Button onClick={() => setStep(step + 1)} data-testid="wizard-next">
+            Next
+          </Button>
+        )
       )}
     </>
   )
 
   return (
     <AccessibleDialog
-      title={
-        step === 0
-          ? 'Choose where sound goes'
-          : step === 1
-            ? 'Allow access'
-            : step === 2
-              ? 'Correct your sound'
-              : 'You are set'
-      }
-      eyebrow={`Step ${step + 1} of ${STEPS.length} · ${STEPS[step]}`}
+      title={TITLES[current]}
+      eyebrow={`Step ${step + 1} of ${steps.length} · ${current}`}
       description="Everything stays on this computer. You can change any of this later in Settings."
       onClose={skipAll}
       closeLabel="Skip setup"
@@ -90,7 +97,7 @@ export function OnboardingWizard() {
       widthClass="max-w-[560px]"
     >
       <ol className="mb-4 flex gap-1.5" aria-label="Setup progress">
-        {STEPS.map((label, index) => (
+        {steps.map((label, index) => (
           <li
             key={label}
             aria-current={index === step ? 'step' : undefined}
@@ -101,12 +108,13 @@ export function OnboardingWizard() {
           </li>
         ))}
       </ol>
-      {step === 0 && <OutputStep />}
-      {step === 1 && <PermissionsStep />}
-      {step === 2 && (
+      {current === 'Output' && <OutputStep />}
+      {current === 'Permissions' && <PermissionsStep />}
+      {current === 'Volume keys' && <VolumeKeysStep onDone={() => setStep(step + 1)} />}
+      {current === 'Correction' && (
         <CorrectionStep choice={effectiveChoice} onChoice={setChoice} canMeasure={canMeasure} />
       )}
-      {step === 3 && (
+      {current === 'Finish' && (
         <FinishStep choice={effectiveChoice} canMeasure={canMeasure} onFinish={finish} />
       )}
     </AccessibleDialog>
