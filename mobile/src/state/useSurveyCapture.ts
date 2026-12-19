@@ -46,8 +46,8 @@ const MIC_NEEDED_TO_JOIN =
 const MIC_NEEDED_TO_CAPTURE =
   'Microphone access is off, so this point was not captured. Turn it on in Settings.'
 /** How long the phone waits for the desktop's first position guidance (a phone-side choice). */
-export const DESKTOP_WAIT_MS = 30_000
-export const DESKTOP_WAIT_TIMEOUT =
+const DESKTOP_WAIT_MS = 30_000
+const DESKTOP_WAIT_TIMEOUT =
   'The desktop did not start the survey in 30 seconds. Join again when it is ready.'
 const CAPTURE_STOPPED_IN_BACKGROUND =
   'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'

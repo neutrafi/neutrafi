@@ -22,7 +22,7 @@ export interface StoredPairing {
   storedDemo: string | null
 }
 
-export const EMPTY_STORED: StoredPairing = {
+const EMPTY_STORED: StoredPairing = {
   storedToken: null,
   storedSession: null,
   storedHost: null,

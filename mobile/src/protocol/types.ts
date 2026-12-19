@@ -97,7 +97,7 @@ export interface Ack {
   ok: true
 }
 
-export interface ErrorPayload {
+interface ErrorPayload {
   code: ErrorCode
   message: string
   retryable: boolean
