@@ -59,6 +59,8 @@ pub fn install(app: &App) -> tauri::Result<()> {
     crate::glass::apply(&window, crate::glass::Glass::Osd);
     // A panel, so it also shows over other apps' full-screen Spaces.
     #[cfg(target_os = "macos")]
+    // SAFETY: `window` is the live OSD window built just above, and the shim uses its NSWindow
+    // pointer only on this thread. Setup runs on the main thread, where AppKit windows are used.
     unsafe {
         nf_panel_convert(window.ns_window()?, false);
         nf_osd_configure(window.ns_window()?)
@@ -162,6 +164,9 @@ fn show(app: &AppHandle) {
         let target = window.clone();
         let _ = app.run_on_main_thread(move || {
             if let Ok(ns_window) = target.ns_window() {
+                // SAFETY: `ns_window` comes from `target`, a clone moved into this closure, so the
+                // NSWindow lives for the call. run_on_main_thread runs the closure on the main
+                // thread.
                 unsafe { nf_osd_show(ns_window) };
             }
         });
@@ -181,6 +186,9 @@ fn hide(app: &AppHandle) {
         let target = window.clone();
         let _ = app.run_on_main_thread(move || {
             if let Ok(ns_window) = target.ns_window() {
+                // SAFETY: `ns_window` comes from `target`, a clone moved into this closure, so the
+                // NSWindow lives for the call. run_on_main_thread runs the closure on the main
+                // thread.
                 unsafe { nf_osd_hide(ns_window) };
             }
         });

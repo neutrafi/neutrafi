@@ -365,6 +365,9 @@ fn watch_appearance(app: &AppHandle, icon: &TrayIcon<Wry>) {
     let dark = icon.with_inner_tray_icon(|inner| {
         inner.ns_status_item().is_some_and(|item| {
             let item: *const _ = &*item;
+            // SAFETY: `item` is the NSStatusItem that the tray icon owns, so it lives as long as
+            // the icon. `on_appearance` is a plain extern "C" fn, and the shim keeps it for the
+            // life of the app. with_inner_tray_icon runs here on the main thread, during setup.
             unsafe { nf_tray_watch_appearance(item.cast_mut().cast(), on_appearance) }
         })
     });
@@ -824,6 +827,8 @@ fn create_popover(app: &AppHandle) -> tauri::Result<()> {
     crate::glass::apply(&window, crate::glass::Glass::Popover);
     // A non-activating panel, so it also shows over other apps' full-screen Spaces.
     #[cfg(target_os = "macos")]
+    // SAFETY: `window` is the live popover window built just above. nf_panel_convert changes its
+    // class and style on the main thread, where setup runs, and keeps no pointer.
     unsafe {
         nf_panel_convert(window.ns_window()?, true)
     };
@@ -886,6 +891,8 @@ fn toggle_popover(app: &AppHandle, icon_rect: tauri::Rect) {
     // set_focus would activate Neutrafi, which leaves a full-screen Space.
     #[cfg(target_os = "macos")]
     if let Ok(ns_window) = window.ns_window() {
+        // SAFETY: `ns_window` comes from `window`, which is alive here. Tray click events are
+        // delivered on the main thread, where the AppKit calls are made.
         unsafe { nf_panel_show_key(ns_window) };
     }
     #[cfg(not(target_os = "macos"))]

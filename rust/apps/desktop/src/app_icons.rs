@@ -568,15 +568,22 @@ fn mac_icon_png(identifier: &str) -> Option<Vec<u8>> {
             continue;
         };
         let mut len = 0_usize;
+        // SAFETY: `candidate` is a NUL-terminated CString that lives past the call. `len` is a
+        // local that the shim sets only when it returns a buffer. A non-null pointer is a malloc'd
+        // buffer that must go back through nf_app_icon_free.
         let pointer = unsafe { nf_app_icon_png(candidate.as_ptr(), &mut len) };
         if pointer.is_null() {
             continue;
         }
+        // SAFETY: `pointer` is non-null here, and `len` is the length the shim reported for it.
         let bytes = if len > 0 {
+            // SAFETY: `pointer` is non-null and `len` is the length the shim reported for it.
             unsafe { std::slice::from_raw_parts(pointer, len).to_vec() }
         } else {
             Vec::new()
         };
+        // SAFETY: `pointer` is the non-null buffer returned above, freed exactly once here after
+        // its bytes were copied out.
         unsafe { nf_app_icon_free(pointer.cast()) };
         if !bytes.is_empty() {
             return Some(bytes);
@@ -668,6 +675,10 @@ mod windows_lookup {
     // Each helper's Win32 calls take handles and buffers that this module owns
     // for the duration of the call.
     unsafe fn process_image_path(identifier: &str) -> Option<Vec<u16>> {
+        // SAFETY: the snapshot is checked for null and INVALID_HANDLE_VALUE before it is wrapped in
+        // Handle, so it is closed once. `entry` is zeroed and its dwSize is set before each
+        // Toolhelp call, as the API requires. A process handle is wrapped only when OpenProcess
+        // returned one.
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
             if snapshot.is_null() || snapshot == INVALID_HANDLE_VALUE {
@@ -707,6 +718,10 @@ mod windows_lookup {
     }
 
     unsafe fn icon_png(icon: HICON) -> Option<Vec<u8>> {
+        // SAFETY: `info` is a zeroed ICONINFO that GetIconInfo fills, and each bitmap is wrapped in
+        // Bitmap only when non-null, so it is deleted once. `bitmap` is a zeroed BITMAP, and
+        // `pixels` is sized for the 32-bit rows GetDIBits writes (a negative biHeight makes them
+        // top-down). The device context is released on every path after GetDC.
         unsafe {
             let mut info: ICONINFO = std::mem::zeroed();
             if GetIconInfo(icon, &mut info) == 0 {
@@ -777,6 +792,8 @@ mod windows_lookup {
     unsafe fn program_icon_png(path: &[u16]) -> Option<Vec<u8>> {
         let mut wide_path = path.to_vec();
         wide_path.push(0);
+        // SAFETY: `wide_path` ends in the NUL pushed above and lives for the call. `icon` is
+        // written only on success and is destroyed once, after icon_png has read it.
         unsafe {
             let mut icon: HICON = std::ptr::null_mut();
             let count = PrivateExtractIconsW(

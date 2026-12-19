@@ -374,10 +374,14 @@ mod platform {
 
     /// `prompt` shows the system Accessibility dialog when untrusted.
     pub fn trusted(prompt: bool) -> bool {
+        // SAFETY: the shim takes only a bool, builds its options dictionary itself, and returns a
+        // bool.
         unsafe { nf_ax_trusted(prompt) }
     }
 
     pub fn active() -> bool {
+        // SAFETY: the shim takes no pointers. It reads its tap handle without a lock, so the answer
+        // is a snapshot that can be stale by the time it is used.
         unsafe { nf_media_keys_enabled() }
     }
 
@@ -386,11 +390,18 @@ mod platform {
         let handle = std::thread::Builder::new()
             .name("neutrafi-volume-key-tap".into())
             .spawn(move || {
+                // SAFETY: `on_event` is a plain extern "C" fn with a 'static lifetime, matching the
+                // shim's handler type. The shim creates the tap on this thread's run loop, which is
+                // the one run below.
                 let code = unsafe { nf_media_keys_create(on_event) };
                 let _ = ready.send(code);
                 if code == 0 {
+                    // SAFETY: nf_media_keys_run takes no pointers and runs the run loop of this
+                    // thread, where the tap was created.
                     unsafe { nf_media_keys_run() };
                 }
+                // SAFETY: no pointers. The shim releases the run-loop reference it retained in
+                // create, on the thread that created it, after the run loop has returned.
                 unsafe { nf_media_keys_release() };
             })
             .ok()?;
@@ -409,6 +420,8 @@ mod platform {
     }
 
     pub fn stop() {
+        // SAFETY: nf_media_keys_stop takes no pointers. It schedules the teardown on the tap's own
+        // run loop, so it may be called from any thread.
         unsafe { nf_media_keys_stop() };
     }
 }

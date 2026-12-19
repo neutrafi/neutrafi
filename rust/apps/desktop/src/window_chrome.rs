@@ -261,6 +261,10 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
                 );
             }
             match window.ns_window() {
+                // SAFETY: `pointer` is the NSWindow that tauri returned for `window` just now, and
+                // the shim uses it only on this thread. `apply` runs on the main thread: either the
+                // caller checked nf_window_chrome_is_main, or the closure went through
+                // run_on_main_thread.
                 Ok(pointer) => unsafe { nf_window_chrome_apply(pointer, system, right) },
                 Err(error) => tracing::warn!("Could not update the main window title bar: {error}"),
             }
@@ -268,6 +272,8 @@ pub fn apply(app: &AppHandle, config: &WindowConfig) {
         extern "C" {
             fn nf_window_chrome_is_main() -> bool;
         }
+        // SAFETY: the shim takes no pointers and returns whether the current thread is the main
+        // thread.
         if unsafe { nf_window_chrome_is_main() } {
             apply(window.clone(), system, right);
         } else {
