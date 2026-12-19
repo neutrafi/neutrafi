@@ -2511,7 +2511,7 @@ fn build_apps_state(
     );
     let exclusions_supported = capability.exclusions;
     let taps_degraded =
-        !capability.system_mixer && capability.per_app_volume && live_app_taps_degraded();
+        backend.app_mixer().is_none() && capability.per_app_volume && live_app_taps_degraded();
     let max_level = capability.max_level;
 
     let saved: BTreeMap<String, &StoredAppLevel> = settings
@@ -2556,7 +2556,7 @@ fn build_apps_state(
             .unwrap_or_else(|| key.to_string());
         let saved_level = saved.map(|entry| entry.level).unwrap_or(100).min(max_level);
         let saved_muted = saved.is_some_and(|entry| entry.muted);
-        let (level, muted) = if capability.system_mixer {
+        let (level, muted) = if backend.app_mixer().is_some() {
             match process {
                 Some(process) => (
                     process.level.unwrap_or(saved_level).min(max_level),
@@ -2765,7 +2765,7 @@ where
     change(service, &mut settings, apps_config)?;
     let changed = settings != original;
     if changed {
-        if !service.backend().process_capability().system_mixer {
+        if service.backend().app_mixer().is_none() {
             sync_live_apps(&settings, apps_config);
         }
         let state = build_apps_state(service, &settings, apps_config)?;
@@ -2818,7 +2818,7 @@ where
         let mut apps_config = manager.config().apps;
         change(service(), &mut settings, &mut apps_config)?;
         let snapshot = manager.set_section("apps", &apps_config)?;
-        if !service().backend().process_capability().system_mixer {
+        if service().backend().app_mixer().is_none() {
             sync_live_apps(&settings, &snapshot.config.apps);
         }
         let state = build_apps_state(service(), &settings, &snapshot.config.apps)?;
@@ -2873,7 +2873,8 @@ pub async fn apps_activity() -> Result<Vec<AppActivity>, CommandError> {
         {
             service()
                 .backend()
-                .app_activity()
+                .app_mixer()
+                .map_or_else(|| Ok(Vec::new()), |mixer| mixer.app_activity())
                 .map(|rows| {
                     rows.into_iter()
                         .map(|(identifier, activity)| AppActivity {
@@ -3042,8 +3043,8 @@ fn set_app_level(
     require_per_app_volume(service)?;
     let capability = service.backend().process_capability();
     let percent = level.round().clamp(0.0, capability.max_level as f32) as u32;
-    if capability.system_mixer {
-        service.backend().set_app_level(identifier, percent)?;
+    if let Some(mixer) = service.backend().app_mixer() {
+        mixer.set_app_level(identifier, percent)?;
     }
     let process = running_process(service, identifier);
     let name = resolve_app_name(service, settings, apps_config, identifier);
@@ -3074,8 +3075,8 @@ fn set_app_muted(
 ) -> Result<(), CommandError> {
     require_per_app_mute(service)?;
     let capability = service.backend().process_capability();
-    if capability.system_mixer {
-        service.backend().set_app_mute(identifier, muted)?;
+    if let Some(mixer) = service.backend().app_mixer() {
+        mixer.set_app_mute(identifier, muted)?;
     }
     let process = running_process(service, identifier);
     let name = resolve_app_name(service, settings, apps_config, identifier);
@@ -3735,6 +3736,7 @@ mod tests {
         let apps_config = crate::config::AppsConfig::default();
 
         let readonly = service_with(vec![sample_output("dev-a", "Main Output")], Vec::new());
+        assert!(readonly.backend().app_mixer().is_none());
         let error = set_app_level(
             &readonly,
             &mut settings,
@@ -3744,6 +3746,7 @@ mod tests {
         )
         .expect_err("listing-only backend");
         assert_eq!(error.code, "apps.per_app_unsupported");
+        assert_eq!(error.message, "fake backend");
         let error = set_app_muted(
             &readonly,
             &mut settings,

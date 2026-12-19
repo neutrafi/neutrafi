@@ -33,7 +33,7 @@ pub use fake::{sample_output, sample_process, sample_process_with_object, FakeBa
 pub use resolve::{
     resolve_exclusion_objects, resolve_exclusions, ExclusionResolution, ExclusionState,
 };
-pub use service::{DeviceBackend, DeviceMonitor, DeviceService};
+pub use service::{AppMixer, DeviceBackend, DeviceMonitor, DeviceService};
 pub use types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     Platform, ProcessAudioCapability, Transport,
@@ -92,6 +92,15 @@ mod tests {
             }
         }
         assert!(capability.detail.is_some(), "the UI always gets a reason");
+    }
+
+    #[test]
+    fn app_mixer_exists_exactly_when_the_system_mixer_does() {
+        let service = DeviceService::default();
+        assert_eq!(
+            service.backend().app_mixer().is_some(),
+            service.backend().process_capability().system_mixer
+        );
     }
 
     #[test]

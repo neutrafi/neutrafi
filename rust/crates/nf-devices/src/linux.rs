@@ -6,7 +6,7 @@
 //! text output and older versions format JSON numbers with the locale.
 //! Parsing is pure so the host tests cover it with fixture JSON.
 
-use crate::service::{DeviceBackend, DeviceMonitor};
+use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     Platform, ProcessAudioCapability, Transport,
@@ -509,48 +509,10 @@ impl DeviceBackend for LinuxBackend {
         ProcessAudioCapability::system_mixer(APP_MAX_PERCENT, MIXER_DETAIL)
     }
 
-    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
-        let inputs = self.app_inputs(app)?;
-        let target = f64::from(percent.min(APP_MAX_PERCENT)) * VOLUME_NORM / 100.0;
-        let mut succeeded = 0usize;
-        let mut last_error = None;
-        for input in inputs {
-            let values: Vec<String> = scaled_volumes_to(&input.channel_volumes(), target)
-                .iter()
-                .map(u32::to_string)
-                .collect();
-            let mut args = vec!["set-sink-input-volume".to_string(), input.index.to_string()];
-            args.extend(values);
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            match pactl(&args) {
-                Ok(_) => succeeded += 1,
-                Err(error) => last_error = Some(error),
-            }
-        }
-        if succeeded > 0 {
-            Ok(())
-        } else {
-            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
-        }
-    }
-
-    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
-        let inputs = self.app_inputs(app)?;
-        let value = if muted { "1" } else { "0" };
-        let mut succeeded = 0usize;
-        let mut last_error = None;
-        for input in inputs {
-            let index = input.index.to_string();
-            match pactl(&["set-sink-input-mute", &index, value]) {
-                Ok(_) => succeeded += 1,
-                Err(error) => last_error = Some(error),
-            }
-        }
-        if succeeded > 0 {
-            Ok(())
-        } else {
-            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
-        }
+    fn app_mixer(&self) -> Option<&dyn AppMixer> {
+        self.process_capability()
+            .system_mixer
+            .then_some(self as &dyn AppMixer)
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
@@ -648,6 +610,52 @@ impl DeviceBackend for LinuxBackend {
             }
             let _ = reader.join();
         }))
+    }
+}
+
+impl AppMixer for LinuxBackend {
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        let inputs = self.app_inputs(app)?;
+        let target = f64::from(percent.min(APP_MAX_PERCENT)) * VOLUME_NORM / 100.0;
+        let mut succeeded = 0usize;
+        let mut last_error = None;
+        for input in inputs {
+            let values: Vec<String> = scaled_volumes_to(&input.channel_volumes(), target)
+                .iter()
+                .map(u32::to_string)
+                .collect();
+            let mut args = vec!["set-sink-input-volume".to_string(), input.index.to_string()];
+            args.extend(values);
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match pactl(&args) {
+                Ok(_) => succeeded += 1,
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if succeeded > 0 {
+            Ok(())
+        } else {
+            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
+        }
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        let inputs = self.app_inputs(app)?;
+        let value = if muted { "1" } else { "0" };
+        let mut succeeded = 0usize;
+        let mut last_error = None;
+        for input in inputs {
+            let index = input.index.to_string();
+            match pactl(&["set-sink-input-mute", &index, value]) {
+                Ok(_) => succeeded += 1,
+                Err(error) => last_error = Some(error),
+            }
+        }
+        if succeeded > 0 {
+            Ok(())
+        } else {
+            Err(last_error.unwrap_or_else(|| DeviceError::AppNotFound(app.to_string())))
+        }
     }
 }
 

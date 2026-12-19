@@ -1,7 +1,7 @@
 //! In-memory backend used by unit tests and UI-less command tests.
 
 use crate::coalesce::CoalesceSink;
-use crate::service::{DeviceBackend, DeviceMonitor};
+use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     Platform, ProcessAudioCapability, Transport,
@@ -240,12 +240,10 @@ impl DeviceBackend for FakeBackend {
         self.capability.clone()
     }
 
-    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
-        self.update_app(app, |process| process.level = Some(percent))
-    }
-
-    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
-        self.update_app(app, |process| process.muted = Some(muted))
+    fn app_mixer(&self) -> Option<&dyn AppMixer> {
+        self.capability
+            .system_mixer
+            .then_some(self as &dyn AppMixer)
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
@@ -263,6 +261,16 @@ impl DeviceBackend for FakeBackend {
                 state.monitor_senders.retain(|(entry, _)| *entry != id);
             }
         }))
+    }
+}
+
+impl AppMixer for FakeBackend {
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        self.update_app(app, |process| process.level = Some(percent))
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        self.update_app(app, |process| process.muted = Some(muted))
     }
 }
 
@@ -377,6 +385,17 @@ mod tests {
         let error = backend.set_app_level("closed", 40).unwrap_err();
         assert_eq!(error.to_string(), "app `closed` is not playing");
         assert_eq!(error.code(), "apps.not_found");
+    }
+
+    #[test]
+    fn app_mixer_exists_only_with_a_system_mixer() {
+        assert!(FakeBackend::default().app_mixer().is_none());
+        let taps =
+            FakeBackend::default().with_process_capability(ProcessAudioCapability::per_app("taps"));
+        assert!(taps.app_mixer().is_none());
+        let mixer = FakeBackend::default()
+            .with_process_capability(ProcessAudioCapability::system_mixer(150, "mixer"));
+        assert!(mixer.app_mixer().is_some());
     }
 
     #[test]

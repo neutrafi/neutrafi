@@ -35,8 +35,6 @@ impl Drop for DeviceMonitor {
     }
 }
 
-const NO_APP_MIXER: &str = "this system has no per-app mixer of its own";
-
 /// One audio backend. Implementations are cheap handles; every method is
 /// synchronous and may block briefly on CoreAudio.
 pub trait DeviceBackend: Send + Sync {
@@ -60,26 +58,34 @@ pub trait DeviceBackend: Send + Sync {
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError>;
 
+    fn process_capability(&self) -> ProcessAudioCapability;
+
+    /// The system's own per-app mixer, or `None` when it has none. A backend
+    /// returns one only where it really sets each app's level and mute;
+    /// elsewhere per-app control, if any, lives outside the backend.
+    fn app_mixer(&self) -> Option<&dyn AppMixer> {
+        None
+    }
+
+    fn monitor(&self) -> Result<DeviceMonitor, DeviceError>;
+}
+
+/// Per-app level control in the system's own mixer. [`DeviceBackend::app_mixer`]
+/// returns this only where the mixer exists; callers ask for it rather than
+/// checking capability flags.
+pub trait AppMixer: Send + Sync {
     /// Per-app activity peaks in percent for the live app meter. Empty when
-    /// the platform has no cheap source.
+    /// the mixer has no cheap source.
     fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
         Ok(Vec::new())
     }
 
-    fn process_capability(&self) -> ProcessAudioCapability;
-
     /// Set one app's level in the system's own mixer, in percent. `app` is an
     /// [`AudioProcess::bundle_id`]; every stream of that app changes.
-    fn set_app_level(&self, _app: &str, _percent: u32) -> Result<(), DeviceError> {
-        Err(DeviceError::platform_unsupported(NO_APP_MIXER))
-    }
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError>;
 
     /// Mute one app in the system's own mixer.
-    fn set_app_mute(&self, _app: &str, _muted: bool) -> Result<(), DeviceError> {
-        Err(DeviceError::platform_unsupported(NO_APP_MIXER))
-    }
-
-    fn monitor(&self) -> Result<DeviceMonitor, DeviceError>;
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError>;
 }
 
 /// Concrete service used by the Tauri command layer. Boxed so the platform

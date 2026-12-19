@@ -175,7 +175,8 @@ pub struct ProcessAudioCapability {
     #[serde(default)]
     pub ducking: bool,
     /// True when levels and mute live in the system's own per-app mixer and
-    /// are set through the backend, with or without Neutrafi's engine.
+    /// are set through the backend, with or without Neutrafi's engine. Always
+    /// equal to `DeviceBackend::app_mixer().is_some()`.
     #[serde(default)]
     pub system_mixer: bool,
     /// Highest level in percent; above 100 makes an app louder.

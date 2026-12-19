@@ -5,7 +5,7 @@
 //! Every call initialises COM on the calling thread and returns plain data,
 //! so no COM object outlives the call that created it.
 
-use crate::service::{DeviceBackend, DeviceMonitor};
+use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
 use crate::types::{
     AudioDevice, AudioProcess, DeviceError, DeviceEvent, DeviceKind, DeviceMute, DeviceVolume,
     Platform, ProcessAudioCapability, Transport,
@@ -695,41 +695,12 @@ impl DeviceBackend for WindowsBackend {
         })
     }
 
-    fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
-        with_enumerator(|enumerator| {
-            let mut peaks = BTreeMap::new();
-            for_each_session(enumerator, |session, _| {
-                let percent = (session.peak.clamp(0.0, 1.0) * 100.0).round() as u32;
-                let entry = peaks
-                    .entry(session.identifier.to_lowercase())
-                    .or_insert(0_u32);
-                *entry = (*entry).max(percent);
-                Ok(())
-            })?;
-            Ok(peaks.into_iter().collect())
-        })
-    }
-
     fn process_capability(&self) -> ProcessAudioCapability {
         ProcessAudioCapability::system_mixer(APP_MAX_LEVEL, MIXER_DETAIL)
     }
 
-    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
-        let level = f32::from(percent.min(APP_MAX_LEVEL) as u16) / 100.0;
-        // SAFETY: `volume` is the live ISimpleAudioVolume that for_each_session passes for the
-        // current session. `level` is in 0..=1 (percent is capped at APP_MAX_LEVEL above). The null
-        // event-context GUID is allowed.
-        self.update_app(app, |volume| unsafe {
-            volume.SetMasterVolume(level, std::ptr::null())
-        })
-    }
-
-    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
-        // SAFETY: `volume` is the live ISimpleAudioVolume passed for the current session. SetMute
-        // takes a BOOL and a null event-context GUID.
-        self.update_app(app, |volume| unsafe {
-            volume.SetMute(muted, std::ptr::null())
-        })
+    fn app_mixer(&self) -> Option<&dyn AppMixer> {
+        Some(self)
     }
 
     fn monitor(&self) -> Result<DeviceMonitor, DeviceError> {
@@ -771,6 +742,41 @@ impl DeviceBackend for WindowsBackend {
             let _ = stop.send(());
             let _ = thread.join();
         }))
+    }
+}
+
+impl AppMixer for WindowsBackend {
+    fn app_activity(&self) -> Result<Vec<(String, u32)>, DeviceError> {
+        with_enumerator(|enumerator| {
+            let mut peaks = BTreeMap::new();
+            for_each_session(enumerator, |session, _| {
+                let percent = (session.peak.clamp(0.0, 1.0) * 100.0).round() as u32;
+                let entry = peaks
+                    .entry(session.identifier.to_lowercase())
+                    .or_insert(0_u32);
+                *entry = (*entry).max(percent);
+                Ok(())
+            })?;
+            Ok(peaks.into_iter().collect())
+        })
+    }
+
+    fn set_app_level(&self, app: &str, percent: u32) -> Result<(), DeviceError> {
+        let level = f32::from(percent.min(APP_MAX_LEVEL) as u16) / 100.0;
+        // SAFETY: `volume` is the live ISimpleAudioVolume that for_each_session passes for the
+        // current session. `level` is in 0..=1 (percent is capped at APP_MAX_LEVEL above). The null
+        // event-context GUID is allowed.
+        self.update_app(app, |volume| unsafe {
+            volume.SetMasterVolume(level, std::ptr::null())
+        })
+    }
+
+    fn set_app_mute(&self, app: &str, muted: bool) -> Result<(), DeviceError> {
+        // SAFETY: `volume` is the live ISimpleAudioVolume passed for the current session. SetMute
+        // takes a BOOL and a null event-context GUID.
+        self.update_app(app, |volume| unsafe {
+            volume.SetMute(muted, std::ptr::null())
+        })
     }
 }
 
