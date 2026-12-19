@@ -1,5 +1,7 @@
 use super::*;
 
+mod contrast;
+
 fn appearance(theme: ThemeMode, accent: AccentPreset, contrast: f32) -> AppearanceSettings {
     AppearanceSettings {
         accent,
