@@ -58,7 +58,7 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Forget a pairing.** Press <Ui>Forget</Ui> on the desktop or on the phone. This removes the pairing on both sides and the saved pin.
+**Forget a pairing.** Press <Ui>Forget</Ui> on the desktop or on the phone. This removes the pairing on both sides and the saved pin. <Ui>Pair another desktop</Ui> on the phone also tells a connected desktop to forget this phone.
 
 </Step>
 
@@ -74,7 +74,9 @@ mDNS discovery is specified in the protocol but not implemented in the phone Jav
 
 <Step>
 
-**Control the desktop.** Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom.
+**Control the desktop.** Mirror and change desktop master volume and mute, Correction, Bypass, active Profile, Outputs and headroom. Hold <Ui>Hold to bypass correction</Ui> to hear the original sound. Hold it longer than 600 ms to keep Bypass on after you let go; tap again to release. A screen reader can activate the same control to switch it on and off.
+
+If the desktop cannot be reached, Home shows <Ui>Reconnecting…</Ui> with the time of the next try and a <Ui>Reconnect</Ui> button.
 
 </Step>
 
@@ -98,7 +100,9 @@ mDNS discovery is specified in the protocol but not implemented in the phone Jav
 
 <Step>
 
-**Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only.
+**Record with the phone.** The phone captures audio at 48 kHz mono float32 during a measurement. Captures travel phone to desktop only. The screen stays awake while a sweep is recorded. If the app goes to the background during a sweep, that point is cancelled, the phone leaves the survey and Home explains why; join the survey again to continue.
+
+**Microphone access.** Joining a survey needs the microphone. If access is off, the phone does not join and shows why. Press <Ui>Open Settings</Ui> to turn it on. If the desktop does not start the survey within 30 seconds of joining, the phone leaves it and explains that on the join screen.
 
 </Step>
 
@@ -153,7 +157,7 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 - Remote stays on across desktop restarts once <Ui>Enable Remote</Ui> or <Ui>Pair a phone</Ui> turns it on. The listener starts at each launch, including a hidden start, until the switch turns Remote off. Starting a phone measurement does not store the choice. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason.
 - You can scan the QR code or enter the 6-digit code.
 - Manual entry also needs the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop.
-- The mock server in the app works in every build. Tap <Ui>Try the demo desktop</Ui>. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop. Six digits are a real pairing code when the native transport is present, and Forget or a real pairing leaves the demo again.
+- The mock server in the app works in every build and is labelled Demo desktop. Tap <Ui>Try the demo desktop</Ui>. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop. Six digits are a real pairing code when the native transport is present, and Forget or a real pairing leaves the demo again.
 - Expo Go has no native module and can only show the demo desktop. A development or release build uses the real transport by default.
 - mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
 
@@ -167,7 +171,7 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 - The QR payload carries `fp=sha256:<64 hex>` for the desktop leaf certificate.
 - The phone computes SHA-256 over the DER-encoded leaf certificate. It compares it in constant time before the WebSocket handshake can complete.
 - A mismatch rejects with `pin_mismatch` and requires pairing again.
-- The phone stores its pairing token in the platform secure store: Keychain on iOS, Keystore-backed storage on Android.
+- The phone stores its pairing token in the platform secure store: Keychain on iOS, Keystore-backed storage on Android. It is sent only to your desktop.
 
 ### Development build
 
