@@ -283,7 +283,9 @@ function AppearancePanel() {
               </div>
             }
           >
-            Put minimise, maximise and close on one side, or follow your desktop&apos;s own layout.
+            {windowTitleBar === 'system'
+              ? 'Your system title bar draws the window buttons, so this choice is off.'
+              : "Put minimise, maximise and close on one side, or follow your desktop's own layout."}
           </Row>
           {saveErrorFor('window')}
         </div>
@@ -509,8 +511,10 @@ function AppearancePanel() {
             step={1}
             value={transparency}
             onChange={(event) => setTransparency(Number(event.target.value))}
+            disabled={!nativeGlass}
+            aria-describedby="transparency-reason"
             aria-valuetext={transparency === 0 ? 'Solid' : `${transparency} of 100`}
-            className="nf-range mt-2"
+            className="nf-range mt-2 disabled:cursor-not-allowed disabled:opacity-45"
             style={{ ['--range-progress' as string]: `${transparency}%` }}
             data-testid="transparency-slider"
           />
@@ -521,7 +525,10 @@ function AppearancePanel() {
           {saveErrorFor('transparency')}
         </div>
 
-        <p className="mt-3 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+        <p
+          id="transparency-reason"
+          className="mt-3 font-mono text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]"
+        >
           {nativeGlass
             ? 'Lets the desktop show through the main window, tray popover and volume overlay. Higher contrast and Reduce transparency in system settings make windows solid.'
             : 'Window glass needs the desktop app on macOS or Windows; this window stays solid.'}

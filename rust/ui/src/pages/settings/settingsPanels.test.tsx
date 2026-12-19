@@ -228,6 +228,9 @@ describe('settings panels', () => {
     })
     expect(buttonsRow.getByRole('button', { name: 'Left' })).toBeDisabled()
     expect(buttonsRow.getByRole('button', { name: 'Automatic' })).toBeDisabled()
+    expect(
+      screen.getByText('Your system title bar draws the window buttons, so this choice is off.'),
+    ).toBeInTheDocument()
     expect(buttonsRow.getByRole('button', { name: 'Right' })).toBeDisabled()
     await user.click(titleBarRow.getByRole('button', { name: 'Neutrafi' }))
     await waitFor(async () => {
@@ -282,5 +285,21 @@ describe('profile management helpers', () => {
     expect(deleteBlockedReason('a', 'a', 2)).toMatch(/Switch/)
     expect(deleteBlockedReason('a', 'b', 1)).toMatch(/last/)
     expect(deleteBlockedReason('a', 'b', 2)).toBeNull()
+  })
+})
+
+describe('Appearance transparency without native glass', () => {
+  it('disables the slider and says window glass needs the desktop app', async () => {
+    render(
+      <AppearanceProvider>
+        <SettingsPage />
+      </AppearanceProvider>,
+    )
+    expect(await screen.findByTestId('transparency-slider')).toBeDisabled()
+    expect(
+      screen.getByText(
+        'Window glass needs the desktop app on macOS or Windows; this window stays solid.',
+      ),
+    ).toBeInTheDocument()
   })
 })
