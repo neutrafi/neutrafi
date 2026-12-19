@@ -213,3 +213,7 @@ pub(super) fn feature_unit_control(
             Some(UsbVolumeControl::Uac(node))
         })
 }
+
+#[cfg(test)]
+#[path = "select/tests/rows.rs"]
+mod rows;

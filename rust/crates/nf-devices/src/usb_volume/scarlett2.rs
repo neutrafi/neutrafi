@@ -228,3 +228,7 @@ fn request(bm_request_type: u8, b_request: u8, interface: u8, length: usize) -> 
 fn io(message: String) -> DeviceError {
     DeviceError::Io(message)
 }
+
+#[cfg(test)]
+#[path = "scarlett2/tests/constructors.rs"]
+mod constructors;

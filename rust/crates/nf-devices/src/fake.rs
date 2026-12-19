@@ -412,3 +412,7 @@ mod tests {
         assert!(error.to_string().contains("read-only"));
     }
 }
+
+#[cfg(test)]
+#[path = "fake/tests/more.rs"]
+mod more;

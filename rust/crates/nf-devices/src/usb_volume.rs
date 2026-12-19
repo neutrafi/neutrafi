@@ -77,3 +77,7 @@ pub(crate) mod tests;
 
 #[cfg(test)]
 mod tests_control;
+
+#[cfg(test)]
+#[path = "usb_volume/tests/control_more.rs"]
+mod control_more;

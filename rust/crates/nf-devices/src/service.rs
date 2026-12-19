@@ -127,3 +127,7 @@ mod tests {
         assert!(service.backend().list_devices().is_ok());
     }
 }
+
+#[cfg(test)]
+#[path = "service/tests/more.rs"]
+mod more;

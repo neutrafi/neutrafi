@@ -395,3 +395,7 @@ impl AppMixer for LinuxBackend {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "linux/tests/process.rs"]
+mod process;

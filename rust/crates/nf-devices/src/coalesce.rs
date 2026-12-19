@@ -327,3 +327,7 @@ mod tests {
         assert_eq!(sink.last(), Some(("dev-a".to_string(), 0.8)));
     }
 }
+
+#[cfg(test)]
+#[path = "coalesce/tests/more.rs"]
+mod more;

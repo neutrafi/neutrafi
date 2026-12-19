@@ -339,3 +339,7 @@ mod tests {
         assert_eq!(DeviceError::Unsupported("x".into()).to_string(), "x");
     }
 }
+
+#[cfg(test)]
+#[path = "types/tests/more.rs"]
+mod more;
