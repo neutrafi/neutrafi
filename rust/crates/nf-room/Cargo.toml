@@ -8,7 +8,6 @@ description = "Neutrafi room-correction offline bench: ESS measurement, syntheti
 
 [dependencies]
 nf-eq.workspace = true
-nf-target.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -16,6 +15,7 @@ hound.workspace = true
 realfft = "3"
 
 [dev-dependencies]
+nf-target.workspace = true
 nf-test-support.workspace = true
 proptest.workspace = true
 

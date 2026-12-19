@@ -5,11 +5,9 @@ edition = "2021"
 license = "AGPL-3.0-only"
 description = "Minimal live macOS Core Audio tap backend and room-measurement backend for Neutrafi"
 
-[dependencies]
-thiserror.workspace = true
-
 # The crate body is `cfg(target_os = "macos")`, so these are only used there.
 [target.'cfg(target_os = "macos")'.dependencies]
+thiserror.workspace = true
 nf-room = { path = "../nf-room" }
 nf-devices = { path = "../nf-devices" }
 tracing.workspace = true
