@@ -136,6 +136,7 @@
     "allow-volume-toggle-mute",
     "allow-media-keys-status",
     "allow-media-keys-set-enabled",
+    "allow-media-keys-request-trust",
     "allow-shortcuts-state",
     "allow-shortcuts-pause",
     "allow-launch-at-login-status",
