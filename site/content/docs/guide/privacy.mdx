@@ -136,6 +136,8 @@ Software attenuation and safety limits apply only while Neutrafi is active. Set 
 - Neutrafi writes the zip only to the place you pick, and nothing uploads it. <Ui>Report on GitHub</Ui> opens the bug report form in your browser; the zip leaves your computer only when you attach it to the issue.
 - The desktop app has no cloud relay or telemetry.
 - The phone app has no cloud relay or telemetry either.
+- The phone keeps its own event log in the app documents folder: one line per pairing, connection, survey step, microphone permission or error, redacted before it is written. It keeps seven days and at most 1 MB, and never holds audio, IP addresses, pairing codes, tokens or keys. It stays on the phone until you share the file from Settings › Phone log or send it to the desktop.
+- A phone log the desktop receives is saved in its log folder as `phone.log.<YYYY-MM-DD>` (UTC day), redacted again, next to the app log, and falls under the same seven-day rule. Each send replaces that day's file. Review it before you share it, as you would any log.
 
 From [SECURITY.md](https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md) and [README.md](https://github.com/neutrafi/neutrafi/blob/main/README.md).
 
