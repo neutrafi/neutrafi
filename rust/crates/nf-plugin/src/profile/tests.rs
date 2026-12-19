@@ -8,6 +8,7 @@ mod runtime;
 mod runtime_errors;
 mod selection;
 mod worker;
+mod worker_commands;
 
 use std::fs;
 use std::sync::atomic::{AtomicU64, Ordering};
