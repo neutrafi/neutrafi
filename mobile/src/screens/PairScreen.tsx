@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Alert,
   KeyboardAvoidingView,
@@ -14,6 +14,7 @@ import Svg, { Path } from 'react-native-svg'
 
 import { BrandMark } from '../components/BrandMark'
 import { CodeInput } from '../components/CodeInput'
+import { NearbyDesktops } from '../components/NearbyDesktops'
 import { QrScannerCard } from '../components/QrScannerCard'
 import {
   backdrop,
@@ -31,6 +32,7 @@ import {
   well,
 } from '../components/ui'
 import { REAL_TRANSPORT_AVAILABLE } from '../config'
+import { browseForDesktops, type BrowseOutcome, type FoundDesktop } from '../protocol/discovery'
 import { parsePairUri } from '../protocol/pairing'
 import { useApp } from '../state/AppState'
 import { useTheme } from '../theme/ThemeProvider'
@@ -54,7 +56,25 @@ export function PairScreen() {
   const [fingerprint, setFingerprint] = useState('')
   const [manualOpen, setManualOpen] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
+  const [nearby, setNearby] = useState<BrowseOutcome | 'searching'>('searching')
+  const [chosenPin, setChosenPin] = useState<string | null>(null)
   const paired = phase === 'ready'
+  const runSearch = useCallback(() => {
+    void browseForDesktops().then(setNearby)
+  }, [])
+  const searchNearby = useCallback(() => {
+    setNearby('searching')
+    runSearch()
+  }, [runSearch])
+  useEffect(() => {
+    if (!paired && REAL_TRANSPORT_AVAILABLE) runSearch()
+  }, [paired, runSearch])
+  const chooseDesktop = (desktop: FoundDesktop) => {
+    setHost(desktop.host)
+    setPort(String(desktop.port))
+    setFingerprint(desktop.fingerprint)
+    setChosenPin(desktop.fingerprint)
+  }
   const connected = connection === 'connected'
   const desktopLabel = desktopName || 'Desktop'
   const output = snapshot?.output
@@ -245,6 +265,13 @@ export function PairScreen() {
                   {scanError ? (
                     <Meta style={{ color: theme.color.warning }}>{scanError}</Meta>
                   ) : null}
+
+                  <NearbyDesktops
+                    outcome={nearby}
+                    chosenPin={chosenPin}
+                    onChoose={chooseDesktop}
+                    onSearch={searchNearby}
+                  />
 
                   <View style={{ gap: 12 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
