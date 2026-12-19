@@ -104,6 +104,25 @@ export function stopPinnedMicStream(id: string): void {
   if (isMicStreamAvailable()) nativeModule.stopMicStream(id)
 }
 
+/** One `_neutrafi._tcp` service from `browseDesktops` (protocol §3). */
+export interface FoundService {
+  name: string
+  host: string
+  port: number
+  txt: Record<string, string>
+}
+
+/**
+ * Browse for desktops for `timeoutMs`. Rejects with code `local_network_denied`
+ * on iOS when Local Network access is off.
+ */
+export function browseDesktops(timeoutMs: number): Promise<FoundService[]> {
+  if (typeof nativeModule?.browse !== 'function') {
+    return Promise.reject(new Error('Desktop search is not in this build. Update the app.'))
+  }
+  return nativeModule.browse(timeoutMs)
+}
+
 /** Keep the screen awake while a survey capture runs (no-op without the native module). */
 export function setKeepAwake(on: boolean): void {
   nativeModule?.keepAwake?.(on)

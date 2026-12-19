@@ -113,6 +113,10 @@ public class PinnedWebSocketModule: Module {
       streamer?.stop()
     }
 
+    AsyncFunction("browse") { (timeoutMs: Int, promise: Promise) in
+      DesktopBrowser().browse(timeoutMs: min(max(timeoutMs, 500), 10_000), promise: promise)
+    }
+
     // Keeps the screen awake during a survey capture (D22). UIKit is main-thread only.
     Function("keepAwake") { (on: Bool) in
       DispatchQueue.main.async {

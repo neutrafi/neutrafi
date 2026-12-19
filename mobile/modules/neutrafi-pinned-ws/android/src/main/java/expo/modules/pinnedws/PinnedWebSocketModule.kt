@@ -149,6 +149,15 @@ class PinnedWebSocketModule : Module() {
       }
     }
 
+    AsyncFunction("browse") { timeoutMs: Int, promise: Promise ->
+      val context = appContext.reactContext
+      if (context == null) {
+        promise.reject("browse_failed", "The Android context is unavailable.", null)
+        return@AsyncFunction
+      }
+      DesktopBrowser(context, promise).start(timeoutMs.coerceIn(500, 10_000).toLong())
+    }
+
     Function("stopMicStream") { id: String ->
       streamers.remove(id)?.stop()
     }
