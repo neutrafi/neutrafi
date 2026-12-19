@@ -1954,7 +1954,7 @@ fn start_group_engine(
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?
         .is_some();
     if live_running {
-        crate::stop_audio(app.clone(), app.state()).map_err(CommandError::internal)?;
+        crate::stop_audio(app.clone(), app.state())?;
         resume_live = true;
     }
     let fail = |error: CommandError| {
@@ -1963,8 +1963,7 @@ fn start_group_engine(
         }
         error
     };
-    let tone =
-        crate::current_settings(&state).map_err(|message| fail(CommandError::internal(message)))?;
+    let tone = crate::current_settings(&state).map_err(fail)?;
     let runtime = state
         .correction
         .lock()
@@ -2082,7 +2081,10 @@ pub(crate) fn stop_group_on_exit(app: &AppHandle) {
 fn restore_live(app: &AppHandle) {
     if let Err(error) = tauri::async_runtime::block_on(crate::start_audio(app.clone(), app.state()))
     {
-        tracing::error!("group playback: could not restore system audio: {error}");
+        tracing::error!(
+            "group playback: could not restore system audio: {}",
+            error.message
+        );
     }
 }
 

@@ -197,11 +197,12 @@ where
         .map_err(Into::into)
 }
 
-fn engine(settings: &GlobalEq) -> Result<EqEngine, String> {
-    EqEngine::new(SAMPLE_RATE, 2, settings.clone()).map_err(|error| error.to_string())
+fn engine(settings: &GlobalEq) -> Result<EqEngine, CommandError> {
+    EqEngine::new(SAMPLE_RATE, 2, settings.clone())
+        .map_err(|error| CommandError::new("eq.invalid", error.to_string()))
 }
 
-fn ui_state(settings: GlobalEq) -> Result<UiState, String> {
+fn ui_state(settings: GlobalEq) -> Result<UiState, CommandError> {
     let suggested_preamp_db = settings.suggested_preamp_db();
     let engine = engine(&settings)?;
     let frequencies = response_frequencies(20.0, 20_000.0, RESPONSE_POINTS);
@@ -223,20 +224,25 @@ fn ui_state(settings: GlobalEq) -> Result<UiState, String> {
     })
 }
 
-fn current_settings(state: &State<'_, AppState>) -> Result<GlobalEq, String> {
+fn current_settings(state: &State<'_, AppState>) -> Result<GlobalEq, CommandError> {
     state
         .settings
         .lock()
-        .map_err(|_| "EQ state lock poisoned".to_string())
+        .map_err(|_| CommandError::internal("EQ state lock poisoned"))
         .map(|settings| settings.clone())
 }
 
-fn replace_settings(state: &State<'_, AppState>, settings: GlobalEq) -> Result<UiState, String> {
-    settings.validate().map_err(|error| error.to_string())?;
+fn replace_settings(
+    state: &State<'_, AppState>,
+    settings: GlobalEq,
+) -> Result<UiState, CommandError> {
+    settings
+        .validate()
+        .map_err(|error| CommandError::new("eq.invalid", error.to_string()))?;
     let mut guard = state
         .settings
         .lock()
-        .map_err(|_| "EQ state lock poisoned".to_string())?;
+        .map_err(|_| CommandError::internal("EQ state lock poisoned"))?;
     *guard = settings.clone();
     drop(guard);
     if let Ok(mut control) = state.correction.lock() {
@@ -246,33 +252,37 @@ fn replace_settings(state: &State<'_, AppState>, settings: GlobalEq) -> Result<U
 }
 
 #[tauri::command]
-fn get_state(state: State<'_, AppState>) -> Result<UiState, String> {
+fn get_state(state: State<'_, AppState>) -> Result<UiState, CommandError> {
     ui_state(current_settings(&state)?)
 }
 
 #[tauri::command]
-fn set_settings(settings: GlobalEq, state: State<'_, AppState>) -> Result<UiState, String> {
+fn set_settings(settings: GlobalEq, state: State<'_, AppState>) -> Result<UiState, CommandError> {
     replace_settings(&state, settings)
 }
 
 #[tauri::command]
-fn apply_apo(text: String, state: State<'_, AppState>) -> Result<UiState, String> {
-    let parsed = parse(&text).map_err(|error| error.to_string())?;
+fn apply_apo(text: String, state: State<'_, AppState>) -> Result<UiState, CommandError> {
+    let parsed =
+        parse(&text).map_err(|error| CommandError::new("eq.import.invalid", error.to_string()))?;
     replace_settings(&state, parsed)
 }
 
 #[tauri::command]
-fn export_apo(state: State<'_, AppState>) -> Result<String, String> {
+fn export_apo(state: State<'_, AppState>) -> Result<String, CommandError> {
     Ok(export(&current_settings(&state)?))
 }
 
 #[tauri::command]
-fn reset(state: State<'_, AppState>) -> Result<UiState, String> {
+fn reset(state: State<'_, AppState>) -> Result<UiState, CommandError> {
     replace_settings(&state, GlobalEq::default())
 }
 
 #[tauri::command]
-fn preview_response(frequencies: Vec<f32>, state: State<'_, AppState>) -> Result<Vec<f32>, String> {
+fn preview_response(
+    frequencies: Vec<f32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<f32>, CommandError> {
     let settings = current_settings(&state)?;
     let engine = engine(&settings)?;
     Ok(frequencies
@@ -287,17 +297,22 @@ fn make_band(
     frequency_hz: Option<f32>,
     gain_db: Option<f32>,
     q: Option<f32>,
-) -> Result<ParametricBand, String> {
+) -> Result<ParametricBand, CommandError> {
     let kind = match type_name.to_ascii_lowercase().as_str() {
         "peaking" | "pk" => nf_eq::FilterKind::Peaking,
-        "lowShelf" | "lowshelf" | "ls" => nf_eq::FilterKind::LowShelf,
-        "highShelf" | "highshelf" | "hs" => nf_eq::FilterKind::HighShelf,
-        "lowPass" | "lowpass" | "lp" => nf_eq::FilterKind::LowPass,
-        "highPass" | "highpass" | "hp" => nf_eq::FilterKind::HighPass,
+        "lowshelf" | "ls" => nf_eq::FilterKind::LowShelf,
+        "highshelf" | "hs" => nf_eq::FilterKind::HighShelf,
+        "lowpass" | "lp" => nf_eq::FilterKind::LowPass,
+        "highpass" | "hp" => nf_eq::FilterKind::HighPass,
         "notch" | "no" => nf_eq::FilterKind::Notch,
-        "bandPass" | "bandpass" | "bp" => nf_eq::FilterKind::BandPass,
-        "allPass" | "allpass" | "ap" => nf_eq::FilterKind::AllPass,
-        other => return Err(format!("unknown filter type {other}")),
+        "bandpass" | "bp" => nf_eq::FilterKind::BandPass,
+        "allpass" | "ap" => nf_eq::FilterKind::AllPass,
+        other => {
+            return Err(CommandError::new(
+                "eq.band.invalid",
+                format!("unknown filter type {other}"),
+            ))
+        }
     };
     let mut band = ParametricBand {
         kind,
@@ -357,7 +372,7 @@ fn live_tap_running(state: &AppState) -> bool {
 }
 
 #[cfg(target_os = "macos")]
-fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
+fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandError> {
     let correction_latency_samples = state
         .correction
         .lock()
@@ -366,7 +381,7 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
     let live = state
         .live
         .lock()
-        .map_err(|_| "live audio lock poisoned".to_string())?;
+        .map_err(|_| CommandError::internal("live audio lock poisoned"))?;
     match live.as_ref() {
         Some(session) => {
             let info = session.info();
@@ -405,13 +420,16 @@ fn mac_audio_status(state: &AppState) -> Result<AudioStatus, String> {
 }
 
 #[tauri::command]
-async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
+async fn start_audio(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AudioStatus, CommandError> {
     #[cfg(target_os = "macos")]
     {
         if state
             .live
             .lock()
-            .map_err(|_| "live audio lock poisoned".to_string())?
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
             .is_some()
         {
             return mac_audio_status(state.inner());
@@ -422,15 +440,17 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
         }
         let probe = tauri::async_runtime::spawn_blocking(MacAudioSession::probe)
             .await
-            .map_err(|error| format!("audio worker failed: {error}"))?
-            .map_err(|error| format!("{error}"))?;
+            .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?
+            .map_err(|error| CommandError::new("audio.start", format!("{error}")))?;
         let sample_rate = probe.sample_rate.round() as u32;
         let runtime = {
             let mut control = state
                 .correction
                 .lock()
-                .map_err(|_| "correction state lock poisoned".to_string())?;
-            control.prepare_session(sample_rate)?
+                .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+            control
+                .prepare_session(sample_rate)
+                .map_err(|message| CommandError::new("audio.start", message))?
         };
         // Tell the chain which controls the output owns before audio flows.
         let sync_app = app.clone();
@@ -442,14 +462,14 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
             MacAudioSession::start(Box::new(LiveEqProcessor::new(runtime)))
         })
         .await
-        .map_err(|error| format!("audio worker failed: {error}"))?;
+        .map_err(|error| CommandError::internal(format!("audio worker failed: {error}")))?;
         let session = match started {
             Ok(session) => session,
             Err(error) => {
                 if let Ok(mut control) = state.correction.lock() {
                     control.clear_session();
                 }
-                return Err(format!("{error}"));
+                return Err(CommandError::new("audio.start", format!("{error}")));
             }
         };
         // Core Audio may have settled on a rate other than the probe's; have
@@ -460,25 +480,28 @@ async fn start_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Audio
         *state
             .live
             .lock()
-            .map_err(|_| "live audio lock poisoned".to_string())? = Some(session);
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))? = Some(session);
         tray::audio_changed(&app);
         mac_audio_status(state.inner())
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, state);
-        Err("Live system audio is implemented for macOS in this slice.".to_string())
+        Err(CommandError::new(
+            "audio.unsupported",
+            "Live system audio is implemented for macOS in this slice.",
+        ))
     }
 }
 
 #[tauri::command]
-fn stop_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
+fn stop_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, CommandError> {
     #[cfg(target_os = "macos")]
     {
         if let Some(session) = state
             .live
             .lock()
-            .map_err(|_| "live audio lock poisoned".to_string())?
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
             .take()
         {
             session.stop();
@@ -492,18 +515,24 @@ fn stop_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus,
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, state);
-        Err("Live system audio is implemented for macOS in this slice.".to_string())
+        Err(CommandError::new(
+            "audio.unsupported",
+            "Live system audio is implemented for macOS in this slice.",
+        ))
     }
 }
 
 #[tauri::command]
-async fn restart_audio(app: AppHandle, state: State<'_, AppState>) -> Result<AudioStatus, String> {
+async fn restart_audio(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<AudioStatus, CommandError> {
     #[cfg(target_os = "macos")]
     {
         if let Some(session) = state
             .live
             .lock()
-            .map_err(|_| "live audio lock poisoned".to_string())?
+            .map_err(|_| CommandError::internal("live audio lock poisoned"))?
             .take()
         {
             session.stop();
@@ -516,11 +545,14 @@ async fn restart_audio(app: AppHandle, state: State<'_, AppState>) -> Result<Aud
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, state);
-        Err("Live system audio is implemented for macOS in this slice.".to_string())
+        Err(CommandError::new(
+            "audio.unsupported",
+            "Live system audio is implemented for macOS in this slice.",
+        ))
     }
 }
 
-fn audio_status_for(state: &AppState) -> Result<AudioStatus, String> {
+fn audio_status_for(state: &AppState) -> Result<AudioStatus, CommandError> {
     #[cfg(target_os = "macos")]
     {
         mac_audio_status(state)
@@ -541,7 +573,7 @@ fn audio_status_for(state: &AppState) -> Result<AudioStatus, String> {
 }
 
 #[tauri::command]
-fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, String> {
+fn audio_status(state: State<'_, AppState>) -> Result<AudioStatus, CommandError> {
     audio_status_for(state.inner())
 }
 
@@ -591,8 +623,7 @@ pub(crate) async fn activate_profile(
     id: String,
 ) -> Result<Profile, CommandError> {
     let profile = offload(move || store.activate(&id)).await?;
-    crate::correction_commands::apply_profile_document(app, &profile)
-        .map_err(|message| CommandError::new("correction.invalid", message))?;
+    crate::correction_commands::apply_profile_document(app, &profile)?;
     let _ = app.emit(tray::PROFILE_EVENT, ());
     tray::refresh(app);
     Ok(profile)
@@ -1039,6 +1070,16 @@ fn run_gui(hidden: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn command_errors_serialize_as_code_and_message_only() {
+        let error = make_band("nope".to_string(), None, None, None).unwrap_err();
+        let value = serde_json::to_value(&error).expect("serialize");
+        assert_eq!(
+            value,
+            serde_json::json!({"code": "eq.band.invalid", "message": "unknown filter type nope"})
+        );
+    }
 
     #[test]
     fn default_ui_state_has_flat_response_and_ten_bands() {

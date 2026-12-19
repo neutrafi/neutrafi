@@ -7,6 +7,7 @@
 //! toggles maximize on release. Windows 10 and other platforms keep the plain
 //! button.
 
+use crate::CommandError;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use tauri::{AppHandle, Emitter, Manager};
 use windows::core::{w, PCWSTR};
@@ -383,6 +384,8 @@ fn apply_rect(app: &AppHandle, rect: Option<SnapRect>) -> Result<(), String> {
 /// Not async: Tauri runs sync commands on the main thread in the order the UI
 /// sent them, so a removal and the next rectangle can never swap places.
 #[tauri::command]
-pub fn snap_picker_set_rect(app: AppHandle, rect: Option<SnapRect>) -> Result<(), String> {
-    apply_rect(&app, rect).inspect_err(|error| tracing::warn!("Snap picker: {error}"))
+pub fn snap_picker_set_rect(app: AppHandle, rect: Option<SnapRect>) -> Result<(), CommandError> {
+    apply_rect(&app, rect)
+        .inspect_err(|error| tracing::warn!("Snap picker: {error}"))
+        .map_err(|message| CommandError::new("snap_picker.failed", message))
 }

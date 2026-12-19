@@ -645,8 +645,7 @@ pub(crate) fn build_hook(
         .lock()
         .map_err(|_| CommandError::internal("live audio lock poisoned"))?
         .is_some();
-    let settings = crate::current_settings(&state)
-        .map_err(|message| CommandError::new("internal", message))?;
+    let settings = crate::current_settings(&state)?;
     Ok(Arc::new(DesktopLiveTapHook {
         app: app.clone(),
         settings,

@@ -21,7 +21,7 @@ mod model;
 
 use crate::correction_commands::{emit_correction, CorrectionSnapshot};
 use crate::profile_store::ProfileStore;
-use crate::{device_commands, AppState};
+use crate::{device_commands, AppState, CommandError};
 use geometry::{popover_origin, PxRect};
 use model::{menu_entries, parse_action, Action, Choice, Entry, Glyph, Mute, TrayState};
 use serde::{Deserialize, Serialize};
@@ -490,8 +490,8 @@ fn on_menu(app: &AppHandle, id: &str) {
         Action::Profile(id) => {
             let (app, id) = (app.clone(), id.to_string());
             tauri::async_runtime::spawn(async move {
-                if let Err(message) = apply_profile(&app, id).await {
-                    report(&app, "Couldn't switch profile.", &message);
+                if let Err(error) = apply_profile(&app, id).await {
+                    report(&app, "Couldn't switch profile.", &error.message);
                 }
             });
         }
@@ -610,9 +610,10 @@ fn spawn_processing(app: &AppHandle, on: bool) {
         } else {
             crate::stop_audio(app.clone(), app.state())
         };
-        let Err(message) = result else {
+        let Err(error) = result else {
             return;
         };
+        let message = error.message;
         if !on {
             report(&app, "Couldn't stop processing.", &message);
             return;
@@ -710,12 +711,9 @@ async fn apply_saved_target(app: &AppHandle, index: String) -> Result<(), String
 
 /// HOM-01: activate the profile and load it into the Correction stage through
 /// the shared profile activation, so the same `correction://changed` event fires.
-pub async fn apply_profile(app: &AppHandle, id: String) -> Result<(), String> {
+pub async fn apply_profile(app: &AppHandle, id: String) -> Result<(), CommandError> {
     let store = app.state::<ProfileStore>().inner().clone();
-    crate::activate_profile(app, store, id)
-        .await
-        .map(|_| ())
-        .map_err(|error| error.message)
+    crate::activate_profile(app, store, id).await.map(|_| ())
 }
 
 /// Run an output command. Choosing an output can activate that device's
@@ -1017,6 +1015,6 @@ pub fn tray_open_main(
 }
 
 #[tauri::command]
-pub async fn tray_apply_profile(app: AppHandle, id: String) -> Result<(), String> {
+pub async fn tray_apply_profile(app: AppHandle, id: String) -> Result<(), CommandError> {
     apply_profile(&app, id).await
 }

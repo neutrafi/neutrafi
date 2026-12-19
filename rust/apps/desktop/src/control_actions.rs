@@ -343,8 +343,7 @@ async fn status_report(app: &AppHandle) -> Result<StatusReport, CommandError> {
                 name: profile.name,
             })
     });
-    let engine = crate::audio_status_for(&state)
-        .map_err(|message| CommandError::new("audio.status", message))?;
+    let engine = crate::audio_status_for(&state)?;
     Ok(StatusReport {
         version: env!("CARGO_PKG_VERSION").to_string(),
         output,
@@ -562,9 +561,7 @@ async fn correction_action(
         && crate::host_commands::live_correction_supported()
         && !crate::live_tap_running(&app.state::<AppState>())
     {
-        crate::start_audio(app.clone(), app.state())
-            .await
-            .map_err(|message| CommandError::new("audio.start", message))?;
+        crate::start_audio(app.clone(), app.state()).await?;
     }
     Ok(json!({
         "enabled": snapshot.settings.enabled,

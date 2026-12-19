@@ -1191,7 +1191,11 @@ export async function mockInvoke<T>(command: string, args?: Record<string, unkno
       checkSettings = IDLE_CHECK
       return checkSnapshot() as T
     case 'apply_apo':
-      settings = parseMockApo(String(args?.text ?? ''))
+      try {
+        settings = parseMockApo(String(args?.text ?? ''))
+      } catch (error) {
+        mockError('eq.import.invalid', error instanceof Error ? error.message : String(error))
+      }
       return state() as T
     case 'profile_list':
       return profileList() as T

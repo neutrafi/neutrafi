@@ -18,7 +18,7 @@
 
 use crate::check_commands::{CheckControl, CheckPacket};
 use crate::profile_store::ProfileStore;
-use crate::AppState;
+use crate::{AppState, CommandError};
 use nf_correction::{
     chain_headroom, triple_buffer, ChainHeadroom, Consumer, CorrectionBank, CorrectionSettings,
     CorrectionStage, Producer,
@@ -716,11 +716,11 @@ pub struct CrossfadeSelfTest {
 pub(crate) const CROSSFADE_TOLERANCE: f64 = 1e-4;
 
 #[tauri::command]
-pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, String> {
+pub fn get_correction(state: State<'_, AppState>) -> Result<CorrectionSnapshot, CommandError> {
     let control = state
         .correction
         .lock()
-        .map_err(|_| "correction state lock poisoned".to_string())?;
+        .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
     Ok(control.snapshot())
 }
 
@@ -729,13 +729,15 @@ pub fn set_correction(
     settings: CorrectionSettings,
     state: State<'_, AppState>,
     app: AppHandle,
-) -> Result<CorrectionSnapshot, String> {
+) -> Result<CorrectionSnapshot, CommandError> {
     let snapshot = {
         let mut control = state
             .correction
             .lock()
-            .map_err(|_| "correction state lock poisoned".to_string())?;
-        control.set_settings(settings)?
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        control
+            .set_settings(settings)
+            .map_err(|message| CommandError::new("correction.invalid", message))?
     };
     emit_correction(&app, &snapshot);
     Ok(snapshot)
@@ -746,12 +748,12 @@ pub fn correction_set_bypass(
     bypassed: bool,
     state: State<'_, AppState>,
     app: AppHandle,
-) -> Result<CorrectionSnapshot, String> {
+) -> Result<CorrectionSnapshot, CommandError> {
     let snapshot = {
         let mut control = state
             .correction
             .lock()
-            .map_err(|_| "correction state lock poisoned".to_string())?;
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
         control.set_bypass(bypassed)
     };
     emit_correction(&app, &snapshot);
@@ -765,13 +767,15 @@ pub fn correction_set_compare_offset(
     offset_db: Option<f32>,
     state: State<'_, AppState>,
     app: AppHandle,
-) -> Result<CorrectionSnapshot, String> {
+) -> Result<CorrectionSnapshot, CommandError> {
     let snapshot = {
         let mut control = state
             .correction
             .lock()
-            .map_err(|_| "correction state lock poisoned".to_string())?;
-        control.set_compare_offset(offset_db)?
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        control
+            .set_compare_offset(offset_db)
+            .map_err(|message| CommandError::new("correction.compare_offset", message))?
     };
     emit_correction(&app, &snapshot);
     Ok(snapshot)
@@ -784,26 +788,31 @@ pub fn correction_compare_offset_db(
     frequencies_hz: Vec<f64>,
     before_db: Vec<f64>,
     after_db: Vec<f64>,
-) -> Result<f64, String> {
+) -> Result<f64, CommandError> {
     if frequencies_hz.len() != before_db.len() || frequencies_hz.len() != after_db.len() {
-        return Err("frequency and response lengths differ".to_string());
+        return Err(CommandError::new(
+            "correction.compare_offset",
+            "frequency and response lengths differ",
+        ));
     }
     nf_room::loudness_offset_db(&frequencies_hz, &before_db, &after_db)
-        .map_err(|error| error.to_string())
+        .map_err(|error| CommandError::new("correction.compare_offset", error.to_string()))
 }
 
 /// Apply a Profile document to the live Correction stage and notify listeners.
 pub fn apply_profile_document(
     app: &AppHandle,
     profile: &Profile,
-) -> Result<CorrectionSnapshot, String> {
+) -> Result<CorrectionSnapshot, CommandError> {
     let state = app.state::<AppState>();
     let snapshot = {
         let mut control = state
             .correction
             .lock()
-            .map_err(|_| "correction state lock poisoned".to_string())?;
-        control.apply_profile(profile)?
+            .map_err(|_| CommandError::internal("correction state lock poisoned"))?;
+        control
+            .apply_profile(profile)
+            .map_err(|message| CommandError::new("correction.invalid", message))?
     };
     emit_correction(app, &snapshot);
     Ok(snapshot)
@@ -832,12 +841,12 @@ pub async fn correction_apply_profile(
     id: String,
     store: State<'_, ProfileStore>,
     app: AppHandle,
-) -> Result<CorrectionSnapshot, String> {
+) -> Result<CorrectionSnapshot, CommandError> {
     let store = store.inner().clone();
     let profile = tauri::async_runtime::spawn_blocking(move || store.get(&id))
         .await
-        .map_err(|error| format!("profile worker failed: {error}"))?
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| CommandError::internal(format!("profile worker failed: {error}")))?
+        .map_err(CommandError::from)?;
     apply_profile_document(&app, &profile)
 }
 
@@ -850,6 +859,7 @@ mod tests {
         Correction, LatencyMode, OutputBinding, Profile, RoomRef, Safety, TargetRef, Tone,
         PROFILE_KIND, SCHEMA_VERSION,
     };
+
     fn room_profile(name: &str) -> Profile {
         Profile {
             schema_version: SCHEMA_VERSION,
@@ -893,6 +903,19 @@ mod tests {
             provenance: Vec::new(),
             extra: Default::default(),
         }
+    }
+
+    #[test]
+    fn compare_offset_length_error_serializes_as_code_and_message() {
+        let error = correction_compare_offset_db(vec![1.0], vec![], vec![]).unwrap_err();
+        let value = serde_json::to_value(&error).expect("serialize");
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "code": "correction.compare_offset",
+                "message": "frequency and response lengths differ"
+            })
+        );
     }
 
     #[test]
