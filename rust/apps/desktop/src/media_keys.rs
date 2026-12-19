@@ -266,13 +266,8 @@ pub fn install(app: &App) {
         .config()
         .volume_keys
         .enabled;
-    let prompted_build = crate::device_commands::media_keys_prompted_build(app.handle());
+    // No prompt here: first launch asks in onboarding, and Settings asks on switch-on.
     ENABLED.store(enabled, Ordering::Relaxed);
-    let build = build_id();
-    if enabled && prompted_build.as_deref() != Some(build.as_str()) && !platform::trusted(false) {
-        platform::trusted(true);
-        let _ = crate::device_commands::save_media_keys_prompted_build(app.handle(), Some(build));
-    }
     refresh();
 
     // Trust granted in System Settings takes effect without a restart.
@@ -316,6 +311,14 @@ pub(crate) fn apply_config(app: &AppHandle, enabled: bool) {
 
 #[tauri::command]
 pub fn media_keys_status() -> MediaKeysStatus {
+    status()
+}
+
+/// The onboarding "Allow" button: show the Accessibility prompt now.
+#[tauri::command]
+pub fn media_keys_request_trust() -> MediaKeysStatus {
+    platform::trusted(true);
+    refresh();
     status()
 }
 

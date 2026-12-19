@@ -388,6 +388,7 @@ fn run_gui(hidden: bool) {
             volume_control::volume_toggle_mute,
             media_keys::media_keys_status,
             media_keys::media_keys_set_enabled,
+            media_keys::media_keys_request_trust,
             shortcuts::shortcuts_state,
             shortcuts::shortcuts_pause,
             launch_at_login::launch_at_login_status,
