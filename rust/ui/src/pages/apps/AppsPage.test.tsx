@@ -126,8 +126,10 @@ describe('AppsPage live reload and system mixer rows', () => {
     const snapshot = state('mac', [chrome], false, 200)
     vi.mocked(appsApi.getAppsState).mockResolvedValueOnce(snapshot)
     render(<AppsPage />)
+    const add = (await screen.findAllByRole('button', { name: 'Add app' }))[0]
+    // Set just before the click: the picker reads at once, before the page's 2 s refresh.
     vi.mocked(appsApi.getAppsState).mockRejectedValueOnce(new Error('apps service stopped'))
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Add app' }))[0])
+    fireEvent.click(add)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not refresh the running apps: apps service stopped',
