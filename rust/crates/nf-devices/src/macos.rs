@@ -572,9 +572,10 @@ impl DeviceBackend for MacOsBackend {
         let context = Box::into_raw(Box::new(MonitorContext { sender }));
         let context_addr = context as usize;
         let mut err = [0_i8; 512];
-        // SAFETY: `context` is the pointer from Box::into_raw above. It stays valid until the
-        // stop closure reclaims it or the failure path below frees it, and the shim holds it
-        // only while the monitor is registered. `callback` is a plain extern "C" fn. `err` is
+        // SAFETY: `context` is the pointer from Box::into_raw above. It stays valid for the rest
+        // of the process: the stop closure and the failure path below both leak it, never free
+        // it, so a HAL callback still in flight can read it. The shim holds it only while the
+        // monitor is registered. `callback` is a plain extern "C" fn. `err` is
         // passed with its length.
         let code = unsafe {
             nf_devices_monitor_start(
@@ -585,14 +586,16 @@ impl DeviceBackend for MacOsBackend {
             )
         };
         if code != 0 {
-            // SAFETY: the shim returned an error, so it registered no listener and kept no pointer
-            // to `context`. This is the only owner, and the Box came from Box::into_raw above.
-            drop(unsafe { Box::from_raw(context) });
+            // SAFETY: `context` is the pointer from Box::into_raw above, and this is its only
+            // owner. The shim may have added a HAL listener before it failed, and a callback
+            // already in flight can still read the context, so it is leaked, not freed, as in the
+            // stop closure below.
+            let _ = unsafe { Box::leak(Box::from_raw(context)) };
             return Err(mapped_error(code, last_error(&err), None));
         }
         Ok(DeviceMonitor::new(receiver, move || {
-            // SAFETY: DeviceMonitor runs this closure at most once (it is FnOnce), so the Box is
-            // reclaimed exactly once. nf_devices_monitor_stop removes the HAL listeners first.
+            // SAFETY: DeviceMonitor runs this closure at most once (it is FnOnce), so the context
+            // is leaked exactly once. nf_devices_monitor_stop removes the HAL listeners first.
             unsafe {
                 nf_devices_monitor_stop();
                 // A listener callback may already be in flight on a HAL
