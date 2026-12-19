@@ -1,3 +1,5 @@
+mod client;
+mod paths;
 use super::*;
 use serde_json::json;
 use std::io::BufRead;
