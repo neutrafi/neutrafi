@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
+import { CrashReportBanner } from '@/components/CrashReportBanner'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
 import { useCheck } from '@/hooks/useCheck'
@@ -354,6 +355,7 @@ function MainShell({
       notice={notice}
       checkLabel={check.active ? checkSummary(check.settings) : null}
     >
+      <CrashReportBanner />
       {profileError && (
         <div
           role="alert"
