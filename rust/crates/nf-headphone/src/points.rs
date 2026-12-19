@@ -134,3 +134,6 @@ pub(crate) fn interpolate_points(points: &[ResponsePoint], frequency: f64) -> Op
     }
     None
 }
+
+#[cfg(test)]
+mod tests;
