@@ -37,8 +37,8 @@ pub(super) async fn run(
                 tracing::warn!("could not close the shortcuts portal session: {error}");
             }
         }
-        bound = wanted;
-        if bound.is_empty() {
+        if wanted.is_empty() {
+            bound = wanted;
             continue;
         }
         if !registered {
@@ -55,18 +55,33 @@ pub(super) async fn run(
                 return;
             }
         };
-        match bind(&portal, current, &bound).await {
+        match bind(&portal, current, &wanted).await {
             Ok(mut reported) => {
-                for key in bound.keys() {
+                for key in wanted.keys() {
                     runtime.set_row_binding(&app, key, reported.remove(key));
                 }
+                bound = wanted;
             }
             Err(error) => {
-                for key in bound.keys() {
+                for key in wanted.keys() {
                     runtime.set_row_error(&app, key, Some(error.clone()));
                 }
+                // The session is closed and nothing is bound, so the same set must be bound again.
+                bound = BTreeMap::new();
             }
         }
+    }
+}
+
+/// The text a user sees when the desktop refuses or fails a bind. The raw
+/// error is logged here.
+pub(super) fn bind_error_text(error: ashpd::Error) -> String {
+    tracing::warn!("global shortcuts bind failed: {error}");
+    match error {
+        ashpd::Error::Response(_) => {
+            "The desktop did not allow the shortcut. Change it to try again.".into()
+        }
+        _ => "The desktop shortcut service failed. Try again.".into(),
     }
 }
 
@@ -146,8 +161,8 @@ pub(crate) async fn bind(
     let request = portal
         .bind_shortcuts(session, &shortcuts, None, BindShortcutsOptions::default())
         .await
-        .map_err(|error| error.to_string())?;
-    let response = request.response().map_err(|error| error.to_string())?;
+        .map_err(bind_error_text)?;
+    let response = request.response().map_err(bind_error_text)?;
     Ok(response
         .shortcuts()
         .iter()
