@@ -2,6 +2,7 @@ use super::*;
 
 mod captures;
 mod catalog_import;
+mod channel_design;
 mod design;
 mod design_input;
 mod encoding;
