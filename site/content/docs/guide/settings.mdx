@@ -1,0 +1,53 @@
+---
+title: Settings
+description: What each Settings panel controls, with links to the guide pages that explain them in full.
+---
+
+<Ui>Settings</Ui> has ten panels in a list beside the page. Each panel is listed below in the order it appears. A panel with its own guide page links to it, so the details are not repeated here. Every change applies at once unless the panel says otherwise.
+
+## Appearance
+
+Theme (<Ui>System</Ui>, <Ui>Light</Ui> or <Ui>Dark</Ui>), density, contrast, the accent colour and its presets, and the window's title bar and window buttons. The title bar choice can be <Ui>Neutrafi</Ui> or <Ui>System</Ui>, and the buttons can sit on the left or right, or follow the desktop. The same values live in `[appearance]` and `[window]` in the [preferences file](/docs/guide/config-file).
+
+On Windows 11, hovering the maximise button for a moment opens the snap layouts picker. Choose a layout to snap the window into that zone, or click the button to maximise and restore as before.
+
+## General
+
+- <Ui>System audio</Ui>: shows whether Correction is running on your computer's sound. <Ui>Stop system audio</Ui> ends it.
+- <Ui>Setup guide</Ui>: <Ui>Run setup again</Ui> opens the wizard in [First launch](/docs/guide/first-launch).
+- <Ui>Volume keys</Ui>: lets Neutrafi take the keyboard volume keys. On macOS this needs Accessibility, see [Privacy](/docs/guide/privacy#permissions-by-platform).
+- <Ui>Open at login</Ui>: starts Neutrafi hidden in the tray when you sign in.
+- <Ui>Re-measure reminder</Ui>: Off, 1, 3 or 6 months. The default is 3 months. Home shows the reminder when it falls due.
+- <Ui>Config file</Ui>: shows the path of the [preferences file](/docs/guide/config-file) and any error in it, with its line. <Ui>Open</Ui> opens the file.
+
+## Shortcuts
+
+Records system-wide shortcuts and lists the built-in keyboard shortcuts. See [System-wide shortcuts](/docs/guide/shortcuts).
+
+## HUD
+
+The HUD is the small overlay that shows the output and volume when you change them. <Ui>Show the volume display</Ui> turns it off or on. It is on by default and stored as `osd` under `[hud]`. It stays on screen for 1.5 seconds after the last change. Turn it off if your system already shows its own.
+
+## Remote devices
+
+The <Ui>Remote</Ui> switch turns Remote on or off. Remote lets a phone on your local network control Neutrafi and measure with its microphone. Pair a phone with <Ui>Pair a phone</Ui>, and <Ui>Forget</Ui> removes a paired phone on both sides. See [Phone companion](/docs/guide/phone) and [Privacy](/docs/guide/privacy).
+
+## Plugin
+
+Lists the Monitor Correction plugin formats installed on this computer, the folders Neutrafi looks in, and a warning about applying Correction twice. See [Monitor Correction plugin](/docs/guide/plugin).
+
+## Permissions
+
+Shows what Neutrafi may use on this computer: the microphone, system audio capture and, on macOS, Accessibility for the volume keys. Use <Ui>Open System Settings</Ui> to change an answer in your system's settings. The status updates when you come back to the window. See [Privacy](/docs/guide/privacy#permissions-by-platform) for what each one allows.
+
+## Privacy
+
+Says what Neutrafi stores and where, and lets you clear measurement recordings with <Ui>Clear measurement data</Ui>. Profiles and preferences are kept. See [Privacy](/docs/guide/privacy).
+
+## Diagnostics
+
+The hardware check, the dropout counts and the report export. See [Hardware check](/docs/guide/hardware-check) and [Troubleshooting](/docs/guide/troubleshooting).
+
+## About
+
+The version, the licence (AGPL-3.0-only), a link to the source code, and the third-party components Neutrafi uses.
