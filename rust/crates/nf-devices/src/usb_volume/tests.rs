@@ -345,3 +345,6 @@ pub(super) fn vendor_interface_is_first_class_ff_altsetting_0() {
     blob.extend([9, 0x04, 7, 0, 0, 0xFF, 0, 0, 0]);
     assert_eq!(parse_topology(&blob).vendor_interface, Some(6));
 }
+
+mod descriptor_units;
+mod level_edges;
