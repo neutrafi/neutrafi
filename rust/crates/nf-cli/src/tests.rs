@@ -166,3 +166,7 @@ fn utc_timestamp_has_the_expected_shape() {
     assert_eq!(&timestamp[4..5], "-");
     assert_eq!(&timestamp[10..11], "T");
 }
+
+mod describe;
+mod run;
+mod wav;
