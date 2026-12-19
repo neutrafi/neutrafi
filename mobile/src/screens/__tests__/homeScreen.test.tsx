@@ -1,0 +1,196 @@
+import { act } from 'react'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { createRoot, type TestInstance } from 'test-renderer'
+
+import type { State } from '../../protocol/types'
+import { HomeScreen } from '../HomeScreen'
+
+type Node = Exclude<TestInstance['children'][number], string>
+
+const mockApp = {
+  phase: 'pairing',
+  mode: 'network',
+  snapshot: null as State | null,
+  capabilities: ['switch_output'],
+  connection: 'offline',
+  desktopName: 'Studio desktop',
+  activeProfile: null as { id: string; name: string } | null,
+  profiles: [] as Array<{ id: string; name: string; kind: string; correctionEnabled: boolean }>,
+  notice: null,
+  clearNotice: jest.fn(),
+  setVolume: jest.fn(),
+  setMute: jest.fn(),
+  setCorrection: jest.fn(),
+  bypassHold: jest.fn(),
+  bypassRelease: jest.fn(),
+  switchProfile: jest.fn(),
+  switchOutput: jest.fn(),
+  openPair: jest.fn(),
+  reconnect: jest.fn(async () => undefined),
+  retryAt: null as number | null,
+  setTab: jest.fn(),
+}
+
+jest.mock('../../state/AppState', () => ({ useApp: () => mockApp }))
+
+;(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true
+
+const CONNECTED: State = {
+  seq: 1,
+  volume: 0.5,
+  mute: false,
+  correctionEnabled: true,
+  bypassed: false,
+  activeProfileId: 'room',
+  profiles: [],
+  output: { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },
+  outputs: [
+    { deviceId: 'dac', name: 'USB DAC', sampleRateHz: 48_000, channels: 2 },
+    { deviceId: 'spk', name: 'Speakers', sampleRateHz: 44_100, channels: 2 },
+  ],
+  headroomDb: -6,
+}
+
+function nodes(root: ReturnType<typeof createRoot>): Node[] {
+  const out: Node[] = []
+  const walk = (node: TestInstance) => {
+    for (const child of node.children) {
+      if (typeof child === 'string') continue
+      out.push(child)
+      walk(child)
+    }
+  }
+  walk(root.container)
+  return out
+}
+
+function text(root: ReturnType<typeof createRoot>): string {
+  const parts: string[] = []
+  const walk = (node: TestInstance) => {
+    for (const child of node.children) {
+      if (typeof child === 'string') parts.push(child)
+      else walk(child)
+    }
+  }
+  walk(root.container)
+  return parts.join('')
+}
+
+/** Calls the nearest handler named `event` on the node with this label or text. */
+function fire(root: ReturnType<typeof createRoot>, match: string, event = 'onPress'): void {
+  const target = nodes(root).find(
+    (node) =>
+      node.props.accessibilityLabel === match ||
+      node.children.some((child) => typeof child === 'string' && child === match),
+  )
+  if (!target) throw new Error(`no node for ${match}`)
+  let fiber = target.unstable_fiber
+  while (fiber) {
+    const handler = (fiber.memoizedProps as Record<string, unknown> | undefined)?.[event]
+    if (typeof handler === 'function') {
+      act(() => {
+        ;(handler as () => void)()
+      })
+      return
+    }
+    fiber = fiber.return
+  }
+  throw new Error(`no ${event} for ${match}`)
+}
+
+function mount() {
+  const root = createRoot()
+  act(() => {
+    root.render(
+      <SafeAreaProvider
+        initialMetrics={{
+          frame: { x: 0, y: 0, width: 390, height: 844 },
+          insets: { top: 0, left: 0, right: 0, bottom: 0 },
+        }}
+      >
+        <HomeScreen />
+      </SafeAreaProvider>,
+    )
+  })
+  return root
+}
+
+beforeEach(() => {
+  jest.clearAllMocks()
+  Object.assign(mockApp, {
+    phase: 'pairing',
+    mode: 'network',
+    snapshot: null,
+    connection: 'offline',
+    activeProfile: null,
+    profiles: [],
+    retryAt: null,
+  })
+})
+
+describe('HomeScreen', () => {
+  it('asks an unpaired phone to pair a desktop', () => {
+    const root = mount()
+    expect(text(root)).toContain('No desktop connected')
+    fire(root, 'Pair a desktop')
+    expect(mockApp.openPair).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers Reconnect and the next try time when the paired desktop is offline', () => {
+    mockApp.phase = 'ready'
+    mockApp.retryAt = Date.now() + 30_000
+    const root = mount()
+    expect(text(root)).toContain('Desktop offline')
+    expect(text(root)).toContain('This phone is paired with Studio desktop')
+    expect(text(root)).toContain('Reconnecting… next try at')
+    fire(root, 'Reconnect')
+    expect(mockApp.reconnect).toHaveBeenCalledTimes(1)
+  })
+
+  it('says it is connecting while the first connection opens', () => {
+    mockApp.connection = 'connecting'
+    const root = mount()
+    expect(text(root)).toContain('Connecting to your desktop…')
+    expect(text(root)).toContain('Connecting')
+  })
+
+  it('shows the desktop state and sends mute, bypass and tab changes', () => {
+    mockApp.phase = 'ready'
+    mockApp.connection = 'connected'
+    mockApp.snapshot = CONNECTED
+    mockApp.activeProfile = { id: 'room', name: 'Living room' }
+    mockApp.profiles = [
+      { id: 'room', name: 'Living room', kind: 'speaker', correctionEnabled: true },
+    ]
+    const root = mount()
+    expect(text(root)).toContain('Studio desktop · USB DAC · 48 kHz')
+
+    fire(root, 'Mute')
+    expect(mockApp.setMute).toHaveBeenCalledWith(true)
+
+    fire(root, 'Hold to bypass correction', 'onPressIn')
+    expect(mockApp.bypassHold).toHaveBeenCalledTimes(1)
+    fire(root, 'Hold to bypass correction', 'onPressOut')
+    expect(mockApp.bypassRelease).toHaveBeenCalledTimes(1)
+
+    fire(root, 'Open')
+    expect(mockApp.setTab).toHaveBeenCalledWith('calibrate')
+  })
+
+  it('names the demo desktop as Demo desktop', () => {
+    mockApp.mode = 'mock'
+    mockApp.connection = 'connected'
+    mockApp.snapshot = CONNECTED
+    const root = mount()
+    expect(text(root)).toContain('Demo desktop · USB DAC')
+  })
+
+  it('opens the output picker with each output and its rate', () => {
+    mockApp.connection = 'connected'
+    mockApp.snapshot = CONNECTED
+    const root = mount()
+    fire(root, 'Output USB DAC. Change output.')
+    expect(text(root)).toContain('Speakers')
+    expect(text(root)).toContain('44 kHz')
+  })
+})
