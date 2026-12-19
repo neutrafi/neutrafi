@@ -47,7 +47,8 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
     state.stepIndex > STEP_INDEX.setup &&
     setup.outputUid !== '' &&
     (action.outputUid ?? '') !== setup.outputUid
-  const outputName = devices.find((device) => device.uid === action.outputUid)?.name
+  const outputName =
+    action.outputName ?? devices.find((device) => device.uid === action.outputUid)?.name
   const outputSetup = outputVanished
     ? setup
     : {

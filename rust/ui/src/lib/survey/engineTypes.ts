@@ -55,7 +55,7 @@ export interface SurveyProviders {
   listInputs?(): Promise<MeasureInputDevice[]>
   permission?(): Promise<{ status: string; authorized: boolean }>
   requestPermission?(): Promise<{ status: string; authorized: boolean }>
-  defaultOutput?(): Promise<{ uid: string; outputChannels?: number } | null>
+  defaultOutput?(): Promise<{ uid: string; outputChannels?: number; name?: string } | null>
   levelCheck?(
     draft: SurveyDraft,
     onLevel?: (levelDb: number) => void,

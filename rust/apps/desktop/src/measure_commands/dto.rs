@@ -115,6 +115,9 @@ pub struct StartResponse {
 pub struct DefaultOutputDto {
     pub uid: String,
     pub output_channels: u32,
+    /// The device's name, so the survey can say which output it lost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

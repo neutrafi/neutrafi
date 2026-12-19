@@ -82,6 +82,7 @@ export function createLoadDevices(deps: CaptureTaskDeps) {
         devices,
         outputUid: output?.uid ?? null,
         outputChannels: output?.outputChannels,
+        outputName: output?.name,
         permission: permission
           ? normalizePermission(permission.authorized ? 'authorized' : permission.status)
           : null,

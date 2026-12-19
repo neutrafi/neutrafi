@@ -104,6 +104,17 @@ describe('a chosen output that vanishes', () => {
     expect(state.pendingOutput?.to.name).toBe('USB Headphones')
   })
 
+  it('names an output-only replacement from the name the system reports', () => {
+    const state = surveyReducer(outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers'), {
+      type: 'devicesLoaded',
+      devices: [speakers],
+      outputUid: 'hdmi',
+      outputChannels: 2,
+      outputName: 'LG TV',
+    })
+    expect(state.pendingOutput?.to.name).toBe('LG TV')
+  })
+
   it('clears the pause when the chosen output is back or confirmed', () => {
     const paused = surveyReducer(outputAt(STEP_INDEX.measure, 'spk', 'MacBook Speakers'), {
       type: 'devicesLoaded',

@@ -84,9 +84,16 @@ pub fn measure_default_output() -> Result<DefaultOutputDto, CommandError> {
     {
         let uid = default_output_uid().map_err(measure_error)?;
         let output_channels = output_channel_count(&uid).map_err(measure_error)?;
+        // The name is only for messages: a failed device list leaves it out.
+        let name = nf_devices::platform_backend()
+            .list_devices()
+            .ok()
+            .and_then(|devices| devices.into_iter().find(|device| device.uid == uid))
+            .map(|device| device.name);
         Ok(DefaultOutputDto {
             uid,
             output_channels,
+            name,
         })
     }
     #[cfg(not(target_os = "macos"))]

@@ -58,6 +58,7 @@ export type SurveyAction =
       devices: MeasureInputDevice[]
       outputUid?: string | null
       outputChannels?: number
+      outputName?: string
       permission?: PermissionState | null
     }
   | { type: 'devicesFailed'; message: string }

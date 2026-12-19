@@ -24,6 +24,8 @@ export interface MeasurePermission {
 export interface MeasureOutput {
   uid: string
   outputChannels: number
+  /** The device's name, when the system reports it. */
+  name?: string
 }
 
 interface BandLevel {
