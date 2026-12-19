@@ -4,6 +4,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 
 import { useTheme } from '../theme/ThemeProvider'
 import { CAMERA, QR_CODE } from '../theme/tokens'
+import { openAppSettings } from './Notice'
 import { Body, Button, Card, Meta, well } from './ui'
 
 function Corners({ color }: { color: string }) {
@@ -76,9 +77,11 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
   const [permission, requestPermission] = useCameraPermissions()
   const [scanning, setScanning] = useState(false)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [cameraDenied, setCameraDenied] = useState(false)
 
   const start = async () => {
     setCameraError(null)
+    setCameraDenied(false)
     if (Platform.OS === 'web') {
       setCameraError('Camera scanning is available in the iOS and Android app.')
       return
@@ -86,6 +89,7 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
     if (!permission?.granted) {
       const next = await requestPermission()
       if (!next.granted) {
+        setCameraDenied(true)
         setCameraError('Camera permission was denied. Enter the code below instead.')
         return
       }
@@ -166,6 +170,15 @@ export function QrScannerCard({ onScanned }: { onScanned: (uri: string) => void 
         ) : null}
         {permission && !permission.granted && permission.canAskAgain === false && !cameraError ? (
           <Meta style={{ textAlign: 'center' }}>Camera is off. Use the six-digit code below.</Meta>
+        ) : null}
+        {cameraDenied || (permission && !permission.granted && permission.canAskAgain === false) ? (
+          <Button
+            label="Open Settings"
+            variant="secondary"
+            height={44}
+            onPress={openAppSettings}
+            style={{ alignSelf: 'stretch' }}
+          />
         ) : null}
       </View>
     </Card>
