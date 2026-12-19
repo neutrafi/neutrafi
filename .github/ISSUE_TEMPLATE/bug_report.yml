@@ -50,7 +50,7 @@ body:
     id: logs
     attributes:
       label: Logs or diagnostics
-      description: Copy diagnostics from Settings. Review device names before sharing; do not attach audio.
+      description: Export the report zip from Settings › Diagnostics and attach it to this issue. Review device names before sharing; do not attach audio.
       render: text
   - type: checkboxes
     id: checks

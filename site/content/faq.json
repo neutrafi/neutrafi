@@ -46,7 +46,7 @@
   },
   {
     "q": "How do I report a bug or a security issue?",
-    "a": "For bugs and audio or device problems, open a GitHub issue with the matching form and include the version, your platform and the diagnostics from Settings. For a security vulnerability, report it privately through GitHub as SECURITY.md describes, never in a public issue.",
+    "a": "For bugs and audio or device problems, open a GitHub issue with the matching form. Export the report zip from Settings › Diagnostics, then attach it to the issue; Report on GitHub opens the form with your version, system and check results filled in. For a security vulnerability, report it privately through GitHub as SECURITY.md describes, never in a public issue.",
     "source": "SUPPORT.md, SECURITY.md"
   }
 ]

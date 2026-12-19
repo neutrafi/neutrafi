@@ -27,7 +27,7 @@ body:
     id: diagnostics
     attributes:
       label: Neutrafi diagnostics
-      description: Copy from Settings. Review device names before sharing; do not attach audio.
+      description: Export the report zip from Settings › Diagnostics, attach it to this issue, and paste the check summary here. Review device names before sharing; do not attach audio.
       render: json
   - type: dropdown
     id: category

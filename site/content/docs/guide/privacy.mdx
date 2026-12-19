@@ -21,7 +21,7 @@ Software attenuation and safety limits apply only while Neutrafi is active. Set 
 
 <Step>
 
-**Review diagnostics before sharing.** Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
+**Review the report zip before sharing.** The report zip from <Ui>Settings</Ui> › <Ui>Diagnostics</Ui> holds the hardware check results, recent logs, crash reports, phone logs and system details. It never contains audio samples. It is written only to the place you choose and never leaves this computer unless you attach it to an issue yourself. Review device names before you attach it.
 
 </Step>
 
@@ -131,6 +131,9 @@ Software attenuation and safety limits apply only while Neutrafi is active. Set 
 - Every room measurement capture is saved under the app data folder (`surveys/<survey id>/captures/`) as a mono float WAV impulse response with a JSON sidecar, so a measurement can be resumed or refined. Phone sweep audio is deconvolved on the desktop and the resulting impulse response is what is stored. Nothing is recorded outside a measurement.
 - Saved measurement recordings stay until you choose <Ui>Clear measurement data</Ui> in Settings › Privacy (which leaves profiles and preferences untouched), delete the profile that owns a refine recording, or 30 days pass with no use and Neutrafi next starts.
 - Diagnostics contain technical device and engine state, not audio samples. Review device names before sharing reports.
+- The report zip from <Ui>Settings</Ui> › <Ui>Diagnostics</Ui> › <Ui>Export report…</Ui> holds `report.md` and `report.json` (the hardware check results, with device names and no device IDs or serial numbers), `system.txt` (app version, operating system name and version, and CPU architecture), the log files from the last seven days (`neutrafi.log*`), crash reports (`crash-*.txt`) and phone log files (`phone.log*`). It stays under 25 MB; when the logs would be larger, the oldest are left out and `system.txt` names them.
+- Every text file in the zip is redacted again: your home folder appears as `~`, your account name as `<user>`, email addresses and IP addresses are replaced, and secret values are replaced. Logs never hold audio, tokens or pairing codes.
+- Neutrafi writes the zip only to the place you pick, and nothing uploads it. <Ui>Report on GitHub</Ui> opens the bug report form in your browser; the zip leaves your computer only when you attach it to the issue.
 - The desktop app has no cloud relay or telemetry.
 - The phone app has no cloud relay or telemetry either.
 
