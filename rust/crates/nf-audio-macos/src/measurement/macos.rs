@@ -96,6 +96,8 @@ unsafe extern "C" {
 }
 
 fn last_error(buffer: &[c_char]) -> String {
+    // SAFETY: `buffer` is a local error array that the shim fills with snprintf, so it ends in a
+    // NUL. A zeroed array reads as an empty string.
     unsafe {
         CStr::from_ptr(buffer.as_ptr())
             .to_string_lossy()
@@ -104,6 +106,8 @@ fn last_error(buffer: &[c_char]) -> String {
 }
 
 fn c_string(value: &[c_char]) -> String {
+    // SAFETY: `value` is a fixed `c_char` array. Each writer copies into the whole array with
+    // CFStringGetCString or leaves it zeroed, so a NUL lies inside the array.
     unsafe {
         CStr::from_ptr(value.as_ptr())
             .to_string_lossy()
@@ -145,6 +149,9 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
         let mut items = vec![FfiDeviceInfo::default(); capacity as usize];
         let mut count = 0_u32;
         let mut err = [0_i8; 512];
+        // SAFETY: `items` holds `capacity` records and the shim writes at most `capacity` of them.
+        // `count` is written on every path; above `capacity` the loop retries with a bigger buffer.
+        // `err` is a local array passed with its length.
         let code = unsafe {
             nf_measure_list_inputs(
                 items.as_mut_ptr(),
@@ -183,6 +190,8 @@ pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {
 pub fn default_output_uid() -> Result<String, MeasureError> {
     let mut out = [0_i8; UID_MAX];
     let mut err = [0_i8; 512];
+    // SAFETY: `out` is a UID_MAX-byte array passed with its length, and the shim copies within
+    // that length. `err` is a local array passed with its length.
     let code = unsafe {
         nf_measure_default_output_uid(out.as_mut_ptr(), out.len(), err.as_mut_ptr(), err.len())
     };
@@ -197,6 +206,8 @@ pub fn output_channel_count(uid: &str) -> Result<u32, MeasureError> {
         .map_err(|_| MeasureError::InvalidConfig("output UID contains a NUL".into()))?;
     let mut count = 0;
     let mut err = [0_i8; 512];
+    // SAFETY: `uid` is a NUL-terminated CString that lives past the call. `count` is a local the
+    // shim writes only on success. `err` is a local array passed with its length.
     let code = unsafe {
         nf_measure_output_channels(uid.as_ptr(), &mut count, err.as_mut_ptr(), err.len())
     };
@@ -208,12 +219,15 @@ pub fn output_channel_count(uid: &str) -> Result<u32, MeasureError> {
 
 /// Current microphone TCC status.
 pub fn permission_status() -> PermissionStatus {
+    // SAFETY: the shim takes no pointers and only reads the microphone authorization status.
     permission_from_code(unsafe { nf_measure_permission_status() })
 }
 
 /// Ask macOS for microphone access, blocking up to `timeout`.
 pub fn request_permission(timeout: Duration) -> PermissionStatus {
     let timeout_ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: the shim takes no pointers. It waits for macOS's answer for at most `timeout_ms`,
+    // which is clamped to i32::MAX above.
     permission_from_code(unsafe { nf_measure_request_permission(timeout_ms) })
 }
 
@@ -274,6 +288,10 @@ impl MeasurementBackend for MacMeasurementBackend {
         };
         let context = Arc::as_ptr(&sink) as *mut c_void;
         let mut err = [0_i8; 512];
+        // SAFETY: `request` is a local whose pointers stay valid for the call. The shim keeps
+        // `playback` and the sink context after it returns; `self.playback` is replaced only after
+        // stop, and `self.sink` holds the Arc until stop. `route_channels` is read only during the
+        // call. `err` is a local array passed with its length.
         let code = unsafe {
             nf_measure_start(
                 &request,
@@ -316,10 +334,12 @@ impl MeasurementBackend for MacMeasurementBackend {
                 self.stop();
                 return Ok(());
             }
+            // SAFETY: the shim takes no pointers and reads an atomic overrun flag.
             if unsafe { nf_measure_overran() } {
                 self.stop();
                 return Err(MeasureError::RingOverflow);
             }
+            // SAFETY: the shim takes no pointers and reads an atomic running flag.
             if !unsafe { nf_measure_is_running() } {
                 self.stop();
                 return Err(MeasureError::Backend(
@@ -332,6 +352,8 @@ impl MeasurementBackend for MacMeasurementBackend {
 
     fn stop(&mut self) {
         if self.running {
+            // SAFETY: nf_measure_stop takes no pointers. It runs only while `running` is set, and
+            // `self.sink` and `self.playback` are dropped only after it returns.
             unsafe { nf_measure_stop() };
             self.running = false;
         }

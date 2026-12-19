@@ -20,10 +20,14 @@ pub struct SampleRing {
     overrun: AtomicBool,
 }
 
-// The ring is internally synchronized by the SPSC protocol: the producer only
+// SAFETY: the ring is internally synchronized by the SPSC protocol: the producer only
 // touches `write`/`overrun` and the consumer only touches `read`, with the
-// sample cells protected by the acquire/release pair.
+// sample cells protected by the acquire/release pair. `split` runs once per ring
+// (CaptureSink::new), and the ring module is private, so there is one producer and
+// one consumer. The cells are UnsafeCell, so the shared buffer may be written through &self.
 unsafe impl Send for SampleRing {}
+// SAFETY: shared access is only the producer and consumer halves above, each on its own
+// index, so a `&SampleRing` on two threads is sound for the same reason as Send.
 unsafe impl Sync for SampleRing {}
 
 impl SampleRing {

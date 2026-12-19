@@ -117,6 +117,8 @@ fn process_callback_does_not_allocate_across_blocks() {
         harness
             .level
             .store((0.5 + 0.05 * block as f32).to_bits(), Ordering::Relaxed);
+        // SAFETY: `ptr` is the harness's context pointer, alive for the whole test, and `input` and
+        // `output` hold FRAMES * 2 samples as `callback` requires.
         assert_no_alloc(|| unsafe {
             callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32)
         });
@@ -140,6 +142,8 @@ fn mix_callback_does_not_allocate_across_blocks_or_layout_updates() {
         // Live control updates between blocks: per-app gain, mute and ducking.
         shared.set_slot(0, 1.0 - 0.1 * block as f32, block % 2 == 1, block % 3 == 0);
         shared.set_ducking(block % 2 == 0, 0.5);
+        // SAFETY: `list` is a `StereoPair` that lives for the call and is laid out as an
+        // AudioBufferList, and `harness.context` is a live CallbackContext.
         let frames = assert_no_alloc(|| unsafe {
             mix_block(&mut harness.context, &shared, list.as_list(), &mut mixed)
         });
@@ -156,6 +160,8 @@ fn a_panicking_process_block_passes_audio_through_and_faults() {
     let ptr = harness.ptr();
 
     fail_point::arm();
+    // SAFETY: `ptr` is the harness's live context, and `input` and `output` hold FRAMES * 2
+    // samples as `callback` requires.
     unsafe { callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32) };
     assert!(harness.faulted());
     assert_eq!(output, input, "the panicked block passes through");
@@ -163,6 +169,8 @@ fn a_panicking_process_block_passes_audio_through_and_faults() {
     // Later blocks skip processing and keep passing audio through, even with
     // a gain of zero that would otherwise silence them.
     output.fill(9.0);
+    // SAFETY: as above: `ptr` is the harness's live context, and both buffers hold FRAMES * 2
+    // samples.
     unsafe { callback(ptr, input.as_ptr(), output.as_mut_ptr(), FRAMES as u32) };
     assert_eq!(output, input, "faulted blocks pass through");
     assert_eq!(harness.calls.load(Ordering::Relaxed), 0);
@@ -178,6 +186,8 @@ fn a_panicking_mix_block_copies_the_main_tap_and_faults() {
     let mut mixed = vec![0.0_f32; FRAMES * 2];
 
     fail_point::arm();
+    // SAFETY: `list` is a live `StereoPair` laid out as an AudioBufferList, and `harness.context`
+    // is a live CallbackContext.
     let frames = unsafe { mix_block(&mut harness.context, &shared, list.as_list(), &mut mixed) };
     assert_eq!(frames, FRAMES as u32);
     assert!(harness.faulted());
@@ -189,6 +199,8 @@ fn a_panicking_mix_block_copies_the_main_tap_and_faults() {
     // Still main-only on the next block, whatever the app levels say.
     shared.set_slot(0, 1.0, false, false);
     mixed.fill(0.0);
+    // SAFETY: as above: `list` is a live `StereoPair` and `harness.context` is a live
+    // CallbackContext.
     let frames = unsafe { mix_block(&mut harness.context, &shared, list.as_list(), &mut mixed) };
     assert_eq!(frames, FRAMES as u32);
     assert!(mixed.iter().all(|sample| *sample == 0.3));

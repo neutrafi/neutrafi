@@ -301,6 +301,8 @@ fn note_applied(wanted: &TapPlan, applied: &TapPlan) {
 
 /// True when this macOS build can exclude processes from the tap.
 pub fn exclusions_supported() -> bool {
+    // SAFETY: the shim takes no pointers and returns a bool from an `@available` check
+    // (macOS 14.4), so there is no precondition.
     unsafe { nf_live_exclusions_supported() }
 }
 
@@ -311,6 +313,8 @@ pub fn exclusions_supported() -> bool {
 /// an IOProc.
 pub fn probe_tap_description(process_objects: &[u32]) -> Result<(), MacAudioError> {
     let mut err = [0_i8; 512];
+    // SAFETY: the shim copies `process_objects` into its own array, reading `len` entries
+    // while it builds the description. `err` is a 512-byte local that the shim NUL-terminates.
     let code = unsafe {
         nf_live_tap_description_probe(
             process_objects.as_ptr(),
@@ -342,6 +346,9 @@ fn list_processes() -> Result<Vec<FfiLiveProcess>, MacAudioError> {
         let mut items = vec![FfiLiveProcess::default(); capacity as usize];
         let mut count = 0_u32;
         let mut err = [0_i8; 512];
+        // SAFETY: `items` holds `capacity` records and the shim writes at most `capacity` of them,
+        // with `count` set on every path. A count above `capacity` makes the loop retry with a
+        // bigger buffer. `err` is a 512-byte local.
         let code = unsafe {
             nf_live_list_processes(
                 items.as_mut_ptr(),
@@ -393,6 +400,9 @@ fn stage(plan: &TapPlan) {
         .flat_map(|(_, ids)| ids.iter().copied())
         .collect();
     let lengths: Vec<u32> = plan.apps.iter().map(|(_, ids)| ids.len() as u32).collect();
+    // SAFETY: `objects` and `lengths` are live Vecs for the call. The shim copies them into its
+    // own arrays and checks `count` against its app-tap limit. `objects.len()` is the sum of
+    // `lengths` by construction in this function, and the layout and mix callbacks are 'static fns.
     unsafe {
         nf_live_set_app_taps(
             objects.as_ptr(),
@@ -405,6 +415,8 @@ fn stage(plan: &TapPlan) {
 }
 
 fn c_string(value: &[c_char]) -> String {
+    // SAFETY: `value` is the fixed `bundle_id` array of a record the shim zeroed and filled with
+    // strlcpy, so a NUL terminates the string inside the array.
     unsafe {
         CStr::from_ptr(value.as_ptr())
             .to_string_lossy()
@@ -428,6 +440,8 @@ impl MacAudioSession {
     pub fn probe() -> Result<LiveInfo, MacAudioError> {
         let mut info = LiveInfo::default();
         let mut err = [0_i8; 512];
+        // SAFETY: `info` is a local LiveInfo with the same repr(C) layout as the shim's record, and
+        // the shim writes it only on success. `err` is a 512-byte local.
         let status = unsafe { nf_live_probe(&mut info, err.as_mut_ptr(), err.len()) };
         if status == 0 {
             Ok(info)
@@ -460,6 +474,8 @@ impl MacAudioSession {
 
         let mut info = LiveInfo::default();
         let mut err = [0_i8; 512];
+        // SAFETY: as in `probe`: `info` is a local with the shim's layout, written only on success,
+        // and `err` is a 512-byte local.
         let probe = unsafe { nf_live_probe(&mut info, err.as_mut_ptr(), err.len()) };
         if probe != 0 {
             ACTIVE.store(false, Ordering::SeqCst);
@@ -504,6 +520,10 @@ impl MacAudioSession {
             stage(&candidate);
             let objects = candidate.main_exclusions();
             err = [0_i8; 512];
+            // SAFETY: `objects` is the candidate's exclusion list and lives for the call. `ctx`
+            // points into `context`, which the session owns: it is dropped only after nf_live_stop
+            // has run, or after a failed start, which the shim cleans up itself. `actual` and `err`
+            // are locals.
             let started = unsafe {
                 nf_live_start_excluding(
                     objects.as_ptr(),
@@ -533,6 +553,8 @@ impl MacAudioSession {
         };
         note_applied(&plan, &applied);
         if (actual.sample_rate - info.sample_rate).abs() > 0.5 {
+            // SAFETY: nf_live_stop takes no pointers and tears the IOProc down before it returns.
+            // Only after that does this function drop `context`, which the IOProc used.
             unsafe { nf_live_stop() };
             stage(&TapPlan::default());
             ACTIVE.store(false, Ordering::SeqCst);
@@ -552,6 +574,9 @@ impl MacAudioSession {
             let _ = sender.send(());
             let listener_ctx = Box::into_raw(Box::new(sender));
             let mut listener_err = [0_i8; 512];
+            // SAFETY: `listener_ctx` is the Box leaked just above. It is never freed, so the HAL
+            // callback keeps a valid pointer even after stop. `listener_err` is a 512-byte local,
+            // and `process_list_changed` matches the shim's callback type.
             let listener = unsafe {
                 nf_live_process_listener_start(
                     Some(process_list_changed),
@@ -597,10 +622,16 @@ impl MacAudioSession {
         if let Some(handle) = lock(&self.watcher).take() {
             let _ = handle.join();
         }
+        // SAFETY: the shim takes no pointers. Removing the listener stops new calls, and the
+        // context it held is the leaked sender, which is never freed, so a call already in flight
+        // is safe.
         unsafe { nf_live_process_listener_stop() };
         {
             // Wait for an in-flight rebuild before tearing the pipeline down.
             let _guard = lock(&self.rebuild_lock);
+            // SAFETY: nf_live_stop takes no pointers. The watcher was joined above and rebuild_lock
+            // is held, so no rebuild runs at the same time. The IOProc stops here before `context`
+            // drops.
             unsafe { nf_live_stop() };
         }
         stage(&TapPlan::default());
@@ -610,6 +641,8 @@ impl MacAudioSession {
     }
 
     pub fn is_running(&self) -> bool {
+        // SAFETY: the shim takes no pointers and only reads its own running flag. The answer can be
+        // stale by the time it is used, so callers must not rely on it for memory safety.
         unsafe { nf_live_is_running() }
     }
 
@@ -628,6 +661,8 @@ impl Drop for MacAudioSession {
 }
 
 fn last_error(buffer: &[i8]) -> String {
+    // SAFETY: `buffer` is a 512-byte local error array that the shim writes with snprintf, so it
+    // always ends in a NUL. A zeroed array reads as an empty string.
     unsafe {
         CStr::from_ptr(buffer.as_ptr())
             .to_string_lossy()
@@ -769,6 +804,10 @@ fn spawn_watcher(
                     let objects = candidate.main_exclusions();
                     let mut actual = LiveInfo::default();
                     let mut err = [0_i8; 512];
+                    // SAFETY: `objects` is alive for the call and `actual` and `err` are locals
+                    // with the lengths passed. The watcher holds rebuild_lock, so no stop or other
+                    // rebuild runs at the same time. With no IOProc running, the shim returns an
+                    // error instead of touching state.
                     let code = unsafe {
                         nf_live_rebuild(
                             objects.as_ptr(),

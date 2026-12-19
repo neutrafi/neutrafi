@@ -608,6 +608,9 @@ fn read_layout() -> Result<AggregateLayout, GroupError> {
         outputs: [StreamFacts::default(); MAX_STREAMS],
         inputs: [StreamFacts::default(); MAX_STREAMS],
     };
+    // SAFETY: `raw` is a local FfiLayout that the shim zeroes before it fills. The shim reads
+    // only the aggregate it created and fails when there is none. Its stream counts are capped
+    // at MAX_STREAMS, and the `min` below is a second guard.
     if unsafe { nf_group_read_layout(&mut raw) } != 0 {
         return Err(GroupError::CoreAudio(
             "cannot read the group aggregate's streams".to_string(),
@@ -649,6 +652,8 @@ impl GroupSession {
         GROUP_ACTIVE.store(true, Ordering::SeqCst);
         let started = Self::start_engine(destinations, processor);
         if started.is_err() {
+            // SAFETY: nf_group_stop takes no pointers and does nothing when no group is running, so
+            // it is safe after a failed start_engine.
             unsafe { nf_group_stop() };
             GROUP_ACTIVE.store(false, Ordering::SeqCst);
             ACTIVE.store(false, Ordering::SeqCst);
@@ -667,6 +672,9 @@ impl GroupSession {
             let name =
                 CString::new(uid.as_str()).map_err(|_| GroupError::DeviceMissing(uid.clone()))?;
             let mut facts = DeviceFacts::default();
+            // SAFETY: `name` is a NUL-terminated CString kept alive in `names` for the rest of this
+            // function. `facts` is a local that the shim zeroes before filling and that is read
+            // only when the probe returns 0.
             let found = unsafe { nf_group_probe_device(name.as_ptr(), &mut facts) } == 0;
             probed.push((uid.clone(), found.then_some(facts)));
             names.push(name);
@@ -687,6 +695,8 @@ impl GroupSession {
         };
         let pointers: Vec<*const c_char> = names.iter().map(|name| name.as_ptr()).collect();
         let mut err = [0_i8; 512];
+        // SAFETY: each entry of `pointers` is the buffer of a CString in `names`, and `names` lives
+        // past the call. `excluded` is a live slice for its length. `err` is a 512-byte local.
         let created = unsafe {
             nf_group_create(
                 pointers.as_ptr(),
@@ -732,6 +742,10 @@ impl GroupSession {
         ));
         let ctx = (&mut *renderer as *mut GroupRenderer).cast::<c_void>();
         let mut err = [0_i8; 512];
+        // SAFETY: `renderer` is boxed, so its address is fixed, and it is stored in the session.
+        // `ctx` therefore stays valid until nf_group_stop runs in stop or on the failure path
+        // below. `render_callback` matches the shim's callback type, and `err` is a local with its
+        // length.
         let started = unsafe {
             nf_group_start(
                 Some(render_callback),
@@ -744,6 +758,8 @@ impl GroupSession {
         };
         if started != 0 {
             // Tear down before `renderer` is freed.
+            // SAFETY: nf_group_stop takes no pointers and returns only after the IOProc has
+            // stopped, so no callback can use `renderer` once it is dropped.
             unsafe { nf_group_stop() };
             return Err(GroupError::CoreAudio(last_error(&err)));
         }
@@ -797,6 +813,8 @@ impl GroupSession {
         if self.stopped.swap(true, Ordering::SeqCst) {
             return;
         }
+        // SAFETY: nf_group_stop takes no pointers. `stopped` makes this run at most once, and
+        // `renderer` is still owned by self and is freed only after this returns.
         unsafe { nf_group_stop() };
         GROUP_ACTIVE.store(false, Ordering::SeqCst);
         ACTIVE.store(false, Ordering::SeqCst);
@@ -1208,6 +1226,9 @@ mod tests {
         for block in 0..8 {
             // A trim or mute change between blocks: one atomic store.
             gains[1].store((0.5 + 0.05 * block as f32).to_bits(), Ordering::Relaxed);
+            // SAFETY: `ctx` points at `renderer`, which lives for the whole test. `input_list` and
+            // `output_list` are locals that outlive the call and match the layout `render_callback`
+            // reads.
             assert_no_alloc(|| unsafe {
                 render_callback(
                     ctx,

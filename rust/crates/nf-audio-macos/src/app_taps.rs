@@ -368,25 +368,33 @@ mod tests {
         // The device stream count must match the stream layout.
         let wrong_count = [stream(2), stream(2), stream(2)];
         assert_ne!(
+            // SAFETY: `wrong_count` is a local array of three records, and `publish_layout`
+            // reads `count` (three) of them.
             unsafe { publish_layout(wrong_count.as_ptr(), 3, 0, 1, 48_000.0) },
             0
         );
         // A device stream does not need to look like a tap.
         let device = [stream(1), stream(2), stream(2)];
         assert_eq!(
+            // SAFETY: `device` is a local array of three records, matching the count passed.
             unsafe { publish_layout(device.as_ptr(), 3, 1, 1, 48_000.0) },
             0
         );
         assert!(SHARED.is_published());
+        // SAFETY: a null list with count 0 is the no-plan case, which `publish_layout`
+        // answers before it reads any pointer.
         assert_eq!(unsafe { publish_layout(std::ptr::null(), 0, 0, 0, 0.0) }, 0);
         assert!(!SHARED.is_published());
         // One loopback device input that looks like a tap, then main and app taps.
         let good = [stream(2), stream(2), stream(2)];
         assert_eq!(
+            // SAFETY: `good` is a local array of three records, matching the count passed.
             unsafe { publish_layout(good.as_ptr(), 3, 1, 1, 48_000.0) },
             0
         );
         assert!(SHARED.is_published());
+        // SAFETY: a null list with count 0 is the no-plan case, which `publish_layout` answers
+        // before it reads any pointer.
         assert_eq!(unsafe { publish_layout(std::ptr::null(), 0, 0, 0, 0.0) }, 0);
         assert!(!SHARED.is_published());
         set_tapped(Vec::new());

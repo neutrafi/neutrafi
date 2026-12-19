@@ -521,6 +521,8 @@ impl AppMixer {
         let mut apps = [[Channel::SILENT; 2]; MAX_APP_TAPS];
         for (pair, offset) in apps.iter_mut().zip(&shared.offsets).take(count) {
             let offset = offset.load(Ordering::Relaxed);
+            // SAFETY: as in the block above, `list` upholds the `channel_at` contract for these
+            // offsets (see `# Safety`).
             *pair = unsafe {
                 [
                     channel_at(list, offset),
@@ -926,6 +928,8 @@ mod tests {
         shared.publish(1, &[3], 5, RATE).expect("layout");
         let mut mixer = AppMixer::new();
         let mut out = vec![0.0; 16];
+        // SAFETY: `list` is a local `List3` (repr(C), the AudioBufferList layout) that lives for
+        // the call and holds the three buffers its count reports.
         let frames = unsafe {
             mixer.mix_list(
                 &shared,
@@ -939,6 +943,7 @@ mod tests {
         assert!((out[2] - 0.1).abs() < 1e-6, "NaN sample becomes silence");
         shared.unpublish();
         assert_eq!(
+            // SAFETY: `list` is the same live `List3` as above, valid for each call.
             unsafe {
                 mixer.mix_list(
                     &shared,
@@ -949,6 +954,8 @@ mod tests {
             0,
             "no published layout, no mix"
         );
+        // SAFETY: `channel_at` accepts a null list and returns silence, so there is no pointer to
+        // check.
         assert!(unsafe { channel_at(std::ptr::null(), 0) }.frames() == 0);
     }
     #[test]

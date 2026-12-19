@@ -230,9 +230,14 @@ pub unsafe extern "C" fn nf_measure_render_output(
     if playback.is_null() || output.is_null() || mask.is_null() || channels == 0 {
         return;
     }
+    // SAFETY: the caller guarantees `playback` holds `total_frames` samples (see # Safety).
+    // The null check above covers the pointer.
     let samples = unsafe { std::slice::from_raw_parts(playback, total_frames as usize) };
+    // SAFETY: the caller guarantees `output` holds `frames * channels` samples and does not
+    // overlap the inputs (see # Safety). `channels` is non-zero, as checked above.
     let output =
         unsafe { std::slice::from_raw_parts_mut(output, frames as usize * channels as usize) };
+    // SAFETY: the caller guarantees `mask` holds 1024 bytes (see # Safety).
     let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
     // A panic must not unwind into Objective-C. Silence is the neutral output.
     let finished = catch_unwind(AssertUnwindSafe(|| {
@@ -278,14 +283,21 @@ pub unsafe extern "C" fn nf_measure_render_loop(
     if playback.is_null() || output.is_null() || mask.is_null() || channels == 0 {
         return;
     }
+    // SAFETY: the caller guarantees `playback` holds `total_frames` samples (see # Safety).
+    // The null check above covers the pointer.
     let first = unsafe { std::slice::from_raw_parts(playback, total_frames as usize) };
     let second: &[f32] = if second.is_null() {
         &[]
     } else {
+        // SAFETY: `second` is non-null in this branch and holds `total_frames` samples by the same
+        // caller contract.
         unsafe { std::slice::from_raw_parts(second, total_frames as usize) }
     };
+    // SAFETY: the caller guarantees `output` holds `frames * channels` samples and does not
+    // overlap any input (see # Safety). `channels` is non-zero, as checked above.
     let output =
         unsafe { std::slice::from_raw_parts_mut(output, frames as usize * channels as usize) };
+    // SAFETY: the caller guarantees `mask` holds 1024 bytes (see # Safety).
     let mask = unsafe { std::slice::from_raw_parts(mask, 1024) };
     let second_channel = if second.is_empty() {
         usize::MAX

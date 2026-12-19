@@ -632,9 +632,15 @@ impl PlaybackBackend for MacPlaybackBackend {
             looping: u32::from(plan.looping),
         };
         let mut err = [0_i8; 512];
+        // SAFETY: `request` is a local whose pointers stay valid for the call. The shim keeps
+        // `playback` and `second_playback` after it returns, so `plan` is borrowed for all of
+        // `play`, and every return after this call reaches `stop`. `route_channels` is read only
+        // during the call. `err` is a local array passed with its length.
         let code = unsafe { nf_playback_start(&request, err.as_mut_ptr(), err.len()) };
         if code != 0 {
             self.stop();
+            // SAFETY: the shim wrote `err` with snprintf on failure, so it ends in a NUL inside its
+            // 512 bytes.
             let message = unsafe {
                 std::ffi::CStr::from_ptr(err.as_ptr())
                     .to_string_lossy()
@@ -653,6 +659,8 @@ impl PlaybackBackend for MacPlaybackBackend {
                 self.stop();
                 return Err(MeasureError::Cancelled);
             }
+            // SAFETY: the shim takes no pointers and reads an atomic host time, which is 0 until
+            // the first output callback.
             start_host_time_ns = unsafe { nf_playback_start_host_time_ns() };
             if start_host_time_ns != 0 {
                 break;
@@ -666,6 +674,7 @@ impl PlaybackBackend for MacPlaybackBackend {
         if plan.looping {
             // A loop plays until it is cancelled; cancelling is the normal stop.
             while !cancel.is_cancelled() {
+                // SAFETY: the shim takes no pointers and reads an atomic running flag.
                 if !unsafe { nf_playback_is_running() } {
                     self.stop();
                     return Err(MeasureError::Backend(
@@ -686,10 +695,12 @@ impl PlaybackBackend for MacPlaybackBackend {
                 self.stop();
                 return Err(MeasureError::Cancelled);
             }
+            // SAFETY: the shim takes no pointers and reads an atomic frame counter.
             let played = unsafe { nf_playback_frames_played() };
             if played >= total {
                 break;
             }
+            // SAFETY: the shim takes no pointers and reads an atomic running flag.
             if !unsafe { nf_playback_is_running() } {
                 break;
             }
@@ -707,6 +718,8 @@ impl PlaybackBackend for MacPlaybackBackend {
 
     fn stop(&mut self) {
         if self.running {
+            // SAFETY: nf_playback_stop takes no pointers. It returns before `play` does, so the
+            // plan buffers the shim read are still alive while it runs.
             unsafe { nf_playback_stop() };
             self.running = false;
         }
