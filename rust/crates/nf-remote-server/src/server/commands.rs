@@ -60,24 +60,18 @@ impl RemoteServer {
                 .await
             }
             MessageBody::BypassHold(BypassHold {}) => {
-                self.apply(
-                    websocket,
-                    connection,
-                    &id,
-                    &request_type,
-                    self.inner.backend.bypass_hold(),
-                )
-                .await
+                let result = self.inner.backend.bypass_hold();
+                connection.bypass_held = connection.bypass_held || result.is_ok();
+                self.apply(websocket, connection, &id, &request_type, result)
+                    .await
             }
             MessageBody::BypassRelease(BypassRelease {}) => {
-                self.apply(
-                    websocket,
-                    connection,
-                    &id,
-                    &request_type,
-                    self.inner.backend.bypass_release(),
-                )
-                .await
+                let result = self.inner.backend.bypass_release();
+                if result.is_ok() {
+                    connection.bypass_held = false;
+                }
+                self.apply(websocket, connection, &id, &request_type, result)
+                    .await
             }
             MessageBody::ForgetDevice(_) => match self.revoke_device(device_id) {
                 Ok(_) => {

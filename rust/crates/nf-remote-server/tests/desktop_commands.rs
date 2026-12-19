@@ -16,6 +16,7 @@ use common::*;
 use nf_remote_proto::{
     Capability, ErrorCode, MessageBody, SetCorrection, SetMute, SetVolume, State, SwitchProfile,
 };
+use std::time::Duration;
 
 /// Send one command, then return the state snapshot that follows its ack.
 async fn command_state(
@@ -190,6 +191,103 @@ async fn control_burst_is_rate_limited_after_the_bucket_empties() {
     assert!(
         acks_before_limit <= 45,
         "{acks_before_limit} acks before the limit"
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_hold_ends_with_its_phone_however_the_phone_goes() {
+    let (server, backend, dir) = start_server("commands-hold").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut socket, _, _, _) =
+        pair_phone(&server, &ticket, "Remote", vec![Capability::Control]).await;
+    let (mut other, _, _, _) = pair_phone(
+        &server,
+        &server.start_pairing().expect("pairing armed"),
+        "Other",
+        vec![Capability::Control],
+    )
+    .await;
+
+    // Dropped mid-hold: the desktop must come back out of bypass.
+    send(
+        &mut socket,
+        "b-1",
+        MessageBody::BypassHold(nf_remote_proto::BypassHold {}),
+    )
+    .await;
+    receive_ack(&mut socket, "bypass_hold").await;
+    assert!(backend.state.lock().unwrap().bypassed);
+    drop(socket);
+    wait_for_live(&server, 1).await;
+    assert!(
+        !backend.state.lock().unwrap().bypassed,
+        "a dropped hold releases"
+    );
+
+    // Forgotten mid-hold.
+    send(
+        &mut other,
+        "b-2",
+        MessageBody::BypassHold(nf_remote_proto::BypassHold {}),
+    )
+    .await;
+    receive_ack(&mut other, "bypass_hold").await;
+    send(
+        &mut other,
+        "f-1",
+        MessageBody::ForgetDevice(nf_remote_proto::ForgetDevice {}),
+    )
+    .await;
+    receive_ack(&mut other, "forget_device").await;
+    wait_for_close(&mut other, Duration::from_secs(2)).await;
+    wait_for_live(&server, 0).await;
+    assert!(
+        !backend.state.lock().unwrap().bypassed,
+        "a forgotten hold releases"
+    );
+    assert_eq!(
+        backend
+            .calls()
+            .iter()
+            .filter(|call| *call == "bypass_release")
+            .count(),
+        2
+    );
+    server.shutdown();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
+async fn a_released_hold_is_not_released_again_on_close() {
+    let (server, backend, dir) = start_server("commands-release").await;
+    let ticket = server.start_pairing().expect("pairing armed");
+    let (mut socket, _, _, _) =
+        pair_phone(&server, &ticket, "Remote", vec![Capability::Control]).await;
+    send(
+        &mut socket,
+        "b-1",
+        MessageBody::BypassHold(nf_remote_proto::BypassHold {}),
+    )
+    .await;
+    receive_ack(&mut socket, "bypass_hold").await;
+    send(
+        &mut socket,
+        "b-2",
+        MessageBody::BypassRelease(nf_remote_proto::BypassRelease {}),
+    )
+    .await;
+    receive_ack(&mut socket, "bypass_release").await;
+    drop(socket);
+    wait_for_live(&server, 0).await;
+    assert_eq!(
+        backend
+            .calls()
+            .iter()
+            .filter(|call| *call == "bypass_release")
+            .count(),
+        1
     );
     server.shutdown();
     let _ = std::fs::remove_dir_all(dir);

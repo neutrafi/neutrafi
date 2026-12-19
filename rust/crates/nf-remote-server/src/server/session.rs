@@ -72,6 +72,8 @@ pub(crate) struct ConnectionState {
     pub(crate) view_pending: bool,
     /// A live position is waiting for the next send slot.
     pub(crate) position_pending: bool,
+    /// This connection holds the desktop's bypass; closing releases it.
+    pub(crate) bypass_held: bool,
     pub(crate) uploads: HashMap<(String, String), PendingUpload>,
     pub(crate) upload_hashes: HashMap<(String, String), HashMap<u64, String>>,
     pub(crate) next_sequences: HashMap<(String, String), u64>,
@@ -91,6 +93,7 @@ impl ConnectionState {
             stream: None,
             view_pending: false,
             position_pending: false,
+            bypass_held: false,
             uploads: HashMap::new(),
             upload_hashes: HashMap::new(),
             next_sequences: HashMap::new(),

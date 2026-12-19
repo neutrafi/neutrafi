@@ -221,6 +221,10 @@ impl RemoteServer {
         }
 
         self.leave_joined_survey(&mut connection, "disconnected");
+        // However the phone went (closed, forgotten, lost), its hold ends with it.
+        if connection.bypass_held {
+            let _ = self.inner.backend.bypass_release();
+        }
     }
 
     /// End what the connection held in the survey: its open mic stream, its
