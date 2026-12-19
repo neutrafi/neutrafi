@@ -6,14 +6,25 @@ import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 export function PrivacyPanel() {
   const [bytes, setBytes] = useState<number | null>(null)
+  const [usageFailed, setUsageFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [cleared, setCleared] = useState(false)
 
+  const loadUsage = () =>
+    storageUsage().then(
+      (next) => {
+        setBytes(next)
+        setUsageFailed(false)
+      },
+      (e: unknown) => {
+        setUsageFailed(true)
+        setError(messageOf(e))
+      },
+    )
+
   useEffect(() => {
-    storageUsage()
-      .then(setBytes)
-      .catch((e: unknown) => setError(messageOf(e)))
+    void loadUsage()
   }, [])
 
   const clear = async () => {
@@ -44,7 +55,7 @@ export function PrivacyPanel() {
           resumed. Nothing is recorded outside a measurement.
         </Row>
         <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
-        <Row label="Phone link">
+        <Row label="Remote">
           Only when Remote is on, and only on your local network. The computer&apos;s name is
           visible on the local network while Remote is on, and the local-network port opens at each
           start while Remote is on.
@@ -66,8 +77,17 @@ export function PrivacyPanel() {
           }
         >
           <span data-testid="privacy-usage">
-            {bytes === null ? 'Checking…' : `${(bytes / 1_000_000).toFixed(1)} MB`}
+            {bytes === null
+              ? usageFailed
+                ? 'Unavailable'
+                : 'Checking…'
+              : `${(bytes / 1_000_000).toFixed(1)} MB`}
           </span>
+          {usageFailed && (
+            <Button variant="secondary" size="sm" onClick={() => void loadUsage()}>
+              Retry
+            </Button>
+          )}
         </Row>
         {cleared && (
           <p role="status" className="mt-2 text-[12px]" data-testid="privacy-cleared">
