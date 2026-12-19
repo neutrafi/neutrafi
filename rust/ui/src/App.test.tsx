@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import App from './App'
 import * as api from './lib/api'
@@ -35,6 +36,29 @@ describe('App', () => {
     fireEvent.click(addBand)
     expect(await screen.findByRole('heading', { name: 'Band 1' })).toBeInTheDocument()
     expect(screen.getByLabelText('Type')).toBeInTheDocument()
+  })
+
+  it('keeps unsaved Target edits as My target when another profile is chosen', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /Flat/ }))
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Flat'))
+
+    await user.click(screen.getByRole('tab', { name: 'EQ' }))
+    await user.click(await screen.findByRole('button', { name: 'Target' }))
+    // The Flat preset is the pressed-state button; the profile chip also starts with "Flat".
+    const preset = (await screen.findAllByRole('button', { name: /^Flat/ })).find((el) =>
+      el.hasAttribute('aria-pressed'),
+    )
+    if (!preset) throw new Error('Flat preset not found')
+    await user.click(preset)
+
+    await user.click(screen.getByTestId('profile-chip'))
+    await user.click(await screen.findByRole('menuitemradio', { name: /Studio room/ }))
+
+    expect(await screen.findByText('Kept your unsaved target as My target.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room'))
   })
 
   it('only shows Correction on while the system-audio path runs', async () => {

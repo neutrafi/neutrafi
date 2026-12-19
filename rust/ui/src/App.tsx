@@ -12,6 +12,7 @@ import { useSystemAudio } from '@/hooks/useSystemAudio'
 import * as api from '@/lib/api'
 import { syncExclusions } from '@/lib/appsApi'
 import { checkSummary } from '@/lib/check'
+import { keptTargetProfile } from '@/lib/profileManage'
 import {
   applyTargetValues,
   FALLBACK_PROFILE_SUMMARIES,
@@ -79,6 +80,7 @@ function MainWindow() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null)
   const [profileError, setProfileError] = useState<string | null>(null)
+  const [profileNotice, setProfileNotice] = useState<string | null>(null)
   const [targetPreset, setTargetPreset] = useState<TargetPresetId>('preference')
   const [targetValues, setTargetValues] = useState<TargetValues>(DEFAULT_TARGET_VALUES)
   const [targetDirty, setTargetDirty] = useState(false)
@@ -148,6 +150,21 @@ function MainWindow() {
 
   const onProfileSelect = useCallback(
     async (profile: ProfileSummary) => {
+      setProfileNotice(null)
+      if (targetDirty && activeProfile) {
+        // Unsaved Target edits become a My target profile, as unsaved EQ edits become My EQ.
+        try {
+          const edited = applyTargetValues(activeProfile, targetPreset, targetValues)
+          const kept = await api.profileSave(keptTargetProfile(edited, profiles))
+          setProfiles((previous) => mergeProfileSummary(previous, kept))
+          setProfileNotice(`Kept your unsaved target as ${kept.name}.`)
+        } catch (error) {
+          setProfileError(
+            `Your unsaved target could not be saved, so the profile did not change: ${errorMessage(error)}`,
+          )
+          return
+        }
+      }
       try {
         const activated = await api.profileActivate(profile.id)
         applyProfile(activated)
@@ -158,7 +175,15 @@ function MainWindow() {
         setProfileError(errorMessage(error))
       }
     },
-    [applyCorrectionProfile, applyProfile],
+    [
+      activeProfile,
+      applyCorrectionProfile,
+      applyProfile,
+      profiles,
+      targetDirty,
+      targetPreset,
+      targetValues,
+    ],
   )
 
   const onTargetPreset = useCallback((id: TargetPresetId) => {
@@ -225,6 +250,7 @@ function MainWindow() {
         profiles={profiles}
         onProfileSelect={onProfileSelect}
         profileError={profileError}
+        profileNotice={profileNotice}
         correction={correctionSnapshot}
         soundView={soundView}
         onSoundViewChange={setSoundView}
@@ -256,6 +282,7 @@ function MainShell({
   profiles,
   onProfileSelect,
   profileError,
+  profileNotice,
   correction,
   soundView,
   onSoundViewChange,
@@ -279,6 +306,7 @@ function MainShell({
   profiles: ReadonlyArray<ProfileSummary>
   onProfileSelect: (profile: ProfileSummary) => void
   profileError: string | null
+  profileNotice: string | null
   correction: CorrectionSnapshot | null
   soundView: 'eq' | 'target'
   onSoundViewChange: (view: 'eq' | 'target') => void
@@ -356,6 +384,11 @@ function MainShell({
       checkLabel={check.active ? checkSummary(check.settings) : null}
     >
       <CrashReportBanner />
+      {profileNotice && !profileError && (
+        <p role="status" className="nf-note mx-4 mt-3">
+          {profileNotice}
+        </p>
+      )}
       {profileError && (
         <div
           role="alert"
