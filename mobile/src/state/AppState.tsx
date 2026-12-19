@@ -13,10 +13,11 @@ import type { CaptureBackend } from '../protocol/capture'
 import { isPairingRefused, isPairingRefusedCode } from '../protocol/client'
 import { plainErrorText } from '../protocol/errorText'
 import { makeMessage } from '../protocol/messages'
+import { findMovedDesktop } from '../protocol/discovery'
 import { assertLocalHost } from '../protocol/pairing'
 import { phoneName } from '../protocol/deviceName'
 import { resumeNotice, shouldRecordPoint } from '../protocol/resume'
-import type { PairOptions, RemoteSession } from '../protocol/session'
+import type { PairOptions, RemoteSession, SessionInfo } from '../protocol/session'
 import { createSession } from '../protocol/session'
 import { useSurveyCapture } from './useSurveyCapture'
 import {
@@ -325,7 +326,7 @@ export function AppStateProvider({
       return 'missing'
     }
     const port = storedPort ? Number(storedPort) : undefined
-    const options: PairOptions = demo
+    let options: PairOptions = demo
       ? {
           demo: true,
           token: storedToken,
@@ -339,7 +340,20 @@ export function AppStateProvider({
           fingerprint: storedPin ?? undefined,
         }
     try {
-      const info = await session.connect(options)
+      let info: SessionInfo
+      try {
+        info = await session.connect(options)
+      } catch (error) {
+        // The saved address failed: the desktop may have moved. Find it by its pin, try once (§3.3).
+        const moved =
+          !demo && storedPin && !isPairingRefused(error)
+            ? await findMovedDesktop(storedPin, options)
+            : null
+        if (!moved) throw error
+        if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
+        options = { ...options, host: moved.host, port: moved.port }
+        info = await session.connect(options)
+      }
       if (generation !== pairingGenerationRef.current || !pairedRef.current) {
         session.disconnect()
         return 'stopped'
