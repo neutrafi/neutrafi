@@ -372,11 +372,21 @@ pub(crate) fn survey_running() -> bool {
 /// GLB-12: confirm only while surveying; live audio stops in
 /// [`on_run_event`] before the process ends.
 pub(crate) fn request_quit(app: &AppHandle) {
+    let handle = app.clone();
+    confirm_quit(app, move |quit| {
+        if quit {
+            handle.exit(0);
+        }
+    });
+}
+
+/// Ask before quitting during a survey, then call `decided` with the answer.
+/// Without a survey the answer is yes at once.
+pub(crate) fn confirm_quit(app: &AppHandle, decided: impl FnOnce(bool) + Send + 'static) {
     if !survey_running() {
-        app.exit(0);
+        decided(true);
         return;
     }
-    let handle = app.clone();
     app.dialog()
         .message("A survey is running. Quit and lose this draft?")
         .title("Quit Neutrafi")
@@ -385,11 +395,7 @@ pub(crate) fn request_quit(app: &AppHandle) {
             "Quit".to_string(),
             "Cancel".to_string(),
         ))
-        .show(move |quit| {
-            if quit {
-                handle.exit(0);
-            }
-        });
+        .show(decided);
 }
 
 // ---------------------------------------------------------------------------

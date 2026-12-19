@@ -525,16 +525,32 @@ pub async fn execute_action(app: &AppHandle, action: Action) -> Result<Value, Co
             Ok(Value::Null)
         }
         Action::AppQuit => {
-            // Let the control reply reach the CLI before exiting.
-            let call_app = app.clone();
+            // Reply only after the survey confirmation is answered, so the CLI
+            // can report whether the app quit or the person kept it open.
+            let (sender, receiver) = std::sync::mpsc::channel();
             let main_app = app.clone();
+            app.run_on_main_thread(move || {
+                crate::tray::confirm_quit(&main_app, move |quit| {
+                    let _ = sender.send(quit);
+                });
+            })
+            .map_err(|error| CommandError::internal(error.to_string()))?;
+            let quit =
+                tauri::async_runtime::spawn_blocking(move || receiver.recv().unwrap_or(false))
+                    .await
+                    .map_err(|error| CommandError::internal(error.to_string()))?;
+            if !quit {
+                return Err(CommandError::new("cancelled", "cancelled"));
+            }
+            // Let the control reply reach the CLI before exiting.
+            let exit_app = app.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(100));
-                let _ = call_app.run_on_main_thread(move || {
-                    crate::tray::request_quit(&main_app);
-                });
+                let _ = exit_app
+                    .clone()
+                    .run_on_main_thread(move || exit_app.exit(0));
             });
-            Ok(Value::Null)
+            Ok(json!({"quit": true}))
         }
     }
 }
