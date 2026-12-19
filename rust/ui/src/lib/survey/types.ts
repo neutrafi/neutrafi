@@ -522,6 +522,12 @@ export interface SurveyState {
   inputs: MeasureInputDevice[]
   devicesBusy: boolean
   devicesError: string | null
+  /** Raw backend text behind `error`; shown only while that message is up. */
+  errorDetail?: { message: string; raw: string } | null
+  /** The newest draft save failed, so the draft is not on disk yet. */
+  draftSaveFailed?: boolean
+  /** The chosen mic vanished: the survey waits for the person to confirm the replacement. */
+  pendingInput?: { from: string; to: MeasureInputDevice } | null
   /** Live input dBFS while a level check or capture runs. */
   levelLive: number | null
   /** The newest level check clipped a fixed-gain mic, so the test level was lowered. */
@@ -626,5 +632,7 @@ export interface SurveyEngine {
   failPhone(): void
   closePhone(): void
   dismissError(): void
+  /** Keep the vanished mic chosen and stay paused until it is back. */
+  keepInputWaiting(): void
   dispose(): void
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft, CircleAlert, Smartphone, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { StepRail } from '@/components/calibrate/StepRail'
 import {
   STEP_INDEX,
@@ -21,7 +22,6 @@ import {
   primaryAction,
   stepContext,
   footerNote,
-  filterApplied,
   stepHeading,
 } from '@/pages/calibrate/SurveySteps'
 import { SurveyPhases } from '@/pages/calibrate/SurveyPhases'
@@ -101,8 +101,17 @@ export function RoomSurvey({
   )
   useClearRemoteViewOnExit(remoteOn)
   const startedRef = useRef(false)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const shownStepRef = useRef(state.stepIndex)
   const completedRef = useRef(false)
   const [cancelOpen, setCancelOpen] = useState(false)
+  // Phone calibration takes on Setup are lost when Setup is left, so leaving asks first.
+  const [takesUnsaved, setTakesUnsaved] = useState(false)
+  const [leaveAsk, setLeaveAsk] = useState<(() => void) | null>(null)
+  const leaveStep = (go: () => void) => {
+    if (takesUnsaved && engine.getState().stepIndex === STEP_INDEX.setup) setLeaveAsk(() => go)
+    else go()
+  }
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
@@ -201,14 +210,25 @@ export function RoomSurvey({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !cancelOpen) {
-        event.preventDefault()
-        setCancelOpen(true)
-      }
+      if (event.key !== 'Escape' || cancelOpen) return
+      // Escape clears a text field or slider; it must not open Exit mid-typing or mid-step.
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (engine.getState().busy !== null) return
+      // A dialog open on top (Change setup, Pair phone) owns its own Escape.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      event.preventDefault()
+      setCancelOpen(true)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelOpen])
+  }, [cancelOpen, engine])
+  // Each step's heading takes focus so a keyboard or screen-reader user hears the change.
+  useEffect(() => {
+    if (shownStepRef.current === state.stepIndex) return
+    shownStepRef.current = state.stepIndex
+    headingRef.current?.focus()
+  }, [state.stepIndex])
 
   // The counter walks the 10 v2 steps, so a skipped step (Levels on a phone)
   // keeps its number and the rail agrees with the header.
@@ -239,7 +259,7 @@ export function RoomSurvey({
         engine.finish()
         return
       default:
-        engine.next()
+        leaveStep(() => engine.next())
     }
   }
 
@@ -257,9 +277,13 @@ export function RoomSurvey({
           </p>
         </div>
         <div className="ml-auto flex items-center gap-2.5">
-          <span className="nf-badge !text-[11px]">
+          <span
+            className="nf-badge !text-[11px]"
+            data-tone={state.draftSaveFailed ? 'warning' : undefined}
+            role="status"
+          >
             <span className="nf-badge-dot" aria-hidden="true" />
-            Draft saved
+            {state.draftSaveFailed ? 'Draft not saved' : 'Draft saved'}
           </span>
           <span className="nf-meta">
             Step {stepNumber} of {SURVEY_STEPS.length}
@@ -272,7 +296,7 @@ export function RoomSurvey({
         <StepRail
           currentIndex={state.stepIndex}
           maxVisitedIndex={state.stepIndex}
-          onSelect={(index) => engine.goToStep(index)}
+          onSelect={(index) => leaveStep(() => engine.goToStep(index))}
           busy={state.busy !== null}
         />
       </div>
@@ -294,13 +318,35 @@ export function RoomSurvey({
               <p className="nf-eyebrow">
                 {state.accepted ? 'Done' : `Step ${stepNumber} of ${SURVEY_STEPS.length}`}
               </p>
-              <h1 className="mt-0.5 font-display text-[22px] font-semibold leading-7 tracking-[-0.02em]">
+              <h1
+                ref={headingRef}
+                tabIndex={-1}
+                className="mt-0.5 font-display text-[22px] font-semibold leading-7 tracking-[-0.02em] focus:outline-none"
+              >
                 {heading}
               </h1>
             </div>
             <span className="nf-meta">{stepContext(state)}</span>
           </div>
 
+          {state.pendingInput && (
+            <div
+              role="alert"
+              data-tone="warning"
+              className="nf-notice mb-4 flex flex-wrap items-center gap-2.5 px-3.5 py-2.5"
+            >
+              <p className="flex-1 text-[12px] leading-[18px]">
+                {state.pendingInput.from} is no longer connected. Neutrafi would measure with{' '}
+                {state.pendingInput.to.name} instead. Measuring is paused until you confirm.
+              </p>
+              <Button size="sm" onClick={() => engine.setInput(state.pendingInput!.to.uid)}>
+                Use {state.pendingInput.to.name}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => engine.keepInputWaiting()}>
+                Keep {state.pendingInput.from}
+              </Button>
+            </div>
+          )}
           {state.error && (
             <div
               role="alert"
@@ -311,7 +357,15 @@ export function RoomSurvey({
                 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--nf-color-feedback-warning)]"
                 aria-hidden="true"
               />
-              <p className="flex-1 text-[12px] leading-[18px]">{state.error}</p>
+              <div className="min-w-0 flex-1">
+                <p className="text-[12px] leading-[18px]">{state.error}</p>
+                {state.errorDetail?.message === state.error && (
+                  <details className="mt-1 text-[11px] leading-4">
+                    <summary className="cursor-pointer select-none font-medium">Details</summary>
+                    <p className="mt-1 break-words font-mono">{state.errorDetail.raw}</p>
+                  </details>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={() => engine.dismissError()}
@@ -331,6 +385,7 @@ export function RoomSurvey({
               onRefine={onRefine}
               onPairPhone={() => setPhoneOpen(true)}
               measurementAvailable={measurementAvailable}
+              onPhoneTakesChange={setTakesUnsaved}
             />
           </LiveTrackingProvider>
 
@@ -366,8 +421,8 @@ export function RoomSurvey({
                         (state.phone === 'paired'
                           ? 'The phone is the measurement microphone. Local network only.'
                           : state.phone === 'failed'
-                            ? 'Measured spots are saved. Open Calibrate on the phone to rejoin; measuring continues when it is back.'
-                            : 'A paired phone joins from its Calibrate tab. A new phone needs the code.')}
+                            ? 'Measured spots are saved. Open Neutrafi Remote on the phone to rejoin; measuring continues when it is back.'
+                            : 'A paired phone joins from Neutrafi Remote. A new phone needs the code.')}
                     </p>
                   </div>
                 </div>
@@ -388,16 +443,11 @@ export function RoomSurvey({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => engine.back()}
+            onClick={() => leaveStep(() => engine.back())}
             disabled={state.stepIndex === 0 || state.busy !== null || state.accepted === true}
           >
             Back
           </Button>
-          {!filterApplied(state) && (
-            <Button variant="ghost" size="sm" onClick={() => setCancelOpen(true)}>
-              Cancel measurement
-            </Button>
-          )}
           <p
             className={cn(
               'mx-2 hidden min-w-0 flex-1 text-[11px] leading-4 sm:block',
@@ -434,34 +484,47 @@ export function RoomSurvey({
         />
       )}
 
+      {leaveAsk && (
+        <AccessibleDialog
+          title="Leave Setup without saving the phone takes?"
+          description="The phone recordings are not saved yet. Leaving now discards them."
+          onClose={() => setLeaveAsk(null)}
+          widthClass="max-w-[460px]"
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={() => setLeaveAsk(null)}>
+                Stay on Setup
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  const go = leaveAsk
+                  setLeaveAsk(null)
+                  setTakesUnsaved(false)
+                  go()
+                }}
+              >
+                Leave without saving
+              </Button>
+            </>
+          }
+        />
+      )}
       {cancelOpen && (
-        <div className="fixed inset-0 z-[var(--nf-z-dialog)] flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-[var(--nf-color-surface-scrim)]"
-            onClick={() => setCancelOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cancel-survey-title"
-            aria-describedby="cancel-survey-copy"
-            className="nf-dialog relative z-10 w-full max-w-[460px] p-6 animate-nf-rise-in"
-          >
-            <h2 id="cancel-survey-title" className="text-[17px] font-semibold leading-6">
-              Stop this measurement?
-            </h2>
-            <p
-              id="cancel-survey-copy"
-              className="mt-1.5 text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]"
-            >
-              {demo
-                ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
-                : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'}
-            </p>
-            <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <AccessibleDialog
+          title="Exit this measurement?"
+          description={
+            demo
+              ? 'Nothing is playing in the demo room. You can keep the draft and continue later, or discard the points collected so far.'
+              : 'The sweep stops, the device is released and playback returns. You can keep the draft and continue later, or discard the points collected so far.'
+          }
+          onClose={() => setCancelOpen(false)}
+          widthClass="max-w-[460px]"
+          footer={
+            <>
               <Button variant="ghost" size="sm" onClick={() => setCancelOpen(false)}>
-                Keep measuring
+                Cancel
               </Button>
               <Button
                 variant="secondary"
@@ -472,7 +535,7 @@ export function RoomSurvey({
                   onExit(true)
                 }}
               >
-                Keep draft &amp; exit
+                Keep draft and exit
               </Button>
               <Button
                 variant="destructive"
@@ -483,11 +546,11 @@ export function RoomSurvey({
                   onExit(false)
                 }}
               >
-                Discard &amp; exit
+                Discard and exit
               </Button>
-            </div>
-          </div>
-        </div>
+            </>
+          }
+        />
       )}
     </div>
   )

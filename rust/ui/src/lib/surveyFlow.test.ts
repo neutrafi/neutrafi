@@ -74,9 +74,7 @@ describe('one adaptive survey flow', () => {
 
   it('blocks setup with the system reason when measurement is unavailable', () => {
     const state = start()
-    expect(continueHint(state, false)).toBe(
-      'Room measurement needs macOS 14.2 or newer in this build.',
-    )
+    expect(continueHint(state, false)).toBe('Room measurement needs macOS 14.2 or newer.')
   })
 
   it('keeps Levels for a phone microphone', () => {

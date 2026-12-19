@@ -1,7 +1,7 @@
 import { ApiError } from '@/lib/api'
 import { saveRoomTargetAs } from '@/lib/roomTargets'
 import { lowerTestLevel, micGainKind, readingClipped, testLevelDbfs } from '@/lib/levelPrompts'
-import { measureErrorCopy, normalizeMeasureError } from '@/lib/measureApi'
+import { measureErrorCopy, measureErrorDetail, normalizeMeasureError } from '@/lib/measureApi'
 import type {
   CaptureSummary,
   SavedRoomProfile,
@@ -39,6 +39,9 @@ import type { SurveyAction } from './reducer'
 import type { SimulatedBusy, SurveyEngineOptions } from './engineTypes'
 import { SIMULATED_RUNS } from './engineTypes'
 
+/** Capture errors that mean the audio device went away mid-survey. */
+const DEVICE_GONE_CODES = new Set(['measure.core_audio', 'measure.backend'])
+
 /**
  * Deterministic mock implementation. Every simulated run advances a progress
  * value on a timer, then resolves into the same state the real engine will
@@ -61,16 +64,19 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   }
   /** True once a refine record owns this survey's captures; nothing may release them. */
   let keptForRefine = false
+  /** The last draft save failed; the badge follows the last save, good or not. */
+  let draftSaveFailed = false
   const persistDraft = () => {
     if (!persist) return
     // A refine, or a survey kept for refining, is never a draft to resume: the
     // hub's Discard would free the captures its refine record still needs.
     if (state.refine || state.accepted) return
-    if (state.status === 'active') writeJson(DRAFT_STORAGE_KEY, state.draft)
+    if (state.status === 'active') draftSaveFailed = !writeJson(DRAFT_STORAGE_KEY, state.draft)
   }
   const commit = (action: SurveyAction) => {
     state = surveyReducer(state, action)
     persistDraft()
+    if (state.draftSaveFailed !== draftSaveFailed) state = { ...state, draftSaveFailed }
     emit()
   }
   const clearTimer = () => {
@@ -109,7 +115,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
   ) =>
     new Promise<void>((resolve) => {
       clearTimer()
-      commit({ type: 'busy', busy, progress: 10 })
+      commit({ type: 'busy', busy })
       void task()
         .then((value) => {
           done(value)
@@ -249,6 +255,8 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       ? (state.draft.points.find((candidate) => candidate.id === pointId) ?? null)
       : suggestedPoint(state)
     if (!point) return Promise.resolve()
+    // A vanished mic pauses measuring until the person picks its replacement.
+    if (state.pendingInput) return Promise.resolve()
     if (!providers?.capture) {
       return run('capture')
     }
@@ -259,11 +267,6 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
     clearTimer()
     commit({ type: 'beginCapture' })
     commit({ type: 'liveLevel', levelDb: null })
-    let progress = 0
-    timer = setInterval(() => {
-      progress = Math.min(95, progress + 4)
-      commit({ type: 'captureProgress', progress })
-    }, 150)
     return (async () => {
       let last: CaptureSummary | undefined
       for (let index = 0; index < pending.length; index += 1) {
@@ -277,10 +280,7 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
           (value) =>
             commit({
               type: 'captureProgress',
-              progress: Math.max(
-                progress,
-                Math.min(99, Math.round(base + (value * 100) / pending.length)),
-              ),
+              progress: Math.min(99, Math.round(base + (value * 100) / pending.length)),
             }),
         )
         if (!outcome.capture) {
@@ -315,7 +315,15 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
         channel: onlyChannel,
         pointId: point.id,
         code: apiError.code,
+        detail: measureErrorDetail(error),
       })
+      // Re-read the devices so a vanished mic is named and held for confirmation.
+      if (DEVICE_GONE_CODES.has(apiError.code)) void loadDevicesTask()
+      if (apiError.code === 'measure.permission') {
+        // Setup shows Allow microphone and Open System Settings for a revoked permission.
+        void loadDevicesTask()
+        commit({ type: 'goto', index: STEP_INDEX.setup })
+      }
     })
   }
 
@@ -385,6 +393,10 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
           inputChannels: device.inputChannels,
         },
       })
+      commit({ type: 'inputSwapResolved' })
+    },
+    keepInputWaiting() {
+      commit({ type: 'inputSwapResolved' })
     },
     async importMic(text, fileName) {
       if (!providers?.importMic) return false

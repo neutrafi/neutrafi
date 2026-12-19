@@ -172,6 +172,7 @@ function captureFailed(state: SurveyState, action: ActionOf<'captureFailed'>): S
     progress: 0,
     levelLive: null,
     error: action.message,
+    errorDetail: action.detail ? { message: action.message, raw: action.detail } : null,
     lastCapture: {
       pointId: action.pointId ?? '',
       channel: action.channel,

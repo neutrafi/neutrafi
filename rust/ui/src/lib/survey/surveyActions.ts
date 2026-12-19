@@ -80,6 +80,8 @@ export type SurveyAction =
   | {
       type: 'captureFailed'
       message: string
+      /** Raw backend text, kept for a Details disclosure. */
+      detail?: string | null
       cancelled?: boolean
       channel?: SurveyChannel
       pointId?: string
@@ -125,3 +127,4 @@ export type SurveyAction =
   | { type: 'busy'; busy: SurveyBusy; progress?: number }
   | { type: 'error'; message: string }
   | { type: 'dismissError' }
+  | { type: 'inputSwapResolved' }

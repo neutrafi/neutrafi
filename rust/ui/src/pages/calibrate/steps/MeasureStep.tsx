@@ -498,7 +498,7 @@ export function MeasureStep({
           testId="device-disconnected"
           tone="danger"
           icon={<Unlink className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          title={`${state.draft.setup.output || 'The output'} disconnected`}
+          title={`${state.pendingInput?.from ?? (state.draft.setup.output || 'The output')} disconnected`}
           body="Measuring is paused. Reconnect it to go on. Measured spots are saved."
         >
           <Button
@@ -520,7 +520,7 @@ export function MeasureStep({
           title={phoneDropped ? 'Phone disconnected' : 'Live locating stopped'}
           body={
             phoneDropped
-              ? 'The phone is your mic, so measuring is paused. Open Neutrafi Remote to reconnect. Measured spots are saved.'
+              ? 'The phone is your mic, so measuring is paused. Open Neutrafi Remote on the phone to reconnect. Measured spots are saved.'
               : state.draft.setup.micSource === 'phone'
                 ? 'The phone is still your mic. Keep going here on your computer with numbered spots, or reconnect. Measured spots are saved.'
                 : 'Keep going with numbered spots, or restart locating. Measured spots are saved.'

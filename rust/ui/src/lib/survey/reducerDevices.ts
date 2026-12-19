@@ -28,21 +28,30 @@ function devicesLoaded(state: SurveyState, action: ActionOf<'devicesLoaded'>): S
   }
   const current = devices.find((device) => device.uid === state.draft.setup.inputUid)
   const selected = current ?? devices.find((device) => device.isDefault) ?? devices[0]
-  const setup = current
-    ? state.draft.setup
-    : {
-        ...state.draft.setup,
-        input: selected.name,
-        inputUid: selected.uid,
-        sampleRate: Math.round(selected.nominalSampleRate),
-        inputChannels: selected.inputChannels,
-      }
+  // Mid-survey, a chosen mic that vanished waits for the person; it is never swapped silently.
+  const vanished =
+    !current && state.draft.setup.inputUid !== '' && state.stepIndex > STEP_INDEX.setup
+  const setup =
+    current || vanished
+      ? state.draft.setup
+      : {
+          ...state.draft.setup,
+          input: selected.name,
+          inputUid: selected.uid,
+          sampleRate: Math.round(selected.nominalSampleRate),
+          inputChannels: selected.inputChannels,
+        }
   const loaded: SurveyState = {
     ...state,
     inputs: devices,
     devicesBusy: false,
     permissionBusy: false,
     devicesError: null,
+    pendingInput: vanished
+      ? { from: state.draft.setup.input, to: selected }
+      : current
+        ? null
+        : state.pendingInput,
     permission:
       action.permission ?? (state.permission === 'unknown' ? 'authorized' : state.permission),
     draft: {
@@ -74,6 +83,10 @@ function devicesFailed(state: SurveyState, action: ActionOf<'devicesFailed'>): S
   }
 }
 
+function inputSwapResolved(state: SurveyState): SurveyState {
+  return { ...state, pendingInput: null }
+}
+
 function permissionBusy(state: SurveyState): SurveyState {
   return { ...state, permissionBusy: true, error: null }
 }
@@ -83,11 +96,17 @@ function permissionLoaded(state: SurveyState, action: ActionOf<'permissionLoaded
 }
 
 export const deviceActions: ActionGroup<
-  'devicesLoading' | 'devicesLoaded' | 'devicesFailed' | 'permissionBusy' | 'permissionLoaded'
+  | 'devicesLoading'
+  | 'devicesLoaded'
+  | 'devicesFailed'
+  | 'permissionBusy'
+  | 'permissionLoaded'
+  | 'inputSwapResolved'
 > = {
   devicesLoading,
   devicesLoaded,
   devicesFailed,
+  inputSwapResolved,
   permissionBusy,
   permissionLoaded,
 }
