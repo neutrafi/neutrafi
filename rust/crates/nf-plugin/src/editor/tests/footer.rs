@@ -1,0 +1,160 @@
+//! Footer: the status text and tone for each runtime state, the status colours,
+//! the latency readout, and the footer's drawn text.
+
+use super::draw::drawn_texts;
+use super::*;
+use crate::profile::ProfileRuntimeState;
+
+#[test]
+fn footer_status_names_the_first_condition_that_applies() {
+    // (state, systemwide, rate mismatch, bypassed) -> text, tone
+    let cases: [(ProfileRuntimeState, bool, bool, bool, &str, FooterTone); 9] = [
+        (
+            ProfileRuntimeState::Loaded,
+            false,
+            false,
+            true,
+            "Bypassed",
+            FooterTone::Warning,
+        ),
+        (
+            ProfileRuntimeState::Error,
+            true,
+            true,
+            true,
+            "Bypassed",
+            FooterTone::Warning,
+        ),
+        (
+            ProfileRuntimeState::Loaded,
+            true,
+            false,
+            false,
+            "Double correction \u{00B7} warning",
+            FooterTone::Warning,
+        ),
+        (
+            ProfileRuntimeState::Loaded,
+            false,
+            true,
+            false,
+            "Rate mismatch \u{00B7} coefficients recomputed",
+            FooterTone::Warning,
+        ),
+        (
+            ProfileRuntimeState::Error,
+            false,
+            false,
+            false,
+            "Profile error \u{00B7} last good kept",
+            FooterTone::Danger,
+        ),
+        (
+            ProfileRuntimeState::Loading,
+            false,
+            false,
+            false,
+            "Loading profile\u{2026}",
+            FooterTone::Idle,
+        ),
+        (
+            ProfileRuntimeState::StoredCorrection,
+            false,
+            false,
+            false,
+            "Stored correction \u{00B7} local only",
+            FooterTone::Active,
+        ),
+        (
+            ProfileRuntimeState::Loaded,
+            false,
+            false,
+            false,
+            "Correction active \u{00B7} local only",
+            FooterTone::Active,
+        ),
+        (
+            ProfileRuntimeState::NoProfile,
+            false,
+            false,
+            false,
+            "Correction active \u{00B7} local only",
+            FooterTone::Active,
+        ),
+    ];
+    for (state, systemwide, mismatch, bypassed, text, tone) in cases {
+        let mut snapshot = EditorSnapshot::default();
+        snapshot.status.state = state;
+        snapshot.status.sample_rate_mismatch = mismatch;
+        let (actual_text, actual_tone) = footer_status(&snapshot, systemwide, bypassed);
+        assert_eq!(
+            actual_text, text,
+            "{state:?} systemwide={systemwide} mismatch={mismatch} bypassed={bypassed}"
+        );
+        assert_eq!(actual_tone, tone, "{state:?}");
+    }
+}
+
+#[test]
+fn status_colours_follow_the_tone() {
+    let theme = Theme::resolve(AppearanceSettings::default());
+    let cases = [
+        (FooterTone::Active, theme.text_secondary, theme.live),
+        (FooterTone::Warning, theme.warning, theme.warning),
+        (FooterTone::Danger, theme.danger, theme.danger),
+        (
+            FooterTone::Idle,
+            theme.text_tertiary,
+            theme.text.gamma_multiply(0.5),
+        ),
+    ];
+    for (tone, text, dot) in cases {
+        assert_eq!(status_color(tone, &theme), text, "{tone:?} text");
+        assert_eq!(status_dot_color(tone, &theme), dot, "{tone:?} dot");
+    }
+}
+
+#[test]
+fn latency_text_converts_samples_to_milliseconds_and_clamps_zero_rate() {
+    let cases = [
+        (0, 48_000, "0.0 ms \u{00B7} 48.0 k"),
+        (24, 48_000, "0.5 ms \u{00B7} 48.0 k"),
+        (48, 48_000, "1.0 ms \u{00B7} 48.0 k"),
+        (441, 44_100, "10.0 ms \u{00B7} 44.1 k"),
+        // A zero rate is treated as 1 Hz rather than dividing by zero.
+        (5, 0, "5000.0 ms \u{00B7} 0.0 k"),
+        (0, 0, "0.0 ms \u{00B7} 0.0 k"),
+    ];
+    for (latency, rate, text) in cases {
+        assert_eq!(latency_text(latency, rate), text, "{latency} at {rate}");
+    }
+}
+
+#[test]
+fn footer_draws_the_format_line_the_status_and_the_latency() {
+    let (mut state, _commands) = test_state();
+    let mut snapshot = EditorSnapshot::for_sample_rate(44_100);
+    snapshot.status.state = ProfileRuntimeState::Loaded;
+    snapshot.latency_samples = 24;
+    let theme = Theme::resolve(state.appearance);
+
+    let texts = drawn_texts(760.0, 40.0, |ui| {
+        draw_footer(ui, &state, &snapshot, false, &theme);
+    });
+    assert!(texts
+        .iter()
+        .any(|text| text == "CLAP \u{00B7} VST3 \u{00B7} AU"));
+    assert!(texts
+        .iter()
+        .any(|text| text == "44.1 kHz \u{00B7} AGPL-3.0 \u{00B7} local only"));
+    assert!(texts
+        .iter()
+        .any(|text| text == "Correction active \u{00B7} local only"));
+    assert!(texts.iter().any(|text| text == "0.5 ms \u{00B7} 44.1 k"));
+
+    state.held_bypass = true;
+    let texts = drawn_texts(760.0, 40.0, |ui| {
+        draw_footer(ui, &state, &snapshot, false, &theme);
+    });
+    assert!(texts.iter().any(|text| text == "Bypassed"));
+}

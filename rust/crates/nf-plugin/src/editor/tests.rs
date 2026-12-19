@@ -406,6 +406,8 @@ pub(super) struct RasterTexture {
 
 mod controls;
 mod draw;
+mod footer;
 mod graph;
 mod panel;
 mod state;
+mod widgets;
