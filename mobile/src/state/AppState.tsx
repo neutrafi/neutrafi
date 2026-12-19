@@ -27,6 +27,7 @@ import {
   startEventLog,
 } from '../log/eventLog'
 import { onAppForeground } from './foreground'
+import { readStoredPairing, rememberPairing } from './pairingStore'
 import type { ReconnectResult } from './reconnect'
 import { Reconnector } from './reconnect'
 import type {
@@ -296,69 +297,25 @@ export function AppStateProvider({
 
   useEffect(() => session.onClose(() => handleDisconnect()), [handleDisconnect, session])
 
+  useEffect(
+    () =>
+      session.onMicStreamFailed(() =>
+        setNotice(
+          'The microphone stopped unexpectedly, so live locating paused. Check the microphone permission, then join again.',
+        ),
+      ),
+    [session],
+  )
+
   useEffect(() => onAppForeground(() => reconnector.foreground()), [reconnector])
 
   useEffect(() => () => reconnector.stop(), [reconnector])
 
-  const rememberPairing = useCallback(
-    async (
-      info: { desktopName: string; pairingToken?: string; sessionToken?: string },
-      options: PairOptions,
-    ) => {
-      try {
-        if (info.pairingToken) await SecureStore.setItemAsync(TOKEN_KEY, info.pairingToken)
-        if (info.sessionToken) await SecureStore.setItemAsync(SESSION_KEY, info.sessionToken)
-        for (const value of [info.pairingToken, info.sessionToken]) registerSecret(value)
-        await SecureStore.setItemAsync(DESKTOP_KEY, info.desktopName)
-        if (options.demo) {
-          await SecureStore.setItemAsync(DEMO_KEY, '1')
-          await Promise.all([
-            SecureStore.deleteItemAsync(HOST_KEY),
-            SecureStore.deleteItemAsync(PORT_KEY),
-            SecureStore.deleteItemAsync(PIN_KEY),
-          ])
-        } else {
-          await SecureStore.deleteItemAsync(DEMO_KEY)
-          if (options.host) await SecureStore.setItemAsync(HOST_KEY, options.host)
-          if (options.port) await SecureStore.setItemAsync(PORT_KEY, String(options.port))
-          if (options.fingerprint) {
-            await SecureStore.setItemAsync(PIN_KEY, options.fingerprint.toLowerCase())
-          }
-        }
-      } catch {
-        // The demo still works if the platform secure store is unavailable.
-      }
-    },
-    [],
-  )
-
   const reconnectAttempt = useCallback(async (): Promise<ReconnectResult> => {
     if (!pairedRef.current) return 'stopped'
     const generation = pairingGenerationRef.current
-    let storedToken: string | null
-    let storedSession: string | null
-    let storedHost: string | null
-    let storedPort: string | null
-    let storedPin: string | null
-    let storedDemo: string | null
-    try {
-      ;[storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo] =
-        await Promise.all([
-          SecureStore.getItemAsync(TOKEN_KEY),
-          SecureStore.getItemAsync(SESSION_KEY),
-          SecureStore.getItemAsync(HOST_KEY),
-          SecureStore.getItemAsync(PORT_KEY),
-          SecureStore.getItemAsync(PIN_KEY),
-          SecureStore.getItemAsync(DEMO_KEY),
-        ])
-    } catch {
-      storedToken = null
-      storedSession = null
-      storedHost = null
-      storedPort = null
-      storedPin = null
-      storedDemo = null
-    }
+    const stored = await readStoredPairing()
+    const { storedToken, storedSession, storedHost, storedPort, storedPin, storedDemo } = stored
     if (generation !== pairingGenerationRef.current || !pairedRef.current) return 'stopped'
     for (const value of [storedToken, storedSession]) registerSecret(value)
     // The demo desktop has no address and no certificate.
@@ -407,7 +364,7 @@ export function AppStateProvider({
       markOnline(false)
       return 'failed'
     }
-  }, [clearPairing, markOnline, rememberPairing, session])
+  }, [clearPairing, markOnline, session])
   useEffect(() => {
     reconnectAttemptRef.current = reconnectAttempt
   }, [reconnectAttempt])
@@ -512,7 +469,7 @@ export function AppStateProvider({
         if (generation === pairingGenerationRef.current) setPairing(false)
       }
     },
-    [markOnline, rememberPairing, reconnector, session],
+    [markOnline, reconnector, session],
   )
 
   const forget = useCallback(async () => {

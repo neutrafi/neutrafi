@@ -84,6 +84,7 @@ function sessionThatFails(error: Error): RemoteSession {
     nextPoint: () => undefined,
     redoPoint: () => undefined,
     endSurvey: () => undefined,
+    onMicStreamFailed: () => () => undefined,
   }
 }
 
@@ -122,13 +123,13 @@ function mountPair(session: RemoteSession) {
   const codeValue = () =>
     snapshot().find(
       (node) =>
-        node.props.accessibilityLabel === 'Pairing code' &&
+        node.props.accessibilityLabel === 'Six-digit pairing code' &&
         typeof node.props.onChangeText === 'function',
     )?.props.value
   const typeCode = (value: string) => {
     const codeInput = snapshot().find(
       (node) =>
-        node.props.accessibilityLabel === 'Pairing code' &&
+        node.props.accessibilityLabel === 'Six-digit pairing code' &&
         typeof node.props.onChangeText === 'function',
     )
     expect(codeInput).toBeDefined()

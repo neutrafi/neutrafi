@@ -62,6 +62,8 @@ export interface RemoteSession {
   nextPoint(): void
   redoPoint(): void
   endSurvey(reason: SurveyEndReason): void
+  /** The phone's mic stream stopped by itself with an error; the desktop is already told. */
+  onMicStreamFailed(handler: () => void): () => void
 }
 
 export class MockSession implements RemoteSession {
@@ -122,6 +124,10 @@ export class MockSession implements RemoteSession {
   endSurvey(reason: SurveyEndReason): void {
     this.server.endSurvey(reason)
   }
+
+  onMicStreamFailed(_handler: () => void): () => void {
+    return () => undefined
+  }
 }
 
 type TransportFactory = (url: string, fingerprint: string) => ClientTransport
@@ -133,6 +139,7 @@ export class NetworkSession implements RemoteSession {
   private readonly handlers = new Set<(event: ServerEvent) => void>()
   private readonly closeHandlers = new Set<(reason: string) => void>()
   private host = ''
+  private readonly micFailedHandlers = new Set<() => void>()
   private port = 47_931
   private fingerprint = ''
   private pairingToken: string | undefined
@@ -389,7 +396,13 @@ export class NetworkSession implements RemoteSession {
           reason: 'failed',
         }),
       )
+      for (const handler of this.micFailedHandlers) handler()
     }
+  }
+
+  onMicStreamFailed(handler: () => void): () => void {
+    this.micFailedHandlers.add(handler)
+    return () => this.micFailedHandlers.delete(handler)
   }
 
   private nextStreamMessageId(): string {
@@ -507,6 +520,10 @@ export class SwitchableSession implements RemoteSession {
 
   endSurvey(reason: SurveyEndReason): void {
     this.current.endSurvey(reason)
+  }
+
+  onMicStreamFailed(handler: () => void): () => void {
+    return this.current.onMicStreamFailed(handler)
   }
 }
 

@@ -390,11 +390,15 @@ describe('NetworkSession mic stream', () => {
     await session.connect(pair)
     transport.deliver(streamRequest('s-13', 5))
     await flush()
+    const failed = jest.fn()
+    const unsubscribe = session.onMicStreamFailed(failed)
     transport.end(5, 'failed')
     expect(transport.sent.at(-1)).toMatchObject({
       type: 'mic_stream_stop',
       payload: { surveyId: 'srv_1', streamNo: 5, reason: 'failed' },
     })
+    expect(failed).toHaveBeenCalledTimes(1)
+    unsubscribe()
     transport.deliver(streamRequest('s-14', 6))
     await flush()
     const count = transport.sent.length
