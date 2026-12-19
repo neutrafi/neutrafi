@@ -1,5 +1,6 @@
 //! `--json` on action commands and the JSON error object with exit codes.
 
+use super::super::run::quit_failure;
 use super::super::*;
 use super::parse;
 
@@ -73,4 +74,24 @@ fn tools_platform_accepts_only_the_documented_values() {
         assert!(import(platform).is_ok(), "{platform}");
     }
     assert_eq!(import("ios").expect_err("ios").exit_code(), 2);
+}
+
+#[test]
+fn a_quit_still_waiting_for_the_dialog_says_so() {
+    let timeout = CliError::from(ClientError::Io(std::io::Error::from(
+        std::io::ErrorKind::TimedOut,
+    )));
+    assert_eq!(timeout.code, "timeout");
+    let pending = quit_failure(timeout);
+    assert_eq!(pending.code, "quit_pending");
+    assert_eq!(pending.exit_code(), 1);
+    assert!(pending
+        .message
+        .contains("answer the dialog on the computer"));
+    // Any other failure keeps its own message.
+    let other = quit_failure(CliError {
+        code: "cancelled".to_string(),
+        message: "cancelled".to_string(),
+    });
+    assert_eq!(other.code, "cancelled");
 }

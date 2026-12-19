@@ -46,6 +46,14 @@ impl From<ClientError> for CliError {
         match error {
             ClientError::Remote { code, message } => Self { code, message },
             ClientError::Unavailable(_) => Self::not_running(),
+            ClientError::Io(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                Self::new("timeout", error.to_string())
+            }
             other => Self::new("control_error", other.to_string()),
         }
     }
@@ -220,8 +228,29 @@ impl Cli {
                 Ok(()) => 0,
                 Err(error) => fail(format!("{error:#}")),
             },
+            Command::Quit => emit_quit(),
             command => run_cli_action(command.into_action().expect("action command"), json),
         }
+    }
+}
+
+/// `quit` waits for the survey dialog. If nobody answers before the control
+/// reply times out, say so instead of a generic timeout: the dialog may still
+/// quit the app later.
+fn emit_quit() -> i32 {
+    let result = send_request(Request::Action(Action::AppQuit), false).map_err(quit_failure);
+    emit(result, false, |_| Ok(Vec::new()))
+}
+
+/// Replace a reply timeout during `quit` with the message that says what to do.
+pub(super) fn quit_failure(error: CliError) -> CliError {
+    if error.code == "timeout" {
+        CliError::new(
+            "quit_pending",
+            "Neutrafi is still asking whether to quit; answer the dialog on the computer.",
+        )
+    } else {
+        error
     }
 }
 
