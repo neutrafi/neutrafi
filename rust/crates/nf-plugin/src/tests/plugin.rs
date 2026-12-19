@@ -1,0 +1,189 @@
+//! Plug-in glue without a host: the worker request built from the parameters,
+//! and `process()` on an in-memory buffer with a fake process context.
+
+use std::cell::Cell;
+
+use nice_plug::context::process::SendEventError;
+use nice_plug::context::PluginApi;
+use nice_plug::prelude::EnumParam;
+
+use super::*;
+use crate::target::TargetMode;
+
+/// Process context that records the latency the plug-in reports and returns
+/// no events. Nothing here reaches a host or an audio device.
+struct FakeProcess {
+    transport: Transport,
+    latency: Cell<Option<u32>>,
+}
+
+impl FakeProcess {
+    fn new() -> Self {
+        Self {
+            transport: Transport::new(48_000.0),
+            latency: Cell::new(None),
+        }
+    }
+}
+
+impl ProcessContext<MonitorCorrection> for FakeProcess {
+    fn plugin_api(&self) -> PluginApi {
+        PluginApi::Clap
+    }
+
+    fn execute_background(&self, _task: ()) {}
+
+    fn execute_gui(&self, _task: ()) {}
+
+    fn transport(&self) -> &Transport {
+        &self.transport
+    }
+
+    fn next_event(&mut self) -> Option<PluginNoteEvent<MonitorCorrection>> {
+        None
+    }
+
+    fn try_send_event(
+        &mut self,
+        _event: PluginNoteEvent<MonitorCorrection>,
+    ) -> Result<(), (PluginNoteEvent<MonitorCorrection>, SendEventError)> {
+        panic!("the plug-in sends no note events");
+    }
+
+    fn set_latency_samples(&self, samples: u32) {
+        self.latency.set(Some(samples));
+    }
+
+    fn request_restart(&self) {}
+
+    fn set_current_voice_capacity(&self, _capacity: u32) {}
+}
+
+#[test]
+fn worker_request_carries_the_stored_selection_and_target() {
+    let plugin = MonitorCorrection::default();
+    let request = plugin.profile_request();
+    assert_eq!(request.sample_rate, 48_000);
+    assert_eq!(request.selection, plugin.params.profile_selection());
+    assert_eq!(request.target, plugin.params.target_settings());
+    assert_eq!(request.profiles_dir, None);
+    assert_eq!(
+        request.fallback_correction_json,
+        plugin.params.correction_json_string()
+    );
+}
+
+#[test]
+fn worker_request_follows_a_changed_profile_choice() {
+    let plugin = MonitorCorrection::default();
+    let fixed = ProfileSelection {
+        mode: ProfileMode::Fixed,
+        profile_id: Some("studio-room".to_string()),
+    };
+    plugin
+        .params
+        .set_profile_selection(&fixed)
+        .expect("valid profile id");
+    let request = plugin.profile_request();
+    assert_eq!(request.selection.mode, ProfileMode::Fixed);
+    assert_eq!(request.selection.profile_id.as_deref(), Some("studio-room"));
+}
+
+#[test]
+fn parameters_are_exposed_to_the_host_by_their_ids() {
+    let plugin = MonitorCorrection::default();
+    let params = Plugin::params(&plugin);
+    let ids: Vec<String> = params
+        .param_map()
+        .into_iter()
+        .map(|(id, _, _)| id)
+        .collect();
+    for expected in ["bypass", "corr", "trim", "target"] {
+        assert!(
+            ids.iter().any(|id| id == expected),
+            "{expected} missing from {ids:?}"
+        );
+    }
+}
+
+/// Run one `process()` call over two channels of `samples` frames each.
+fn process_stereo(
+    plugin: &mut MonitorCorrection,
+    left: &mut [f32],
+    right: &mut [f32],
+) -> ProcessStatus {
+    let mut buffer = Buffer::default();
+    let num_samples = left.len();
+    // SAFETY: both slices live for the whole call and have equal length.
+    unsafe {
+        buffer.set_slices(num_samples, |slices| {
+            slices.push(left);
+            slices.push(right);
+        });
+    }
+    let mut aux = AuxiliaryBuffers {
+        inputs: &mut [],
+        outputs: &mut [],
+    };
+    let mut context = FakeProcess::new();
+    plugin.process(&mut buffer, &mut aux, &mut context)
+}
+
+#[test]
+fn stored_correction_passes_audio_through_bit_exact() {
+    let mut plugin = MonitorCorrection::default();
+    let mut left: Vec<f32> = (0..64)
+        .map(|index| (index as f32 * 0.1).sin() * 0.5)
+        .collect();
+    let mut right: Vec<f32> = left.iter().map(|sample| -sample * 0.25).collect();
+    let (expected_left, expected_right) = (left.clone(), right.clone());
+
+    let status = process_stereo(&mut plugin, &mut left, &mut right);
+    assert_eq!(status, ProcessStatus::Normal);
+    assert_eq!(left, expected_left);
+    assert_eq!(right, expected_right);
+}
+
+#[test]
+fn a_buffer_with_one_channel_is_left_untouched_instead_of_panicking() {
+    let mut plugin = MonitorCorrection::default();
+    let mut samples = vec![0.25_f32; 16];
+    let mut buffer = Buffer::default();
+    // SAFETY: the single slice lives for the whole call.
+    unsafe {
+        buffer.set_slices(samples.len(), |slices| slices.push(&mut samples));
+    }
+    let mut aux = AuxiliaryBuffers {
+        inputs: &mut [],
+        outputs: &mut [],
+    };
+    let mut context = FakeProcess::new();
+    let status = plugin.process(&mut buffer, &mut aux, &mut context);
+    assert_eq!(status, ProcessStatus::Normal);
+    assert!(samples.iter().all(|sample| *sample == 0.25));
+}
+
+#[test]
+fn a_target_change_seen_by_process_requests_a_reload_and_no_change_does_not() {
+    let mut plugin = MonitorCorrection::default();
+    let mut left = vec![0.0_f32; 8];
+    let mut right = vec![0.0_f32; 8];
+    process_stereo(&mut plugin, &mut left, &mut right);
+    assert!(!plugin.reload.load(Ordering::Acquire));
+
+    Arc::get_mut(&mut plugin.params)
+        .expect("unique params")
+        .target_mode = EnumParam::new("Target", TargetMode::Flat);
+    process_stereo(&mut plugin, &mut left, &mut right);
+    assert!(plugin.reload.load(Ordering::Acquire));
+}
+
+#[test]
+fn empty_block_is_a_no_op() {
+    let mut plugin = MonitorCorrection::default();
+    let mut left: Vec<f32> = Vec::new();
+    let mut right: Vec<f32> = Vec::new();
+    let status = process_stereo(&mut plugin, &mut left, &mut right);
+    assert_eq!(status, ProcessStatus::Normal);
+    assert!(left.is_empty() && right.is_empty());
+}

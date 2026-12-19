@@ -355,6 +355,10 @@ impl ClapPlugin for MonitorCorrection {
 nice_export_clap!(MonitorCorrection);
 
 #[cfg(test)]
+#[path = "tests/plugin.rs"]
+mod plugin_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
