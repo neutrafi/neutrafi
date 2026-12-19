@@ -602,6 +602,7 @@ export function AppStateProvider({
     nextPoint,
     redoPoint,
     leaveSurvey,
+    micBlocked,
   } = useSurveyCapture({
     phase,
     onlineRef,
@@ -671,6 +672,7 @@ export function AppStateProvider({
     nextPoint,
     redoPoint,
     leaveSurvey,
+    micBlocked,
     setVolume,
     setMute,
     setCorrection,

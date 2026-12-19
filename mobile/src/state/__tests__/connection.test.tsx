@@ -5,6 +5,7 @@ import * as SecureStore from 'expo-secure-store'
 import type { ClientTransport } from '../../protocol/client'
 import * as capture from '../../protocol/capture'
 import * as audio from '../../protocol/audio'
+import * as native from '../../protocol/native'
 import { encodeMessage, makeMessage, parseMessage } from '../../protocol/messages'
 import {
   MockSession,
@@ -33,6 +34,11 @@ jest.mock('../../protocol/audio', () => ({
   ensureMicPermission: jest.fn(async () => true),
 }))
 
+jest.mock('../../protocol/native', () => ({
+  ...jest.requireActual('../../protocol/native'),
+  setKeepAwake: jest.fn(),
+}))
+
 jest.mock('../../protocol/capture', () => ({
   ...jest.requireActual('../../protocol/capture'),
   createCaptureBackend: jest.fn(),
@@ -44,6 +50,13 @@ jest.mock('../foreground', () => ({
     global.__foregroundHandler = handler
     return () => {
       if (global.__foregroundHandler === handler) global.__foregroundHandler = null
+    }
+  },
+  onAppBackground: (handler: () => void) => {
+    const global = globalThis as { __backgroundHandler?: (() => void) | null }
+    global.__backgroundHandler = handler
+    return () => {
+      if (global.__backgroundHandler === handler) global.__backgroundHandler = null
     }
   },
 }))
@@ -602,6 +615,116 @@ describe('connection loss, offline state and reconnect', () => {
     expect(
       transport.sent.slice(sentBeforeDrop).some((message) => message.type === 'capture_upload'),
     ).toBe(false)
+    act(() => harness.root.unmount())
+  })
+
+  test('the screen stays awake only while a sweep is recorded', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    const keepAwake = native.setKeepAwake as jest.Mock
+    const backend = {
+      record: jest.fn(() => new Promise<Float32Array>(() => undefined)),
+      cancel: jest.fn(),
+    }
+    ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
+    const transport = transports[0]
+    act(() => {
+      transport.deliverMessage(
+        makeMessage('s-20', 'remote_view', {
+          surveyId: 'srv_1',
+          revision: 1,
+          view: 'measure',
+          actions: ['start_capture'],
+          data: { title: 'Measure' },
+        }),
+      )
+      transport.deliverMessage(
+        makeMessage('s-21', 'capture_request', {
+          surveyId: 'srv_1',
+          pointId: 'pt_002',
+          durationMs: 7_000,
+          sampleRateHz: 48_000,
+          channels: 1,
+          encoding: 'f32le',
+          maxChunkBytes: 65_536,
+        }),
+      )
+    })
+    await settle(30)
+    expect(app.surveyView).toBe('capturing')
+    expect(keepAwake).toHaveBeenLastCalledWith(true)
+    act(() => harness.root.unmount())
+    expect(keepAwake).toHaveBeenLastCalledWith(false)
+  })
+
+  test('going to the background cancels the capture, leaves the survey and says why', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    const cancelled = jest.fn()
+    const backend = {
+      record: jest.fn(() => new Promise<Float32Array>(() => undefined)),
+      cancel: cancelled,
+    }
+    ;(capture.createCaptureBackend as jest.Mock).mockReturnValue(backend)
+    const transport = transports[0]
+    act(() => {
+      transport.deliverMessage(
+        makeMessage('s-30', 'remote_view', {
+          surveyId: 'srv_1',
+          revision: 1,
+          view: 'measure',
+          actions: ['start_capture'],
+          data: { title: 'Measure' },
+        }),
+      )
+      transport.deliverMessage(
+        makeMessage('s-31', 'capture_request', {
+          surveyId: 'srv_1',
+          pointId: 'pt_003',
+          durationMs: 7_000,
+          sampleRateHz: 48_000,
+          channels: 1,
+          encoding: 'f32le',
+          maxChunkBytes: 65_536,
+        }),
+      )
+    })
+    await settle(30)
+    expect(app.surveyView).toBe('capturing')
+
+    const sentBefore = transport.sent.length
+    act(() => {
+      ;(globalThis as { __backgroundHandler?: (() => void) | null }).__backgroundHandler?.()
+    })
+    await settle(30)
+
+    expect(cancelled).toHaveBeenCalled()
+    expect(transport.sent.slice(sentBefore).map((message) => message.type)).toContain(
+      'survey_leave',
+    )
+    expect(app.surveyView).toBe('idle')
+    expect(app.captureRequest).toBeNull()
+    expect(app.notice).toMatch(/went to the background/)
+    act(() => harness.root.unmount())
+  })
+
+  test('a refused microphone stops the join, says why and offers Settings', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    ;(audio.ensureMicPermission as jest.Mock).mockResolvedValue(false)
+    const transport = transports[0]
+    const sentBefore = transport.sent.length
+    act(() => {
+      app.joinSurvey()
+    })
+    await settle()
+
+    expect(transport.sent.slice(sentBefore).some((message) => message.type === 'survey_join')).toBe(
+      false,
+    )
+    expect(app.surveyView).toBe('idle')
+    expect(app.micBlocked).toBe(true)
+    expect(app.notice).toMatch(/Microphone access is off/)
     act(() => harness.root.unmount())
   })
 })

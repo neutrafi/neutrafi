@@ -72,6 +72,8 @@ export interface AppContextValue {
   nextPoint: () => void
   redoPoint: () => void
   leaveSurvey: () => void
+  /** Microphone access was refused: the screen offers Open Settings. */
+  micBlocked: boolean
 
   setVolume: (volume: number) => void
   setMute: (mute: boolean) => void

@@ -1,9 +1,11 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { makeMessage } from '../protocol/messages'
 import { logError, logEvent } from '../log/eventLog'
 import { ensureMicPermission } from '../protocol/audio'
 import { buildUploadChunks, createCaptureBackend, type CaptureBackend } from '../protocol/capture'
 import { demoPcm, pcmChunk } from '../protocol/pcm'
+import { setKeepAwake } from '../protocol/native'
+import { onAppBackground } from './foreground'
 import { shouldAutoCapture } from './remoteSurvey'
 import { MOCK_SURVEY_ID } from './appStateTypes'
 import type { Dispatch, SetStateAction } from 'react'
@@ -38,6 +40,13 @@ export interface SurveyCaptureDeps {
   setTabState: Dispatch<SetStateAction<Tab>>
 }
 
+const MIC_NEEDED_TO_JOIN =
+  'Microphone access is off, so this phone cannot join the survey. Turn it on in Settings, then join again.'
+const MIC_NEEDED_TO_CAPTURE =
+  'Microphone access is off, so this point was not captured. Turn it on in Settings.'
+const CAPTURE_STOPPED_IN_BACKGROUND =
+  'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'
+
 /** The survey capture flow: join, position guidance, recording and leaving. */
 export function useSurveyCapture({
   phase,
@@ -63,6 +72,9 @@ export function useSurveyCapture({
   applyRemote,
   setTabState,
 }: SurveyCaptureDeps) {
+  /** Microphone access was refused, so the survey needs Settings (shows Open Settings). */
+  const [micBlocked, setMicBlocked] = useState(false)
+
   const joinSurvey = useCallback(() => {
     if (phase !== 'ready' || !onlineRef.current) return
     void logEvent('info', 'survey.join.started')
@@ -84,19 +96,28 @@ export function useSurveyCapture({
       sendJoin()
       return
     }
-    // Ask before the desktop starts live locating; a refusal still joins and
-    // the native mic stream answers permission_denied when asked.
-    void ensureMicPermission().then(sendJoin, sendJoin)
-  }, [nextId, phase, session, onlineRef, setSurveyView])
+    // Joining needs the microphone: when it is refused, the phone does not join.
+    void ensureMicPermission().then((granted) => {
+      if (granted) {
+        setMicBlocked(false)
+        sendJoin()
+        return
+      }
+      setMicBlocked(true)
+      setNotice(MIC_NEEDED_TO_JOIN)
+    })
+  }, [nextId, phase, session, onlineRef, setNotice, setSurveyView])
 
   const uploadNetworkCapture = useCallback(
     async (request: CaptureRequest) => {
       captureCancelledRef.current = false
       if (!(await ensureMicPermission())) {
-        setNotice('Microphone permission is needed to capture this point.')
+        setMicBlocked(true)
+        setNotice(MIC_NEEDED_TO_CAPTURE)
         setSurveyView('position')
         return
       }
+      setMicBlocked(false)
       if (captureCancelledRef.current || !onlineRef.current) return
       const backend = createCaptureBackend()
       captureBackendRef.current = backend
@@ -310,6 +331,25 @@ export function useSurveyCapture({
     setTabState,
   ])
 
+  // The screen stays awake while a sweep is recorded (D22); leaving the app turns it off.
+  useEffect(() => {
+    setKeepAwake(surveyView === 'capturing')
+  }, [surveyView])
+  useEffect(() => () => setKeepAwake(false), [])
+
+  // A capture cannot finish in the background: stop it, leave the survey so the
+  // desktop stops waiting for this point, and tell the person why.
+  useEffect(() => {
+    if (surveyView !== 'capturing') return
+    return onAppBackground(() => {
+      captureCancelledRef.current = true
+      captureBackendRef.current?.cancel()
+      captureBackendRef.current = null
+      leaveSurvey()
+      setNotice(CAPTURE_STOPPED_IN_BACKGROUND)
+    })
+  }, [surveyView, captureBackendRef, captureCancelledRef, leaveSurvey, setNotice])
+
   return {
     joinSurvey,
     beginCapture,
@@ -318,5 +358,6 @@ export function useSurveyCapture({
     nextPoint,
     redoPoint,
     leaveSurvey,
+    micBlocked,
   }
 }

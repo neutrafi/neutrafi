@@ -7,3 +7,11 @@ export function onAppForeground(handler: () => void): () => void {
   })
   return () => subscription.remove()
 }
+
+/** Call `handler` whenever the app goes to the background. */
+export function onAppBackground(handler: () => void): () => void {
+  const subscription = AppState.addEventListener('change', (state) => {
+    if (state === 'background') handler()
+  })
+  return () => subscription.remove()
+}

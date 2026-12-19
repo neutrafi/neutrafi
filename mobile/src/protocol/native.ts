@@ -103,3 +103,8 @@ export function startPinnedMicStream(
 export function stopPinnedMicStream(id: string): void {
   if (isMicStreamAvailable()) nativeModule.stopMicStream(id)
 }
+
+/** Keep the screen awake while a survey capture runs (no-op without the native module). */
+export function setKeepAwake(on: boolean): void {
+  nativeModule?.keepAwake?.(on)
+}
