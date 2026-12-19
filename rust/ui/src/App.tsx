@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import { AppShell } from '@/components/AppShell'
 import { CrashReportBanner } from '@/components/CrashReportBanner'
+import { Button } from '@/components/ui/button'
 import type { DockMessage } from '@/components/ToastDock'
 import { APP_TABS, type AppTabId } from '@/components/TabBar'
 import { useCheck } from '@/hooks/useCheck'
@@ -133,6 +134,7 @@ function MainWindow() {
         const list = await api.profileList()
         if (cancelled) return
         setProfiles(list.profiles)
+        setProfileError(null)
         const id = list.activeId ?? list.profiles[0]?.id
         if (!id) return
         const profile = await api.profileGet(id)
@@ -251,6 +253,7 @@ function MainWindow() {
         profiles={profiles}
         onProfileSelect={onProfileSelect}
         profileError={profileError}
+        onRetryProfiles={() => setProfilesRevision((value) => value + 1)}
         profileNotice={profileNotice}
         correction={correctionSnapshot}
         soundView={soundView}
@@ -283,6 +286,7 @@ function MainShell({
   profiles,
   onProfileSelect,
   profileError,
+  onRetryProfiles,
   profileNotice,
   correction,
   soundView,
@@ -307,6 +311,7 @@ function MainShell({
   profiles: ReadonlyArray<ProfileSummary>
   onProfileSelect: (profile: ProfileSummary) => void
   profileError: string | null
+  onRetryProfiles: () => void
   profileNotice: string | null
   correction: CorrectionSnapshot | null
   soundView: 'eq' | 'target'
@@ -395,7 +400,12 @@ function MainShell({
           role="alert"
           className="mx-4 mt-3 rounded-control border border-[var(--nf-color-feedback-danger)] bg-[var(--nf-color-feedback-danger-surface)] px-3 py-2 text-[11px] text-[var(--nf-color-feedback-danger)]"
         >
-          {profileError}
+          <div className="flex items-center justify-between gap-3">
+            <span>{profileError}</span>
+            <Button size="sm" variant="secondary" onClick={onRetryProfiles}>
+              Retry
+            </Button>
+          </div>
         </div>
       )}
       {activeTab === 'home' && (
