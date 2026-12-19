@@ -6,6 +6,7 @@ mod design;
 mod encoding;
 mod export;
 mod saving;
+mod spectrum;
 
 struct TempDir {
     path: PathBuf,

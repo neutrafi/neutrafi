@@ -1,0 +1,160 @@
+use super::*;
+use nf_room::magnitude_spectrum;
+
+fn point(hz: f64, db: f64) -> RoomPoint {
+    RoomPoint { hz, db }
+}
+
+/// `count` log-spaced points from 20 Hz to 20 kHz with the given level in dB.
+fn log_grid(count: usize, level: impl Fn(usize) -> f64) -> Vec<RoomPoint> {
+    (0..count)
+        .map(|index| {
+            let hz = 20.0 * 1_000f64.powf(index as f64 / (count - 1) as f64);
+            point(hz, level(index))
+        })
+        .collect()
+}
+
+#[test]
+fn smoothed_spectrum_of_an_impulse_is_flat_and_covers_the_audio_band() {
+    let mut impulse = vec![0.0; 4_096];
+    impulse[0] = 1.0;
+    let spectrum = magnitude_spectrum(&impulse, 48_000).expect("spectrum");
+    let curve = smoothed_spectrum(&spectrum).expect("curve");
+    assert_eq!(curve.len(), MAGNITUDE_POINTS);
+    assert!(curve.first().unwrap().hz <= 20.5);
+    assert!(curve.last().unwrap().hz >= 19_500.0);
+    assert!(curve.windows(2).all(|pair| pair[1].hz > pair[0].hz));
+    for point in &curve {
+        assert!(point.db.is_finite());
+        assert!(point.db.abs() < 0.5, "{} Hz at {} dB", point.hz, point.db);
+    }
+}
+
+#[test]
+fn interpolation_is_linear_in_log_frequency_and_refuses_outside_the_span() {
+    let curve = vec![
+        point(100.0, 0.0),
+        point(1_000.0, 10.0),
+        point(10_000.0, 0.0),
+    ];
+    let cases = [
+        (100.0, Some(0.0)),
+        (1_000.0, Some(10.0)),
+        (10_000.0, Some(0.0)),
+        (100.0 * 10f64.sqrt(), Some(5.0)),
+        (5_000.0, Some(10.0 - 10.0 * 5f64.log10())),
+        (50.0, None),
+        (20_000.0, None),
+        (0.0, None),
+        (-100.0, None),
+        (f64::NAN, None),
+        (f64::INFINITY, None),
+    ];
+    for (hz, want) in cases {
+        let got = interpolate_curve(&curve, hz);
+        match (got, want) {
+            (Some(got), Some(want)) => {
+                assert!((got - want).abs() < 1e-9, "{hz} Hz: {got} != {want}");
+            }
+            (None, None) => {}
+            other => panic!("{hz} Hz: got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn interpolation_needs_at_least_two_points() {
+    assert_eq!(interpolate_curve(&[], 100.0), None);
+    assert_eq!(interpolate_curve(&[point(100.0, 3.0)], 100.0), None);
+}
+
+#[test]
+fn normalize_curve_moves_the_reference_to_zero_db() {
+    let mut curve = vec![
+        point(100.0, 0.0),
+        point(1_000.0, 10.0),
+        point(10_000.0, 4.0),
+    ];
+    normalize_curve(&mut curve, 1_000.0).expect("normalized");
+    let db: Vec<f64> = curve.iter().map(|point| point.db).collect();
+    assert_eq!(db, vec![-10.0, 0.0, -6.0]);
+}
+
+#[test]
+fn normalize_curve_refuses_a_reference_the_curve_does_not_cover() {
+    let original = vec![point(100.0, 1.0), point(1_000.0, 2.0)];
+    for reference in [50.0, 5_000.0, f64::NAN] {
+        let mut curve = original.clone();
+        let error = normalize_curve(&mut curve, reference).expect_err("refused");
+        let value = serde_json::to_value(&error).expect("serialize");
+        assert_eq!(value["code"], "room.import.analysis");
+        assert_eq!(
+            value["message"],
+            format!("response does not cover the {reference} Hz reference")
+        );
+        assert_eq!(curve, original, "curve must not change on refusal");
+    }
+}
+
+#[test]
+fn a_flat_curve_has_no_modes() {
+    assert!(detect_modes(&log_grid(MAGNITUDE_POINTS, |_| 0.0)).is_empty());
+}
+
+#[test]
+fn a_clear_low_peak_is_reported_with_its_prominence() {
+    let curve = log_grid(
+        MAGNITUDE_POINTS,
+        |index| if index == 40 { 6.0 } else { 0.0 },
+    );
+    let peak_hz = curve[40].hz;
+    let modes = detect_modes(&curve);
+    assert_eq!(modes.len(), 1);
+    assert!((modes[0].hz - peak_hz).abs() < 1e-9);
+    assert!((modes[0].gain_db - 6.0).abs() < 1e-9);
+    assert!((0.5..=12.0).contains(&modes[0].q), "q {}", modes[0].q);
+}
+
+#[test]
+fn peaks_below_1_5_db_prominence_or_above_300_hz_are_not_modes() {
+    let shallow = log_grid(
+        MAGNITUDE_POINTS,
+        |index| if index == 40 { 1.4 } else { 0.0 },
+    );
+    assert!(detect_modes(&shallow).is_empty());
+
+    let high = log_grid(
+        MAGNITUDE_POINTS,
+        |index| if index == 120 { 9.0 } else { 0.0 },
+    );
+    assert!(high[120].hz > 300.0);
+    assert!(detect_modes(&high).is_empty());
+}
+
+#[test]
+fn modes_are_sorted_by_gain_and_capped_at_six() {
+    let curve = log_grid(MAGNITUDE_POINTS, |index| {
+        if index % 8 == 0 && (8..=72).contains(&index) {
+            2.0 + index as f64 * 0.1
+        } else {
+            0.0
+        }
+    });
+    let modes = detect_modes(&curve);
+    assert_eq!(modes.len(), 6);
+    assert!(modes
+        .windows(2)
+        .all(|pair| pair[0].gain_db >= pair[1].gain_db));
+    assert!(
+        (modes[0].gain_db - 9.2).abs() < 1e-9,
+        "strongest is index 72"
+    );
+}
+
+#[test]
+fn curves_shorter_than_the_shoulder_window_have_no_modes() {
+    let short = vec![point(50.0, 0.0), point(60.0, 9.0), point(70.0, 0.0)];
+    assert!(detect_modes(&short).is_empty());
+    assert!(detect_modes(&[]).is_empty());
+}
