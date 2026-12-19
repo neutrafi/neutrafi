@@ -42,8 +42,11 @@ A missing file uses defaults. On first start the app creates the file with short
 | `fallback` | `"system"` | `"system"`, `"priority"`, `"builtin"`, `"previous"`, `"silence"` |
 | `priority` | `[]` | Ordered array of tables with `name` and optional `id` |
 | `return_when_reappears` | `false` | Boolean |
+| `bit_perfect_when_off` | `false` | Boolean. macOS only; no effect on other systems |
 
 With `follow_system_output = false`, Neutrafi keeps the output you last chose in Neutrafi, or the one active when you turned the switch off, and switches back when the system changes output by itself. If that output is gone, the fallback rules apply. It returns only with `return_when_reappears`. After three switch-backs within ten seconds it stops until you choose an output again and shows one notice.
+
+With `bit_perfect_when_off = true` on macOS and Correction off, Neutrafi leaves the audio path: it releases the system-audio tap, so apps play straight to the output. App controls (per-app levels, mute, exclusions and the software volume) pause until you turn Correction on, and the status reads `Direct to device`. Turning Correction on, or the setting off, sets the path up again.
 
 A `priority` entry names an output to use when `fallback = "priority"`, highest first. It can also be written as a `[[outputs.priority]]` table. Match by `id` first; without an `id` match, an exact name, case-insensitive, matches only when it is unique. Entries without `id` are matched by name:
 
