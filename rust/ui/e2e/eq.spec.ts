@@ -62,19 +62,11 @@ Filter: ON PK Fc 1000 Hz Gain 4 dB Q 1.0`
   await expect(page.getByLabel('Equalizer APO configuration')).toHaveValue(/Filter: ON PK/)
 })
 
-test('the Home Correction switch starts the system-audio path; Sound re-applies it live', async ({
-  page,
-}) => {
+test('the Home Correction switch starts the system-audio path', async ({ page }) => {
   await page.getByRole('tab', { name: 'Home' }).click()
-  await expect(page.getByText('Audio idle').or(page.getByText('System audio idle'))).toBeVisible()
+  await expect(page.getByText('System audio idle')).toBeVisible()
   await page.getByTestId('audio-start').click()
   await expect(page.getByTestId('audio-start')).toHaveCount(0)
-
-  await page.getByRole('tab', { name: 'EQ' }).click()
-  const applyLive = page.getByRole('button', { name: 'Apply live' })
-  await expect(applyLive).toBeVisible()
-  await applyLive.click()
-  await expect(applyLive).toBeEnabled()
 })
 
 test('rejects an unsupported APO configuration with a visible error', async ({ page }) => {

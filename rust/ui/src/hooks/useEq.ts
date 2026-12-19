@@ -323,21 +323,6 @@ export function useEq() {
     }
   }, [audio.running, busy])
 
-  const applyLive = useCallback(async () => {
-    if (!audio.running) return
-    setBusy(true)
-    try {
-      const status = await api.restartAudio()
-      setAudio(status)
-      audioRef.current = status
-      setToast({ text: 'EQ updated.', tone: 'good' })
-    } catch (error) {
-      setToast({ text: messageOf(error), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }, [audio.running])
-
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current)
@@ -364,7 +349,6 @@ export function useEq() {
     exportApoText,
     resetAll,
     toggleAudio,
-    applyLive,
     refresh: load,
     replaceSettings,
     audition,

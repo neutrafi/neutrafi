@@ -11,7 +11,6 @@ import { EqInspector } from '@/components/EqInspector'
 import { PreampPanel } from '@/components/PreampPanel'
 import { Button } from '@/components/ui/button'
 import { useEqLibrary } from '@/hooks/useEqLibrary'
-import { useSystemAudio } from '@/hooks/useSystemAudio'
 import { defaultBand, defaultSettings, suggestedPreamp } from '@/lib/eq'
 import { canAddBand, EQ_LIMITS, selectionReducer } from '@/lib/eqGraph'
 import {
@@ -98,7 +97,6 @@ export function EqWorkspace({
 }: EqWorkspaceProps) {
   const { settings } = snapshot
   const library = useEqLibrary()
-  const systemAudio = useSystemAudio()
   const [selectedId, setSelectedId] = useState<string | null>(rememberedEntry)
   const [mode, setMode] = useState<EditorMode>('parametric')
   const [compare, setCompare] = useState<Compare>('B')
@@ -472,15 +470,6 @@ export function EqWorkspace({
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reset
             </Button>
-            {systemAudio.audio.running && (
-              <Button
-                variant="secondary"
-                disabled={busy || systemAudio.busy}
-                onClick={() => void systemAudio.restart()}
-              >
-                Apply live
-              </Button>
-            )}
           </div>
           <Button className="min-w-[96px]" onClick={() => void saveCurrent()} disabled={!dirty}>
             Save
