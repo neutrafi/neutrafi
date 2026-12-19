@@ -1,6 +1,12 @@
 //! Shared helpers for the end-to-end NFRP tests.
 
+pub mod backends;
 pub mod phone;
+#[allow(
+    unused_imports,
+    reason = "re-exported for the test binaries that use it"
+)]
+pub use backends::*;
 pub use phone::*;
 
 use futures_util::{SinkExt, StreamExt};
