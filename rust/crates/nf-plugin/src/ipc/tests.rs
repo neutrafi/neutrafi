@@ -261,3 +261,5 @@ fn default_path_honours_the_environment_override() {
         None => std::env::remove_var(SOCKET_ENV),
     }
 }
+
+mod stream;
