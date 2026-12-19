@@ -81,7 +81,7 @@ impl ActiveSurvey {
             && !self.link.is_paired_to(device_id)
         {
             return Err(BackendError::permission_denied(
-                "This phone is not paired with the resumed survey. Pair it again from the desktop's hand-off sheet.",
+                "This phone is not paired with this measurement. Pair it again on the desktop.",
             ));
         }
         Ok(())

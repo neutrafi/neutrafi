@@ -150,7 +150,7 @@ pub fn remote_survey_resume(
     let link = survey_link::find_for_draft(manager.surveys.data_dir(), &draft_id).ok_or_else(|| {
         RemoteError::new(
             "remote.survey.link_unknown",
-            "No phone pairing was saved for this survey on this desktop. Start a phone hand-off to pair a phone.",
+            "No phone pairing was saved for this measurement on this desktop. Pair a phone in Remote first.",
         )
     })?;
     let server = manager.current().ok_or_else(|| {

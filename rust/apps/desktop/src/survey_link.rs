@@ -58,12 +58,12 @@ pub struct SurveyLink {
 pub enum LinkError {
     /// The link has not changed for thirty days.
     #[error(
-        "This survey's phone pairing expired after 30 days. Start a new phone hand-off from the calibration survey."
+        "This survey's phone pairing expired after 30 days. Pair the phone again with Remote from the calibration survey."
     )]
     Expired,
     /// The desktop certificate was regenerated, so the phone's pin no longer matches.
     #[error(
-        "This desktop's certificate changed since the phone was paired. Pair the phone again from the hand-off sheet."
+        "This desktop's certificate changed since the phone was paired. Pair the phone again in Remote."
     )]
     PinChanged,
 }
