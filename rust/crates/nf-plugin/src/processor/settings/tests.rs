@@ -80,3 +80,14 @@ fn clip_latches_above_full_scale_until_cleared() {
     meter.clear_clip();
     assert!(!meter.is_clipped());
 }
+
+#[test]
+fn a_default_meter_starts_silent_and_unclipped_and_records_peaks() {
+    let meter = MeterState::default();
+    assert_eq!(meter.peaks(), (0.0, 0.0));
+    assert!(!meter.is_clipped());
+
+    meter.record(0.5, 0.25);
+
+    assert_eq!(meter.peaks(), (0.5, 0.25));
+}
