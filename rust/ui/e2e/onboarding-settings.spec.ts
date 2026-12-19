@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('first-run wizard walks four steps, then Home shows the checklist', async ({ page }) => {
+test('first-run wizard walks its steps, then Home shows the checklist', async ({ page }) => {
   await page.goto('/?onboarding=1')
   const wizard = page.getByTestId('onboarding-wizard')
   await expect(wizard).toBeVisible()
@@ -13,6 +13,10 @@ test('first-run wizard walks four steps, then Home shows the checklist', async (
   await page.getByRole('button', { name: 'Allow microphone' }).click()
   await expect(page.getByTestId('wizard-mic-status')).toHaveText('Allowed')
   await page.getByTestId('wizard-next').click()
+
+  // macOS only: the volume keys step explains Accessibility before it is asked.
+  await expect(page.getByTestId('wizard-step-volume-keys')).toBeVisible()
+  await page.getByTestId('wizard-volume-later').click()
 
   await page.getByRole('radio', { name: /Skip for now/ }).click()
   await page.getByTestId('wizard-next').click()

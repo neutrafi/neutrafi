@@ -30,5 +30,9 @@ test('Remote devices is off by default and pairs in the browser mock', async ({ 
   await expect(page.getByTestId('phone-handoff-sheet')).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Forget Studio iPhone' }).click()
+  await page
+    .getByTestId('remote-forget-confirm')
+    .getByRole('button', { name: 'Forget phone' })
+    .click()
   await expect(page.getByText('No phones paired yet')).toBeVisible()
 })

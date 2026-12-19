@@ -228,7 +228,7 @@ test('hold to bypass is operable from the keyboard and announces its state', asy
   await bypass.focus()
   await page.keyboard.down('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByTestId('correction-status')).toHaveText('Correction Bypassed')
+  await expect(page.getByTestId('correction-status')).toHaveText('Bypassed')
   await page.keyboard.up('Space')
   await expect(bypass).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByTestId('correction-status')).toContainText('Correction on · Studio room')
