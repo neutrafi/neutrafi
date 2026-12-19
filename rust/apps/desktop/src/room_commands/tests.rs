@@ -9,6 +9,7 @@ mod encoding;
 mod export;
 mod import;
 mod persist_files;
+mod save_errors;
 mod saving;
 mod spectrum;
 
