@@ -1,0 +1,337 @@
+//! Saving a room profile and its nf-profile document, and the save command.
+
+#[allow(clippy::wildcard_imports)]
+use super::*;
+
+pub(super) struct SaveRequest {
+    pub(super) name: String,
+    pub(super) analysis: RoomAnalysis,
+    pub(super) design: RoomDesignResult,
+    pub(super) mic: Option<RoomMicInput>,
+    /// IRs resolved from the capture store for a measured survey; empty for a
+    /// WAV import or simulation, which falls back to the cached seat IR.
+    pub(super) captures: Vec<ResolvedCapture>,
+    /// A refine replaces this existing room profile in place instead of
+    /// creating one, so its name, bindings and saved targets stay.
+    pub(super) profile_id: Option<String>,
+    /// Make the stored profile active and apply its correction to the live stage.
+    pub(super) activate: bool,
+    /// Allow saving magnitude-only imports without an IR sidecar.
+    pub(super) allow_missing_ir: bool,
+}
+
+/// The stored room profile a refine replaces, or an error for an unknown id.
+fn replaced_room_profile(store: &ProfileStore, id: &str) -> Result<Profile, RoomCommandError> {
+    let unknown = || {
+        RoomCommandError::new(
+            "room.save.unknown_profile",
+            format!("no room profile with id {id}"),
+        )
+    };
+    let profile = store.get(id).map_err(|error| match error {
+        crate::profile_store::StoreError::NotFound(_)
+        | crate::profile_store::StoreError::InvalidId(_) => unknown(),
+        other => RoomCommandError::new("room.save.profile", other.to_string()),
+    })?;
+    match profile.correction {
+        Correction::Room(_) => Ok(profile),
+        _ => Err(unknown()),
+    }
+}
+
+pub(super) fn save_room_profile_blocking(
+    app_data: PathBuf,
+    store: ProfileStore,
+    request: SaveRequest,
+) -> Result<RoomSaveResult, RoomCommandError> {
+    let replaced = request
+        .profile_id
+        .as_deref()
+        .map(|id| replaced_room_profile(&store, id))
+        .transpose()?;
+    let name = match &replaced {
+        Some(profile) => profile.name.clone(),
+        None => request.name.trim().to_string(),
+    };
+    if name.is_empty() {
+        return Err(RoomCommandError::new(
+            "room.save.invalid",
+            "profile name must not be empty",
+        ));
+    }
+    if request.analysis.captures.len() != request.captures.len() {
+        return Err(RoomCommandError::new(
+            "room.save.no_ir",
+            "the survey captures are no longer in the desktop store; run the analysis again",
+        ));
+    }
+    let cached = {
+        let guard = lock_cache()?;
+        guard.get(&request.analysis.analysis_id).cloned()
+    };
+    if request.captures.is_empty() && cached.is_none() && !request.allow_missing_ir {
+        return Err(RoomCommandError::new(
+            "room.save.no_ir",
+            "this analysis has no impulse response in the session cache; import a WAV or simulate again",
+        ));
+    }
+    let id = match &replaced {
+        Some(profile) => profile.id.clone(),
+        None => format!("room-{}", slug(&name)),
+    };
+    let created_at = utc_timestamp(unix_seconds());
+    let room_dir = app_data.join("room").join(&id);
+    let ir_dir = room_dir.join("ir");
+    fs::create_dir_all(&ir_dir).map_err(|error| io_error("create room directory", error))?;
+    let (mic_ref, calibration_applied) = build_mic_ref(&room_dir, request.mic)?;
+    let (measurements, positions) = if request.captures.is_empty() {
+        match cached {
+            Some(cached)
+                if request.analysis.ir_available
+                    && !cached.samples.is_empty()
+                    && cached.summary.kind != "rew" =>
+            {
+                let direct_delay_samples = request
+                    .analysis
+                    .direct_delay_samples
+                    .unwrap_or(0.0)
+                    .round()
+                    .clamp(0.0, f64::from(u32::MAX))
+                    as u32;
+                if let Some(right_samples) = cached.right_samples.as_ref() {
+                    let left_path = ir_dir.join("impulse-L.wav");
+                    let right_path = ir_dir.join("impulse-R.wav");
+                    write_ir_sidecar(&left_path, &cached.samples, cached.sample_rate)?;
+                    write_ir_sidecar(&right_path, right_samples, cached.sample_rate)?;
+                    let left_bytes =
+                        fs::read(&left_path).map_err(|error| io_error("read IR sidecar", error))?;
+                    let right_bytes = fs::read(&right_path)
+                        .map_err(|error| io_error("read IR sidecar", error))?;
+                    let left_sidecar = RoomSidecar {
+                        path: "ir/impulse-L.wav".to_string(),
+                        sha256: sha256_hex(&left_bytes),
+                    };
+                    let right_sidecar = RoomSidecar {
+                        path: "ir/impulse-R.wav".to_string(),
+                        sha256: sha256_hex(&right_bytes),
+                    };
+                    let snr_db = request.analysis.snr_db.map(|value| value as f32);
+                    let measurements = vec![
+                        RoomMeasurement {
+                            id: "p0-L".to_string(),
+                            channel: RoomChannel::Left,
+                            ir: left_sidecar,
+                            direct_delay_samples,
+                            snr_db,
+                            calibration_applied,
+                        },
+                        RoomMeasurement {
+                            id: "p0-R".to_string(),
+                            channel: RoomChannel::Right,
+                            ir: right_sidecar,
+                            direct_delay_samples,
+                            snr_db,
+                            calibration_applied,
+                        },
+                    ];
+                    let positions = vec![RoomPositionIndex {
+                        id: "p0".to_string(),
+                        label: "Seat".to_string(),
+                        channels: vec!["L".to_string(), "R".to_string()],
+                        measurements: vec!["p0-L".to_string(), "p0-R".to_string()],
+                    }];
+                    (measurements, positions)
+                } else {
+                    let ir_path = ir_dir.join("impulse.wav");
+                    write_ir_sidecar(&ir_path, &cached.samples, cached.sample_rate)?;
+                    let ir_bytes =
+                        fs::read(&ir_path).map_err(|error| io_error("read IR sidecar", error))?;
+                    let ir_sidecar = RoomSidecar {
+                        path: "ir/impulse.wav".to_string(),
+                        sha256: sha256_hex(&ir_bytes),
+                    };
+                    let measurement = RoomMeasurement {
+                        id: "p0-L".to_string(),
+                        channel: RoomChannel::Left,
+                        ir: ir_sidecar,
+                        direct_delay_samples,
+                        snr_db: request.analysis.snr_db.map(|value| value as f32),
+                        calibration_applied,
+                    };
+                    (
+                        vec![measurement],
+                        vec![RoomPositionIndex {
+                            id: "p0".to_string(),
+                            label: "Seat".to_string(),
+                            channels: vec!["L".to_string()],
+                            measurements: vec!["p0-L".to_string()],
+                        }],
+                    )
+                }
+            }
+            _ if request.allow_missing_ir => (Vec::new(), Vec::new()),
+            _ => {
+                return Err(RoomCommandError::new(
+                    "room.save.no_ir",
+                    if request.analysis.ir_available {
+                        "this analysis has no impulse response in the session cache; import a WAV or simulate again"
+                    } else {
+                        "REW text is magnitude-only; import a mono WAV impulse response to save a room profile"
+                    },
+                ));
+            }
+        }
+    } else {
+        write_capture_measurements(&ir_dir, &request.captures, calibration_applied)?
+    };
+    let room_profile = build_room_profile(
+        &id,
+        &request.analysis,
+        &request.design,
+        measurements,
+        positions,
+        mic_ref,
+        created_at.clone(),
+    )?;
+    let room_json = room_profile
+        .to_json_pretty()
+        .map_err(|error| RoomCommandError::new("room.save.invalid", error.to_string()))?;
+    let room_json_bytes = room_json.as_bytes();
+    let room_sha256 = sha256_hex(room_json_bytes);
+    let room_profile_path = room_dir.join("profile.json");
+    fs::write(&room_profile_path, room_json_bytes)
+        .map_err(|error| io_error("write room profile", error))?;
+    write_design_input(&room_dir, &request.analysis, &request.design)?;
+    let mut profile = build_profile_document(
+        &id,
+        &name,
+        &request.analysis,
+        &request.design,
+        &room_sha256,
+        created_at,
+    );
+    if let Some(previous) = replaced {
+        // Only the measurement changes: keep what the person set on the profile.
+        profile.output = OutputBinding {
+            sample_rate: profile.output.sample_rate,
+            ..previous.output
+        };
+        profile.eq.user_eq = previous.eq.user_eq;
+        profile.extra = previous.extra;
+        if let (Correction::Room(room), Correction::Room(old)) =
+            (&mut profile.correction, previous.correction)
+        {
+            room.saved_targets = old.saved_targets;
+        }
+    }
+    let saved = store.save(&profile).map_err(|error| match error {
+        crate::profile_store::StoreError::InvalidId(_) => {
+            RoomCommandError::new("room.save.invalid", "generated profile id is invalid")
+        }
+        other => RoomCommandError::new("room.save.profile", other.to_string()),
+    })?;
+    if request.activate {
+        store
+            .activate(&saved.id)
+            .map_err(|error| RoomCommandError::new("room.save.profile", error.to_string()))?;
+    }
+    let ir_paths: Vec<String> = room_profile
+        .measurements
+        .iter()
+        .map(|measurement| format!("room/{id}/{}", measurement.ir.path))
+        .collect();
+    let ir_path = ir_paths
+        .first()
+        .cloned()
+        .unwrap_or_else(|| format!("room/{id}/ir/impulse.wav"));
+    Ok(RoomSaveResult {
+        profile: saved,
+        room_profile,
+        room_profile_path: format!("room/{id}/profile.json"),
+        ir_path,
+        ir_paths,
+        sha256: room_sha256,
+        activated: request.activate,
+    })
+}
+
+/* ------------------------------------------------------------------ */
+/* Tauri commands                                                      */
+/* ------------------------------------------------------------------ */
+
+/// Arguments of `room_save_profile`, sent by the UI as one `request` object.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSaveCommand {
+    pub name: String,
+    pub analysis: RoomAnalysis,
+    pub design: RoomDesignResult,
+    pub mic: Option<RoomMicInput>,
+    pub profile_id: Option<String>,
+    pub activate: Option<bool>,
+    pub allow_missing_ir: Option<bool>,
+}
+
+/// Persist a room profile + IR sidecar and create/activate the matching
+/// `nf-profile` document.
+#[tauri::command]
+pub async fn room_save_profile(
+    request: RoomSaveCommand,
+    app: AppHandle,
+    store: State<'_, ProfileStore>,
+    state: State<'_, AppState>,
+) -> Result<RoomSaveResult, RoomCommandError> {
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
+    let store = store.inner().clone();
+    let handles: Vec<String> = request
+        .analysis
+        .captures
+        .iter()
+        .map(|capture| capture.handle.clone())
+        .collect();
+    let captures = if handles.is_empty() {
+        Vec::new()
+    } else {
+        state
+            .captures
+            .resolve(&request.analysis.survey_id, &handles)
+            .map_err(capture_error)?
+    };
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        save_room_profile_blocking(
+            app_data,
+            store,
+            SaveRequest {
+                name: request.name,
+                analysis: request.analysis,
+                design: request.design,
+                mic: request.mic,
+                captures,
+                profile_id: request.profile_id,
+                activate: request.activate.unwrap_or(true),
+                allow_missing_ir: request.allow_missing_ir.unwrap_or(false),
+            },
+        )
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))??;
+    // The captures stay in the store so the survey can be refined later. The
+    // UI releases them with `room_release_survey` when the survey is
+    // discarded, a newer refine replaces it, or the profile is deleted.
+    // Apply the new profile's dedicated correction bands immediately only when
+    // this save made it active.
+    if saved.activated {
+        let mut control = state
+            .correction
+            .lock()
+            .map_err(|_| RoomCommandError::internal("correction state lock poisoned"))?;
+        control
+            .apply_profile(&saved.profile)
+            .map_err(|message| RoomCommandError::new("room.save.correction", message))?;
+    }
+    crate::tray::refresh(&app);
+    Ok(saved)
+}

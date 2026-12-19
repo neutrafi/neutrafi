@@ -1,0 +1,397 @@
+//! Per-position analysis of live survey captures and its command.
+
+#[allow(clippy::wildcard_imports)]
+use super::*;
+
+/// Minimum impulse-response length accepted from a live capture.
+const MIN_CAPTURE_SAMPLES: usize = 256;
+
+pub(super) fn capture_error(error: CaptureStoreError) -> RoomCommandError {
+    RoomCommandError::new(error.code(), error.to_string())
+}
+
+fn average_curves(curves: &[&Vec<RoomPoint>]) -> Option<Vec<RoomPoint>> {
+    let first = curves.first()?;
+    let count = curves.len() as f64;
+    Some(
+        first
+            .iter()
+            .enumerate()
+            .map(|(index, point)| RoomPoint {
+                hz: point.hz,
+                db: curves.iter().map(|curve| curve[index].db).sum::<f64>() / count,
+            })
+            .collect(),
+    )
+}
+
+fn mean_level(resolved: &[ResolvedCapture], indices: &[usize]) -> Option<f64> {
+    if indices.is_empty() {
+        return None;
+    }
+    let sum: f64 = indices
+        .iter()
+        .map(|index| resolved[*index].summary.level_db)
+        .sum();
+    Some(sum / indices.len() as f64)
+}
+
+fn mean_delay(resolved: &[ResolvedCapture], indices: &[usize]) -> Option<f64> {
+    let mut values = indices
+        .iter()
+        .filter_map(|index| resolved[*index].summary.direct_delay_ms);
+    let first = values.next()?;
+    let (sum, count) = values.fold((first, 1usize), |(sum, count), value| {
+        (sum + value, count + 1)
+    });
+    Some(sum / count as f64)
+}
+
+fn channel_summary(
+    channel: &str,
+    resolved: &[ResolvedCapture],
+    curves: &[Vec<RoomPoint>],
+    indices: &[usize],
+) -> Option<RoomChannelSummary> {
+    if indices.is_empty() {
+        return None;
+    }
+    let borrowed: Vec<&Vec<RoomPoint>> = indices.iter().map(|index| &curves[*index]).collect();
+    let magnitude = average_curves(&borrowed)?;
+    let mut points: Vec<&str> = indices
+        .iter()
+        .map(|index| resolved[*index].summary.point_id.as_str())
+        .collect();
+    points.sort_unstable();
+    points.dedup();
+    let spots = points
+        .iter()
+        .filter_map(|id| {
+            let at_spot: Vec<&Vec<RoomPoint>> = indices
+                .iter()
+                .filter(|index| resolved[**index].summary.point_id == *id)
+                .map(|index| &curves[*index])
+                .collect();
+            Some(RoomSpotCurve {
+                point_id: (*id).to_string(),
+                magnitude: average_curves(&at_spot)?,
+            })
+        })
+        .collect();
+    let first = &resolved[indices[0]].summary;
+    Some(RoomChannelSummary {
+        channel: channel.to_string(),
+        magnitude,
+        level_db: mean_level(resolved, indices),
+        direct_delay_ms: mean_delay(resolved, indices),
+        snr_db: first.snr_db,
+        rt60_s: first.rt60_s,
+        points: points.len(),
+        spots,
+    })
+}
+
+fn capture_ref(capture: &ResolvedCapture) -> RoomCaptureRef {
+    let summary = &capture.summary;
+    RoomCaptureRef {
+        handle: summary.handle.clone(),
+        point_id: summary.point_id.clone(),
+        label: summary.label.clone(),
+        channel: summary.channel.as_str().to_string(),
+        sample_rate: summary.sample_rate,
+        direct_delay_ms: summary.direct_delay_ms,
+        snr_db: summary.snr_db,
+        rt60_s: summary.rt60_s,
+        level_db: summary.level_db,
+        clipped: summary.clipped,
+        drift_ppm: summary.drift_ppm,
+        drift_warning: summary.drift_warning.clone(),
+    }
+}
+
+/// Analyse the impulse responses captured at each listening position.
+///
+/// Handles are resolved from the desktop capture store, so no audio crosses
+/// IPC. The reported magnitude averages every position; per-channel curves are
+/// reported separately so design and verify can show L and R. The first
+/// capture is the timing reference for direct delay, RT60 and SNR.
+pub(super) fn analyze_captures_blocking(
+    store: &CaptureStore,
+    survey_id: &str,
+    handles: &[String],
+) -> Result<RoomAnalysis, RoomCommandError> {
+    if handles.is_empty() {
+        return Err(RoomCommandError::new(
+            "room.analyze.empty",
+            "no measurement captures were provided",
+        ));
+    }
+    let resolved = store.resolve(survey_id, handles).map_err(capture_error)?;
+    let sample_rate = resolved[0].summary.sample_rate;
+    let mut analyses = Vec::with_capacity(resolved.len());
+    let mut curves = Vec::with_capacity(resolved.len());
+    for capture in &resolved {
+        if capture.summary.sample_rate != sample_rate {
+            return Err(RoomCommandError::new(
+                "room.analyze.sample_rate",
+                format!(
+                    "capture {} uses {} Hz; every point must share one sample rate",
+                    capture.summary.label, capture.summary.sample_rate
+                ),
+            ));
+        }
+        if capture.samples.len() < MIN_CAPTURE_SAMPLES {
+            return Err(RoomCommandError::new(
+                "room.analyze.capture",
+                format!(
+                    "capture {} has {} samples; need at least {MIN_CAPTURE_SAMPLES}",
+                    capture.summary.label,
+                    capture.samples.len()
+                ),
+            ));
+        }
+        let analysis = analyze(&capture.samples, sample_rate)
+            .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
+        curves.push(smoothed_spectrum(&analysis.magnitude)?);
+        analyses.push(analysis);
+    }
+    let left_indices: Vec<usize> = resolved
+        .iter()
+        .enumerate()
+        .filter(|(_, capture)| {
+            matches!(
+                capture.summary.channel,
+                CaptureChannel::Left | CaptureChannel::Both
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let right_indices: Vec<usize> = resolved
+        .iter()
+        .enumerate()
+        .filter(|(_, capture)| {
+            matches!(
+                capture.summary.channel,
+                CaptureChannel::Right | CaptureChannel::Both
+            )
+        })
+        .map(|(index, _)| index)
+        .collect();
+    let summed = resolved
+        .iter()
+        .all(|capture| capture.summary.channel == CaptureChannel::Both);
+    let left = channel_summary(
+        if summed { "summed" } else { "left" },
+        &resolved,
+        &curves,
+        &left_indices,
+    );
+    let right = channel_summary(
+        if summed { "summed" } else { "right" },
+        &resolved,
+        &curves,
+        &right_indices,
+    );
+    // Summed captures do not contain independent channel levels or delays.
+    let left_only: Vec<usize> = left_indices
+        .iter()
+        .copied()
+        .filter(|&index| resolved[index].summary.channel == CaptureChannel::Left)
+        .collect();
+    let right_only: Vec<usize> = right_indices
+        .iter()
+        .copied()
+        .filter(|&index| resolved[index].summary.channel == CaptureChannel::Right)
+        .collect();
+    let level_match_db = match (
+        mean_level(&resolved, &left_only),
+        mean_level(&resolved, &right_only),
+    ) {
+        (Some(left), Some(right)) => Some(left - right),
+        _ => None,
+    };
+    let delay_match_ms = match (
+        mean_delay(&resolved, &left_only),
+        mean_delay(&resolved, &right_only),
+    ) {
+        (Some(left), Some(right)) => Some(left - right),
+        _ => None,
+    };
+    let mut position_ids: Vec<&str> = resolved
+        .iter()
+        .map(|capture| capture.summary.point_id.as_str())
+        .collect();
+    position_ids.sort_unstable();
+    position_ids.dedup();
+    let channels = RoomChannelAnalysis {
+        left: left.clone(),
+        right: right.clone(),
+        level_match_db,
+        delay_match_ms,
+        positions: position_ids.len(),
+    };
+    let frequencies: Vec<f64> = curves[0].iter().map(|point| point.hz).collect();
+    // Spatial convergence of the plain dB mean, one curve per spot in the
+    // order spots were first captured. Each speaker is captured separately at
+    // a spot, so its captures are averaged first; a spot is not a capture. A
+    // grid without the 30-300 Hz band simply reports none.
+    let mut spot_order: Vec<&str> = Vec::new();
+    for capture in &resolved {
+        let id = capture.summary.point_id.as_str();
+        if !spot_order.contains(&id) {
+            spot_order.push(id);
+        }
+    }
+    let spot_curves: Vec<Vec<f64>> = spot_order
+        .iter()
+        .map(|&id| {
+            let members: Vec<&Vec<RoomPoint>> = resolved
+                .iter()
+                .zip(&curves)
+                .filter(|(capture, _)| capture.summary.point_id == id)
+                .map(|(_, curve)| curve)
+                .collect();
+            (0..frequencies.len())
+                .map(|k| {
+                    members.iter().map(|curve| curve[k].db).sum::<f64>() / members.len() as f64
+                })
+                .collect()
+        })
+        .collect();
+    let convergence = nf_room::spatial_convergence(&frequencies, &spot_curves).ok();
+    let magnitude = match (&left, &right) {
+        (Some(left), Some(right)) => frequencies
+            .iter()
+            .enumerate()
+            .map(|(index, hz)| RoomPoint {
+                hz: *hz,
+                db: (left.magnitude[index].db + right.magnitude[index].db) / 2.0,
+            })
+            .collect(),
+        (Some(left), None) => left.magnitude.clone(),
+        (None, Some(right)) => right.magnitude.clone(),
+        (None, None) => {
+            return Err(RoomCommandError::new(
+                "room.analyze.capture",
+                "the captures had no left or right channel",
+            ))
+        }
+    };
+    let seat = &resolved[0];
+    let seat_analysis = &analyses[0];
+    let bands = rt60_bands(&seat.samples, sample_rate, &RT60_CENTERS_HZ)
+        .map_err(|error| RoomCommandError::new("room.analyze.capture", error.to_string()))?;
+    let rt60_bands = bands
+        .into_iter()
+        .map(|band| RoomRt60Band {
+            center_hz: band.center_hz,
+            t20_s: band.t20_s,
+            t30_s: band.t30_s,
+            rt60_s: band.rt60_s,
+        })
+        .collect();
+    let modes = detect_modes(&magnitude);
+    let mut labels: Vec<String> = Vec::new();
+    for capture in &resolved {
+        if !labels.iter().any(|label| label == &capture.summary.label) {
+            labels.push(capture.summary.label.clone());
+        }
+    }
+    let positions = position_ids.len();
+    let mut notes = vec![format!(
+        "Averaged {positions} live measurement position(s) with 1/6-octave smoothing."
+    )];
+    if let Some(level_match_db) = level_match_db {
+        notes.push(format!(
+            "Inter-channel level match: {level_match_db:+.1} dB (left minus right)."
+        ));
+    }
+    if let Some(delay_match_ms) = delay_match_ms {
+        notes.push(format!(
+            "Inter-channel delay match: {delay_match_ms:+.2} ms (left minus right)."
+        ));
+    }
+    notes.push(format!(
+        "Channels: {} left position(s), {} right position(s).",
+        left.as_ref().map(|channel| channel.points).unwrap_or(0),
+        right.as_ref().map(|channel| channel.points).unwrap_or(0)
+    ));
+    if positions == 1 {
+        notes.push(
+            "One position measured: spatial coverage is limited, so low-frequency confidence is lower."
+                .to_string(),
+        );
+    }
+    notes.push(format!(
+        "Seat reference: {} ({}).",
+        seat.summary.label,
+        seat.summary.channel.as_str()
+    ));
+    let summary = RoomAnalysis {
+        analysis_id: next_id("analysis"),
+        survey_id: survey_id.to_string(),
+        captures: resolved.iter().map(capture_ref).collect(),
+        channels: Some(channels),
+        convergence,
+        kind: "measured".to_string(),
+        source: format!("Measured: {}", labels.join(", ")),
+        sample_rate,
+        direct_delay_samples: Some(seat_analysis.direct.delay_samples),
+        direct_delay_ms: Some(
+            seat_analysis.direct.delay_samples / f64::from(sample_rate) * 1_000.0,
+        ),
+        direct: Some(RoomDirect {
+            peak_index: seat_analysis.direct.peak_index,
+            delay_samples: seat_analysis.direct.delay_samples,
+            onset_index: seat_analysis.direct.onset_index,
+            peak_db: seat_analysis.direct.peak_db,
+        }),
+        snr_db: seat_analysis.snr_db,
+        rt60: seat_analysis.rt60.map(|rt60| RoomRt60 {
+            t20_s: rt60.t20_s,
+            t30_s: rt60.t30_s,
+            rt60_s: rt60.rt60_s,
+        }),
+        rt60_bands,
+        magnitude,
+        modes,
+        ir_available: true,
+        notes,
+    };
+    lock_cache()?.insert(CachedAnalysis {
+        sample_rate,
+        samples: seat.samples.clone(),
+        right_samples: None,
+        summary: summary.clone(),
+    });
+    Ok(summary)
+}
+
+/// Analyse the impulse responses captured at each listening position.
+///
+/// The UI passes opaque handles from the desktop capture store; no IR crosses
+/// IPC. Live measurement positions are averaged with the same `nf-room` path a
+/// WAV import uses, and the returned analysis is cached so design, save and
+/// verify can reference it by id.
+#[tauri::command]
+pub async fn room_analyze_captures(
+    app: AppHandle,
+    survey_id: String,
+    handles: Vec<String>,
+) -> Result<RoomAnalysis, RoomCommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        analyze_captures_blocking(&state.captures, &survey_id, &handles)
+    })
+    .await
+    .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
+}
+
+/// Release every IR a cancelled or completed survey left in the capture store.
+#[tauri::command]
+pub fn room_release_survey(app: AppHandle, survey_id: String) -> Result<usize, RoomCommandError> {
+    app.state::<AppState>()
+        .captures
+        .delete_survey(&survey_id)
+        .map_err(|e| RoomCommandError::new("io", e.to_string()))
+}
