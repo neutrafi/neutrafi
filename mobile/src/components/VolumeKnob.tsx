@@ -10,6 +10,8 @@ import {
   formatVolume,
   KNOB_END_DEG,
   KNOB_START_DEG,
+  MAX_VOLUME,
+  MIN_VOLUME,
   stepVolume,
   volumeToAngle,
 } from '../protocol/knob'
@@ -92,7 +94,28 @@ export function VolumeKnob({
   ]
 
   return (
-    <View style={styles.wrap} {...panResponder.panHandlers}>
+    <View
+      style={styles.wrap}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Volume"
+      accessibilityValue={{
+        min: MIN_VOLUME,
+        max: MAX_VOLUME,
+        now: current,
+        text: `${current} percent`,
+      }}
+      accessibilityState={{ disabled }}
+      accessibilityActions={[
+        { name: 'increment', label: 'Volume up' },
+        { name: 'decrement', label: 'Volume down' },
+      ]}
+      onAccessibilityAction={(event) => {
+        if (disabled) return
+        const step = event.nativeEvent.actionName === 'increment' ? 1 : -1
+        onChange(stepVolume(current, step))
+      }}
+      {...panResponder.panHandlers}
+    >
       <Svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`}>
         <Defs>
           <LinearGradient
@@ -227,6 +250,8 @@ export function VolumeKnob({
               letterSpacing: -2,
               fontVariant: ['tabular-nums'],
             }}
+            // The readout sits in a fixed 64 pt row, so larger text would overlap the controls.
+            maxFontSizeMultiplier={1.2}
           >
             {formatVolume(current)}
           </Text>
@@ -237,6 +262,7 @@ export function VolumeKnob({
               fontSize: 20,
               marginLeft: 3,
             }}
+            maxFontSizeMultiplier={1.5}
           >
             %
           </Text>

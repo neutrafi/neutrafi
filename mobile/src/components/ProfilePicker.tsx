@@ -33,7 +33,12 @@ export function ProfilePicker({
   const insets = useSafeAreaInsets()
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.scrim, { backgroundColor: theme.color.scrim }]} onPress={onClose}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+        style={[styles.scrim, { backgroundColor: theme.color.scrim }]}
+        onPress={onClose}
+      >
         <Pressable
           style={[
             glass(theme.glass.bar, theme.radius.sheet),

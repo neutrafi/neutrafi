@@ -21,11 +21,7 @@ export function CodeInput({
   const digits = value.padEnd(6, ' ').slice(0, 6).split('')
 
   return (
-    <Pressable
-      accessibilityLabel="Six-digit pairing code"
-      onPress={() => inputRef.current?.focus()}
-      style={styles.row}
-    >
+    <Pressable accessible={false} onPress={() => inputRef.current?.focus()} style={styles.row}>
       {digits.map((digit, index) => {
         const active = focused && index === Math.min(value.length, 5)
         return (
@@ -44,6 +40,7 @@ export function CodeInput({
             ]}
           >
             <Text
+              maxFontSizeMultiplier={1.5}
               style={{
                 color: theme.color.ink,
                 fontFamily: theme.font.sans,
@@ -69,7 +66,8 @@ export function CodeInput({
         autoFocus={autoFocus}
         maxLength={6}
         style={styles.hidden}
-        accessibilityLabel="Pairing code"
+        accessibilityLabel="Six-digit pairing code"
+        accessibilityValue={{ text: value }}
       />
     </Pressable>
   )

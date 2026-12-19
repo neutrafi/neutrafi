@@ -61,6 +61,7 @@ export function ResultsView({
                   accessibilityRole="button"
                   accessibilityLabel={`Remove ${spot.label}`}
                   hitSlop={6}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
                   onPress={() =>
                     onAction(
                       removeSpot(

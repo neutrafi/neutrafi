@@ -36,7 +36,7 @@ export function ListenView({
           current ? accentPill(theme, 999) : undefined,
           {
             flex: 1,
-            minHeight: 40,
+            minHeight: 44,
             alignItems: 'center',
             justifyContent: 'center',
             opacity: pressed ? 0.85 : 1,

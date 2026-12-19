@@ -28,6 +28,18 @@ export interface MapDot {
   still?: boolean
 }
 
+/** One sentence for screen readers: the point, the direction and the position uncertainty. */
+export function mapSummary(
+  current: MapPoint | undefined,
+  directionDeg: number | undefined,
+  uncertaintyRadiusM: number,
+): string {
+  const point = current ? `Current point ${current.label}.` : 'No current point.'
+  const direction =
+    directionDeg === undefined ? '' : ` Direction ${Math.round(directionDeg)} degrees.`
+  return `Top-down map. ${point}${direction} Position uncertainty plus or minus ${Math.round(uncertaintyRadiusM * 100)} cm.`
+}
+
 export function TopDownMap({
   map,
   current,
@@ -73,7 +85,11 @@ export function TopDownMap({
   const glowK = theme.glowK
 
   return (
-    <View style={[well(theme, theme.radius.card), { height, overflow: 'hidden' }]}>
+    <View
+      accessibilityRole="image"
+      accessibilityLabel={mapSummary(current, directionDeg, uncertaintyRadiusM)}
+      style={[well(theme, theme.radius.card), { height, overflow: 'hidden' }]}
+    >
       <Svg width="100%" height={height} viewBox={`0 0 ${W} ${H}`}>
         <Rect
           x={sx(0)}

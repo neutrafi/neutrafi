@@ -36,6 +36,8 @@ export function ResponseChart({
   if (values.length < 2) {
     return (
       <View
+        accessibilityRole="image"
+        accessibilityLabel="Response preview unavailable"
         style={[
           well(theme, theme.radius.tile),
           { height, alignItems: 'center', justifyContent: 'center' },
@@ -66,7 +68,11 @@ export function ResponseChart({
   const accent = theme.color.accent
 
   return (
-    <View style={[well(theme, theme.radius.tile), { height, overflow: 'hidden' }]}>
+    <View
+      accessibilityRole="image"
+      accessibilityLabel={`Response preview from ${Math.round(values[0].frequencyHz)} Hz to ${Math.round(values[values.length - 1].frequencyHz)} Hz, between ${Math.round(Math.min(...values.map((p) => p.splDb)))} and ${Math.round(Math.max(...values.map((p) => p.splDb)))} dB.`}
+      style={[well(theme, theme.radius.tile), { height, overflow: 'hidden' }]}
+    >
       <Svg width="100%" height={height} viewBox={`0 0 ${W} ${H}`}>
         <Defs>
           <LinearGradient id="responseArea" x1="0" y1="0" x2="0" y2="1">
