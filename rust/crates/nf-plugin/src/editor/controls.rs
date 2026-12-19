@@ -434,6 +434,12 @@ pub(super) fn decay(held: f32, current: f32) -> f32 {
 /// Trim change per arrow-key press on the focused output knob.
 const KNOB_KEY_STEP_DB: f32 = 0.5;
 
+/// The trim after one arrow-key step (`direction` is -1, 0 or +1), kept in the
+/// trim's range.
+pub(super) fn keyed_trim(value: f32, direction: f32) -> f32 {
+    (value + direction * KNOB_KEY_STEP_DB).clamp(-24.0, 12.0)
+}
+
 pub(super) fn output_knob(
     ui: &mut egui::Ui,
     state: &EditorState,
@@ -460,7 +466,7 @@ pub(super) fn output_knob(
             }
         });
         if direction != 0.0 {
-            let next = (value + direction * KNOB_KEY_STEP_DB).clamp(-24.0, 12.0);
+            let next = keyed_trim(value, direction);
             setter.begin_set_parameter(&state.params.output_trim_db);
             setter.set_parameter(&state.params.output_trim_db, next);
             setter.end_set_parameter(&state.params.output_trim_db);

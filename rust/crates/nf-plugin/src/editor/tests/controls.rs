@@ -159,3 +159,12 @@ fn meter_bars_follow_the_peaks_and_fall_back_between_frames() {
     assert!((state.meter_l - 0.45).abs() < 1e-6, "{}", state.meter_l);
     assert!((state.meter_r - 0.225).abs() < 1e-6, "{}", state.meter_r);
 }
+
+#[test]
+fn arrow_keys_step_the_output_trim_within_its_range() {
+    assert_eq!(keyed_trim(0.0, 1.0), 0.5);
+    assert_eq!(keyed_trim(0.0, -1.0), -0.5);
+    assert_eq!(keyed_trim(11.9, 1.0), 12.0);
+    assert_eq!(keyed_trim(-23.9, -1.0), -24.0);
+    assert_eq!(keyed_trim(3.0, 0.0), 3.0);
+}
