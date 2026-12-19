@@ -3148,6 +3148,9 @@ dependencies = [
 [[package]]
 name = "nf-test-support"
 version = "0.1.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "nice-log"
