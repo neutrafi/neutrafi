@@ -20,9 +20,12 @@ use nf_profile::{
 };
 use nf_target::TargetPreset;
 use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 /// File name of the active-profile pointer inside the profiles directory.
 pub const ACTIVE_FILE: &str = "active.json";
@@ -75,15 +78,24 @@ struct ActivePointer {
     id: String,
 }
 
+/// Unreadable files already logged, with the version logged: modified time,
+/// length and error text.
+type WarnedFiles = HashMap<PathBuf, (Option<SystemTime>, u64, String)>;
+
 /// Profile documents rooted at one directory.
 #[derive(Debug, Clone)]
 pub struct ProfileStore {
     root: PathBuf,
+    /// Shared by clones so each unreadable file is logged once across them.
+    warned: Arc<Mutex<WarnedFiles>>,
 }
 
 impl ProfileStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            warned: Arc::default(),
+        }
     }
 
     #[cfg(test)]
@@ -109,10 +121,12 @@ impl ProfileStore {
     }
 
     /// Every valid profile document, sorted by display name. Corrupt documents
-    /// are skipped (and reported to stderr) so one bad file cannot brick the UI.
+    /// are skipped so one bad file cannot brick the UI. Each one is logged once
+    /// per file version: again only when its modified time, length or error changes.
     pub fn list(&self) -> Result<ProfileList, StoreError> {
         self.ensure_root()?;
         let mut profiles = Vec::new();
+        let mut unreadable = HashSet::new();
         for entry in fs::read_dir(&self.root)? {
             let entry = entry?;
             let path = entry.path();
@@ -125,9 +139,20 @@ impl ProfileStore {
             match Profile::load(&path) {
                 Ok(profile) => profiles.push(summarize(&profile)),
                 Err(error) => {
-                    tracing::warn!("skipping unreadable profile {}: {error}", path.display())
+                    let (modified, len) = entry
+                        .metadata()
+                        .map(|meta| (meta.modified().ok(), meta.len()))
+                        .unwrap_or((None, 0));
+                    if self.should_warn(&path, modified, len, &error.to_string()) {
+                        tracing::warn!("skipping unreadable profile {}: {error}", path.display());
+                    }
+                    unreadable.insert(path);
                 }
             }
+        }
+        // Forget files that now load or have gone, so a new problem is logged again.
+        if let Ok(mut warned) = self.warned.lock() {
+            warned.retain(|path, _| unreadable.contains(path));
         }
         profiles.sort_by(|left, right| {
             left.name
@@ -233,6 +258,26 @@ impl ProfileStore {
             },
         }
         Ok(())
+    }
+
+    /// True when an unreadable file's current version has not been logged yet.
+    /// A poisoned lock logs every time rather than panic.
+    fn should_warn(
+        &self,
+        path: &Path,
+        modified: Option<SystemTime>,
+        len: u64,
+        error: &str,
+    ) -> bool {
+        let Ok(mut warned) = self.warned.lock() else {
+            return true;
+        };
+        let version = (modified, len, error.to_string());
+        if warned.get(path) == Some(&version) {
+            return false;
+        }
+        warned.insert(path.to_path_buf(), version);
+        true
     }
 
     fn ensure_root(&self) -> Result<(), StoreError> {
@@ -545,6 +590,42 @@ mod tests {
         ));
         // Nothing was written to the store.
         assert_eq!(store.list().expect("list").profiles.len(), 1);
+    }
+
+    #[test]
+    fn unreadable_profile_is_warned_once_per_file_version() {
+        let (_temp, store) = temp_store();
+        store.ensure_seeded().expect("seed");
+        let path = store.root().join("bad.json");
+        fs::write(&path, "not json").expect("write bad profile");
+
+        store.list().expect("first scan");
+        store.list().expect("second scan");
+        let (modified, len, error) = store
+            .warned
+            .lock()
+            .expect("lock")
+            .get(&path)
+            .cloned()
+            .expect("first scan remembers the file");
+        // The same version is not warned again.
+        assert!(!store.should_warn(&path, modified, len, &error));
+
+        // A changed length or error text is a new version and warns again.
+        fs::write(&path, "still not json, and longer").expect("rewrite bad profile");
+        let meta = fs::metadata(&path).expect("metadata");
+        assert!(store.should_warn(&path, meta.modified().ok(), meta.len(), &error));
+        assert!(store.should_warn(&path, modified, len, "another error"));
+
+        // Once the file loads, it is forgotten; a later break is reported again.
+        store
+            .save(&seed_profile("bad", "Bad", TargetPreset::Flat))
+            .expect("make the file valid");
+        store.list().expect("scan valid file");
+        assert!(!store.warned.lock().expect("lock").contains_key(&path));
+        fs::write(&path, "not json").expect("break it again");
+        store.list().expect("scan broken again");
+        assert!(store.warned.lock().expect("lock").contains_key(&path));
     }
 
     #[test]

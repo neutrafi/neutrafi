@@ -98,6 +98,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The import page accepts REW text exports and microphone calibration files with a third phase column, as REW writes them. The phase column is ignored.
 - Paired to a real desktop, the phone app now reads the desktop's capabilities and survey resume hint. The output card switches outputs instead of staying disabled, and an unfinished survey resumes at the right point.
 - On macOS, Correction on an output that has its own inputs, such as an audio interface or BlackHole, no longer plays that device's input or silence instead of system audio when no app has its own level.
+- An unreadable profile file is logged once instead of on every profile refresh.
 - The live macOS tap leaves out Neutrafi's own output, so system audio is no longer re-captured, fed back or muted while Correction runs.
 - On macOS, per-app levels and mute now work when the output is a loopback device such as BlackHole or runs at a different sample rate from the tap (48 kHz against a 96 kHz output), so boosted apps reach the limiter.
 - Changing room, headphone or EQ filter banks now crossfades the old and new filters instead of clearing their state, so no click sounds when a band is added, removed or retuned.
