@@ -4,6 +4,7 @@ import { Check, CircleAlert, Loader2, QrCode, Smartphone, Wifi } from 'lucide-re
 import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { simulateRemotePhoneJoin } from '@/lib/mock'
 import type { RemotePairing, RemoteSurveyStatus } from '@/types'
 import { cn } from '@/lib/utils'
@@ -67,6 +68,7 @@ export function PairingSheet({
   const booted = useRef(false)
   const [status, setStatus] = useState<RemoteSurveyStatus | null>(null)
   const [pairing, setPairing] = useState<RemotePairing | null>(null)
+  const windows = useHostPermissions()?.platform === 'windows'
   const [qr, setQr] = useState<{ uri: string; svg?: string; failed?: boolean } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   const [busy, setBusy] = useState(true)
@@ -396,7 +398,7 @@ export function PairingSheet({
           <button
             type="button"
             onClick={() => close()}
-            aria-label={surveyMode ? 'Close phone hand-off' : 'Close pairing'}
+            aria-label="Close pairing"
             className="nf-control inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[15px] leading-none text-[var(--nf-color-text-secondary)] hover:text-foreground"
           >
             <span aria-hidden="true">×</span>
@@ -481,6 +483,12 @@ export function PairingSheet({
                   No cloud, account or telemetry. Raw phone audio is not kept after the point is
                   deconvolved.
                 </p>
+                {windows && (
+                  <p className="text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
+                    On Windows, the firewall may ask to allow Neutrafi on private networks. Remote
+                    needs that access.
+                  </p>
+                )}
               </div>
             </div>
             <p data-tone="warning" className="nf-notice mt-3 px-3 py-2 text-[11px] leading-4">
