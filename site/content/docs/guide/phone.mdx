@@ -5,7 +5,7 @@ description: Pair the iOS or Android app over your local network as a remote and
 
 Neutrafi Remote is an Expo and React Native phone app for iOS and Android. Pair it over your local network to control Neutrafi and to use the phone as a measurement microphone.
 
-<Clip name="phone-pair" caption="In Settings → Remote devices, turn on Enable Remote and press Pair a phone. The sheet shows a QR code, a six-digit code and its countdown." />
+<Clip name="phone-pair" caption="In Settings → Remote devices, turn on the Remote switch and press Pair a phone. The sheet shows a QR code, a six-digit code and its countdown." />
 
 <Callout type="warn" title="Alpha software">
 The phone as microphone is not verified on real phones. The native pinned-TLS path, microphone permission and 48 kHz capture are unit-tested with fakes, not exercised on hardware.
@@ -22,13 +22,13 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
-**Turn Remote on.** On the desktop, open <Ui>Settings</Ui> and <Ui>Remote devices</Ui>. Turn on <Ui>Enable Remote</Ui>.
+**Turn Remote on.** On the desktop, open <Ui>Settings</Ui> and <Ui>Remote devices</Ui>. Turn on the <Ui>Remote</Ui> switch.
 
 </Step>
 
 <Step>
 
-**Keep Remote on across restarts.** Turning on <Ui>Enable Remote</Ui> or pressing <Ui>Pair a phone</Ui> stores the choice in `config.toml` under `[remote]`. The desktop starts the listener at each launch, including a hidden login start, until you turn <Ui>Enable Remote</Ui> off. Starting a phone measurement turns Remote on for that run without storing it. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason.
+**Keep Remote on across restarts.** Turning on the <Ui>Remote</Ui> switch or pressing <Ui>Pair a phone</Ui> stores the choice in `config.toml` under `[remote]`. The desktop starts the listener at each launch, including a hidden login start, until you turn the switch off. Starting a phone measurement turns Remote on for that run without storing it. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason. If the computer has no local network yet, Remote stays on, says it is waiting, and starts by itself once Wi-Fi or Ethernet connects.
 
 </Step>
 
@@ -154,7 +154,7 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 ### Pairing
 
 - Pairing is explicit. The desktop shows a QR code and a 6-digit code while pairing is armed.
-- Remote stays on across desktop restarts once <Ui>Enable Remote</Ui> or <Ui>Pair a phone</Ui> turns it on. The listener starts at each launch, including a hidden start, until the switch turns Remote off. Starting a phone measurement does not store the choice. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason.
+- Remote stays on across desktop restarts once the <Ui>Remote</Ui> switch or <Ui>Pair a phone</Ui> turns it on. The listener starts at each launch, including a hidden start, until the switch turns Remote off. Starting a phone measurement does not store the choice. If the port cannot open at start, the desktop still starts and <Ui>Settings</Ui> › <Ui>Remote devices</Ui> shows the reason.
 - You can scan the QR code or enter the 6-digit code.
 - Manual entry also needs the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop.
 - The mock server in the app works in every build and is labelled Demo desktop. Tap <Ui>Try the demo desktop</Ui>. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop. Six digits are a real pairing code when the native transport is present, and Forget or a real pairing leaves the demo again.
