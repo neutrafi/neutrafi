@@ -3491,25 +3491,20 @@ fn write_impulse_wav(
     channels: &[Vec<f64>],
     sample_rate: u32,
 ) -> Result<(), RoomCommandError> {
-    let spec = hound::WavSpec {
-        channels: channels.len() as u16,
-        sample_rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
+    let file = fs::File::create(path).map_err(|error| io_error("create WAV", error))?;
+    nf_room::export::write_impulse_wav(std::io::BufWriter::new(file), channels, sample_rate)
+        .map_err(wav_export_error)
+}
+
+/// Map a WAV export failure to the `io` code and the step's message.
+fn wav_export_error(error: nf_room::export::WavExportError) -> RoomCommandError {
+    use nf_room::export::WavExportError::{Finish, Header, Sample};
+    let (context, source) = match error {
+        Header(source) => ("create WAV", source),
+        Sample(source) => ("write WAV", source),
+        Finish(source) => ("finalize WAV", source),
     };
-    let mut writer = hound::WavWriter::create(path, spec)
-        .map_err(|error| io_error("create WAV", std::io::Error::other(error)))?;
-    let frames = channels.first().map(Vec::len).unwrap_or(0);
-    for frame in 0..frames {
-        for channel in channels {
-            writer
-                .write_sample(channel[frame] as f32)
-                .map_err(|error| io_error("write WAV", std::io::Error::other(error)))?;
-        }
-    }
-    writer
-        .finalize()
-        .map_err(|error| io_error("finalize WAV", std::io::Error::other(error)))
+    io_error(context, std::io::Error::other(source))
 }
 
 fn export_profile(store: &ProfileStore, profile_id: &str) -> Result<Profile, RoomCommandError> {
@@ -5126,6 +5121,18 @@ mod tests {
         assert_eq!(
             rate.message,
             "sample rate 7999 Hz is outside 8000 to 384000 Hz"
+        );
+    }
+
+    #[test]
+    fn wav_export_errors_keep_the_step_messages() {
+        let error = wav_export_error(nf_room::export::WavExportError::Sample(
+            hound::Error::TooWide,
+        ));
+        assert_eq!(error.code, "io");
+        assert_eq!(
+            error.message,
+            "write WAV: The sample has more bits than the destination type."
         );
     }
 

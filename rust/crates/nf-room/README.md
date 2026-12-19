@@ -11,6 +11,8 @@ returns numbers. It does no device access, audio I/O or UI work.
 - `mic`: microphone calibration parsing (REW and UMIK style).
 - `import`: mono WAV impulse responses and REW text exports, with line-numbered
   errors. Proprietary `.mdat` and `.req` files are rejected.
+- `export`: impulse-response samples as 32-bit float WAV, written to a writer the
+  caller provides.
 - `design`: a preview of the minimum-phase peaking-IIR designer, with boost and
   cut caps and narrow-null protection.
 - `schema`: the versioned room-profile document.

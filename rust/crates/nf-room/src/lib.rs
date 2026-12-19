@@ -19,6 +19,8 @@
 //! * [`import`] — mono WAV impulse responses and REW text (Hz, SPL, phase)
 //!   exports with line-numbered errors. Proprietary `.mdat`/`.req` files are
 //!   deliberately rejected.
+//! * [`export`] — impulse-response samples as 32-bit float WAV, written to any
+//!   seekable writer the caller opens.
 //! * [`design`] — a preview of the R1 minimum-phase peaking-IIR designer with
 //!   boost/cut caps and narrow-null protection.
 //! * [`schema`] — the versioned room-profile document from the integration
@@ -41,6 +43,7 @@ pub mod analysis;
 pub mod bands;
 pub mod convergence;
 pub mod design;
+pub mod export;
 pub mod fft;
 pub mod image_source;
 pub mod import;
