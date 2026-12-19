@@ -1,4 +1,5 @@
 use super::super::args::*;
+use super::super::Action;
 use std::ffi::OsString;
 
 #[test]
@@ -46,4 +47,74 @@ fn platform_filter_keeps_the_program_and_real_arguments() {
     );
     let only_program = filter_platform_args(vec![OsString::from("-psn_1")]);
     assert_eq!(only_program, vec![OsString::from("-psn_1")]);
+}
+
+#[test]
+fn every_shortcut_command_maps_to_its_action() {
+    use Action::*;
+    let cases: [(&str, Action); 21] = [
+        ("output next", OutputNext),
+        ("output previous", OutputPrevious),
+        (
+            "output set 'Desk Speakers'",
+            OutputSet {
+                target: "Desk Speakers".into(),
+            },
+        ),
+        ("volume set 40", VolumeSet { percent: 40 }),
+        ("volume up", VolumeUp { step: None }),
+        ("volume up 5", VolumeUp { step: Some(5) }),
+        ("volume down", VolumeDown { step: None }),
+        ("volume down 100", VolumeDown { step: Some(100) }),
+        ("mute on", MuteOn),
+        ("mute off", MuteOff),
+        ("mute toggle", MuteToggle),
+        ("correction on", CorrectionOn),
+        ("correction off", CorrectionOff),
+        ("correction toggle", CorrectionToggle),
+        (
+            "profile use Night",
+            ProfileUse {
+                target: "Night".into(),
+            },
+        ),
+        (
+            "app volume Spotify 200",
+            AppVolume {
+                app: "Spotify".into(),
+                percent: 200,
+            },
+        ),
+        (
+            "app mute Spotify on",
+            AppMuteOn {
+                app: "Spotify".into(),
+            },
+        ),
+        (
+            "app mute Spotify off",
+            AppMuteOff {
+                app: "Spotify".into(),
+            },
+        ),
+        (
+            "app mute Spotify toggle",
+            AppMuteToggle {
+                app: "Spotify".into(),
+            },
+        ),
+        ("open", WindowShow),
+        ("quit", AppQuit),
+    ];
+    for (command, expected) in cases {
+        assert_eq!(
+            parse_action_command(command).unwrap(),
+            expected,
+            "{command}"
+        );
+    }
+    // A step of 0 is refused by the argument parser, not turned into an action.
+    assert!(parse_action_command("volume up 0").is_err());
+    assert!(parse_action_command("app volume Spotify 201").is_err());
+    assert!(parse_action_command("volume up 101").is_err());
 }
