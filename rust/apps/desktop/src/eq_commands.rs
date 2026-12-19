@@ -152,3 +152,6 @@ pub(super) fn make_band(
     }
     Ok(band)
 }
+
+#[cfg(test)]
+mod tests;
