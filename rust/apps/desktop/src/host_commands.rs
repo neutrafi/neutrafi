@@ -241,6 +241,8 @@ pub fn settings_link(pane: &str) -> Option<&'static str> {
         match pane {
             // Windows has no system-audio privacy pane: that row has no button.
             "microphone" => Some("ms-settings:privacy-microphone"),
+            // Buffer size and bit depth are set on the device's Sound settings page.
+            "sound" => Some("ms-settings:sound"),
             _ => None,
         }
     } else {
@@ -389,6 +391,7 @@ mod tests {
         }
         if cfg!(windows) {
             assert!(settings_link("systemAudio").is_none());
+            assert!(settings_link("sound").is_some());
         }
     }
 

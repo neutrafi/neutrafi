@@ -3,6 +3,7 @@ use super::*;
 mod app_list;
 mod apps;
 mod apps_change;
+mod format;
 mod groups;
 mod outputs;
 mod routes;
