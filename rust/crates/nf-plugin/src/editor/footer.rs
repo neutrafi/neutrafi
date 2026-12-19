@@ -1,0 +1,141 @@
+//! Footer status line.
+#![allow(clippy::wildcard_imports)]
+
+use super::*;
+
+pub(super) fn draw_footer(
+    ui: &mut egui::Ui,
+    state: &EditorState,
+    snapshot: &EditorSnapshot,
+    systemwide_active: bool,
+    theme: &Theme,
+) {
+    let bypassed = state.held_bypass || state.params.bypass.value();
+    Frame::new()
+        .fill(theme.base)
+        .inner_margin(Margin::symmetric(4, 2))
+        .show(ui, |ui| {
+            ui.set_height(FOOTER_HEIGHT - 4.0);
+            let available = ui.available_width();
+            ui.horizontal(|ui| {
+                // Split the footer explicitly instead of relying on a nested
+                // right-to-left layout, which otherwise pushes the status text
+                // past the right edge and clips it at the default width.
+                ui.allocate_ui_with_layout(
+                    Vec2::new(available * 0.52, FOOTER_HEIGHT - 4.0),
+                    Layout::left_to_right(Align::Center),
+                    |ui| {
+                        ui.set_min_width(available * 0.52);
+                        ui.label(
+                            RichText::new("CLAP · VST3 · AU")
+                                .monospace()
+                                .size(8.0)
+                                .strong()
+                                .color(theme.text_secondary),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{:.1} kHz · AGPL-3.0 · local only",
+                                snapshot.sample_rate as f32 / 1000.0
+                            ))
+                            .monospace()
+                            .size(8.0)
+                            .color(theme.text_tertiary),
+                        );
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), FOOTER_HEIGHT - 4.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let (status, tone) = footer_status(snapshot, systemwide_active, bypassed);
+                        ui.label(
+                            RichText::new(status)
+                                .monospace()
+                                .size(8.0)
+                                .color(status_color(tone, theme)),
+                        );
+                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                        ui.painter().circle_filled(
+                            dot.center(),
+                            3.5,
+                            status_dot_color(tone, theme),
+                        );
+                        ui.label(
+                            RichText::new(latency_text(
+                                snapshot.latency_samples,
+                                snapshot.sample_rate,
+                            ))
+                            .monospace()
+                            .size(8.0)
+                            .color(theme.text_tertiary),
+                        );
+                    },
+                );
+            });
+        });
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FooterTone {
+    Active,
+    Warning,
+    Danger,
+    Idle,
+}
+
+pub(super) fn footer_status(
+    snapshot: &EditorSnapshot,
+    systemwide_active: bool,
+    bypassed: bool,
+) -> (&'static str, FooterTone) {
+    if bypassed {
+        ("Bypassed", FooterTone::Warning)
+    } else if systemwide_active {
+        ("Double correction · warning", FooterTone::Warning)
+    } else if snapshot.status.sample_rate_mismatch {
+        (
+            "Rate mismatch · coefficients recomputed",
+            FooterTone::Warning,
+        )
+    } else if snapshot.status.state == ProfileRuntimeState::Error {
+        ("Profile error · last good kept", FooterTone::Danger)
+    } else if snapshot.status.state == ProfileRuntimeState::Loading {
+        ("Loading profile…", FooterTone::Idle)
+    } else if snapshot.status.state == ProfileRuntimeState::StoredCorrection {
+        ("Stored correction · local only", FooterTone::Active)
+    } else {
+        ("Correction active · local only", FooterTone::Active)
+    }
+}
+
+pub(super) fn status_color(tone: FooterTone, theme: &Theme) -> Color32 {
+    match tone {
+        FooterTone::Active => theme.text_secondary,
+        FooterTone::Warning => theme.warning,
+        FooterTone::Danger => theme.danger,
+        FooterTone::Idle => theme.text_tertiary,
+    }
+}
+
+pub(super) fn status_dot_color(tone: FooterTone, theme: &Theme) -> Color32 {
+    match tone {
+        FooterTone::Active => theme.live,
+        FooterTone::Warning => theme.warning,
+        FooterTone::Danger => theme.danger,
+        FooterTone::Idle => theme.text.gamma_multiply(0.5),
+    }
+}
+
+/// The latency shown in the header badge and footer is the active correction
+/// bank's latency, the value the plugin reports to the host.
+pub(super) fn latency_text(latency_samples: u32, sample_rate: u32) -> String {
+    let sample_rate = sample_rate.max(1);
+    let latency_ms = latency_samples as f32 / sample_rate as f32 * 1000.0;
+    format!(
+        "{:.1} ms · {:.1} k",
+        latency_ms,
+        sample_rate as f32 / 1000.0
+    )
+}

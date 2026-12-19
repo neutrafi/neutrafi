@@ -1,0 +1,92 @@
+//! Curve previews for the editor.
+#![allow(clippy::wildcard_imports)]
+
+use super::*;
+
+/// A load request handed to the background worker.
+#[derive(Debug, Clone)]
+pub struct WorkerRequest {
+    /// Host sample rate the bank is compiled for.
+    pub sample_rate: u32,
+    /// Which correction source to use.
+    pub selection: ProfileSelection,
+    /// The portable correction document stored in plugin state, used by
+    /// [`ProfileMode::StoredCorrection`].
+    pub fallback_correction_json: String,
+    /// Explicit profile store directory. `None` resolves the platform default
+    /// (or `NEUTRAFI_PROFILE_DIR`); tests and embedders can pass one.
+    pub profiles_dir: Option<PathBuf>,
+    /// Target curve and Preference amounts selected in the editor.
+    pub target: TargetSettings,
+}
+
+/// Response curves computed by the worker for the editor graph.
+#[derive(Clone, Debug)]
+pub(super) struct CurvePreview {
+    pub(super) correction_db: Vec<f32>,
+    pub(super) target_db: Vec<f32>,
+    pub(super) result_db: Vec<f32>,
+    pub(super) max_boost_db: f32,
+}
+
+impl CurvePreview {
+    pub(super) fn compute(
+        correction_bank: &CorrectionCoreBank,
+        eq_bank: &EqBank,
+        eq_without_target: &EqBank,
+        target: Option<&TargetRef>,
+        headroom_active_db: f32,
+    ) -> Self {
+        let frequencies = graph_frequencies();
+        // Correction view: profile correction plus user EQ/safety, without the
+        // target. Result view: the complete correction + EQ chain, plus the
+        // automatic headroom the active branch plays.
+        let correction_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| {
+                (correction_bank.response_db(*frequency)
+                    + eq_without_target.response_db(*frequency))
+                .clamp(-120.0, 48.0)
+            })
+            .collect();
+        let target_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| {
+                target
+                    .map(|target| target.response_db(f64::from(*frequency)) as f32)
+                    .unwrap_or(0.0)
+                    .clamp(-120.0, 48.0)
+            })
+            .collect();
+        let result_db: Vec<f32> = frequencies
+            .iter()
+            .map(|frequency| {
+                (correction_bank.response_db(*frequency)
+                    + eq_bank.response_db(*frequency)
+                    + headroom_active_db)
+                    .clamp(-120.0, 48.0)
+            })
+            .collect();
+        let max_boost_db = correction_db
+            .iter()
+            .chain(result_db.iter())
+            .copied()
+            .fold(0.0_f32, f32::max);
+        Self {
+            correction_db,
+            target_db,
+            result_db,
+            max_boost_db,
+        }
+    }
+
+    pub(super) fn flat() -> Self {
+        let zeros = vec![0.0; graph_frequencies().len()];
+        Self {
+            correction_db: zeros.clone(),
+            target_db: zeros.clone(),
+            result_db: zeros,
+            max_boost_db: 0.0,
+        }
+    }
+}
