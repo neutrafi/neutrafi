@@ -64,18 +64,39 @@ pub(super) fn draw_panel_contents(
     // At the minimum size there is only room for one banner. Keep the most
     // important one (error > double correction > rate mismatch) and let the
     // footer carry the rest instead of overflowing the panel.
+    // A failed user action (profile choice, file load) is always shown; the
+    // no-profile hint is the first notice to give way.
+    let action_notice = state
+        .action_notice
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let has_action = action_notice.is_some();
     let mut has_double_warning = systemwide_active;
     let mut has_mismatch = snapshot.status.sample_rate_mismatch;
     let mut has_error = snapshot.status.state == ProfileRuntimeState::Error;
+    let mut has_no_profile = snapshot.status.state == ProfileRuntimeState::NoProfile;
     let max_notices = if compact { 1 } else { 2 };
-    while has_double_warning as usize + has_mismatch as usize + has_error as usize > max_notices {
-        if has_mismatch {
+    while has_action as usize
+        + has_double_warning as usize
+        + has_mismatch as usize
+        + has_error as usize
+        + has_no_profile as usize
+        > max_notices
+    {
+        if has_no_profile {
+            has_no_profile = false;
+        } else if has_mismatch {
             has_mismatch = false;
         } else if has_double_warning {
             has_double_warning = false;
         } else {
             has_error = false;
         }
+    }
+
+    if let Some((title, body)) = &action_notice {
+        draw_notice(ui, theme, NoticeKind::Danger, title, body, None);
     }
 
     if has_double_warning
@@ -120,6 +141,16 @@ pub(super) fn draw_panel_contents(
             theme,
             NoticeKind::Danger,
             "Profile load failed",
+            &snapshot.status.detail,
+            None,
+        );
+    }
+    if has_no_profile {
+        draw_notice(
+            ui,
+            theme,
+            NoticeKind::Neutral,
+            "No desktop profile",
             &snapshot.status.detail,
             None,
         );
@@ -231,7 +262,12 @@ pub(super) fn draw_header(
             }
             ui.separator();
             if snapshot.profiles.is_empty() {
-                ui.add_enabled(false, egui::Button::new("No desktop profiles"));
+                let empty = if state.ipc.is_connected() {
+                    "No desktop profiles"
+                } else {
+                    "Neutrafi not connected"
+                };
+                ui.add_enabled(false, egui::Button::new(empty));
             }
             for profile in &snapshot.profiles {
                 if ui
@@ -424,11 +460,15 @@ pub(super) fn current_profile_label(state: &EditorState, snapshot: &EditorSnapsh
             .params
             .correction_file_name()
             .unwrap_or_else(|| "Stored correction".to_string()),
-        ProfileMode::FollowActiveDesktop => snapshot
-            .status
-            .profile_name
-            .clone()
-            .unwrap_or_else(|| "Desktop active".to_string()),
+        ProfileMode::FollowActiveDesktop => {
+            snapshot.status.profile_name.clone().unwrap_or_else(|| {
+                if state.ipc.is_connected() {
+                    "Desktop active".to_string()
+                } else {
+                    "Neutrafi not connected".to_string()
+                }
+            })
+        }
         ProfileMode::Fixed => snapshot
             .status
             .profile_name
@@ -449,6 +489,7 @@ pub(super) fn draw_notice(
     let (surface, ink) = match kind {
         NoticeKind::Warning => (theme.warning_surface, theme.warning),
         NoticeKind::Danger => (theme.danger_surface, theme.danger),
+        NoticeKind::Neutral => (theme.control, theme.text_secondary),
     };
     let mut clicked = false;
     // Status-tinted glass strip (the desktop popover's room strip).

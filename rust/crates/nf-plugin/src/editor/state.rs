@@ -31,6 +31,10 @@ pub struct EditorState {
     /// all socket I/O; this field only carries the latest status and command
     /// channel to the GUI thread.
     pub(super) ipc: IpcClient,
+    /// Failure of the last user action (profile choice, file load), as
+    /// (title, body). Shared with the file-dialog thread, which cannot reach
+    /// this struct. Cleared when the next action starts.
+    pub(super) action_notice: Arc<Mutex<Option<(&'static str, String)>>>,
 }
 
 impl NiceEguiApp for EditorState {
@@ -255,17 +259,35 @@ impl EditorState {
             .set_title("Load correction file")
             .pick_file();
         let control = self.control.clone();
+        let notice = Arc::clone(&self.action_notice);
         std::thread::spawn(move || {
             let Some(file) = pollster::block_on(dialog) else {
                 return;
             };
-            if !control.load_file(file.path().to_path_buf()) {
+            let loaded = control.load_file(file.path().to_path_buf());
+            if !loaded {
                 nice_plug::nice_warn!(
                     "Neutrafi Monitor Correction: profile worker is not running; \
                      the correction file was not loaded"
                 );
             }
+            let next = (!loaded).then(|| {
+                (
+                    "Correction file not loaded",
+                    "The profile worker is not running, so the file was not loaded.".to_string(),
+                )
+            });
+            *notice
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = next;
         });
+    }
+
+    fn set_action_notice(&self, notice: Option<(&'static str, String)>) {
+        *self
+            .action_notice
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = notice;
     }
 
     pub(super) fn apply_profile_choice(&mut self, choice: ProfileChoice) {
@@ -284,8 +306,13 @@ impl EditorState {
             nice_plug::nice_error!(
                 "Neutrafi Monitor Correction: could not store the profile selection: {error}"
             );
+            self.set_action_notice(Some((
+                "Profile not changed",
+                format!("Could not store the profile choice: {error}"),
+            )));
             return;
         }
+        self.set_action_notice(None);
         self.reload_worker();
     }
 }

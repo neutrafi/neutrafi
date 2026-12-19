@@ -47,6 +47,8 @@ const NOTICE_HEIGHT: f32 = 38.0;
 enum NoticeKind {
     Warning,
     Danger,
+    /// Informational, not a fault: how to get the feature working.
+    Neutral,
 }
 
 /// Create the nice-plug editor.
@@ -79,6 +81,7 @@ pub fn create_editor(
         show_systemwide_help: false,
         target_mode_ui: params_target_mode,
         ipc: IpcClient::spawn(),
+        action_notice: Arc::new(Mutex::new(None)),
     };
 
     create_egui_editor(

@@ -60,6 +60,7 @@ pub(super) fn test_state() -> (EditorState, ProfileCommandReceiver) {
             show_systemwide_help: false,
             target_mode_ui: appearance_target_mode,
             ipc: IpcClient::disabled(),
+            action_notice: Arc::new(Mutex::new(None)),
         },
         commands,
     )

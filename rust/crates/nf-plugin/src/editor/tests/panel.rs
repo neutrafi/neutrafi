@@ -44,7 +44,7 @@ fn profile_label_names_the_source_the_panel_is_using() {
             ProfileMode::FollowActiveDesktop,
             None,
             None,
-            "Desktop active",
+            "Neutrafi not connected",
         ),
         (
             ProfileMode::FollowActiveDesktop,
@@ -215,4 +215,57 @@ fn header_shortens_to_the_correction_tag_in_compact_layout() {
     assert!(texts.iter().any(|text| text == "Hold to bypass"));
     assert!(!texts.iter().any(|text| text == "Neutrafi"));
     assert!(!texts.iter().any(|text| text == "Monitor Correction"));
+}
+
+#[test]
+fn follow_desktop_label_says_desktop_active_only_while_connected() {
+    let (mut state, _commands) = test_state();
+    state.ipc = IpcClient::for_test(IpcSnapshot {
+        connected: true,
+        status: None,
+        last_error: None,
+    });
+    let snapshot = snapshot_with(|snapshot| {
+        snapshot.status.selection = ProfileSelection {
+            mode: ProfileMode::FollowActiveDesktop,
+            profile_id: None,
+        };
+    });
+    assert_eq!(current_profile_label(&state, &snapshot), "Desktop active");
+}
+
+#[test]
+fn no_desktop_profile_shows_a_neutral_hint_not_a_red_error() {
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|snapshot| {
+        snapshot.status.state = ProfileRuntimeState::NoProfile;
+        snapshot.status.detail = crate::profile::NO_PROFILE_HINT.to_string();
+    });
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(
+        texts.iter().any(|text| text == "No desktop profile"),
+        "{texts:?}"
+    );
+    assert!(
+        texts
+            .iter()
+            .any(|text| text == "Open Neutrafi to use its profiles."),
+        "{texts:?}"
+    );
+    assert!(!texts.iter().any(|text| text == ERROR_TITLE), "{texts:?}");
+}
+
+#[test]
+fn a_failed_user_action_is_shown_in_the_editor() {
+    let (mut state, _commands) = test_state();
+    *state.action_notice.lock().expect("notice") = Some((
+        "Profile not changed",
+        "Could not store the profile choice".to_string(),
+    ));
+    let snapshot = snapshot_with(|_| {});
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(
+        texts.iter().any(|text| text == "Profile not changed"),
+        "{texts:?}"
+    );
 }
