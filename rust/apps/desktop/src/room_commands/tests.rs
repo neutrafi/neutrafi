@@ -3,6 +3,7 @@ use super::*;
 mod captures;
 mod catalog_import;
 mod design;
+mod encoding;
 mod saving;
 
 struct TempDir {
