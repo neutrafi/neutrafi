@@ -11,18 +11,41 @@ Commands never open a network port. The CLI talks to the app over a local Unix s
 
 ## Start the app
 
+<Steps>
+
+<Step>
+
+**Open the app.** Run `neutrafi` with no arguments. The window opens as usual.
+
 ```sh
 neutrafi
+```
+
+</Step>
+
+<Step>
+
+**Start it hidden.** Use `--hidden` to start in the tray only, with no window.
+
+```sh
 neutrafi --hidden    # tray only, no window
 ```
 
-The binary is built by the desktop package:
+</Step>
+
+<Step>
+
+**Build the binary from source (developers).** The binary is built by the desktop package.
 
 ```sh
 cd rust
 cargo build -p neutrafi-desktop --bin neutrafi
 cargo run -p neutrafi-desktop -- status
 ```
+
+</Step>
+
+</Steps>
 
 ## Read status and lists
 
@@ -47,60 +70,182 @@ neutrafi volume get --json
 
 `output next` and `output previous` walk the connected outputs in listed order and wrap around. `output set` takes a name or id.
 
+<Steps>
+
+<Step>
+
+**List the outputs.** Check the names and ids before you switch.
+
 ```sh
 neutrafi output list
+```
+
+</Step>
+
+<Step>
+
+**Go to the next or previous output.** Both commands wrap around the list.
+
+```sh
 neutrafi output next
 neutrafi output previous
+```
+
+</Step>
+
+<Step>
+
+**Set an output by name or id.** Quote a name that has spaces.
+
+```sh
 neutrafi output set "Desk Speakers"
 neutrafi output set usb-dac
 ```
+
+</Step>
+
+</Steps>
 
 ## Change volume and mute
 
 `volume set` takes `0` to `100`. `volume up` and `volume down` take an optional step in percentage points; the default is `2`.
 
+<Steps>
+
+<Step>
+
+**Read the volume.** Check the current master volume first.
+
 ```sh
 neutrafi volume get
+```
+
+</Step>
+
+<Step>
+
+**Set or change the volume.** Set an exact level, or step it up or down.
+
+```sh
 neutrafi volume set 40
 neutrafi volume up
 neutrafi volume up 5
 neutrafi volume down 5
+```
+
+</Step>
+
+<Step>
+
+**Mute or unmute.** Use `on`, `off` or `toggle`.
+
+```sh
 neutrafi mute on
 neutrafi mute off
 neutrafi mute toggle
 ```
 
+</Step>
+
+</Steps>
+
 ## Toggle Correction and Profiles
+
+<Steps>
+
+<Step>
+
+**Switch Correction.** Use `on`, `off` or `toggle`.
 
 ```sh
 neutrafi correction on
 neutrafi correction off
 neutrafi correction toggle
+```
+
+</Step>
+
+<Step>
+
+**Choose a Profile.** List the Profiles, then use one by name or id.
+
+```sh
 neutrafi profile list
 neutrafi profile use "Flat"
 neutrafi profile use flat
 ```
 
+</Step>
+
+</Steps>
+
 ## Control apps
 
 `app list` shows the Apps list: playing apps, pinned apps and apps with a saved level or mute, sorted by name. `app volume` sets a level from `0` to the platform maximum: 200 on macOS, 150 on Linux and 100 on Windows (use `up`/`down` for master volume, 0 to 100). `app mute` takes `on`, `off` or `toggle`. App names match by exact identifier or unique name; a hidden app is still reachable by its exact identifier. Identifiers are 1 to 256 characters with no control characters and no space at either end, such as `spotify.exe`, `firefox` or `Some App.exe`. On Linux the system mixer applies a boost above 100 percent itself, without Neutrafi's limiter. On platforms without per-app audio these commands return the same unsupported error as the app.
 
+<Steps>
+
+<Step>
+
+**List the apps.** Check the names and identifiers first.
+
 ```sh
 neutrafi app list
+```
+
+</Step>
+
+<Step>
+
+**Set an app's level.** The level is a number from `0` to the platform maximum.
+
+```sh
 neutrafi app volume "Spotify" 35
+```
+
+</Step>
+
+<Step>
+
+**Mute or unmute an app.** Use `on`, `off` or `toggle`.
+
+```sh
 neutrafi app mute "Spotify" toggle
 neutrafi app mute "Spotify" on
 neutrafi app mute "Spotify" off
 ```
 
+</Step>
+
+</Steps>
+
 ## Open and quit
+
+`open` starts the app if needed and shows its window. `quit` never starts the app; it uses the same quit path as the tray. While a survey is running, the app asks first and `quit` waits for the answer: it exits `0` when the app quits. If the person keeps the app open, it prints `cancelled` to stderr and exits `1`. If nobody answers the dialog in time, it says the app is still asking and exits `1`; the dialog may still quit the app later.
+
+<Steps>
+
+<Step>
+
+**Show the window.** Starts the app first if it is not running.
 
 ```sh
 neutrafi open
+```
+
+</Step>
+
+<Step>
+
+**Quit the app.** If the app is not running, the command exits with code `3` and does not start it.
+
+```sh
 neutrafi quit
 ```
 
-`open` starts the app if needed and shows its window. `quit` never starts the app; it uses the same quit path as the tray. While a survey is running, the app asks first and `quit` waits for the answer: it exits `0` when the app quits. If the person keeps the app open, it prints `cancelled` to stderr and exits `1`. If nobody answers the dialog in time, it says the app is still asking and exits `1`; the dialog may still quit the app later.
+</Step>
+
+</Steps>
 
 ## Name matching
 
@@ -117,7 +262,11 @@ A shortcut value in `[shortcuts]` in `config.toml` is the same command you type 
 
 Bind the CLI command in your window manager or desktop settings. Each call is fast and returns after the running app answers.
 
-Hyprland example (`~/.config/hypr/hyprland.conf`):
+<Steps>
+
+<Step>
+
+**Hyprland.** Add the binds to `~/.config/hypr/hyprland.conf`.
 
 ```text
 bind = SUPER SHIFT, O, exec, neutrafi output next
@@ -126,7 +275,11 @@ bind = SUPER SHIFT, M, exec, neutrafi mute toggle
 bind = SUPER SHIFT, C, exec, neutrafi correction toggle
 ```
 
-niri example (`~/.config/niri/config.kdl`):
+</Step>
+
+<Step>
+
+**niri.** Add the binds to `~/.config/niri/config.kdl`.
 
 ```kdl
 binds {
@@ -136,7 +289,15 @@ binds {
 }
 ```
 
-On macOS, bind the command in Shortcuts or your launcher. Inside an `.app` bundle the CLI starts the app through `/usr/bin/open -g` with `--hidden` so audio permissions stay with Neutrafi, not the terminal.
+</Step>
+
+<Step>
+
+**macOS.** Bind the command in Shortcuts or your launcher. Inside an `.app` bundle the CLI starts the app through `/usr/bin/open -g` with `--hidden` so audio permissions stay with Neutrafi, not the terminal.
+
+</Step>
+
+</Steps>
 
 ## Offline tools
 
