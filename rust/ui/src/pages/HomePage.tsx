@@ -7,6 +7,7 @@ import { headroomDetail } from '@/components/headroomDetail'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { VolumeKnob } from '@/components/VolumeKnob'
 import { useCorrection } from '@/hooks/useCorrection'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useMasterVolume } from '@/hooks/useMasterVolume'
 import * as api from '@/lib/api'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
@@ -115,6 +116,7 @@ export function HomePage({
   onTabChange,
 }: HomePageProps) {
   const { bypassed } = useCorrection()
+  const canMeasure = useHostPermissions()?.liveCorrection !== false
 
   const correctedPoints = useMemo(
     () => appliedResponse(settings, correction?.settings ?? null),
@@ -253,6 +255,7 @@ export function HomePage({
               </p>
               <Button
                 className="shrink-0"
+                disabled={!canMeasure}
                 onClick={() =>
                   navigateTo('calibrate', undefined, calibrateActionPath(room !== null))
                 }
@@ -260,6 +263,11 @@ export function HomePage({
                 Verify now
               </Button>
             </div>
+            {!canMeasure && (
+              <p className="mt-2 text-[11px] leading-4 text-[var(--nf-color-text-tertiary)]">
+                Room measurement needs macOS 14.2 or newer in this build.
+              </p>
+            )}
           </section>
         </div>
 
@@ -351,6 +359,7 @@ export function ReMeasureNotice({
   profile: Profile | null
   onMeasureAgain: () => void
 }) {
+  const canMeasure = useHostPermissions()?.liveCorrection !== false
   const [dismissed, setDismissed] = useState(false)
   const [reminderMonths] = useReminderMonths()
   const measuredAt = profile ? measuredAtFromProfile(profile) : null
@@ -368,7 +377,7 @@ export function ReMeasureNotice({
       <p className="min-w-0 flex-1 text-[12px] leading-[18px]">
         {`It has been ${monthsText(wholeMonthsBetween(measuredAt, now))} since you measured ${profile.name}. Rooms and speakers drift.`}
       </p>
-      <Button size="sm" onClick={onMeasureAgain}>
+      <Button size="sm" disabled={!canMeasure} onClick={onMeasureAgain}>
         Measure again
       </Button>
       <Button
