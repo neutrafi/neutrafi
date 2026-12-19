@@ -1,0 +1,261 @@
+//! The sample-rate-specific EQ chain: stages, the engine and its processing.
+
+use crate::biquad::{finalize_sample, BiquadCoeffs, BiquadState};
+use crate::{Channel, EqError, FilterKind, GlobalEq, GRAPHIC_FREQUENCIES_HZ, MAX_CHANNELS};
+
+#[derive(Clone, Debug)]
+struct Stage {
+    coeffs: BiquadCoeffs,
+    channel: Channel,
+    states: Vec<BiquadState>,
+}
+
+impl Stage {
+    fn new(
+        kind: FilterKind,
+        sample_rate: f32,
+        frequency_hz: f32,
+        gain_db: f32,
+        q: f32,
+        channel: Channel,
+        channels: usize,
+    ) -> Self {
+        Self {
+            coeffs: BiquadCoeffs::new(kind, sample_rate, frequency_hz, gain_db, q),
+            channel,
+            states: vec![BiquadState::default(); channels],
+        }
+    }
+}
+
+/// A constructed, sample-rate-specific EQ chain.
+///
+/// `process_interleaved` never allocates. Call `set_settings` from the control
+/// thread between audio callbacks (or publish a second engine to the audio
+/// thread) and keep the callback free of locks.
+#[derive(Clone, Debug)]
+pub struct EqEngine {
+    pub(crate) sample_rate: f32,
+    channels: usize,
+    settings: GlobalEq,
+    preamp_linear: f64,
+    stages: Vec<Stage>,
+    clipped_samples: u64,
+}
+
+impl EqEngine {
+    pub fn new(sample_rate: u32, channels: usize, settings: GlobalEq) -> Result<Self, EqError> {
+        if !(8_000..=384_000).contains(&sample_rate) {
+            return Err(EqError::InvalidSampleRate(sample_rate));
+        }
+        if channels == 0 || channels > MAX_CHANNELS {
+            return Err(EqError::InvalidChannels(channels));
+        }
+        settings.validate()?;
+        let mut engine = Self {
+            sample_rate: sample_rate as f32,
+            channels,
+            settings: settings.clone(),
+            preamp_linear: 1.0,
+            stages: Vec::new(),
+            clipped_samples: 0,
+        };
+        engine.rebuild();
+        Ok(engine)
+    }
+
+    pub fn sample_rate(&self) -> f32 {
+        self.sample_rate
+    }
+
+    pub fn channels(&self) -> usize {
+        self.channels
+    }
+
+    pub fn settings(&self) -> &GlobalEq {
+        &self.settings
+    }
+
+    pub fn clipped_samples(&self) -> u64 {
+        self.clipped_samples
+    }
+
+    pub fn stage_count(&self) -> usize {
+        self.stages.len()
+    }
+
+    pub fn set_settings(&mut self, settings: GlobalEq) -> Result<(), EqError> {
+        settings.validate()?;
+        self.settings = settings;
+        self.rebuild();
+        Ok(())
+    }
+
+    /// Take the filter memory of `old` so a freshly built engine can replace it
+    /// mid-stream without a click.
+    ///
+    /// State is only transferred when both engines have the same sample rate,
+    /// channel count and stage layout (same number of stages, each applying to
+    /// the same channels). Then the per-stage state vectors are swapped, which
+    /// moves pointers only and never allocates, so this is real-time safe.
+    /// Returns whether the state was adopted; on `false` the new engine keeps
+    /// its zeroed state (a reset).
+    pub fn adopt_state_from(&mut self, old: &mut EqEngine) -> bool {
+        if self.sample_rate != old.sample_rate
+            || self.channels != old.channels
+            || self.stages.len() != old.stages.len()
+            || self
+                .stages
+                .iter()
+                .zip(&old.stages)
+                .any(|(a, b)| a.channel != b.channel)
+        {
+            return false;
+        }
+        for (a, b) in self.stages.iter_mut().zip(old.stages.iter_mut()) {
+            std::mem::swap(&mut a.states, &mut b.states);
+        }
+        self.clipped_samples = old.clipped_samples;
+        true
+    }
+
+    fn rebuild(&mut self) {
+        let mut stages = Vec::new();
+        if self.settings.enabled {
+            self.preamp_linear = 10.0_f64.powf(f64::from(self.settings.preamp_db) / 20.0);
+            if self.settings.graphic.enabled {
+                for (index, gain) in self.settings.graphic.bands_db.iter().enumerate() {
+                    if gain.abs() < 0.0001 {
+                        continue;
+                    }
+                    stages.push(Stage::new(
+                        FilterKind::Peaking,
+                        self.sample_rate,
+                        GRAPHIC_FREQUENCIES_HZ[index],
+                        *gain,
+                        1.0,
+                        Channel::Both,
+                        self.channels,
+                    ));
+                }
+            }
+            if self.settings.parametric.enabled {
+                for band in &self.settings.parametric.bands {
+                    if !band.enabled {
+                        continue;
+                    }
+                    if band.kind.uses_gain() && band.gain_db.abs() < 0.0001 {
+                        continue;
+                    }
+                    stages.push(Stage::new(
+                        band.kind,
+                        self.sample_rate,
+                        band.frequency_hz,
+                        band.gain_db,
+                        band.q,
+                        band.channel,
+                        self.channels,
+                    ));
+                }
+            }
+        } else {
+            self.preamp_linear = 1.0;
+        }
+        self.stages = stages;
+    }
+
+    /// Process interleaved f32 samples in place. A hard safety clip at ±1.0
+    /// prevents invalid output if the user boosts without headroom; the UI
+    /// should use `suggested_preamp_db` to avoid relying on it.
+    pub fn process_interleaved(&mut self, samples: &mut [f32]) -> Result<(), EqError> {
+        if !samples.len().is_multiple_of(self.channels) {
+            return Err(EqError::InvalidBufferLength {
+                len: samples.len(),
+                channels: self.channels,
+            });
+        }
+        if !self.settings.enabled || self.stages.is_empty() {
+            if self.settings.enabled && self.preamp_linear != 1.0 {
+                for sample in samples.iter_mut() {
+                    let value = finalize_sample(f64::from(*sample) * self.preamp_linear);
+                    *sample = value;
+                }
+            }
+            return Ok(());
+        }
+
+        for frame in samples.chunks_exact_mut(self.channels) {
+            for (channel_index, sample) in frame.iter_mut().enumerate() {
+                let input = f64::from(*sample);
+                let mut value = if input.is_finite() && !input.is_subnormal() {
+                    input
+                } else {
+                    0.0
+                };
+                value *= self.preamp_linear;
+                for stage in &mut self.stages {
+                    if stage.channel.applies_to(channel_index) {
+                        value = stage.states[channel_index].process(value, &stage.coeffs);
+                    }
+                }
+                if !value.is_finite() {
+                    value = 0.0;
+                }
+                if value > 1.0 {
+                    value = 1.0;
+                    self.clipped_samples = self.clipped_samples.saturating_add(1);
+                } else if value < -1.0 {
+                    value = -1.0;
+                    self.clipped_samples = self.clipped_samples.saturating_add(1);
+                }
+                let out = finalize_sample(value);
+                *sample = out;
+            }
+        }
+        Ok(())
+    }
+
+    /// Combined magnitude response in dB, including preamp.
+    pub fn response_db(&self, frequency_hz: f32) -> f32 {
+        if !self.settings.enabled {
+            return 0.0;
+        }
+        let mut total = if self.preamp_linear > 0.0 {
+            (20.0 * self.preamp_linear.log10()) as f32
+        } else {
+            -120.0
+        };
+        for stage in &self.stages {
+            total += stage.coeffs.response_db(frequency_hz, self.sample_rate);
+        }
+        total
+    }
+
+    /// Response in dB for one channel: the preamp and the stages that play on
+    /// that channel. The per-channel counterpart of `response_db`, used by the
+    /// automatic headroom search. Control-thread only; `process_interleaved`
+    /// never calls it.
+    pub fn channel_response_db(&self, channel: usize, frequency_hz: f32) -> f32 {
+        if !self.settings.enabled {
+            return 0.0;
+        }
+        let mut total = if self.preamp_linear > 0.0 {
+            (20.0 * self.preamp_linear.log10()) as f32
+        } else {
+            -120.0
+        };
+        for stage in &self.stages {
+            if stage.channel.applies_to(channel) {
+                total += stage.coeffs.response_db(frequency_hz, self.sample_rate);
+            }
+        }
+        total
+    }
+
+    pub fn response_curve(&self, frequencies_hz: &[f32]) -> Vec<f32> {
+        frequencies_hz
+            .iter()
+            .map(|f| self.response_db(*f))
+            .collect()
+    }
+}
