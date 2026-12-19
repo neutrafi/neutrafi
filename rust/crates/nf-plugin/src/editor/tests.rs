@@ -56,6 +56,7 @@ pub(super) fn test_state() -> (EditorState, ProfileCommandReceiver) {
             meter_r: 0.0,
             held_bypass: false,
             previous_bypass: false,
+            bypass_hold: HoldBypass::default(),
             show_appearance: false,
             show_systemwide_help: false,
             target_mode_ui: appearance_target_mode,
@@ -406,6 +407,7 @@ pub(super) struct RasterTexture {
 }
 
 mod appearance;
+mod bypass;
 mod controls;
 mod draw;
 mod footer;

@@ -20,6 +20,7 @@ pub struct EditorState {
     pub(super) meter_r: f32,
     pub(super) held_bypass: bool,
     pub(super) previous_bypass: bool,
+    pub(super) bypass_hold: HoldBypass,
     pub(super) show_appearance: bool,
     pub(super) show_systemwide_help: bool,
     /// Last target mode drawn by the editor. Kept in the UI state so the

@@ -77,6 +77,7 @@ pub fn create_editor(
         meter_r: 0.0,
         held_bypass: false,
         previous_bypass: false,
+        bypass_hold: HoldBypass::default(),
         show_appearance: false,
         show_systemwide_help: false,
         target_mode_ui: params_target_mode,
@@ -130,6 +131,7 @@ fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(font_definitions());
 }
 mod appearance;
+mod bypass;
 mod controls;
 mod footer;
 mod graph;
@@ -138,6 +140,7 @@ mod state;
 mod widgets;
 
 use appearance::*;
+use bypass::*;
 use controls::*;
 use footer::*;
 use graph::*;

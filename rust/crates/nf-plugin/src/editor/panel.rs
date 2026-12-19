@@ -105,7 +105,7 @@ pub(super) fn draw_panel_contents(
             theme,
             NoticeKind::Warning,
             "Systemwide correction is also active",
-            "You are hearing two corrections. Turn one off; the plugin is never silently bypassed.",
+            "You are hearing two corrections. Turn one off. Correction stays on unless you bypass it.",
             Some("Disable systemwide"),
         )
     {
@@ -317,8 +317,7 @@ pub(super) fn draw_header(
                 }
                 if compact {
                     ui.label(
-                        RichText::new("CORR")
-                            .monospace()
+                        RichText::new("Correction")
                             .size(9.0)
                             .color(theme.text_secondary),
                     );
@@ -361,18 +360,7 @@ pub(super) fn draw_header(
                     );
                 }
                 let hold = hold.on_hover_text("Hold to hear the sound without correction");
-                if hold.is_pointer_button_down_on() && !state.held_bypass {
-                    state.held_bypass = true;
-                    state.previous_bypass = state.params.bypass.value();
-                    setter.begin_set_parameter(&state.params.bypass);
-                    setter.set_parameter(&state.params.bypass, true);
-                    setter.end_set_parameter(&state.params.bypass);
-                } else if state.held_bypass && !hold.is_pointer_button_down_on() {
-                    setter.begin_set_parameter(&state.params.bypass);
-                    setter.set_parameter(&state.params.bypass, state.previous_bypass);
-                    setter.end_set_parameter(&state.params.bypass);
-                    state.held_bypass = false;
-                }
+                drive_hold_bypass(ui, state, setter, &hold);
             });
         },
     );
