@@ -244,7 +244,29 @@ describe('WindowControls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Maximize' }))
     expect(windowApiMock.toggleMaximize).toHaveBeenCalledTimes(1)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide to tray' }))
     expect(windowApiMock.close).toHaveBeenCalledTimes(1)
     expect(getCurrentWindow).toHaveBeenCalled()
+  })
+
+  it('explains the tray once before Close hides the window, then hides at once', async () => {
+    window.localStorage.clear()
+    await renderControls()
+    const close = await screen.findByRole('button', { name: 'Close' })
+    expect(close).toHaveAttribute('title', 'Close keeps Neutrafi running in the tray')
+
+    fireEvent.click(close)
+    expect(screen.getByRole('dialog')).toHaveTextContent('Neutrafi keeps running in the tray')
+    expect(windowApiMock.close).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(windowApiMock.close).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide to tray' }))
+    expect(windowApiMock.close).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(windowApiMock.close).toHaveBeenCalledTimes(2)
   })
 })

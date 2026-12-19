@@ -11,10 +11,22 @@ import {
   type WindowChromeState,
 } from '@/lib/windowChrome'
 import { getWindowChromeState, subscribeWindowChrome } from '@/lib/windowChromeApi'
+import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
+import { Button } from '@/components/ui/button'
+import { readPref, writePref } from '@/lib/uiPrefs'
+
+/** Set once the person has seen the notice that Close keeps Neutrafi in the tray. */
+export const TRAY_NOTICE_KEY = 'neutrafi.trayNotice.v1'
 
 function labelFor(kind: WindowButtonId, maximized: boolean): string {
   if (kind === 'maximize') return maximized ? 'Restore' : 'Maximize'
   return kind === 'minimize' ? 'Minimize' : 'Close'
+}
+
+/** Hover text: Close hides to the tray, it does not quit. */
+function titleFor(kind: WindowButtonId, maximized: boolean): string {
+  if (kind === 'close') return 'Close keeps Neutrafi running in the tray'
+  return labelFor(kind, maximized)
 }
 
 function Glyph({ kind, maximized }: { kind: WindowButtonId; maximized: boolean }) {
@@ -76,6 +88,7 @@ export function WindowControls() {
   const [focused, setFocused] = useState(true)
   const [snapState, setSnapState] = useState<'idle' | 'hover' | 'pressed'>('idle')
   const maximizeRef = useRef<HTMLButtonElement | null>(null)
+  const [trayNoticeOpen, setTrayNoticeOpen] = useState(false)
   const chrome = isTauri ? tauriChrome : preview
   const snapActive =
     isTauri &&
@@ -248,8 +261,15 @@ export function WindowControls() {
         .catch(() => {})
       return
     }
-    // A close request: tray/mod.rs decides to hide the main window to the tray.
-    void windowApi.close()
+    // Close hides to the tray (tray/mod.rs); the first time, say so first.
+    if (readPref<boolean>(TRAY_NOTICE_KEY, false)) hideToTray()
+    else setTrayNoticeOpen(true)
+  }
+
+  const hideToTray = () => {
+    writePref(TRAY_NOTICE_KEY, true)
+    setTrayNoticeOpen(false)
+    void getCurrentWindow().close()
   }
 
   const renderSide = (side: 'left' | 'right', buttons: WindowButtonId[]) => (
@@ -265,7 +285,7 @@ export function WindowControls() {
             data-window-control={kind}
             data-snap={kind === 'maximize' && snapActive ? snapState : undefined}
             aria-label={label}
-            title={label}
+            title={titleFor(kind, maximized)}
             tabIndex={-1}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => act(kind)}
@@ -278,14 +298,38 @@ export function WindowControls() {
   )
 
   return (
-    <div
-      className="nf-window-controls"
-      data-frame={frame}
-      data-window-focused={focused ? 'true' : 'false'}
-      data-window-maximized={maximized ? 'true' : 'false'}
-    >
-      {chrome.left.length > 0 && renderSide('left', chrome.left)}
-      {chrome.right.length > 0 && renderSide('right', chrome.right)}
-    </div>
+    <>
+      <div
+        className="nf-window-controls"
+        data-frame={frame}
+        data-window-focused={focused ? 'true' : 'false'}
+        data-window-maximized={maximized ? 'true' : 'false'}
+      >
+        {chrome.left.length > 0 && renderSide('left', chrome.left)}
+        {chrome.right.length > 0 && renderSide('right', chrome.right)}
+      </div>
+      {trayNoticeOpen && (
+        <AccessibleDialog
+          title="Neutrafi keeps running in the tray"
+          description="Closing the window hides Neutrafi to the system tray."
+          onClose={() => setTrayNoticeOpen(false)}
+          testId="tray-notice"
+          widthClass="max-w-[440px]"
+          closeLabel="Close tray notice"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setTrayNoticeOpen(false)}>
+                Cancel
+              </Button>
+              <Button onClick={hideToTray}>Hide to tray</Button>
+            </>
+          }
+        >
+          <p className="text-[12px] leading-[18px] text-[var(--nf-color-text-secondary)]">
+            Neutrafi keeps running in the tray. Quit is in the tray menu.
+          </p>
+        </AccessibleDialog>
+      )}
+    </>
   )
 }
