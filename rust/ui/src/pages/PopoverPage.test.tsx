@@ -1,19 +1,17 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
-import * as api from '@/lib/api'
 import type { AppsState } from '@/lib/appsApi'
 import { defaultBand, defaultSettings } from '@/lib/eq'
-import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
+import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
 import type { GlobalEq } from '@/types'
 import {
   PopoverPage,
   appsActive,
+  eqActive,
   litStages,
-  outputLine,
   popoverStatus,
   safeActive,
-  eqActive,
 } from './PopoverPage'
 
 const IDLE = { apps: false, correction: false, eq: false, safety: false }
@@ -51,33 +49,6 @@ describe('PopoverPage', () => {
   beforeEach(() => {
     resetMockBackend()
     resetOutputsMock()
-  })
-
-  it('renders the dense console: knob, correction, profile, output and Open Neutrafi', async () => {
-    render(<PopoverPage />)
-    const popover = screen.getByTestId('dense-popover')
-    expect(within(popover).getByRole('slider', { name: 'Master volume' })).toBeInTheDocument()
-    expect(await screen.findByRole('switch', { name: 'Correction' })).toBeInTheDocument()
-    expect(screen.getByTestId('bypass-button')).toHaveTextContent('Hold to bypass')
-    expect(screen.getByRole('button', { name: 'Open Neutrafi' })).toBeInTheDocument()
-    expect(await screen.findByTestId('popover-output')).toHaveTextContent('Main Output')
-    expect(screen.getByTestId('profile-chip')).toHaveTextContent('Studio room')
-    // Processing is idle in the mock backend.
-    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
-    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'warning')
-  })
-
-  it('switching profile from the chip activates it in the backend', async () => {
-    render(<PopoverPage />)
-    const chip = await screen.findByTestId('profile-chip')
-    await waitFor(() => expect(chip).toHaveTextContent('Studio room'))
-    fireEvent.click(chip)
-    const list = await api.profileList()
-    const other = list.profiles.find((profile) => profile.id !== list.activeId)
-    expect(other).toBeDefined()
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: new RegExp(other!.name) }))
-    await waitFor(async () => expect((await api.profileList()).activeId).toBe(other!.id))
-    await waitFor(() => expect(chip).toHaveTextContent(other!.name))
   })
 
   it('maps processing and output state to the header status word', () => {
@@ -184,12 +155,6 @@ describe('PopoverPage', () => {
     expect(safeActive(-2.4)).toBe(true)
   })
 
-  it('names the volume path on the output line', () => {
-    expect(outputLine('Audient iD14', 'usb')).toBe('Audient iD14 · USB volume')
-    expect(outputLine('Studio Display', 'hardware')).toBe('Studio Display · hardware volume')
-    expect(outputLine('Main Output', 'software')).toBe('Main Output · software volume')
-  })
-
   it('keeps Open Neutrafi and Close reachable and shows the correction state', async () => {
     render(<PopoverPage />)
     expect(screen.getByRole('button', { name: 'Close popover' })).toBeInTheDocument()
@@ -203,33 +168,43 @@ describe('PopoverPage', () => {
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
   })
 
-  it('says Stopped, not Correction on, after a correction fault, with the reason and a restart', async () => {
-    mockSetCorrectionFault(true)
+  it('keeps the header status and the footer buttons on every tab', async () => {
     render(<PopoverPage />)
-    fireEvent.click(await screen.findByTestId('audio-start'))
-    const status = screen.getByTestId('correction-status')
-    await waitFor(() => expect(status).toHaveTextContent(/Stopped/))
-    expect(status).not.toHaveTextContent(/Correction on/)
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Correction stopped after an internal error',
-    )
-    expect(screen.getByTestId('correction-restart')).toHaveTextContent('Restart correction')
+    expect(screen.getByRole('button', { name: 'Open Neutrafi' })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running'))
+    expect(screen.getByTestId('status-badge')).toHaveAttribute('data-tone', 'warning')
+    fireEvent.click(screen.getByRole('tab', { name: 'Device' }))
+    expect(screen.getByRole('button', { name: 'Open Neutrafi' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
+    expect(screen.getByTestId('status-badge')).toHaveTextContent('Not running')
   })
 
-  it('says why Bypass is unavailable while Correction is off', async () => {
+  it('switches tabs with the arrow, Home and End keys, like the app tabs', () => {
     render(<PopoverPage />)
-    const toggle = await screen.findByRole('switch', { name: 'Correction' })
-    if (toggle.getAttribute('aria-checked') === 'true') fireEvent.click(toggle)
-    await waitFor(() => expect(screen.getByTestId('bypass-button')).toBeDisabled())
-    expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
-  })
+    const sound = screen.getByRole('tab', { name: 'Sound' })
+    expect(sound).toHaveAttribute('aria-selected', 'true')
+    expect(sound).toHaveAttribute('tabindex', '0')
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'popover-tab-sound')
 
-  it('Measure opens the measurement directly when no room profile is saved', async () => {
-    window.localStorage.removeItem('neutrafi.survey.room-profile.v1')
-    window.history.replaceState(null, '', '/popover')
-    render(<PopoverPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Measure' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/calibrate/survey'))
-    expect(window.location.search).toBe('?mode=new')
+    fireEvent.keyDown(sound, { key: 'ArrowRight' })
+    const apps = screen.getByRole('tab', { name: 'Apps' })
+    expect(apps).toHaveAttribute('aria-selected', 'true')
+    expect(apps).toHaveFocus()
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', 'popover-tab-apps')
+
+    fireEvent.keyDown(apps, { key: 'ArrowDown' })
+    const device = screen.getByRole('tab', { name: 'Device' })
+    expect(device).toHaveAttribute('aria-selected', 'true')
+    expect(device).toHaveFocus()
+
+    // The last tab wraps to the first with the right arrow.
+    fireEvent.keyDown(device, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: 'Sound' })).toHaveAttribute('aria-selected', 'true')
+
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Sound' }), { key: 'End' })
+    expect(screen.getByRole('tab', { name: 'Device' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Device' }), { key: 'Home' })
+    expect(screen.getByRole('tab', { name: 'Sound' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByTestId('dense-popover')).toBeInTheDocument()
   })
 })

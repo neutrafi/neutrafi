@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetMockBackend } from '@/lib/mock'
 import { resetOutputsMock } from '@/lib/outputsApi'
-import { PopoverPage } from './PopoverPage'
+import { PopoverPage } from '../PopoverPage'
 
 vi.mock('@/popover/trayApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/popover/trayApi')>()),
