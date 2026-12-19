@@ -7,6 +7,7 @@ test('Hardware check runs its quiet checks and exports a local report in the bro
   await page.getByRole('button', { name: 'Diagnostics' }).click()
 
   await expect(page.getByRole('heading', { name: 'Hardware check' })).toBeVisible()
+  await expect(page.getByTestId('dropouts-underruns')).toHaveText('0')
 
   const devices = page.getByTestId('check-devices')
   await devices.getByRole('button', { name: 'Run' }).click()
