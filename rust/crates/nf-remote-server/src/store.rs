@@ -261,3 +261,6 @@ pub enum StoreError {
     #[error("paired-device store lock poisoned")]
     Poisoned,
 }
+
+#[cfg(test)]
+mod tests;
