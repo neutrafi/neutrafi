@@ -47,6 +47,7 @@ function SignalStrip({
 }) {
   return (
     <div
+      role="group"
       className="mt-5 flex h-7 items-center gap-2 overflow-x-auto px-1"
       aria-label={`Signal path: ${SIGNAL_STAGES.join(' to ')}`}
     >
@@ -89,7 +90,7 @@ function SignalStrip({
       </ol>
       <ToastDock message={notice} className="ml-auto" />
       <span className="shrink-0 font-mono text-[12px] text-[var(--nf-color-text-secondary)]">
-        {(sampleRate / 1000).toFixed(0)} kHz · 24-bit
+        {(sampleRate / 1000).toFixed(0)} kHz
       </span>
     </div>
   )
