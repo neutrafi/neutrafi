@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
 import { clearStorage, storageUsage } from '@/lib/capturePersistence'
+import { OnlineSearchRow } from './OnlineSearchRow'
 import { Row, SettingsCard, SettingsPanel, messageOf } from './SettingsParts'
 
 export function PrivacyPanel() {
@@ -60,6 +61,10 @@ export function PrivacyPanel() {
           visible on the local network while Remote is on, and the local-network port opens at each
           start while Remote is on.
         </Row>
+      </SettingsCard>
+
+      <SettingsCard title="Online search">
+        <OnlineSearchRow />
       </SettingsCard>
 
       <SettingsCard title="Measurement data">

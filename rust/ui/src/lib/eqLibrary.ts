@@ -19,7 +19,7 @@ export interface ImportSource {
   /** File name, or null for pasted text. */
   name: string | null
   size: number
-  origin: 'dropped' | 'chosen' | 'pasted'
+  origin: 'dropped' | 'chosen' | 'pasted' | 'online'
 }
 
 /** What the user chose in the import sheet; nothing is applied before Apply. */

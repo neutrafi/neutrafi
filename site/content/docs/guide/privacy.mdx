@@ -92,6 +92,36 @@ On Linux this build has no live Correction and no room measurement, so there is 
 
 </Steps>
 
+## Search online for headphone EQ files (off)
+
+<Steps>
+
+<Step>
+
+**It is off, and no source is searched today.** Online headphone search is off by default. In <Ui>Settings</Ui> › <Ui>Privacy</Ui> the <Ui>Online headphone search</Ui> switch stays disabled, because no source has yet given permission to share its measurements. Until a source does, Neutrafi sends no request for headphone EQ files at all. File import works without it.
+
+</Step>
+
+<Step>
+
+**What a search would send.** Once a source is allowed and you turn the switch on, Neutrafi requests that source's headphone list when you search, and requests one EQ file when you import a result. These are plain web requests. The source sees your IP address and the time of the request. Neutrafi sends no profile, no audio, no measurement, no account and no device identifier. Your search text is matched on this computer and is not sent.
+
+</Step>
+
+<Step>
+
+**What is kept.** A fetched list or file is kept in the app cache folder for 7 days, and used when you are offline. Clearing the app cache removes it. Nothing you import is uploaded.
+
+</Step>
+
+<Step>
+
+**Turn it off.** Switch <Ui>Online headphone search</Ui> off in <Ui>Settings</Ui> › <Ui>Privacy</Ui>, or set `online_search = false` in the `[eq]` table of `config.toml`. Searching then stops at once.
+
+</Step>
+
+</Steps>
+
 ## Keep the phone on the local network only
 
 <Steps>

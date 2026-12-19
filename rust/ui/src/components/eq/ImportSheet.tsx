@@ -12,6 +12,7 @@ import type { ImportChoice, ImportSource, ImportTarget } from '@/lib/eqLibrary'
 import { formatDb, responsePoints, suggestedPreamp, usesGain } from '@/lib/eq'
 import { cn } from '@/lib/utils'
 import { FILTER_TYPES, type EqImport } from '@/types'
+import { OnlineSearch } from './OnlineSearch'
 
 interface ImportSheetProps {
   /** A file dropped on the EQ tab opens the sheet straight on its preview. */
@@ -182,8 +183,16 @@ export function ImportSheet({ initial, onClose, onImport }: ImportSheetProps) {
       />
 
       {status.kind === 'idle' && !pasting && (
+        <OnlineSearch
+          onChoose={(text, name) =>
+            preview({ text, name, size: new TextEncoder().encode(text).length, origin: 'online' })
+          }
+        />
+      )}
+
+      {status.kind === 'idle' && !pasting && (
         <div
-          className="flex flex-col items-center gap-1.5 rounded-card border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--nf-color-text-primary)_25%,transparent)] bg-[var(--nf-ink-tint)] px-6 py-10 text-center"
+          className="mt-4 flex flex-col items-center gap-1.5 rounded-card border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--nf-color-text-primary)_25%,transparent)] bg-[var(--nf-ink-tint)] px-6 py-10 text-center"
           onDragOver={(event) => event.preventDefault()}
           onDrop={onDrop}
         >
