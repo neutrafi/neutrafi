@@ -15,12 +15,15 @@ function readJson<T>(key: string): T | null {
   }
 }
 
-export function writeJson(key: string, value: unknown): void {
-  if (typeof window === 'undefined') return
+/** Returns false when the write failed, so a save is never reported as done when it was not. */
+export function writeJson(key: string, value: unknown): boolean {
+  if (typeof window === 'undefined') return true
   try {
     window.localStorage.setItem(key, JSON.stringify(value))
+    return true
   } catch {
-    /* a disabled store never breaks the survey */
+    // A disabled or full store must not break the survey; the caller shows the failed save.
+    return false
   }
 }
 
