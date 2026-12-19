@@ -1,0 +1,218 @@
+//! Panel: which status notices fit the window, the profile label the picker
+//! shows, and the header's text in compact and full layouts.
+
+use super::draw::drawn_texts;
+use super::*;
+use crate::profile::{ProfileMode, ProfileRuntimeState, ProfileSelection};
+
+const SYSTEMWIDE_TITLE: &str = "Systemwide correction is also active";
+const MISMATCH_TITLE: &str = "Sample-rate mismatch";
+const ERROR_TITLE: &str = "Profile load failed";
+
+fn snapshot_with(mutate: impl FnOnce(&mut EditorSnapshot)) -> EditorSnapshot {
+    let mut snapshot = EditorSnapshot::for_sample_rate(48_000);
+    snapshot.status.state = ProfileRuntimeState::Loaded;
+    mutate(&mut snapshot);
+    snapshot
+}
+
+fn panel_texts(
+    state: &mut EditorState,
+    snapshot: &EditorSnapshot,
+    width: f32,
+    height: f32,
+    compact: bool,
+) -> Vec<String> {
+    let dummy = DummyGui;
+    let setter = ParamSetter::new(&dummy);
+    let theme = Theme::resolve(state.appearance);
+    drawn_texts(width, height, |ui| {
+        draw_panel_contents(ui, state, &setter, snapshot, &theme, compact);
+    })
+}
+
+#[test]
+fn profile_label_names_the_source_the_panel_is_using() {
+    let cases: [(ProfileMode, Option<&str>, Option<&str>, &str); 7] = [
+        (
+            ProfileMode::StoredCorrection,
+            None,
+            None,
+            "Stored correction",
+        ),
+        (
+            ProfileMode::FollowActiveDesktop,
+            None,
+            None,
+            "Desktop active",
+        ),
+        (
+            ProfileMode::FollowActiveDesktop,
+            Some("Studio room"),
+            Some("studio-room"),
+            "Studio room",
+        ),
+        (ProfileMode::Fixed, None, None, "Select profile"),
+        (ProfileMode::Fixed, None, Some("studio-room"), "studio-room"),
+        (
+            ProfileMode::Fixed,
+            Some("Open-back headphones"),
+            Some("headphones"),
+            "Open-back headphones",
+        ),
+        (ProfileMode::Fixed, Some("Studio room"), None, "Studio room"),
+    ];
+    for (mode, name, id, expected) in cases {
+        let (state, _commands) = test_state();
+        let snapshot = snapshot_with(|snapshot| {
+            snapshot.status.selection = ProfileSelection {
+                mode,
+                profile_id: id.map(str::to_string),
+            };
+            snapshot.status.profile_name = name.map(str::to_string);
+            snapshot.status.profile_id = id.map(str::to_string);
+        });
+        assert_eq!(
+            current_profile_label(&state, &snapshot),
+            expected,
+            "{mode:?} {name:?} {id:?}"
+        );
+    }
+}
+
+#[test]
+fn notices_that_do_not_fit_the_window_are_dropped_in_priority_order() {
+    // (compact, load error, rate mismatch, systemwide) -> shown notices.
+    // A profile load error beats a double correction, which beats a rate
+    // mismatch. Compact keeps one notice; the full layout keeps two.
+    let cases = [
+        (true, true, true, true, vec![ERROR_TITLE]),
+        (true, false, true, true, vec![SYSTEMWIDE_TITLE]),
+        (true, false, true, false, vec![MISMATCH_TITLE]),
+        (true, true, false, true, vec![ERROR_TITLE]),
+        // The full layout drops the rate mismatch first, then keeps error and double.
+        (false, true, true, true, vec![ERROR_TITLE, SYSTEMWIDE_TITLE]),
+        (
+            false,
+            false,
+            true,
+            true,
+            vec![MISMATCH_TITLE, SYSTEMWIDE_TITLE],
+        ),
+        (false, true, true, false, vec![ERROR_TITLE, MISMATCH_TITLE]),
+        (false, false, false, false, vec![]),
+    ];
+    for (compact, error, mismatch, systemwide, shown) in cases {
+        let (mut state, _commands) = test_state();
+        let snapshot = snapshot_with(|snapshot| {
+            snapshot.status.state = if error {
+                ProfileRuntimeState::Error
+            } else {
+                ProfileRuntimeState::Loaded
+            };
+            snapshot.status.detail = "bad correction file".to_string();
+            snapshot.status.sample_rate_mismatch = mismatch;
+            snapshot.status.systemwide_correction = systemwide;
+        });
+        let (width, height) = if compact {
+            (600.0, 360.0)
+        } else {
+            (760.0, 480.0)
+        };
+        let texts = panel_texts(&mut state, &snapshot, width, height, compact);
+        for title in [ERROR_TITLE, SYSTEMWIDE_TITLE, MISMATCH_TITLE] {
+            assert_eq!(
+                texts.iter().any(|text| text == title),
+                shown.contains(&title),
+                "{title} with compact={compact} error={error} mismatch={mismatch} systemwide={systemwide}: {texts:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn double_correction_notice_offers_the_disable_action_and_the_error_shows_its_detail() {
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|snapshot| {
+        snapshot.status.systemwide_correction = true;
+    });
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(texts.iter().any(|text| text == "Disable systemwide"));
+
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|snapshot| {
+        snapshot.status.state = ProfileRuntimeState::Error;
+        snapshot.status.detail = "bad correction file".to_string();
+    });
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    assert!(texts.iter().any(|text| text == "bad correction file"));
+}
+
+#[test]
+fn mismatch_notice_names_both_rates_in_whole_kilohertz() {
+    let cases = [
+        (
+            Some(44_100),
+            48_000,
+            "Profile built at 44 kHz \u{00B7} host at 48 kHz.",
+        ),
+        (
+            None,
+            96_000,
+            "Profile built at 96 kHz \u{00B7} host at 96 kHz.",
+        ),
+    ];
+    for (designed, host, expected_start) in cases {
+        let (mut state, _commands) = test_state();
+        let snapshot = snapshot_with(|snapshot| {
+            snapshot.sample_rate = host;
+            snapshot.status.designed_sample_rate = designed;
+            snapshot.status.sample_rate_mismatch = true;
+        });
+        let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+        assert!(
+            texts.iter().any(|text| text.starts_with(expected_start)),
+            "{expected_start}: {texts:?}"
+        );
+    }
+}
+
+#[test]
+fn header_shows_the_brand_and_the_correction_state_in_full_layout() {
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|snapshot| {
+        snapshot.status.selection = ProfileSelection {
+            mode: ProfileMode::Fixed,
+            profile_id: Some("studio-room".to_string()),
+        };
+        snapshot.status.profile_name = Some("Studio room".to_string());
+        snapshot.status.profile_id = Some("studio-room".to_string());
+    });
+    let texts = panel_texts(&mut state, &snapshot, 760.0, 480.0, false);
+    for expected in [
+        "Neutrafi",
+        "Monitor Correction",
+        "Hold to bypass",
+        "Studio room",
+    ] {
+        assert!(texts.iter().any(|text| text == expected), "{expected}");
+    }
+    let correction = if state.params.correction_enabled.value() {
+        "Correction on"
+    } else {
+        "Correction off"
+    };
+    assert!(texts.iter().any(|text| text == correction), "{correction}");
+    assert!(texts.iter().any(|text| text == "0.0 ms \u{00B7} 48.0 k"));
+}
+
+#[test]
+fn header_shortens_to_the_correction_tag_in_compact_layout() {
+    let (mut state, _commands) = test_state();
+    let snapshot = snapshot_with(|_| {});
+    let texts = panel_texts(&mut state, &snapshot, 600.0, 360.0, true);
+    assert!(texts.iter().any(|text| text == "CORR"));
+    assert!(texts.iter().any(|text| text == "Hold to bypass"));
+    assert!(!texts.iter().any(|text| text == "Neutrafi"));
+    assert!(!texts.iter().any(|text| text == "Monitor Correction"));
+}

@@ -1,6 +1,7 @@
 //! Response graph: scale mapping, curve and mesh geometry, and the drawn
 //! labels of the whole graph, rendered through a headless egui context.
 
+use super::draw::drawn_texts;
 use super::*;
 
 fn scale(y_max: f32) -> GraphScale {
@@ -17,37 +18,12 @@ fn assert_near(actual: f32, expected: f32) {
     );
 }
 
-fn collect_texts(shape: &egui::Shape, out: &mut Vec<String>) {
-    match shape {
-        egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
-        egui::Shape::Vec(shapes) => {
-            for shape in shapes {
-                collect_texts(shape, out);
-            }
-        }
-        _ => {}
-    }
-}
-
 /// Draw the graph at 760x480 and return every text label it painted.
 fn rendered_labels(snapshot: &EditorSnapshot, compact: bool) -> Vec<String> {
     let theme = Theme::resolve(AppearanceSettings::default());
-    let ctx = egui::Context::default();
-    let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(760.0, 480.0))),
-        ..Default::default()
-    };
-    let output = ctx.run_ui(input, |ui| {
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ui, |ui| draw_graph(ui, snapshot, &theme, 240.0, compact));
-    });
-    let mut labels = Vec::new();
-    for clipped in &output.shapes {
-        collect_texts(&clipped.shape, &mut labels);
-    }
-    output.drop_without_applying_deltas();
-    labels
+    drawn_texts(760.0, 480.0, |ui| {
+        draw_graph(ui, snapshot, &theme, 240.0, compact)
+    })
 }
 
 /// Weight of everything painted on one layer so far: one per primitive, and one
