@@ -90,6 +90,7 @@ impl Driver for FakeDriver {
 }
 
 mod user_choice_cases;
+mod watcher_actions;
 mod watcher_cases;
 
 /// A service on a fake backend with the system's own switching done by hand.
