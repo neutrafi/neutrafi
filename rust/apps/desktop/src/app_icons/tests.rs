@@ -3,6 +3,8 @@ use super::*;
 use std::fs;
 use std::path::PathBuf;
 
+mod desktop_entry;
+
 pub(super) struct Fixture(PathBuf);
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
