@@ -2944,6 +2944,7 @@ dependencies = [
  "nf-target",
  "nf-test-support",
  "notify",
+ "reqwest",
  "rustls",
  "serde",
  "serde_json",
