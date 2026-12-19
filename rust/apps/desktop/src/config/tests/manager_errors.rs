@@ -14,16 +14,24 @@ pub(super) fn unreadable_config_path_reports_read_error() {
 }
 
 #[test]
-pub(super) fn file_in_place_of_parent_folder_reports_read_error_and_keeps_defaults() {
+pub(super) fn file_in_place_of_parent_folder_reports_io_error_and_keeps_defaults() {
     let temp = TempDir::new();
     // The parent is a file, so the config path cannot be read or created.
     let blocker = temp.path.join("blocker");
     fs::write(&blocker, "not a folder").unwrap();
     let path = blocker.join("config.toml");
     let snapshot = ConfigManager::open(path).snapshot();
-    let error = snapshot.error.expect("read error reported");
+    let error = snapshot.error.expect("io error reported");
     assert_eq!(error.code, "io");
-    assert!(error.message.starts_with("Could not read config file"));
+    // Windows reports the path as missing, so the app tries to create the file; Unix reports "not a directory".
+    let verb = if cfg!(windows) { "create" } else { "read" };
+    assert!(
+        error
+            .message
+            .starts_with(&format!("Could not {verb} config file")),
+        "{}",
+        error.message
+    );
     assert_eq!(snapshot.config, UserConfig::default());
     assert_eq!(fs::read_to_string(&blocker).unwrap(), "not a folder");
 }
