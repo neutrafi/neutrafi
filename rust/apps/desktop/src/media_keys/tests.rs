@@ -133,3 +133,42 @@ pub(super) fn mute_toggles_once_per_hold() {
         (true, Some(Action::ToggleMute))
     );
 }
+
+#[test]
+pub(super) fn repeats_use_the_middle_interval_after_400_ms_held() {
+    let mut keys = Keys::default();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    assert!(keys
+        .handle(press(Key::Down, false), false, at(0))
+        .1
+        .is_some());
+    // Between 0.4 s and 1.2 s held: one step per 120 ms.
+    assert!(keys
+        .handle(press(Key::Down, true), false, at(450))
+        .1
+        .is_some());
+    assert!(keys
+        .handle(press(Key::Down, true), false, at(500))
+        .1
+        .is_none());
+    assert_eq!(
+        keys.handle(press(Key::Down, true), false, at(570)).1,
+        Some(Action::Step(-STEP))
+    );
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+#[test]
+pub(super) fn linux_has_no_media_key_backend() {
+    assert_eq!(platform::NAME, "linux");
+    assert!(!platform::trusted(true));
+    assert!(!platform::active());
+    assert!(platform::start().is_none());
+    platform::stop();
+    let status = status();
+    assert_eq!(status.platform, "linux");
+    assert!(!status.trusted);
+    assert!(!status.active);
+    assert_eq!(status.enabled, ENABLED.load(Ordering::Relaxed));
+}
