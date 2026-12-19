@@ -1,0 +1,166 @@
+use super::{PhoneCommand, RemoteServer, ServerError};
+use crate::store::{format_unix_ms, now_unix_ms};
+use nf_remote_proto::{
+    CaptureRequest, Message, MessageBody, MicStreamRequest, PositionUpdate, RemoteView,
+    SampleEncoding, StreamPurpose,
+};
+use std::sync::atomic::Ordering;
+
+impl RemoteServer {
+    /// Send a fresh `state` to every authenticated phone. The desktop calls
+    /// this after a change that did not come from a phone command.
+    pub fn publish_state(&self) {
+        let mut state = self.inner.backend.state();
+        state.seq = self.next_seq();
+        if state.updated_at.is_none() {
+            state.updated_at = Some(format_unix_ms(now_unix_ms()));
+        }
+        let _ = self.inner.state_tx.send(state);
+    }
+
+    /// Ask the phone measuring `survey_id` to stream its mic (protocol v1.3).
+    /// Returns the stream number. The backend later hears `mic_stream_started`
+    /// or `mic_stream_ended` (for example `unsupported` when the phone did not
+    /// offer `mic_stream`, or `no_answer`).
+    pub fn request_mic_stream(
+        &self,
+        survey_id: &str,
+        purpose: StreamPurpose,
+        frame_samples: u32,
+        max_seconds: u32,
+    ) -> Result<u32, ServerError> {
+        if self.inner.survey_connections.load(Ordering::SeqCst) == 0 {
+            return Err(ServerError::MicStream(
+                "no phone has joined a survey".to_string(),
+            ));
+        }
+        let mut current_stream_no = self.inner.next_stream_no.load(Ordering::SeqCst);
+        let stream_no = loop {
+            let next = current_stream_no % 65_535 + 1;
+            match self.inner.next_stream_no.compare_exchange(
+                current_stream_no,
+                next,
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break next,
+                Err(actual) => current_stream_no = actual,
+            }
+        };
+        let request = Message::new(
+            "s-check",
+            MessageBody::MicStreamRequest(MicStreamRequest {
+                survey_id: survey_id.to_string(),
+                stream_no,
+                purpose,
+                sample_rate_hz: nf_remote_proto::MIC_STREAM_SAMPLE_RATE_HZ,
+                encoding: SampleEncoding::F32le,
+                frame_samples,
+                max_seconds,
+            }),
+        );
+        request
+            .validate()
+            .map_err(|error| ServerError::MicStream(error.to_string()))?;
+        let _ = self.inner.stream_tx.send(PhoneCommand::Start {
+            survey_id: survey_id.to_string(),
+            stream_no,
+            purpose,
+            frame_samples,
+            max_seconds,
+        });
+        Ok(stream_no)
+    }
+
+    /// Stop a mic stream the desktop asked for. The backend hears
+    /// `mic_stream_ended` with reason `stopped`.
+    pub fn stop_mic_stream(&self, survey_id: &str, stream_no: u32) {
+        let _ = self.inner.stream_tx.send(PhoneCommand::Stop {
+            survey_id: survey_id.to_string(),
+            stream_no,
+        });
+    }
+
+    /// Phone connections joined to a survey right now.
+    pub fn joined_phones(&self) -> u64 {
+        self.inner.survey_connections.load(Ordering::SeqCst)
+    }
+
+    /// Ask the phone joined to `request.survey_id` to record one capture.
+    ///
+    /// The desktop leads the survey: a phone never gets a `capture_request`
+    /// it did not ask for. Every phone, with or without `remote_actions`,
+    /// receives it, so an older phone can still tap to record.
+    pub fn request_capture(&self, request: CaptureRequest) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::CaptureRequest(request.clone()))
+            .validate()
+            .map_err(|error| ServerError::Capture(error.to_string()))?;
+        if self.joined_phones() == 0 {
+            return Err(ServerError::Capture(
+                "no phone has joined the survey".to_string(),
+            ));
+        }
+        self.inner
+            .stream_tx
+            .send(PhoneCommand::Capture(request))
+            .map(|_| ())
+            .map_err(|_| ServerError::Capture("no phone is connected".to_string()))
+    }
+
+    /// Tell the joined phone the desktop no longer wants `point_id`
+    /// (`error` with `capture_rejected`, §7.2).
+    pub fn cancel_capture(&self, survey_id: &str, point_id: &str) {
+        let _ = self.inner.stream_tx.send(PhoneCommand::CancelCapture {
+            survey_id: survey_id.to_string(),
+            point_id: point_id.to_string(),
+        });
+    }
+
+    /// Show `view` on the phone joined to its survey (protocol v1.3). Only
+    /// phones that offered `remote_actions` see it, at most 4 views a second;
+    /// a newer view replaces one not yet sent. For the same survey the
+    /// revision must increase.
+    pub fn publish_remote_view(&self, view: RemoteView) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::RemoteView(view.clone()))
+            .validate()
+            .map_err(|error| ServerError::RemoteView(error.to_string()))?;
+        let stale = self
+            .inner
+            .remote_view_tx
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| {
+                current.survey_id == view.survey_id && view.revision <= current.revision
+            });
+        if stale {
+            return Err(ServerError::RemoteView(
+                "revision must increase".to_string(),
+            ));
+        }
+        self.inner.remote_view_tx.send_replace(Some(view));
+        Ok(())
+    }
+
+    /// Stop showing a remote view, for example when the survey ends.
+    pub fn clear_remote_view(&self) {
+        self.inner.remote_view_tx.send_replace(None);
+    }
+
+    /// Send the live locating dot to the phone joined to its survey (protocol
+    /// v1.3). Only phones that offered `mic_stream` see it, at most 10 a
+    /// second; a newer position replaces one not yet sent. Positions guide
+    /// the user only.
+    pub fn publish_position(&self, update: PositionUpdate) -> Result<(), ServerError> {
+        Message::new("s-check", MessageBody::PositionUpdate(update.clone()))
+            .validate()
+            .map_err(|error| ServerError::Position(error.to_string()))?;
+        self.inner.position_tx.send_replace(Some(update));
+        Ok(())
+    }
+
+    /// Stop sending live positions, for example when tracking stops. Nothing
+    /// is sent to the phone for a clear.
+    pub fn clear_position(&self) {
+        self.inner.position_tx.send_replace(None);
+    }
+}
