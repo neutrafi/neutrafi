@@ -37,6 +37,9 @@ import {
 
 type AppsView = 'levels' | 'exclusions'
 
+const STEPPED_ASIDE_REASON =
+  'App controls are paused while Neutrafi is out of the audio path. Turn Correction on to use them.'
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -196,15 +199,18 @@ export function AppsPage() {
   const maxLevel = capability?.maxLevel ?? 100
   const perAppUnsupported = capability ? !capability.perAppVolume : false
   const duckingUnsupported = capability ? !capability.ducking : false
-  const levelsDisabled = permissionDenied || processingOff || perAppUnsupported
+  const steppedAside = state?.steppedAside === true
+  const levelsDisabled = permissionDenied || processingOff || perAppUnsupported || steppedAside
   const disabledReason = permissionDenied
     ? 'Per-app levels are paused until System Audio Recording is allowed.'
-    : processingOff
-      ? 'Correction is off. Saved levels apply when you turn it on.'
-      : perAppUnsupported
-        ? (capability?.detail ??
-          'Per-app gain is not available in this build. Apps are listed read-only.')
-        : null
+    : steppedAside
+      ? STEPPED_ASIDE_REASON
+      : processingOff
+        ? 'Correction is off. Saved levels apply when you turn it on.'
+        : perAppUnsupported
+          ? (capability?.detail ??
+            'Per-app gain is not available in this build. Apps are listed read-only.')
+          : null
 
   return (
     <div className="nf-page">
@@ -250,6 +256,12 @@ export function AppsPage() {
             Dismiss
           </button>
         </div>
+      )}
+
+      {steppedAside && (
+        <PlatformNote tone="warning" className="mt-3">
+          {STEPPED_ASIDE_REASON}
+        </PlatformNote>
       )}
 
       {permissionDenied && (
@@ -319,8 +331,14 @@ export function AppsPage() {
                 type="button"
                 size="sm"
                 onClick={openAdd}
-                disabled={permissionDenied || loading}
-                title={permissionDenied ? 'Allow System Audio Recording first' : undefined}
+                disabled={permissionDenied || loading || steppedAside}
+                title={
+                  permissionDenied
+                    ? 'Allow System Audio Recording first'
+                    : steppedAside
+                      ? STEPPED_ASIDE_REASON
+                      : undefined
+                }
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 Add app
@@ -348,7 +366,12 @@ export function AppsPage() {
                 body="Nothing is playing or pinned. Add an app when one needs its own level or mute."
                 icon={<Volume2 className="h-5 w-5" aria-hidden="true" />}
                 action={
-                  <Button type="button" size="sm" disabled={permissionDenied} onClick={openAdd}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={permissionDenied || steppedAside}
+                    onClick={openAdd}
+                  >
                     <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     Add app
                   </Button>

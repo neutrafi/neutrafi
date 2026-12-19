@@ -17,8 +17,10 @@ export function correctionStatusWord(
   bypassed: boolean,
   running: boolean,
   faulted = false,
+  steppedAside = false,
 ): string {
-  if (!enabled) return 'Correction off'
+  // shortcut: Bit-perfect needs the source rate, which no platform reports yet. Once it does, return Bit-perfect here when the device runs at that rate with volume at 100 %.
+  if (!enabled) return steppedAside ? 'Direct to device' : 'Correction off'
   if (!running) return 'Not running'
   if (faulted) return 'Stopped'
   return bypassed ? 'Bypassed' : 'Correction on'
@@ -53,6 +55,8 @@ export function CorrectionControls({
   const perms = useHostPermissions()
   const canRun = perms?.liveCorrection !== false
   const faulted = audio.correctionFaulted === true
+  const steppedAside = audio.steppedAside === true
+  const offWord = steppedAside ? 'Direct to device' : 'Correction off'
 
   const onSwitch = (next: boolean) => {
     setEnabled(next)
@@ -70,7 +74,7 @@ export function CorrectionControls({
     endBypass()
   }
 
-  const status = correctionStatusWord(enabled, bypassed, audio.running, faulted)
+  const status = correctionStatusWord(enabled, bypassed, audio.running, faulted, steppedAside)
   const pathIdle = enabled && !audio.running
 
   const statusLine = compact ? (
@@ -105,7 +109,7 @@ export function CorrectionControls({
       data-testid="correction-status"
     >
       {!enabled
-        ? 'Correction off'
+        ? offWord
         : !audio.running
           ? 'Not running'
           : faulted

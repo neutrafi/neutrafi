@@ -55,6 +55,8 @@ export interface AudioStatus {
   message: string
   /** A correction callback hit an internal error; audio passes through uncorrected. */
   correctionFaulted?: boolean
+  /** Bit-perfect when Correction is off: Neutrafi is out of the audio path (macOS). */
+  steppedAside?: boolean
 }
 
 export type ProfileKind = 'room' | 'headphone' | 'flat'

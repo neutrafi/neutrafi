@@ -11,6 +11,7 @@ import type {
 } from '../outputsApi'
 import type { FallbackPolicy } from '../outputsApi'
 import { getOutputFormat, setBitDepth, setBufferFrames } from './outputsFormat'
+import { loadMockConfig, saveMockConfig } from './mockConfig'
 import {
   changeSampleRate,
   deleteRoute,
@@ -245,6 +246,12 @@ export function seed(platform: Platform, scenario: OutputsScenario): OutputsStat
   }
 }
 
+/** The preview keeps the setting in its saved config; it never steps aside. */
+function setBitPerfectWhenOff(enabled: boolean): void {
+  const config = loadMockConfig()
+  saveMockConfig({ ...config, outputs: { ...config.outputs, bit_perfect_when_off: enabled } })
+}
+
 /** Command name to mock handler, merged into the browser mock's dispatch. */
 export const outputsCommands: Record<string, (args: Record<string, unknown>) => unknown> = {
   outputs_state: () => getOutputsState(),
@@ -255,6 +262,7 @@ export const outputsCommands: Record<string, (args: Record<string, unknown>) => 
   outputs_set_fallback: (args) => setFallback(args.policy as FallbackPolicy),
   outputs_set_priority: (args) => setPriority(args.priority as PriorityOutput[]),
   outputs_set_return_when_reappears: (args) => setReturnWhenReappears(Boolean(args.enabled)),
+  outputs_set_bit_perfect_when_off: (args) => setBitPerfectWhenOff(Boolean(args.enabled)),
   outputs_change_sample_rate: (args) => changeSampleRate(String(args.deviceId), Number(args.rate)),
   outputs_device_format: (args) => getOutputFormat(String(args.deviceId)),
   outputs_set_buffer_frames: (args) => setBufferFrames(String(args.deviceId), Number(args.frames)),

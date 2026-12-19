@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { useSystemAudio } from '@/hooks/useSystemAudio'
+import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
 import { getConfig, openConfigFile, subscribeConfigChanges } from '@/lib/configApi'
 import type { ConfigSnapshot } from '@/lib/configTypes'
 import { REMINDER_CHOICES, reminderLabel, useReminderMonths } from '@/lib/reminder'
@@ -53,6 +54,7 @@ export function GeneralPanel() {
           Choose your output, review permissions and decide how to correct your sound.
         </Row>
         <VolumeKeysRow />
+        <BitPerfectToggle />
         <LaunchAtLoginRow />
         <Row
           label="Re-measure reminder"

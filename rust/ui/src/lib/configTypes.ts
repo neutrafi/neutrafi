@@ -42,6 +42,8 @@ interface OutputsConfig {
   fallback: FallbackValue
   priority: PriorityOutput[]
   return_when_reappears: boolean
+  /** macOS: with Correction off, step aside so apps reach the output directly. */
+  bit_perfect_when_off: boolean
 }
 
 interface VolumeKeysConfig {
@@ -123,6 +125,7 @@ export function defaultUserConfig(): UserConfig {
       fallback: 'system',
       priority: [],
       return_when_reappears: false,
+      bit_perfect_when_off: false,
     },
     volume_keys: { enabled: true },
     remote: { enabled: false },

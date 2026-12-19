@@ -61,6 +61,8 @@ export interface AppsState {
   platform: Platform
   permission: AppsPermission
   processingEnabled: boolean
+  /** Bit-perfect when Correction is off: Neutrafi is out of the audio path. Absent in older mocks. */
+  steppedAside?: boolean
   duckingEnabled: boolean
   duckLevel: number
   apps: AppLevel[]

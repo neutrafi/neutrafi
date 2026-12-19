@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { CorrectionControls } from './CorrectionControls'
+import { CorrectionControls, correctionStatusWord } from './CorrectionControls'
 import { CorrectionProvider } from '@/hooks/useCorrection'
 import { mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
 
@@ -20,6 +20,14 @@ async function startAudio() {
   fireEvent.click(start)
   await waitFor(() => expect(screen.queryByTestId('audio-start')).not.toBeInTheDocument())
 }
+
+describe('correctionStatusWord', () => {
+  it('says Direct to device while stepped aside and Correction off', () => {
+    expect(correctionStatusWord(false, false, false, false, true)).toBe('Direct to device')
+    expect(correctionStatusWord(false, false, false)).toBe('Correction off')
+    expect(correctionStatusWord(true, false, true, false, true)).toBe('Correction on')
+  })
+})
 
 describe('CorrectionControls', () => {
   beforeEach(() => {

@@ -135,4 +135,27 @@ describe('AppsPage live reload and system mixer rows', () => {
       'Could not refresh the running apps: apps service stopped',
     )
   })
+
+  it('pauses app controls with one note while Neutrafi is out of the audio path', async () => {
+    vi.mocked(appsApi.getAppsState).mockResolvedValue({
+      ...state('mac', [chrome], false, 100),
+      steppedAside: true,
+    })
+    render(<AppsPage />)
+    const notes = await screen.findAllByRole('note')
+    const pausedNotes = notes.filter((note) =>
+      /App controls are paused/.test(note.textContent ?? ''),
+    )
+    expect(pausedNotes).toHaveLength(1)
+    expect(pausedNotes[0]).toHaveTextContent('Turn Correction on to use them.')
+    expect(screen.getByRole('slider', { name: 'Chrome level' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add app' })).toBeDisabled()
+  })
+
+  it('shows no stepped-aside note when Neutrafi is in the path', async () => {
+    vi.mocked(appsApi.getAppsState).mockResolvedValue(state('mac', [chrome], false, 100))
+    render(<AppsPage />)
+    expect(await screen.findByRole('slider', { name: 'Chrome level' })).not.toBeDisabled()
+    expect(screen.queryByText(/out of the audio path/)).not.toBeInTheDocument()
+  })
 })

@@ -377,7 +377,9 @@ function MainShell({
   const { snapshot } = eq
   const running = audio.audio.running
   const statusLabel = !enabled
-    ? 'Correction off'
+    ? audio.audio.steppedAside === true
+      ? 'Direct to device'
+      : 'Correction off'
     : !running
       ? 'Not running'
       : bypassed
