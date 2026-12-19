@@ -4,7 +4,7 @@ import {
   groupsNote,
   parseFrame,
   parsePlatform,
-  perAppCaptureMode,
+  perAppCaptureSummary,
   perAppNote,
   platformLabel,
   resolvePlatform,
@@ -62,9 +62,9 @@ describe('platform gating', () => {
   })
 
   it('describes per-app capture honestly per platform', () => {
-    expect(perAppCaptureMode('mac')).toBe('tap')
-    expect(perAppCaptureMode('win')).toBe('session')
-    expect(perAppCaptureMode('linux')).toBe('node')
+    expect(perAppCaptureSummary('mac')).toBe('Per-app levels are applied by a Core Audio tap.')
+    expect(perAppCaptureSummary('win')).toBe('Per-app levels use the Windows audio session volume.')
+    expect(perAppCaptureSummary('linux')).toBe('Per-app levels use the PipeWire node volume.')
     expect(perAppNote('mac')).toBeNull()
     expect(perAppNote('win')).toMatch(/session volume/i)
     expect(perAppNote('linux')).toMatch(/system-wide/i)

@@ -123,7 +123,7 @@ export function SoundPage({
           <section className="nf-card p-5" aria-labelledby="target-presets-title">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <p className="nf-eyebrow">Target curve</p>
+                <p className="nf-eyebrow">Target</p>
                 <h2
                   id="target-presets-title"
                   className="mt-1 flex items-center gap-2 text-[17px] font-semibold"

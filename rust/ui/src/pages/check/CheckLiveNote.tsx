@@ -19,7 +19,7 @@ export function CheckLiveNote({ live, active }: { live: boolean; active: boolean
           : 'Correction cannot run on this system yet, so checks are not heard.'
         : active
           ? 'Check active · you are hearing the override'
-          : 'Plain path · no check active'}
+          : 'No check active'}
     </p>
   )
 }

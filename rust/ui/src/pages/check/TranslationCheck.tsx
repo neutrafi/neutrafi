@@ -273,7 +273,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   }}
                   disabled={selection.length === 0}
                 >
-                  Match level
+                  Reset level
                 </Button>
                 {selection.length === 0 && (
                   <span
@@ -304,7 +304,7 @@ export function TranslationCheck({ onExit }: { onExit: () => void }) {
                   thumbLabel="Emulation level offset"
                 />
                 <p className="nf-meta mt-2 leading-4">
-                  0 dB is the automatic match. Match level returns here; the safety clip still
+                  0 dB is the automatic match. Reset level returns here; the safety clip still
                   limits any boost.
                 </p>
               </div>

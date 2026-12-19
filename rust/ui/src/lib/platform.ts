@@ -77,10 +77,11 @@ export function supportsGroups(platform: Platform): boolean {
   return platform === 'mac'
 }
 
-export function perAppCaptureMode(platform: Platform): 'tap' | 'session' | 'node' {
-  if (platform === 'mac') return 'tap'
-  if (platform === 'win') return 'session'
-  return 'node'
+/** One plain sentence on how this platform applies per-app levels. */
+export function perAppCaptureSummary(platform: Platform): string {
+  if (platform === 'mac') return 'Per-app levels are applied by a Core Audio tap.'
+  if (platform === 'win') return 'Per-app levels use the Windows audio session volume.'
+  return 'Per-app levels use the PipeWire node volume.'
 }
 
 export function perAppNote(platform: Platform): string | null {

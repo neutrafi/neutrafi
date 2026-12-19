@@ -529,7 +529,7 @@ function AppearancePanel() {
       </section>
 
       <section className="nf-card p-5" aria-labelledby="appearance-data-title">
-        <p className="nf-eyebrow">Data-viz</p>
+        <p className="nf-eyebrow">Charts</p>
         <h2 id="appearance-data-title" className="mt-1 text-[17px] font-semibold">
           Chart colours
         </h2>

@@ -28,7 +28,12 @@ import {
   type AppLevel,
   type AppsState,
 } from '@/lib/appsApi'
-import { perAppCaptureMode, perAppNote, resolvePlatform, supportsExclusions } from '@/lib/platform'
+import {
+  perAppCaptureSummary,
+  perAppNote,
+  resolvePlatform,
+  supportsExclusions,
+} from '@/lib/platform'
 
 type AppsView = 'levels' | 'exclusions'
 
@@ -395,7 +400,7 @@ export function AppsPage() {
                   : 'Ducking needs per-app peaks. The current tap does not expose them, so the control is disabled instead of pretending to lower other apps.'}
               </PlatformNote>
             )}
-            <p className="nf-meta px-1">Capture mode: {perAppCaptureMode(platform)}</p>
+            <p className="nf-meta px-1">{perAppCaptureSummary(platform)}</p>
           </div>
         </>
       )}
