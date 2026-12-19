@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { PlatformNote } from '@/components/apps/PlatformNote'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import * as diag from '@/lib/diagnosticsApi'
 import type { DropoutCount, DropoutStatus } from '@/lib/diagnosticsApi'
 
@@ -65,6 +66,8 @@ export function DropoutsCard() {
     }
   }, [])
 
+  // Core Audio is the macOS engine: only its overload wording applies there.
+  const macOS = useHostPermissions()?.platform === 'macos'
   const counts = status?.counts ?? null
   const total = counts ? counts.overloads + counts.underruns + counts.panics : 0
 
@@ -80,9 +83,10 @@ export function DropoutsCard() {
           Dropouts since launch
         </h3>
         <p className="mt-0.5 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
-          Overloads: Core Audio missed a processing deadline. Underruns: the audio callback ran
-          short of input and played silence. Panics: an audio callback failed and audio passed
-          through uncorrected. A line is written to the log once a minute when a count changes.
+          {macOS && 'Overloads: Core Audio missed a processing deadline. '}Underruns: the audio
+          callback ran short of input and played silence. Panics: an audio callback failed and audio
+          passed through uncorrected. A line is written to the log once a minute when a count
+          changes.
           {status ? launchedText(status.launchedAt) : ''}
         </p>
       </div>
