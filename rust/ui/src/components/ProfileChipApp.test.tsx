@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ProfileChip } from './ProfileChip'
 
@@ -15,5 +15,13 @@ describe('ProfileChip in the app', () => {
     expect(chip).toHaveTextContent('No profiles found')
     expect(chip).toBeDisabled()
     expect(screen.queryByText('Studio room')).toBeNull()
+  })
+
+  it('still offers Manage profiles from the main window chip when the list is empty', () => {
+    render(<ProfileChip activeId="" profiles={[]} onSelect={() => {}} manageWhenEmpty />)
+    const chip = screen.getByTestId('profile-chip')
+    expect(chip).toBeEnabled()
+    fireEvent.click(chip)
+    expect(screen.getByRole('menuitem', { name: 'Manage profiles…' })).toBeInTheDocument()
   })
 })

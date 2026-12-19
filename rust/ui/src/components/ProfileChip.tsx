@@ -17,6 +17,8 @@ interface ProfileChipProps {
   onSelect: (profile: ProfileSummary) => void
   className?: string
   compact?: boolean
+  /** The main window: with no profiles, the chip still opens Manage profiles to create or import one. */
+  manageWhenEmpty?: boolean
 }
 
 export function ProfileChip({
@@ -25,6 +27,7 @@ export function ProfileChip({
   onSelect,
   className,
   compact = false,
+  manageWhenEmpty = false,
 }: ProfileChipProps) {
   const [open, setOpen] = useState(false)
   const [managing, setManaging] = useState(false)
@@ -38,6 +41,7 @@ export function ProfileChip({
   const active = list.find((profile) => profile.id === activeId) ?? list[0]
   const shownId = active?.id ?? ''
   const empty = active === undefined
+  const chipDisabled = empty && !manageWhenEmpty
   // A summary carries no dates: the age comes from the profile document.
   const [age, setAge] = useState<{ id: string; label: string | null } | null>(null)
   const ageLabel = age && age.id === shownId ? age.label : null
@@ -108,7 +112,7 @@ export function ProfileChip({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        disabled={empty}
+        disabled={chipDisabled}
         onClick={() => setOpen((value) => !value)}
         className={cn(
           'nf-control inline-flex items-center gap-2 rounded-full text-left',
@@ -138,7 +142,7 @@ export function ProfileChip({
             </span>
           )}
         </span>
-        {!empty && (
+        {!chipDisabled && (
           <ChevronDown
             className={cn(
               'h-3.5 w-3.5 shrink-0 text-[var(--nf-color-text-tertiary)] transition-transform',
@@ -149,7 +153,7 @@ export function ProfileChip({
         )}
       </button>
 
-      {open && !empty && active && (
+      {open && !chipDisabled && (
         <div
           id={menuId}
           role="menu"
@@ -158,7 +162,7 @@ export function ProfileChip({
         >
           <p className="nf-eyebrow px-2.5 pb-1.5 pt-1">Profiles</p>
           {list.map((profile) => {
-            const selected = profile.id === active.id
+            const selected = profile.id === active?.id
             return (
               <button
                 key={profile.id}

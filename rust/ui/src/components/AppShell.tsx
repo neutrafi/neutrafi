@@ -158,7 +158,12 @@ export function AppShell({
               'nf-control nf-toolgroup col-start-3 flex shrink-0 items-center gap-1 justify-self-end rounded-full p-[3px]',
             )}
           >
-            <ProfileChip activeId={profile.id} profiles={profiles} onSelect={onProfileSelect} />
+            <ProfileChip
+              activeId={profile.id}
+              profiles={profiles}
+              onSelect={onProfileSelect}
+              manageWhenEmpty
+            />
             {checkLabel && (
               <span role="status" data-testid="check-badge">
                 <StatusBadge label={checkLabel} tone="measuring" className="h-8" />
