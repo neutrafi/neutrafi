@@ -18,6 +18,7 @@
 
 use crate::capture_store::{CaptureChannel, CaptureStore, NewCapture};
 use crate::device_commands;
+use crate::dropout_counters::{self, DropoutStatus};
 use crate::issue_link;
 use crate::logging;
 use crate::redact::Redactor;
@@ -1301,6 +1302,7 @@ pub struct Report {
     pub system: SystemInfo,
     pub overall: String,
     pub checks: Vec<ReportCheck>,
+    pub dropouts: DropoutStatus,
 }
 
 /// Keys that never reach a report: identifiers, pairing material and serials.
@@ -1378,6 +1380,18 @@ pub(crate) fn build_report(
         system,
         overall: overall_status(&statuses).to_string(),
         checks: rows,
+        dropouts: dropout_counters::status(),
+    }
+}
+
+/// One line for the report: the three counts, or why they are missing.
+fn dropouts_label(dropouts: &DropoutStatus) -> String {
+    match dropouts.counts {
+        Some(counts) => format!(
+            "{} overloads, {} underruns, {} panics",
+            counts.overloads, counts.underruns, counts.panics
+        ),
+        None => "not available on this platform".to_string(),
     }
 }
 
@@ -1406,7 +1420,11 @@ pub(crate) fn render_markdown(report: &Report) -> String {
         "- OS: {} {}, {}\n",
         report.system.platform, report.system.os_version, report.system.arch
     ));
-    out.push_str(&format!("- Overall: {}\n\n", report.overall));
+    out.push_str(&format!("- Overall: {}\n", report.overall));
+    out.push_str(&format!(
+        "- Audio dropouts since launch: {}\n\n",
+        dropouts_label(&report.dropouts)
+    ));
     out.push_str("Local report. Nothing was uploaded. The home folder appears as `~`.\n");
     if report.checks.is_empty() {
         out.push_str("\nNo hardware check was run before this report was saved.\n");
@@ -1717,6 +1735,7 @@ pub(crate) fn current_report(
         system: system_info(),
         overall: "notRun".to_string(),
         checks: Vec::new(),
+        dropouts: dropout_counters::status(),
     }
 }
 
@@ -1939,6 +1958,7 @@ mod tests {
             },
             overall: "notRun".to_string(),
             checks: Vec::new(),
+            dropouts: dropout_counters::status(),
         };
         let markdown = render_markdown(&report);
         assert!(markdown.starts_with("# Neutrafi report"));

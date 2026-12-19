@@ -163,6 +163,7 @@ mod tests {
             },
             overall: overall.to_string(),
             checks,
+            dropouts: crate::dropout_counters::status(),
         }
     }
 

@@ -11,6 +11,7 @@ mod correction_commands;
 mod crash;
 mod device_commands;
 mod diagnostics_commands;
+mod dropout_counters;
 mod eq_library_commands;
 mod glass;
 mod host_commands;
@@ -735,6 +736,7 @@ fn run_gui(hidden: bool) {
         .setup(move |app| {
             let config = config::install(app.handle());
             app.manage(config);
+            dropout_counters::start();
             if let Some(main) = app.get_webview_window("main") {
                 glass::apply(&main, glass::Glass::Main);
             }
@@ -960,6 +962,7 @@ fn run_gui(hidden: bool) {
             diagnostics_commands::diagnostics_export_report,
             diagnostics_commands::diagnostics_report_link,
             diagnostics_commands::diagnostics_pending_crash,
+            dropout_counters::diagnostics_dropouts,
             device_commands::outputs_state,
             device_commands::outputs_select_device,
             device_commands::outputs_set_default_profile,

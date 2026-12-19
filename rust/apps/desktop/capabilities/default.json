@@ -108,6 +108,7 @@
     "allow-diagnostics-export-report",
     "allow-diagnostics-report-link",
     "allow-diagnostics-pending-crash",
+    "allow-diagnostics-dropouts",
     "allow-outputs-state",
     "allow-outputs-select-device",
     "allow-outputs-set-default-profile",

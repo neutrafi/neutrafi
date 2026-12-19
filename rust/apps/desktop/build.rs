@@ -98,6 +98,7 @@ const APP_COMMANDS: &[&str] = &[
     "diagnostics_export_report",
     "diagnostics_report_link",
     "diagnostics_pending_crash",
+    "diagnostics_dropouts",
     "outputs_state",
     "outputs_select_device",
     "outputs_set_default_profile",
