@@ -195,15 +195,17 @@ export async function roomAnalyzeCaptures(input: RoomAnalyzeInput): Promise<Room
 /** Design an IIR correction from a cached analysis or explicit magnitude points. */
 export async function roomDesign(request: RoomDesignRequest): Promise<RoomDesignResult> {
   return call<RoomDesignResult>('room_design', {
-    analysisId: request.analysisId ?? null,
-    magnitude: request.magnitude ?? null,
-    target: request.target,
-    caps: request.caps ?? null,
-    correctLevel: request.correctLevel ?? false,
-    alignArrival: request.alignArrival ?? null,
-    roomTarget: request.roomTarget ?? null,
-    fitMagnitude: request.fitMagnitude ?? null,
-    channelSelection: request.channelSelection ?? null,
+    request: {
+      analysisId: request.analysisId ?? null,
+      magnitude: request.magnitude ?? null,
+      target: request.target,
+      caps: request.caps ?? null,
+      correctLevel: request.correctLevel ?? false,
+      alignArrival: request.alignArrival ?? null,
+      roomTarget: request.roomTarget ?? null,
+      fitMagnitude: request.fitMagnitude ?? null,
+      channelSelection: request.channelSelection ?? null,
+    },
   })
 }
 
@@ -215,13 +217,15 @@ function dispatchProfilesChanged(): void {
 /** Persist the room profile + IR sidecar and create/activate the nf-profile. */
 export async function roomSaveProfile(input: RoomSaveInput): Promise<RoomSaveResult> {
   const result = await call<RoomSaveResult>('room_save_profile', {
-    name: input.name,
-    analysis: input.analysis,
-    design: input.design,
-    mic: input.mic ?? null,
-    profileId: input.profileId ?? null,
-    activate: input.activate ?? null,
-    allowMissingIr: input.allowMissingIr ?? null,
+    request: {
+      name: input.name,
+      analysis: input.analysis,
+      design: input.design,
+      mic: input.mic ?? null,
+      profileId: input.profileId ?? null,
+      activate: input.activate ?? null,
+      allowMissingIr: input.allowMissingIr ?? null,
+    },
   })
   dispatchProfilesChanged()
   return result

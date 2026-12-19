@@ -3241,33 +3241,37 @@ pub fn room_release_survey(app: AppHandle, survey_id: String) -> Result<usize, R
         .map_err(|e| RoomCommandError::new("io", e.to_string()))
 }
 
+/// Arguments of `room_design`, sent by the UI as one `request` object.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomDesignCommand {
+    pub analysis_id: Option<String>,
+    pub magnitude: Option<Vec<RoomPoint>>,
+    pub target: TargetParams,
+    pub caps: Option<RoomCapsInput>,
+    pub correct_level: Option<bool>,
+    pub align_arrival: Option<bool>,
+    pub room_target: Option<RoomTargetSpec>,
+    pub fit_magnitude: Option<bool>,
+    pub channel_selection: Option<String>,
+}
+
 /// Design a peaking-IIR correction from a cached analysis or explicit points.
 /// `room_target` picks a room target card; without it the legacy `target` curve is used.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn room_design(
-    analysis_id: Option<String>,
-    magnitude: Option<Vec<RoomPoint>>,
-    target: TargetParams,
-    caps: Option<RoomCapsInput>,
-    correct_level: Option<bool>,
-    align_arrival: Option<bool>,
-    room_target: Option<RoomTargetSpec>,
-    fit_magnitude: Option<bool>,
-    channel_selection: Option<String>,
-) -> Result<RoomDesignResult, RoomCommandError> {
+pub async fn room_design(request: RoomDesignCommand) -> Result<RoomDesignResult, RoomCommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         design_blocking_with(
-            analysis_id,
-            magnitude,
+            request.analysis_id,
+            request.magnitude,
             DesignOptions {
-                target,
-                caps,
-                correct_level: correct_level.unwrap_or(false),
-                align_arrival,
-                room_target,
-                fit_magnitude: fit_magnitude.unwrap_or(false),
-                channel_selection,
+                target: request.target,
+                caps: request.caps,
+                correct_level: request.correct_level.unwrap_or(false),
+                align_arrival: request.align_arrival,
+                room_target: request.room_target,
+                fit_magnitude: request.fit_magnitude.unwrap_or(false),
+                channel_selection: request.channel_selection,
             },
         )
     })
@@ -3275,18 +3279,24 @@ pub async fn room_design(
     .map_err(|error| RoomCommandError::internal(format!("worker failed: {error}")))?
 }
 
+/// Arguments of `room_save_profile`, sent by the UI as one `request` object.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomSaveCommand {
+    pub name: String,
+    pub analysis: RoomAnalysis,
+    pub design: RoomDesignResult,
+    pub mic: Option<RoomMicInput>,
+    pub profile_id: Option<String>,
+    pub activate: Option<bool>,
+    pub allow_missing_ir: Option<bool>,
+}
+
 /// Persist a room profile + IR sidecar and create/activate the matching
 /// `nf-profile` document.
 #[tauri::command]
-#[allow(clippy::too_many_arguments)]
 pub async fn room_save_profile(
-    name: String,
-    analysis: RoomAnalysis,
-    design: RoomDesignResult,
-    mic: Option<RoomMicInput>,
-    profile_id: Option<String>,
-    activate: Option<bool>,
-    allow_missing_ir: Option<bool>,
+    request: RoomSaveCommand,
     app: AppHandle,
     store: State<'_, ProfileStore>,
     state: State<'_, AppState>,
@@ -3296,7 +3306,8 @@ pub async fn room_save_profile(
         .app_data_dir()
         .map_err(|error| RoomCommandError::new("io", format!("app data directory: {error}")))?;
     let store = store.inner().clone();
-    let handles: Vec<String> = analysis
+    let handles: Vec<String> = request
+        .analysis
         .captures
         .iter()
         .map(|capture| capture.handle.clone())
@@ -3306,7 +3317,7 @@ pub async fn room_save_profile(
     } else {
         state
             .captures
-            .resolve(&analysis.survey_id, &handles)
+            .resolve(&request.analysis.survey_id, &handles)
             .map_err(capture_error)?
     };
     let saved = tauri::async_runtime::spawn_blocking(move || {
@@ -3314,14 +3325,14 @@ pub async fn room_save_profile(
             app_data,
             store,
             SaveRequest {
-                name,
-                analysis,
-                design,
-                mic,
+                name: request.name,
+                analysis: request.analysis,
+                design: request.design,
+                mic: request.mic,
                 captures,
-                profile_id,
-                activate: activate.unwrap_or(true),
-                allow_missing_ir: allow_missing_ir.unwrap_or(false),
+                profile_id: request.profile_id,
+                activate: request.activate.unwrap_or(true),
+                allow_missing_ir: request.allow_missing_ir.unwrap_or(false),
             },
         )
     })
