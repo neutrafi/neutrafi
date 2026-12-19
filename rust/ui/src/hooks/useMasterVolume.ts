@@ -23,6 +23,8 @@ export interface MasterVolume {
   device: AudioDevice | null
   /** Why the knob is limited right now, or null when it is live. */
   reason: string | null
+  /** Why the last volume write was refused, or null after a write goes through. */
+  writeError: string | null
   setValue: (percent: number) => void
 }
 
@@ -43,6 +45,7 @@ export function useMasterVolume(): MasterVolume {
   const [softwareActive, setSoftwareActive] = useState(false)
   const [draft, setDraft] = useState<number | null>(null)
   const [reportedPath, setReportedPath] = useState<string | null>(null)
+  const [writeError, setWriteError] = useState<string | null>(null)
   const deviceIdRef = useRef<string | null>(null)
   const modeRef = useRef<MasterVolumeMode>('software')
   const throttleRef = useRef<VolumeThrottle | null>(null)
@@ -113,14 +116,19 @@ export function useMasterVolume(): MasterVolume {
             const next = await setSoftwareVolume(value / 100)
             setSoftwareLevel(next.level)
             setSoftwareActive(next.active)
+            setWriteError(null)
             return
           }
           const id = deviceIdRef.current
           if (!id) return
           await setDeviceVolume(id, value)
-        } catch {
-          // The write was refused; fall back to the last reported level.
+          setWriteError(null)
+        } catch (cause) {
+          // The write was refused; fall back to the last reported level and say why.
           setDraft(null)
+          setWriteError(
+            `Couldn't change the volume. ${cause instanceof Error ? cause.message : String(cause)}`,
+          )
         }
       },
     })
@@ -145,6 +153,7 @@ export function useMasterVolume(): MasterVolume {
     path: reportedPath ?? mode,
     device,
     reason,
+    writeError,
     setValue,
   }
 }

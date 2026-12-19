@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { AppMark } from '@/components/AppMark'
-import { correctionStatusWord } from '@/components/CorrectionControls'
+import { CORRECTION_FAULT_MESSAGE, correctionStatusWord } from '@/components/CorrectionControls'
 import { HeadroomMeter } from '@/components/Meters'
 import { ProfileChip } from '@/components/ProfileChip'
 import { StatusBadge, type StatusTone } from '@/components/StatusBadge'
@@ -16,7 +16,6 @@ import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { getAppsState, type AppsState } from '@/lib/appsApi'
 import { usesGain } from '@/lib/eq'
-import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import { formatAge, loadRoomProfile } from '@/lib/survey'
 import { getVolume, subscribeVolumeChanges, volumePathLabel } from '@/lib/volumeApi'
 import {
@@ -199,6 +198,7 @@ function PopoverRoot() {
 function useProfiles() {
   const [profiles, setProfiles] = useState<ProfileSummary[]>([])
   const [activeId, setActiveId] = useState<string>('')
+  const [error, setError] = useState<string | null>(null)
 
   const adopt = useCallback((list: ProfileList) => {
     setProfiles(list.profiles)
@@ -222,11 +222,17 @@ function useProfiles() {
     }
   }, [adopt, load])
 
+  // A refused switch is shown, then the chip re-reads the real active profile.
   const select = useCallback(
     async (profile: ProfileSummary) => {
       setActiveId(profile.id)
+      setError(null)
       try {
         await applyProfile(profile.id)
+      } catch (cause) {
+        setError(
+          `Couldn't switch profile. ${cause instanceof Error ? cause.message : String(cause)}`,
+        )
       } finally {
         void load()
       }
@@ -234,7 +240,7 @@ function useProfiles() {
     [load],
   )
 
-  return { profiles, activeId, select }
+  return { profiles, activeId, error, select }
 }
 
 /** The active output's volume path (`usb`, `hardware`, `software`…), or null before the first report. */
@@ -287,8 +293,6 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
     eq: sources.eq,
     safety: safeActive(headroomDb),
   })
-  const list = profiles.profiles.length > 0 ? profiles.profiles : FALLBACK_PROFILE_SUMMARIES
-  const profileName = (list.find((profile) => profile.id === profiles.activeId) ?? list[0]).name
 
   return (
     <div
@@ -307,6 +311,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
           // Windows, both --nf-radius-popover).
           isTauri ? 'h-full w-full rounded-popover' : 'h-[520px] w-[360px] rounded-popover',
         )}
+        role="group"
         aria-label="Neutrafi menu-bar popover"
       >
         <div className="mt-[14px] flex h-6 shrink-0 items-center">
@@ -331,6 +336,14 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
           onSelect={(profile) => void profiles.select(profile)}
           className="nf-pop-profile mt-[17px] shrink-0"
         />
+        {profiles.error && (
+          <p
+            role="alert"
+            className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
+          >
+            {profiles.error}
+          </p>
+        )}
         <p
           className="mt-[10px] flex h-4 shrink-0 items-center gap-2 text-[12.5px] leading-4 text-[var(--nf-color-text-secondary)]"
           data-testid="popover-output"
@@ -363,10 +376,18 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
                 {master.reason}
               </p>
             )}
+            {master.writeError && (
+              <p
+                role="alert"
+                className="mt-1 text-center text-[11px] leading-[14px] text-[var(--nf-color-feedback-warning)]"
+              >
+                {master.writeError}
+              </p>
+            )}
           </div>
 
           <div className="flex w-[156px] min-w-0 flex-col pt-[6px]">
-            <PopoverCorrection profileName={profileName} />
+            <PopoverCorrection />
             <div className="nf-pop-headroom mt-5">
               <HeadroomMeter compact headroomDb={headroomDb} />
             </div>
@@ -400,7 +421,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
               void openMain('calibrate', undefined, calibrateActionPath(room !== null))
             }
           >
-            Verify
+            {room ? 'Verify' : 'Measure'}
           </Button>
         </div>
 
@@ -447,7 +468,7 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
             </button>
             <button
               type="button"
-              aria-label="Popover settings"
+              aria-label="Settings"
               title="Settings"
               onClick={() => void openMain('settings')}
               className={ICON_BUTTON}
@@ -467,10 +488,10 @@ function PopoverPanel({ headroomDb }: { headroomDb: number | null }) {
  * idle audio path, pointer/Space/Enter/B hold, 600 ms latch), laid out to the
  * popover design.
  */
-function PopoverCorrection({ profileName }: { profileName: string }) {
+function PopoverCorrection() {
   const { enabled, bypassed, latched, setEnabled, beginBypass, endBypass, releaseBypass } =
     useCorrection()
-  const { audio, busy, error, start } = useSystemAudio()
+  const { audio, busy, error, start, restart } = useSystemAudio()
   const perms = useHostPermissions()
   const canRun = perms?.liveCorrection !== false
 
@@ -491,15 +512,8 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
 
   const running = audio.running
   const faulted = audio.correctionFaulted === true
-  const shown = !enabled
-    ? 'Off'
-    : !running
-      ? 'Not running'
-      : faulted
-        ? 'Stopped'
-        : bypassed
-          ? 'Bypassed'
-          : `On · ${profileName}`
+  // The same words as the glossary and the spoken status.
+  const shown = correctionStatusWord(enabled, bypassed, running, faulted)
 
   return (
     <>
@@ -524,9 +538,6 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
                   : 'text-[var(--nf-color-text-secondary)]',
             )}
           >
-            <span className="sr-only">
-              {correctionStatusWord(enabled, bypassed, running, faulted)}
-            </span>
             <span aria-hidden="true">{shown}</span>
           </p>
         </div>
@@ -539,6 +550,24 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
         />
       </div>
 
+      {faulted && (
+        <p
+          role="alert"
+          className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-feedback-danger)]"
+        >
+          {CORRECTION_FAULT_MESSAGE}{' '}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void restart()}
+            data-testid="correction-restart"
+            className="font-semibold text-foreground hover:underline disabled:opacity-60"
+          >
+            {busy ? 'Restarting…' : 'Restart correction'}
+          </button>
+        </p>
+      )}
+
       {enabled && !audio.running && perms !== null && (
         <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
           {!canRun ? (
@@ -546,6 +575,7 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
           ) : (
             <>
               {error ? 'Audio failed · ' : 'Audio idle · '}
+              {error && <span className="block">{error}</span>}
               <button
                 type="button"
                 disabled={busy}
@@ -586,6 +616,11 @@ function PopoverCorrection({ profileName }: { profileName: string }) {
       >
         {latched ? 'Bypassed · press to restore' : bypassed ? 'Bypassed' : 'Hold to bypass'}
       </button>
+      {!enabled && (
+        <p className="mt-1 text-[11px] leading-[14px] text-[var(--nf-color-text-tertiary)]">
+          Turn Correction on to bypass.
+        </p>
+      )}
       <span id="bypass-hint" className="sr-only">
         Hold the button or the B key to hear the original sound. Hold longer than half a second to
         keep it bypassed, then press again to restore. Correction stays on.

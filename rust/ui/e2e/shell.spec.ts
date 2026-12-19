@@ -195,9 +195,9 @@ test('the popover fits 360x520 with nothing clipped', async ({ page }) => {
     page.getByRole('switch', { name: 'Correction' }),
     page.getByTestId('bypass-button'),
     page.getByRole('meter', { name: 'Headroom' }),
-    page.getByRole('button', { name: 'Verify', exact: true }),
+    page.getByRole('button', { name: /^(Verify|Measure)$/ }),
     page.getByRole('list', { name: 'Signal path' }),
-    page.getByRole('button', { name: 'Popover settings' }),
+    page.getByRole('button', { name: 'Settings', exact: true }),
   ]) {
     await expect(locator).toBeInViewport({ ratio: 1 })
   }

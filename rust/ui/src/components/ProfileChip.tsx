@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ProfileManagerSheet } from '@/components/ProfileManagerSheet'
 import * as api from '@/lib/api'
+import { isTauri } from '@/lib/api'
 import { profileRequestFromPath, type ProfileRequest } from '@/lib/profileManage'
 import { FALLBACK_PROFILE_SUMMARIES } from '@/lib/profiles'
 import { measuredAtFromProfile, profileAgeLabel } from '@/lib/reminder'
@@ -31,9 +32,12 @@ export function ProfileChip({
   const rootRef = useRef<HTMLDivElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
-  const list = profiles && profiles.length > 0 ? profiles : FALLBACK_PROFILE_SUMMARIES
+  // Built-in summaries stand in only for the browser preview; the app shows none.
+  const list =
+    profiles && profiles.length > 0 ? profiles : isTauri ? [] : FALLBACK_PROFILE_SUMMARIES
   const active = list.find((profile) => profile.id === activeId) ?? list[0]
-  const shownId = active.id
+  const shownId = active?.id ?? ''
+  const empty = active === undefined
   // A summary carries no dates: the age comes from the profile document.
   const [age, setAge] = useState<{ id: string; label: string | null } | null>(null)
   const ageLabel = age && age.id === shownId ? age.label : null
@@ -51,6 +55,7 @@ export function ProfileChip({
   }, [])
 
   useEffect(() => {
+    if (!shownId) return
     let cancelled = false
     const load = () => {
       void api.profileGet(shownId).then(
@@ -103,6 +108,7 @@ export function ProfileChip({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
+        disabled={empty}
         onClick={() => setOpen((value) => !value)}
         className={cn(
           'nf-control inline-flex items-center gap-2 rounded-full text-left',
@@ -110,17 +116,19 @@ export function ProfileChip({
         )}
         data-testid="profile-chip"
       >
-        <span
-          className={cn(
-            'h-2 w-2 shrink-0 rounded-full',
-            active.kind === 'flat'
-              ? 'bg-[var(--nf-color-text-tertiary)]'
-              : 'bg-[var(--accent)] shadow-[0_0_6px_var(--nf-glow)]',
-          )}
-          aria-hidden="true"
-        />
+        {active ? (
+          <span
+            className={cn(
+              'h-2 w-2 shrink-0 rounded-full',
+              active.kind === 'flat'
+                ? 'bg-[var(--nf-color-text-tertiary)]'
+                : 'bg-[var(--accent)] shadow-[0_0_6px_var(--nf-glow)]',
+            )}
+            aria-hidden="true"
+          />
+        ) : null}
         <span className="min-w-0 text-[13px] font-medium text-foreground">
-          <span className="block truncate leading-4">{active.name}</span>
+          <span className="block truncate leading-4">{active?.name ?? 'No profiles found'}</span>
           {ageLabel && (
             <span
               className="block truncate text-[11px] leading-[14px] text-[var(--nf-color-text-secondary)]"
@@ -130,16 +138,18 @@ export function ProfileChip({
             </span>
           )}
         </span>
-        <ChevronDown
-          className={cn(
-            'h-3.5 w-3.5 shrink-0 text-[var(--nf-color-text-tertiary)] transition-transform',
-            open && 'rotate-180',
-          )}
-          aria-hidden="true"
-        />
+        {!empty && (
+          <ChevronDown
+            className={cn(
+              'h-3.5 w-3.5 shrink-0 text-[var(--nf-color-text-tertiary)] transition-transform',
+              open && 'rotate-180',
+            )}
+            aria-hidden="true"
+          />
+        )}
       </button>
 
-      {open && (
+      {open && !empty && active && (
         <div
           id={menuId}
           role="menu"

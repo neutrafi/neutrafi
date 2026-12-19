@@ -193,30 +193,42 @@ describe('PopoverPage', () => {
   it('keeps Open Neutrafi and Close reachable and shows the correction state', async () => {
     render(<PopoverPage />)
     expect(screen.getByRole('button', { name: 'Close popover' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Popover settings' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
     const status = await screen.findByTestId('correction-status')
     await waitFor(() => expect(status).toHaveTextContent(/Not running/))
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction off/)
     fireEvent.click(await screen.findByTestId('audio-start'))
-    await waitFor(() => expect(status).toHaveTextContent(/On · Studio room/))
+    await waitFor(() => expect(status).toHaveTextContent(/Correction on/))
     expect(screen.getByTestId('status-badge')).toHaveTextContent(/Live/)
     expect(screen.getByRole('list', { name: 'Signal path' })).toHaveTextContent(/Correction on/)
   })
 
-  it('says Stopped, not Correction on, after a correction fault', async () => {
+  it('says Stopped, not Correction on, after a correction fault, with the reason and a restart', async () => {
     mockSetCorrectionFault(true)
     render(<PopoverPage />)
     fireEvent.click(await screen.findByTestId('audio-start'))
     const status = screen.getByTestId('correction-status')
     await waitFor(() => expect(status).toHaveTextContent(/Stopped/))
-    expect(status).not.toHaveTextContent(/On ·/)
+    expect(status).not.toHaveTextContent(/Correction on/)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Correction stopped after an internal error',
+    )
+    expect(screen.getByTestId('correction-restart')).toHaveTextContent('Restart correction')
   })
 
-  it('Verify opens the measurement directly when no room profile is saved', async () => {
+  it('says why Bypass is unavailable while Correction is off', async () => {
+    render(<PopoverPage />)
+    const toggle = await screen.findByRole('switch', { name: 'Correction' })
+    if (toggle.getAttribute('aria-checked') === 'true') fireEvent.click(toggle)
+    await waitFor(() => expect(screen.getByTestId('bypass-button')).toBeDisabled())
+    expect(screen.getByText('Turn Correction on to bypass.')).toBeInTheDocument()
+  })
+
+  it('Measure opens the measurement directly when no room profile is saved', async () => {
     window.localStorage.removeItem('neutrafi.survey.room-profile.v1')
     window.history.replaceState(null, '', '/popover')
     render(<PopoverPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Verify' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Measure' }))
     await waitFor(() => expect(window.location.pathname).toBe('/calibrate/survey'))
     expect(window.location.search).toBe('?mode=new')
   })

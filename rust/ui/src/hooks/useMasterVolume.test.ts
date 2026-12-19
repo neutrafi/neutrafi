@@ -75,6 +75,22 @@ describe('useMasterVolume', () => {
     expect(setSoftwareVolume).not.toHaveBeenCalled()
   })
 
+  it('says why a refused volume write failed, and clears it after the next write', async () => {
+    vi.mocked(getOutputsState).mockResolvedValue(outputs(output({})))
+    vi.mocked(getSoftwareVolume).mockResolvedValue({ level: 0.2, active: true })
+    vi.mocked(setDeviceVolume)
+      .mockRejectedValueOnce(new Error('device busy'))
+      .mockResolvedValue(outputs(output({ volumeLevel: 0.4 })))
+    const { result } = renderHook(() => useMasterVolume())
+
+    await waitFor(() => expect(result.current.writable).toBe(true))
+    result.current.setValue(30)
+    await waitFor(() => expect(result.current.writeError).toContain('device busy'))
+
+    result.current.setValue(40)
+    await waitFor(() => expect(result.current.writeError).toBeNull())
+  })
+
   it('drives the software volume when the output has no hardware level', async () => {
     vi.mocked(getOutputsState).mockResolvedValue(
       outputs(output({ volumeWritable: false, volume: 'read-only', volumeLevel: 0.9 })),

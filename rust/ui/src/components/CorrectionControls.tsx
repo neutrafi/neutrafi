@@ -25,7 +25,7 @@ export function correctionStatusWord(
 }
 
 /** Shown when a correction callback hit an internal error. Matches the desktop's group notice. */
-const CORRECTION_FAULT_MESSAGE =
+export const CORRECTION_FAULT_MESSAGE =
   'Correction stopped after an internal error. Audio is playing uncorrected. Restart correction to try again.'
 
 /**
