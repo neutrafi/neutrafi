@@ -190,3 +190,21 @@ fn client_snapshot_reads_through_a_poisoned_lock() {
     assert!(client.is_connected());
     assert_eq!(client.snapshot().status, Some(status_on()));
 }
+
+#[test]
+fn a_poisoned_lock_still_takes_a_full_snapshot() {
+    let shared = poisoned(IpcSnapshot::default());
+
+    set_snapshot(
+        &shared,
+        IpcSnapshot {
+            connected: true,
+            status: Some(status_on()),
+            last_error: None,
+        },
+    );
+
+    let snapshot = shared.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    assert!(snapshot.connected);
+    assert_eq!(snapshot.status, Some(status_on()));
+}

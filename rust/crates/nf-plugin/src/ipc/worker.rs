@@ -4,9 +4,11 @@
 use super::*;
 
 pub(super) fn set_snapshot(shared: &Arc<Mutex<IpcSnapshot>>, next: IpcSnapshot) {
-    if let Ok(mut snapshot) = shared.lock() {
-        *snapshot = next;
-    }
+    let mut snapshot = match shared.lock() {
+        Ok(snapshot) => snapshot,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *snapshot = next;
 }
 
 pub(super) fn set_connected(shared: &Arc<Mutex<IpcSnapshot>>, status: Option<IpcStatus>) {
