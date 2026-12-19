@@ -95,6 +95,14 @@ Turning the <Ui>Remote</Ui> switch on or off in <Ui>Settings</Ui> › <Ui>Remote
 
 An entry in `pinned_apps`, `hidden_apps` or `excluded_apps` has a display `name` and an app `identifier` such as `com.cockos.reaper`, `spotify.exe` or `Some App.exe`. Each entry can also be written as a `[[apps.<key>]]` table. An app identifier is 1 to 256 characters with no control characters and no space at either end. Pinning an app removes it from `hidden_apps`; hiding it removes it from `pinned_apps`.
 
+### `[diagnostics]`
+
+| Key | Default | Allowed values |
+| --- | --- | --- |
+| `log_level` | `"info"` | `"info"` or `"debug"`. `"debug"` writes more detail to the log folder |
+
+The level is read at start-up, so restart Neutrafi after you change it. The `NEUTRAFI_LOG` environment variable overrides this setting for one run and accepts `off`, `error`, `warn`, `info`, `debug` or `trace`. See [Troubleshooting](/docs/guide/troubleshooting) for the log folder.
+
 ### `[shortcuts]`
 
 | Key | Default | Allowed values |
