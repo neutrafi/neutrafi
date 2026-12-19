@@ -3,13 +3,19 @@
 
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
 typedef bool (*nf_media_key_handler)(int64_t data1, uint64_t flags);
 
-static CFMachPortRef g_tap = NULL;
-static CFRunLoopRef g_loop = NULL;
+// g_handler belongs to the tap thread. g_tap is also read by
+// nf_media_keys_enabled and g_loop by nf_media_keys_stop on other threads, so
+// both are atomic. A stopped tap is invalidated but never released, so a
+// caller that loaded g_tap just before stop still holds a live port, which
+// then reports disabled.
+static _Atomic CFMachPortRef g_tap = NULL;
+static _Atomic CFRunLoopRef g_loop = NULL;
 static nf_media_key_handler g_handler = NULL;
 
 // NSEventTypeSystemDefined and its media-key subtype.
@@ -69,18 +75,24 @@ int nf_media_keys_create(nf_media_key_handler handler) {
 // Run the tap thread's loop until nf_media_keys_stop.
 void nf_media_keys_run(void) { CFRunLoopRun(); }
 
-bool nf_media_keys_enabled(void) { return g_tap && CGEventTapIsEnabled(g_tap); }
+// Safe from any thread: the port it loads is never released (see g_tap).
+bool nf_media_keys_enabled(void) {
+    CFMachPortRef tap = g_tap;
+    return tap && CGEventTapIsEnabled(tap);
+}
 
 // Tear the tap down on its own thread, then end nf_media_keys_run.
 void nf_media_keys_stop(void) {
     CFRunLoopRef loop = g_loop;
     if (!loop) return;
     CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
-      if (g_tap) {
-          CGEventTapEnable(g_tap, false);
-          CFMachPortInvalidate(g_tap);
-          CFRelease(g_tap);
+      CFMachPortRef tap = g_tap;
+      if (tap) {
           g_tap = NULL;
+          CGEventTapEnable(tap, false);
+          CFMachPortInvalidate(tap);
+          // Deliberately not released: nf_media_keys_enabled may still hold
+          // it on another thread. One small object per stop.
       }
       CFRunLoopStop(CFRunLoopGetCurrent());
     });

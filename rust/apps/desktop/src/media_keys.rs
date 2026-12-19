@@ -380,8 +380,8 @@ mod platform {
     }
 
     pub fn active() -> bool {
-        // SAFETY: the shim takes no pointers. It reads its tap handle without a lock, so the answer
-        // is a snapshot that can be stale by the time it is used.
+        // SAFETY: the shim takes no pointers. It loads its tap handle atomically, and a stopped tap is
+        // never released, so the port it queries stays valid. The answer is a snapshot.
         unsafe { nf_media_keys_enabled() }
     }
 
