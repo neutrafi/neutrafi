@@ -101,6 +101,7 @@ export function EqWorkspace({
   const [mode, setMode] = useState<EditorMode>('parametric')
   const [compare, setCompare] = useState<Compare>('B')
   const [notice, setNotice] = useState('')
+  const [confirmReset, setConfirmReset] = useState(false)
   const [importOpen, setImportOpen] = useState<{ source: ImportSource | null } | null>(null)
   const [dropping, setDropping] = useState(false)
   const [selection, dispatchSelection] = useReducer(selectionReducer, { selected: null })
@@ -444,6 +445,32 @@ export function EqWorkspace({
           />
         </div>
 
+        {confirmReset && (
+          <div
+            role="group"
+            aria-label="Confirm reset"
+            data-tone="danger"
+            className="nf-notice mt-4 flex flex-wrap items-center gap-2 px-3 py-2"
+          >
+            <span className="mr-auto text-[12px]">
+              Reset to flat? The bands and preamp in the editor are replaced.
+            </span>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                setConfirmReset(false)
+                edit(onReset)()
+              }}
+            >
+              Reset to flat
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirmReset(false)}>
+              Cancel
+            </Button>
+          </div>
+        )}
+
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-5">
           <div className="flex flex-wrap items-center gap-2">
             <div className="nf-segmented nf-segmented-md" role="group" aria-label="Compare version">
@@ -466,7 +493,7 @@ export function EqWorkspace({
                 B · edits
               </button>
             </div>
-            <Button variant="secondary" disabled={busy} onClick={edit(onReset)}>
+            <Button variant="secondary" disabled={busy} onClick={() => setConfirmReset(true)}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               Reset
             </Button>
