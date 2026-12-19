@@ -38,12 +38,17 @@ export interface SurveyCaptureDeps {
   setCaptureRequest: Dispatch<SetStateAction<CaptureRequest | null>>
   applyRemote: (event: RemoteSurveyEvent) => void
   setTabState: Dispatch<SetStateAction<Tab>>
+  guidance: PositionGuidance | null
 }
 
 const MIC_NEEDED_TO_JOIN =
   'Microphone access is off, so this phone cannot join the survey. Turn it on in Settings, then join again.'
 const MIC_NEEDED_TO_CAPTURE =
   'Microphone access is off, so this point was not captured. Turn it on in Settings.'
+/** How long the phone waits for the desktop's first position guidance (a phone-side choice). */
+export const DESKTOP_WAIT_MS = 30_000
+export const DESKTOP_WAIT_TIMEOUT =
+  'The desktop did not start the survey in 30 seconds. Join again when it is ready.'
 const CAPTURE_STOPPED_IN_BACKGROUND =
   'The capture stopped because Neutrafi Remote went to the background. Join the survey again to continue.'
 
@@ -71,6 +76,7 @@ export function useSurveyCapture({
   setCaptureRequest,
   applyRemote,
   setTabState,
+  guidance,
 }: SurveyCaptureDeps) {
   /** Microphone access was refused, so the survey needs Settings (shows Open Settings). */
   const [micBlocked, setMicBlocked] = useState(false)
@@ -330,6 +336,21 @@ export function useSurveyCapture({
     setSurveyView,
     setTabState,
   ])
+
+  // Waiting for the desktop's guidance is not endless: after 30 s the phone
+  // leaves the survey on the desktop and returns to the join screen with a reason.
+  const waitingForDesktop = surveyView === 'position' && guidance === null
+  useEffect(() => {
+    if (!waitingForDesktop) return
+    const timer = setTimeout(() => {
+      clearCaptureTimer()
+      session.endSurvey('desktop_ended')
+      setSurveyView('idle')
+      setCaptureRequest(null)
+      setNotice(DESKTOP_WAIT_TIMEOUT)
+    }, DESKTOP_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [waitingForDesktop, clearCaptureTimer, session, setCaptureRequest, setNotice, setSurveyView])
 
   // The screen stays awake while a sweep is recorded (D22); leaving the app turns it off.
   useEffect(() => {

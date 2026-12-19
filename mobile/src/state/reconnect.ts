@@ -18,6 +18,8 @@ export class Reconnector {
   constructor(
     private readonly attempt: () => Promise<ReconnectResult>,
     private readonly onConnecting: (connecting: boolean) => void = () => undefined,
+    /** Epoch ms of the next automatic try, or null while none is pending. */
+    private readonly onNextTry: (at: number | null) => void = () => undefined,
   ) {}
 
   get running(): boolean {
@@ -57,6 +59,7 @@ export class Reconnector {
       clearTimeout(this.timer)
       this.timer = null
     }
+    this.onNextTry(null)
   }
 
   private schedule(): void {
@@ -66,6 +69,7 @@ export class Reconnector {
       this.timer = null
       if (this.active && this.inFlight === null) void this.run()
     }, delay)
+    this.onNextTry(Date.now() + delay)
   }
 
   private run(): Promise<ReconnectResult> {

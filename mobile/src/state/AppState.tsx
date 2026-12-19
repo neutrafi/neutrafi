@@ -87,12 +87,14 @@ export function AppStateProvider({
   const reconnectAttemptRef = useRef<() => Promise<ReconnectResult>>(async () => 'stopped')
   // Set when the link drops, so the next good connection is logged as reconnected.
   const droppedRef = useRef(false)
+  const [retryAt, setRetryAt] = useState<number | null>(null)
   const [reconnector] = useState(
     // eslint-disable-next-line react-hooks/refs -- Reconnector invokes attempt from events, not during render
     () =>
       new Reconnector(
         () => reconnectAttemptRef.current(),
         (connecting) => setReconnecting(connecting),
+        (at) => setRetryAt(at),
       ),
   )
   const [tab, setTabState] = useState<Tab>('home')
@@ -646,6 +648,7 @@ export function AppStateProvider({
     setCaptureRequest,
     applyRemote,
     setTabState,
+    guidance,
   })
   const profiles = snapshot?.profiles ?? []
   const activeProfile = profiles.find((profile) => profile.id === snapshot?.activeProfileId) ?? null
@@ -705,6 +708,7 @@ export function AppStateProvider({
     activeProfile,
     notice,
     clearNotice: () => setNotice(null),
+    retryAt,
   }
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>

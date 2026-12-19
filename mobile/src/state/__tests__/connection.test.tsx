@@ -727,4 +727,23 @@ describe('connection loss, offline state and reconnect', () => {
     expect(app.notice).toMatch(/Microphone access is off/)
     act(() => harness.root.unmount())
   })
+
+  test('a desktop that never sends guidance returns the phone to join after 30 seconds', async () => {
+    const { harness, transports } = await mountConnected()
+    const { app } = harness
+    act(() => {
+      app.joinSurvey()
+    })
+    await settle()
+    expect(app.surveyView).toBe('position')
+    expect(app.guidance).toBeNull()
+
+    await advance(29_000)
+    expect(app.surveyView).toBe('position')
+    await advance(1_000)
+    expect(app.surveyView).toBe('idle')
+    expect(app.notice).toMatch(/did not start the survey in 30 seconds/)
+    expect(transports[0].sent.some((message) => message.type === 'survey_leave')).toBe(true)
+    act(() => harness.root.unmount())
+  })
 })

@@ -76,6 +76,8 @@ export interface AppContextValue {
   leaveSurvey: () => void
   /** Microphone access was refused: the screen offers Open Settings. */
   micBlocked: boolean
+  /** Epoch ms of the next automatic reconnect try, or null when none is pending. */
+  retryAt: number | null
 
   setVolume: (volume: number) => void
   setMute: (mute: boolean) => void

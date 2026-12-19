@@ -40,7 +40,7 @@ const POINT_POSITIONS: Array<{ xM: number; yM: number }> = [
 
 const GUIDANCE_BY_DIRECTION = ['forward', 'right', 'back', 'left']
 
-export const MOCK_DESKTOP_NAME = 'Studio Mac'
+export const MOCK_DESKTOP_NAME = 'Demo desktop'
 export const MOCK_SESSION_TOKEN = 'st_mock_session_token_0000000000000000'
 export const MOCK_PAIRING_TOKEN = 'pt_mock_pairing_token_0000000000000000'
 
