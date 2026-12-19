@@ -12,6 +12,22 @@ describe('LaunchAtLoginRow', () => {
     resetHostMock()
   })
 
+  it('on macOS says the Background item notice may appear and where to manage it', async () => {
+    render(<LaunchAtLoginRow />)
+    expect(await screen.findByText(/System Settings › General › Login Items/)).toHaveTextContent(
+      'Background item added',
+    )
+  })
+
+  it('on Windows does not mention macOS Login Items', async () => {
+    window.history.replaceState({}, '', '/?platform=win')
+    render(<LaunchAtLoginRow />)
+    expect(screen.getByText('Starts hidden in the tray.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Open at login' })).toBeEnabled())
+    expect(screen.queryByText(/Login Items/)).not.toBeInTheDocument()
+    window.history.replaceState({}, '', '/')
+  })
+
   it('switches the login item on, keeps the file value and shows errors beside it', async () => {
     const user = userEvent.setup()
     render(<LaunchAtLoginRow />)

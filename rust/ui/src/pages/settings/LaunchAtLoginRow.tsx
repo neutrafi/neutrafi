@@ -7,6 +7,7 @@ import {
   type LaunchAtLoginStatus,
 } from '@/lib/launchAtLoginApi'
 import { subscribeConfigChanges } from '@/lib/configApi'
+import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { Row, messageOf } from './SettingsParts'
 
 /** Settings › General: start hidden in the tray when the user logs in. */
@@ -14,6 +15,7 @@ export function LaunchAtLoginRow() {
   const [status, setStatus] = useState<LaunchAtLoginStatus | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const host = useHostPermissions()
 
   const refresh = useCallback(async () => {
     try {
@@ -86,6 +88,12 @@ export function LaunchAtLoginRow() {
       }
     >
       <span>Starts hidden in the tray.</span>
+      {host?.platform === 'macos' && (
+        <span className="block">
+          macOS may show a “Background item added” notice. You can manage it in System Settings ›
+          General › Login Items.
+        </span>
+      )}
       {error && (
         <span
           role="alert"
