@@ -5,6 +5,7 @@ import { DeviceRow } from '@/components/outputs/DeviceRow'
 import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
 import { PriorityList } from '@/components/outputs/PriorityList'
 import { SampleRateDialog } from '@/components/outputs/SampleRateDialog'
+import { SignalPathCard } from '@/pages/outputs/SignalPathCard'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -90,6 +91,15 @@ export function DevicesView({
 
   return (
     <div className="mt-5">
+      {active?.connected && (
+        <SignalPathCard
+          device={active}
+          platform={state.platform}
+          surveyActive={state.surveyActive}
+          onState={onState}
+          onNotice={onNotice}
+        />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <div>
           <h2 className="text-[15px] font-semibold">Stereo outputs</h2>
@@ -185,6 +195,8 @@ export function DevicesView({
               }}
               onVolumeSettled={() => void onReload()}
               onMuteChange={(muted) => void run(() => setDeviceMute(device.id, muted))}
+              onState={onState}
+              onNotice={onNotice}
             />
           ))}
         </ul>

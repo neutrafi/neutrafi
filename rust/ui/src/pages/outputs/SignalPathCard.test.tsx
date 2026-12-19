@@ -1,0 +1,140 @@
+import { render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getCorrection, subscribe } from '@/lib/api'
+import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import { getOutputFormat } from '@/lib/outputsApi'
+import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
+import type { CorrectionSnapshot } from '@/types'
+import { SignalPathCard } from './SignalPathCard'
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  getCorrection: vi.fn(),
+  subscribe: vi.fn(),
+}))
+vi.mock('@/lib/outputsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/outputsApi')>()),
+  getOutputFormat: vi.fn(),
+}))
+vi.mock('@/lib/volumeApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/volumeApi')>()),
+  getVolume: vi.fn(),
+  subscribeVolumeChanges: vi.fn(),
+}))
+
+const device: AudioDevice = {
+  id: 'out-main',
+  name: 'Main Output',
+  kind: 'output',
+  transport: 'usb',
+  sampleRate: 48_000,
+  volume: 'hardware',
+  connected: true,
+  channels: 2,
+  defaultProfileId: null,
+  sampleRates: [44_100, 48_000, 96_000],
+  capabilities: { volume: true, mute: true, sampleRate: true, defaultOutput: true },
+}
+
+const format: OutputFormat = {
+  channels: 2,
+  bufferFrames: 256,
+  bufferFramesRange: { min: 16, max: 4096 },
+  bufferWritable: true,
+  bitDepth: 24,
+  availableBitDepths: [16, 24, 32],
+  bitDepthWritable: true,
+}
+
+function snapshot(enabled: boolean): CorrectionSnapshot {
+  return {
+    settings: { enabled, source: 'room', bands: [], preampDb: 0 },
+    bypassed: false,
+    compareOffsetDb: 0,
+    headroomDb: -4,
+    activeHeadroomDb: -4,
+    bypassHeadroomDb: 0,
+    preampDb: 0,
+    peakGainDb: 3,
+    peakFrequencyHz: 80,
+    stageCount: 9,
+    sampleRate: 48_000,
+    channelDelayMs: [0, 0],
+  } as CorrectionSnapshot
+}
+
+function renderCard(correctionEnabled: boolean | null, volumeKnown = true) {
+  vi.mocked(getCorrection).mockResolvedValue(
+    correctionEnabled === null
+      ? (undefined as unknown as CorrectionSnapshot)
+      : snapshot(correctionEnabled),
+  )
+  vi.mocked(getOutputFormat).mockResolvedValue(format)
+  vi.mocked(subscribe).mockResolvedValue(() => {})
+  vi.mocked(subscribeVolumeChanges).mockResolvedValue(() => {})
+  vi.mocked(getVolume).mockResolvedValue(
+    volumeKnown ? { level: 0.68, muted: false, path: 'hardware', deviceName: 'Main Output' } : null,
+  )
+  return render(
+    <SignalPathCard
+      device={device}
+      platform="mac"
+      surveyActive={false}
+      onState={vi.fn()}
+      onNotice={vi.fn()}
+    />,
+  )
+}
+
+function step(id: string): HTMLElement {
+  const element = document.querySelector<HTMLElement>(`[data-step="${id}"]`)
+  if (!element) throw new Error(`no step ${id}`)
+  return element
+}
+
+describe('SignalPathCard', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('shows Corrected with the filter count and headroom when Correction is on', async () => {
+    renderCard(true)
+    expect(await screen.findByText('Corrected')).toBeInTheDocument()
+    const correction = await within(step('correction')).findByText('9 filters · −4.0 dB headroom')
+    expect(correction).toBeInTheDocument()
+    expect(step('correction')).toHaveAttribute('data-changes', 'true')
+    expect(within(step('correction')).getByText('On')).toBeInTheDocument()
+  })
+
+  it('shows Direct to device and untouched sound when Correction is off', async () => {
+    renderCard(false)
+    expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+    expect(await within(step('correction')).findByText('Sound is not changed.')).toBeInTheDocument()
+    expect(step('correction')).toHaveAttribute('data-changes', 'false')
+    expect(screen.queryByText('Corrected')).not.toBeInTheDocument()
+  })
+
+  it('shows the device volume and output format it has read', async () => {
+    renderCard(true)
+    expect(await within(step('volume')).findByText('68%')).toBeInTheDocument()
+    expect(step('volume')).toHaveAttribute('data-changes', 'false')
+    expect(await within(step('output')).findByText('48.0 kHz · 24-bit')).toBeInTheDocument()
+    expect(within(step('output')).getByText(/Buffer: 256 frames/)).toBeInTheDocument()
+  })
+
+  it('marks every fact it cannot read as Unknown and never guesses the source rate', async () => {
+    renderCard(null, false)
+    expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+    expect(within(step('source')).getByText('Unknown')).toBeInTheDocument()
+    expect(within(step('correction')).getByText('Unknown')).toBeInTheDocument()
+    expect(within(step('volume')).getByText('Unknown')).toBeInTheDocument()
+    expect(screen.queryByText(/bit-perfect/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps a clear slot for the bit-perfect control and the format controls below the path', async () => {
+    renderCard(true)
+    expect(screen.getByTestId('signal-path-bit-perfect-slot')).toBeInTheDocument()
+    expect(await screen.findByTestId('format-controls')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Signal path' }).children).toHaveLength(5)
+  })
+})

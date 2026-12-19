@@ -177,6 +177,30 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
   return call<OutputsState>('outputs_change_sample_rate', { deviceId, rate })
 }
 
+/** Buffer size and bit depth of one output. Null fields are not readable here. */
+export interface OutputFormat {
+  channels: number
+  bufferFrames: number | null
+  bufferFramesRange: { min: number; max: number } | null
+  bufferWritable: boolean
+  /** Bits per channel the device receives. */
+  bitDepth: number | null
+  availableBitDepths: number[]
+  bitDepthWritable: boolean
+}
+
+export async function getOutputFormat(deviceId: string): Promise<OutputFormat> {
+  return call<OutputFormat>('outputs_device_format', { deviceId })
+}
+
+export async function setBufferFrames(deviceId: string, frames: number): Promise<OutputFormat> {
+  return call<OutputFormat>('outputs_set_buffer_frames', { deviceId, frames })
+}
+
+export async function setBitDepth(deviceId: string, bits: number): Promise<OutputFormat> {
+  return call<OutputFormat>('outputs_set_bit_depth', { deviceId, bits })
+}
+
 export async function setActiveRoute(id: string): Promise<OutputsState> {
   return call<OutputsState>('outputs_set_active_route', { id })
 }

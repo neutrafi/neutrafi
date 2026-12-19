@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest'
+import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import type { CorrectionSnapshot } from '@/types'
+import { correctionOn, pathStatus, signalSteps } from './signalPath'
+
+const device = { id: 'out-main', name: 'Main Output', sampleRate: 48_000 } as AudioDevice
+
+const format: OutputFormat = {
+  channels: 2,
+  bufferFrames: 256,
+  bufferFramesRange: null,
+  bufferWritable: true,
+  bitDepth: 24,
+  availableBitDepths: [16, 24, 32],
+  bitDepthWritable: true,
+}
+
+function correction(enabled: boolean, extra: Partial<CorrectionSnapshot> = {}): CorrectionSnapshot {
+  return {
+    settings: { enabled, source: 'room', bands: [], preampDb: 0 },
+    bypassed: false,
+    compareOffsetDb: 0,
+    headroomDb: -4,
+    activeHeadroomDb: -4,
+    bypassHeadroomDb: 0,
+    preampDb: 0,
+    peakGainDb: 3,
+    peakFrequencyHz: 80,
+    stageCount: 9,
+    sampleRate: 48_000,
+    channelDelayMs: [0, 0],
+    ...extra,
+  } as CorrectionSnapshot
+}
+
+function step(steps: ReturnType<typeof signalSteps>, id: string) {
+  const found = steps.find((entry) => entry.id === id)
+  if (!found) throw new Error(`no step ${id}`)
+  return found
+}
+
+describe('signal path steps', () => {
+  it('lists the five steps in order', () => {
+    const steps = signalSteps({ device, format, correction: correction(true), volume: null })
+    expect(steps.map((entry) => entry.id)).toEqual([
+      'source',
+      'mixer',
+      'correction',
+      'volume',
+      'output',
+    ])
+  })
+
+  it('reports Correction on with its filter count and headroom, and flags the edge', () => {
+    const steps = signalSteps({ device, format, correction: correction(true), volume: null })
+    const stage = step(steps, 'correction')
+    expect(stage.value).toBe('On')
+    expect(stage.line).toBe('9 filters · −4.0 dB headroom')
+    expect(stage.changesSamples).toBe(true)
+  })
+
+  it('reports Correction off as untouched sound', () => {
+    const steps = signalSteps({ device, format, correction: correction(false), volume: null })
+    const stage = step(steps, 'correction')
+    expect(stage.value).toBe('Off')
+    expect(stage.line).toBe('Sound is not changed.')
+    expect(stage.changesSamples).toBe(false)
+  })
+
+  it('does not flag Correction while it is bypassed', () => {
+    const steps = signalSteps({
+      device,
+      format,
+      correction: correction(true, { bypassed: true }),
+      volume: null,
+    })
+    const stage = step(steps, 'correction')
+    expect(stage.value).toBe('Bypassed')
+    expect(stage.changesSamples).toBe(false)
+  })
+
+  it('says Unknown for the source rate and for anything not yet read', () => {
+    const steps = signalSteps({ device, format: null, correction: null, volume: null })
+    expect(step(steps, 'source').value).toBe('Unknown')
+    expect(step(steps, 'correction').value).toBe('Unknown')
+    expect(step(steps, 'volume').value).toBe('Unknown')
+    expect(step(steps, 'output').value).toBe('48.0 kHz · Unknown')
+    expect(step(steps, 'output').line).toContain('Buffer: Unknown.')
+  })
+
+  it('flags software volume as a sample change and hardware volume as not', () => {
+    const hardware = signalSteps({
+      device,
+      format,
+      correction: null,
+      volume: { level: 0.68, muted: false, path: 'hardware', deviceName: 'Main Output' },
+    })
+    expect(step(hardware, 'volume').value).toBe('68%')
+    expect(step(hardware, 'volume').changesSamples).toBe(false)
+    const software = signalSteps({
+      device,
+      format,
+      correction: null,
+      volume: { level: 0.5, muted: true, path: 'software', deviceName: null },
+    })
+    expect(step(software, 'volume').value).toBe('Muted')
+    expect(step(software, 'volume').changesSamples).toBe(true)
+  })
+
+  it('shows the device bit depth and buffer when they are read', () => {
+    const steps = signalSteps({ device, format, correction: null, volume: null })
+    expect(step(steps, 'output').value).toBe('48.0 kHz · 24-bit')
+    expect(step(steps, 'output').line).toContain('Buffer: 256 frames.')
+  })
+})
+
+describe('status line', () => {
+  it('reads Corrected only while Correction is on', () => {
+    expect(pathStatus(true)).toBe('Corrected')
+    expect(pathStatus(false)).toBe('Direct to device')
+    expect(correctionOn(null)).toBe(false)
+    expect(correctionOn(correction(true))).toBe(true)
+  })
+})

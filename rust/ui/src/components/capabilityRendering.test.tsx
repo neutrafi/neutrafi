@@ -54,6 +54,8 @@ describe('capability rendering', () => {
           onVolumeInput={vi.fn()}
           onVolumeSettled={vi.fn()}
           onMuteChange={vi.fn()}
+          onState={vi.fn()}
+          onNotice={vi.fn()}
         />
       </ul>,
     )

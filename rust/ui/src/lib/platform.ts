@@ -72,6 +72,24 @@ export function supportsSampleRateChange(platform: Platform): boolean {
   return platform === 'mac'
 }
 
+/**
+ * Why buffer size or bit depth is read-only here. The desktop backend refuses
+ * a write with the same sentence, so the page and the refusal agree.
+ */
+export function formatReadOnlyNote(platform: Platform, field: 'buffer' | 'bitDepth'): string {
+  if (platform === 'linux') {
+    return field === 'buffer'
+      ? 'PipeWire chooses the buffer size. Setting it comes with the Linux engine.'
+      : 'PipeWire chooses the format the device receives. Setting it comes with the Linux engine.'
+  }
+  if (platform === 'win') {
+    return field === 'buffer'
+      ? "Windows sets the buffer size. Change it in the device's Sound settings (Advanced)."
+      : "Windows sets the format the device receives. Change it in the device's Sound settings (Advanced)."
+  }
+  return 'This device does not let Neutrafi change it.'
+}
+
 /** Multi-device aggregates are macOS-only and experimental. */
 export function supportsGroups(platform: Platform): boolean {
   return platform === 'mac'

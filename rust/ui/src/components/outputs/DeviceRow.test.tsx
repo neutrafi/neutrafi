@@ -38,6 +38,8 @@ function renderRow(level: number) {
     onVolumeInput,
     onVolumeSettled,
     onMuteChange: vi.fn(),
+    onState: vi.fn(),
+    onNotice: vi.fn(),
   }
   const view = render(
     <ul>

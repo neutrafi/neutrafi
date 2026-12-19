@@ -10,6 +10,7 @@ import type {
   RouteDraft,
 } from '../outputsApi'
 import type { FallbackPolicy } from '../outputsApi'
+import { getOutputFormat, setBitDepth, setBufferFrames } from './outputsFormat'
 import {
   changeSampleRate,
   deleteRoute,
@@ -255,6 +256,9 @@ export const outputsCommands: Record<string, (args: Record<string, unknown>) => 
   outputs_set_priority: (args) => setPriority(args.priority as PriorityOutput[]),
   outputs_set_return_when_reappears: (args) => setReturnWhenReappears(Boolean(args.enabled)),
   outputs_change_sample_rate: (args) => changeSampleRate(String(args.deviceId), Number(args.rate)),
+  outputs_device_format: (args) => getOutputFormat(String(args.deviceId)),
+  outputs_set_buffer_frames: (args) => setBufferFrames(String(args.deviceId), Number(args.frames)),
+  outputs_set_bit_depth: (args) => setBitDepth(String(args.deviceId), Number(args.bits)),
   outputs_set_active_route: (args) => setActiveRoute(String(args.id)),
   outputs_save_route: (args) => saveRoute(args.draft as RouteDraft),
   outputs_delete_route: (args) => deleteRoute(String(args.id)),

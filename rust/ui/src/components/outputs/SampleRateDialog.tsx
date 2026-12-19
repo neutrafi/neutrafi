@@ -11,11 +11,14 @@ function messageOf(error: unknown): string {
 export function SampleRateDialog({
   device,
   surveyActive,
+  initialRate,
   onClose,
   onConfirm,
 }: {
   device: AudioDevice
   surveyActive: boolean
+  /** Preselected rate, when the caller already chose one. */
+  initialRate?: number
   onClose: () => void
   onConfirm: (rate: number) => Promise<void>
 }) {
@@ -23,9 +26,10 @@ export function SampleRateDialog({
     device.sampleRates && device.sampleRates.length > 0 ? device.sampleRates : SAMPLE_RATES
   const preferred = device.sampleRate === 96_000 ? 48_000 : 96_000
   const [rate, setRate] = useState<number>(
-    rates.includes(preferred)
-      ? preferred
-      : (rates.find((value) => value !== device.sampleRate) ?? rates[0]),
+    initialRate ??
+      (rates.includes(preferred)
+        ? preferred
+        : (rates.find((value) => value !== device.sampleRate) ?? rates[0])),
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)

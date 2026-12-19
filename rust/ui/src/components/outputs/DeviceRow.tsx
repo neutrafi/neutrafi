@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/StatusBadge'
-import type { AudioDevice } from '@/lib/outputsApi'
+import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
 import {
   hardwareVolumeLabel,
   sampleRateNote,
@@ -12,6 +12,7 @@ import {
 } from '@/lib/platform'
 import { VolumeThrottle } from '@/lib/volumeThrottle'
 import { cn } from '@/lib/utils'
+import { FormatDisclosure } from '@/pages/outputs/FormatControls'
 
 const TRANSPORTS: Record<AudioDevice['transport'], string> = {
   usb: 'USB',
@@ -54,6 +55,8 @@ export function DeviceRow({
   onVolumeInput,
   onVolumeSettled,
   onMuteChange,
+  onState,
+  onNotice,
 }: {
   device: AudioDevice
   selected: boolean
@@ -68,6 +71,9 @@ export function DeviceRow({
   /** Called once after release, for a single state refresh. */
   onVolumeSettled: () => void
   onMuteChange: (muted: boolean) => void
+  /** Format changes (sample rate) return the whole outputs state. */
+  onState: (state: OutputsState) => void
+  onNotice: (message: string) => void
 }) {
   const input = device.kind === 'input'
   const rateUnsupported =
@@ -272,6 +278,15 @@ export function DeviceRow({
                 {!volumeWritable && <span className="nf-meta w-full">{volumeReason}</span>}
               </div>
             </details>
+          )}
+          {!input && !selected && (
+            <FormatDisclosure
+              device={device}
+              platform={platform}
+              surveyActive={surveyActive}
+              onState={onState}
+              onNotice={onNotice}
+            />
           )}
           {input && (
             <p className="nf-meta mt-1">Input only. Choose an output to hear the corrected mix.</p>
