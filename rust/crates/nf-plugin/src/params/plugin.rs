@@ -314,3 +314,6 @@ impl PluginParams {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;
