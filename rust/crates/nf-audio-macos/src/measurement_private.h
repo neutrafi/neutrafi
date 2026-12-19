@@ -49,3 +49,4 @@ OSStatus nf_measure_device_for_uid(NSString *uid, AudioObjectID *device);
 OSStatus nf_measure_set_nominal_rate(AudioObjectID device, double rate);
 bool nf_measure_wait_for_rate(AudioObjectID device, double expected);
 uint32_t nf_measure_buffer_frame_size(AudioObjectID device);
+int nf_measure_permission_status(void);
