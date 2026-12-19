@@ -38,7 +38,7 @@ fn footer_status_names_the_first_condition_that_applies() {
             false,
             true,
             false,
-            "Rate mismatch \u{00B7} coefficients recomputed",
+            "Rate mismatch \u{00B7} recomputed",
             FooterTone::Warning,
         ),
         (
@@ -131,6 +131,25 @@ fn latency_text_converts_samples_to_milliseconds_and_clamps_zero_rate() {
 }
 
 #[test]
+fn footer_fits_status_dot_and_latency_only_when_their_widths_fit() {
+    // (available, status width, latency width, fits)
+    let cases = [
+        (300.0, 100.0, 50.0, true),
+        // 100 + dot 7 + 50 + two 6 pt gaps = 169 pt, exactly the available width.
+        (169.0, 100.0, 50.0, true),
+        (168.0, 100.0, 50.0, false),
+        (120.0, 100.0, 50.0, false),
+    ];
+    for (available, status, latency, fits) in cases {
+        assert_eq!(
+            footer_fits(available, status, latency),
+            fits,
+            "available {available}, status {status}, latency {latency}"
+        );
+    }
+}
+
+#[test]
 fn footer_draws_the_format_line_the_status_and_the_latency() {
     let (mut state, _commands) = test_state();
     let mut snapshot = EditorSnapshot::for_sample_rate(44_100);
@@ -167,4 +186,23 @@ fn a_profile_error_names_the_last_good_profile_only_when_one_is_kept() {
     let (text, tone) = footer_status(&snapshot, false, false);
     assert_eq!(text, "Profile error \u{00B7} last good kept");
     assert_eq!(tone, FooterTone::Danger);
+}
+
+#[test]
+fn footer_moves_the_latency_into_the_status_hover_when_the_footer_is_narrow() {
+    let (state, _commands) = test_state();
+    let mut snapshot = EditorSnapshot::for_sample_rate(44_100);
+    snapshot.status.state = ProfileRuntimeState::Error;
+    snapshot.status.profile_id = Some("studio".to_string());
+    snapshot.latency_samples = 24;
+    let theme = Theme::resolve(state.appearance);
+
+    // At the 600 px minimum width the longest status leaves no room for the latency.
+    let texts = drawn_texts(600.0, 40.0, |ui| {
+        draw_footer(ui, &state, &snapshot, false, &theme);
+    });
+    assert!(texts
+        .iter()
+        .any(|text| text == "Profile error \u{00B7} last good kept"));
+    assert!(!texts.iter().any(|text| text == "0.5 ms \u{00B7} 44.1 k"));
 }

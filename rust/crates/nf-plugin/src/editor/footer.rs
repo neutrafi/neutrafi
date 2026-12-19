@@ -48,33 +48,64 @@ pub(super) fn draw_footer(
                     Vec2::new(ui.available_width(), FOOTER_HEIGHT - 4.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
-                        ui.spacing_mut().item_spacing.x = 6.0;
+                        ui.spacing_mut().item_spacing.x = FOOTER_GAP;
                         let (status, tone) = footer_status(snapshot, systemwide_active, bypassed);
-                        ui.label(
+                        let latency = latency_text(snapshot.latency_samples, snapshot.sample_rate);
+                        let status_width = footer_text_width(ui, status);
+                        let latency_width = footer_text_width(ui, &latency);
+                        let show_latency =
+                            footer_fits(ui.available_width(), status_width, latency_width);
+                        let status_label = ui.label(
                             RichText::new(status)
                                 .monospace()
                                 .size(10.5)
                                 .color(status_color(tone, theme)),
                         );
-                        let (dot, _) = ui.allocate_exact_size(Vec2::splat(7.0), Sense::hover());
+                        let (dot, _) =
+                            ui.allocate_exact_size(Vec2::splat(FOOTER_DOT), Sense::hover());
                         ui.painter().circle_filled(
                             dot.center(),
-                            3.5,
+                            FOOTER_DOT / 2.0,
                             status_dot_color(tone, theme),
                         );
-                        ui.label(
-                            RichText::new(latency_text(
-                                snapshot.latency_samples,
-                                snapshot.sample_rate,
-                            ))
-                            .monospace()
-                            .size(10.5)
-                            .color(theme.text_tertiary),
-                        );
+                        if show_latency {
+                            ui.label(
+                                RichText::new(latency)
+                                    .monospace()
+                                    .size(10.5)
+                                    .color(theme.text_tertiary),
+                            );
+                        } else {
+                            // Too narrow for both: the latency moves into the status hover text.
+                            status_label.on_hover_text(format!("Latency {latency}"));
+                        }
                     },
                 );
             });
         });
+}
+
+/// Gap between the footer's status, dot and latency, in points.
+const FOOTER_GAP: f32 = 6.0;
+/// Diameter of the status dot, in points.
+const FOOTER_DOT: f32 = 7.0;
+
+/// Laid-out width of one footer text, measured with the footer's font.
+fn footer_text_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_owned(),
+            FontId::monospace(10.5),
+            Color32::PLACEHOLDER,
+        )
+        .size()
+        .x
+}
+
+/// Whether the status text, its dot and the latency text fit side by side in
+/// `available` points. The widths are the laid-out text widths.
+pub(super) fn footer_fits(available: f32, status_width: f32, latency_width: f32) -> bool {
+    status_width + FOOTER_DOT + latency_width + 2.0 * FOOTER_GAP <= available
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,10 +126,7 @@ pub(super) fn footer_status(
     } else if systemwide_active {
         ("Double correction · warning", FooterTone::Warning)
     } else if snapshot.status.sample_rate_mismatch {
-        (
-            "Rate mismatch · coefficients recomputed",
-            FooterTone::Warning,
-        )
+        ("Rate mismatch · recomputed", FooterTone::Warning)
     } else if snapshot.status.state == ProfileRuntimeState::Error {
         // `profile_id` is only set when a last good profile is still in use.
         if snapshot.status.profile_id.is_some() {
