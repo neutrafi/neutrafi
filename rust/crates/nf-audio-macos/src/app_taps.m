@@ -2,24 +2,30 @@
 //
 // Each app with its own level gets a private stereo mixdown tap of its
 // process objects; the main tap excludes those objects, so the Rust mixer
-// re-injects every app exactly once at its own live gain. All state here is
-// written only while no IOProc runs; the IOProc reads it through
-// nf_app_taps_mixer().
+// re-injects every app exactly once at its own live gain. The IOProc reads
+// only g_mix and g_engaged, through nf_app_taps_mixer(); both are atomic
+// because nf_live_set_app_taps may rewrite g_mix while an IOProc runs.
 
 #import <CoreAudio/CATapDescription.h>
 #import <CoreAudio/AudioHardwareTapping.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <unistd.h>
 #include "app_taps.h"
 
 #define NF_MAX_INPUT_STREAMS 128
 
+// g_plan and g_layout are read only on the control thread. g_mix and g_engaged
+// are also read by the IOProc, and stage() can rewrite g_mix while an IOProc
+// runs, so they are atomic. A function pointer and a bool are lock-free on
+// arm64 and x86_64; the seq_cst loads compile to plain loads (ldar on arm64),
+// with no lock and no allocation on the audio thread.
 static NSArray<NSArray<NSNumber *> *> *g_plan = nil;
 static NFAppLayoutFn g_layout = NULL;
-static NFAppMixFn g_mix = NULL;
+static _Atomic NFAppMixFn g_mix = NULL;
 static AudioObjectID g_app_taps[NF_MAX_APP_TAPS];
 static uint32_t g_app_tap_count = 0;
-static bool g_engaged = false;
+static _Atomic bool g_engaged = false;
 
 static void app_error(char *err, size_t err_len, const char *message) {
     if (err && err_len > 0) {
