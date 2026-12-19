@@ -2,6 +2,7 @@ use super::*;
 
 use std::sync::atomic::AtomicUsize;
 
+mod hub_state;
 mod pure_helpers;
 mod sweep_settings;
 
