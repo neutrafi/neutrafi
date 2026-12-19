@@ -6,7 +6,7 @@ description: Control the running Neutrafi app and run offline EQ tools from a te
 The desktop app's own program, `neutrafi`, is also its command-line tool. With no arguments it opens the app as usual. A subcommand controls the running app through its own local socket, restricted to your user.
 
 <Callout type="info" title="One local endpoint">
-Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, most commands start it hidden in the tray, wait up to about 10 seconds for the socket, then run the action. `status` and `quit` never start the app.
+Commands never open a network port. The CLI talks to the app over a local Unix socket or Windows named pipe. If the app is not running, every command except `status` and `quit` starts it hidden in the tray, waits up to about 10 seconds for the socket, then runs the action. `open` also shows the window. `status` and `quit` never start the app.
 </Callout>
 
 ## Start the app
@@ -41,7 +41,7 @@ neutrafi volume get
 neutrafi volume get --json
 ```
 
-`status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `1` instead of starting it. When Correction is switched on but system audio is not running, the Correction line says `Not running` and `correction on` prints the same state; on systems without the live engine the switch choice is still saved.
+`status` prints the active output, volume, mute, Correction state, active Profile, live engine state and version. If the app is not running, `status` says it is not running and exits with `3` instead of starting it. When Correction is switched on but system audio is not running, the Correction line says `not running` and `correction on` prints the same state; on systems without the live engine the switch choice is still saved.
 
 ## Switch output
 
@@ -100,7 +100,7 @@ neutrafi open
 neutrafi quit
 ```
 
-`open` starts the app if needed and shows its window. `quit` never starts the app; it uses the same quit path as the tray, including the survey confirmation while a survey is running.
+`open` starts the app if needed and shows its window. `quit` never starts the app; it uses the same quit path as the tray. While a survey is running, the app asks first and `quit` waits for the answer: it exits `0` when the app quits. If the person keeps the app open, it prints `cancelled` to stderr and exits `1`. If nobody answers the dialog in time, it says the app is still asking and exits `1`; the dialog may still quit the app later.
 
 ## Name matching
 
@@ -161,7 +161,7 @@ neutrafi tools headphone import rust/fixtures/headphones/synthetic-parametric.tx
 - `process-wav`: `--config <PATH>` (flat when omitted), `--input <WAV>` and `--output <WAV>` are required. It writes a 32-bit float WAV.
 - `apo-to-json` and `json-to-apo`: `--input <FILE>` and `--output <FILE>` are required.
 - `demo`: `--output <WAV>` is required. It writes a 3 second, 1 kHz, -20 dBFS stereo test WAV.
-- `profile validate <FILE>`: validates a Profile JSON file and prints a summary.
+- `profile validate <FILE>`: validates a Profile JSON file and prints a summary; `--json` prints a JSON summary instead.
 - `target sample`: `--bass <DB>` defaults to `6.0` (-6 to +12), `--tilt <DB>` defaults to `-6.0` (-12 to +6), `--treble <DB>` defaults to `0.0` (-6 to +6), `--points <N>` defaults to `32`, and `--json` prints JSON.
 - `headphone import <FILE>`: `--name <NAME>` and `--out <PATH>` are required; `--platform` defaults to `any` (`any`, `macos`, `windows` or `linux`), `--device-uid` defaults to `any`, `--sample-rate` defaults to `48000`, and `--channel-map` defaults to `L,R` (comma-separated).
 
@@ -170,7 +170,8 @@ neutrafi tools headphone import rust/fixtures/headphones/synthetic-parametric.tx
 | Exit code | Meaning |
 |---|---|
 | `0` | Success |
-| `1` | A failed action, a remote error, or `status` when the app is not running |
+| `1` | A failed action, a remote error, a start that timed out, or `quit` cancelled at the survey confirmation |
 | `2` | Wrong command-line usage (invalid flag, missing argument, out-of-range value) |
+| `3` | Neutrafi is not running (`status` and `quit` never start it) |
 
-Plain output is for people. `--json` on every query (`status`, `output list`, `profile list`, `app list` and `volume get`) prints one pretty-printed JSON document to stdout. Errors and usage problems go to stderr. Offline `tools` commands also return `1` on a failed file or validation error.
+Plain output is for people. `--json` on every query (`status`, `output list`, `profile list`, `app list` and `volume get`) prints one pretty-printed JSON document to stdout. Every action command (`output set`, `output next`, `output previous`, `volume set`, `volume up`, `volume down`, `mute`, `correction`, `profile use`, `app volume` and `app mute`) also accepts `--json` and prints the change object it made. With `--json`, a failure is printed to stdout as `{"error": {"code": "...", "message": "..."}}` and the exit code still says it failed. Without `--json`, errors and usage problems go to stderr. Offline `tools` commands also return `1` on a failed file or validation error.

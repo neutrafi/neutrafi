@@ -137,7 +137,7 @@ stable id used by the CLI and by future global shortcuts.
 | `app.mute.off` | `app`: app name or identifier | same |
 | `app.mute.toggle` | `app`: app name or identifier | same |
 | `window.show` | none | `null` |
-| `app.quit` | none | `null` |
+| `app.quit` | none | `{"quit": true}` after the survey confirmation; error `cancelled` if the person keeps the app open |
 
 A target name resolves as: exact id first, then a case-insensitive exact
 name, then a unique case-insensitive part of a name. An ambiguous target is
