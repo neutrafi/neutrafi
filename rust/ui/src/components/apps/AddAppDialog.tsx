@@ -18,10 +18,13 @@ function messageOf(error: unknown): string {
 
 export function AddAppDialog({
   state,
+  loadError = null,
   onClose,
   onAdded,
 }: {
   state: AppsState
+  /** Why the running-app list could not be refreshed when the picker opened. */
+  loadError?: string | null
   onClose: () => void
   onAdded: (state: AppsState) => void
 }) {
@@ -199,6 +202,12 @@ export function AddAppDialog({
         <p className="nf-meta mt-2 leading-4">
           Adding pins the app to the list. Identifiers allow 1 to 256 characters.
         </p>
+        {loadError && (
+          <p role="alert" className="nf-note mt-3" data-tone="danger">
+            <CircleAlert aria-hidden="true" />
+            {`Could not refresh the running apps: ${loadError}`}
+          </p>
+        )}
         {error && (
           <p role="alert" className="nf-note mt-3" data-tone="danger">
             <CircleAlert aria-hidden="true" />

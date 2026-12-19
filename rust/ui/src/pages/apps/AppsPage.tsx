@@ -47,6 +47,7 @@ export function AppsPage() {
   const [loading, setLoading] = useState(true)
   const [view, setView] = useState<AppsView>('levels')
   const [addOpen, setAddOpen] = useState(false)
+  const [pickerError, setPickerError] = useState<string | null>(null)
   const [hiddenOpen, setHiddenOpen] = useState(false)
   const [pendingRemove, setPendingRemove] = useState<AppLevel | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -162,7 +163,8 @@ export function AppsPage() {
   // The picker lists apps playing right now, so fetch a fresh list on open.
   const openAdd = () => {
     setAddOpen(true)
-    getAppsState().then(setState, () => {})
+    setPickerError(null)
+    getAppsState().then(setState, (caught: unknown) => setPickerError(messageOf(caught)))
   }
 
   const run = async (action: () => Promise<AppsState>) => {
@@ -410,6 +412,7 @@ export function AppsPage() {
       {addOpen && state && (
         <AddAppDialog
           state={state}
+          loadError={pickerError}
           onClose={() => setAddOpen(false)}
           onAdded={(next) => {
             update(next)

@@ -121,4 +121,16 @@ describe('AppsPage live reload and system mixer rows', () => {
     expect(screen.getByText(/system mixer does not expose them/i)).toBeInTheDocument()
     expect(screen.queryByText(/current tap does not expose them/i)).not.toBeInTheDocument()
   })
+
+  it('shows why the running-app list could not refresh inside the picker', async () => {
+    const snapshot = state('mac', [chrome], false, 200)
+    vi.mocked(appsApi.getAppsState).mockResolvedValueOnce(snapshot)
+    render(<AppsPage />)
+    vi.mocked(appsApi.getAppsState).mockRejectedValueOnce(new Error('apps service stopped'))
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Add app' }))[0])
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not refresh the running apps: apps service stopped',
+    )
+  })
 })
