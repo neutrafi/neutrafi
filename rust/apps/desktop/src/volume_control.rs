@@ -28,6 +28,10 @@ pub const STEP: f32 = 0.02;
 #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub const FINE_STEP: f32 = 0.01;
 
+/// Refusal for a volume command while Neutrafi is out of the audio path and
+/// the output has no volume of its own: nothing can change, so nothing is saved.
+pub const NO_VOLUME_WHILE_ASIDE: &str = "This output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier.";
+
 /// Payload of `volume://changed` and the volume commands.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +105,21 @@ impl Active {
     }
 }
 
+/// Whether a volume command must refuse. Stepped aside, Neutrafi is not in the
+/// audio path, so only the device's own volume can change the sound.
+pub(crate) fn refuses_volume_change(stepped_aside: bool, has_hardware_volume: bool) -> bool {
+    stepped_aside && !has_hardware_volume
+}
+
+/// Refuse before any write, so a refused key press changes neither the device
+/// nor the saved software level.
+fn refuse_while_aside(aside: bool, active: &Active) -> Result<(), DeviceError> {
+    if refuses_volume_change(aside, active.hardware_volume().is_some()) {
+        return Err(DeviceError::Unsupported(NO_VOLUME_WHILE_ASIDE.to_string()));
+    }
+    Ok(())
+}
+
 fn lock(software: &Mutex<CorrectionControl>) -> MutexGuard<'_, CorrectionControl> {
     software
         .lock()
@@ -157,6 +176,7 @@ pub fn step(
     delta: f32,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
+    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) if mute.muted => active.mute = Some(backend.set_mute(uid, false)?),
         (_, Some(_)) => {}
@@ -190,6 +210,7 @@ pub fn toggle_mute(
     software: &Mutex<CorrectionControl>,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
+    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(mute)) => active.mute = Some(backend.set_mute(uid, !mute.muted)?),
         _ => {
@@ -208,6 +229,7 @@ pub fn set_level(
     level: f32,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
+    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
     match (&active.uid, active.hardware_volume()) {
         (Some(uid), Some(_)) => active.volume = Some(backend.set_volume(uid, level)?),
         _ => lock(software)
@@ -225,6 +247,7 @@ pub fn set_muted(
     muted: bool,
 ) -> Result<VolumeChange, DeviceError> {
     let mut active = Active::read(backend);
+    refuse_while_aside(crate::bit_perfect::stepped_aside(), &active)?;
     match (&active.uid, active.hardware_mute()) {
         (Some(uid), Some(_)) => active.mute = Some(backend.set_mute(uid, muted)?),
         _ => lock(software).set_software_muted(muted),
@@ -542,6 +565,32 @@ mod tests {
         assert!(lock(&sw).software_muted());
         assert!(!backend.get_mute("out").unwrap().unwrap().muted);
         assert!(!set_muted(&backend, &sw, false).unwrap().muted);
+    }
+
+    #[test]
+    fn volume_changes_refuse_only_while_aside_without_hardware_volume() {
+        assert!(refuses_volume_change(true, false));
+        assert!(!refuses_volume_change(true, true));
+        assert!(!refuses_volume_change(false, false));
+        assert!(!refuses_volume_change(false, true));
+    }
+
+    #[test]
+    fn a_refused_key_press_changes_neither_device_nor_saved_level() {
+        let sw = software(0.5);
+        let backend = output(None, mute(true, true));
+        assert!(refuse_while_aside(true, &Active::read(&backend)).is_err());
+        assert!(refuse_while_aside(false, &Active::read(&backend)).is_ok());
+        let with_hardware = output(hardware(0.5), None);
+        assert!(refuse_while_aside(true, &Active::read(&with_hardware)).is_ok());
+        assert!(close(lock(&sw).software_volume(), 0.5));
+        assert!(backend.get_mute("out").unwrap().unwrap().muted);
+    }
+
+    #[test]
+    fn refusal_text_names_the_app_and_the_amplifier() {
+        assert!(NO_VOLUME_WHILE_ASIDE.contains("out of the audio path"));
+        assert!(NO_VOLUME_WHILE_ASIDE.ends_with("Use the app's volume or your amplifier."));
     }
 
     #[test]
