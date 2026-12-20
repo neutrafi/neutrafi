@@ -98,7 +98,7 @@ pub const MAX_CAPTURE_SECONDS: f64 = 120.0;
 // Platform queries
 // ---------------------------------------------------------------------------
 
-const DEVICES_UNSUPPORTED: &str = "device enumeration is implemented for macOS";
+const DEVICES_UNSUPPORTED: &str = "Audio devices are not available on this system.";
 
 /// Enumerate input devices through the installed platform.
 pub fn list_input_devices() -> Result<Vec<InputDevice>, MeasureError> {

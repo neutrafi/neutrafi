@@ -310,7 +310,7 @@ struct UnsupportedPlaybackBackend;
 impl PlaybackBackend for UnsupportedPlaybackBackend {
     fn play(&mut self, _: &PlaybackPlan, _: &CancelToken) -> Result<Option<u64>, MeasureError> {
         Err(MeasureError::Unsupported(
-            "sweep playback is implemented for macOS 14.2+".to_string(),
+            "Sweep playback is not available on this system.".to_string(),
         ))
     }
 

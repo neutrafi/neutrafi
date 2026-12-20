@@ -179,7 +179,7 @@ pub(super) struct UnsupportedBackend;
 impl MeasurementBackend for UnsupportedBackend {
     fn start(&mut self, _: &CapturePlan, _: Arc<CaptureSink>) -> Result<(), MeasureError> {
         Err(MeasureError::Unsupported(
-            "room measurement is implemented for macOS 14.2+".to_string(),
+            "Room measurement is not available on this system.".to_string(),
         ))
     }
 
@@ -189,7 +189,7 @@ impl MeasurementBackend for UnsupportedBackend {
         _: &mut dyn FnMut(&CaptureSink),
     ) -> Result<(), MeasureError> {
         Err(MeasureError::Unsupported(
-            "room measurement is implemented for macOS 14.2+".to_string(),
+            "Room measurement is not available on this system.".to_string(),
         ))
     }
 
