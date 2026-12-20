@@ -67,7 +67,7 @@ pub(super) fn phone_level_check_blocking(
     request: &PhoneLevelRequest,
 ) -> Result<PhoneLevelDto, RemoteError> {
     use neutrafi_desktop::phone_level;
-    use nf_audio_macos::{play_noise_burst, NoiseBurstConfig, OutputRoute, PlaybackOptions};
+    use nf_measure::{play_noise_burst, NoiseBurstConfig, OutputRoute, PlaybackOptions};
     let manager = manager(app)?;
     let stream = manager.pause_clicks().ok_or_else(|| {
         RemoteError::new(
@@ -81,7 +81,7 @@ pub(super) fn phone_level_check_blocking(
         manager.level_tap.start();
         std::thread::sleep(std::time::Duration::from_secs(1));
         let noise = manager.level_tap.take();
-        let output_uid = nf_audio_macos::default_output_uid()
+        let output_uid = nf_measure::default_output_uid()
             .map_err(|error| RemoteError::new("remote.level.output", error.to_string()))?;
         let hook = crate::measure_commands::build_hook(app, true)
             .map_err(|error| RemoteError::new("remote.level.output", error.message.clone()))?;

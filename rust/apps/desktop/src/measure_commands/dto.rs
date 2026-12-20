@@ -5,8 +5,10 @@ use crate::capture_store::CaptureChannel;
 #[cfg(target_os = "macos")]
 use crate::CommandError;
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{
-    InputDevice, LevelCheckConfig, LevelCheckResult, MeasureConfig, PermissionStatus, SweepSpec,
+use nf_audio_macos::SweepSpec;
+#[cfg(target_os = "macos")]
+use nf_measure::{
+    InputDevice, LevelCheckConfig, LevelCheckResult, MeasureConfig, PermissionStatus,
 };
 
 use super::{Deserialize, Serialize};

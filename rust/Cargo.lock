@@ -2936,6 +2936,7 @@ dependencies = [
  "nf-devices",
  "nf-eq",
  "nf-headphone",
+ "nf-measure",
  "nf-plugin",
  "nf-profile",
  "nf-remote-proto",
@@ -2992,6 +2993,7 @@ dependencies = [
  "cc",
  "nf-devices",
  "nf-eq",
+ "nf-measure",
  "nf-room",
  "nf-test-support",
  "thiserror 2.0.21",
@@ -3065,6 +3067,14 @@ dependencies = [
  "proptest",
  "serde",
  "sha2",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-measure"
+version = "0.1.0"
+dependencies = [
+ "nf-room",
  "thiserror 2.0.21",
 ]
 

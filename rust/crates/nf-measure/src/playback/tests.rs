@@ -1,6 +1,6 @@
 use super::*;
-use crate::measurement::fake::FakeHook;
-use crate::measurement::SessionControl;
+use crate::fake::FakeHook;
+use crate::SessionControl;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 

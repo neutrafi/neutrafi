@@ -11,9 +11,8 @@
 //! device opens and restored on every exit path.
 
 use super::{frames, CancelToken, HookGuard, LiveTapHook, MeasureError, MAX_CAPTURE_SECONDS};
+use crate::platform::installed;
 mod click_train;
-#[cfg(target_os = "macos")]
-mod mac;
 #[cfg(test)]
 mod tests;
 
@@ -21,8 +20,6 @@ mod tests;
 use click_train::click_train_plan;
 use click_train::unix_ms;
 pub use click_train::{start_click_train, ClickTrainConfig, ClickTrainPlayer};
-#[cfg(target_os = "macos")]
-use mac::MacPlaybackBackend;
 
 use nf_room::sweep::{Sweep, SweepSpec};
 use std::sync::Arc;
@@ -148,8 +145,7 @@ pub struct PlaybackPlan {
 impl PlaybackPlan {
     /// Every timeline the shim reads must hold exactly `total_frames` samples,
     /// or the shim reads past the end of the buffer.
-    #[cfg(any(target_os = "macos", test))]
-    fn check_lengths(&self) -> Result<(), MeasureError> {
+    pub fn check_lengths(&self) -> Result<(), MeasureError> {
         if self.playback.len() != self.total_frames {
             return Err(MeasureError::InvalidConfig(format!(
                 "playback length {} differs from the planned {} frames",
@@ -301,20 +297,16 @@ impl PlaybackOptions {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub(super) fn default_backend() -> Box<dyn PlaybackBackend> {
-    Box::new(MacPlaybackBackend::new())
+/// The installed platform's playback backend, or one that reports Unsupported.
+pub(crate) fn default_backend() -> Box<dyn PlaybackBackend> {
+    match installed() {
+        Some(platform) => (platform.playback_backend)(),
+        None => Box::new(UnsupportedPlaybackBackend),
+    }
 }
 
-#[cfg(not(target_os = "macos"))]
-pub(super) fn default_backend() -> Box<dyn PlaybackBackend> {
-    Box::new(UnsupportedPlaybackBackend)
-}
-
-#[cfg(not(target_os = "macos"))]
 struct UnsupportedPlaybackBackend;
 
-#[cfg(not(target_os = "macos"))]
 impl PlaybackBackend for UnsupportedPlaybackBackend {
     fn play(&mut self, _: &PlaybackPlan, _: &CancelToken) -> Result<Option<u64>, MeasureError> {
         Err(MeasureError::Unsupported(

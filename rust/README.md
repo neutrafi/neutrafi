@@ -20,7 +20,8 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `xtask` | `cargo xtask` alias using `nice-plug-xtask` to bundle the CLAP |
 | `plugin-wrapper` | CMake project wrapping the built CLAP as VST3 + AUv2 via clap-wrapper |
 | `apps/desktop` | `neutrafi` desktop GUI and CLI (Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/`) |
-| `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor |
+| `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor + Core Audio measurement backend |
+| `crates/nf-measure` | Platform-neutral room-measurement core: sessions, capture, sweep playback and analysis hand-off |
 
 ## Quick start
 

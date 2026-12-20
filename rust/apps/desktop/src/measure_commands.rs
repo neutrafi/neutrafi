@@ -23,7 +23,7 @@ use hook::pump_events;
 #[cfg(target_os = "macos")]
 use job::{clear_active, measure_error, next_job_id, ActiveJob, ACTIVE_JOB};
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{
+use nf_measure::{
     default_output_uid, level_check_with, list_input_devices, output_channel_count,
     permission_status, request_permission, MeasurementSession, OutputRoute, SessionOptions,
 };

@@ -11,6 +11,7 @@ use super::OutputRoute;
 use super::ProgressEvent;
 use super::SessionEvent;
 use super::{run_worker, WorkerJob, WorkerLinks};
+use crate::platform::installed;
 use nf_room::sweep::Sweep;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -165,33 +166,24 @@ impl Drop for HookGuard {
     }
 }
 
-pub(super) fn default_backend() -> Box<dyn MeasurementBackend> {
-    #[cfg(target_os = "macos")]
-    {
-        Box::new(super::macos::MacMeasurementBackend::new())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Box::new(UnsupportedBackend)
+/// The installed platform's capture backend, or one that reports Unsupported.
+pub(crate) fn default_backend() -> Box<dyn MeasurementBackend> {
+    match installed() {
+        Some(platform) => (platform.measurement_backend)(),
+        None => Box::new(UnsupportedBackend),
     }
 }
 
-#[cfg(not(target_os = "macos"))]
 pub(super) struct UnsupportedBackend;
 
-#[cfg(not(target_os = "macos"))]
 impl MeasurementBackend for UnsupportedBackend {
-    pub(super) fn start(
-        &mut self,
-        _: &CapturePlan,
-        _: Arc<CaptureSink>,
-    ) -> Result<(), MeasureError> {
+    fn start(&mut self, _: &CapturePlan, _: Arc<CaptureSink>) -> Result<(), MeasureError> {
         Err(MeasureError::Unsupported(
             "room measurement is implemented for macOS 14.2+".to_string(),
         ))
     }
 
-    pub(super) fn wait(
+    fn wait(
         &mut self,
         _: &CancelToken,
         _: &mut dyn FnMut(&CaptureSink),
@@ -201,7 +193,7 @@ impl MeasurementBackend for UnsupportedBackend {
         ))
     }
 
-    pub(super) fn stop(&mut self) {}
+    fn stop(&mut self) {}
 }
 
 /// Running measurement session.

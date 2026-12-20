@@ -1,5 +1,4 @@
-use super::super::{CancelToken, MeasureError};
-use super::{PlaybackBackend, PlaybackPlan};
+use nf_measure::{CancelToken, MeasureError, PlaybackBackend, PlaybackPlan};
 use std::time::{Duration, Instant};
 #[cfg(target_os = "macos")]
 #[repr(C)]
@@ -30,14 +29,14 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) struct MacPlaybackBackend {
+pub(crate) struct MacPlaybackBackend {
     output_uid: std::ffi::CString,
     running: bool,
 }
 
 #[cfg(target_os = "macos")]
 impl MacPlaybackBackend {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             output_uid: std::ffi::CString::new("").expect("empty CString"),
             running: false,

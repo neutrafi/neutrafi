@@ -12,7 +12,7 @@ use crate::capture_store::{CaptureStoreError, NewCapture};
 #[cfg(target_os = "macos")]
 use crate::CommandError;
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{
+use nf_measure::{
     LiveTapHook, MeasureError, MeasureWarning, MeasurementResult, MeasurementSession, SessionEvent,
 };
 #[cfg(target_os = "macos")]

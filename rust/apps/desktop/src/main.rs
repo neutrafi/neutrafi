@@ -99,6 +99,9 @@ pub(crate) use capture_commands::{
 };
 
 fn main() {
+    // Measurement needs its platform backend before the app or a CLI command can measure.
+    #[cfg(target_os = "macos")]
+    nf_measure::install_platform(&nf_audio_macos::PLATFORM);
     let args = cli::filter_platform_args(std::env::args_os().collect());
     if cli::is_gui_invocation(&args) {
         // Only the app writes the log file; CLI commands report to the terminal.

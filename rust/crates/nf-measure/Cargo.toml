@@ -1,0 +1,13 @@
+[package]
+name = "nf-measure"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+description = "Platform-neutral room-measurement core for Neutrafi: sessions, capture, sweep and click playback, analysis"
+
+[dependencies]
+thiserror.workspace = true
+nf-room = { path = "../nf-room" }
+
+[lints]
+workspace = true

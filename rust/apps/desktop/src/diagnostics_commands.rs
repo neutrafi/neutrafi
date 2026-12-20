@@ -41,9 +41,11 @@ use tauri::{AppHandle, Manager, State};
 #[cfg(target_os = "macos")]
 use crate::measure_commands::build_hook;
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{
+use nf_audio_macos::SweepSpec;
+#[cfg(target_os = "macos")]
+use nf_measure::{
     play_sweep, CancelToken, MeasureConfig, MeasurementResult, MeasurementSession, OutputRoute,
-    PlaybackOptions, SessionEvent, SessionOptions, SweepPlaybackConfig, SweepSpec,
+    PlaybackOptions, SessionEvent, SessionOptions, SweepPlaybackConfig,
 };
 #[cfg(target_os = "macos")]
 use std::sync::mpsc::RecvTimeoutError;

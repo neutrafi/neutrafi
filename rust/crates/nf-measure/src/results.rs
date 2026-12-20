@@ -3,7 +3,7 @@
 use super::ClockDrift;
 use super::LevelSnapshot;
 use super::MeasureError;
-use crate::measurement::diagnostics::CaptureDiagnostics;
+use crate::diagnostics::CaptureDiagnostics;
 
 /// A single extracted impulse response and its `nf-room` analysis.
 #[derive(Clone, Debug)]

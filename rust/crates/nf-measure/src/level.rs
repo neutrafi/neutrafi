@@ -15,7 +15,7 @@ use super::SessionOptions;
 use super::CLIP_LEVEL;
 use super::DEFAULT_LEVEL_DBFS;
 use super::DEFAULT_SAMPLE_RATE;
-use crate::measurement::diagnostics::amplitude_dbfs;
+use crate::diagnostics::amplitude_dbfs;
 use std::sync::Arc;
 
 // ---------------------------------------------------------------------------

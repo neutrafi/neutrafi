@@ -55,7 +55,7 @@ pub use measurement::{
     NoiseBurstConfig, OutputRoute, PermissionStatus, PlaybackBackend, PlaybackOptions,
     PlaybackPlan, SessionControl, SessionEvent, SessionOptions, SpectrumPoint, SweepPlaybackConfig,
     SweepPlaybackResult, TakeResult, TransportType, DEFAULT_PLAYBACK_LEVEL_DBFS,
-    DEFAULT_PLAYBACK_PRE_ROLL_S,
+    DEFAULT_PLAYBACK_PRE_ROLL_S, PLATFORM,
 };
 pub use nf_room::SweepSpec;
 pub use tap::{TapDescriptionSpec, MAX_EXCLUDED_PROCESSES};

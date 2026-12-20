@@ -40,10 +40,10 @@ pub struct WiredTrackingRequest {
 struct WiredSession {
     worker: TrackingWorker,
     #[cfg(target_os = "macos")]
-    input: nf_audio_macos::LiveInput,
+    input: nf_measure::LiveInput,
     /// The click train; `None` while a wired sweep plays.
     #[cfg(target_os = "macos")]
-    clicks: Option<nf_audio_macos::measurement::ClickTrainPlayer>,
+    clicks: Option<nf_measure::ClickTrainPlayer>,
     #[cfg(target_os = "macos")]
     channels: [u16; 2],
     #[cfg(target_os = "macos")]
@@ -221,8 +221,8 @@ pub fn room_tracking_start_wired(
             let _ = events.emit(TRACKING_EVENT, notice);
         });
         let worker = TrackingWorker::start(setup, sink)?;
-        let input = nf_audio_macos::start_live_input(
-            &nf_audio_macos::LiveInputConfig {
+        let input = nf_measure::start_live_input(
+            &nf_measure::LiveInputConfig {
                 output_uid: request.output_uid,
                 input_uid: request.input_uid,
                 input_channel: request.input_channel,

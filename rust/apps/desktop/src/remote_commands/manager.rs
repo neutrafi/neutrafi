@@ -65,7 +65,7 @@ pub(super) struct TrackingSession {
     pub(super) server: std::sync::Weak<RemoteServer>,
     /// The click train; `None` while a survey sweep plays.
     #[cfg(target_os = "macos")]
-    pub(super) clicks: Option<nf_audio_macos::measurement::ClickTrainPlayer>,
+    pub(super) clicks: Option<nf_measure::ClickTrainPlayer>,
     /// Output channels of the left and right speakers, to restart the clicks.
     #[cfg(target_os = "macos")]
     pub(super) channels: [u16; 2],
@@ -315,12 +315,12 @@ pub(super) fn play_survey_sweep(
     keep_live_processing: bool,
     stop: &neutrafi_desktop::survey_session::SweepStop,
 ) -> Result<PlaybackReport, String> {
-    use nf_audio_macos::{
+    use nf_measure::{
         play_sweep, CancelToken, OutputRoute, PlaybackOptions, SweepPlaybackConfig,
         DEFAULT_PLAYBACK_LEVEL_DBFS, DEFAULT_PLAYBACK_PRE_ROLL_S,
     };
 
-    let output_uid = nf_audio_macos::default_output_uid().map_err(|error| error.to_string())?;
+    let output_uid = nf_measure::default_output_uid().map_err(|error| error.to_string())?;
     let hook = crate::measure_commands::build_hook(app, !keep_live_processing)
         .map_err(|error| error.message.clone())?;
     let config = SweepPlaybackConfig {
@@ -637,7 +637,7 @@ pub(super) fn tracking_sink(
 
 /// Stop the clicks, logging how playback ended.
 #[cfg(target_os = "macos")]
-pub(crate) fn stop_clicks(clicks: nf_audio_macos::measurement::ClickTrainPlayer) {
+pub(crate) fn stop_clicks(clicks: nf_measure::ClickTrainPlayer) {
     if let Err(error) = clicks.stop() {
         tracing::warn!("click playback ended with an error: {error}");
     }
@@ -649,13 +649,13 @@ pub(crate) fn start_clicks(
     app: &AppHandle,
     [left_channel, right_channel]: [u16; 2],
     sample_rate: u32,
-) -> Result<nf_audio_macos::measurement::ClickTrainPlayer, RemoteError> {
-    use nf_audio_macos::measurement::{
+) -> Result<nf_measure::ClickTrainPlayer, RemoteError> {
+    use nf_measure::{
         start_click_train, ClickTrainConfig, PlaybackOptions, DEFAULT_CLICK_LEVEL_DBFS,
     };
     let clicks_error = |message: String| RemoteError::new("remote.tracking.clicks", message);
     let output_uid =
-        nf_audio_macos::default_output_uid().map_err(|error| clicks_error(error.to_string()))?;
+        nf_measure::default_output_uid().map_err(|error| clicks_error(error.to_string()))?;
     let hook = crate::measure_commands::build_hook(app, true)
         .map_err(|error| clicks_error(error.message.clone()))?;
     start_click_train(

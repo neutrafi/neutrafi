@@ -9,6 +9,7 @@ description = "Minimal live macOS Core Audio tap backend and room-measurement ba
 [target.'cfg(target_os = "macos")'.dependencies]
 thiserror.workspace = true
 nf-room = { path = "../nf-room" }
+nf-measure = { path = "../nf-measure" }
 nf-devices = { path = "../nf-devices" }
 tracing.workspace = true
 

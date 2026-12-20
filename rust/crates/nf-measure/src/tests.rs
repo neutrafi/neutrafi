@@ -1,0 +1,206 @@
+use super::fake::{FakeBackend, FakeBehavior, FakeHook};
+use super::*;
+use nf_room::sweep::SweepSpec;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+fn test_config() -> MeasureConfig {
+    MeasureConfig {
+        output_uid: "output-uid".to_string(),
+        output_channel: 1,
+        input_uid: "input-uid".to_string(),
+        input_channel: 0,
+        loopback_channel: Some(1),
+        sample_rate: 48_000,
+        sweep_spec: SweepSpec {
+            duration_s: 0.2,
+            fade_s: 0.002,
+            ..SweepSpec::default()
+        },
+        level_dbfs: -20.0,
+        repeats: 2,
+        pre_roll_s: 0.1,
+        tail_s: 0.1,
+        gap_s: 0.05,
+    }
+}
+
+fn options(backend: FakeBackend, hook: Arc<FakeHook>) -> SessionOptions {
+    SessionOptions::new()
+        .with_backend(Box::new(backend))
+        .with_hook(hook)
+}
+
+#[test]
+fn config_rejects_bad_rates_levels_channels_and_lengths() {
+    test_config().validate().unwrap();
+    let mut bad = test_config();
+    bad.sample_rate = 12_345;
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.output_uid.clear();
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.level_dbfs = 6.0;
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.repeats = 0;
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.loopback_channel = Some(bad.input_channel);
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.sweep_spec.sample_rate = 44_100;
+    assert!(bad.validate().is_err());
+    let mut bad = test_config();
+    bad.pre_roll_s = -1.0;
+    assert!(bad.validate().is_err());
+}
+
+#[test]
+fn successful_session_returns_ir_and_zero_drift() {
+    let hook = Arc::new(FakeHook::new());
+    let session = MeasurementSession::start_with(
+        test_config(),
+        options(
+            FakeBackend::new(FakeBehavior::Success {
+                delay: 480,
+                gain: 1.0,
+            }),
+            Arc::clone(&hook),
+        ),
+    )
+    .unwrap();
+    let result = session.wait().unwrap();
+    assert_eq!(hook.suspend_count(), 1);
+    assert_eq!(hook.restore_count(), 1);
+    assert_eq!(result.takes.len(), 2);
+    assert!(result.recorded_loopback.is_some());
+    let first = &result.takes[0];
+    assert!(
+        (first.direct_delay_samples - 5_280.0).abs() < 8.0,
+        "delay {}",
+        first.direct_delay_samples
+    );
+    assert!(
+        first.analysis.peak_amplitude > 0.01,
+        "peak {} db {} delay {}",
+        first.analysis.peak_amplitude,
+        first.analysis.peak_db,
+        first.direct_delay_samples
+    );
+    assert!(!first.analysis.magnitude.is_empty());
+    let drift = result.drift.expect("loopback drift estimate");
+    assert!(drift.ppm.abs() < 1.0, "{drift:?}");
+    assert!(result.recorded_input.len() == 31_200);
+}
+
+#[test]
+fn cancellation_restores_the_hook() {
+    let hook = Arc::new(FakeHook::new());
+    let session = MeasurementSession::start_with(
+        test_config(),
+        options(
+            FakeBackend::new(FakeBehavior::CancelForever),
+            Arc::clone(&hook),
+        ),
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(40));
+    session.cancel();
+    let error = session.wait().unwrap_err();
+    assert!(matches!(error, MeasureError::Cancelled));
+    assert_eq!(hook.suspend_count(), 1);
+    assert_eq!(hook.restore_count(), 1);
+}
+
+#[test]
+fn backend_error_restores_the_hook() {
+    let hook = Arc::new(FakeHook::new());
+    let session = MeasurementSession::start_with(
+        test_config(),
+        options(FakeBackend::new(FakeBehavior::FailStart), Arc::clone(&hook)),
+    )
+    .unwrap();
+    let error = session.wait().unwrap_err();
+    assert!(matches!(error, MeasureError::Backend(_)));
+    assert_eq!(hook.suspend_count(), 1);
+    assert_eq!(hook.restore_count(), 1);
+}
+
+#[test]
+fn capture_error_restores_the_hook() {
+    let hook = Arc::new(FakeHook::new());
+    let session = MeasurementSession::start_with(
+        test_config(),
+        options(
+            FakeBackend::new(FakeBehavior::FailAfter { frames: 1_000 }),
+            Arc::clone(&hook),
+        ),
+    )
+    .unwrap();
+    let error = session.wait().unwrap_err();
+    assert!(matches!(error, MeasureError::Backend(_)));
+    assert_eq!(hook.restore_count(), 1);
+}
+
+#[test]
+fn suspended_live_tap_is_not_restored_when_suspend_fails() {
+    let hook = Arc::new(FakeHook::new());
+    hook.fail_suspend.store(true, Ordering::SeqCst);
+    let Err(error) = MeasurementSession::start_with(
+        test_config(),
+        options(FakeBackend::new(FakeBehavior::FailStart), Arc::clone(&hook)),
+    ) else {
+        panic!("start should have failed");
+    };
+    assert!(matches!(error, MeasureError::Backend(_)));
+    assert_eq!(hook.suspend_count(), 1);
+    assert_eq!(hook.restore_count(), 0);
+}
+
+#[test]
+fn level_check_reports_level_and_noise_floor() {
+    let config = LevelCheckConfig {
+        output_uid: "output-uid".to_string(),
+        output_channel: 0,
+        input_uid: "input-uid".to_string(),
+        input_channel: 0,
+        sample_rate: 48_000,
+        level_dbfs: -20.0,
+        burst_s: 0.5,
+    };
+    let hook = Arc::new(FakeHook::new());
+    let result = level_check(
+        &config,
+        SessionOptions::new()
+            .with_backend(Box::new(FakeBackend::new(FakeBehavior::Success {
+                delay: 32,
+                gain: 1.0,
+            })))
+            .with_hook(hook.clone()),
+    )
+    .unwrap();
+    assert!((result.rms_dbfs + 20.0).abs() < 1.5, "{result:?}");
+    assert!(!result.clipped);
+    assert_eq!(result.noise_floor_dbfs, Some(-120.0));
+    assert!((result.bands.full.rms_dbfs - result.rms_dbfs).abs() < 1e-4);
+    assert!(result.bands.mid.rms_dbfs > -40.0, "{:?}", result.bands);
+    assert_eq!(hook.suspend_count(), 1);
+    assert_eq!(hook.restore_count(), 1);
+}
+
+#[test]
+fn pink_noise_is_deterministic_finite_and_normalised() {
+    let first = pink_noise(4_800, 48_000, 7);
+    let second = pink_noise(4_800, 48_000, 7);
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 4_800);
+    assert!(first.iter().all(|sample| sample.is_finite()));
+    let peak = first
+        .iter()
+        .fold(0.0_f32, |acc, sample| acc.max(sample.abs()));
+    assert!((peak - 1.0).abs() < 1e-4, "{peak}");
+    assert_ne!(first, pink_noise(4_800, 48_000, 8));
+}

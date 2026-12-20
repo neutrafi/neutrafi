@@ -116,7 +116,7 @@ end. Until it lands, the mocked level is the only browser-level check.
 
 - **Scope:** tests marked `#[ignore]` that need real hardware. They are gated by
   `NF_HW_TEST=1` and run by hand on the named machine. Examples are
-  `nf-audio-macos/src/measurement/mod.rs`, which needs a microphone, a
+  `nf-audio-macos/src/measurement/hardware_tests.rs`, which needs a microphone, a
   loopback device or two different devices, and the headless editor
   screenshot in `nf-plugin/src/editor.rs`, which writes a PNG for review.
 - **May touch:** the audio devices and microphone of the machine it runs on,

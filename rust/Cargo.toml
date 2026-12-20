@@ -11,6 +11,7 @@ members = [
     "crates/nf-remote-server",
     "crates/nf-test-support",
     "crates/nf-room",
+    "crates/nf-measure",
     "crates/nf-plugin",
     "xtask",
     "crates/nf-cli",

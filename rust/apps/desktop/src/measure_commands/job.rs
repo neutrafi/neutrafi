@@ -1,7 +1,7 @@
 #[cfg(target_os = "macos")]
 use crate::CommandError;
 #[cfg(target_os = "macos")]
-use nf_audio_macos::{MeasureError, SessionControl};
+use nf_measure::{MeasureError, SessionControl};
 #[cfg(target_os = "macos")]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(target_os = "macos")]

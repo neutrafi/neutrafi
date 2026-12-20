@@ -173,7 +173,7 @@ pub fn host_app_info() -> HostInfo {
 pub fn host_permissions() -> HostPermissions {
     #[cfg(target_os = "macos")]
     let (microphone, system_audio) = (
-        nf_audio_macos::permission_status().as_str().to_string(),
+        nf_measure::permission_status().as_str().to_string(),
         "unknown".to_string(),
     );
     #[cfg(not(target_os = "macos"))]
