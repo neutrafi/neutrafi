@@ -20,4 +20,13 @@ describe('PrivacyPanel', () => {
     await waitFor(() => expect(screen.getByTestId('privacy-usage')).toHaveTextContent(' MB'))
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   })
+
+  it('says the stored measurement files are impulse responses, not raw sweeps', () => {
+    render(<PrivacyPanel />)
+    const row = screen.getByText('Measurement recordings').closest('div')
+    expect(row).toHaveTextContent('impulse response')
+    expect(row).toHaveTextContent('The raw microphone recording is not kept.')
+    expect(row).toHaveTextContent('untouched for 30 days')
+    expect(row).not.toHaveTextContent('Raw sweeps')
+  })
 })

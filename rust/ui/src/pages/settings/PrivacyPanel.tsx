@@ -52,8 +52,10 @@ export function PrivacyPanel() {
           Saved in Neutrafi&apos;s data folder on this computer.
         </Row>
         <Row label="Measurement recordings">
-          Raw sweeps from your microphone are kept in the same folder so a measurement can be
-          resumed. Nothing is recorded outside a measurement.
+          Each measured position is saved as an impulse response, the room's measured reply to the
+          test sweep. The raw microphone recording is not kept. Files stay in Neutrafi's data folder
+          until you delete the survey, and a survey untouched for 30 days is deleted when Neutrafi
+          starts. Nothing is recorded outside a measurement.
         </Row>
         <Row label="Appearance and setup choices">Kept by the app window on this computer.</Row>
         <Row label="Remote">
