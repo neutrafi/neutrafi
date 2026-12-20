@@ -2,8 +2,9 @@
 //!
 //! The settings type is independent of `nf-eq`'s user EQ document even though
 //! it reuses the same [`nf_eq::ParametricBand`] vocabulary. That is deliberate:
-//! the correction caps (+6 dB boost / −12 dB cut) are stricter than the user
-//! EQ caps (±24 dB), and correction is a separate stage in the signal path.
+//! the room correction caps (+6 dB boost / −12 dB cut) are stricter than the
+//! user EQ caps (±24 dB), and correction is a separate stage in the signal
+//! path. Imported headphone correction uses its own wider caps (±20 dB).
 
 use crate::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
 use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
@@ -12,10 +13,10 @@ use serde::{Deserialize, Serialize};
 
 /// Maximum correction bands in the live stage.
 pub const MAX_CORRECTION_BANDS: usize = 16;
-/// Maximum positive correction gain, matching `nf-profile`.
-pub const MAX_ROOM_CORRECTION_BOOST_DB: f32 = 6.0;
-/// Most negative correction gain, matching `nf-profile`.
-pub const MIN_ROOM_CORRECTION_GAIN_DB: f32 = -12.0;
+pub use nf_profile::{
+    CorrectionGainCap, MAX_HEADPHONE_CORRECTION_BOOST_DB, MAX_ROOM_CORRECTION_BOOST_DB,
+    MIN_HEADPHONE_CORRECTION_GAIN_DB, MIN_ROOM_CORRECTION_GAIN_DB,
+};
 /// Most negative correction preamp.
 pub const MIN_CORRECTION_PREAMP_DB: f32 = -24.0;
 /// Correction preamp never adds positive make-up gain.
@@ -46,11 +47,12 @@ pub enum CorrectionError {
     InvalidFrequency { index: usize, value: f32 },
     #[error("correction band {index} has an invalid Q {value}")]
     InvalidQ { index: usize, value: f32 },
-    #[error(
-        "correction band {index} gain {value} dB is outside \
-         {MIN_ROOM_CORRECTION_GAIN_DB}..+{MAX_ROOM_CORRECTION_BOOST_DB} dB"
-    )]
-    InvalidGain { index: usize, value: f32 },
+    #[error("correction band {index} gain {value} dB is outside the {cap}")]
+    InvalidGain {
+        index: usize,
+        value: f32,
+        cap: CorrectionGainCap,
+    },
     #[error(
         "correction preamp {0} dB is outside \
          {MIN_CORRECTION_PREAMP_DB}..{MAX_CORRECTION_PREAMP_DB} dB"
@@ -104,8 +106,20 @@ impl CorrectionSettings {
         }
     }
 
+    /// The gain caps for this document's bands. Imported headphone correction
+    /// gets its own caps; room correction and unlabelled settings keep the
+    /// stricter room caps.
+    pub fn gain_cap(&self) -> CorrectionGainCap {
+        if self.source == CorrectionSource::Headphone {
+            CorrectionGainCap::Headphone
+        } else {
+            CorrectionGainCap::Room
+        }
+    }
+
     /// Validate against the correction caps.
     pub fn validate(&self) -> Result<(), CorrectionError> {
+        let cap = self.gain_cap();
         if self.bands.len() > MAX_CORRECTION_BANDS {
             return Err(CorrectionError::TooManyBands(self.bands.len()));
         }
@@ -128,14 +142,11 @@ impl CorrectionSettings {
                     value: band.q,
                 });
             }
-            if band.kind.uses_gain()
-                && (!band.gain_db.is_finite()
-                    || band.gain_db < MIN_ROOM_CORRECTION_GAIN_DB
-                    || band.gain_db > MAX_ROOM_CORRECTION_BOOST_DB)
-            {
+            if band.kind.uses_gain() && !cap.contains(band.gain_db) {
                 return Err(CorrectionError::InvalidGain {
                     index,
                     value: band.gain_db,
+                    cap,
                 });
             }
         }
@@ -289,6 +300,49 @@ mod tests {
         ));
         settings.preamp_db = -25.0;
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn headphone_source_takes_the_wider_caps_and_room_keeps_the_narrow_ones() {
+        let headphone = CorrectionSettings {
+            source: CorrectionSource::Headphone,
+            bands: vec![band(1_000.0, 20.0), band(2_000.0, -20.0)],
+            ..CorrectionSettings::default()
+        };
+        assert_eq!(headphone.gain_cap(), CorrectionGainCap::Headphone);
+        headphone.validate().expect("±20 dB headphone bands");
+
+        let mut too_loud = headphone.clone();
+        too_loud.bands[0].gain_db = 20.5;
+        assert!(matches!(
+            too_loud.validate(),
+            Err(CorrectionError::InvalidGain {
+                index: 0,
+                cap: CorrectionGainCap::Headphone,
+                ..
+            })
+        ));
+
+        let room = CorrectionSettings {
+            source: CorrectionSource::Room,
+            bands: vec![band(1_000.0, 7.0)],
+            ..CorrectionSettings::default()
+        };
+        assert_eq!(room.gain_cap(), CorrectionGainCap::Room);
+        assert!(matches!(
+            room.validate(),
+            Err(CorrectionError::InvalidGain {
+                cap: CorrectionGainCap::Room,
+                ..
+            })
+        ));
+        // Unlabelled settings keep the room caps, the stricter pair.
+        let unlabelled = CorrectionSettings {
+            bands: vec![band(1_000.0, 7.0)],
+            ..CorrectionSettings::default()
+        };
+        assert_eq!(unlabelled.gain_cap(), CorrectionGainCap::Room);
+        assert!(unlabelled.validate().is_err());
     }
 
     #[test]

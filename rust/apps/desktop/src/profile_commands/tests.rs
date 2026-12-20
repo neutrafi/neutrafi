@@ -72,10 +72,16 @@ fn headphone_text_import_reports_the_bad_line() {
         nf_headphone::sha256_hex(VALID_PARAMETRIC.as_bytes())
     );
 
-    let boosted = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 7.0 dB Q 1.0\n";
+    let boosted = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 21.0 dB Q 1.0\n";
     let error = headphone_import_text(boosted.to_string(), "Test Cans".to_string())
         .expect_err("boost over the cap");
-    assert!(error.message.contains("boost cap"), "{}", error.message);
+    assert!(
+        error
+            .message
+            .contains("headphone correction range -20..+20 dB"),
+        "{}",
+        error.message
+    );
     assert_eq!(error.line, Some(2));
 }
 

@@ -2,6 +2,7 @@
 #![allow(clippy::wildcard_imports)]
 
 use super::*;
+use nf_correction::CorrectionGainCap;
 
 /// Automatic headroom gains for the three played branches, in dB (<= 0).
 ///
@@ -97,8 +98,10 @@ impl EqBank {
         settings.validate()?;
         // The correction bank validates its own gains; this keeps the audio
         // thread's inputs finite even for a caller that bypasses that check.
+        // Only imported headphone graphic/response corrections reach here, so
+        // the headphone caps (±20 dB) are the ones a profile may carry.
         for (index, gain_db) in correction_graphic_db.iter().enumerate() {
-            if !gain_db.is_finite() || gain_db.abs() > MAX_GRAPHIC_GAIN_DB {
+            if !CorrectionGainCap::Headphone.contains(*gain_db) {
                 return Err(EqError::InvalidGraphicGain {
                     index,
                     value: *gain_db,

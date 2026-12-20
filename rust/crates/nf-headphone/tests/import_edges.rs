@@ -200,14 +200,14 @@ fn eq_import_with_only_a_preamp_is_refused() {
 
 #[test]
 fn eq_import_reports_an_unfit_correction_beside_the_eq() {
-    // A +9 dB boost fits the EQ (±24 dB) but not the correction cap (+6 dB).
-    let text = "Filter 1: ON PK Fc 1000 Hz Gain 9 dB Q 1\n";
+    // A +21 dB boost fits the EQ (±24 dB) but not the headphone correction cap (±20 dB).
+    let text = "Filter 1: ON PK Fc 1000 Hz Gain 21 dB Q 1\n";
     let import = import_eq_text(text, "loud.txt").expect("eq import");
     assert!(import.correction.is_none());
     assert!(import
         .correction_error
         .as_deref()
-        .is_some_and(|error| error.contains("boost cap")));
+        .is_some_and(|error| error.contains("headphone correction range")));
     assert_eq!(import.filter_count, 1);
 }
 

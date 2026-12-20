@@ -198,3 +198,35 @@ fn compose_splits_correction_and_eq_stages() {
     assert!(eq.graphic.bands_db[0] > 2.0);
     eq.validate().expect("composed EQ is valid");
 }
+
+#[test]
+fn headphone_correction_at_plus_and_minus_twenty_db_loads_in_the_plugin() {
+    // The desktop accepts ±20 dB headphone bands; the plug-in must load the same file.
+    let mut selected = profile("hd800", "HD 800");
+    let mut boost = parametric_band();
+    boost.gain_db = 20.0;
+    let mut cut = parametric_band();
+    cut.frequency_hz = 3_000.0;
+    cut.gain_db = -20.0;
+    selected.correction = Correction::Headphone(nf_profile::HeadphoneCorrection {
+        model_name: "HD 800".to_string(),
+        source: "AutoEq.txt".to_string(),
+        file_sha256: "a".repeat(64),
+        kind: HeadphoneCorrectionKind::Parametric,
+        bands: vec![boost, cut],
+        points: Vec::new(),
+        preamp_db: -20.0,
+    });
+    let temp = TempDir::new();
+    write_profile(temp.path(), &selected);
+
+    let loaded = load_profile_by_id(temp.path(), "hd800").expect("±20 dB headphone bands load");
+    let gains: Vec<f32> = loaded
+        .correction
+        .bands
+        .iter()
+        .map(|band| band.gain_db)
+        .collect();
+    assert_eq!(gains, vec![20.0, -20.0]);
+    assert_eq!(loaded.correction.preamp_db, -20.0);
+}

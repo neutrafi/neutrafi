@@ -1,7 +1,7 @@
 use super::ImportError;
 use nf_profile::{
-    ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ, MAX_ROOM_CORRECTION_BOOST_DB,
-    MIN_RESPONSE_FREQ_HZ, MIN_ROOM_CORRECTION_GAIN_DB,
+    CorrectionGainCap, ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ,
+    MIN_RESPONSE_FREQ_HZ,
 };
 
 pub(crate) fn push_point(
@@ -12,19 +12,12 @@ pub(crate) fn push_point(
     gain: f64,
 ) -> Result<(), ImportError> {
     push_point_allow_raw(points, lines, line, frequency, gain)?;
-    if gain > MAX_ROOM_CORRECTION_BOOST_DB as f64 {
+    if !CorrectionGainCap::Headphone.contains(gain as f32) {
         return Err(ImportError::line(
             line,
             format!(
-                "gain +{gain} dB exceeds the +{MAX_ROOM_CORRECTION_BOOST_DB} dB correction boost cap"
-            ),
-        ));
-    }
-    if gain < MIN_ROOM_CORRECTION_GAIN_DB as f64 {
-        return Err(ImportError::line(
-            line,
-            format!(
-                "gain {gain} dB exceeds the {MIN_ROOM_CORRECTION_GAIN_DB} dB correction cut cap"
+                "gain {gain} dB is outside the {}",
+                CorrectionGainCap::Headphone
             ),
         ));
     }
@@ -77,32 +70,21 @@ pub(crate) fn validate_points(
         )));
     }
     for (index, point) in points.iter().enumerate() {
-        if !point.db.is_finite()
-            || point.db < MIN_ROOM_CORRECTION_GAIN_DB
-            || point.db > MAX_ROOM_CORRECTION_BOOST_DB
-        {
+        if !CorrectionGainCap::Headphone.contains(point.db) {
             let line = lines.get(index).copied().unwrap_or(1);
-            if point.db > MAX_ROOM_CORRECTION_BOOST_DB {
+            if !point.db.is_finite() {
                 return Err(ImportError::line(
                     line,
-                    format!(
-                        "gain +{} dB exceeds the +{MAX_ROOM_CORRECTION_BOOST_DB} dB correction boost cap",
-                        point.db
-                    ),
-                ));
-            }
-            if point.db < MIN_ROOM_CORRECTION_GAIN_DB {
-                return Err(ImportError::line(
-                    line,
-                    format!(
-                        "gain {} dB exceeds the {MIN_ROOM_CORRECTION_GAIN_DB} dB correction cut cap",
-                        point.db
-                    ),
+                    format!("gain {} dB is not finite", point.db),
                 ));
             }
             return Err(ImportError::line(
                 line,
-                format!("gain {} dB is not finite", point.db),
+                format!(
+                    "gain {} dB is outside the {}",
+                    point.db,
+                    CorrectionGainCap::Headphone
+                ),
             ));
         }
     }

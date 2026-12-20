@@ -121,19 +121,37 @@ fn import_file_hashes_exact_bytes() {
 
 #[test]
 fn parametric_boost_cap_is_line_numbered() {
-    let text = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 7.0 dB Q 1.0\n";
+    let text = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 21.0 dB Q 1.0\n";
     let error = import_text(text, "Test", "file", &"a".repeat(64)).unwrap_err();
     let message = error.to_string();
     assert!(message.contains("line 2"), "{message}");
-    assert!(message.contains("boost cap"), "{message}");
+    assert!(
+        message.contains("headphone correction range -20..+20 dB"),
+        "{message}"
+    );
+}
+
+#[test]
+fn parametric_headphone_caps_accept_plus_and_minus_twenty() {
+    let text = "Preamp: -20.0 dB\nFilter 1: ON PK Fc 100 Hz Gain 20.0 dB Q 1.0\nFilter 2: ON PK Fc 3000 Hz Gain -20.0 dB Q 1.0\n";
+    let correction =
+        import_text(text, "Test", "file", &"a".repeat(64)).expect("within headphone caps");
+    assert_eq!(correction.bands.len(), 2);
+    assert_eq!(correction.bands[0].gain_db, 20.0);
+    assert_eq!(correction.bands[1].gain_db, -20.0);
 }
 
 #[test]
 fn parametric_cut_cap_is_line_numbered() {
-    let text = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain -13.0 dB Q 1.0\n";
+    let text = "Preamp: -6.0 dB\nFilter 1: ON PK Fc 100 Hz Gain -21.0 dB Q 1.0\n";
     let error = import_text(text, "Test", "file", &"a".repeat(64)).unwrap_err();
     assert!(error.to_string().contains("line 2"), "{error}");
-    assert!(error.to_string().contains("cut cap"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("headphone correction range -20..+20 dB"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -156,10 +174,13 @@ fn graphic_nan_and_out_of_range_are_line_numbered() {
     assert!(error.to_string().contains("line 1"), "{error}");
     assert!(error.to_string().contains("finite"), "{error}");
 
-    let text = "GraphicEQ: 20 8.0; 1000 0.0\n";
+    let text = "GraphicEQ: 20 21.0; 1000 0.0\n";
     let error = import_text(text, "Test", "file", &"a".repeat(64)).unwrap_err();
     assert!(error.to_string().contains("line 1"), "{error}");
-    assert!(error.to_string().contains("boost cap"), "{error}");
+    assert!(
+        error.to_string().contains("headphone correction range"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -169,10 +190,13 @@ fn csv_errors_are_line_numbered() {
     assert!(error.to_string().contains("line 3"), "{error}");
     assert!(error.to_string().contains("strictly increasing"), "{error}");
 
-    let text = "frequency,gain\n20,7.0\n1000,0.0\n";
+    let text = "frequency,gain\n20,21.0\n1000,0.0\n";
     let error = import_text(text, "Test", "file", &"a".repeat(64)).unwrap_err();
     assert!(error.to_string().contains("line 2"), "{error}");
-    assert!(error.to_string().contains("boost cap"), "{error}");
+    assert!(
+        error.to_string().contains("headphone correction range"),
+        "{error}"
+    );
 }
 
 #[test]

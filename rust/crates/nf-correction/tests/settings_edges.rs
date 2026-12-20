@@ -245,7 +245,7 @@ fn parametric_headphone_correction_keeps_its_bands() {
 #[test]
 fn headphone_bands_outside_the_correction_caps_are_a_profile_error() {
     let mut correction = headphone(HeadphoneCorrectionKind::Parametric);
-    correction.bands = vec![peaking(1_000.0, -20.0)];
+    correction.bands = vec![peaking(1_000.0, -20.5)];
     let mut profile = fixture();
     profile.correction = Correction::Headphone(correction);
     let error = CorrectionSettings::from_profile(&profile).expect_err("cut cap");

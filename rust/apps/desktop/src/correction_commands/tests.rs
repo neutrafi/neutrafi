@@ -176,9 +176,10 @@ pub(super) fn setting_correction_recompiles_and_validates() {
     assert_eq!(snapshot.settings.source, CorrectionSource::Headphone);
     assert!(snapshot.headroom_db < 0.0);
 
+    // Headphone correction takes ±20 dB, so one step past it is refused.
     let invalid = CorrectionSettings {
         bands: vec![ParametricBand {
-            gain_db: 9.0,
+            gain_db: 20.5,
             ..snapshot.settings.bands[0].clone()
         }],
         ..snapshot.settings.clone()

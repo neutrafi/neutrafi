@@ -7,6 +7,7 @@ mod stress;
 
 use super::*;
 use nf_eq::headroom::MIN_AUTO_HEADROOM_DB;
+use nf_eq::MAX_GRAPHIC_GAIN_DB;
 use nf_eq::{Channel, ParametricBand};
 
 fn peaking(frequency_hz: f32, gain_db: f32) -> GlobalEq {
@@ -228,12 +229,15 @@ const EQ_DB: [f32; GRAPHIC_BAND_COUNT] = [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -
 /// Real per-centre gain limits behind the merged graphic stage, as enforced
 /// by the code (not assumed):
 ///
-/// * correction graphic gain is `-12 ..= +6` dB: `MIN_ROOM_CORRECTION_GAIN_DB` and
-///   `MAX_ROOM_CORRECTION_BOOST_DB`, enforced by `CorrectionBank::build`.
+/// * correction graphic gain is `-20 ..= +20` dB: `MIN_HEADPHONE_CORRECTION_GAIN_DB`
+///   and `MAX_HEADPHONE_CORRECTION_BOOST_DB`, enforced by `CorrectionBank::build`.
+///   The stress cases use the room caps their tolerances were set for. Headphone
+///   graphic gains reach ±20 dB; `merged_gains_are_validated_on_the_control_thread`
+///   covers that range at the guard and the loader, not in the tight stress tolerances.
 /// * target + user graphic gain is `-12 ..= +12` dB: `MAX_GRAPHIC_GAIN_DB`,
 ///   enforced by `GraphicEq::validate`. The plugin's `profile::finalize_eq`
 ///   clamps the summed target + user band to the same range.
-/// * the merged gain per centre is therefore `-24 ..= +18` dB. Nothing clamps
+/// * the merged gain per centre is therefore `-32 ..= +32` dB. Nothing clamps
 ///   that sum: `EqBank` builds one biquad from `correction + EQ` unchanged.
 const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_ROOM_CORRECTION_GAIN_DB;
 const CORRECTION_LIMIT_MAX_DB: f32 = nf_correction::MAX_ROOM_CORRECTION_BOOST_DB;

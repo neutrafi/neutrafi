@@ -53,8 +53,14 @@ fn push_point_requires_strictly_increasing_frequencies() {
 #[test]
 fn push_point_applies_the_boost_and_cut_caps() {
     let cases: &[(f64, &str)] = &[
-        (MAX_ROOM_CORRECTION_BOOST_DB as f64 + 0.5, "boost cap"),
-        (MIN_ROOM_CORRECTION_GAIN_DB as f64 - 0.5, "cut cap"),
+        (
+            CorrectionGainCap::Headphone.max_db() as f64 + 0.5,
+            "headphone correction range",
+        ),
+        (
+            CorrectionGainCap::Headphone.min_db() as f64 - 0.5,
+            "headphone correction range",
+        ),
     ];
     for (gain, want) in cases {
         let mut points = Vec::new();
@@ -72,7 +78,7 @@ fn push_point_applies_the_boost_and_cut_caps() {
         &mut lines,
         1,
         500.0,
-        MAX_ROOM_CORRECTION_BOOST_DB as f64,
+        CorrectionGainCap::Headphone.max_db() as f64,
     )
     .unwrap();
     push_point(
@@ -80,7 +86,7 @@ fn push_point_applies_the_boost_and_cut_caps() {
         &mut lines,
         2,
         600.0,
-        MIN_ROOM_CORRECTION_GAIN_DB as f64,
+        CorrectionGainCap::Headphone.min_db() as f64,
     )
     .unwrap();
 }
@@ -117,20 +123,20 @@ fn validate_points_needs_between_two_and_the_maximum_count() {
 
 #[test]
 fn validate_points_reports_the_source_line_of_a_bad_gain() {
-    let points = vec![point(100.0, 0.0), point(200.0, 7.0)];
+    let points = vec![point(100.0, 0.0), point(200.0, 21.0)];
     let error = validate_points(&points, &[4, 12]).expect_err("boost over cap");
     let text = message_of(&error);
     assert!(text.starts_with("line 12:"), "{text}");
-    assert!(text.contains("boost cap"), "{text}");
+    assert!(text.contains("headphone correction range"), "{text}");
 
-    let points = vec![point(100.0, -13.0), point(200.0, 0.0)];
+    let points = vec![point(100.0, -21.0), point(200.0, 0.0)];
     let error = validate_points(&points, &[]).expect_err("cut over cap");
     let text = message_of(&error);
     assert!(
         text.starts_with("line 1:"),
         "missing line falls back to 1: {text}"
     );
-    assert!(text.contains("cut cap"), "{text}");
+    assert!(text.contains("headphone correction range"), "{text}");
 }
 
 #[test]
@@ -139,10 +145,7 @@ fn validate_points_rejects_non_finite_gain() {
         let points = vec![point(100.0, 0.0), point(200.0, bad)];
         let error = validate_points(&points, &[1, 2]).expect_err("not finite");
         let text = message_of(&error);
-        assert!(
-            text.contains("is not finite") || text.contains("cap"),
-            "{text}"
-        );
+        assert!(text.contains("is not finite"), "{text}");
     }
 }
 

@@ -2,7 +2,6 @@
 
 use crate::settings::{
     CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
-    MAX_ROOM_CORRECTION_BOOST_DB, MIN_ROOM_CORRECTION_GAIN_DB,
 };
 use crate::{MAX_SAMPLE_RATE, MIN_SAMPLE_RATE};
 use nf_eq::{BiquadCoeffs, Channel, FilterKind, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
@@ -125,14 +124,13 @@ impl CorrectionBank {
             return Err(CorrectionError::InvalidSampleRate(sample_rate));
         }
         settings.validate()?;
+        let cap = settings.gain_cap();
         for (index, gain_db) in graphic_db.iter().enumerate() {
-            if !gain_db.is_finite()
-                || *gain_db < MIN_ROOM_CORRECTION_GAIN_DB
-                || *gain_db > MAX_ROOM_CORRECTION_BOOST_DB
-            {
+            if !cap.contains(*gain_db) {
                 return Err(CorrectionError::InvalidGain {
                     index,
                     value: *gain_db,
+                    cap,
                 });
             }
         }

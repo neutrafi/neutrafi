@@ -483,7 +483,7 @@ mod tests {
     #[test]
     fn boosts_past_the_correction_cap_still_import_as_eq() {
         let import =
-            import_eq_text("Filter 1: ON PK Fc 100 Hz Gain 9 dB Q 1\n", "bass.txt").expect("eq");
+            import_eq_text("Filter 1: ON PK Fc 100 Hz Gain 21 dB Q 1\n", "bass.txt").expect("eq");
         assert_eq!(import.filter_count, 1);
         assert!(import.correction.is_none());
         assert!(import.correction_error.expect("reason").contains("line 1"));

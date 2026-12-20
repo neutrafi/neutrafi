@@ -1,6 +1,6 @@
 use super::{
-    is_absolute_or_prefixed, validate_gain, validate_sha256, ChannelDelayMs, ProfileError,
-    MAX_CORRECTION_BANDS, MAX_CORRECTION_PREAMP_DB, MAX_SAVED_ROOM_TARGETS,
+    is_absolute_or_prefixed, validate_gain, validate_sha256, ChannelDelayMs, CorrectionGainCap,
+    ProfileError, MAX_CORRECTION_BANDS, MAX_CORRECTION_PREAMP_DB, MAX_SAVED_ROOM_TARGETS,
     MAX_SAVED_ROOM_TARGET_NAME_CHARS, MIN_CORRECTION_PREAMP_DB,
 };
 use nf_eq::ParametricBand;
@@ -75,7 +75,7 @@ impl RoomRef {
             band.validate(index)
                 .map_err(|source| ProfileError::InvalidCorrectionBand { index, source })?;
             if band.kind.uses_gain() {
-                validate_gain(index, band.gain_db)?;
+                validate_gain(index, band.gain_db, CorrectionGainCap::Room)?;
             }
         }
         if !self.preamp_db.is_finite()

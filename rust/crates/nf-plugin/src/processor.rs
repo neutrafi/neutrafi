@@ -29,7 +29,7 @@ use nf_correction::{CorrectionBank as CorrectionCoreBank, CorrectionStage, BYPAS
 use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{
     BiquadCoeffs, Channel, EqError, FilterKind, GlobalEq, GRAPHIC_BAND_COUNT,
-    GRAPHIC_FREQUENCIES_HZ, MAX_GRAPHIC_GAIN_DB, MAX_PARAMETRIC_BANDS,
+    GRAPHIC_FREQUENCIES_HZ, MAX_PARAMETRIC_BANDS,
 };
 
 /// Minimum supported sample rate, matching `nf_eq::EqEngine`.

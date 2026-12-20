@@ -141,6 +141,8 @@ fn merged_gains_are_validated_on_the_control_thread() {
     assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_ok());
     gains[2] = f32::NAN;
     assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
-    gains[2] = 13.0;
+    gains[2] = 20.0;
+    assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_ok());
+    gains[2] = 20.5;
     assert!(EqBank::from_settings_with_correction(48_000, &eq, &gains).is_err());
 }

@@ -1,6 +1,6 @@
 use super::{
-    ProfileError, ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ,
-    MAX_ROOM_CORRECTION_BOOST_DB, MIN_RESPONSE_FREQ_HZ, MIN_ROOM_CORRECTION_GAIN_DB,
+    CorrectionGainCap, ProfileError, ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ,
+    MIN_RESPONSE_FREQ_HZ,
 };
 use std::path::Path;
 
@@ -15,9 +15,13 @@ pub(crate) fn validate_sha256(field: &'static str, value: &str) -> Result<(), Pr
     }
 }
 
-pub(crate) fn validate_gain(index: usize, value: f32) -> Result<(), ProfileError> {
-    if !(MIN_ROOM_CORRECTION_GAIN_DB..=MAX_ROOM_CORRECTION_BOOST_DB).contains(&value) {
-        return Err(ProfileError::CorrectionBandGainOutOfRange { index, value });
+pub(crate) fn validate_gain(
+    index: usize,
+    value: f32,
+    cap: CorrectionGainCap,
+) -> Result<(), ProfileError> {
+    if !cap.contains(value) {
+        return Err(ProfileError::CorrectionBandGainOutOfRange { index, value, cap });
     }
     Ok(())
 }
@@ -45,13 +49,13 @@ pub(crate) fn validate_points(points: &[ResponsePoint]) -> Result<(), ProfileErr
                 });
             }
         }
-        if !point.db.is_finite()
-            || point.db < MIN_ROOM_CORRECTION_GAIN_DB
-            || point.db > MAX_ROOM_CORRECTION_BOOST_DB
-        {
+        // Response tables only come from headphone imports.
+        let cap = CorrectionGainCap::Headphone;
+        if !cap.contains(point.db) {
             return Err(ProfileError::PointGainOutOfRange {
                 index,
                 value: point.db,
+                cap,
             });
         }
     }

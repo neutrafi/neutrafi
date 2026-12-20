@@ -1,7 +1,7 @@
 use super::{rewrite_filter_aliases, strip_comment, ImportError};
 use nf_profile::{
-    HeadphoneCorrection, HeadphoneCorrectionKind, MAX_CORRECTION_BANDS, MAX_CORRECTION_PREAMP_DB,
-    MAX_ROOM_CORRECTION_BOOST_DB, MIN_CORRECTION_PREAMP_DB, MIN_ROOM_CORRECTION_GAIN_DB,
+    CorrectionGainCap, HeadphoneCorrection, HeadphoneCorrectionKind, MAX_CORRECTION_BANDS,
+    MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_PREAMP_DB,
 };
 
 pub(crate) fn parse_parametric(
@@ -57,25 +57,15 @@ pub(crate) fn parametric_correction(
     }
     for (index, band) in eq.parametric.bands.iter().enumerate() {
         let line = band_lines[index];
-        if band.kind.uses_gain() {
-            if band.gain_db > MAX_ROOM_CORRECTION_BOOST_DB {
-                return Err(ImportError::line(
-                    line,
-                    format!(
-                        "gain +{} dB exceeds the +{MAX_ROOM_CORRECTION_BOOST_DB} dB correction boost cap",
-                        band.gain_db
-                    ),
-                ));
-            }
-            if band.gain_db < MIN_ROOM_CORRECTION_GAIN_DB {
-                return Err(ImportError::line(
-                    line,
-                    format!(
-                        "gain {} dB exceeds the {MIN_ROOM_CORRECTION_GAIN_DB} dB correction cut cap",
-                        band.gain_db
-                    ),
-                ));
-            }
+        if band.kind.uses_gain() && !CorrectionGainCap::Headphone.contains(band.gain_db) {
+            return Err(ImportError::line(
+                line,
+                format!(
+                    "gain {} dB is outside the {}",
+                    band.gain_db,
+                    CorrectionGainCap::Headphone
+                ),
+            ));
         }
     }
 

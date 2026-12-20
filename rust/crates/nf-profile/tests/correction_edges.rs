@@ -126,10 +126,21 @@ fn parametric_band_count_gains_and_band_fields_are_checked() {
         Err(ProfileError::TooManyCorrectionBands(n)) if n == MAX_CORRECTION_BANDS + 1
     ));
 
-    let loud = parametric(vec![band(FilterKind::Peaking, 1_000.0, 7.0)]);
+    // Headphone correction takes ±20 dB; one step past either edge is refused.
+    let edges = parametric(vec![
+        band(FilterKind::Peaking, 1_000.0, 20.0),
+        band(FilterKind::Peaking, 2_000.0, -20.0),
+    ]);
+    assert!(edges.validate().is_ok());
+    let loud = parametric(vec![band(FilterKind::Peaking, 1_000.0, 20.5)]);
     assert!(matches!(
         loud.validate(),
-        Err(ProfileError::CorrectionBandGainOutOfRange { index: 0, value }) if value == 7.0
+        Err(ProfileError::CorrectionBandGainOutOfRange { index: 0, value, .. }) if value == 20.5
+    ));
+    let deep = parametric(vec![band(FilterKind::Peaking, 1_000.0, -20.5)]);
+    assert!(matches!(
+        deep.validate(),
+        Err(ProfileError::CorrectionBandGainOutOfRange { index: 0, .. })
     ));
 
     // Gain is only checked for kinds that use it, so a 9 dB high-pass is fine.

@@ -53,7 +53,10 @@ fn response_tables_are_strictly_increasing() {
 #[test]
 fn response_points_are_capped_and_range_checked() {
     let profile = headphone_profile_with_points(vec![
-        ResponsePoint { hz: 100.0, db: 7.0 },
+        ResponsePoint {
+            hz: 100.0,
+            db: 20.5,
+        },
         ResponsePoint {
             hz: 1_000.0,
             db: 0.0,

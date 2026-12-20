@@ -113,7 +113,7 @@ fn output_binding_validation() {
 fn correction_caps_are_enforced() {
     let mut profile = example_profile();
     if let Correction::Headphone(correction) = &mut profile.correction {
-        correction.bands[0].gain_db = MAX_ROOM_CORRECTION_BOOST_DB + 0.1;
+        correction.bands[0].gain_db = MAX_HEADPHONE_CORRECTION_BOOST_DB + 0.1;
     }
     assert!(matches!(
         profile.validate(),
@@ -122,7 +122,7 @@ fn correction_caps_are_enforced() {
 
     let mut profile = example_profile();
     if let Correction::Headphone(correction) = &mut profile.correction {
-        correction.bands[0].gain_db = MIN_ROOM_CORRECTION_GAIN_DB - 0.1;
+        correction.bands[0].gain_db = MIN_HEADPHONE_CORRECTION_GAIN_DB - 0.1;
     }
     assert!(matches!(
         profile.validate(),

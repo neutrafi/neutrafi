@@ -1,6 +1,6 @@
 use super::{
-    validate_gain, validate_points, validate_sha256, ProfileError, RoomRef, MAX_CORRECTION_BANDS,
-    MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_PREAMP_DB,
+    validate_gain, validate_points, validate_sha256, CorrectionGainCap, ProfileError, RoomRef,
+    MAX_CORRECTION_BANDS, MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_PREAMP_DB,
 };
 use nf_eq::{GlobalEq, ParametricBand};
 use serde::{Deserialize, Serialize};
@@ -96,7 +96,7 @@ impl HeadphoneCorrection {
                     band.validate(index)
                         .map_err(|source| ProfileError::InvalidCorrectionBand { index, source })?;
                     if band.kind.uses_gain() {
-                        validate_gain(index, band.gain_db)?;
+                        validate_gain(index, band.gain_db, CorrectionGainCap::Headphone)?;
                     }
                 }
             }

@@ -100,8 +100,9 @@
 //!
 //! * `schemaVersion` must be `1`; `kind` must be `neutrafi.profile`.
 //! * Sample rate is 8 kHz…384 kHz. `channelMap` has 1…32 unique labels.
-//! * Correction gains are capped at **+6 dB boost** and **−12 dB cut**. The user
-//!   EQ keeps the existing ±24 dB limits; correction is never allowed to reuse them.
+//! * Room correction gains are capped at **+6 dB boost** and **−12 dB cut**.
+//!   Imported headphone correction gains are capped at **±20 dB**. The user EQ
+//!   keeps the existing ±24 dB limits; correction is never allowed to reuse them.
 //! * Headphone corrections carry a 64-character SHA-256 of the original file.
 //!   Parametric corrections use 1…16 [`ParametricBand`]s; graphic/response
 //!   corrections use 2…1024 strictly increasing points and never extrapolate
@@ -120,10 +121,56 @@ pub mod export;
 pub const SCHEMA_VERSION: u32 = 1;
 /// Document `kind` discriminator.
 pub const PROFILE_KIND: &str = "neutrafi.profile";
-/// Maximum positive correction gain.
+/// Maximum positive gain of a room correction band. Room designs keep this cap.
 pub const MAX_ROOM_CORRECTION_BOOST_DB: f32 = 6.0;
-/// Minimum (most negative) correction gain.
+/// Most negative gain of a room correction band.
 pub const MIN_ROOM_CORRECTION_GAIN_DB: f32 = -12.0;
+/// Maximum positive gain of an imported headphone correction band.
+pub const MAX_HEADPHONE_CORRECTION_BOOST_DB: f32 = 20.0;
+/// Most negative gain of an imported headphone correction band.
+pub const MIN_HEADPHONE_CORRECTION_GAIN_DB: f32 = -20.0;
+
+/// Which gain caps apply to a correction band or point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CorrectionGainCap {
+    /// Room correction, designed by `nf-room`.
+    Room,
+    /// Imported headphone correction (AutoEQ, APO, REW, CSV and online search).
+    Headphone,
+}
+
+impl CorrectionGainCap {
+    /// Most negative allowed gain in dB.
+    pub const fn min_db(self) -> f32 {
+        match self {
+            Self::Room => MIN_ROOM_CORRECTION_GAIN_DB,
+            Self::Headphone => MIN_HEADPHONE_CORRECTION_GAIN_DB,
+        }
+    }
+
+    /// Largest allowed gain in dB.
+    pub const fn max_db(self) -> f32 {
+        match self {
+            Self::Room => MAX_ROOM_CORRECTION_BOOST_DB,
+            Self::Headphone => MAX_HEADPHONE_CORRECTION_BOOST_DB,
+        }
+    }
+
+    /// Whether `value` is a finite gain within this kind's caps.
+    pub fn contains(self, value: f32) -> bool {
+        value.is_finite() && (self.min_db()..=self.max_db()).contains(&value)
+    }
+}
+
+impl std::fmt::Display for CorrectionGainCap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let kind = match self {
+            Self::Room => "room correction",
+            Self::Headphone => "headphone correction",
+        };
+        write!(f, "{kind} range {}..+{} dB", self.min_db(), self.max_db())
+    }
+}
 /// Minimum correction preamp (attenuation only).
 pub const MIN_CORRECTION_PREAMP_DB: f32 = -24.0;
 /// Maximum correction preamp. Correction never adds positive make-up gain.
