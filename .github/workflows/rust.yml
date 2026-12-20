@@ -71,6 +71,8 @@ jobs:
             libx11-xcb-dev \
             libgl-dev \
             libssl-dev \
+            libpipewire-0.3-dev \
+            libclang-dev \
             patchelf
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -181,6 +183,8 @@ jobs:
             libx11-xcb-dev \
             libgl-dev \
             libssl-dev \
+            libpipewire-0.3-dev \
+            libclang-dev \
             patchelf
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -199,6 +203,24 @@ jobs:
       - name: Check workspace on MSRV
         working-directory: rust
         run: cargo +1.95 check --workspace --all-targets --locked
+
+  linux-audio:
+    name: Linux audio engine
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    steps:
+      - name: Install packages
+        run: pacman -Syu --noconfirm base-devel clang pipewire wireplumber rustup
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Test nf-audio-linux on a private PipeWire
+        working-directory: rust
+        env:
+          NF_PIPEWIRE_TESTS: require
+        run: cargo test -p nf-audio-linux --locked
 
   deny:
     name: cargo-deny (licenses, advisories, sources)
