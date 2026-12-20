@@ -1,7 +1,7 @@
 use super::ImportError;
 use nf_profile::{
-    ResponsePoint, MAX_CORRECTION_BOOST_DB, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ,
-    MIN_CORRECTION_GAIN_DB, MIN_RESPONSE_FREQ_HZ,
+    ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ, MAX_ROOM_CORRECTION_BOOST_DB,
+    MIN_RESPONSE_FREQ_HZ, MIN_ROOM_CORRECTION_GAIN_DB,
 };
 
 pub(crate) fn push_point(
@@ -12,18 +12,20 @@ pub(crate) fn push_point(
     gain: f64,
 ) -> Result<(), ImportError> {
     push_point_allow_raw(points, lines, line, frequency, gain)?;
-    if gain > MAX_CORRECTION_BOOST_DB as f64 {
+    if gain > MAX_ROOM_CORRECTION_BOOST_DB as f64 {
         return Err(ImportError::line(
             line,
             format!(
-                "gain +{gain} dB exceeds the +{MAX_CORRECTION_BOOST_DB} dB correction boost cap"
+                "gain +{gain} dB exceeds the +{MAX_ROOM_CORRECTION_BOOST_DB} dB correction boost cap"
             ),
         ));
     }
-    if gain < MIN_CORRECTION_GAIN_DB as f64 {
+    if gain < MIN_ROOM_CORRECTION_GAIN_DB as f64 {
         return Err(ImportError::line(
             line,
-            format!("gain {gain} dB exceeds the {MIN_CORRECTION_GAIN_DB} dB correction cut cap"),
+            format!(
+                "gain {gain} dB exceeds the {MIN_ROOM_CORRECTION_GAIN_DB} dB correction cut cap"
+            ),
         ));
     }
     Ok(())
@@ -76,24 +78,24 @@ pub(crate) fn validate_points(
     }
     for (index, point) in points.iter().enumerate() {
         if !point.db.is_finite()
-            || point.db < MIN_CORRECTION_GAIN_DB
-            || point.db > MAX_CORRECTION_BOOST_DB
+            || point.db < MIN_ROOM_CORRECTION_GAIN_DB
+            || point.db > MAX_ROOM_CORRECTION_BOOST_DB
         {
             let line = lines.get(index).copied().unwrap_or(1);
-            if point.db > MAX_CORRECTION_BOOST_DB {
+            if point.db > MAX_ROOM_CORRECTION_BOOST_DB {
                 return Err(ImportError::line(
                     line,
                     format!(
-                        "gain +{} dB exceeds the +{MAX_CORRECTION_BOOST_DB} dB correction boost cap",
+                        "gain +{} dB exceeds the +{MAX_ROOM_CORRECTION_BOOST_DB} dB correction boost cap",
                         point.db
                     ),
                 ));
             }
-            if point.db < MIN_CORRECTION_GAIN_DB {
+            if point.db < MIN_ROOM_CORRECTION_GAIN_DB {
                 return Err(ImportError::line(
                     line,
                     format!(
-                        "gain {} dB exceeds the {MIN_CORRECTION_GAIN_DB} dB correction cut cap",
+                        "gain {} dB exceeds the {MIN_ROOM_CORRECTION_GAIN_DB} dB correction cut cap",
                         point.db
                     ),
                 ));

@@ -101,8 +101,8 @@ mod tests {
     const SAMPLE_RATES: [u32; 3] = [44_100, 48_000, 96_000];
 
     /// The correction limits as the code enforces them.
-    const CORRECTION_MIN_DB: f32 = crate::MIN_CORRECTION_GAIN_DB;
-    const CORRECTION_MAX_DB: f32 = crate::MAX_CORRECTION_BOOST_DB;
+    const CORRECTION_MIN_DB: f32 = crate::MIN_ROOM_CORRECTION_GAIN_DB;
+    const CORRECTION_MAX_DB: f32 = crate::MAX_ROOM_CORRECTION_BOOST_DB;
 
     fn correction_bank(sample_rate: u32, gains: &[f32; GRAPHIC_BAND_COUNT]) -> CorrectionBank {
         let bands = gains

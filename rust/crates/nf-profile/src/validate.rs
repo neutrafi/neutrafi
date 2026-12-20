@@ -1,6 +1,6 @@
 use super::{
-    ProfileError, ResponsePoint, MAX_CORRECTION_BOOST_DB, MAX_CORRECTION_POINTS,
-    MAX_RESPONSE_FREQ_HZ, MIN_CORRECTION_GAIN_DB, MIN_RESPONSE_FREQ_HZ,
+    ProfileError, ResponsePoint, MAX_CORRECTION_POINTS, MAX_RESPONSE_FREQ_HZ,
+    MAX_ROOM_CORRECTION_BOOST_DB, MIN_RESPONSE_FREQ_HZ, MIN_ROOM_CORRECTION_GAIN_DB,
 };
 use std::path::Path;
 
@@ -16,7 +16,7 @@ pub(crate) fn validate_sha256(field: &'static str, value: &str) -> Result<(), Pr
 }
 
 pub(crate) fn validate_gain(index: usize, value: f32) -> Result<(), ProfileError> {
-    if !(MIN_CORRECTION_GAIN_DB..=MAX_CORRECTION_BOOST_DB).contains(&value) {
+    if !(MIN_ROOM_CORRECTION_GAIN_DB..=MAX_ROOM_CORRECTION_BOOST_DB).contains(&value) {
         return Err(ProfileError::CorrectionBandGainOutOfRange { index, value });
     }
     Ok(())
@@ -46,8 +46,8 @@ pub(crate) fn validate_points(points: &[ResponsePoint]) -> Result<(), ProfileErr
             }
         }
         if !point.db.is_finite()
-            || point.db < MIN_CORRECTION_GAIN_DB
-            || point.db > MAX_CORRECTION_BOOST_DB
+            || point.db < MIN_ROOM_CORRECTION_GAIN_DB
+            || point.db > MAX_ROOM_CORRECTION_BOOST_DB
         {
             return Err(ProfileError::PointGainOutOfRange {
                 index,

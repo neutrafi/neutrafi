@@ -1,8 +1,8 @@
 use super::{
-    MAX_CORRECTION_BANDS, MAX_CORRECTION_BOOST_DB, MAX_CORRECTION_POINTS, MAX_CORRECTION_PREAMP_DB,
-    MAX_OUTPUT_CHANNELS, MAX_PROVENANCE_ENTRIES, MAX_RESPONSE_FREQ_HZ, MAX_SAVED_ROOM_TARGETS,
-    MAX_SAVED_ROOM_TARGET_NAME_CHARS, MIN_CORRECTION_GAIN_DB, MIN_CORRECTION_PREAMP_DB,
-    MIN_RESPONSE_FREQ_HZ, PROFILE_KIND,
+    MAX_CORRECTION_BANDS, MAX_CORRECTION_POINTS, MAX_CORRECTION_PREAMP_DB, MAX_OUTPUT_CHANNELS,
+    MAX_PROVENANCE_ENTRIES, MAX_RESPONSE_FREQ_HZ, MAX_ROOM_CORRECTION_BOOST_DB,
+    MAX_SAVED_ROOM_TARGETS, MAX_SAVED_ROOM_TARGET_NAME_CHARS, MIN_CORRECTION_PREAMP_DB,
+    MIN_RESPONSE_FREQ_HZ, MIN_ROOM_CORRECTION_GAIN_DB, PROFILE_KIND,
 };
 use nf_eq::EqError;
 use nf_target::TargetError;
@@ -42,7 +42,7 @@ pub enum ProfileError {
     InvalidCorrectionBand { index: usize, source: EqError },
     #[error(
         "correction band {index}: gain {value} dB is outside the correction range \
-         {MIN_CORRECTION_GAIN_DB}..+{MAX_CORRECTION_BOOST_DB} dB"
+         {MIN_ROOM_CORRECTION_GAIN_DB}..+{MAX_ROOM_CORRECTION_BOOST_DB} dB"
     )]
     CorrectionBandGainOutOfRange { index: usize, value: f32 },
     #[error(
@@ -84,7 +84,7 @@ pub enum ProfileError {
     },
     #[error(
         "response point {index}: gain {value} dB is outside the correction range \
-         {MIN_CORRECTION_GAIN_DB}..+{MAX_CORRECTION_BOOST_DB} dB"
+         {MIN_ROOM_CORRECTION_GAIN_DB}..+{MAX_ROOM_CORRECTION_BOOST_DB} dB"
     )]
     PointGainOutOfRange { index: usize, value: f32 },
     #[error("room profile id must not be empty")]

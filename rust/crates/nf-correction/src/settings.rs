@@ -13,9 +13,9 @@ use serde::{Deserialize, Serialize};
 /// Maximum correction bands in the live stage.
 pub const MAX_CORRECTION_BANDS: usize = 16;
 /// Maximum positive correction gain, matching `nf-profile`.
-pub const MAX_CORRECTION_BOOST_DB: f32 = 6.0;
+pub const MAX_ROOM_CORRECTION_BOOST_DB: f32 = 6.0;
 /// Most negative correction gain, matching `nf-profile`.
-pub const MIN_CORRECTION_GAIN_DB: f32 = -12.0;
+pub const MIN_ROOM_CORRECTION_GAIN_DB: f32 = -12.0;
 /// Most negative correction preamp.
 pub const MIN_CORRECTION_PREAMP_DB: f32 = -24.0;
 /// Correction preamp never adds positive make-up gain.
@@ -48,7 +48,7 @@ pub enum CorrectionError {
     InvalidQ { index: usize, value: f32 },
     #[error(
         "correction band {index} gain {value} dB is outside \
-         {MIN_CORRECTION_GAIN_DB}..+{MAX_CORRECTION_BOOST_DB} dB"
+         {MIN_ROOM_CORRECTION_GAIN_DB}..+{MAX_ROOM_CORRECTION_BOOST_DB} dB"
     )]
     InvalidGain { index: usize, value: f32 },
     #[error(
@@ -130,8 +130,8 @@ impl CorrectionSettings {
             }
             if band.kind.uses_gain()
                 && (!band.gain_db.is_finite()
-                    || band.gain_db < MIN_CORRECTION_GAIN_DB
-                    || band.gain_db > MAX_CORRECTION_BOOST_DB)
+                    || band.gain_db < MIN_ROOM_CORRECTION_GAIN_DB
+                    || band.gain_db > MAX_ROOM_CORRECTION_BOOST_DB)
             {
                 return Err(CorrectionError::InvalidGain {
                     index,

@@ -53,8 +53,8 @@ fn push_point_requires_strictly_increasing_frequencies() {
 #[test]
 fn push_point_applies_the_boost_and_cut_caps() {
     let cases: &[(f64, &str)] = &[
-        (MAX_CORRECTION_BOOST_DB as f64 + 0.5, "boost cap"),
-        (MIN_CORRECTION_GAIN_DB as f64 - 0.5, "cut cap"),
+        (MAX_ROOM_CORRECTION_BOOST_DB as f64 + 0.5, "boost cap"),
+        (MIN_ROOM_CORRECTION_GAIN_DB as f64 - 0.5, "cut cap"),
     ];
     for (gain, want) in cases {
         let mut points = Vec::new();
@@ -72,7 +72,7 @@ fn push_point_applies_the_boost_and_cut_caps() {
         &mut lines,
         1,
         500.0,
-        MAX_CORRECTION_BOOST_DB as f64,
+        MAX_ROOM_CORRECTION_BOOST_DB as f64,
     )
     .unwrap();
     push_point(
@@ -80,7 +80,7 @@ fn push_point_applies_the_boost_and_cut_caps() {
         &mut lines,
         2,
         600.0,
-        MIN_CORRECTION_GAIN_DB as f64,
+        MIN_ROOM_CORRECTION_GAIN_DB as f64,
     )
     .unwrap();
 }

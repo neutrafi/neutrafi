@@ -46,8 +46,8 @@ pub use chain::{chain_headroom, process_chain, ChainHeadroom};
 pub use night::{night_bands, night_strength, NIGHT_FULL_AT_DB, NIGHT_STAGES};
 pub use settings::{
     CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
-    MAX_CORRECTION_BOOST_DB, MAX_CORRECTION_PREAMP_DB, MIN_CORRECTION_GAIN_DB,
-    MIN_CORRECTION_PREAMP_DB,
+    MAX_CORRECTION_PREAMP_DB, MAX_ROOM_CORRECTION_BOOST_DB, MIN_CORRECTION_PREAMP_DB,
+    MIN_ROOM_CORRECTION_GAIN_DB,
 };
 pub use stage::{CorrectionStage, BYPASS_CROSSFADE_MS};
 pub use triple::{triple_buffer, Consumer, Producer};

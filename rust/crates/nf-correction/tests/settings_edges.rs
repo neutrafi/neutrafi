@@ -4,7 +4,7 @@
 
 use nf_correction::{
     CorrectionError, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
-    MAX_CORRECTION_BOOST_DB, MIN_CORRECTION_GAIN_DB,
+    MAX_ROOM_CORRECTION_BOOST_DB, MIN_ROOM_CORRECTION_GAIN_DB,
 };
 use nf_eq::{Channel, FilterKind, ParametricBand, GRAPHIC_BAND_COUNT, GRAPHIC_FREQUENCIES_HZ};
 use nf_profile::{
@@ -113,14 +113,14 @@ fn invalid_frequency_and_q_report_the_band_index() {
 
 #[test]
 fn gain_caps_apply_only_to_gain_filters() {
-    let boost_edge = settings(vec![peaking(1_000.0, MAX_CORRECTION_BOOST_DB)]);
+    let boost_edge = settings(vec![peaking(1_000.0, MAX_ROOM_CORRECTION_BOOST_DB)]);
     assert!(boost_edge.validate().is_ok());
-    let cut_edge = settings(vec![peaking(1_000.0, MIN_CORRECTION_GAIN_DB)]);
+    let cut_edge = settings(vec![peaking(1_000.0, MIN_ROOM_CORRECTION_GAIN_DB)]);
     assert!(cut_edge.validate().is_ok());
 
     let bad_gains = [
-        MAX_CORRECTION_BOOST_DB + 0.01,
-        MIN_CORRECTION_GAIN_DB - 0.01,
+        MAX_ROOM_CORRECTION_BOOST_DB + 0.01,
+        MIN_ROOM_CORRECTION_GAIN_DB - 0.01,
         f32::NAN,
         f32::NEG_INFINITY,
     ];

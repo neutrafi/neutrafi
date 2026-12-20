@@ -228,15 +228,15 @@ const EQ_DB: [f32; GRAPHIC_BAND_COUNT] = [4.0, 2.0, 0.0, 2.0, -0.5, -3.0, 1.0, -
 /// Real per-centre gain limits behind the merged graphic stage, as enforced
 /// by the code (not assumed):
 ///
-/// * correction graphic gain is `-12 ..= +6` dB: `MIN_CORRECTION_GAIN_DB` and
-///   `MAX_CORRECTION_BOOST_DB`, enforced by `CorrectionBank::build`.
+/// * correction graphic gain is `-12 ..= +6` dB: `MIN_ROOM_CORRECTION_GAIN_DB` and
+///   `MAX_ROOM_CORRECTION_BOOST_DB`, enforced by `CorrectionBank::build`.
 /// * target + user graphic gain is `-12 ..= +12` dB: `MAX_GRAPHIC_GAIN_DB`,
 ///   enforced by `GraphicEq::validate`. The plugin's `profile::finalize_eq`
 ///   clamps the summed target + user band to the same range.
 /// * the merged gain per centre is therefore `-24 ..= +18` dB. Nothing clamps
 ///   that sum: `EqBank` builds one biquad from `correction + EQ` unchanged.
-const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_CORRECTION_GAIN_DB;
-const CORRECTION_LIMIT_MAX_DB: f32 = nf_correction::MAX_CORRECTION_BOOST_DB;
+const CORRECTION_LIMIT_MIN_DB: f32 = nf_correction::MIN_ROOM_CORRECTION_GAIN_DB;
+const CORRECTION_LIMIT_MAX_DB: f32 = nf_correction::MAX_ROOM_CORRECTION_BOOST_DB;
 const EQ_LIMIT_DB: f32 = MAX_GRAPHIC_GAIN_DB;
 const SAMPLE_RATES: [u32; 3] = [44_100, 48_000, 96_000];
 

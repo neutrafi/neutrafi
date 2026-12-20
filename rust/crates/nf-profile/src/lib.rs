@@ -121,9 +121,9 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// Document `kind` discriminator.
 pub const PROFILE_KIND: &str = "neutrafi.profile";
 /// Maximum positive correction gain.
-pub const MAX_CORRECTION_BOOST_DB: f32 = 6.0;
+pub const MAX_ROOM_CORRECTION_BOOST_DB: f32 = 6.0;
 /// Minimum (most negative) correction gain.
-pub const MIN_CORRECTION_GAIN_DB: f32 = -12.0;
+pub const MIN_ROOM_CORRECTION_GAIN_DB: f32 = -12.0;
 /// Minimum correction preamp (attenuation only).
 pub const MIN_CORRECTION_PREAMP_DB: f32 = -24.0;
 /// Maximum correction preamp. Correction never adds positive make-up gain.
