@@ -8,6 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- The tray window has Sound, Apps and Device tabs. Apps is a small mixer with the master volume and a level and mute for each app; Device picks the output and shows its rate, bit depth and buffer.
+- Outputs shows the signal path of the output in use, from the app to the device, with Format controls for sample rate, buffer size and bit depth in that card and in each other output's Format section. They change the device on macOS; Linux and Windows show them read-only with the reason, and Windows opens its Sound settings. A bit-depth change asks first.
+- On macOS, Bit-perfect when Correction is off (in the signal path card, or `bit_perfect_when_off` under `[outputs]`) takes Neutrafi out of the audio path while Correction is off. The status reads Direct to device and app controls pause. On an output without hardware volume, the volume keys change nothing and say why.
+- Online headphone search in the EQ import sheet, off by default. The switch in Settings › Privacy stays disabled until a source gives written permission to share its measurements.
+- The phone lists desktops found on the network when pairing, and finds a paired desktop that changed address by its certificate pin.
+- The guide covers first launch, Apps, Settings and the hardware check, and Privacy lists the permissions each platform asks for.
 - On macOS, first launch explains why Neutrafi asks for Accessibility to handle the volume keys, with Allow or Not now, and says so when Accessibility is already allowed. Settings › Permissions shows the Accessibility status. The app no longer asks at launch.
 - The first Close, including the red window button on macOS, explains once that Neutrafi keeps running in the tray (the menu bar on macOS) and where to quit it.
 - `neutrafi` action commands accept `--json` and print the change. With `--json`, an error is printed as a JSON object on stdout. `neutrafi tools profile validate` also accepts `--json`.
@@ -60,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Headphone correction files may boost and cut up to ±20 dB, was +6 / −12 dB. Room correction limits are unchanged.
 - The phone feature is called Remote everywhere.
 - Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
 - `neutrafi` exits with code 3 when Neutrafi is not running. `neutrafi quit` waits for the survey dialog and exits with code 1 if you keep the app open.
@@ -100,6 +107,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Settings › Privacy says a measurement keeps each position's impulse response, not the raw microphone recording, and for how long.
 - Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the popover profile switch, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
 - A status message that repeats shows again, and long errors wrap and can be dismissed.
 - The menu bar popover no longer shows sample profiles when the profile list is empty or fails to load.
