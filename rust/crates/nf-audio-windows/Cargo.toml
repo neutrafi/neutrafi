@@ -10,6 +10,7 @@ description = "Windows effect setup: registration, backup, restore and removal o
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+nf-measure = { path = "../nf-measure" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

@@ -16,6 +16,7 @@ pub mod error;
 pub mod fake;
 pub mod host;
 pub mod ids;
+pub mod measurement;
 pub mod plan;
 pub mod sddl;
 pub mod value;

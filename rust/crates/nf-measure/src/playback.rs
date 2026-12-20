@@ -224,8 +224,9 @@ impl PlaybackPlan {
 /// What the output side can report after a successful playback.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SweepPlaybackResult {
-    /// Host time (`mach_absolute_time` clock) of the first output callback, as
-    /// nanoseconds. `None` when the platform could not report it.
+    /// Host time of the first output callback, in nanoseconds: the
+    /// `mach_absolute_time` clock on macOS, the QueryPerformanceCounter clock on
+    /// Windows. `None` when the platform could not report it.
     pub start_host_time_ns: Option<u64>,
     /// Desktop wall clock at approximately the same moment.
     pub started_at_unix_ms: u64,
