@@ -28,6 +28,11 @@ pub static PLATFORM: Platform = Platform {
     request_permission,
 };
 
+/// Periods that looping playback has completed since the process started.
+pub fn loop_periods() -> usize {
+    playback::loop_periods()
+}
+
 fn new_measurement_backend() -> Box<dyn MeasurementBackend> {
     Box::new(capture::PipeWireCapture::new())
 }

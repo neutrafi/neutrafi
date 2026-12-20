@@ -20,8 +20,10 @@ fn a_loop_wraps_at_its_period_and_puts_the_second_timeline_on_its_channel() {
     // Frames 0..4 of a three-frame loop: the first timeline on channel 0,
     // the second on channel 1, the first again after the wrap.
     assert_eq!(out, [1.0, 4.0, 2.0, 5.0, 3.0, 6.0, 1.0, 4.0]);
+    let before = loop_periods();
     timeline.advance(4);
     assert_eq!(timeline.position, 1);
+    assert!(loop_periods() > before, "a wrap was not counted");
 }
 
 #[test]

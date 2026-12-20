@@ -26,6 +26,15 @@ const FINISH_MARGIN: Duration = Duration::from_secs(2);
 /// Poll interval of the wait loop.
 const POLL: Duration = Duration::from_millis(5);
 
+/// Periods that looping timelines have completed, in all playbacks since start.
+static LOOP_PERIODS: AtomicUsize = AtomicUsize::new(0);
+
+/// Periods that looping playback has completed since the process started. The
+/// tests wait on it instead of on the clock.
+pub fn loop_periods() -> usize {
+    LOOP_PERIODS.load(Ordering::Acquire)
+}
+
 /// Counters a timeline publishes for the control side.
 #[derive(Clone, Default)]
 pub(super) struct Counters {
@@ -120,11 +129,12 @@ impl Timeline {
     /// Moves past `frames` rendered frames. A loop wraps at its period.
     fn advance(&mut self, frames: usize) {
         let next = self.position.saturating_add(frames);
-        self.position = if self.looping && self.total > 0 {
-            next % self.total
+        if self.looping && self.total > 0 {
+            LOOP_PERIODS.fetch_add(next / self.total, Ordering::AcqRel);
+            self.position = next % self.total;
         } else {
-            next
-        };
+            self.position = next;
+        }
     }
 
     /// Records the stream clock at the first callback.

@@ -10,7 +10,7 @@ mod common;
 use common::client;
 use common::loopback::{self, Loopback};
 use common::pipe::{self, wait_for, Pipe};
-use nf_audio_linux::measurement::PLATFORM;
+use nf_audio_linux::measurement::{loop_periods, PLATFORM};
 use nf_measure::{
     install_platform, play_noise_burst, play_sweep, CancelToken, MeasureConfig, MeasureError,
     MeasureWarning, MeasurementSession, NoiseBurstConfig, PlaybackOptions, PlaybackPlan,
@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 const SAMPLE_RATE: f64 = 48_000.0;
 const WAIT: Duration = Duration::from_secs(5);
+/// Longest a test waits for an event on a loaded machine.
+const EVENT_WAIT: Duration = Duration::from_secs(10);
 
 /// Sets up a private graph with a virtual microphone that carries the
 /// output back. Returns `None` when the tools are missing.
@@ -41,6 +43,14 @@ fn config(input: &str) -> MeasureConfig {
     };
     config.sweep_spec.duration_s = 1.0;
     config
+}
+
+/// Waits until the measurement's capture stream is in the graph.
+fn wait_for_capture() {
+    wait_for(EVENT_WAIT, || {
+        client::snapshot().id("neutrafi-measure-input").is_some()
+    })
+    .expect("the capture stream appears in the graph");
 }
 
 /// Waits until no node of a measurement or a playback remains in the graph.
@@ -127,7 +137,7 @@ fn cancel_stops_the_capture_and_leaves_no_nodes_behind() {
     let mut long = config("fake-mic");
     long.sweep_spec.duration_s = 4.0;
     let session = MeasurementSession::start(long).expect("start the session");
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_capture();
     let cancelled_at = Instant::now();
     session.cancel();
     match session.wait() {
@@ -189,7 +199,7 @@ fn a_device_that_goes_away_during_capture_fails_the_measurement() {
     let mut long = config("fake-mic");
     long.sweep_spec.duration_s = 3.0;
     let session = MeasurementSession::start(long).expect("start the session");
-    std::thread::sleep(Duration::from_millis(800));
+    wait_for_capture();
     mic.kill();
     match session.wait() {
         Err(MeasureError::Backend(message)) => eprintln!("device removed: {message}"),
@@ -275,7 +285,9 @@ fn a_looping_plan_plays_past_its_period_until_it_is_cancelled() {
     let cancel = CancelToken::new();
     let worker_cancel = cancel.clone();
     let plan = click_plan(1);
-    // Six periods of 100 ms: a one-shot plan would have finished by now.
+    let before = loop_periods();
+    // Six periods of 100 ms: a one-shot plan would have finished by now. The
+    // wait ends early if the playback fails, and the asserts report that.
     let player = std::thread::spawn(move || {
         let mut backend = (PLATFORM.playback_backend)();
         let outcome = backend.play(&plan, &worker_cancel);
@@ -283,7 +295,14 @@ fn a_looping_plan_plays_past_its_period_until_it_is_cancelled() {
         backend.stop();
         outcome
     });
-    std::thread::sleep(Duration::from_millis(600));
+    wait_for(EVENT_WAIT, || {
+        loop_periods() >= before + 6 || player.is_finished()
+    });
+    assert!(
+        loop_periods() >= before + 6,
+        "the loop completed {} periods",
+        loop_periods() - before
+    );
     assert!(
         !player.is_finished(),
         "the loop stopped before it was cancelled"
