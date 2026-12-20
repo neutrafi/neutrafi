@@ -40,6 +40,12 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 <Step>
 
+**Choose a desktop on this network.** The Pair screen lists the desktops it finds under <Ui>Desktops on this network</Ui>. Each one shows its name and whether pairing is open. Choose one to fill in its address and certificate pin. You still enter the 6-digit code from that desktop. Press <Ui>Search again</Ui> to look again.
+
+</Step>
+
+<Step>
+
 **Scan or enter the code.** Scan the QR code on the phone, or enter the 6-digit code. Pairing is explicit.
 
 </Step>
@@ -64,8 +70,8 @@ The phone as microphone is not verified on real phones. The native pinned-TLS pa
 
 </Steps>
 
-<Callout type="info" title="Local network paths">
-mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
+<Callout type="info" title="Finding the desktop">
+The Pair screen lists desktops it finds on the network. The QR code and manual address fields remain as the other ways to reach one.
 </Callout>
 
 ## Use the phone as a remote and microphone
@@ -159,7 +165,10 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 - Manual entry also needs the long code under <Ui>Settings</Ui> › <Ui>Remote devices</Ui> › <Ui>Details</Ui> on the desktop.
 - The mock server in the app works in every build and is labelled Demo desktop. Tap <Ui>Try the demo desktop</Ui>. The demo covers volume, profiles, outputs and a simple measurement; the step-by-step guided measurement needs a real desktop. Six digits are a real pairing code when the native transport is present, and Forget or a real pairing leaves the demo again.
 - Expo Go has no native module and can only show the demo desktop. A development or release build uses the real transport by default.
-- mDNS discovery is specified in the protocol but not implemented in the phone JavaScript. The QR code and manual host/pin fields are the current paths.
+- The desktop advertises on the local network while Remote is on. The Pair screen lists what it finds under <Ui>Desktops on this network</Ui>, with <Ui>Pairing open</Ui> or <Ui>Pairing closed</Ui>. A desktop with pairing closed needs <Ui>Pair a phone</Ui> on the desktop first.
+- Choosing a listed desktop fills in its address and pin. It does not pair. Enter the 6-digit code to pair.
+- On iOS, a list that says Local Network access is off for Neutrafi Remote offers <Ui>Open Settings</Ui>. Turn it on there, then search again.
+- Manual entry stays under <Ui>Desktop not found? Enter it manually</Ui>.
 
 ### Appearance
 
@@ -171,6 +180,7 @@ Neutrafi Remote is a local-network remote, not a streaming client. The phone rec
 - The QR payload carries `fp=sha256:<64 hex>` for the desktop leaf certificate.
 - The phone computes SHA-256 over the DER-encoded leaf certificate. It compares it in constant time before the WebSocket handshake can complete.
 - A mismatch rejects with `pin_mismatch` and requires pairing again.
+- A paired phone finds a desktop that changed address by its pin. When the saved address fails, the phone searches the network once for a desktop with the same pin, and connects to its new address if it finds one. The pin decides which desktop it is, not the address. A desktop with another certificate is not used.
 - The phone stores its pairing token in the platform secure store: Keychain on iOS, Keystore-backed storage on Android. It is sent only to your desktop.
 
 ### Development build
