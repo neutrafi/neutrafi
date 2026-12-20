@@ -8,14 +8,17 @@
 
 mod conn;
 mod engine;
+mod format;
 mod graph;
 mod restore;
 mod rt;
 mod session;
 mod streams;
+mod volume;
 
 pub use rt::in_audio_callback;
 pub use session::{available, restore_after_crash, LinuxAudioSession, SessionOptions};
+pub use volume::SinkVolume;
 
 /// The sink Neutrafi publishes as the default output.
 pub const SINK_NODE_NAME: &str = "neutrafi";
@@ -31,13 +34,18 @@ pub trait StereoProcessor: Send {
     fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize);
 }
 
-/// The live route: the output in use, its rate and the graph quantum.
+/// The live route: the output in use, its rate, the graph quantum, and how
+/// many application streams Neutrafi carries or leaves on their device.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveInfo {
     pub sample_rate: f64,
     pub buffer_frames: u32,
     pub target: String,
     pub target_description: String,
+    /// Application streams moved into Neutrafi while it runs.
+    pub moved_streams: u32,
+    /// Encoded streams (IEC958, Dolby, DTS) left on their device, uncorrected.
+    pub passthrough_streams: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]

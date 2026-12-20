@@ -1,25 +1,32 @@
 //! The session thread. It owns one PipeWire connection and both streams. It
 //! takes the default output over, keeps the playback stream on the real
-//! output, follows the user's default choice, and gives the default back on
-//! stop. Control-side handles talk to it only through [`Command`] and the
-//! shared atomics.
+//! output, follows the user's default choice, mirrors the sink volume, moves
+//! application streams through Neutrafi, and gives everything back on stop.
+//! Control-side handles talk to it only through [`Command`] and the shared
+//! atomics.
+
+mod apps;
+mod sink_volume;
 
 use crate::conn::{Change, Conn, Defaults};
+use crate::format::Kind;
 use crate::graph::{check_target, choose_target, Graph, FALLBACK_RATE};
 use crate::rt::{Render, Shared};
 use crate::streams::{
-    capture_flags, capture_listener, capture_props, connect_with_format, playback_flags,
-    playback_listener, playback_props, target_props,
+    capture_flags, capture_listener, connect_with_format, playback_flags, playback_listener,
+    playback_props, target_props,
 };
+use crate::volume::SinkVolume;
 use crate::{
     restore, LinuxAudioError, LiveInfo, StereoProcessor, OUTPUT_NODE_NAME, SINK_NODE_NAME,
 };
 use pipewire::channel::Receiver;
-use pipewire::core::{CoreRc, Listener as CoreListener};
+use pipewire::core::{CoreRc, Listener as CoreListener, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::spa::utils::Direction;
 use pipewire::stream::{StreamListener, StreamRc, StreamState};
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,10 +35,17 @@ use std::time::Duration;
 
 /// How long the output may take to link before the start fails.
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the start waits for the capture stream to stream.
+const STREAM_START_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long the graph gets to show a written sink volume, and how often it is written.
+const SINK_VOLUME_WAIT: Duration = Duration::from_millis(500);
+const SINK_VOLUME_WRITES: usize = 3;
 
 /// Messages the control side sends to the session thread.
 pub enum Command {
     Stop,
+    /// Mirror a device volume onto the Neutrafi sink.
+    SetVolume(SinkVolume),
 }
 
 /// Everything the session thread needs from the control side.
@@ -41,6 +55,8 @@ pub struct Setup {
     pub shared: Arc<Shared>,
     pub info: Arc<Mutex<LiveInfo>>,
     pub running: Arc<AtomicBool>,
+    pub on_sink_volume: Option<Box<dyn Fn(SinkVolume) + Send>>,
+    pub initial_volume: Option<SinkVolume>,
 }
 
 /// Start progress, written by the stream and timer callbacks.
@@ -69,11 +85,22 @@ struct State {
     previous: Option<String>,
     target: Option<String>,
     rate: u32,
+    /// The device volume to mirror at start, from the device or the caller.
+    initial_volume: Option<SinkVolume>,
+    /// The sink volume, shared with the capture stream's param callback.
+    volume: Rc<RefCell<sink_volume::Link>>,
+    /// Application streams this session moved, by node id.
+    moves: BTreeMap<u32, apps::Moved>,
+    /// True once the takeover is complete; the stream moves run only then.
+    live: bool,
+    /// True between a restarted session manager and the engine's re-takeover.
+    recovering: bool,
     stopping: bool,
     stopped: Rc<Cell<bool>>,
     capture: Option<StreamRc>,
     playback: Option<StreamRc>,
     sync: Option<CoreListener>,
+    recover_sync: Option<CoreListener>,
 }
 
 /// Stream listeners. They must drop before the streams they belong to.
@@ -106,19 +133,21 @@ pub fn run(
     let watch = Rc::new(RefCell::new(Watch::default()));
     let stopped = state.borrow().stopped.clone();
 
-    let listeners = match start(&conn, &state, &watch).and_then(|listeners| {
+    let outcome = start(&conn, &state, &watch).and_then(|listeners| {
         // Only now does the sink exist for the graph to pick as default;
         // WirePlumber drops a configured default that names no node.
-        let st = state.borrow();
-        st.defaults.write_configured(Some(SINK_NODE_NAME))?;
-        st.running.store(true, Ordering::Release);
+        await_streaming(&conn, &state);
+        state.borrow_mut().finish_start()?;
+        settle_sink_volume(&conn, &state);
         Ok(listeners)
-    }) {
+    });
+    let listeners = match outcome {
         Ok(listeners) => listeners,
         Err(err) => {
             state.borrow_mut().shutdown();
             run_until(&conn, &stopped);
             let _ = ready.send(Err(err));
+            conn.clear_observer();
             return;
         }
     };
@@ -129,13 +158,65 @@ pub fn run(
         let state = state.clone();
         commands.attach(conn.ml.loop_(), move |command| match command {
             Command::Stop => state.borrow_mut().shutdown(),
+            Command::SetVolume(volume) => state.borrow().set_volume(volume),
         })
     };
     run_until(&conn, &stopped);
     drop(attached);
     drop(listeners);
+    conn.clear_observer();
     drop(state);
     drop(conn);
+}
+
+/// Runs the loop until the capture stream streams. The sink ignores a volume
+/// written before that, so the mirror waits for it.
+fn await_streaming(conn: &Conn, state: &Rc<RefCell<State>>) {
+    let deadline = std::time::Instant::now() + STREAM_START_TIMEOUT;
+    loop {
+        let streaming = state
+            .borrow()
+            .capture
+            .as_ref()
+            .is_some_and(|c| matches!(c.state(), StreamState::Streaming));
+        if streaming || std::time::Instant::now() >= deadline {
+            return;
+        }
+        conn.ml
+            .loop_()
+            .iterate(pipewire::loop_::Timeout::Finite(Duration::from_millis(10)));
+    }
+}
+
+/// The sink can drop a volume written as it starts. Waits for the graph to
+/// show the volume the engine set and writes it again when it does not show
+/// it in time, at most `SINK_VOLUME_WRITES` times.
+fn settle_sink_volume(conn: &Conn, state: &Rc<RefCell<State>>) {
+    let (volume, graph) = {
+        let st = state.borrow();
+        let volume = st.volume.borrow().wanted();
+        (volume, st.graph.clone())
+    };
+    let Some(volume) = volume else {
+        return;
+    };
+    for _ in 0..SINK_VOLUME_WRITES {
+        let deadline = std::time::Instant::now() + SINK_VOLUME_WAIT;
+        while std::time::Instant::now() < deadline {
+            let shown = graph
+                .borrow()
+                .sink(SINK_NODE_NAME)
+                .and_then(|sink| sink.volume.clone());
+            if shown.is_some_and(|shown| shown.same(&volume)) {
+                return;
+            }
+            conn.ml
+                .loop_()
+                .iterate(pipewire::loop_::Timeout::Finite(Duration::from_millis(10)));
+        }
+        state.borrow().write_volume(&volume);
+    }
+    tracing::warn!("the neutrafi sink did not show the mirrored volume");
 }
 
 /// Runs the loop until `stopped` is set.
@@ -179,20 +260,55 @@ fn start(
 }
 
 fn on_change(state: &Rc<RefCell<State>>, change: Change) {
+    if change == Change::DefaultsBack {
+        return await_defaults(state);
+    }
     let mut st = state.borrow_mut();
     if st.stopping {
         return;
     }
     match change {
-        Change::Configured(Some(name)) if name != SINK_NODE_NAME => st.follow(name),
-        Change::Configured(_) => {}
+        Change::Configured(Some(name)) if name != SINK_NODE_NAME && !st.recovering => {
+            st.follow(name);
+        }
+        Change::Configured(_) | Change::DefaultsGone | Change::DefaultsBack => {}
         Change::SinkRemoved(name) => {
             if st.target.as_deref() == Some(name.as_str()) {
                 let next = choose_target(&st.graph.borrow(), None);
                 st.retarget(next);
             }
         }
+        Change::SinkAdded(name) if name == SINK_NODE_NAME => st.reconcile_all(),
+        Change::SinkAdded(_) => {}
+        Change::Stream(id) => st.reconcile(id),
+        Change::StreamRemoved(id) => st.forget(id),
     }
+    st.publish_streams();
+}
+
+/// The session manager restarted. Its `default` metadata is new and empty, so
+/// the engine waits for the values to arrive (a sync), then takes over again.
+fn await_defaults(state: &Rc<RefCell<State>>) {
+    let mut st = state.borrow_mut();
+    if st.stopping || !st.live {
+        return;
+    }
+    st.recovering = true;
+    let Ok(pending) = st.core.sync(0) else {
+        st.recovering = false;
+        return;
+    };
+    let owner = state.clone();
+    let listener = st
+        .core
+        .add_listener_local()
+        .done(move |id, seq| {
+            if id == PW_ID_CORE && seq == pending {
+                owner.borrow_mut().reclaim();
+            }
+        })
+        .register();
+    st.recover_sync = Some(listener);
 }
 
 impl State {
@@ -210,11 +326,17 @@ impl State {
             previous: None,
             target: None,
             rate: FALLBACK_RATE,
+            initial_volume: setup.initial_volume,
+            volume: Rc::new(RefCell::new(sink_volume::Link::new(setup.on_sink_volume))),
+            moves: BTreeMap::new(),
+            live: false,
+            recovering: false,
             stopping: false,
             stopped: Rc::new(Cell::new(false)),
             capture: None,
             playback: None,
             sync: None,
+            recover_sync: None,
         }
     }
 
@@ -245,6 +367,10 @@ impl State {
                 .and_then(|sink| sink.rate)
                 .or(graph.clock_rate())
                 .unwrap_or(FALLBACK_RATE);
+            // The device's own volume wins over the caller's guess.
+            if let Some(volume) = graph.sink(&target).and_then(|sink| sink.volume.clone()) {
+                self.initial_volume = Some(volume);
+            }
             (previous, target, rate)
         };
         restore::write(&self.restore_file, previous.as_deref())?;
@@ -255,17 +381,25 @@ impl State {
             .processor
             .take()
             .ok_or_else(|| LinuxAudioError::PipeWire("no processor".into()))?;
-        let capture = StreamRc::new(self.core.clone(), SINK_NODE_NAME, capture_props())
-            .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))?;
+        let capture = StreamRc::new(
+            self.core.clone(),
+            SINK_NODE_NAME,
+            crate::streams::capture_props(),
+        )
+        .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))?;
         let playback = StreamRc::new(self.core.clone(), OUTPUT_NODE_NAME, playback_props(&target))
             .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))?;
         self.capture = Some(capture.clone());
         self.playback = Some(playback.clone());
         let capture_listener = {
             let (watch, ml, running) = (watch.clone(), ml.clone(), self.running.clone());
-            capture_listener(&capture, self.shared.clone(), move |new| {
-                on_stream_state(&watch, &ml, &running, Side::Capture, new)
-            })?
+            let volume = self.volume.clone();
+            capture_listener(
+                &capture,
+                self.shared.clone(),
+                move |new| on_stream_state(&watch, &ml, &running, Side::Capture, new),
+                move |stream, id, param| sink_volume::on_param(&volume, stream, id, param),
+            )?
         };
         self.shared
             .capture
@@ -286,6 +420,34 @@ impl State {
             _capture: capture_listener,
             _playback: playback_listener,
         })
+    }
+
+    /// The start is linked: mirror the device volume, make Neutrafi the default
+    /// again and move the applications that are pinned elsewhere.
+    fn finish_start(&mut self) -> Result<(), LinuxAudioError> {
+        self.mirror_volume();
+        self.defaults.write_configured(Some(SINK_NODE_NAME))?;
+        self.live = true;
+        self.running.store(true, Ordering::Release);
+        self.reconcile_all();
+        Ok(())
+    }
+
+    /// After a restart of the session manager: Neutrafi is the default again,
+    /// the moves are written to the new metadata, and the streams are checked.
+    /// The restore file keeps the output the user had before the takeover.
+    fn reclaim(&mut self) {
+        self.recovering = false;
+        if self.stopping {
+            return;
+        }
+        if self.graph.borrow().configured_name().as_deref() != Some(SINK_NODE_NAME) {
+            if let Err(err) = self.defaults.write_configured(Some(SINK_NODE_NAME)) {
+                tracing::warn!(%err, "could not make neutrafi the default again");
+            }
+        }
+        self.reapply_moves();
+        self.reconcile_all();
     }
 
     /// The user picked another output, or Neutrafi did: that sink becomes the
@@ -363,6 +525,7 @@ impl State {
     /// the server has answered the sync that follows.
     fn shutdown(&mut self) {
         self.stopping = true;
+        self.live = false;
         self.running.store(false, Ordering::Release);
         self.disconnect_playback();
         if let Some(capture) = &self.capture {
@@ -371,12 +534,17 @@ impl State {
         self.shared
             .capture
             .store(std::ptr::null_mut(), Ordering::Release);
+        let ids: Vec<u32> = self.moves.keys().copied().collect();
+        for id in ids {
+            self.restore_stream(id);
+        }
         if let Err(err) = self.defaults.write_configured(self.previous.as_deref()) {
             tracing::warn!(%err, "could not restore the default output");
         }
         if let Err(err) = restore::remove(&self.restore_file) {
             tracing::warn!(%err, "could not remove the restore file");
         }
+        self.recover_sync = None;
         let (ml, stopped) = (self.ml.clone(), self.stopped.clone());
         match self.core.sync(0) {
             Ok(pending) => {
@@ -384,7 +552,7 @@ impl State {
                     self.core
                         .add_listener_local()
                         .done(move |id, seq| {
-                            if id == pipewire::core::PW_ID_CORE && seq == pending {
+                            if id == PW_ID_CORE && seq == pending {
                                 stopped.set(true);
                                 ml.quit();
                             }
@@ -404,6 +572,23 @@ impl State {
         info.target = target.unwrap_or_default().to_owned();
         info.target_description = description.to_owned();
         info.sample_rate = f64::from(self.rate);
+    }
+
+    /// Publishes how many streams are moved and how many are encoded.
+    fn publish_streams(&self) {
+        let passthrough = {
+            let graph = self.graph.borrow();
+            graph
+                .streams()
+                .filter(|id| graph.format(*id) == Some(Kind::Encoded))
+                .count()
+        };
+        let mut info = self
+            .info
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        info.moved_streams = u32::try_from(self.moves.len()).unwrap_or(u32::MAX);
+        info.passthrough_streams = u32::try_from(passthrough).unwrap_or(u32::MAX);
     }
 
     fn snapshot_info(&self) -> LiveInfo {

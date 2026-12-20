@@ -1,14 +1,20 @@
 //! One PipeWire connection on the thread that makes it: main loop, core,
-//! registry and the `default` and `settings` metadata. PipeWire objects are not
-//! `Send`, so nothing here leaves its thread.
+//! registry, the `default` and `settings` metadata, and the proxies the engine
+//! reads (sink Props, stream port formats). PipeWire objects are not `Send`, so
+//! nothing here leaves its thread.
 
-use crate::graph::{self, Graph, Meta, SinkEntry};
-use crate::LinuxAudioError;
+use crate::format::kind_of;
+use crate::graph::{self, Graph, Meta, Removed, SinkEntry, Target};
+use crate::volume::read_props;
+use crate::{LinuxAudioError, OUTPUT_NODE_NAME};
 use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::metadata::{Metadata, MetadataListener};
+use pipewire::node::{Node, NodeListener};
+use pipewire::port::{Port, PortListener};
 use pipewire::registry::{GlobalObject, Listener, RegistryRc};
+use pipewire::spa::param::ParamType;
 use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 use std::cell::RefCell;
@@ -21,8 +27,18 @@ use std::time::{Duration, Instant};
 pub enum Change {
     /// `default.configured.audio.sink` now names this sink; `None` when cleared.
     Configured(Option<String>),
+    /// A sink with this name appeared.
+    SinkAdded(String),
     /// The sink with this name went away.
     SinkRemoved(String),
+    /// An application stream appeared, or one of its ports reported a format.
+    Stream(u32),
+    /// An application stream went away.
+    StreamRemoved(u32),
+    /// The `default` metadata went away: the session manager restarted.
+    DefaultsGone,
+    /// A `default` metadata came back after it had gone.
+    DefaultsBack,
 }
 
 /// Receives changes after the graph model has been updated. The engine sets it
@@ -30,12 +46,21 @@ pub enum Change {
 pub type Observer = Rc<dyn Fn(Change)>;
 
 struct Bound {
+    id: u32,
     meta: Meta,
     proxy: Metadata,
     _listener: MetadataListener,
 }
 
-/// Handle on the two metadata proxies, for writes from the control side.
+/// Proxies kept for their listeners: one per sink (its Props) and one per
+/// output port (its formats). A proxy's listener stops when the proxy drops.
+#[derive(Default)]
+struct Held {
+    nodes: Vec<(u32, Node, NodeListener)>,
+    ports: Vec<(u32, Port, PortListener)>,
+}
+
+/// Handle on the metadata proxies, for writes from the control side.
 #[derive(Clone)]
 pub struct Defaults {
     bound: Rc<RefCell<Vec<Bound>>>,
@@ -45,6 +70,35 @@ impl Defaults {
     /// Sets `default.configured.audio.sink`. `None` clears it. Fails when the
     /// `default` metadata is not bound: nothing would be written.
     pub fn write_configured(&self, name: Option<&str>) -> Result<(), LinuxAudioError> {
+        self.with_default(|proxy| match name {
+            Some(name) => proxy.set_property(
+                0,
+                graph::KEY_CONFIGURED,
+                Some("Spa:String:JSON"),
+                Some(&graph::format_name(name)),
+            ),
+            None => proxy.set_property(0, graph::KEY_CONFIGURED, None, None),
+        })
+    }
+
+    /// Sets or clears the `target.object` of one node: where the session
+    /// manager routes that stream. `target` is the metadata type and the value.
+    pub fn write_target(
+        &self,
+        subject: u32,
+        target: Option<(&str, &str)>,
+    ) -> Result<(), LinuxAudioError> {
+        self.with_default(|proxy| {
+            proxy.set_property(
+                subject,
+                graph::KEY_TARGET_OBJECT,
+                target.map(|(ty, _)| ty),
+                target.map(|(_, value)| value),
+            );
+        })
+    }
+
+    fn with_default(&self, write: impl FnOnce(&Metadata)) -> Result<(), LinuxAudioError> {
         let bound = self.bound.borrow();
         let defaults = bound
             .iter()
@@ -52,17 +106,7 @@ impl Defaults {
             .ok_or_else(|| {
                 LinuxAudioError::Unavailable("the default output metadata is missing".into())
             })?;
-        match name {
-            Some(name) => defaults.proxy.set_property(
-                0,
-                graph::KEY_CONFIGURED,
-                Some("Spa:String:JSON"),
-                Some(&graph::format_name(name)),
-            ),
-            None => defaults
-                .proxy
-                .set_property(0, graph::KEY_CONFIGURED, None, None),
-        }
+        write(&defaults.proxy);
         Ok(())
     }
 }
@@ -73,6 +117,7 @@ pub struct Conn {
     pub graph: Rc<RefCell<Graph>>,
     pub defaults: Defaults,
     observer: Rc<RefCell<Option<Observer>>>,
+    _held: Rc<RefCell<Held>>,
     _context: ContextRc,
     _listener: Listener,
 }
@@ -91,6 +136,16 @@ fn pipewire_error(err: pipewire::Error) -> LinuxAudioError {
     LinuxAudioError::PipeWire(err.to_string())
 }
 
+/// Everything the registry callbacks share.
+#[derive(Clone)]
+struct Shared {
+    registry: RegistryRc,
+    graph: Rc<RefCell<Graph>>,
+    bound: Rc<RefCell<Vec<Bound>>>,
+    held: Rc<RefCell<Held>>,
+    observer: Rc<RefCell<Option<Observer>>>,
+}
+
 impl Conn {
     /// Connects and starts the registry listener. Nothing is known until
     /// [`Conn::settle`] has run.
@@ -100,29 +155,30 @@ impl Conn {
         let context = ContextRc::new(&ml, None).map_err(unavailable)?;
         let core = context.connect_rc(None).map_err(unavailable)?;
         let registry = core.get_registry_rc().map_err(pipewire_error)?;
-        let graph = Rc::new(RefCell::new(Graph::default()));
-        let bound = Rc::new(RefCell::new(Vec::new()));
-        let observer: Rc<RefCell<Option<Observer>>> = Rc::new(RefCell::new(None));
+        let shared = Shared {
+            registry: registry.clone(),
+            graph: Rc::new(RefCell::new(Graph::default())),
+            bound: Rc::new(RefCell::new(Vec::new())),
+            held: Rc::new(RefCell::new(Held::default())),
+            observer: Rc::new(RefCell::new(None)),
+        };
         let listener = {
-            let (reg, g1, b1, o1) = (
-                registry.clone(),
-                graph.clone(),
-                bound.clone(),
-                observer.clone(),
-            );
-            let (g2, o2) = (graph.clone(), observer.clone());
+            let (add, remove) = (shared.clone(), shared.clone());
             registry
                 .add_listener_local()
-                .global(move |global| on_global(&reg, &g1, &b1, &o1, global))
-                .global_remove(move |id| on_remove(&g2, &o2, id))
+                .global(move |global| on_global(&add, global))
+                .global_remove(move |id| on_remove(&remove, id))
                 .register()
         };
         Ok(Self {
             ml,
             core,
-            graph,
-            defaults: Defaults { bound },
-            observer,
+            graph: shared.graph,
+            defaults: Defaults {
+                bound: shared.bound,
+            },
+            observer: shared.observer,
+            _held: shared.held,
             _context: context,
             _listener: listener,
         })
@@ -154,6 +210,12 @@ impl Conn {
 
     pub fn set_observer(&self, observer: Observer) {
         *self.observer.borrow_mut() = Some(observer);
+    }
+
+    /// Drops the observer. The callbacks it reaches no longer run into the
+    /// engine, which breaks the reference cycle between them.
+    pub fn clear_observer(&self) {
+        *self.observer.borrow_mut() = None;
     }
 
     /// Runs the loop until the server has answered everything sent so far,
@@ -200,57 +262,136 @@ impl Conn {
     }
 }
 
-fn on_global(
-    registry: &RegistryRc,
-    graph: &Rc<RefCell<Graph>>,
-    bound: &Rc<RefCell<Vec<Bound>>>,
-    observer: &Rc<RefCell<Option<Observer>>>,
-    global: &GlobalObject<&DictRef>,
-) {
+fn on_global(shared: &Shared, global: &GlobalObject<&DictRef>) {
     let Some(props) = global.props else {
         return;
     };
     match global.type_ {
-        ObjectType::Node if props.get("media.class") == Some("Audio/Sink") => {
+        ObjectType::Node => on_node(shared, global, props),
+        ObjectType::Port if props.get("port.direction") == Some("out") => {
+            on_port(shared, global, props);
+        }
+        ObjectType::Metadata => on_metadata(shared, global, props),
+        _ => {}
+    }
+}
+
+fn on_node(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
+    match props.get("media.class") {
+        Some("Audio/Sink") => {
             let name = props.get("node.name").unwrap_or_default().to_owned();
             let entry = SinkEntry {
                 id: global.id,
                 description: props
                     .get("node.description")
                     .map_or_else(|| name.clone(), str::to_owned),
-                name,
+                name: name.clone(),
                 priority: props
                     .get("priority.session")
                     .and_then(|value| value.parse().ok())
                     .unwrap_or(0),
                 rate: props.get("audio.rate").and_then(|value| value.parse().ok()),
+                serial: props
+                    .get("object.serial")
+                    .and_then(|value| value.parse().ok()),
+                volume: None,
             };
-            graph.borrow_mut().add_sink(entry);
+            shared.graph.borrow_mut().add_sink(entry);
+            bind_sink_props(shared, global);
+            notify(&shared.observer, Change::SinkAdded(name));
         }
-        ObjectType::Metadata => {
-            let meta = match props.get("metadata.name") {
-                Some("default") => Meta::Default,
-                Some("settings") => Meta::Settings,
-                _ => return,
-            };
-            let Ok(proxy) = registry.bind::<Metadata, _>(global) else {
-                return;
-            };
-            let (graph, observer) = (graph.clone(), observer.clone());
-            let listener = proxy
-                .add_listener_local()
-                .property(move |_subject, key, _type, value| {
-                    on_property(&graph, &observer, meta, key, value);
-                    0
-                })
-                .register();
-            bound.borrow_mut().push(Bound {
-                meta,
-                proxy,
-                _listener: listener,
-            });
+        Some("Stream/Output/Audio") if props.get("node.name") != Some(OUTPUT_NODE_NAME) => {
+            shared.graph.borrow_mut().add_stream(global.id);
+            notify(&shared.observer, Change::Stream(global.id));
         }
         _ => {}
+    }
+}
+
+/// Follows a sink's Props, so the engine knows its volume when it takes over.
+fn bind_sink_props(shared: &Shared, global: &GlobalObject<&DictRef>) {
+    let Ok(node) = shared.registry.bind::<Node, _>(global) else {
+        return;
+    };
+    node.subscribe_params(&[ParamType::Props]);
+    let (graph, id) = (shared.graph.clone(), global.id);
+    let listener = node
+        .add_listener_local()
+        .param(move |_seq, kind, _index, _next, param| {
+            if kind != ParamType::Props {
+                return;
+            }
+            if let Some(props) = param.and_then(|pod| read_props(pod.as_bytes())) {
+                graph.borrow_mut().note_sink_props(id, props);
+            }
+        })
+        .register();
+    shared.held.borrow_mut().nodes.push((id, node, listener));
+}
+
+/// Follows the format one output port negotiates.
+fn on_port(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
+    let Some(node) = props
+        .get("node.id")
+        .and_then(|value| value.parse::<u32>().ok())
+    else {
+        return;
+    };
+    let Ok(port) = shared.registry.bind::<Port, _>(global) else {
+        return;
+    };
+    port.subscribe_params(&[ParamType::Format]);
+    let (graph, observer) = (shared.graph.clone(), shared.observer.clone());
+    let listener = port
+        .add_listener_local()
+        .param(move |_seq, _kind, _index, _next, param| {
+            let Some(kind) = param.and_then(|pod| kind_of(pod.as_bytes())) else {
+                return;
+            };
+            {
+                let mut graph = graph.borrow_mut();
+                graph.set_format(node, kind);
+                if !graph.has_stream(node) {
+                    return;
+                }
+            }
+            notify(&observer, Change::Stream(node));
+        })
+        .register();
+    shared
+        .held
+        .borrow_mut()
+        .ports
+        .push((global.id, port, listener));
+}
+
+fn on_metadata(shared: &Shared, global: &GlobalObject<&DictRef>, props: &DictRef) {
+    let meta = match props.get("metadata.name") {
+        Some("default") => Meta::Default,
+        Some("settings") => Meta::Settings,
+        _ => return,
+    };
+    let Ok(proxy) = shared.registry.bind::<Metadata, _>(global) else {
+        return;
+    };
+    let (graph, observer) = (shared.graph.clone(), shared.observer.clone());
+    let listener = proxy
+        .add_listener_local()
+        .property(move |subject, key, ty, value| {
+            on_property(&graph, &observer, meta, subject, key, ty, value);
+            0
+        })
+        .register();
+    shared.bound.borrow_mut().push(Bound {
+        id: global.id,
+        meta,
+        proxy,
+        _listener: listener,
+    });
+    // Before the engine is attached this is the first bind; after it, the
+    // session manager has come back and the engine must take over again.
+    if meta == Meta::Default {
+        notify(&shared.observer, Change::DefaultsBack);
     }
 }
 
@@ -258,12 +399,22 @@ fn on_property(
     graph: &Rc<RefCell<Graph>>,
     observer: &Rc<RefCell<Option<Observer>>>,
     meta: Meta,
+    subject: u32,
     key: Option<&str>,
+    ty: Option<&str>,
     value: Option<&str>,
 ) {
-    match key {
-        Some(key) => graph.borrow_mut().set(meta, key, value),
-        None => graph.borrow_mut().clear(meta),
+    match (meta, key) {
+        (Meta::Default, Some(graph::KEY_TARGET_OBJECT)) => {
+            let target: Option<Target> =
+                value.map(|value| (ty.unwrap_or_default().to_owned(), value.to_owned()));
+            graph.borrow_mut().set_target(subject, target);
+            // A stream pinned (or unpinned) while Neutrafi runs is checked again.
+            notify(observer, Change::Stream(subject));
+            return;
+        }
+        (_, Some(key)) => graph.borrow_mut().set(meta, key, value),
+        (_, None) => graph.borrow_mut().clear(meta),
     }
     let configured = meta == Meta::Default && key.is_none_or(|k| k == graph::KEY_CONFIGURED);
     if configured {
@@ -272,10 +423,30 @@ fn on_property(
     }
 }
 
-fn on_remove(graph: &Rc<RefCell<Graph>>, observer: &Rc<RefCell<Option<Observer>>>, id: u32) {
-    let removed = graph.borrow_mut().remove(id);
-    if let Some(sink) = removed {
-        notify(observer, Change::SinkRemoved(sink.name));
+fn on_remove(shared: &Shared, id: u32) {
+    let removed = shared.graph.borrow_mut().remove(id);
+    match removed {
+        Some(Removed::Sink(sink)) => notify(&shared.observer, Change::SinkRemoved(sink.name)),
+        Some(Removed::Stream(id)) => notify(&shared.observer, Change::StreamRemoved(id)),
+        None => {}
+    }
+    {
+        let mut held = shared.held.borrow_mut();
+        held.nodes.retain(|(node, _, _)| *node != id);
+        held.ports.retain(|(port, _, _)| *port != id);
+    }
+    let gone = {
+        let mut bound = shared.bound.borrow_mut();
+        let position = bound.iter().position(|item| item.id == id);
+        position.map(|index| bound.remove(index).meta)
+    };
+    match gone {
+        Some(Meta::Default) => {
+            shared.graph.borrow_mut().clear(Meta::Default);
+            notify(&shared.observer, Change::DefaultsGone);
+        }
+        Some(Meta::Settings) => shared.graph.borrow_mut().clear(Meta::Settings),
+        None => {}
     }
 }
 

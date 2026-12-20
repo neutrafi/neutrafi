@@ -3,6 +3,7 @@
 //! they only use `rt` helpers and never allocate beyond what PipeWire does.
 
 use crate::rt::{stream_ref, CallbackGuard, Render, Shared, BYTES_PER_FRAME};
+use crate::volume::{props_pod, SinkVolume};
 use crate::{LinuxAudioError, OUTPUT_NODE_NAME, SINK_NODE_NAME};
 use pipewire::buffer::Buffer;
 use pipewire::keys;
@@ -183,16 +184,42 @@ pub fn playback_process(out_stream: &Stream, render: &mut Render, rt: &Shared) {
     *chunk.size_mut() = (frames * BYTES_PER_FRAME) as u32;
 }
 
-/// Registers the capture stream's callbacks. `on_state` runs on the loop thread.
+/// Sets the sink's channel volume and mute on the capture stream, with the
+/// software volume at unity (see `volume::props_pod`). Loop thread only.
+pub fn write_props(stream: &Stream, volume: &SinkVolume) -> Result<(), LinuxAudioError> {
+    let bytes = props_pod(volume)?;
+    let pod = Pod::from_bytes(&bytes)
+        .ok_or_else(|| LinuxAudioError::PipeWire("volume pod is malformed".into()))?;
+    // SAFETY: `stream` is a live stream on the loop thread, and `pod` points into
+    // `bytes`, which lives until the call returns. PipeWire copies the Props.
+    let status = unsafe {
+        pipewire::sys::pw_stream_set_param(
+            stream.as_raw_ptr(),
+            spa::sys::SPA_PARAM_Props,
+            pod.as_raw_ptr(),
+        )
+    };
+    if status < 0 {
+        return Err(LinuxAudioError::PipeWire(format!(
+            "setting the volume failed: {status}"
+        )));
+    }
+    Ok(())
+}
+
+/// Registers the capture stream's callbacks. `on_state` runs on the loop
+/// thread, as does `on_params` for every param change of the stream.
 pub fn capture_listener(
     stream: &StreamRc,
     rt: Arc<Shared>,
     on_state: impl FnMut(StreamState) + 'static,
+    on_params: impl FnMut(&Stream, u32, Option<&Pod>) + 'static,
 ) -> Result<StreamListener<()>, LinuxAudioError> {
-    let mut on_state = on_state;
+    let (mut on_state, mut on_params) = (on_state, on_params);
     stream
         .add_local_listener_with_user_data(())
         .state_changed(move |_, _, _, new| on_state(new))
+        .param_changed(move |stream, _, id, param| on_params(stream, id, param))
         .process(move |stream, _| capture_process(stream, &rt))
         .register()
         .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))

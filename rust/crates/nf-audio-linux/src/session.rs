@@ -6,6 +6,7 @@ use crate::conn::Conn;
 use crate::engine::{self, Command, Setup};
 use crate::graph::{choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
 use crate::rt::Shared;
+use crate::volume::SinkVolume;
 use crate::{restore, LinuxAudioError, LiveInfo, StereoProcessor, SINK_NODE_NAME};
 use pipewire::channel::Sender;
 use std::path::{Path, PathBuf};
@@ -20,10 +21,15 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 /// How long `start` waits for the session thread to report.
 const START_WAIT: Duration = Duration::from_secs(5);
 
-/// Where the restore file lives, and nothing else for now.
-#[derive(Clone, Debug)]
+/// How a session starts. `restore_file` is where the previous default is kept.
+/// `initial_volume` is the device's volume to mirror when the engine cannot read
+/// it from the device itself. `on_sink_volume` gets every volume the user sets on
+/// the Neutrafi sink, on the engine's thread, so it must not block for long.
+#[derive(Default)]
 pub struct SessionOptions {
     pub restore_file: PathBuf,
+    pub initial_volume: Option<SinkVolume>,
+    pub on_sink_volume: Option<Box<dyn Fn(SinkVolume) + Send>>,
 }
 
 /// A running live session. Dropping it, or calling [`stop`](Self::stop),
@@ -50,6 +56,8 @@ impl LinuxAudioSession {
             buffer_frames: graph.clock_quantum().unwrap_or(FALLBACK_QUANTUM),
             target,
             target_description: sink.description.clone(),
+            moved_streams: 0,
+            passthrough_streams: 0,
         })
     }
 
@@ -82,6 +90,8 @@ impl LinuxAudioSession {
             buffer_frames: 0,
             target: String::new(),
             target_description: String::new(),
+            moved_streams: 0,
+            passthrough_streams: 0,
         }));
         let running = Arc::new(AtomicBool::new(false));
         let (command_tx, command_rx) = pipewire::channel::channel::<Command>();
@@ -92,6 +102,8 @@ impl LinuxAudioSession {
             shared: shared.clone(),
             info: info.clone(),
             running: running.clone(),
+            on_sink_volume: options.on_sink_volume,
+            initial_volume: options.initial_volume,
         };
         let thread = std::thread::Builder::new()
             .name("neutrafi-pipewire".into())
@@ -117,6 +129,14 @@ impl LinuxAudioSession {
                     "PipeWire did not answer in 5 s".into(),
                 ))
             }
+        }
+    }
+
+    /// Mirrors a device volume onto the Neutrafi sink. The sink's report of it
+    /// does not reach `on_sink_volume`.
+    pub fn set_sink_volume(&self, volume: SinkVolume) {
+        if let Some(commands) = &self.commands {
+            let _ = commands.send(Command::SetVolume(volume));
         }
     }
 

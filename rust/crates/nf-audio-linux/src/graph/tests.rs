@@ -1,4 +1,5 @@
 use super::*;
+use crate::volume::SinkVolume;
 
 fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
     SinkEntry {
@@ -7,6 +8,8 @@ fn sink(id: u32, name: &str, priority: i32) -> SinkEntry {
         description: format!("{name} description"),
         priority,
         rate: None,
+        serial: None,
+        volume: None,
     }
 }
 
@@ -67,9 +70,88 @@ fn clock_settings_parse_and_missing_values_are_none() {
 #[test]
 fn removing_a_sink_returns_it_once() {
     let mut graph = graph_with(&[sink(7, "a", 1)]);
-    assert_eq!(graph.remove(7).map(|s| s.name), Some("a".to_owned()));
+    assert_eq!(
+        graph.remove(7).map(|removed| match removed {
+            Removed::Sink(sink) => sink.name,
+            Removed::Stream(_) => String::new(),
+        }),
+        Some("a".to_owned())
+    );
     assert_eq!(graph.remove(7), None);
     assert!(graph.sink("a").is_none());
+}
+
+#[test]
+fn streams_and_their_formats_are_forgotten_with_the_node() {
+    let mut graph = Graph::default();
+    graph.add_stream(12);
+    graph.set_format(12, crate::format::Kind::Encoded);
+    graph.set_target(12, Some(("Spa:Id".into(), "7".into())));
+    assert!(graph.has_stream(12));
+    assert_eq!(graph.remove(12), Some(Removed::Stream(12)));
+    assert!(!graph.has_stream(12));
+    assert_eq!(graph.format(12), None);
+    assert_eq!(graph.target(12), None);
+    assert_eq!(graph.remove(12), None);
+}
+
+#[test]
+fn targets_are_kept_per_node_and_cleared_with_the_default_object() {
+    let mut graph = Graph::default();
+    graph.set_target(5, Some(("Spa:Id".into(), "40".into())));
+    graph.set_target(6, Some(("Spa:String".into(), "fake".into())));
+    assert_eq!(graph.target(5), Some(&("Spa:Id".into(), "40".into())));
+    graph.set_target(5, None);
+    assert_eq!(graph.target(5), None);
+    graph.clear(Meta::Default);
+    assert_eq!(graph.target(6), None);
+}
+
+#[test]
+fn points_elsewhere_ignores_follow_default_and_neutrafi() {
+    assert!(!points_elsewhere("", None));
+    assert!(!points_elsewhere("-1", None));
+    assert!(!points_elsewhere("neutrafi", None));
+    assert!(!points_elsewhere("42", Some(42)));
+    assert!(points_elsewhere("41", Some(42)));
+    assert!(points_elsewhere("41", None));
+    assert!(points_elsewhere("fake-headphones", Some(42)));
+}
+
+#[test]
+fn sink_props_merge_into_the_volume_and_a_mute_alone_keeps_the_levels() {
+    let mut graph = graph_with(&[sink(3, "fake-speakers", 1000)]);
+    graph.note_sink_props(
+        3,
+        Props {
+            volumes: Some(vec![0.4, 0.5]),
+            mute: None,
+            ..Props::default()
+        },
+    );
+    let volume = graph.sink("fake-speakers").and_then(|s| s.volume.clone());
+    assert_eq!(
+        volume,
+        Some(SinkVolume {
+            volumes: vec![0.4, 0.5],
+            mute: false
+        })
+    );
+    graph.note_sink_props(
+        3,
+        Props {
+            mute: Some(true),
+            ..Props::default()
+        },
+    );
+    let volume = graph.sink("fake-speakers").and_then(|s| s.volume.clone());
+    assert_eq!(
+        volume,
+        Some(SinkVolume {
+            volumes: vec![0.4, 0.5],
+            mute: true
+        })
+    );
 }
 
 #[test]

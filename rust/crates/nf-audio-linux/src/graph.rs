@@ -1,14 +1,19 @@
-//! What the engine knows about the PipeWire graph: the Audio/Sink nodes and
-//! the two metadata objects, `default` and `settings`. Pure, so the metadata
-//! parsing and the target choice are unit-tested without PipeWire.
+//! What the engine knows about the PipeWire graph: the Audio/Sink nodes, the
+//! application streams and their formats, and the two metadata objects,
+//! `default` and `settings`. Pure, so the metadata parsing and the target
+//! choice are unit-tested without PipeWire.
 
+use crate::format::Kind;
+use crate::volume::{Props, SinkVolume};
 use crate::{LinuxAudioError, SINK_NODE_NAME};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Metadata key holding the sink the user or Neutrafi asked for, as JSON.
 pub const KEY_CONFIGURED: &str = "default.configured.audio.sink";
 /// Metadata key holding the sink the graph actually uses, as JSON.
 pub const KEY_EFFECTIVE: &str = "default.audio.sink";
+/// Per-node metadata key that pins a stream to a sink (pactl's move).
+pub const KEY_TARGET_OBJECT: &str = "target.object";
 /// Settings metadata keys for the graph clock.
 pub const KEY_CLOCK_RATE: &str = "clock.rate";
 pub const KEY_CLOCK_QUANTUM: &str = "clock.quantum";
@@ -25,20 +30,37 @@ pub enum Meta {
 }
 
 /// One Audio/Sink node from the registry.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SinkEntry {
     pub id: u32,
     pub name: String,
     pub description: String,
     pub priority: i32,
     pub rate: Option<u32>,
+    /// `object.serial`: the id that `target.object` takes, as pipewire-pulse writes it.
+    pub serial: Option<u64>,
+    /// The channel volumes and mute the node reports, once its Props are read.
+    pub volume: Option<SinkVolume>,
 }
+
+/// A registry object the engine forgot, and what kind it was.
+#[derive(Debug, PartialEq)]
+pub enum Removed {
+    Sink(SinkEntry),
+    Stream(u32),
+}
+
+/// A `target.object` value: the metadata type, then the value.
+pub type Target = (String, String);
 
 #[derive(Debug, Default)]
 pub struct Graph {
     sinks: BTreeMap<u32, SinkEntry>,
+    streams: BTreeSet<u32>,
+    formats: HashMap<u32, Kind>,
     defaults: HashMap<String, String>,
     settings: HashMap<String, String>,
+    targets: HashMap<u32, Target>,
 }
 
 impl Graph {
@@ -46,9 +68,53 @@ impl Graph {
         self.sinks.insert(entry.id, entry);
     }
 
-    /// Forgets a node by registry id and returns it when it was a sink.
-    pub fn remove(&mut self, id: u32) -> Option<SinkEntry> {
-        self.sinks.remove(&id)
+    pub fn add_stream(&mut self, id: u32) {
+        self.streams.insert(id);
+    }
+
+    pub fn streams(&self) -> impl Iterator<Item = u32> + '_ {
+        self.streams.iter().copied()
+    }
+
+    pub fn has_stream(&self, id: u32) -> bool {
+        self.streams.contains(&id)
+    }
+
+    /// Records the format an output port of node `id` negotiated.
+    pub fn set_format(&mut self, id: u32, kind: Kind) {
+        self.formats.insert(id, kind);
+    }
+
+    /// The negotiated kind of node `id`, once a port has reported one.
+    pub fn format(&self, id: u32) -> Option<Kind> {
+        self.formats.get(&id).copied()
+    }
+
+    /// Merges a Props report of sink `id` into its volume. The mute alone
+    /// updates the mute of a known volume.
+    pub fn note_sink_props(&mut self, id: u32, props: Props) {
+        let Some(sink) = self.sinks.get_mut(&id) else {
+            return;
+        };
+        if let Some(volumes) = props.volumes {
+            let mute = props
+                .mute
+                .or(sink.volume.as_ref().map(|volume| volume.mute))
+                .unwrap_or(false);
+            sink.volume = Some(SinkVolume { volumes, mute });
+        } else if let (Some(mute), Some(volume)) = (props.mute, sink.volume.as_mut()) {
+            volume.mute = mute;
+        }
+    }
+
+    /// Forgets a node by registry id: a sink, a stream, or neither.
+    pub fn remove(&mut self, id: u32) -> Option<Removed> {
+        self.formats.remove(&id);
+        self.targets.remove(&id);
+        if let Some(sink) = self.sinks.remove(&id) {
+            return Some(Removed::Sink(sink));
+        }
+        self.streams.remove(&id).then_some(Removed::Stream(id))
     }
 
     /// Stores one metadata property. `None` removes it.
@@ -67,10 +133,26 @@ impl Graph {
         }
     }
 
+    /// Stores or removes the `target.object` of one node.
+    pub fn set_target(&mut self, subject: u32, target: Option<Target>) {
+        match target {
+            Some(target) => self.targets.insert(subject, target),
+            None => self.targets.remove(&subject),
+        };
+    }
+
+    pub fn target(&self, subject: u32) -> Option<&Target> {
+        self.targets.get(&subject)
+    }
+
     /// Forgets every property of one metadata object (a removal of all keys).
+    /// The default object also holds the per-node targets.
     pub fn clear(&mut self, meta: Meta) {
         match meta {
-            Meta::Default => self.defaults.clear(),
+            Meta::Default => {
+                self.defaults.clear();
+                self.targets.clear();
+            }
             Meta::Settings => self.settings.clear(),
         }
     }
@@ -97,6 +179,11 @@ impl Graph {
         self.sinks.values()
     }
 
+    /// The `object.serial` of the Neutrafi sink, once it is in the graph.
+    pub fn neutrafi_serial(&self) -> Option<u64> {
+        self.sink(SINK_NODE_NAME).and_then(|sink| sink.serial)
+    }
+
     pub fn clock_rate(&self) -> Option<u32> {
         self.settings.get(KEY_CLOCK_RATE)?.trim().parse().ok()
     }
@@ -116,6 +203,17 @@ pub fn parse_name(value: &str) -> Option<String> {
 /// The metadata value that names a sink: `{"name":"..."}`.
 pub fn format_name(name: &str) -> String {
     serde_json::json!({ "name": name }).to_string()
+}
+
+/// True when a `target.object` value pins a stream to some sink other than
+/// Neutrafi. Empty, `-1` (pipewire-pulse's "follow the default"), Neutrafi's
+/// name and Neutrafi's serial all leave the stream where the default puts it.
+pub fn points_elsewhere(value: &str, neutrafi_serial: Option<u64>) -> bool {
+    let value = value.trim();
+    if value.is_empty() || value == "-1" || value == SINK_NODE_NAME {
+        return false;
+    }
+    !matches!((value.parse::<u64>(), neutrafi_serial), (Ok(id), Some(serial)) if id == serial)
 }
 
 /// A sink that can be an output: any Audio/Sink except Neutrafi itself.
