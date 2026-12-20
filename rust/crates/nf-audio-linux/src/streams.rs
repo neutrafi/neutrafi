@@ -118,7 +118,10 @@ pub fn capture_process(stream: &Stream, rt: &Shared) {
     // connected, and the session disconnects it before it destroys the stream.
     match unsafe { stream_ref(rt.playback.load(Ordering::Acquire)) } {
         Some(playback) => {
-            let _ = playback.trigger_process();
+            if playback.trigger_process().is_err() {
+                // As module-loopback does: give the buffers back so the sink keeps flowing.
+                while stream.dequeue_buffer().is_some() {}
+            }
         }
         None => {
             // Dropping the buffer queues it back to the stream.
