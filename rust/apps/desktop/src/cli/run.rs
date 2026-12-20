@@ -1,8 +1,8 @@
 use super::{
     control_ipc, launch_hidden, plain_action_change, plain_app_list, plain_output_list,
     plain_profile_list, plain_status, volume_line, Action, AppCommand, ClientError, Duration,
-    Instant, OutputCommand, Parser, Path, PathBuf, ProfileCommand, Query, StateArg, Subcommand,
-    Value, VolumeCommand,
+    EffectCommand, Instant, OutputCommand, Parser, Path, PathBuf, ProfileCommand, Query, StateArg,
+    Subcommand, Value, VolumeCommand,
 };
 use serde_json::json;
 
@@ -135,6 +135,11 @@ pub(crate) enum Command {
         #[command(subcommand)]
         command: nf_cli::ToolsCommand,
     },
+    /// Set up, remove or show the Windows effect.
+    Effect {
+        #[command(subcommand)]
+        command: EffectCommand,
+    },
 }
 
 pub(crate) enum Request {
@@ -162,6 +167,7 @@ impl Command {
             Command::Volume { command } => command.json(),
             Command::Profile { command } => command.json(),
             Command::App { command } => command.json(),
+            Command::Effect { command } => command.json(),
             Command::Open | Command::Quit | Command::Tools { .. } => false,
         }
     }
@@ -209,6 +215,7 @@ impl Command {
             Command::Quit => Ok(Action::AppQuit),
             Command::Status { .. } => Err("queries are not actions".to_string()),
             Command::Tools { .. } => Err("tools are not actions".to_string()),
+            Command::Effect { .. } => Err("effect commands are not actions".to_string()),
         }
     }
 }
@@ -234,6 +241,7 @@ impl Cli {
                 Ok(()) => 0,
                 Err(error) => fail(format!("{error:#}")),
             },
+            Command::Effect { command } => command.run(),
             Command::Quit => emit_quit(),
             command => run_cli_action(command.into_action().expect("action command"), json),
         }

@@ -17,6 +17,9 @@ pub use args::*;
 mod run;
 pub use run::*;
 
+mod effect;
+use effect::EffectCommand;
+
 #[cfg(target_os = "linux")]
 extern "C" {
     fn setsid() -> i32;

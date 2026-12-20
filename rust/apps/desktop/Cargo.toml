@@ -34,6 +34,7 @@ nf-remote-server = { path = "../../crates/nf-remote-server" }
 nf-remote-proto = { path = "../../crates/nf-remote-proto" }
 nf-devices = { path = "../../crates/nf-devices" }
 nf-measure = { path = "../../crates/nf-measure" }
+nf-audio-windows = { path = "../../crates/nf-audio-windows" }
 tauri-plugin-dialog = { version = "2.9", default-features = false, features = ["xdg-portal"] }
 tauri-plugin-autostart = "2.7"
 global-hotkey = "0.11"

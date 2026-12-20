@@ -299,6 +299,16 @@ binds {
 
 </Steps>
 
+## Windows effect
+
+Windows only. On macOS and Linux these commands print that the Windows effect does not exist and exit `1`.
+
+- `effect setup [--output <ID>]`: sets up every render output, or one output with `--output` (the endpoint ID that `effect status` prints). Setup replaces the maker's own effects (for example Realtek, Dolby or Waves) and saves them in the backup. Needs an administrator prompt. A second run keeps the first backup.
+- `effect remove`: restores every output to the settings it had before setup and removes the effect. Needs an administrator prompt.
+- `effect status [--json]`: shows, for each output, whether the effect is set up, whether a backup exists and which maker effects were found. Does not need an administrator prompt.
+
+Setup and remove write each step to `%ProgramData%\Neutrafi\effect\logs\setup.log`. If a step fails, Neutrafi puts back what it had already changed and prints the failed step and the log path. The installer runs `effect setup` after install and `effect remove` before uninstall; if removal fails, the uninstall stops.
+
 ## Offline tools
 
 The former `nf-eq` file commands now live under `neutrafi tools`. They work without the app and without a display.

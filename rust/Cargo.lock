@@ -3009,6 +3009,7 @@ dependencies = [
  "nf-apo",
  "nf-audio-linux",
  "nf-audio-macos",
+ "nf-audio-windows",
  "nf-cli",
  "nf-correction",
  "nf-devices",

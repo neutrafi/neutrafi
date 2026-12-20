@@ -121,6 +121,45 @@ pub(super) fn parses_every_cli_command() {
 }
 
 #[test]
+fn parses_effect_commands() {
+    assert!(matches!(
+        parse(&["neutrafi", "effect", "setup"]).unwrap().command,
+        Command::Effect {
+            command: EffectCommand::Setup { output: None }
+        }
+    ));
+    assert!(matches!(
+        parse(&[
+            "neutrafi",
+            "effect",
+            "setup",
+            "--output",
+            "{0.0.0.00000000}.{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}"
+        ])
+        .unwrap()
+        .command,
+        Command::Effect {
+            command: EffectCommand::Setup { output: Some(_) }
+        }
+    ));
+    assert!(matches!(
+        parse(&["neutrafi", "effect", "remove"]).unwrap().command,
+        Command::Effect {
+            command: EffectCommand::Remove
+        }
+    ));
+    assert!(matches!(
+        parse(&["neutrafi", "effect", "status", "--json"])
+            .unwrap()
+            .command,
+        Command::Effect {
+            command: EffectCommand::Status { json: true }
+        }
+    ));
+    assert!(parse(&["neutrafi", "effect", "setup", "--bogus"]).is_err());
+}
+
+#[test]
 pub(super) fn parses_shortcut_action_commands_with_quotes_and_refuses_the_rest() {
     assert_eq!(
         parse_action_command("output set 'Desk Speakers'").unwrap(),
