@@ -1,11 +1,11 @@
 ---
 title: Monitor Correction plugin
-description: Load the desktop Profile in a DAW with the Neutrafi Monitor Correction plugin.
+description: Load your desktop Profile inside a DAW with the Neutrafi Monitor Correction CLAP plugin, plus VST3 and AUv2 wrappers on macOS and double-correction warnings.
 ---
 
 Neutrafi Monitor Correction is a stereo CLAP plugin. VST3 and AUv2 wrappers embed the CLAP on macOS. The plugin can load the desktop Profile to apply the same Correction inside a DAW, but a new instance starts in <Ui>Stored correction</Ui>; choose <Ui>Follow desktop active</Ui> or a Profile in the editor's profile picker.
 
-![Neutrafi Monitor Correction plugin editor](/docs/img/plugin-editor.webp)
+![Neutrafi Monitor Correction plugin editor](/landing/plugin.webp)
 
 <Callout type="warn" title="Alpha software">
 Neutrafi is an alpha. The plugin is built and validated with local tools, but it is not verified on hardware. Latency, audio quality and device compatibility are not claimed.
@@ -93,7 +93,7 @@ The VST3 and AUv2 wrappers are macOS-only in this build. The build script signs 
 
 <Step>
 
-**Load a correction file.** To apply a hand-edited correction file, open the profile picker in the editor header and choose <Ui>Load file…</Ui> under the profiles. Pick a JSON file: the background worker reads and validates it with the same parser as the stored correction, switches the plugin to <Ui>Stored correction</Ui> and shows the file's name in the header. The correction lives in plugin state (`correction-json`), its file name in `correction-file`, so the session reopens on another machine without sidecar files. The parser accepts a versioned `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON object, while profile modes read the desktop profile files instead. The plugin bundles no headphone profiles. On an error the last good correction keeps playing and the red notice names the reason with the line and column from the parser.
+**Load a correction file.** To apply a hand-edited correction file, open the profile picker in the editor header and choose <Ui>Load file…</Ui> under the profiles. Pick a JSON file: the background worker reads and validates it with the same parser as the stored correction, switches the plugin to <Ui>Stored correction</Ui> and shows the file's name in the header. The correction lives in plugin state (`correction-json`), its file name in `correction-file`, so the session reopens on another machine without sidecar files. The parser accepts a versioned `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON object, while profile modes read the desktop profile files instead. The plugin bundles no headphone correction files. On an error the last good correction keeps playing and the red notice names the reason with the line and column from the parser.
 
 </Step>
 
@@ -139,7 +139,7 @@ Invalid, missing or oversized Profiles leave the last good correction in place. 
 - Without a connected desktop app, the profile picker shows <Ui>Neutrafi not connected</Ui> in place of the desktop profiles, and <Ui>Follow desktop active</Ui> labels the header <Ui>Neutrafi not connected</Ui> until a profile loads.
 - In follow and fixed modes, the worker re-reads the Profile every 300 ms. It publishes a new filter bank only when the Correction changed. You can also keep the stored correction JSON in the plugin state instead.
 - A Profile records the sample rate it was designed for. The plugin recomputes coefficients at the host rate and reports the mismatch in the editor. It does not reject the Profile.
-- Choose <Ui>Load file…</Ui> in the editor's profile picker under the profiles to load a hand-edited `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON file. The background worker reads it and applies the same validation as a stored correction. On success the plugin switches to <Ui>Stored correction</Ui> and the header shows the file's name, saved in plugin state (`correction-file`) beside the portable correction (`correction-json`). Invalid files keep the last good correction and show the parser's reason with its line and column. Profile modes read the desktop profile files instead. The plugin bundles no headphone profiles.
+- Choose <Ui>Load file…</Ui> in the editor's profile picker under the profiles to load a hand-edited `neutrafi.correction` document or a bare `nf-eq::GlobalEq` JSON file. The background worker reads it and applies the same validation as a stored correction. On success the plugin switches to <Ui>Stored correction</Ui> and the header shows the file's name, saved in plugin state (`correction-file`) beside the portable correction (`correction-json`). Invalid files keep the last good correction and show the parser's reason with its line and column. Profile modes read the desktop profile files instead. The plugin bundles no headphone correction files.
 
 ### Editor controls
 

@@ -1,6 +1,13 @@
 import type { Metadata, Viewport } from 'next';
-import { RootProvider } from 'fumadocs-ui/provider/next';
 import localFont from 'next/font/local';
+import {
+  OG_IMAGE_ALT,
+  OG_IMAGE_HEIGHT,
+  OG_IMAGE_PATH,
+  OG_IMAGE_WIDTH,
+  SITE_NAME,
+  SITE_URL,
+} from '@/lib/site';
 import './global.css';
 
 const inter = localFont({
@@ -17,29 +24,30 @@ const jetbrainsMono = localFont({
   display: 'swap',
 });
 
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 const title = 'Neutrafi: system-wide EQ with room and headphone correction';
 const description =
-  'Neutrafi is an open-source, system-wide equalizer with room and headphone correction.';
+  'Open-source macOS Core Audio system-wide EQ with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.';
 
 export const metadata: Metadata = {
-  metadataBase: new URL(siteUrl),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: title,
-    template: '%s · Neutrafi',
+    template: `%s · ${SITE_NAME}`,
   },
   description,
   openGraph: {
     title,
     description,
     url: '/',
-    siteName: 'Neutrafi',
+    siteName: SITE_NAME,
+    locale: 'en_US',
     type: 'website',
     images: [
       {
-        url: '/og-image.png',
-        width: 1280,
-        height: 640,
+        url: OG_IMAGE_PATH,
+        width: OG_IMAGE_WIDTH,
+        height: OG_IMAGE_HEIGHT,
+        alt: OG_IMAGE_ALT,
       },
     ],
   },
@@ -47,12 +55,18 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title,
     description,
-    images: ['/og-image.png'],
+    images: [
+      {
+        url: OG_IMAGE_PATH,
+        alt: OG_IMAGE_ALT,
+      },
+    ],
   },
   icons: {
     icon: [
+      { url: '/favicon.ico', sizes: 'any' },
       { url: '/favicon.svg', type: 'image/svg+xml' },
-      { url: '/favicon.png', type: 'image/png' },
+      { url: '/favicon.png', type: 'image/png', sizes: '48x48' },
     ],
     apple: '/apple-touch-icon.png',
   },
@@ -78,14 +92,7 @@ export default function Layout({ children }: LayoutProps<'/'>) {
             __html: "document.documentElement.classList.add('js')",
           }}
         />
-        <RootProvider
-          // shortcut: `type: 'static'` is deprecated in fumadocs-ui 16; replace it with a custom
-          // dialog on useDocsSearch({ type: 'static' }) when an upgrade removes the option.
-          search={{ options: { type: 'static' } }}
-          theme={{ attribute: 'class', defaultTheme: 'system' }}
-        >
-          {children}
-        </RootProvider>
+        {children}
       </body>
     </html>
   );

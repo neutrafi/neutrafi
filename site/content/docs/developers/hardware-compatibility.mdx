@@ -1,9 +1,11 @@
 ---
-title: Hardware compatibility
-description: Read the hardware qualification checks and current qualification status.
+title: Hardware compatibility and qualification status
+description: Hardware qualification checks and current testing status for built-in outputs, USB DACs, audio interfaces, HDMI/DisplayPort, and Thunderbolt devices on macOS.
 ---
 
 Detected devices are untested until the following checks have passed on the exact hardware and OS combination. No vendor model is pre-approved.
+
+## Device qualification matrix
 
 | Device category | Playback/pairs | DAW bypass | Format/buffer changes | Unplug/wake | Status |
 |---|---|---|---|---|---|
@@ -12,5 +14,7 @@ Detected devices are untested until the following checks have passed on the exac
 | Audient / Focusrite / MOTU / SSL / UA Volt | iD14 original MKI only; no family inference | Pending | Pending | Pending | Other models and revisions untested |
 | HDMI / DisplayPort | Pending | Pending | Pending | Pending | Untested |
 | Thunderbolt interface | Pending | Pending | Pending | Pending | Untested |
+
+## Required test checks
 
 Test 44.1, 48 and 96 kHz and buffers from 32 to 1024 frames where supported. Test each output, fades, bypass with system playback, input recording with a DAW, unplug/replug, sleep/wake, permissions and Core Audio restart in a controlled session. For room measurement, also test the chosen output and input pair, including a loopback channel where available. Do not run daemon restarts or disruptive format tests during real recording sessions.

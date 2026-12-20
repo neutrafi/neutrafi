@@ -103,6 +103,8 @@ export function Clip({ name, caption }: { name: string; caption?: string }) {
             ref={videoRef}
             src={`/docs/clips/${name}.mp4`}
             poster={`/docs/clips/${name}.jpg`}
+            width={1600}
+            height={1000}
             muted
             loop
             playsInline

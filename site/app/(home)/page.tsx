@@ -1,12 +1,21 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Header } from '@/components/landing/header';
+import { HeroWindowImage } from '@/components/landing/hero-image';
 import { LandingMotion } from '@/components/landing/motion';
 import { Icon } from '@/components/icon';
 import { targetCards, alsoTargets } from '@/lib/targets';
 import { illustrationPaths } from '@/lib/illustration';
 import { getChangelogEntries, CHANGELOG_URL } from '@/lib/changelog';
+import { GITHUB_URL, SITE_NAME, SPONSORS_URL, absoluteUrl } from '@/lib/site';
 import faqData from '@/content/faq.json';
 import './landing.css';
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
 
 const bars = ['40%', '62%', '80%', '55%', '48%', '66%', '72%', '58%', '44%', '36%'];
 
@@ -41,7 +50,7 @@ const featureCards = [
     viz: null,
     icon: 'headphones' as const,
     title: 'Headphone correction',
-    text: 'Import AutoEQ-style or CSV files you supply. No headphone profiles are bundled.',
+    text: 'Import AutoEQ-style or CSV files you supply. No headphone correction files are bundled.',
   },
   {
     className: 'card glass w2',
@@ -72,62 +81,92 @@ function HowAxes() {
 
 export default function HomePage() {
   const changelogEntries = getChangelogEntries();
+  const homeUrl = absoluteUrl('/');
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'SoftwareApplication',
+        name: SITE_NAME,
+        description:
+          'Open-source macOS Core Audio system-wide EQ with room correction, AutoEQ headphone import, Equalizer APO text, CLAP/VST3/AU plugin, and phone mic companion.',
+        operatingSystem: 'macOS 14.2+',
+        applicationCategory: 'MultimediaApplication',
+        license: `${GITHUB_URL}/blob/main/LICENSE`,
+        url: homeUrl,
+        codeRepository: GITHUB_URL,
+        offers: {
+          '@type': 'Offer',
+          price: '0',
+          priceCurrency: 'USD',
+        },
+      },
+      {
+        '@type': 'WebSite',
+        name: SITE_NAME,
+        url: homeUrl,
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: faq.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: item.a,
+          },
+        })),
+      },
+    ],
+  };
 
   return (
     <div className="landing">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <Header />
 
-      <section className="hero wrap">
-        <span className="chip glass mono">
-          <b>ALPHA</b> Open source · macOS 14.2+
-        </span>
-        <h1>One Correction for everything you play.</h1>
-        <p className="lede">
-          A system-wide EQ with room and headphone correction. Measure with your phone. Hear it in
-          every app and in your DAW.
-        </p>
-        <div className="ctas">
-          <Link className="btn primary" href="/docs">
-            Get started
-          </Link>
-          <a className="btn glass" href="https://github.com/neutrafi/neutrafi">
-            View on GitHub
-          </a>
-        </div>
-      </section>
+      <main>
+        <section className="hero wrap">
+          <span className="chip glass mono">
+            <b>ALPHA</b> Open source · macOS 14.2+
+          </span>
+          <h1>One Correction for everything you play.</h1>
+          <p className="lede">
+            A system-wide EQ with room and headphone correction. Measure with your phone. Hear it in
+            every app and in your DAW.
+          </p>
+          <div className="ctas">
+            <Link className="btn primary" href="/docs/">
+              Get started
+            </Link>
+            <a className="btn glass" href={GITHUB_URL}>
+              View on GitHub
+            </a>
+          </div>
+        </section>
 
-      <div className="stage">
-        <img
-          className="win only-dark"
-          src="/landing/window-dark.webp"
-          alt="Neutrafi main window: Correction for Studio room, master volume 88%"
-          width={1180}
-          height={820}
-        />
-        <img
-          className="win only-light"
-          src="/landing/window-light.webp"
-          alt="Neutrafi main window: Correction for Studio room, master volume 88%"
-          width={1180}
-          height={820}
-        />
-        <img
-          className="pop only-dark"
-          src="/landing/popover-dark.webp"
-          alt="Neutrafi menu-bar popover"
-          width={360}
-          height={520}
-          loading="lazy"
-        />
-        <img
-          className="pop only-light"
-          src="/landing/popover-light.webp"
-          alt="Neutrafi menu-bar popover"
-          width={360}
-          height={520}
-          loading="lazy"
-        />
-      </div>
+        <div className="stage">
+          <HeroWindowImage />
+          <img
+            className="pop only-dark"
+            src="/landing/popover-dark.webp"
+            alt="Neutrafi menu-bar popover"
+            width={360}
+            height={520}
+            loading="lazy"
+          />
+          <img
+            className="pop only-light"
+            src="/landing/popover-light.webp"
+            alt="Neutrafi menu-bar popover"
+            width={360}
+            height={520}
+            loading="lazy"
+          />
+        </div>
       <div className="wrap">
         <div className="path glass" aria-label="Signal path">
           <span>Apps</span>
@@ -478,8 +517,26 @@ export default function HomePage() {
           <small>desktop app, engine, plugin</small>
           <span className="mono">MIT OR Apache-2.0</span>
           <small>phone app, protocol crate</small>
-          <a className="btn primary" href="https://github.com/neutrafi/neutrafi">
-            View on GitHub
+          <div className="lic-actions">
+            <a className="btn glass" href={SPONSORS_URL} target="_blank" rel="noreferrer noopener">
+              ♡ Sponsor
+            </a>
+            <a className="btn primary" href={GITHUB_URL}>
+              View on GitHub
+            </a>
+          </div>
+        </div>
+        <div className="sustain glass">
+          <div>
+            <p className="kicker mono">OPEN SOURCE SUSTAINABILITY</p>
+            <h3>Help keep Neutrafi independent.</h3>
+            <p>
+              Sponsorship funds Apple Developer notarization, test audio hardware and measurement
+              microphones, and Windows/Linux system-audio work.
+            </p>
+          </div>
+          <a className="btn glass" href={SPONSORS_URL} target="_blank" rel="noreferrer noopener">
+            ♡ Sponsor on GitHub
           </a>
         </div>
       </section>
@@ -539,14 +596,15 @@ export default function HomePage() {
         <h2>Try the alpha.</h2>
         <p>Build it from source on macOS 14.2 or later.</p>
         <div className="ctas">
-          <Link className="btn primary" href="/docs">
+          <Link className="btn primary" href="/docs/">
             Get started
           </Link>
-          <a className="btn glass" href="https://github.com/neutrafi/neutrafi">
+          <a className="btn glass" href={GITHUB_URL}>
             View on GitHub
           </a>
         </div>
       </section>
+      </main>
 
       <footer>
         <div className="wrap">
@@ -554,11 +612,14 @@ export default function HomePage() {
             © 2026 Neutrafi contributors · AGPL-3.0-only · The phone companion and{' '}
             <span className="mono">nf-remote-proto</span> are MIT OR Apache-2.0.
           </p>
-          <nav>
-            <Link href="/docs">Docs</Link>
-            <a href="https://github.com/neutrafi/neutrafi">GitHub</a>
-            <a href="https://github.com/neutrafi/neutrafi/blob/main/SECURITY.md">Security</a>
-            <a href="https://github.com/neutrafi/neutrafi/blob/main/CONTRIBUTING.md">Contributing</a>
+          <nav aria-label="Footer">
+            <Link href="/docs/">Docs</Link>
+            <a href={GITHUB_URL}>GitHub</a>
+            <a href={SPONSORS_URL} target="_blank" rel="noreferrer noopener">
+              Sponsor
+            </a>
+            <a href={`${GITHUB_URL}/blob/main/SECURITY.md`}>Security</a>
+            <a href={`${GITHUB_URL}/blob/main/CONTRIBUTING.md`}>Contributing</a>
           </nav>
         </div>
       </footer>
