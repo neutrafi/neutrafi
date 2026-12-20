@@ -1,5 +1,6 @@
-//! Starts `pipewire` and `wireplumber` on a private socket in a temp folder,
-//! with two fake sinks, and kills them on drop, also after a panic.
+//! Starts `pipewire`, a private session D-Bus and `wireplumber` on a private
+//! socket in a temp folder, with two fake sinks, and kills them on drop, also
+//! after a panic. WirePlumber 0.4 (Ubuntu 24.04) exits without a session bus.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +64,17 @@ pub fn start() -> Option<Pipe> {
     })
     .expect("pipewire socket appears");
 
+    let bus = Command::new("dbus-daemon")
+        .args(["--session", "--nofork", "--nopidfile", "--address"])
+        .arg(format!("unix:path={}", runtime.join("bus").display()))
+        .stdin(Stdio::null())
+        .stdout(log_file(&dir, "dbus.log"))
+        .stderr(log_file(&dir, "dbus.err"))
+        .spawn()
+        .expect("spawn dbus-daemon");
+    pipe.children.push(("dbus-daemon", bus));
+    wait_for(Duration::from_secs(10), || runtime.join("bus").exists()).expect("bus socket appears");
+
     let wireplumber = Command::new("wireplumber")
         .envs(private_env(&runtime, &state, &config))
         .stdin(Stdio::null())
@@ -78,6 +90,31 @@ impl Pipe {
     /// The temp folder holding the private instance's sockets and config.
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// Kills the private WirePlumber, as a crash would, and starts a new one on
+    /// the same PipeWire. The graph loses its session manager until it is up.
+    pub fn restart_wireplumber(&mut self) {
+        if let Some(index) = self
+            .children
+            .iter()
+            .position(|(name, _)| *name == "wireplumber")
+        {
+            let (_, mut child) = self.children.remove(index);
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let runtime = self.dir.join("run");
+        let state = self.dir.join("state");
+        let config = self.dir.join("config");
+        let wireplumber = Command::new("wireplumber")
+            .envs(private_env(&runtime, &state, &config))
+            .stdin(Stdio::null())
+            .stdout(log_file(&self.dir, "wireplumber-2.log"))
+            .stderr(log_file(&self.dir, "wireplumber-2.err"))
+            .spawn()
+            .expect("spawn the restarted wireplumber");
+        self.children.push(("wireplumber", wireplumber));
     }
 }
 
@@ -115,7 +152,7 @@ pub fn wait_for(timeout: Duration, mut check: impl FnMut() -> bool) -> Option<()
 }
 
 fn tools_present() -> Result<(), String> {
-    for tool in ["pipewire", "wireplumber"] {
+    for tool in ["pipewire", "wireplumber", "dbus-daemon"] {
         let ok = Command::new(tool)
             .arg("--version")
             .output()
@@ -132,13 +169,18 @@ fn log_file(dir: &Path, name: &str) -> Stdio {
     fs::File::create(dir.join(name)).map_or_else(|_| Stdio::null(), Stdio::from)
 }
 
-/// The variables a child or this process needs to reach the private socket.
-fn private_env(runtime: &Path, state: &Path, config: &Path) -> Vec<(&'static str, PathBuf)> {
+/// The variables a child or this process needs to reach the private socket
+/// and its private session bus.
+fn private_env(runtime: &Path, state: &Path, config: &Path) -> Vec<(&'static str, String)> {
     vec![
-        ("XDG_RUNTIME_DIR", runtime.to_path_buf()),
-        ("PIPEWIRE_RUNTIME_DIR", runtime.to_path_buf()),
-        ("XDG_STATE_HOME", state.to_path_buf()),
-        ("XDG_CONFIG_HOME", config.to_path_buf()),
+        ("XDG_RUNTIME_DIR", runtime.display().to_string()),
+        ("PIPEWIRE_RUNTIME_DIR", runtime.display().to_string()),
+        ("XDG_STATE_HOME", state.display().to_string()),
+        ("XDG_CONFIG_HOME", config.display().to_string()),
+        (
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", runtime.join("bus").display()),
+        ),
     ]
 }
 
@@ -147,11 +189,7 @@ fn set_private_env(runtime: &Path, state: &Path, config: &Path) {
     for (key, value) in private_env(runtime, state, config) {
         std::env::set_var(key, value);
     }
-    for key in [
-        "PIPEWIRE_REMOTE",
-        "PULSE_SERVER",
-        "DBUS_SESSION_BUS_ADDRESS",
-    ] {
+    for key in ["PIPEWIRE_REMOTE", "PULSE_SERVER"] {
         std::env::remove_var(key);
     }
 }
@@ -160,11 +198,21 @@ fn write_configs(config: &Path) {
     let pipewire = config.join("pipewire");
     fs::create_dir_all(&pipewire).expect("pipewire config folder");
     fs::write(pipewire.join("neutrafi-test.conf"), PIPEWIRE_CONF).expect("pipewire config");
+    // WirePlumber 0.5 reads the .conf, 0.4 (Ubuntu 24.04) reads the Lua. Each
+    // ignores the other, so both are written and no version check is needed.
     let wireplumber = config.join("wireplumber/wireplumber.conf.d");
     fs::create_dir_all(&wireplumber).expect("wireplumber config folder");
     fs::write(wireplumber.join("50-neutrafi-test.conf"), WIREPLUMBER_CONF)
         .expect("wireplumber config");
+    let lua = config.join("wireplumber/main.lua.d");
+    fs::create_dir_all(&lua).expect("wireplumber lua config folder");
+    // Loaded after the monitor modules set their defaults, before they start.
+    fs::write(lua.join("60-neutrafi-test.lua"), WIREPLUMBER_LUA).expect("wireplumber lua config");
 }
+
+const WIREPLUMBER_LUA: &str = "alsa_monitor.enabled = false\n\
+v4l2_monitor.enabled = false\n\
+libcamera_monitor.enabled = false\n";
 
 const PIPEWIRE_CONF: &str = r#"
 context.properties = {

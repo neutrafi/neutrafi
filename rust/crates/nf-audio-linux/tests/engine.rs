@@ -7,62 +7,12 @@
 mod common;
 
 use common::client::{self, Client};
-use common::pipe::{self, Pipe};
+use common::pipe;
+use common::session::{await_graph, restore_path, start_session, wait_for_sinks, WAIT};
 use nf_audio_linux::{
     available, restore_after_crash, LinuxAudioError, LinuxAudioSession, SessionOptions,
-    StereoProcessor,
 };
-use std::path::PathBuf;
 use std::time::Duration;
-
-const WAIT: Duration = Duration::from_secs(10);
-
-/// Multiplies every sample by a fixed gain.
-struct Gain(f32);
-
-impl StereoProcessor for Gain {
-    fn process(&mut self, input: &[f32], output: &mut [f32], _frames: usize) {
-        for (out, sample) in output.iter_mut().zip(input) {
-            *out = sample * self.0;
-        }
-    }
-}
-
-fn start_session(pipe: &Pipe, gain: f32) -> LinuxAudioSession {
-    let options = SessionOptions {
-        restore_file: restore_path(pipe),
-    };
-    LinuxAudioSession::start(Box::new(Gain(gain)), options).expect("start the session")
-}
-
-fn restore_path(pipe: &Pipe) -> PathBuf {
-    pipe.dir().join("state/neutrafi/restore.json")
-}
-
-/// Polls the graph until `check` holds. On timeout it panics with the last
-/// graph, so a failure shows what PipeWire actually had.
-fn await_graph(what: &str, check: impl Fn(&client::Snapshot) -> bool) {
-    let deadline = std::time::Instant::now() + WAIT;
-    loop {
-        let snap = client::snapshot();
-        if check(&snap) {
-            return;
-        }
-        if std::time::Instant::now() > deadline {
-            panic!("{what}: graph was {snap:#?}");
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-}
-
-/// Waits until the sinks the tests use are registered.
-fn wait_for_sinks() {
-    await_graph("fake sinks and the default metadata are up", |snap| {
-        snap.default_metadata
-            && snap.id("fake-speakers").is_some()
-            && snap.id("fake-headphones").is_some()
-    });
-}
 
 #[test]
 fn start_takes_the_default_and_links_the_output() {
@@ -78,9 +28,10 @@ fn start_takes_the_default_and_links_the_output() {
             && snap.linked("neutrafi-output", "fake-speakers")
     });
     let second = LinuxAudioSession::start(
-        Box::new(Gain(1.0)),
+        Box::new(common::session::Gain(1.0)),
         SessionOptions {
             restore_file: restore_path(&pipe),
+            ..Default::default()
         },
     );
     assert!(matches!(second, Err(LinuxAudioError::AlreadyRunning)));
