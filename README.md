@@ -1,27 +1,37 @@
 <p align="center"><img src="docs/assets/readme-header.png" alt="Neutrafi: system-wide EQ with room and headphone correction" width="100%"></p>
 
-# Neutrafi
+<p align="center">
+  <a href="https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml"><img src="https://img.shields.io/github/actions/workflow/status/neutrafi/neutrafi/rust.yml?branch=main&label=rust&style=flat&color=1c1e26&labelColor=0d0f14" alt="Rust CI"></a>
+  <a href="https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml"><img src="https://img.shields.io/github/actions/workflow/status/neutrafi/neutrafi/mobile.yml?branch=main&label=mobile&style=flat&color=1c1e26&labelColor=0d0f14" alt="Mobile CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-1c1e26?labelColor=0d0f14" alt="License: AGPL-3.0-only"></a>
+  <a href="https://github.com/sponsors/Kallz02"><img src="https://img.shields.io/badge/sponsor-Kallz02-1c1e26?logo=githubsponsors&logoColor=f5f7fb&labelColor=0d0f14" alt="Sponsor on GitHub"></a>
+</p>
 
-[![Rust](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/rust.yml) [![Mobile](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml/badge.svg)](https://github.com/neutrafi/neutrafi/actions/workflows/mobile.yml) [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE)
+<p align="center">
+  <a href="https://neutrafi.com/docs/">Docs</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="DEVICE_COMPATIBILITY.md">Status</a> ·
+  <a href="https://github.com/neutrafi/neutrafi/discussions">Discussions</a> ·
+  <a href="https://github.com/sponsors/Kallz02">Sponsor</a>
+</p>
 
-Neutrafi is an open-source, system-wide equalizer with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a correction profile to everything you play. Your phone can act as the measurement microphone for room correction. The same correction is also available inside a DAW as a CLAP plugin, with VST3 and AUv2 wrappers on macOS.
+Neutrafi is an open-source, system-wide EQ with room and headphone correction. A desktop app (Rust core, Tauri shell, React UI) applies a Correction Profile to everything you play. Your phone can act as the measurement microphone for room correction, and the same Correction runs inside a DAW as a CLAP plugin with VST3 and AUv2 wrappers on macOS.
 
-It is an alpha. Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required.
+> **Alpha:** Public-release qualification, multi-device hardware testing, and signed and notarized builds are still required. Hardware compatibility, latency and audio quality are not verified.
 
-## What is included
+| Area | Details | Crates / Dir |
+| --- | --- | --- |
+| **System-wide EQ** | 10-band graphic EQ, up to 16 parametric bands, preamp, and Equalizer APO import/export subset | `nf-eq`, `nf-apo` |
+| **Room correction** | Sine-sweep measurement, impulse-response analysis, IIR Correction designer, and Verify workflow | `nf-room`, `nf-correction` |
+| **Headphone correction** | Import AutoEQ-style or CSV headphone correction files you supply (no files bundled) | `nf-headphone` |
+| **Monitor Correction plugin** | Loads the desktop Profile inside a DAW as CLAP, with VST3 and AUv2 wrappers on macOS | `nf-plugin`, `rust/plugin-wrapper` |
+| **Phone as mic** | Expo / React Native companion pairing over the local network with pinned TLS (`neutrafi.remote` v1) | `mobile/`, `nf-remote-proto` |
 
-- **System-wide EQ** with a 10-band graphic EQ, up to 16 parametric bands and a preamp, plus an Equalizer APO-compatible import and export subset (`rust/crates/nf-eq`, `nf-apo`).
-- **Headphone correction** from AutoEQ-style or CSV files you supply. Neutrafi bundles no headphone profiles (`nf-headphone`).
-- **Room correction** with sine-sweep measurement, impulse-response analysis and an IIR correction designer. The phone captures microphone audio and streams it to the desktop (`nf-room`, `nf-correction`, `mobile/`).
-- **Profiles and a Preference target** that bundle output, correction, EQ and safety settings (`nf-profile`, `nf-target`).
-- **Monitor Correction plugin** (CLAP, with VST3 and AUv2 wrappers on macOS only) that loads the desktop profile in a DAW (`nf-plugin`, `rust/plugin-wrapper`).
-- **Phone companion** (Expo / React Native) that talks to the desktop over the local network with a pinned-TLS pairing flow, under the [Neutrafi Remote Protocol](docs/protocol/LOCAL_PROTOCOL.md) (`mobile/`).
+The live system-audio path currently uses a macOS 14.2+ Core Audio tap (`nf-audio-macos`). Neutrafi has no account, telemetry or cloud dependency. Playback audio is processed in memory and never uploaded; room measurement recordings stay on disk until you clear them.
 
-The live system-audio path currently uses a macOS Core Audio tap (`nf-audio-macos`). The desktop app has no account, telemetry or cloud dependency. Playback audio is processed in memory; room measurement recordings are saved locally until you clear them.
+## Quick start
 
-## Build
-
-See [BUILDING.md](BUILDING.md). In short:
+See [BUILDING.md](BUILDING.md) for full prerequisites (current stable Rust, Node 22+, npm, and Xcode or Command Line Tools on macOS 14.2+).
 
 ```sh
 cd rust
@@ -31,10 +41,14 @@ cd ui && npm ci && npm run tauri:dev
 
 ## Documentation
 
-[Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
+[Website & Docs](https://neutrafi.com/docs/) · [Architecture](ARCHITECTURE.md) · [Realtime rules](REALTIME_AUDIO.md) · [Building](BUILDING.md) · [Hardware qualification](DEVICE_COMPATIBILITY.md) · [Contributing](CONTRIBUTING.md) · [Releasing](RELEASING.md) · [Security and privacy](SECURITY.md) · [Rust workspace](rust/README.md) · [Mobile companion](mobile/README.md)
 
 [Code of conduct](CODE_OF_CONDUCT.md) · [Support](SUPPORT.md) · [AI policy](AI_POLICY.md) · [Changelog](CHANGELOG.md)
 
+## Support development
+
+Neutrafi is free, open-source software maintained independently. If you would like to fund ongoing work, please consider sponsoring via [GitHub Sponsors (`Kallz02`)](https://github.com/sponsors/Kallz02). Sponsorship helps cover Apple Developer notarization, test hardware and measurement microphones, and Windows/Linux system-audio work.
+
 ## License
 
-Copyright © 2026 Neutrafi contributors. Licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (AGPL-3.0-only). The protocol crate `nf-remote-proto` and the mobile companion are MIT OR Apache-2.0.
+Copyright © 2026 Neutrafi contributors. Licensed under the [GNU Affero General Public License, version 3 only](LICENSE) (`AGPL-3.0-only`). The protocol crate `nf-remote-proto` and the mobile companion (`mobile/`) are dual-licensed `MIT OR Apache-2.0`.
