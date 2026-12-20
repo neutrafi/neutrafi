@@ -17,6 +17,7 @@ members = [
     "xtask",
     "crates/nf-cli",
     "crates/nf-audio-macos",
+    "crates/nf-audio-linux",
     "crates/nf-devices",
     "apps/desktop",
 ]

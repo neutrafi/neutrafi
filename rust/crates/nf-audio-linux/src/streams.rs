@@ -1,0 +1,195 @@
+//! The capture and playback streams: their properties, the format they ask
+//! for, and the data-thread callbacks. The callbacks are the realtime path, so
+//! they only use `rt` helpers and never allocate beyond what PipeWire does.
+
+use crate::rt::{stream_ref, CallbackGuard, Render, Shared, BYTES_PER_FRAME};
+use crate::{LinuxAudioError, OUTPUT_NODE_NAME, SINK_NODE_NAME};
+use pipewire::buffer::Buffer;
+use pipewire::keys;
+use pipewire::properties::{properties, PropertiesBox};
+use pipewire::spa;
+use pipewire::spa::param::audio::{AudioFormat, AudioInfoRaw};
+use pipewire::spa::pod::{serialize::PodSerializer, Object, Pod, Value};
+use pipewire::spa::utils::Direction;
+use pipewire::stream::{Stream, StreamFlags, StreamListener, StreamRc, StreamState};
+use std::io::Cursor;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+/// The Neutrafi sink: an Audio/Sink whose input the graph drives.
+pub fn capture_props() -> PropertiesBox {
+    properties! {
+        *keys::MEDIA_TYPE => "Audio",
+        *keys::MEDIA_CLASS => "Audio/Sink",
+        *keys::NODE_NAME => SINK_NODE_NAME,
+        *keys::NODE_DESCRIPTION => "Neutrafi",
+        "audio.position" => "[ FL FR ]",
+    }
+}
+
+/// The output stream. It never reconnects or falls back on its own: the
+/// session moves it when its target goes away.
+pub fn playback_props(target: &str) -> PropertiesBox {
+    properties! {
+        *keys::MEDIA_TYPE => "Audio",
+        *keys::NODE_NAME => OUTPUT_NODE_NAME,
+        *keys::NODE_DESCRIPTION => "Neutrafi output",
+        *keys::TARGET_OBJECT => target,
+        *keys::NODE_DONT_RECONNECT => "true",
+        "node.dont-fallback" => "true",
+        *keys::STREAM_DONT_REMIX => "true",
+    }
+}
+
+/// The target property alone, for `pw_stream_update_properties`.
+pub fn target_props(target: &str) -> PropertiesBox {
+    properties! { *keys::TARGET_OBJECT => target }
+}
+
+pub fn capture_flags() -> StreamFlags {
+    StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS
+}
+
+pub fn playback_flags() -> StreamFlags {
+    capture_flags() | StreamFlags::TRIGGER
+}
+
+/// The serialized F32LE stereo format both streams ask for at `rate`.
+pub fn format_pod(rate: u32) -> Result<Vec<u8>, LinuxAudioError> {
+    let mut info = AudioInfoRaw::new();
+    info.set_format(AudioFormat::F32LE);
+    info.set_rate(rate);
+    info.set_channels(2);
+    let mut position = [0; spa::param::audio::MAX_CHANNELS];
+    position[0] = spa::sys::SPA_AUDIO_CHANNEL_FL;
+    position[1] = spa::sys::SPA_AUDIO_CHANNEL_FR;
+    info.set_position(position);
+    let value = Value::Object(Object {
+        type_: spa::sys::SPA_TYPE_OBJECT_Format,
+        id: spa::sys::SPA_PARAM_EnumFormat,
+        properties: info.into(),
+    });
+    let (cursor, _) = PodSerializer::serialize(Cursor::new(Vec::new()), &value)
+        .map_err(|err| LinuxAudioError::PipeWire(format!("format pod: {err:?}")))?;
+    Ok(cursor.into_inner())
+}
+
+/// Connects a stream with one format parameter.
+pub fn connect_with_format(
+    stream: &StreamRc,
+    direction: Direction,
+    flags: StreamFlags,
+    rate: u32,
+) -> Result<(), LinuxAudioError> {
+    let bytes = format_pod(rate)?;
+    let pod = Pod::from_bytes(&bytes)
+        .ok_or_else(|| LinuxAudioError::PipeWire("format pod is malformed".into()))?;
+    stream
+        .connect(direction, None, flags, &mut [pod])
+        .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))
+}
+
+/// Capture callback: triggers the playback stream, the way PipeWire's
+/// module-loopback does. With no playback connected it drops the input, so
+/// the sink never stalls the graph.
+pub fn capture_process(stream: &Stream, rt: &Shared) {
+    let _guard = CallbackGuard::enter();
+    // SAFETY: `rt.playback` is non-null only while the playback stream is
+    // connected, and the session disconnects it before it destroys the stream.
+    match unsafe { stream_ref(rt.playback.load(Ordering::Acquire)) } {
+        Some(playback) => {
+            let _ = playback.trigger_process();
+        }
+        None => {
+            // Dropping the buffer queues it back to the stream.
+            let _ = stream.dequeue_buffer();
+        }
+    }
+}
+
+/// Playback callback: takes the newest capture block (queueing older ones
+/// back), renders one playback block from it and queues both buffers.
+pub fn playback_process(out_stream: &Stream, render: &mut Render, rt: &Shared) {
+    let _guard = CallbackGuard::enter();
+    let Some(mut out) = out_stream.dequeue_buffer() else {
+        return;
+    };
+    let mut newest: Option<Buffer<'_>> = None;
+    // SAFETY: `rt.capture` is set before the capture stream connects and is
+    // cleared only after it disconnects. This callback runs only while the
+    // capture stream is connected, because the capture callback triggers it.
+    if let Some(capture) = unsafe { stream_ref(rt.capture.load(Ordering::Acquire)) } {
+        while let Some(buffer) = capture.dequeue_buffer() {
+            newest = Some(buffer);
+        }
+    }
+    let input: &[u8] = match newest
+        .as_mut()
+        .and_then(|buffer| buffer.datas_mut().first_mut())
+    {
+        Some(data) => {
+            let (offset, size) = {
+                let chunk = data.chunk();
+                (chunk.offset() as usize, chunk.size() as usize)
+            };
+            match data.data() {
+                Some(bytes) => bytes.get(offset..offset + size).unwrap_or(&[]),
+                None => &[],
+            }
+        }
+        None => &[],
+    };
+    let requested = out.requested() as usize;
+    let Some(data) = out.datas_mut().first_mut() else {
+        return;
+    };
+    let Some(bytes) = data.data() else {
+        return;
+    };
+    let capacity = bytes.len() / BYTES_PER_FRAME;
+    let frames = if requested == 0 {
+        capacity
+    } else {
+        requested.min(capacity)
+    };
+    render.render(&rt.faulted, input, &mut bytes[..frames * BYTES_PER_FRAME]);
+    rt.buffer_frames.store(frames as u32, Ordering::Relaxed);
+    let chunk = data.chunk_mut();
+    *chunk.offset_mut() = 0;
+    *chunk.stride_mut() = BYTES_PER_FRAME as i32;
+    *chunk.size_mut() = (frames * BYTES_PER_FRAME) as u32;
+}
+
+/// Registers the capture stream's callbacks. `on_state` runs on the loop thread.
+pub fn capture_listener(
+    stream: &StreamRc,
+    rt: Arc<Shared>,
+    on_state: impl FnMut(StreamState) + 'static,
+) -> Result<StreamListener<()>, LinuxAudioError> {
+    let mut on_state = on_state;
+    stream
+        .add_local_listener_with_user_data(())
+        .state_changed(move |_, _, _, new| on_state(new))
+        .process(move |stream, _| capture_process(stream, &rt))
+        .register()
+        .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))
+}
+
+/// Registers the playback stream's callbacks, moving the renderer in.
+pub fn playback_listener(
+    stream: &StreamRc,
+    render: Render,
+    rt: Arc<Shared>,
+    on_state: impl FnMut(StreamState) + 'static,
+) -> Result<StreamListener<Render>, LinuxAudioError> {
+    let mut on_state = on_state;
+    stream
+        .add_local_listener_with_user_data(render)
+        .state_changed(move |_, _, _, new| on_state(new))
+        .process(move |stream, render| playback_process(stream, render, &rt))
+        .register()
+        .map_err(|err| LinuxAudioError::PipeWire(err.to_string()))
+}
+
+#[cfg(test)]
+mod tests;

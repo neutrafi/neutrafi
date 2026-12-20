@@ -1,0 +1,183 @@
+//! The public handle. `start` runs a session on its own thread; `probe`,
+//! `available` and `restore_after_crash` run on the caller's thread and leave
+//! no session behind.
+
+use crate::conn::Conn;
+use crate::engine::{self, Command, Setup};
+use crate::graph::{choose_target, FALLBACK_QUANTUM, FALLBACK_RATE};
+use crate::rt::Shared;
+use crate::{restore, LinuxAudioError, LiveInfo, StereoProcessor, SINK_NODE_NAME};
+use pipewire::channel::Sender;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// Only one session may run in this process.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// How long `start` waits for the session thread to report.
+const START_WAIT: Duration = Duration::from_secs(5);
+
+/// Where the restore file lives, and nothing else for now.
+#[derive(Clone, Debug)]
+pub struct SessionOptions {
+    pub restore_file: PathBuf,
+}
+
+/// A running live session. Dropping it, or calling [`stop`](Self::stop),
+/// restores the default output.
+pub struct LinuxAudioSession {
+    shared: Arc<Shared>,
+    info: Arc<Mutex<LiveInfo>>,
+    running: Arc<AtomicBool>,
+    commands: Option<Sender<Command>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl LinuxAudioSession {
+    /// Reads the output the session would use, without changing anything.
+    pub fn probe() -> Result<LiveInfo, LinuxAudioError> {
+        let conn = Conn::open()?;
+        conn.settle()?;
+        let graph = conn.graph.borrow();
+        let target =
+            choose_target(&graph, graph.configured_name()).ok_or(LinuxAudioError::NoOutput)?;
+        let sink = graph.sink(&target).ok_or(LinuxAudioError::NoOutput)?;
+        Ok(LiveInfo {
+            sample_rate: f64::from(sink.rate.or(graph.clock_rate()).unwrap_or(FALLBACK_RATE)),
+            buffer_frames: graph.clock_quantum().unwrap_or(FALLBACK_QUANTUM),
+            target,
+            target_description: sink.description.clone(),
+        })
+    }
+
+    /// Takes the default output over and starts processing. Returns once both
+    /// streams are linked, or with the reason they are not.
+    pub fn start(
+        processor: Box<dyn StereoProcessor>,
+        options: SessionOptions,
+    ) -> Result<Self, LinuxAudioError> {
+        if ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(LinuxAudioError::AlreadyRunning);
+        }
+        let result = Self::spawn(processor, options);
+        if result.is_err() {
+            ACTIVE.store(false, Ordering::Release);
+        }
+        result
+    }
+
+    fn spawn(
+        processor: Box<dyn StereoProcessor>,
+        options: SessionOptions,
+    ) -> Result<Self, LinuxAudioError> {
+        let shared = Arc::new(Shared::new());
+        let info = Arc::new(Mutex::new(LiveInfo {
+            sample_rate: 0.0,
+            buffer_frames: 0,
+            target: String::new(),
+            target_description: String::new(),
+        }));
+        let running = Arc::new(AtomicBool::new(false));
+        let (command_tx, command_rx) = pipewire::channel::channel::<Command>();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let setup = Setup {
+            processor,
+            restore_file: options.restore_file,
+            shared: shared.clone(),
+            info: info.clone(),
+            running: running.clone(),
+        };
+        let thread = std::thread::Builder::new()
+            .name("neutrafi-pipewire".into())
+            .spawn(move || engine::run(setup, command_rx, ready_tx))
+            .map_err(|err| LinuxAudioError::Unavailable(err.to_string()))?;
+        match ready_rx.recv_timeout(START_WAIT) {
+            Ok(Ok(_)) => Ok(Self {
+                shared,
+                info,
+                running,
+                commands: Some(command_tx),
+                thread: Some(thread),
+            }),
+            Ok(Err(err)) => {
+                let _ = thread.join();
+                Err(err)
+            }
+            Err(_) => {
+                // The session thread finishes on its own once its own timers
+                // give up; it restores the default when it does.
+                let _ = command_tx.send(Command::Stop);
+                Err(LinuxAudioError::Unavailable(
+                    "PipeWire did not answer in 5 s".into(),
+                ))
+            }
+        }
+    }
+
+    /// The live values: the target, the rate, and the last block's frames.
+    pub fn info(&self) -> LiveInfo {
+        let mut info = self
+            .info
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        info.buffer_frames = self.shared.buffer_frames.load(Ordering::Relaxed);
+        info
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+
+    /// True once the processor panicked and audio passes through.
+    pub fn faulted(&self) -> bool {
+        self.shared.faulted.load(Ordering::Relaxed)
+    }
+
+    /// Stops the session and restores the default output.
+    pub fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for LinuxAudioSession {
+    fn drop(&mut self) {
+        if let Some(commands) = self.commands.take() {
+            let _ = commands.send(Command::Stop);
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        ACTIVE.store(false, Ordering::Release);
+    }
+}
+
+/// True when a PipeWire server answers.
+pub fn available() -> bool {
+    Conn::open().is_ok()
+}
+
+/// Undoes a takeover that a crash left behind. Does nothing while a Neutrafi
+/// sink exists. Returns whether it restored anything.
+pub fn restore_after_crash(restore_file: &Path) -> Result<bool, LinuxAudioError> {
+    let Some(previous) = restore::read(restore_file)? else {
+        return Ok(false);
+    };
+    // Never restore Neutrafi onto itself.
+    let previous = previous.filter(|name| name != SINK_NODE_NAME);
+    let conn = Conn::open()?;
+    conn.settle()?;
+    if conn.graph.borrow().sink(SINK_NODE_NAME).is_some() {
+        return Ok(false);
+    }
+    conn.defaults.write_configured(previous.as_deref())?;
+    conn.sync_and_wait()?;
+    restore::remove(restore_file)?;
+    Ok(true)
+}

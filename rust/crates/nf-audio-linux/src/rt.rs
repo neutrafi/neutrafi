@@ -1,0 +1,163 @@
+//! Realtime half of the engine: the block renderer and the atomics the two
+//! PipeWire process callbacks share with the control thread. The contract is
+//! REALTIME_AUDIO.md: no allocation, lock, log, print or panic on the data
+//! thread, except the panic path that `catch_unwind` already guards.
+
+use crate::StereoProcessor;
+use pipewire::stream::Stream;
+use pipewire::sys::pw_stream;
+use std::cell::Cell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
+
+/// Largest block the processor sees. Bigger graph quanta are split into chunks.
+pub const MAX_FRAMES: usize = 8192;
+
+/// F32LE interleaved stereo: two channels of four bytes each.
+pub const BYTES_PER_FRAME: usize = 8;
+
+thread_local! {
+    static IN_AUDIO_CALLBACK: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True while the current thread runs one of this engine's data callbacks.
+/// The desktop panic hook reads it to defer slow work off the data thread.
+pub fn in_audio_callback() -> bool {
+    IN_AUDIO_CALLBACK.with(Cell::get)
+}
+
+/// Sets the flag for one callback and restores the previous value on drop,
+/// so a panic cannot leave it set.
+pub struct CallbackGuard {
+    previous: bool,
+}
+
+impl CallbackGuard {
+    pub fn enter() -> Self {
+        let previous = IN_AUDIO_CALLBACK.with(|flag| flag.replace(true));
+        Self { previous }
+    }
+}
+
+impl Drop for CallbackGuard {
+    fn drop(&mut self) {
+        IN_AUDIO_CALLBACK.with(|flag| flag.set(self.previous));
+    }
+}
+
+/// State shared by the two callbacks and the control thread. Only atomics
+/// cross the boundary; the control thread never locks against the data thread.
+pub struct Shared {
+    /// Set when the processor panicked. Audio then passes through.
+    pub faulted: AtomicBool,
+    /// Frames in the last playback block: the graph quantum once audio flows.
+    pub buffer_frames: AtomicU32,
+    /// The capture stream. Set before the capture stream connects and cleared
+    /// only after it is disconnected, so the playback callback can reach it.
+    pub capture: AtomicPtr<pw_stream>,
+    /// The playback stream while it is connected to a target, else null. The
+    /// capture callback triggers it through this pointer.
+    pub playback: AtomicPtr<pw_stream>,
+}
+
+impl Shared {
+    pub fn new() -> Self {
+        Self {
+            faulted: AtomicBool::new(false),
+            buffer_frames: AtomicU32::new(0),
+            capture: AtomicPtr::new(ptr::null_mut()),
+            playback: AtomicPtr::new(ptr::null_mut()),
+        }
+    }
+}
+
+/// Turns a stream pointer from [`Shared`] into a reference.
+///
+/// # Safety
+/// `raw` must be null or a pointer to a `pw_stream` that stays alive for the
+/// returned lifetime. [`Shared`] stores a pointer only while its stream lives,
+/// and the control thread disconnects the streams before it destroys them.
+pub unsafe fn stream_ref<'a>(raw: *mut pw_stream) -> Option<&'a Stream> {
+    // SAFETY: `Stream` wraps one `pw_stream` with `repr(transparent)`, so the
+    // pointer has the layout `Stream` expects; the caller keeps it alive.
+    unsafe { raw.cast::<Stream>().as_ref() }
+}
+
+/// The playback block renderer. The control thread builds it, calls
+/// `prepare` and hands it to the playback stream; the data thread owns it.
+pub struct Render {
+    processor: Box<dyn StereoProcessor>,
+    input: Box<[f32]>,
+    output: Box<[f32]>,
+}
+
+impl Render {
+    pub fn new(mut processor: Box<dyn StereoProcessor>, sample_rate: f64) -> Self {
+        processor.prepare(sample_rate, MAX_FRAMES);
+        Self {
+            processor,
+            input: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
+            output: vec![0.0; MAX_FRAMES * 2].into_boxed_slice(),
+        }
+    }
+
+    /// Fills `output` (F32LE stereo frames) from `input` (the same format,
+    /// possibly shorter or longer). Input the block lacks reads as silence.
+    /// Blocks longer than `MAX_FRAMES` run in chunks. After a processor panic,
+    /// or when `faulted` is already set, the input passes through unchanged.
+    pub fn render(&mut self, faulted: &AtomicBool, input: &[u8], output: &mut [u8]) {
+        let frames = output.len() / BYTES_PER_FRAME;
+        let mut start = 0;
+        while start < frames {
+            let n = (frames - start).min(MAX_FRAMES);
+            let from = (start * BYTES_PER_FRAME).min(input.len());
+            let to = ((start + n) * BYTES_PER_FRAME).min(input.len());
+            let samples = n * 2;
+            read_f32le(&input[from..to], &mut self.input[..samples]);
+            let dst = &mut output[start * BYTES_PER_FRAME..(start + n) * BYTES_PER_FRAME];
+            if faulted.load(Ordering::Relaxed) {
+                write_f32le(&self.input[..samples], dst);
+            } else {
+                let Render {
+                    processor,
+                    input: scratch_in,
+                    output: scratch_out,
+                } = self;
+                let run = catch_unwind(AssertUnwindSafe(|| {
+                    processor.process(&scratch_in[..samples], &mut scratch_out[..samples], n);
+                }));
+                match run {
+                    Ok(()) => write_f32le(&self.output[..samples], dst),
+                    Err(_) => {
+                        faulted.store(true, Ordering::Relaxed);
+                        write_f32le(&self.input[..samples], dst);
+                    }
+                }
+            }
+            start += n;
+        }
+    }
+}
+
+/// Reads little-endian f32 samples from `src` into `dst`. Samples `src` does
+/// not cover become zero.
+pub fn read_f32le(src: &[u8], dst: &mut [f32]) {
+    for (i, sample) in dst.iter_mut().enumerate() {
+        *sample = match src.get(i * 4..i * 4 + 4) {
+            Some(bytes) => f32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            None => 0.0,
+        };
+    }
+}
+
+/// Writes `src` as little-endian f32 bytes. `dst` must hold `src.len() * 4` bytes.
+pub fn write_f32le(src: &[f32], dst: &mut [u8]) {
+    let (words, _) = dst.as_chunks_mut::<4>();
+    for (sample, bytes) in src.iter().zip(words.iter_mut()) {
+        *bytes = sample.to_le_bytes();
+    }
+}
+
+#[cfg(test)]
+mod tests;

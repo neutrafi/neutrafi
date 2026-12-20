@@ -1,0 +1,154 @@
+//! What the engine knows about the PipeWire graph: the Audio/Sink nodes and
+//! the two metadata objects, `default` and `settings`. Pure, so the metadata
+//! parsing and the target choice are unit-tested without PipeWire.
+
+use crate::{LinuxAudioError, SINK_NODE_NAME};
+use std::collections::{BTreeMap, HashMap};
+
+/// Metadata key holding the sink the user or Neutrafi asked for, as JSON.
+pub const KEY_CONFIGURED: &str = "default.configured.audio.sink";
+/// Metadata key holding the sink the graph actually uses, as JSON.
+pub const KEY_EFFECTIVE: &str = "default.audio.sink";
+/// Settings metadata keys for the graph clock.
+pub const KEY_CLOCK_RATE: &str = "clock.rate";
+pub const KEY_CLOCK_QUANTUM: &str = "clock.quantum";
+
+/// Used when the settings metadata has no rate or quantum yet.
+pub const FALLBACK_RATE: u32 = 48_000;
+pub const FALLBACK_QUANTUM: u32 = 1024;
+
+/// Which of the two metadata objects a property belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Meta {
+    Default,
+    Settings,
+}
+
+/// One Audio/Sink node from the registry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SinkEntry {
+    pub id: u32,
+    pub name: String,
+    pub description: String,
+    pub priority: i32,
+    pub rate: Option<u32>,
+}
+
+#[derive(Debug, Default)]
+pub struct Graph {
+    sinks: BTreeMap<u32, SinkEntry>,
+    defaults: HashMap<String, String>,
+    settings: HashMap<String, String>,
+}
+
+impl Graph {
+    pub fn add_sink(&mut self, entry: SinkEntry) {
+        self.sinks.insert(entry.id, entry);
+    }
+
+    /// Forgets a node by registry id and returns it when it was a sink.
+    pub fn remove(&mut self, id: u32) -> Option<SinkEntry> {
+        self.sinks.remove(&id)
+    }
+
+    /// Stores one metadata property. `None` removes it.
+    pub fn set(&mut self, meta: Meta, key: &str, value: Option<&str>) {
+        let map = match meta {
+            Meta::Default => &mut self.defaults,
+            Meta::Settings => &mut self.settings,
+        };
+        match value {
+            Some(value) => {
+                map.insert(key.to_owned(), value.to_owned());
+            }
+            None => {
+                map.remove(key);
+            }
+        }
+    }
+
+    /// Forgets every property of one metadata object (a removal of all keys).
+    pub fn clear(&mut self, meta: Meta) {
+        match meta {
+            Meta::Default => self.defaults.clear(),
+            Meta::Settings => self.settings.clear(),
+        }
+    }
+
+    /// The sink named by `default.configured.audio.sink`, if any.
+    pub fn configured_name(&self) -> Option<String> {
+        self.defaults
+            .get(KEY_CONFIGURED)
+            .and_then(|value| parse_name(value))
+    }
+
+    /// The sink named by `default.audio.sink`, if any.
+    pub fn effective_name(&self) -> Option<String> {
+        self.defaults
+            .get(KEY_EFFECTIVE)
+            .and_then(|value| parse_name(value))
+    }
+
+    pub fn sink(&self, name: &str) -> Option<&SinkEntry> {
+        self.sinks.values().find(|sink| sink.name == name)
+    }
+
+    pub fn sinks(&self) -> impl Iterator<Item = &SinkEntry> {
+        self.sinks.values()
+    }
+
+    pub fn clock_rate(&self) -> Option<u32> {
+        self.settings.get(KEY_CLOCK_RATE)?.trim().parse().ok()
+    }
+
+    pub fn clock_quantum(&self) -> Option<u32> {
+        self.settings.get(KEY_CLOCK_QUANTUM)?.trim().parse().ok()
+    }
+}
+
+/// Reads the `name` of a `{"name":"..."}` metadata value. Empty names are none.
+pub fn parse_name(value: &str) -> Option<String> {
+    let json: serde_json::Value = serde_json::from_str(value).ok()?;
+    let name = json.get("name")?.as_str()?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// The metadata value that names a sink: `{"name":"..."}`.
+pub fn format_name(name: &str) -> String {
+    serde_json::json!({ "name": name }).to_string()
+}
+
+/// A sink that can be an output: any Audio/Sink except Neutrafi itself.
+fn is_real(sink: &SinkEntry) -> bool {
+    sink.name != SINK_NODE_NAME
+}
+
+/// Picks the output target. `previous` (the configured default before
+/// Neutrafi took over) and then the current effective default win when they
+/// name a real sink that exists. Otherwise the highest `priority.session` real
+/// sink; ties go to the lowest registry id. `None` means no output exists.
+pub fn choose_target(graph: &Graph, previous: Option<String>) -> Option<String> {
+    let preferred = previous.into_iter().chain(graph.effective_name());
+    for name in preferred {
+        if graph.sinks().any(|sink| sink.name == name && is_real(sink)) {
+            return Some(name);
+        }
+    }
+    graph
+        .sinks()
+        .filter(|sink| is_real(sink))
+        .max_by(|a, b| a.priority.cmp(&b.priority).then(b.id.cmp(&a.id)))
+        .map(|sink| sink.name.clone())
+}
+
+/// Refuses Neutrafi's own sink as the output. The playback stream would then
+/// feed the capture stream that feeds it: a loop.
+pub fn check_target(name: &str) -> Result<(), LinuxAudioError> {
+    if name == SINK_NODE_NAME {
+        return Err(LinuxAudioError::NoOutput);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
