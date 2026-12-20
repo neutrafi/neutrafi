@@ -25,8 +25,8 @@
     "source": "site/content/docs/guide/measure-your-room.mdx, docs/protocol/LOCAL_PROTOCOL.md"
   },
   {
-    "q": "Why are no headphone profiles included?",
-    "a": "Headphone correction in Neutrafi v1 is import-only, and the user supplies the file. Neutrafi bundles no headphone profiles because most third-party measurement results have no clean licence for redistribution.",
+    "q": "Why are no headphone correction files included?",
+    "a": "Headphone correction in Neutrafi v1 is import-only, and the user supplies the file. Neutrafi bundles no headphone correction files because most third-party measurement results have no clean licence for redistribution.",
     "source": "README.md, rust/README.md, rust/crates/nf-headphone/src/lib.rs"
   },
   {

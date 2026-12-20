@@ -367,6 +367,10 @@ html.light .landing .chip b {
   padding: 0 32px;
 }
 
+.landing .stage .win-pic {
+  display: contents;
+}
+
 .landing .stage .win {
   width: 80%;
   border-radius: 30px;
@@ -1006,9 +1010,49 @@ html.light .landing .state.wait {
   font-size: 13.5px;
 }
 
-.landing .licbar .btn {
+.landing .licbar .lic-actions {
   margin-left: auto;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.landing .licbar .btn {
   height: 44px;
+}
+
+.landing .sustain {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 14px;
+  border-radius: 24px;
+  padding: 20px 24px;
+}
+
+.landing .sustain h3 {
+  font-size: 18px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.landing .sustain p {
+  color: var(--text2);
+  font-size: 14.5px;
+  margin-top: 4px;
+  max-width: 660px;
+}
+
+.landing .sustain .kicker {
+  font-size: 11px;
+  margin-top: 0;
+}
+
+.landing .sustain .btn {
+  height: 44px;
+  white-space: nowrap;
+  flex: none;
 }
 
 /* Changelog: timeline */
@@ -1478,10 +1522,27 @@ html.light .landing .faqA .help a {
     border-radius: 20px;
   }
 
-  .landing .licbar .btn {
+  .landing .licbar .lic-actions {
     margin-left: 0;
     width: 100%;
     margin-top: 8px;
+    flex-wrap: wrap;
+  }
+
+  .landing .licbar .btn {
+    flex: 1;
+  }
+
+  .landing .sustain {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 18px;
+    border-radius: 20px;
+  }
+
+  .landing .sustain .btn {
+    width: 100%;
   }
 
   .landing .clA {

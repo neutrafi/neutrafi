@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The hardware check reports on Linux and Windows: the operating system name and version come from the system, the Core Audio sweep and loopback checks show as not available there, and the report names the real platform instead of macOS.
 - A window that hits a display error shows "Neutrafi hit a problem" with a Reload button instead of a blank screen. The error is written to the log.
 - App rows show a live activity bar: on Windows for every playing app, on macOS for apps with their own level, mute or ducking role. Linux hides it.
+- The website adds SEO metadata (`robots.txt`, `sitemap.xml`, canonical URLs, per-page Open Graph and Twitter cards, JSON-LD structured data, web app manifest, and a custom 404 page), single-theme hero loading, and GitHub Sponsors (`Kallz02`) links alongside the updated README, funding configuration, and monochrome banners.
 - The survey Target step has Save as… during a first measurement. Named targets stay in the survey draft and are saved into the room profile that Apply creates.
 - Correction strength Advanced has a custom Range (from and to in Hz) and Reset to automatic. The range is saved with the draft, must stay inside the microphone's range, and redesigns the filter when it changes.
 - The level check's raw meter shows RMS, peak and noise floor for the full band, 20–200 Hz, 200 Hz–2 kHz and 2–20 kHz, for both wired and phone level checks.

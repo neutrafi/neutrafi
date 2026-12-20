@@ -509,8 +509,25 @@ html.light #nd-sidebar [data-theme-toggle] svg:last-child {
   display: none;
 }
 
-#nd-sidebar .side-alpha {
+#nd-sidebar .side-foot {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#nd-sidebar .side-sponsor {
+  font-size: 12px;
+  color: var(--color-fd-muted-foreground);
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+#nd-sidebar .side-sponsor:hover {
+  color: var(--color-fd-foreground);
+}
+
+#nd-sidebar .side-alpha {
   font-size: 12px;
   color: var(--text3);
 }
