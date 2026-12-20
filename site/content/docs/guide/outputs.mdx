@@ -3,7 +3,7 @@ title: Outputs
 description: Choose the output, read the signal path card, change the sample rate, buffer and bit depth, and use Bit-perfect when Correction is off.
 ---
 
-The Outputs page chooses the device that plays your sound. The card at the top shows the output in use, from the app to the device. Below it, each connected output lists its own controls. Sample rate, buffer and bit depth change the device for every app that uses it. Only macOS lets Neutrafi change them. On Linux and Windows they are read-only.
+The Outputs page chooses the device that plays your sound. The card at the top shows the output in use, from the app to the device. Below it, each connected output lists its own controls. Sample rate, buffer and bit depth change the device for every app that uses it. macOS and Linux let Neutrafi change them. On Windows they are read-only.
 
 <Clip name="outputs-choose" caption="On Outputs, press Use this output on a device row to make it the output in use. The page confirms the change above the list." />
 
@@ -68,42 +68,82 @@ Live correction runs on macOS in this build. On Linux and Windows the switch is 
 
 The Format section sits under the signal path card for the output in use. Each other output has a <Ui>Format</Ui> disclosure on its row. The disclosure reads the format only when you open it.
 
-<Clip name="outputs-format" caption="The Format section changes the sample rate, buffer and bit depth. A rate or bit depth change asks first in a dialog with Cancel and Change. The buffer changes at once." />
+<Clip name="outputs-format" caption="The Format section changes the sample rate, buffer and bit depth. A rate or bit depth change asks first in a dialog with Cancel and Change. On macOS the buffer changes at once." />
 
 - **Sample rate** offers the standard rates. A rate the device does not offer is shown and disabled, with the reason.
 - **Buffer** offers 32 to 2048 frames. Sizes outside the device's range are disabled. The buffer shows its length in milliseconds.
 - **Bit depth** offers 16, 24 and 32 bits. A depth the device does not offer is disabled.
+- On Linux, each of these also offers **Default**, last. It removes Neutrafi's setting for that value, and the system chooses again.
 - **Channels** is read-only. It shows Mono, Stereo or the number of channels.
 
 <Steps>
 
 <Step>
 
-**Change the sample rate or bit depth.** Choose the value. The dialog names the device and the change. It warns that every app using the device changes, and that playback may be interrupted. Press <Ui>Change</Ui> to confirm, or <Ui>Cancel</Ui> to keep the current value.
+**Change the sample rate or bit depth.** Choose the value. The dialog names the device and the change. It warns that every app using the device changes, and that playback may be interrupted. On Linux it also says that the sound server restarts. Press <Ui>Change</Ui> to confirm, or <Ui>Cancel</Ui> to keep the current value.
 
 </Step>
 
 <Step>
 
-**Change the buffer.** Choose the size. It takes effect at once, without a dialog.
+**Change the buffer.** Choose the size. On macOS it takes effect at once, without a dialog. On Linux it asks first, like the sample rate and bit depth.
 
 </Step>
 
 </Steps>
 
-Sample rate and bit depth changes are disabled while a measurement runs. The control says so: finish or exit the measurement first.
+Sample rate, buffer and bit depth changes are disabled while a measurement runs. The control says so: finish or exit the measurement first.
 
 ### What each platform allows
 
 | | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Sample rate | Changed here, after the dialog | Read-only. Change it in the OS sound settings | Read-only. Change it in the OS sound settings |
-| Buffer | Changed here | Read-only. PipeWire chooses the size | Read-only. Windows sets the size in the device's Sound settings (Advanced) |
-| Bit depth | Changed here, after the dialog | Read-only. PipeWire chooses the format | Read-only. Windows sets the format in the device's Sound settings (Advanced) |
+| Sample rate | Changed here, after the dialog | Changed here, after the dialog | Read-only. Change it in the OS sound settings |
+| Buffer | Changed here | Changed here, after the dialog | Read-only. Windows sets the size in the device's Sound settings (Advanced) |
+| Bit depth | Changed here, after the dialog | Changed here, after the dialog | Read-only. Windows sets the format in the device's Sound settings (Advanced) |
 
-On macOS a device can still refuse a control, and then the control says that this device does not let Neutrafi change it.
+On macOS a device can still refuse a control, and then the control says that this device does not let Neutrafi change it. On Linux, an output that is not an ALSA device, such as a Bluetooth headset, shows each control read-only with the reason, because PipeWire chooses its rate and format.
 
 On Windows the Format section has an <Ui>Open Sound settings</Ui> button. It opens the system's Sound settings. Use it to change the rate, buffer or bit depth there.
+
+## Linux: the sound server settings
+
+On Linux, a change in Format is saved in the sound server's own settings. The device keeps the format when Neutrafi is not running, and after you restart the computer. Neutrafi does not change anything else in your sound server configuration.
+
+<Steps>
+
+<Step>
+
+**Find the file.** Neutrafi writes one file in your WirePlumber config folder: `$XDG_CONFIG_HOME/wireplumber/`, or `~/.config/wireplumber/` when that is not set. WirePlumber 0.5 reads `wireplumber.conf.d/90-neutrafi-format.conf`. WirePlumber 0.4 reads `main.lua.d/51-neutrafi-format.lua`. Neutrafi picks the file from the version that `wireplumber --version` reports.
+
+The rule names the sample format the device offers for the depth you pick. For 24 bits that is `S24_32LE` (24 bits in a 32-bit container) when the device offers it, and `S24LE` otherwise.
+
+</Step>
+
+<Step>
+
+**Restart the sound server.** Each change restarts WirePlumber with `systemctl --user restart wireplumber.service`. All sound stops for a moment, and the dialog says so before you confirm. Neutrafi then reads the format back and shows what the device got.
+
+</Step>
+
+<Step>
+
+**Undo by hand.** Delete the file and restart WirePlumber. The device returns to the system's choice. For WirePlumber 0.5:
+
+```sh
+rm ~/.config/wireplumber/wireplumber.conf.d/90-neutrafi-format.conf
+systemctl --user restart wireplumber.service
+```
+
+</Step>
+
+</Steps>
+
+The file holds one rule for each output you changed. A change edits only the rule for that output and that setting. <Ui>Default</Ui> removes Neutrafi's setting for that value, and the rule is removed when no setting is left. When no rule is left, Neutrafi removes the file.
+
+Neutrafi does not change a file that you edited by hand. It says so and leaves the file as it is. Move your edits into a file of your own, or delete Neutrafi's file, and the changes work again.
+
+A change needs the `wireplumber.service` user service. If your session has none, Neutrafi says so and writes nothing. The rate applies to the device. PipeWire mixes at its own rate and converts to the device rate when the two differ.
 
 ## Routes and Groups
 
