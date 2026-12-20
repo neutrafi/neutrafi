@@ -31,8 +31,25 @@ with WASAPI. `measurement::PLATFORM` is the value the desktop passes to
   converts the rate with its own resampler, so the channel count stays the mix
   format's. The threads register with MMCSS as "Pro Audio" and follow
   `REALTIME_AUDIO.md`: no allocation, lock, log or panic in the loops.
-- Not implemented: click trains (the live locating playback). They report an
-  unsupported error.
+- Click trains: the render thread loops the train until cancel, and a cancel
+  returns Ok, as on macOS and Linux. A second timeline plays on its own output
+  channel and needs a looping plan. Bad channels and lengths give the same
+  InvalidConfig errors as the other platforms.
+- Start alignment: the render and capture threads start separately, so the
+  offset between them changes from session to session by milliseconds. The
+  render thread reads the QPC time of its first callback from
+  `IAudioClock::GetPosition`; the capture thread reads the QPC time of its first
+  packet from `GetBuffer`. Both times are 100 ns units, so no QPC frequency is
+  read. `align.rs` turns the difference into whole frames at the plan's rate,
+  rounded to the nearest frame: capture that began later gets that many zero
+  frames in front, and capture that began earlier loses that many frames. The
+  arithmetic is pure and tested on every platform.
+- Expected precision: one frame at the plan rate (about 21 µs at 48 kHz) plus
+  the jitter of the two QPC reads. Windows does not report the latency inside
+  the device (DAC output, ADC input, USB or Bluetooth buffering).
+  `GetStreamLatency` reports only the engine's share. So the recording lines up
+  with the engine's timeline, not with the sound in the room: a fixed offset per
+  device pair remains. Not measured on Windows hardware yet.
 - Clocks: different input and output endpoints run on separate clocks with no
   shared resampler, so the drift warning rules are the same as on macOS.
 

@@ -57,9 +57,11 @@ both states.
 - macOS 14.2 and later: Core Audio, in `nf-audio-macos`. Device listing,
   measurement, sweep and click-train playback, and microphone TCC.
 - Windows: WASAPI, in `nf-audio-windows` (`measurement`). Device listing,
-  measurement, and sweep and noise playback. Click trains are macOS only. The
-  microphone status comes from the privacy switches. The WASAPI code has been
-  compiled for Windows but not yet run on Windows hardware.
+  measurement, sweep and noise playback, and click-train playback. Measurements
+  are aligned to the render clock to within a frame plus clock-read jitter; the
+  device-internal latency is not corrected. The microphone status comes from the
+  privacy switches. The WASAPI code has been compiled for Windows but not yet
+  run on Windows hardware.
 - Other systems: no backend, so each query gives its Unsupported error.
 
 ## Realtime rules
