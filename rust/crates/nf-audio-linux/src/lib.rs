@@ -10,6 +10,7 @@ mod conn;
 mod engine;
 mod format;
 mod graph;
+pub mod measurement;
 mod restore;
 mod rt;
 mod session;

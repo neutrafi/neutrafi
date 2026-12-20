@@ -530,6 +530,7 @@ impl State {
     }
 
     fn publish(&self, target: Option<&str>, description: &str) {
+        crate::measurement::live::set_target(target);
         let mut info = self
             .info
             .lock()

@@ -7,6 +7,7 @@ description = "PipeWire live correction engine for Neutrafi on Linux"
 
 # The crate body is `cfg(target_os = "linux")`, so these are only used there.
 [target.'cfg(target_os = "linux")'.dependencies]
+nf-measure = { path = "../nf-measure" }
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 serde_json.workspace = true
 thiserror.workspace = true

@@ -3082,6 +3082,7 @@ dependencies = [
 name = "nf-audio-linux"
 version = "0.1.0"
 dependencies = [
+ "nf-measure",
  "nf-test-support",
  "pipewire",
  "serde_json",
