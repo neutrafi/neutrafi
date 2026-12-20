@@ -99,14 +99,18 @@ fn cases() -> Vec<Case> {
 
 #[test]
 pub(super) fn rebuilt_chain_plays_the_same_bits_as_the_desktop_chain() {
-    for rate in [44_100_u32, 48_000, 96_000] {
-        for (name, configure) in cases() {
+    for (name, configure) in cases() {
+        // One set of params, built once, plays at every rate.
+        let mut source = CorrectionControl::default();
+        configure(&mut source);
+        let params = source.live_params();
+        for rate in [44_100_u32, 48_000, 96_000] {
             let mut control = CorrectionControl::default();
             configure(&mut control);
             let runtime = control.prepare_session(rate).expect("session");
             let mut desktop = LiveChain::new(runtime);
             desktop.prepare(f64::from(rate), BLOCK);
-            let (mut rebuilt, _) = prepared(&control.live_params(), rate);
+            let (mut rebuilt, _) = prepared(&params, rate);
             let input = noise(rate as usize / 2, 7);
             assert!(
                 run(&mut desktop, &input) == run(&mut rebuilt, &input),
@@ -130,9 +134,8 @@ pub(super) fn publishing_reaches_the_running_chain_after_the_crossfade() {
     publisher.publish(&params_b).expect("publish");
     let (mut fresh, _) = prepared(&params_b, RATE);
 
-    // The correction, EQ and headroom fades last 10 ms. The EQ filter memory
-    // took in the faded signal and settles to the fresh chain's bits within
-    // about 17 ms, so the check starts at 20 ms.
+    // The correction, EQ and headroom fades last 10 ms; the EQ filter memory
+    // matches a fresh chain from about 17 ms, so the check starts at 20 ms.
     let tail = noise(RATE as usize / 2, 2);
     let from_running = run(&mut running, &tail);
     let from_fresh = run(&mut fresh, &tail);

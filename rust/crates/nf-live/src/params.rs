@@ -34,16 +34,16 @@ pub struct LiveParams {
     pub limiter_ceiling_dbfs: f32,
 }
 
-/// An active Check override, already compiled.
+/// An active Check override as the user set it. The emulation is rate-free:
+/// the consumer fits it at its own rate, which adds the level match and headroom.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CheckParams {
-    /// Emulation curve with its headroom preamp, or none. Fitted at the rate
-    /// the producing side runs at, so the consumer must play at that rate.
+    /// The device curve as defined, before any level match, or none.
     pub curve: Option<GlobalEq>,
     /// `out_l = m[0] l + m[1] r`, `out_r = m[2] l + m[3] r`.
     pub matrix: [f32; 4],
-    /// Linear gain after the filters.
-    pub gain: f32,
+    /// The user's level offset in dB.
+    pub offset_db: f32,
 }
 
 /// Refuse params written in another format version.

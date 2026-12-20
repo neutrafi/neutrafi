@@ -5,6 +5,11 @@ use crate::CheckPacket;
 use nf_eq::headroom::{composite_peak, headroom_gain_db};
 use nf_eq::{response_frequencies, EqEngine, EqError, GlobalEq, MAX_PREAMP_DB, MIN_PREAMP_DB};
 
+/// Linear gain of `db` decibels.
+pub fn db_to_gain(db: f32) -> f32 {
+    10.0_f32.powf(db / 20.0)
+}
+
 /// Correction cap for an emulation: its filters plus the automatic level
 /// match never boost any frequency past +6 dB, and the match never cuts more
 /// than 12 dB.

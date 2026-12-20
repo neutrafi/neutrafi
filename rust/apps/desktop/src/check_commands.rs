@@ -25,7 +25,7 @@ use crate::{AppState, CommandError};
 use nf_apo::ApoError;
 use nf_correction::{triple_buffer, Consumer, Producer};
 use nf_eq::{FilterKind, GlobalEq, ParametricBand};
-use nf_live::{check_packet, fit_emulation, CheckParams};
+use nf_live::{check_packet, db_to_gain, fit_emulation, CheckParams};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -213,6 +213,9 @@ impl BuiltInDevice {
 /// Everything the audio thread needs, compiled from [`CheckSettings`].
 #[derive(Clone, Debug, PartialEq)]
 struct Compiled {
+    /// The device curve as defined, before the level match. The live chain
+    /// params carry this, so each side fits it at its own rate.
+    source: Option<GlobalEq>,
     /// Emulation curve with its headroom preamp, built into an engine per publish.
     curve: Option<GlobalEq>,
     rate: u32,
@@ -224,6 +227,7 @@ struct Compiled {
 impl Default for Compiled {
     fn default() -> Self {
         Self {
+            source: None,
             curve: None,
             rate: 0,
             matrix: CheckPacket::IDENTITY,
@@ -231,10 +235,6 @@ impl Default for Compiled {
             match_db: 0.0,
         }
     }
-}
-
-fn db_to_gain(db: f32) -> f32 {
-    10.0_f32.powf(db / 20.0)
 }
 
 fn file_error(error: ApoError) -> CommandError {
@@ -288,6 +288,7 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
         CheckMix::Left => [1.0, 0.0, 0.0, 0.0],
         CheckMix::Right => [0.0, 0.0, 0.0, 1.0],
     };
+    let source = curve.clone();
     let mut gain_db = offset_db;
     let mut match_db = 0.0;
     let curve = match curve {
@@ -301,6 +302,7 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
         }
     };
     Ok(Compiled {
+        source,
         curve,
         rate,
         matrix,
@@ -335,9 +337,9 @@ impl CheckControl {
     /// The override as plain params for the live chain; none while idle.
     pub fn live_params(&self) -> Option<CheckParams> {
         self.settings.is_active().then(|| CheckParams {
-            curve: self.compiled.curve.clone(),
+            curve: self.compiled.source.clone(),
             matrix: self.compiled.matrix,
-            gain: self.compiled.gain,
+            offset_db: self.settings.offset_db,
         })
     }
 

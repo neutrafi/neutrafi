@@ -3,8 +3,8 @@
 //! Night shelves, and the whole-chain headroom of both branches.
 
 use crate::{
-    check_packet, sanitize_limiter_ceiling_dbfs, CheckPacket, CorrectionRuntime, EqPacket,
-    LiveChain, LiveParams,
+    check_packet, db_to_gain, fit_emulation, sanitize_limiter_ceiling_dbfs, CheckPacket,
+    CorrectionRuntime, EqPacket, LiveChain, LiveParams,
 };
 use nf_correction::{
     chain_headroom, triple_buffer, with_compare_offset, ChainHeadroom, CorrectionBank,
@@ -53,12 +53,29 @@ pub fn applied_headroom(
     with_compare_offset(applied, compare_offset_db)
 }
 
-/// Plays the Check stage's params as (curve, matrix, gain); none is the plain path.
-fn check_parts(params: &LiveParams) -> (Option<&GlobalEq>, [f32; 4], f32) {
-    match &params.check {
-        Some(check) => (check.curve.as_ref(), check.matrix, check.gain),
-        None => (None, CheckPacket::IDENTITY, 1.0),
+/// The Check stage at `rate`: the emulation fitted for it, the matrix and the
+/// linear gain. Fitting here, not on the producer, keeps the numbers the same
+/// at every rate the chain runs at.
+fn check_at_rate(
+    params: &LiveParams,
+    rate: u32,
+) -> Result<(Option<GlobalEq>, [f32; 4], f32), String> {
+    let Some(check) = &params.check else {
+        return Ok((None, CheckPacket::IDENTITY, 1.0));
+    };
+    match &check.curve {
+        None => Ok((None, check.matrix, db_to_gain(check.offset_db))),
+        Some(curve) => {
+            let fit = fit_emulation(curve.clone(), rate).map_err(|error| error.to_string())?;
+            let gain = db_to_gain(check.offset_db + fit.gain_db);
+            Ok((Some(fit.curve), check.matrix, gain))
+        }
     }
+}
+
+/// The device curve the params carry, before the level match.
+fn check_source(params: &LiveParams) -> Option<&GlobalEq> {
+    params.check.as_ref().and_then(|check| check.curve.as_ref())
 }
 
 /// The Correction bank the params play at `sample_rate`, with channel delay.
@@ -97,14 +114,15 @@ impl LiveChainPublisher {
             params.auto_headroom,
             params.compare_offset_db,
         );
-        let (curve, matrix, gain) = check_parts(params);
+        let (curve, matrix, gain) = check_at_rate(params, rate)?;
         // Only a new emulation bumps the sequence, so a gain change never
         // makes the audio thread fade the filters out and in.
-        if self.check_curve.as_ref() != curve {
+        let source = check_source(params);
+        if self.check_curve.as_ref() != source {
             self.check_seq += 1;
-            self.check_curve = curve.cloned();
+            self.check_curve = source.cloned();
         }
-        let check = check_packet(self.check_seq, curve, rate, matrix, gain);
+        let check = check_packet(self.check_seq, curve.as_ref(), rate, matrix, gain);
         self.eq_seq += 1;
         let eq = EqPacket {
             seq: self.eq_seq,
@@ -143,7 +161,7 @@ pub fn build_live_chain(
         params.auto_headroom,
         params.compare_offset_db,
     );
-    let (curve, matrix, gain) = check_parts(params);
+    let (curve, matrix, gain) = check_at_rate(params, sample_rate)?;
     let (bank_producer, bank_consumer) = triple_buffer(bank);
     let (eq_producer, eq_consumer) = triple_buffer(EqPacket {
         seq: 0,
@@ -151,7 +169,7 @@ pub fn build_live_chain(
         headroom,
     });
     let (check_producer, check_consumer) =
-        triple_buffer(check_packet(0, curve, sample_rate, matrix, gain));
+        triple_buffer(check_packet(0, curve.as_ref(), sample_rate, matrix, gain));
     let bypassed = Arc::new(AtomicBool::new(params.bypassed));
     let limiter_ceiling_dbfs = Arc::new(AtomicU32::new(
         sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
@@ -185,7 +203,7 @@ pub fn build_live_chain(
         process,
         eq_seq: 0,
         check_seq: 0,
-        check_curve: curve.cloned(),
+        check_curve: check_source(params).cloned(),
     };
     Ok((chain, publisher))
 }
