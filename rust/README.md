@@ -21,6 +21,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `plugin-wrapper` | CMake project wrapping the built CLAP as VST3 + AUv2 via clap-wrapper |
 | `apps/desktop` | `neutrafi` desktop GUI and CLI (Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/`) |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor + Core Audio measurement backend |
+| `crates/nf-audio-windows` | Windows effect setup: installs, backs up, restores and removes `NeutrafiEffect.dll` on each render output (planner and tests on any OS; registry, ACL and service calls on Windows only) |
 | `crates/nf-measure` | Platform-neutral room-measurement core: sessions, capture, sweep playback and analysis hand-off |
 | `crates/nf-live` | Platform-neutral live audio chain (`LiveChain`): Correction, headroom, EQ, Check, safety limiter and software volume; no Tauri or desktop state |
 | `crates/nf-audio-linux` | Live Linux PipeWire backend: takes over the default output, restores it, Rust EQ processor |

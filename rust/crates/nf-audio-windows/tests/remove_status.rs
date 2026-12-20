@@ -1,0 +1,192 @@
+//! Remove and status against the fake machine.
+
+mod support;
+
+use nf_audio_windows::host::Registry;
+use nf_audio_windows::ids;
+use nf_audio_windows::{remove, render_text, setup, status, EffectError};
+use support::{machine, paths, REALTEK_ID, USB_ID};
+
+fn fx(guid: &str) -> String {
+    ids::fx_key(guid)
+}
+
+const REALTEK_GUID: &str = "{b0a636dc-770c-42ba-b8e9-e86babf5c3f1}";
+const USB_GUID: &str = "{11111111-2222-3333-4444-555555555555}";
+
+#[test]
+fn setup_then_remove_gives_back_identical_keys_owner_and_sddl() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    setup(&mut host, &paths(), None).expect("setup");
+    assert_ne!(host.snapshot(), initial, "setup changed the machine");
+
+    let report = remove(&mut host, &paths()).expect("remove");
+
+    assert_eq!(host.snapshot(), initial);
+    assert!(report.restored.contains(&REALTEK_ID.to_string()));
+    assert!(report.restored.contains(&USB_ID.to_string()));
+    assert!(report.skipped.is_empty());
+    assert!(host.services_running);
+}
+
+#[test]
+fn remove_deletes_registrations_copies_and_data_folder_but_keeps_the_installed_dll() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    remove(&mut host, &paths()).expect("remove");
+
+    assert!(host.file_text(&paths().registered_dll()).is_none());
+    assert!(host.file_text(&paths().dll_source()).is_some());
+    assert!(!host.has_dir(&paths().data_dir));
+    assert!(host
+        .read_values(&ids::clsid_key(ids::ENDPOINT_EFFECT_CLSID))
+        .expect("read")
+        .is_none());
+    assert!(host
+        .read_values(&ids::apo_key(ids::MODE_HOST_CLSID))
+        .expect("read")
+        .is_none());
+    assert!(host.read_values(&fx(REALTEK_GUID)).expect("read").is_some());
+    assert!(host
+        .read_values(&fx("{66666666-7777-8888-9999-000000000000}"))
+        .expect("read")
+        .is_some());
+}
+
+#[test]
+fn remove_deletes_a_key_that_setup_created() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    host.add_output(
+        "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}",
+        "New",
+        nf_audio_windows::host::DeviceState::Active,
+        None,
+    );
+    let created = ids::fx_key("{99999999-8888-7777-6666-555555555555}");
+    setup(
+        &mut host,
+        &paths(),
+        Some("{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}"),
+    )
+    .expect("setup");
+    assert!(host.read_values(&created).expect("read").is_some());
+    remove(&mut host, &paths()).expect("remove");
+    assert_eq!(host.snapshot(), initial);
+}
+
+#[test]
+fn remove_on_a_machine_never_set_up_is_a_quiet_no_op() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    let report = remove(&mut host, &paths()).expect("remove");
+    assert!(report.restored.is_empty());
+    assert_eq!(host.snapshot(), initial);
+    assert!(host.services_running);
+}
+
+#[test]
+fn remove_skips_an_output_whose_key_is_gone() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.delete_key_tree(&fx(USB_GUID)).expect("delete key");
+    let report = remove(&mut host, &paths()).expect("remove");
+    assert_eq!(report.skipped, vec![USB_ID.to_string()]);
+}
+
+#[test]
+fn remove_stops_at_a_failure_keeps_the_backups_and_starts_audio_again() {
+    let mut host = machine();
+    let initial = host.snapshot();
+    setup(&mut host, &paths(), None).expect("setup");
+    host.reset_call_counts();
+    host.fail_on("set_value", 1);
+    let error = remove(&mut host, &paths()).expect_err("remove fails");
+    assert!(
+        matches!(
+            error,
+            EffectError::Registry { .. } | EffectError::File { .. }
+        ),
+        "{error:?}"
+    );
+    assert!(
+        host.services_running,
+        "audio is started again after a failed remove"
+    );
+    assert!(
+        host.file_text(&paths().backup_file(REALTEK_GUID)).is_some(),
+        "backup kept for a retry"
+    );
+
+    remove(&mut host, &paths()).expect("retry");
+    assert_eq!(host.snapshot(), initial);
+}
+
+#[test]
+fn remove_refuses_without_elevation() {
+    let mut host = machine();
+    host.elevated = false;
+    assert_eq!(remove(&mut host, &paths()), Err(EffectError::NotElevated));
+}
+
+#[test]
+fn status_reports_setup_backup_and_the_makers_effects() {
+    let mut host = machine();
+    let before = status(&host, &paths()).expect("status");
+    let speakers = before
+        .outputs
+        .iter()
+        .find(|output| output.id == REALTEK_ID)
+        .expect("speakers");
+    assert!(!speakers.set_up);
+    assert!(!speakers.backup);
+    assert_eq!(
+        speakers.maker.names(),
+        vec!["stream", "mode", "endpoint", "offload"]
+    );
+    assert_eq!(
+        before.outputs.len(),
+        2,
+        "the capture device is not an output"
+    );
+
+    setup(&mut host, &paths(), None).expect("setup");
+    let after = status(&host, &paths()).expect("status");
+    let speakers = after
+        .outputs
+        .iter()
+        .find(|output| output.id == REALTEK_ID)
+        .expect("speakers");
+    assert!(speakers.set_up && speakers.backup);
+    assert_eq!(
+        speakers.maker.names(),
+        vec!["stream", "mode", "endpoint", "offload"]
+    );
+
+    let text = render_text(&after);
+    assert!(text.contains("Speakers"), "{text}");
+    assert!(
+        text.contains(
+            "[active]: set up yes, backup yes, maker effects: stream, mode, endpoint, offload"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("[unplugged]: set up yes"), "{text}");
+
+    let json = serde_json::to_string(&after).expect("json");
+    assert!(
+        json.contains("\"set_up\":true") && json.contains("\"state\":\"unplugged\""),
+        "{json}"
+    );
+}
+
+#[test]
+fn status_text_for_no_outputs_says_so() {
+    let host = nf_audio_windows::fake::FakeHost::new();
+    let report = status(&host, &paths()).expect("status");
+    assert_eq!(
+        render_text(&report),
+        "Windows effect: no render outputs found."
+    );
+}

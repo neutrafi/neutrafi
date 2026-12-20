@@ -1,0 +1,354 @@
+//! In-memory machine for tests. It never touches the real registry, services or
+//! ProgramData. `fail_on` makes the nth call of one operation fail, so rollback
+//! can be tested at every step.
+
+use crate::error::{EffectError, Result};
+use crate::host::{Audio, DeviceState, Files, Output, Registry};
+use crate::value::RegValue;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// SDDL a key gets when the fake creates it.
+pub const DEFAULT_SDDL: &str = "O:BAG:SYD:PAI(A;CI;KA;;;BA)(A;CI;KR;;;BU)";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeKey {
+    /// Values by lower-case name, as the registry compares names without regard to case.
+    values: BTreeMap<String, RegValue>,
+    sddl: String,
+}
+
+#[derive(Debug, Default)]
+pub struct FakeHost {
+    pub elevated: bool,
+    pub outputs: Vec<Output>,
+    keys: BTreeMap<String, FakeKey>,
+    files: BTreeMap<PathBuf, String>,
+    dirs: BTreeSet<PathBuf>,
+    /// Calls to `set_acl`, for assertions: folder, inherit-dropped flag, grants.
+    pub acl_calls: Vec<(PathBuf, bool, Vec<String>)>,
+    pub services_running: bool,
+    /// Service calls in order: `stop` and `start`.
+    pub service_events: Vec<&'static str>,
+    /// Ownership takes per key, lower case.
+    pub ownership_takes: BTreeMap<String, u32>,
+    fail_on: Option<(String, usize)>,
+    fail_from: Option<(String, usize)>,
+    calls: BTreeMap<String, usize>,
+}
+
+impl FakeHost {
+    /// An elevated machine with running audio services and no outputs.
+    pub fn new() -> Self {
+        Self {
+            elevated: true,
+            services_running: true,
+            ..Self::default()
+        }
+    }
+
+    /// Adds an output with an FxProperties key holding `values`. `None` makes the key absent.
+    pub fn add_output(
+        &mut self,
+        id: &str,
+        name: &str,
+        state: DeviceState,
+        values: Option<Vec<RegValue>>,
+    ) {
+        self.outputs.push(Output {
+            id: id.to_string(),
+            name: name.to_string(),
+            state,
+        });
+        if let Some(values) = values {
+            let key = fx_key_of(id);
+            self.put_key(&key, values, DEFAULT_SDDL);
+        }
+    }
+
+    /// Adds a key with the given values and SDDL, as the machine already has it.
+    pub fn put_key(&mut self, key: &str, values: Vec<RegValue>, sddl: &str) {
+        let values = values
+            .into_iter()
+            .map(|value| (value.name.to_ascii_lowercase(), value))
+            .collect();
+        self.keys.insert(
+            key.to_ascii_lowercase(),
+            FakeKey {
+                values,
+                sddl: sddl.to_string(),
+            },
+        );
+    }
+
+    /// Every key with its values (sorted by name) and SDDL. Equal snapshots mean equal machines.
+    pub fn snapshot(&self) -> BTreeMap<String, (Vec<RegValue>, String)> {
+        self.keys
+            .iter()
+            .map(|(key, data)| (key.clone(), (sorted(&data.values), data.sddl.clone())))
+            .collect()
+    }
+
+    /// Starts call counting again, so `fail_on` counts from now on.
+    pub fn reset_call_counts(&mut self) {
+        self.calls.clear();
+    }
+
+    /// Makes the nth call of `op` fail with an injected error. `op` is the method name.
+    pub fn fail_on(&mut self, op: &str, nth: usize) {
+        self.fail_on = Some((op.to_string(), nth));
+    }
+
+    /// Makes every call of `op` from the nth on fail, including undo calls.
+    pub fn fail_from(&mut self, op: &str, nth: usize) {
+        self.fail_from = Some((op.to_string(), nth));
+    }
+
+    pub fn file_text(&self, path: &Path) -> Option<&str> {
+        self.files.get(path).map(String::as_str)
+    }
+
+    pub fn put_file(&mut self, path: &Path, text: &str) {
+        self.files.insert(path.to_path_buf(), text.to_string());
+    }
+
+    pub fn add_dir(&mut self, path: &Path) {
+        self.dirs.insert(path.to_path_buf());
+    }
+
+    pub fn has_dir(&self, path: &Path) -> bool {
+        self.dirs.contains(path)
+    }
+
+    fn check(&mut self, op: &str) -> Result<()> {
+        let count = self.calls.entry(op.to_string()).or_insert(0);
+        *count += 1;
+        let count = *count;
+        let hit = |rule: &Option<(String, usize)>, from: bool| {
+            rule.as_ref().is_some_and(|(failing, nth)| {
+                failing == op && if from { count >= *nth } else { count == *nth }
+            })
+        };
+        if hit(&self.fail_on, false) || hit(&self.fail_from, true) {
+            return Err(EffectError::File {
+                op: "injected",
+                path: PathBuf::from(op),
+                message: format!("call {count} of {op} was set to fail"),
+            });
+        }
+        Ok(())
+    }
+
+    fn key_mut(&mut self, key: &str, op: &'static str) -> Result<&mut FakeKey> {
+        self.keys
+            .get_mut(&key.to_ascii_lowercase())
+            .ok_or_else(|| EffectError::Registry {
+                op,
+                key: key.to_string(),
+                message: "key does not exist".to_string(),
+            })
+    }
+}
+
+fn fx_key_of(id: &str) -> String {
+    let guid = id.rsplit_once('.').map_or(id, |(_, guid)| guid);
+    crate::ids::fx_key(guid)
+}
+
+fn sorted(values: &BTreeMap<String, RegValue>) -> Vec<RegValue> {
+    values.values().cloned().collect()
+}
+
+impl Registry for FakeHost {
+    fn read_values(&self, key: &str) -> Result<Option<Vec<RegValue>>> {
+        Ok(self
+            .keys
+            .get(&key.to_ascii_lowercase())
+            .map(|data| sorted(&data.values)))
+    }
+
+    fn set_value(&mut self, key: &str, value: &RegValue) -> Result<()> {
+        self.check("set_value")?;
+        let entry = self
+            .keys
+            .entry(key.to_ascii_lowercase())
+            .or_insert_with(|| FakeKey {
+                values: BTreeMap::new(),
+                sddl: DEFAULT_SDDL.to_string(),
+            });
+        entry
+            .values
+            .insert(value.name.to_ascii_lowercase(), value.clone());
+        Ok(())
+    }
+
+    fn delete_value(&mut self, key: &str, name: &str) -> Result<()> {
+        self.check("delete_value")?;
+        let data = self.key_mut(key, "delete value")?;
+        data.values.remove(&name.to_ascii_lowercase());
+        Ok(())
+    }
+
+    fn create_key(&mut self, key: &str) -> Result<()> {
+        self.check("create_key")?;
+        self.keys
+            .entry(key.to_ascii_lowercase())
+            .or_insert_with(|| FakeKey {
+                values: BTreeMap::new(),
+                sddl: DEFAULT_SDDL.to_string(),
+            });
+        Ok(())
+    }
+
+    fn delete_key_tree(&mut self, key: &str) -> Result<()> {
+        self.check("delete_key_tree")?;
+        let lower = key.to_ascii_lowercase();
+        let prefix = format!("{lower}\\");
+        self.keys
+            .retain(|name, _| name != &lower && !name.starts_with(&prefix));
+        Ok(())
+    }
+
+    fn security(&self, key: &str) -> Result<String> {
+        self.keys
+            .get(&key.to_ascii_lowercase())
+            .map(|data| data.sddl.clone())
+            .ok_or_else(|| EffectError::Registry {
+                op: "security",
+                key: key.to_string(),
+                message: "key does not exist".to_string(),
+            })
+    }
+
+    fn take_ownership(&mut self, key: &str) -> Result<()> {
+        self.check("take_ownership")?;
+        self.key_mut(key, "take ownership")?;
+        *self
+            .ownership_takes
+            .entry(key.to_ascii_lowercase())
+            .or_insert(0) += 1;
+        Ok(())
+    }
+
+    fn set_security(&mut self, key: &str, sddl: &str, _auto_inherit: bool) -> Result<()> {
+        self.check("set_security")?;
+        self.key_mut(key, "set security")?.sddl = sddl.to_string();
+        Ok(())
+    }
+}
+
+impl Files for FakeHost {
+    fn exists(&self, path: &Path) -> Result<bool> {
+        Ok(self.files.contains_key(path) || self.dirs.contains(path))
+    }
+
+    fn read_text(&self, path: &Path) -> Result<String> {
+        self.files
+            .get(path)
+            .cloned()
+            .ok_or_else(|| EffectError::File {
+                op: "read",
+                path: path.to_path_buf(),
+                message: "file does not exist".to_string(),
+            })
+    }
+
+    fn write_text(&mut self, path: &Path, text: &str) -> Result<()> {
+        self.check("write_text")?;
+        self.require_parent(path, "write")?;
+        self.files.insert(path.to_path_buf(), text.to_string());
+        Ok(())
+    }
+
+    fn append_line(&mut self, path: &Path, line: &str) -> Result<()> {
+        self.require_parent(path, "append")?;
+        let text = self.files.entry(path.to_path_buf()).or_default();
+        text.push_str(line);
+        text.push('\n');
+        Ok(())
+    }
+
+    fn create_dir_all(&mut self, path: &Path) -> Result<()> {
+        for ancestor in path.ancestors().filter(|item| !item.as_os_str().is_empty()) {
+            self.dirs.insert(ancestor.to_path_buf());
+        }
+        Ok(())
+    }
+
+    fn copy(&mut self, from: &Path, to: &Path) -> Result<()> {
+        self.check("copy")?;
+        let text = self.read_text(from)?;
+        self.require_parent(to, "copy")?;
+        self.files.insert(to.to_path_buf(), text);
+        Ok(())
+    }
+
+    fn list_files(&self, dir: &Path) -> Result<Vec<String>> {
+        Ok(self
+            .files
+            .keys()
+            .filter(|path| path.parent() == Some(dir))
+            .filter_map(|path| {
+                path.file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+            })
+            .collect())
+    }
+
+    fn remove_file(&mut self, path: &Path) -> Result<()> {
+        self.check("remove_file")?;
+        self.files.remove(path);
+        Ok(())
+    }
+
+    fn remove_dir_all(&mut self, path: &Path) -> Result<()> {
+        self.check("remove_dir_all")?;
+        self.dirs.retain(|dir| !dir.starts_with(path));
+        self.files.retain(|file, _| !file.starts_with(path));
+        Ok(())
+    }
+
+    fn set_acl(&mut self, path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()> {
+        self.check("set_acl")?;
+        self.acl_calls
+            .push((path.to_path_buf(), drop_inherited, grants.to_vec()));
+        Ok(())
+    }
+}
+
+impl FakeHost {
+    fn require_parent(&self, path: &Path, op: &'static str) -> Result<()> {
+        match path.parent() {
+            Some(parent) if parent.as_os_str().is_empty() || self.dirs.contains(parent) => Ok(()),
+            _ => Err(EffectError::File {
+                op,
+                path: path.to_path_buf(),
+                message: "parent folder does not exist".to_string(),
+            }),
+        }
+    }
+}
+
+impl Audio for FakeHost {
+    fn render_outputs(&self) -> Result<Vec<Output>> {
+        Ok(self.outputs.clone())
+    }
+
+    fn stop_services(&mut self) -> Result<()> {
+        self.check("stop_services")?;
+        self.services_running = false;
+        self.service_events.push("stop");
+        Ok(())
+    }
+
+    fn start_services(&mut self) -> Result<()> {
+        self.check("start_services")?;
+        self.services_running = true;
+        self.service_events.push("start");
+        Ok(())
+    }
+
+    fn is_elevated(&self) -> bool {
+        self.elevated
+    }
+}

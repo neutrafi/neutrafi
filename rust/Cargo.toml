@@ -19,6 +19,7 @@ members = [
     "crates/nf-audio-macos",
     "crates/nf-audio-linux",
     "crates/nf-devices",
+    "crates/nf-audio-windows",
     "apps/desktop",
 ]
 default-members = [

@@ -1,0 +1,278 @@
+//! Setup against the fake machine: outputs, backups, idempotence and rollback at every failure point.
+
+mod support;
+
+use nf_audio_windows::host::{Files, Registry};
+use nf_audio_windows::ids::{self, index};
+use nf_audio_windows::value::RegData;
+use nf_audio_windows::{setup, EffectError};
+use support::{machine, paths, realtek_values, REALTEK_ID, USB_ID};
+
+fn fx(id: &str) -> String {
+    ids::fx_key(ids::render_guid(id).expect("render id"))
+}
+
+fn backup_path(id: &str) -> std::path::PathBuf {
+    paths().backup_file(ids::render_guid(id).expect("render id"))
+}
+
+#[test]
+fn setup_writes_the_composite_lists_and_keeps_the_backup() {
+    let mut host = machine();
+    let report = setup(&mut host, &paths(), None).expect("setup");
+
+    let speakers = report
+        .outputs
+        .iter()
+        .find(|output| output.id == REALTEK_ID)
+        .expect("realtek");
+    assert!(
+        speakers.maker.stream
+            && speakers.maker.mode
+            && speakers.maker.endpoint
+            && speakers.maker.offload
+    );
+    assert!(!speakers.kept_backup);
+
+    let values = host
+        .read_values(&fx(REALTEK_ID))
+        .expect("read")
+        .expect("key");
+    let list = |index: u32| {
+        values
+            .iter()
+            .find(|value| value.name == ids::effect_value(index))
+            .map(|value| value.data.clone())
+    };
+    assert_eq!(
+        list(index::COMPOSITE_ENDPOINT),
+        Some(RegData::MultiString(
+            vec![ids::ENDPOINT_EFFECT_CLSID.into()]
+        ))
+    );
+    assert_eq!(
+        list(index::COMPOSITE_STREAM),
+        Some(RegData::MultiString(vec![ids::STREAM_HOST_CLSID.into()]))
+    );
+    assert_eq!(
+        list(index::COMPOSITE_MODE),
+        Some(RegData::MultiString(vec![ids::MODE_HOST_CLSID.into()]))
+    );
+    assert_eq!(list(index::OFFLOAD_FIRST), None);
+    assert_eq!(list(index::SINGLE_STREAM), None);
+
+    // The backup holds the original values, untouched.
+    let backup = host
+        .file_text(&backup_path(REALTEK_ID))
+        .expect("backup written")
+        .to_string();
+    assert!(backup.contains(&ids::effect_value(index::COMPOSITE_STREAM)));
+    assert!(backup.contains(&ids::effect_value(index::OFFLOAD_FIRST)));
+}
+
+#[test]
+fn setup_twice_keeps_the_first_backup_and_the_same_values() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("first setup");
+    let first_backup = host
+        .file_text(&backup_path(REALTEK_ID))
+        .expect("backup")
+        .to_string();
+    let after_first = host.read_values(&fx(REALTEK_ID)).expect("read");
+
+    let report = setup(&mut host, &paths(), None).expect("second setup");
+
+    assert!(report.outputs.iter().all(|output| output.kept_backup));
+    assert_eq!(
+        host.file_text(&backup_path(REALTEK_ID)),
+        Some(first_backup.as_str())
+    );
+    assert_eq!(
+        host.read_values(&fx(REALTEK_ID)).expect("read"),
+        after_first
+    );
+}
+
+#[test]
+fn usb_output_with_no_values_gets_only_the_endpoint_list() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    let values = host.read_values(&fx(USB_ID)).expect("read").expect("key");
+    let names: Vec<&str> = values.iter().map(|value| value.name.as_str()).collect();
+    assert!(names.contains(&ids::effect_value(index::COMPOSITE_ENDPOINT).as_str()));
+    assert!(!names.contains(&ids::effect_value(index::COMPOSITE_STREAM).as_str()));
+    assert!(!names.contains(&ids::effect_value(index::COMPOSITE_MODE).as_str()));
+}
+
+#[test]
+fn output_without_an_fx_key_gets_one_and_remembers_it_was_created() {
+    let mut host = machine();
+    host.add_output(
+        "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}",
+        "New",
+        nf_audio_windows::host::DeviceState::Active,
+        None,
+    );
+    let id = "{0.0.0.00000000}.{99999999-8888-7777-6666-555555555555}";
+    setup(&mut host, &paths(), Some(id)).expect("setup one");
+    assert!(host.read_values(&fx(id)).expect("read").is_some());
+    let backup = host.file_text(&backup_path(id)).expect("backup");
+    assert!(backup.contains("\"key_existed\": false"), "{backup}");
+}
+
+#[test]
+fn only_the_named_output_is_changed() {
+    let mut host = machine();
+    let before_usb = host.read_values(&fx(USB_ID)).expect("read");
+    setup(&mut host, &paths(), Some(REALTEK_ID)).expect("setup one");
+    assert_eq!(host.read_values(&fx(USB_ID)).expect("read"), before_usb);
+    assert!(host.file_text(&backup_path(USB_ID)).is_none());
+}
+
+#[test]
+fn capture_devices_are_never_touched() {
+    let mut host = machine();
+    let capture_key = ids::fx_key("{66666666-7777-8888-9999-000000000000}");
+    let before = host.read_values(&capture_key).expect("read");
+    setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(host.read_values(&capture_key).expect("read"), before);
+}
+
+#[test]
+fn copies_the_dll_writes_the_log_and_removes_older_copies() {
+    let mut host = machine();
+    let report = setup(&mut host, &paths(), None).expect("setup");
+    assert_eq!(host.file_text(&paths().registered_dll()), Some("dll-0.1.0"));
+    assert!(host
+        .file_text(&paths().effect_dir().join("NeutrafiEffect-0.0.9.dll"))
+        .is_none());
+    assert!(report.warnings.is_empty());
+    let log = host.file_text(&paths().log_file()).expect("log");
+    assert!(log.contains("registered the effect CLSIDs"), "{log}");
+    assert!(log.contains("setup done"), "{log}");
+    assert!(host.services_running);
+}
+
+#[test]
+fn data_folder_is_locked_down_and_live_opens_to_users() {
+    let mut host = machine();
+    setup(&mut host, &paths(), None).expect("setup");
+    let calls = &host.acl_calls;
+    assert_eq!(calls[0].0, paths().data_dir);
+    assert!(calls[0].1, "inherited ACEs are dropped on the data folder");
+    assert!(calls[0].2.contains(&"*S-1-5-18:(OI)(CI)F".to_string()));
+    assert!(calls[0].2.contains(&"*S-1-5-19:(OI)(CI)M".to_string()));
+    assert_eq!(calls[1].0, paths().live_dir());
+    assert_eq!(calls[1].2, vec!["*S-1-5-32-545:(OI)(CI)M".to_string()]);
+}
+
+#[test]
+fn refuses_without_elevation_and_for_bad_targets() {
+    let mut host = machine();
+    host.elevated = false;
+    assert_eq!(
+        setup(&mut host, &paths(), None),
+        Err(EffectError::NotElevated)
+    );
+
+    let mut host = machine();
+    assert!(matches!(
+        setup(&mut host, &paths(), Some("not-an-id")),
+        Err(EffectError::InvalidOutputId { .. })
+    ));
+    let missing = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000001}";
+    assert!(matches!(
+        setup(&mut host, &paths(), Some(missing)),
+        Err(EffectError::UnknownOutput { .. })
+    ));
+}
+
+#[test]
+fn refuses_when_the_dll_is_not_built() {
+    let mut host = machine();
+    host.remove_file(&paths().dll_source()).expect("remove");
+    assert!(matches!(
+        setup(&mut host, &paths(), None),
+        Err(EffectError::MissingDll { .. })
+    ));
+}
+
+#[test]
+fn a_failure_at_any_step_restores_the_machine() {
+    // Fail the nth call of each operation in turn, until the run succeeds.
+    let operations = [
+        "set_value",
+        "delete_value",
+        "create_key",
+        "delete_key_tree",
+        "take_ownership",
+        "set_security",
+        "copy",
+        "write_text",
+        "set_acl",
+        "remove_file",
+        "stop_services",
+        "start_services",
+    ];
+    let mut cases = 0;
+    for operation in operations {
+        for nth in 1..=60 {
+            let mut host = machine();
+            let initial = host.snapshot();
+            host.fail_on(operation, nth);
+            match setup(&mut host, &paths(), None) {
+                Ok(_) => break,
+                Err(EffectError::Failed { ref step, .. }) => {
+                    cases += 1;
+                    assert!(
+                        !step.is_empty(),
+                        "{operation} #{nth}: the failing step is named"
+                    );
+                    assert_eq!(
+                        host.snapshot(),
+                        initial,
+                        "{operation} #{nth}: registry restored"
+                    );
+                    assert!(
+                        host.services_running,
+                        "{operation} #{nth}: audio services running"
+                    );
+                    assert!(
+                        host.file_text(&paths().registered_dll()).is_none(),
+                        "{operation} #{nth}: copy removed"
+                    );
+                    assert!(
+                        host.file_text(&backup_path(REALTEK_ID)).is_none(),
+                        "{operation} #{nth}: backup removed"
+                    );
+                    assert!(
+                        host.file_text(&backup_path(USB_ID)).is_none(),
+                        "{operation} #{nth}: usb backup removed"
+                    );
+                }
+                Err(other) => panic!("{operation} #{nth}: unexpected error {other:?}"),
+            }
+        }
+    }
+    assert!(cases > 40, "the fault points were exercised: {cases}");
+}
+
+#[test]
+fn rollback_errors_are_reported_when_undo_also_fails() {
+    let mut host = machine();
+    // Setup fails when it starts the services, and the undo that starts them again fails too.
+    host.fail_from("start_services", 1);
+    let error = setup(&mut host, &paths(), None).expect_err("setup fails");
+    let EffectError::Failed {
+        rollback_errors, ..
+    } = error
+    else {
+        panic!("expected a Failed error");
+    };
+    assert!(!rollback_errors.is_empty());
+}
+
+#[test]
+fn realtek_fixture_matches_the_lab_values() {
+    assert_eq!(realtek_values().len(), 9);
+}

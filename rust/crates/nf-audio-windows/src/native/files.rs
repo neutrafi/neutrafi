@@ -1,0 +1,121 @@
+//! Files and folders of the effect. Folder ACLs are set with `icacls.exe`, as the lab did.
+
+use crate::error::{EffectError, Result};
+use std::fs::{self, OpenOptions};
+use std::io::{ErrorKind, Write};
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Keeps `icacls.exe` from opening a console window when the installer runs the setup.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn file_error(op: &'static str, path: &Path, error: impl std::fmt::Display) -> EffectError {
+    EffectError::File {
+        op,
+        path: path.to_path_buf(),
+        message: error.to_string(),
+    }
+}
+
+pub fn exists(path: &Path) -> Result<bool> {
+    path.try_exists()
+        .map_err(|error| file_error("check", path, error))
+}
+
+pub fn read_text(path: &Path) -> Result<String> {
+    fs::read_to_string(path).map_err(|error| file_error("read", path, error))
+}
+
+pub fn write_text(path: &Path, text: &str) -> Result<()> {
+    fs::write(path, text).map_err(|error| file_error("write", path, error))
+}
+
+pub fn append_line(path: &Path, line: &str) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|error| file_error("append", path, error))?;
+    writeln!(file, "{line}").map_err(|error| file_error("append", path, error))
+}
+
+pub fn create_dir_all(path: &Path) -> Result<()> {
+    fs::create_dir_all(path).map_err(|error| file_error("create folder", path, error))
+}
+
+pub fn copy(from: &Path, to: &Path) -> Result<()> {
+    fs::copy(from, to)
+        .map(drop)
+        .map_err(|error| file_error("copy", to, error))
+}
+
+/// Names of the files directly in `dir`. An absent folder has none.
+pub fn list_files(dir: &Path) -> Result<Vec<String>> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(file_error("list", dir, error)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| file_error("list", dir, error))?;
+        let is_file = entry
+            .file_type()
+            .map_err(|error| file_error("list", dir, error))?
+            .is_file();
+        if is_file {
+            names.push(entry.file_name().to_string_lossy().into_owned());
+        }
+    }
+    Ok(names)
+}
+
+/// Deletes a file. One that is already gone is not an error.
+pub fn remove_file(path: &Path) -> Result<()> {
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(file_error("delete", path, error)),
+    }
+}
+
+/// Deletes a folder and everything in it. One that is already gone is not an error.
+pub fn remove_dir_all(path: &Path) -> Result<()> {
+    match fs::remove_dir_all(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(file_error("delete folder", path, error)),
+    }
+}
+
+/// Runs `icacls` on the folder: optionally drops inherited ACEs, then grants each entry.
+pub fn set_acl(path: &Path, drop_inherited: bool, grants: &[String]) -> Result<()> {
+    let icacls = system_root().join("System32").join("icacls.exe");
+    let mut command = Command::new(&icacls);
+    command.arg(path);
+    if drop_inherited {
+        command.arg("/inheritance:r");
+    }
+    command
+        .arg("/grant")
+        .args(grants)
+        .arg("/Q")
+        .creation_flags(CREATE_NO_WINDOW);
+    let output = command
+        .output()
+        .map_err(|error| file_error("set access", path, error))?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let message = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    Err(file_error(
+        "set access",
+        path,
+        format!("icacls exited with {}: {message}", output.status),
+    ))
+}
+
+fn system_root() -> PathBuf {
+    std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+}
