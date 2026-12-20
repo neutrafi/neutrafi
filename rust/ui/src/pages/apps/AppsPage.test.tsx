@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppLevel, AppsState } from '@/lib/appsApi'
+import { STEPPED_ASIDE_REASON } from '@/lib/appsAccess'
 import { AppsPage } from './AppsPage'
 
 vi.mock('@/lib/appsApi', async (importOriginal) => {
@@ -150,6 +151,28 @@ describe('AppsPage live reload and system mixer rows', () => {
     expect(pausedNotes[0]).toHaveTextContent('Turn Correction on to use them.')
     expect(screen.getByRole('slider', { name: 'Chrome level' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Add app' })).toBeDisabled()
+  })
+
+  it('pauses the Exclusions controls with the same reason while Neutrafi is out of the path', async () => {
+    vi.mocked(appsApi.getAppsState).mockResolvedValue({
+      ...state('mac', [chrome], false, 100),
+      steppedAside: true,
+      exclusions: [{ id: 'reaper', name: 'REAPER', identifier: 'com.cockos.reaper' }],
+    })
+    render(<AppsPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Exclusions' }))
+    expect(screen.getByRole('button', { name: 'Exclude' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Exclude' })).toHaveAttribute(
+      'title',
+      STEPPED_ASIDE_REASON,
+    )
+    expect(screen.getByRole('button', { name: 'Logic Pro' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Remove REAPER exclusion' })).toBeDisabled()
+    expect(
+      screen
+        .getAllByRole('note')
+        .filter((note) => /App controls are paused/.test(note.textContent ?? '')),
+    ).toHaveLength(1)
   })
 
   it('shows no stepped-aside note when Neutrafi is in the path', async () => {

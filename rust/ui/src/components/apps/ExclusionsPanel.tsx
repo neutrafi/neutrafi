@@ -12,6 +12,7 @@ import {
   type Exclusion,
   type ExclusionStatus,
 } from '@/lib/appsApi'
+import { STEPPED_ASIDE_REASON } from '@/lib/appsAccess'
 import { exclusionsNote, supportsExclusions } from '@/lib/platform'
 
 const QUICK_ADD: ReadonlyArray<{ name: string; identifier: string }> = [
@@ -56,13 +57,16 @@ export function ExclusionsPanel({
   const [pendingRemove, setPendingRemove] = useState<Exclusion | null>(null)
   const inputId = useId()
   const supported = supportsExclusions(state.platform)
+  // Stepped aside, the live tap is stopped, so exclusions cannot take effect.
+  const steppedAside = state.steppedAside === true
+  const blocked = !supported || steppedAside
   const platformNote = exclusionsNote(state.platform)
   const applied = state.capabilities ? state.capabilities.exclusionsApplied : false
   const statusOf = (app: Exclusion): ExclusionStatus =>
     app.status ?? (applied ? 'applied' : 'unsupported')
 
   const exclude = async (value: string, name?: string) => {
-    if (busy || !supported) return
+    if (busy || blocked) return
     setBusy(true)
     setError(null)
     try {
@@ -165,7 +169,8 @@ export function ExclusionsPanel({
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Remove ${app.name} exclusion`}
-                  disabled={busy}
+                  disabled={busy || steppedAside}
+                  title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
                   onClick={() => setPendingRemove(app)}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -195,7 +200,7 @@ export function ExclusionsPanel({
             className="min-w-[220px] flex-1"
             placeholder="Identifier, e.g. com.cockos.reaper"
             value={identifier}
-            disabled={!supported || busy}
+            disabled={blocked || busy}
             aria-describedby={`${inputId}-help`}
             onChange={(event) => {
               setIdentifier(event.target.value)
@@ -205,7 +210,8 @@ export function ExclusionsPanel({
           <Button
             type="submit"
             variant="secondary"
-            disabled={!supported || busy || !identifier.trim()}
+            disabled={blocked || busy || !identifier.trim()}
+            title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
             Exclude
@@ -223,7 +229,8 @@ export function ExclusionsPanel({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={busy}
+                disabled={busy || steppedAside}
+                title={steppedAside ? STEPPED_ASIDE_REASON : undefined}
                 onClick={() => void exclude(app.identifier, app.name)}
               >
                 {app.name}
