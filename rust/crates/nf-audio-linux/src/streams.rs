@@ -16,13 +16,23 @@ use std::io::Cursor;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+/// One group for both streams, as module-loopback does: the graph then
+/// schedules the sink side with the output's driver, and the session manager
+/// never links the two to each other.
+fn group() -> String {
+    format!("neutrafi-{}", std::process::id())
+}
+
 /// The Neutrafi sink: an Audio/Sink whose input the graph drives.
 pub fn capture_props() -> PropertiesBox {
+    let group = group();
     properties! {
         *keys::MEDIA_TYPE => "Audio",
         *keys::MEDIA_CLASS => "Audio/Sink",
         *keys::NODE_NAME => SINK_NODE_NAME,
         *keys::NODE_DESCRIPTION => "Neutrafi",
+        *keys::NODE_GROUP => group.as_str(),
+        *keys::NODE_LINK_GROUP => group.as_str(),
         "audio.position" => "[ FL FR ]",
     }
 }
@@ -30,8 +40,11 @@ pub fn capture_props() -> PropertiesBox {
 /// The output stream. It never reconnects or falls back on its own: the
 /// session moves it when its target goes away.
 pub fn playback_props(target: &str) -> PropertiesBox {
+    let group = group();
     properties! {
         *keys::MEDIA_TYPE => "Audio",
+        *keys::NODE_GROUP => group.as_str(),
+        *keys::NODE_LINK_GROUP => group.as_str(),
         *keys::NODE_NAME => OUTPUT_NODE_NAME,
         *keys::NODE_DESCRIPTION => "Neutrafi output",
         *keys::TARGET_OBJECT => target,
@@ -46,12 +59,19 @@ pub fn target_props(target: &str) -> PropertiesBox {
     properties! { *keys::TARGET_OBJECT => target }
 }
 
-pub fn capture_flags() -> StreamFlags {
+fn base_flags() -> StreamFlags {
     StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS
 }
 
+/// ASYNC (PipeWire 0.3.73+): the capture buffers are dequeued in the
+/// playback stream's process(), which capture's process() triggers.
+pub fn capture_flags() -> StreamFlags {
+    base_flags()
+        | StreamFlags::from_bits_retain(pipewire::sys::pw_stream_flags_PW_STREAM_FLAG_ASYNC)
+}
+
 pub fn playback_flags() -> StreamFlags {
-    capture_flags() | StreamFlags::TRIGGER
+    base_flags() | StreamFlags::TRIGGER
 }
 
 /// The serialized F32LE stereo format both streams ask for at `rate`.

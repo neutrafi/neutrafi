@@ -279,8 +279,9 @@ impl State {
                 move |new| on_stream_state(&watch, &ml, &running, Side::Playback, new),
             )?
         };
-        connect_with_format(&capture, Direction::Input, capture_flags(), rate)?;
+        // Playback first, so it is active before capture triggers it.
         self.connect_playback(&target)?;
+        connect_with_format(&capture, Direction::Input, capture_flags(), rate)?;
         Ok(Listeners {
             _capture: capture_listener,
             _playback: playback_listener,

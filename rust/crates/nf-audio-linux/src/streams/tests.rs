@@ -12,4 +12,8 @@ fn playback_flags_add_trigger_to_the_capture_flags() {
     assert!(playback_flags().contains(StreamFlags::TRIGGER));
     assert!(!capture_flags().contains(StreamFlags::TRIGGER));
     assert!(capture_flags().contains(StreamFlags::RT_PROCESS));
+    assert_eq!(
+        capture_flags().bits() & pipewire::sys::pw_stream_flags_PW_STREAM_FLAG_ASYNC,
+        pipewire::sys::pw_stream_flags_PW_STREAM_FLAG_ASYNC
+    );
 }

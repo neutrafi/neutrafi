@@ -6,9 +6,9 @@ crate compiles only on Linux (`#![cfg(target_os = "linux")]`); macOS and
 Windows builds never load libpipewire.
 
 Status: the engine, the takeover and restore contract and the tests are in
-place. Audio flow through the graph is **not verified**: the processing
-integration test is `#[ignore]`d (see [Known gap](#known-gap)). The desktop
-app does not use this crate yet; wiring it in is a separate change.
+place, and the processing test checks the corrected signal on a private
+PipeWire. Not measured on real hardware yet. The desktop app does not use
+this crate yet; wiring it in is a separate change.
 
 ## Signal path
 
@@ -141,17 +141,13 @@ Unit tests need no PipeWire. Integration tests (`tests/engine.rs`) start a
 
 Coverage: `cargo llvm-cov --workspace --summary-only`.
 
-## Known gap
+## Scheduling
 
-The processing test (`processing_applies_the_gain_to_the_live_signal`) is
-`#[ignore]`d. In the private graph the capture side never runs: the sine
-source and the `neutrafi` sink form a group with no driver, so the capture
-callback is never scheduled, and the playback stream (which waits for it)
-stays silent. Checked: a playback stream scheduled directly by the real sink's
-driver does run its process callback, so the playback side is fine. Tried and
-not working: `DRIVER` on the capture stream (with and without a trigger from
-the playback), `node.always-process`, and `node.passive`. The spec's flags are
-kept. Open question for the design: the capture stream needs a driver of its
-own, or the engine must trigger it on a clock.
-
-Until this test passes, the engine's audio path is not verified.
+Both streams carry the same `node.group` and `node.link-group`
+(`neutrafi-<pid>`), as PipeWire's module-loopback does. The group puts the
+sink side under the output device's driver, so the capture callback runs in
+the same cycle; the link group stops the session manager from linking the two
+streams to each other. Playback connects first with `TRIGGER`, capture uses
+`ASYNC` (PipeWire 0.3.73+) because its buffers are dequeued in the playback
+stream's process(). Without the group the capture side had no driver and
+never ran.

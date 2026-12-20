@@ -87,11 +87,6 @@ fn start_takes_the_default_and_links_the_output() {
     session.stop();
 }
 
-// Blocked: in the private graph nothing drives the capture group, so the
-// capture callback never runs and no audio reaches the playback stream.
-// Playback runs when the sink's driver schedules it (checked), and the
-// capture-side scheduling is unresolved. Remove the ignore once it passes.
-#[ignore = "capture group has no driver in the private graph; see crate README"]
 #[test]
 fn processing_applies_the_gain_to_the_live_signal() {
     let Some(pipe) = pipe::start() else { return };
