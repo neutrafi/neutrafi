@@ -219,3 +219,72 @@ streams to each other. Playback connects first with `TRIGGER`, capture uses
 `ASYNC` (PipeWire 0.3.73+) because its buffers are dequeued in the playback
 stream's process(). Without the group the capture side had no driver and
 never ran.
+
+## Room measurement
+
+`measurement` is the Linux backend of `nf-measure`. It exports
+`measurement::PLATFORM`, which the desktop installs with
+`nf_measure::install_platform` once at startup. The desktop does not install it
+yet; that is a separate change.
+
+- **Inputs.** Every PipeWire `Audio/Source` node, except monitors and Neutrafi's
+  own nodes. `uid` is `node.name`, `name` is `node.description`. Channels come
+  from `audio.channels`, or from the count in `audio.position` when a node
+  (a null sink, for example) reports only positions. The rate is `audio.rate`,
+  else the graph clock, else 0. `available_sample_rates` is empty: the rates a
+  node offers are not read. Transport: a `device.bus` of `usb`, `bluetooth` or
+  `pci` maps to USB, Bluetooth or built-in; a `device.api` of `bluez5` is
+  Bluetooth; a `node.virtual` node is virtual; anything else is unknown.
+- **Default output.** The default sink's `node.name`. While the default is
+  Neutrafi's own sink, the device the live engine plays to. The engine
+  publishes that target in `publish`, and it is cleared when the engine stops.
+  With no live target, the call fails with a message.
+- **Permission.** Always `Authorized`. A normal app needs no microphone prompt
+  on Linux. Under Flatpak, access goes through the device portal. This crate
+  does not run that flow and does not detect a refusal, so a refused source may
+  simply be missing from the list. Not tested under Flatpak.
+- **Capture and playback.** One PipeWire thread per measurement. It holds a
+  playback stream on the output and a capture stream on the input, both at the
+  plan's rate, both `target.object` on the named node with
+  `node.dont-reconnect` and `node.dont-fallback`. Both ask for F32 with one
+  channel per device channel, without remixing. The capture stream starts
+  first, so the sweep is never played before recording has begun. Callbacks use
+  no allocation, lock, log or panic; the capture callback only copies into the
+  `CaptureSink`.
+- **Start, cancel, failure.** Streams must come up within 5 s. A cancel stops the
+  streams and joins the thread. A stream error, including a device removed
+  during the capture, fails the measurement with the PipeWire message. A capture
+  that runs past its length plus 5 s fails with a timeout.
+- **Playback clock.** `start_host_time_ns` is the PipeWire monotonic clock
+  (`CLOCK_MONOTONIC`, nanoseconds) at the first callback. It is not Mach time.
+  The survey ingest locates the sweep by peak picking and does not compare it.
+- **Not supported.** Looping plans (the click train) return `Unsupported`.
+- **Start alignment.** The capture stream starts first, then the playback
+  stream. They run on their own drivers, so the sweep lands one or two quanta
+  later or earlier relative to the capture start from run to run. Nothing here
+  ties the two streams to one cycle.
+- **Clock drift.** Input and output on different devices run on different
+  clocks. This crate does not correct drift, and it does not measure it on
+  hardware. The `measure.no_drift_reference` warning is unchanged. The private
+  graph test uses one clock, so it shows delay and level but not drift.
+
+### Tests
+
+`tests/measure_devices.rs` and `tests/measure_session.rs` run on the private
+PipeWire of the test harness. `pw-loopback` makes a virtual source
+(`fake-mic`) that carries the `fake-speakers` output, so a full
+`MeasurementSession` records its own sweep. The session test checks:
+
+- the direct sound arrives 21 or 43 ms (one or two 1024-frame quanta) after the
+  pre-roll on this graph, within 0 to 200 ms. It moves by whole quanta between
+  runs because the playback and capture streams start on their own drivers.
+  The analysis finds the direct sound in the data, so the impulse response is
+  still right, but the delay is not a fixed latency;
+- the recorded peak is the played -20 dBFS within 1 dB, and the impulse
+  response peak is -20 dB, which is the played level through a unity path;
+- cancel, a missing input, a channel the device lacks, a device removed during
+  the capture, a missing output and a looping plan give the right errors, and
+  no `neutrafi-measure*` node is left behind.
+
+These tests show the Linux path works on a private graph. They do not show
+latency, level or deadlines on real hardware. Not verified on hardware.

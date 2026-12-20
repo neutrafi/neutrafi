@@ -3,7 +3,7 @@
 Platform-neutral room-measurement core for Neutrafi. It has no Core Audio code,
 builds on every OS and runs its tests without hardware. A platform backend
 supplies the device I/O through [`Platform`](#platform-hooks). The macOS backend
-is in `nf-audio-macos`.
+is in `nf-audio-macos`; the Linux backend is in `nf-audio-linux`.
 
 ## What is here
 
@@ -27,6 +27,14 @@ is in `nf-audio-macos`.
   the Objective-C shim calls are in `nf-audio-macos`.
 - `results.rs`, `types.rs`, `config.rs`: result, error and configuration types.
 - `fake.rs`: test backends, compiled for tests only.
+
+## Platforms
+
+| Platform | Backend | Status |
+| --- | --- | --- |
+| macOS 14.2+ | `nf-audio-macos::PLATFORM` (Core Audio) | Shipping in the desktop. |
+| Linux | `nf-audio-linux::measurement::PLATFORM` (PipeWire) | Tested on a private PipeWire; not verified on hardware. The desktop does not install it yet. |
+| Other | none | Every query answers `Unsupported`, and `permission_status` answers `Unknown`. |
 
 ## Platform hooks
 
@@ -77,3 +85,5 @@ CARGO_HOME=/tmp/nf-cargo cargo test -p nf-measure
 
 No hardware is needed. The Core Audio backend tests, and the hardware checks
 that need a microphone or a loopback device, are in `nf-audio-macos`.
+The PipeWire backend tests run on a private PipeWire and are in
+`nf-audio-linux`.
