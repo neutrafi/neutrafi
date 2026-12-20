@@ -23,6 +23,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor + Core Audio measurement backend |
 | `crates/nf-measure` | Platform-neutral room-measurement core: sessions, capture, sweep playback and analysis hand-off |
 | `crates/nf-live` | Platform-neutral live audio chain (`LiveChain`): Correction, headroom, EQ, Check, safety limiter and software volume; no Tauri or desktop state |
+| `crates/nf-audio-linux` | Live Linux PipeWire backend: takes over the default output, restores it, Rust EQ processor |
 
 ## Quick start
 
