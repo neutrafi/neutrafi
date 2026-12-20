@@ -55,6 +55,9 @@ pub use limiter::*;
 
 /// EQ layout crossfade length, matching the correction bypass ramp.
 const EQ_CROSSFADE_MS: f32 = 10.0;
+/// Length of the dry/wet crossfade when the process switch turns the chain on
+/// or off.
+const PROCESS_FADE_MS: f32 = 10.0;
 
 pub struct LiveChain {
     correction: CorrectionStage,
@@ -80,6 +83,10 @@ pub struct LiveChain {
     clip_blocks: Arc<AtomicU32>,
     /// False passes the input through unchanged. Shared with the publisher.
     process_enabled: Arc<AtomicBool>,
+    /// Share of the chain in the output: 1.0 processed, 0.0 dry input.
+    process_mix: f32,
+    /// Change of `process_mix` per frame during a switch fade.
+    process_step: f32,
 }
 
 /// True when any sample is at or past 0 dBFS, the level the output clips at.
@@ -114,6 +121,8 @@ impl LiveChain {
             ),
             clip_blocks: runtime.clip_blocks,
             process_enabled: Arc::new(AtomicBool::new(true)),
+            process_mix: 1.0,
+            process_step: 1.0,
         };
         chain
             .correction
@@ -133,6 +142,9 @@ impl LiveChain {
         }
         self.eq_previous = None;
         self.eq_mix = 1.0;
+        let on = self.process_enabled.load(Ordering::Relaxed);
+        self.process_mix = if on { 1.0 } else { 0.0 };
+        self.process_step = 1.0 / (sample_rate as f32 * PROCESS_FADE_MS / 1_000.0).max(1.0);
         // Tell the control side the real rate so its next publish matches.
         self.live_rate.store(rate, Ordering::Release);
         self.adopt_published();
@@ -188,16 +200,56 @@ impl LiveChain {
         Arc::clone(&self.process_enabled)
     }
 
+    /// Clear the filter and limiter memory and snap the headroom, so the chain
+    /// restarts as a fresh one does. Real-time safe.
+    fn reset_memory(&mut self) {
+        self.correction.reset();
+        self.eq.reset_state();
+        self.eq_mix = 1.0;
+        self.limiter.reset();
+        self.check.reset();
+        self.adopt_published();
+        self.correction
+            .snap_headroom(self.headroom.active_db, self.headroom.bypass_db);
+    }
+
+    /// The process switch: while on, the output is the chain; while off, the
+    /// dry input. Each change crossfades linearly over `PROCESS_FADE_MS`. The
+    /// chain is idle while fully dry, and turning it on clears its memory
+    /// before the fade-in, so no stale state is heard. Real-time safe.
+    pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
+        let count = frames * 2;
+        let on = self.process_enabled.load(Ordering::Relaxed);
+        if self.process_mix == 0.0 {
+            if !on {
+                output[..count].copy_from_slice(&input[..count]);
+                return;
+            }
+            self.reset_memory();
+        }
+        self.process_wet(input, output, frames);
+        let target = if on { 1.0 } else { 0.0 };
+        let mut mix = self.process_mix;
+        let (wet, _) = output[..count].as_chunks_mut::<2>();
+        let (dry, _) = input[..count].as_chunks::<2>();
+        for (wet, dry) in wet.iter_mut().zip(dry) {
+            mix = gain::approach(mix, target, self.process_step);
+            if mix <= 0.0 {
+                *wet = *dry;
+            } else if mix < 1.0 {
+                for channel in 0..2 {
+                    wet[channel] = dry[channel] + mix * (wet[channel] - dry[channel]);
+                }
+            }
+        }
+        self.process_mix = mix;
+    }
+
     /// Apps -> Correction (with per-branch headroom) -> EQ -> Check ->
     /// limiter -> software volume -> output. An oversized scratch fails open,
     /// passing through the limiter and software volume. Either way the output
     /// is metered for clipping.
-    pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
-        if !self.process_enabled.load(Ordering::Relaxed) {
-            let count = frames * 2;
-            output[..count].copy_from_slice(&input[..count]);
-            return;
-        }
+    fn process_wet(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
         let ceiling_dbfs = f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed));
         self.limiter.set_ceiling_dbfs(ceiling_dbfs);
         let count = frames * 2;

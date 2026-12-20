@@ -134,8 +134,7 @@ pub(super) fn publishing_reaches_the_running_chain_after_the_crossfade() {
     publisher.publish(&params_b).expect("publish");
     let (mut fresh, _) = prepared(&params_b, RATE);
 
-    // The correction, EQ and headroom fades last 10 ms; the EQ filter memory
-    // matches a fresh chain from about 17 ms, so the check starts at 20 ms.
+    // The fades last 10 ms; EQ filter memory matches a fresh chain from ~17 ms, so 20 ms.
     let tail = noise(RATE as usize / 2, 2);
     let from_running = run(&mut running, &tail);
     let from_fresh = run(&mut fresh, &tail);

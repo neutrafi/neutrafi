@@ -146,6 +146,13 @@ impl CheckStage {
         self.wet = if self.engine.is_some() { 1.0 } else { 0.0 };
     }
 
+    /// Clear the emulation's filter memory, keeping its engine. Real-time safe.
+    pub fn reset(&mut self) {
+        if let Some(engine) = self.engine.as_deref_mut() {
+            engine.reset_state();
+        }
+    }
+
     /// Process interleaved stereo in place. Real-time safe.
     pub fn process(&mut self, samples: &mut [f32]) {
         let packet = self.consumer.read();

@@ -139,14 +139,19 @@ impl TruePeakLimiter {
         }
         self.lookahead = limiter_lookahead_samples(rate);
         self.effective_lookahead = self.lookahead - LIMITER_DETECT_HALF;
-        self.delay = [[0.0; LIMITER_RING_LEN]; 2];
-        self.pos = 0;
-        self.gain = 1.0;
+        self.reset();
         self.release = if sample_rate.is_finite() && sample_rate > 0.0 {
             1.0 - (-1.0 / (0.1 * sample_rate as f32)).exp()
         } else {
             0.0
         };
+    }
+
+    /// Clear the delay line, gain and frame memory. Real-time safe.
+    pub fn reset(&mut self) {
+        self.delay = [[0.0; LIMITER_RING_LEN]; 2];
+        self.pos = 0;
+        self.gain = 1.0;
         self.frame = 0;
         self.required = [1.0; LIMITER_RING_LEN];
         self.limit_until = 0;

@@ -100,6 +100,15 @@ impl EqEngine {
     /// moves pointers only and never allocates, so this is real-time safe.
     /// Returns whether the state was adopted; on `false` the new engine keeps
     /// its zeroed state (a reset).
+    /// Clear the filter memory and the clip count, keeping the coefficients.
+    /// Real-time safe.
+    pub fn reset_state(&mut self) {
+        for stage in &mut self.stages {
+            stage.states.fill(BiquadState::default());
+        }
+        self.clipped_samples = 0;
+    }
+
     pub fn adopt_state_from(&mut self, old: &mut EqEngine) -> bool {
         if self.sample_rate != old.sample_rate
             || self.channels != old.channels
