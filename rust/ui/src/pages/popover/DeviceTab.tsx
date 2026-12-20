@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
 import {
+  getOutputFormat,
   getOutputsState,
   selectOutput,
   subscribeDeviceChanges,
@@ -16,14 +17,19 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The live format in words, e.g. "48 kHz · buffer 256 frames (5.3 ms)"; empty parts are left out. */
+/**
+ * The live format in words, e.g. "48 kHz · 24-bit · buffer 256 frames (5.3 ms)".
+ * Empty parts, including an unknown bit depth, are left out.
+ */
 export function formatLine(
   rate: number | null,
   frames: number | null,
   liveRate: number | null,
+  bitDepth: number | null = null,
 ): string {
   const parts: string[] = []
   if (rate) parts.push(`${rate / 1000} kHz`)
+  if (bitDepth) parts.push(`${bitDepth}-bit`)
   if (frames) {
     const ms = liveRate ? ` (${((frames / liveRate) * 1000).toFixed(1)} ms)` : ''
     parts.push(`buffer ${frames} frames${ms}`)
@@ -40,6 +46,30 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
   const [state, setState] = useState<OutputsState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  // The bit depth follows the rate, so it is read again when the rate changes.
+  // Keyed by output and rate: a result for an earlier key is never shown.
+  const [read, setRead] = useState<{ key: string; bitDepth: number | null } | null>(null)
+  const activeId = state?.activeOutputId ?? null
+  const activeRate = state?.devices.find((device) => device.id === activeId)?.sampleRate ?? null
+  const readKey = `${activeId}|${activeRate}`
+  const bitDepth = read?.key === readKey ? read.bitDepth : null
+
+  useEffect(() => {
+    if (!activeId) return
+    const key = `${activeId}|${activeRate}`
+    let cancelled = false
+    getOutputFormat(activeId).then(
+      (format) => {
+        if (!cancelled) setRead({ key, bitDepth: format.bitDepth })
+      },
+      () => {
+        if (!cancelled) setRead({ key, bitDepth: null })
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [activeId, activeRate])
 
   useEffect(() => {
     let cancelled = false
@@ -147,7 +177,7 @@ export function DeviceTab({ audio }: { audio: AudioStatus }) {
 
       <div className="flex items-center justify-between gap-3">
         <p data-testid="device-format" className="min-w-0 truncate text-[12px] leading-4">
-          {formatLine(rate, frames, liveRate)}
+          {formatLine(rate, frames, liveRate, bitDepth)}
         </p>
         <Button
           type="button"

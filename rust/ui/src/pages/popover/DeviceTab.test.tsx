@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getOutputsState, resetOutputsMock } from '@/lib/outputsApi'
+import { getOutputFormat, getOutputsState, resetOutputsMock } from '@/lib/outputsApi'
 import { openMain } from '@/popover/trayApi'
 import type { AudioStatus } from '@/types'
 import { DeviceTab, formatLine } from './DeviceTab'
@@ -44,5 +44,24 @@ describe('Device tab', () => {
     expect(formatLine(44100, null, null)).toBe('44.1 kHz')
     expect(formatLine(null, 256, null)).toBe('buffer 256 frames')
     expect(formatLine(null, null, null)).toBe('Format not reported yet')
+  })
+
+  it('names the bit depth next to the rate, and leaves it out when unknown', () => {
+    expect(formatLine(48000, 256, 48000, 24)).toBe('48 kHz · 24-bit · buffer 256 frames (5.3 ms)')
+    expect(formatLine(48000, null, null, null)).toBe('48 kHz')
+    expect(formatLine(null, null, null, 16)).toBe('16-bit')
+  })
+
+  it('reads the bit depth of the active output', async () => {
+    render(<DeviceTab audio={stopped} />)
+    const state = await getOutputsState()
+    const format = await getOutputFormat(state.activeOutputId ?? '')
+    const expected = formatLine(
+      state.devices.find((device) => device.id === state.activeOutputId)?.sampleRate ?? null,
+      null,
+      null,
+      format.bitDepth,
+    )
+    await waitFor(() => expect(screen.getByTestId('device-format')).toHaveTextContent(expected))
   })
 })
