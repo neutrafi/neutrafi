@@ -195,12 +195,12 @@ pub(super) fn profile_limiter_ceiling_reaches_the_session_runtime() {
     let mut control = CorrectionControl::default();
     assert_eq!(
         control.limiter_ceiling_dbfs(),
-        crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        nf_live::DEFAULT_LIMITER_CEILING_DBFS
     );
     let runtime = control.prepare_session(48_000).expect("session");
     assert_eq!(
         f32::from_bits(runtime.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
-        crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        nf_live::DEFAULT_LIMITER_CEILING_DBFS
     );
     control.clear_session();
 
@@ -225,7 +225,7 @@ pub(super) fn profile_limiter_ceiling_reaches_the_session_runtime() {
     control.apply_profile(&profile).expect("apply");
     assert_eq!(
         control.limiter_ceiling_dbfs(),
-        crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS
+        nf_live::DEFAULT_LIMITER_CEILING_DBFS
     );
     profile.safety.limiter_ceiling_dbfs = 2.0;
     control.apply_profile(&profile).expect("apply");

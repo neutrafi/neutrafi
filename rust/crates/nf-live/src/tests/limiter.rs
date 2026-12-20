@@ -1,4 +1,7 @@
 use super::*;
+use crate::test_alloc::assert_no_alloc;
+
+const RATE: u32 = 44_100;
 
 pub(super) fn oversampled_peak_4x(signal: &[f32]) -> f32 {
     let frames = signal.len() / 2;
@@ -28,45 +31,6 @@ pub(super) fn limiter_ceiling_clamps_and_falls_back() {
     assert_eq!(sanitize_limiter_ceiling_dbfs(f32::INFINITY), -0.3);
     assert_eq!(limiter_ceiling_gain(0.0), 1.0);
     assert!((limiter_ceiling_gain(-0.3) - 0.966_051).abs() < 1e-6);
-}
-
-#[test]
-pub(super) fn live_chain_limiter_follows_the_shared_ceiling() {
-    let mut control = CorrectionControl::default();
-    let ceiling = control.limiter_ceiling_flag();
-    let runtime = control.prepare_session(RATE).expect("session");
-    let mut chain = LiveChain::new(runtime);
-    chain.prepare(f64::from(RATE), 512);
-    assert_eq!(
-        f32::from_bits(ceiling.load(Ordering::Relaxed)),
-        DEFAULT_LIMITER_CEILING_DBFS
-    );
-    ceiling.store((-6.0_f32).to_bits(), Ordering::Relaxed);
-    let mut output = vec![0.0_f32; 1024];
-    for _ in 0..4 {
-        chain.process(&vec![1.0_f32; 1024], &mut output, 512);
-    }
-    let limit = limiter_ceiling_gain(-6.0);
-    assert!(output
-        .iter()
-        .all(|sample| sample.is_finite() && sample.abs() <= limit + 1e-6));
-    assert!(output.iter().any(|sample| sample.abs() > limit * 0.9));
-}
-
-#[test]
-pub(super) fn latency_reports_correction_delay_and_limiter_lookahead() {
-    assert_eq!(chain_latency_samples(44_100.0, 0), 66);
-    assert_eq!(chain_latency_samples(44_100.0, 24), 24 + 66);
-    assert_eq!(chain_latency_samples(48_000.0, 0), 72);
-    assert_eq!(chain_latency_samples(48_000.0, 24), 24 + 72);
-
-    let (mut control, mut chain) = setup(GlobalEq::default());
-    assert_eq!(chain.latency_samples(), 66);
-    control.set_channel_delay([1.0, 0.0]).expect("delay");
-    let input = vec![0.0_f32; 1024];
-    let mut output = vec![0.0_f32; 1024];
-    chain.process(&input, &mut output, 512);
-    assert_eq!(chain.latency_samples(), 24 + 66);
 }
 
 #[test]
@@ -291,4 +255,37 @@ pub(super) fn limiter_turns_non_finite_samples_into_silence() {
     limiter.process(&mut tail);
     assert!(input.iter().all(|sample| *sample == 0.0));
     assert!(tail.iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+pub(super) fn true_peak_limiter_process_does_not_allocate_or_free() {
+    let mut limiter = TruePeakLimiter::new(f64::from(RATE));
+    limiter.set_ceiling_dbfs(-3.0);
+    let ceiling = limiter_ceiling_gain(-3.0);
+    let mut warm = vec![2.0_f32; 1024];
+    for _ in 0..2 {
+        limiter.process(&mut warm);
+    }
+    let mut blocks: Vec<Vec<f32>> = (0..4)
+        .map(|block| {
+            let mut samples = vec![0.0_f32; 1024];
+            for frame in 0..512 {
+                let index = block * 512 + frame;
+                let t = index as f32 / RATE as f32;
+                samples[frame * 2] = 2.0 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
+                samples[frame * 2 + 1] = 2.0 * (2.0 * std::f32::consts::PI * 1499.0 * t).sin();
+            }
+            samples
+        })
+        .collect();
+    assert_no_alloc(|| {
+        for block in &mut blocks {
+            limiter.process(block);
+        }
+    });
+    assert!(limiter.gain < 1.0);
+    assert!(blocks
+        .iter()
+        .flatten()
+        .all(|sample| { sample.is_finite() && sample.abs() <= ceiling + 1e-5 }));
 }

@@ -22,6 +22,7 @@ configuration surface, the **Profile document**, Neutrafi's authored
 | `apps/desktop` | `neutrafi` desktop GUI and CLI (Tauri 2 shell; React 19 + TypeScript + Vite + Tailwind/shadcn UI in `ui/`) |
 | `crates/nf-audio-macos` | Live macOS tap/aggregate backend + Rust EQ processor + Core Audio measurement backend |
 | `crates/nf-measure` | Platform-neutral room-measurement core: sessions, capture, sweep playback and analysis hand-off |
+| `crates/nf-live` | Platform-neutral live audio chain (`LiveChain`): Correction, headroom, EQ, Check, safety limiter and software volume; no Tauri or desktop state |
 
 ## Quick start
 

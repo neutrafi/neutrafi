@@ -2,7 +2,7 @@
 //!
 //! The Check tab's listening overrides (mono, solo, a level offset and a
 //! playback-device emulation) play in their own stage after EQ and before
-//! the safety clip (`live_chain::CheckStage`):
+//! the safety clip (`nf_live::CheckStage`):
 //!
 //! ```text
 //! check_get    -> current override and whether a live session plays it
@@ -33,6 +33,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use tauri::{AppHandle, Emitter, Listener, Manager, State, Window, WindowEvent};
+
+pub use nf_live::CheckPacket;
 
 /// Tauri event emitted after every Check change.
 pub const CHECK_EVENT: &str = "check://changed";
@@ -109,35 +111,6 @@ pub struct CheckSnapshot {
     pub live: bool,
     /// Automatic level match applied to the emulation, in dB (0 without one).
     pub match_db: f32,
-}
-
-/// What the audio thread adopts, as one unit.
-#[derive(Clone)]
-pub struct CheckPacket {
-    /// Identity of the emulation; bumps whenever `engine` changes.
-    pub seq: u64,
-    /// The emulation filters at the session rate, or none.
-    pub engine: Option<Box<EqEngine>>,
-    /// `out_l = m[0] l + m[1] r`, `out_r = m[2] l + m[3] r`.
-    pub matrix: [f32; 4],
-    /// Linear gain after the filters: offset, level match and the engine's
-    /// own headroom given back.
-    pub gain: f32,
-}
-
-impl CheckPacket {
-    pub const IDENTITY: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
-}
-
-impl Default for CheckPacket {
-    fn default() -> Self {
-        Self {
-            seq: 0,
-            engine: None,
-            matrix: Self::IDENTITY,
-            gain: 1.0,
-        }
-    }
 }
 
 /// A Neutrafi-authored parametric approximation of a playback system. These

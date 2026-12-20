@@ -1,7 +1,7 @@
-use super::{
-    AppHandle, Arc, AtomicBool, AtomicU32, ChainHeadroom, CheckPacket, Consumer, CorrectionBank,
-    CorrectionSettings, CorrectionStage, Emitter, EqEngine, Serialize,
-};
+use super::{AppHandle, CorrectionSettings, Emitter, Serialize};
+
+/// The hand-off types live in `nf-live`; the desktop keeps their old paths.
+pub use nf_live::{CorrectionRuntime, EqPacket};
 
 /// Tauri event emitted whenever the live Correction stage changes.
 ///
@@ -15,48 +15,6 @@ pub fn emit_correction(app: &AppHandle, snapshot: &CorrectionSnapshot) {
     let _ = app.emit(CORRECTION_EVENT, snapshot);
     crate::tray::sync(app, snapshot);
     crate::bit_perfect::sync(app);
-}
-
-/// Audio-thread handles created by [`CorrectionControl::prepare_session`].
-pub struct CorrectionRuntime {
-    pub stage: CorrectionStage,
-    pub consumer: Consumer<CorrectionBank>,
-    pub bypassed: Arc<AtomicBool>,
-    /// The EQ engine at the session rate, owned by the audio thread.
-    pub eq: Box<EqEngine>,
-    /// Whole-chain headroom of both branches that goes with `EQ`.
-    pub headroom: ChainHeadroom,
-    /// Later EQ and headroom updates, adopted together.
-    pub eq_consumer: Consumer<EqPacket>,
-    /// The audio thread stores its actual sample rate here in `prepare`.
-    pub live_rate: Arc<AtomicU32>,
-    /// Software volume level shared with the control side.
-    pub software_volume: Arc<AtomicU32>,
-    /// Software mute shared with the control side.
-    pub software_muted: Arc<AtomicBool>,
-    /// Whether the active output owns its volume, shared with the control side.
-    pub hardware_volume: Arc<AtomicBool>,
-    /// Whether the active output owns its mute, shared with the control side.
-    pub hardware_mute: Arc<AtomicBool>,
-    /// Active profile limiter ceiling in dBFS as f32 bits.
-    pub limiter_ceiling_dbfs: Arc<AtomicU32>,
-    /// Bumped once per output block with a sample at or past 0 dBFS.
-    pub clip_blocks: Arc<AtomicU32>,
-    /// Check-stage packets (mix, gain, emulation), adopted after the EQ.
-    pub check: Consumer<CheckPacket>,
-}
-
-/// An EQ engine and the whole-chain headroom of both branches computed for it,
-/// published as one unit so the audio thread can never apply one without the
-/// other.
-///
-/// `engine` is `None` only in the initial buffer contents and when the engine
-/// could not be built (the audio thread then keeps what it has).
-#[derive(Clone)]
-pub struct EqPacket {
-    pub seq: u64,
-    pub engine: Option<Box<EqEngine>>,
-    pub headroom: ChainHeadroom,
 }
 
 /// UI/diagnostics view of the Correction stage.

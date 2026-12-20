@@ -1,6 +1,6 @@
 use super::{capture_store, Arc, CorrectionControl, GlobalEq, Mutex};
 #[cfg(target_os = "macos")]
-use crate::{correction_commands, live_chain};
+use crate::correction_commands;
 #[cfg(target_os = "macos")]
 use nf_audio_macos::{MacAudioSession, StereoProcessor};
 
@@ -28,14 +28,14 @@ impl Default for AppState {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) struct LiveEqProcessor(live_chain::LiveChain);
+pub(crate) struct LiveEqProcessor(nf_live::LiveChain);
 
 #[cfg(target_os = "macos")]
 impl LiveEqProcessor {
     /// The EQ comes from the runtime, which the control side built from its
     /// current EQ at the session rate.
     pub(super) fn new(runtime: correction_commands::CorrectionRuntime) -> Self {
-        Self(live_chain::LiveChain::new(runtime))
+        Self(nf_live::LiveChain::new(runtime))
     }
 }
 

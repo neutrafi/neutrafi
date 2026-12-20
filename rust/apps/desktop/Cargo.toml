@@ -24,6 +24,7 @@ nf-eq.workspace = true
 nf-apo.workspace = true
 nf-profile.workspace = true
 nf-correction.workspace = true
+nf-live.workspace = true
 nf-target.workspace = true
 nf-headphone.workspace = true
 nf-room.workspace = true

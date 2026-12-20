@@ -62,7 +62,7 @@ impl Default for CorrectionControl {
         Self {
             software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             limiter_ceiling_dbfs: Arc::new(AtomicU32::new(
-                crate::live_chain::DEFAULT_LIMITER_CEILING_DBFS.to_bits(),
+                nf_live::DEFAULT_LIMITER_CEILING_DBFS.to_bits(),
             )),
             software_muted: Arc::new(AtomicBool::new(false)),
             hardware_volume: Arc::new(AtomicBool::new(false)),
@@ -522,8 +522,7 @@ impl CorrectionControl {
         self.settings = settings;
         self.bank = bank;
         self.auto_headroom = profile.safety.auto_gain;
-        let ceiling =
-            crate::live_chain::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
+        let ceiling = nf_live::sanitize_limiter_ceiling_dbfs(profile.safety.limiter_ceiling_dbfs);
         self.limiter_ceiling_dbfs
             .store(ceiling.to_bits(), Ordering::Relaxed);
         self.publish();

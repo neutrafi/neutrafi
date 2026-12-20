@@ -30,8 +30,6 @@
 //! relaxed atomic add). App boosts above input full scale do not count. The tray
 //! polls it and latches the Clip state on the control side.
 
-use crate::check_commands::CheckPacket;
-use crate::correction_commands::{CorrectionRuntime, EqPacket};
 use nf_correction::{ChainHeadroom, Consumer, CorrectionBank, CorrectionStage};
 use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -39,6 +37,9 @@ use std::sync::Arc;
 
 mod gain;
 pub use gain::*;
+
+mod handoff;
+pub use handoff::{CheckPacket, CorrectionRuntime, EqPacket};
 
 mod limiter;
 pub use limiter::*;
@@ -71,7 +72,7 @@ pub struct LiveChain {
 }
 
 /// True when any sample is at or past 0 dBFS, the level the output clips at.
-fn reaches_full_scale(samples: &[f32]) -> bool {
+pub fn reaches_full_scale(samples: &[f32]) -> bool {
     samples.iter().any(|sample| sample.abs() >= 1.0)
 }
 
@@ -244,9 +245,53 @@ impl LiveChain {
 
     /// Total latency of the live chain: the active correction bank's latency
     /// plus the limiter lookahead.
-    #[cfg(test)]
     pub fn latency_samples(&self) -> usize {
         self.correction.bank().latency_samples() + self.limiter.lookahead_samples()
+    }
+
+    /// Read-only views of the chain state. The desktop wiring tests check the
+    /// control-side hand-off through these; the audio thread never uses them.
+    pub fn correction(&self) -> &CorrectionStage {
+        &self.correction
+    }
+
+    pub fn eq(&self) -> &EqEngine {
+        self.eq.as_ref()
+    }
+
+    pub fn eq_mix(&self) -> f32 {
+        self.eq_mix
+    }
+
+    /// True while the engine the last EQ change replaced is still parked.
+    pub fn eq_parked(&self) -> bool {
+        self.eq_previous.is_some()
+    }
+
+    pub fn headroom(&self) -> ChainHeadroom {
+        self.headroom
+    }
+
+    pub fn seen_seq(&self) -> u64 {
+        self.seen_seq
+    }
+
+    pub fn scratch_len(&self) -> usize {
+        self.scratch.len()
+    }
+
+    pub fn limiter_gain(&self) -> f32 {
+        self.limiter.gain
+    }
+
+    pub fn check(&self) -> &CheckStage {
+        &self.check
+    }
+
+    /// True while the EQ hand-off slot holds an engine for the control side
+    /// to take back.
+    pub fn handback_slot_holds_engine(&mut self) -> bool {
+        self.eq_consumer.read().engine.is_some()
     }
 
     /// Count one overshooting block. Real-time safe: one relaxed atomic add.
@@ -258,7 +303,7 @@ impl LiveChain {
 }
 
 #[cfg(test)]
-mod tests;
+mod test_alloc;
 
 #[cfg(test)]
-mod software_volume_tests;
+mod tests;

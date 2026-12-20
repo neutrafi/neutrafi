@@ -2936,6 +2936,7 @@ dependencies = [
  "nf-devices",
  "nf-eq",
  "nf-headphone",
+ "nf-live",
  "nf-measure",
  "nf-plugin",
  "nf-profile",
@@ -3068,6 +3069,15 @@ dependencies = [
  "serde",
  "sha2",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "nf-live"
+version = "0.1.0"
+dependencies = [
+ "nf-correction",
+ "nf-eq",
+ "nf-test-support",
 ]
 
 [[package]]

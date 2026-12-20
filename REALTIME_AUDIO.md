@@ -1,6 +1,6 @@
 # Realtime audio contract
 
-This applies to every audio callback in the repository: the macOS IOProc in `nf-audio-macos` and the plugin `process()` in `nf-plugin`.
+This applies to every audio callback in the repository: the macOS IOProc in `nf-audio-macos`, the plugin `process()` in `nf-plugin`, and the live chain in `nf-live` that the macOS IOProc drives through the desktop's processor.
 
 The callback may read and write sample buffers, run precomputed filters, ramp gains, read atomics and update atomic counters. It must not allocate or free, create vectors or strings, log, print, access preferences or files, use the network, take locks, block on channels, sleep, or call UI code.
 

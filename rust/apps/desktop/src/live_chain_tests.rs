@@ -1,8 +1,16 @@
-use super::*;
+//! Wiring tests for the live chain: each drives it through `CorrectionControl`,
+//! the control side that publishes EQ, Correction and Check changes. The pure
+//! chain tests live with the chain in `nf-live`.
+
 use crate::correction_commands::CorrectionControl;
 use crate::test_alloc::assert_no_alloc;
-use nf_correction::{CorrectionSettings, CorrectionSource};
+use nf_correction::{ChainHeadroom, CorrectionSettings, CorrectionSource};
 use nf_eq::{Channel, FilterKind, GlobalEq, ParametricBand};
+use nf_live::{
+    chain_latency_samples, limiter_ceiling_gain, reaches_full_scale, LiveChain,
+    DEFAULT_LIMITER_CEILING_DBFS,
+};
+use std::sync::atomic::Ordering;
 
 pub(super) const RATE: u32 = 44_100;
 
@@ -34,7 +42,7 @@ pub(crate) fn setup(eq: GlobalEq) -> (CorrectionControl, LiveChain) {
 pub(super) fn sine_block(chain: &mut LiveChain, index: usize) -> f32 {
     let mut input = vec![0.0_f32; 1024];
     for frame in 0..512 {
-        let t = (index * 512 + frame) as f32 / chain.eq.sample_rate();
+        let t = (index * 512 + frame) as f32 / chain.eq().sample_rate();
         let v = 0.1 * (2.0 * std::f32::consts::PI * 1_000.0 * t).sin();
         input[frame * 2] = v;
         input[frame * 2 + 1] = v;
@@ -56,7 +64,7 @@ pub(crate) fn db(ratio: f32) -> f32 {
 mod chain;
 
 pub(super) fn render_step(chain: &mut LiveChain, frame: &mut usize) -> f32 {
-    let rate = chain.eq.sample_rate();
+    let rate = chain.eq().sample_rate();
     let mut input = vec![0.0_f32; 1_024];
     for index in 0..512 {
         let t = (*frame + index) as f32 / rate;

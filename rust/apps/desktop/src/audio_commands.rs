@@ -4,7 +4,7 @@ use crate::app_state::LiveEqProcessor;
 #[cfg(target_os = "macos")]
 use crate::eq_commands::current_settings;
 #[cfg(target_os = "macos")]
-use crate::{live_chain, tray};
+use crate::tray;
 #[cfg(target_os = "macos")]
 use nf_audio_macos::MacAudioSession;
 
@@ -41,7 +41,7 @@ pub(super) fn mac_audio_status(state: &AppState) -> Result<AudioStatus, CommandE
         Some(session) => {
             let info = session.info();
             let latency_samples =
-                live_chain::chain_latency_samples(info.sample_rate, correction_latency_samples);
+                nf_live::chain_latency_samples(info.sample_rate, correction_latency_samples);
             let latency_ms = if info.sample_rate > 0.0 {
                 latency_samples as f32 / info.sample_rate as f32 * 1_000.0
             } else {

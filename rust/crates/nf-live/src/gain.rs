@@ -101,6 +101,16 @@ pub struct CheckStage {
 impl CheckStage {
     pub const RAMP_MS: f32 = 15.0;
 
+    /// The emulation filters at the session rate, while one is playing.
+    pub fn engine(&self) -> Option<&EqEngine> {
+        self.engine.as_deref()
+    }
+
+    /// Share of the emulated signal in the output, 0..=1.
+    pub fn wet(&self) -> f32 {
+        self.wet
+    }
+
     pub fn new(consumer: Consumer<CheckPacket>) -> Self {
         Self {
             consumer,

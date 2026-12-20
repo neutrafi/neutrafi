@@ -6,6 +6,7 @@ members = [
     "crates/nf-target",
     "crates/nf-profile",
     "crates/nf-correction",
+    "crates/nf-live",
     "crates/nf-headphone",
     "crates/nf-remote-proto",
     "crates/nf-remote-server",
@@ -51,6 +52,7 @@ nf-apo = { path = "crates/nf-apo" }
 nf-target = { path = "crates/nf-target" }
 nf-profile = { path = "crates/nf-profile" }
 nf-correction = { path = "crates/nf-correction" }
+nf-live = { path = "crates/nf-live" }
 nf-headphone = { path = "crates/nf-headphone" }
 nf-room = { path = "crates/nf-room" }
 nf-test-support = { path = "crates/nf-test-support" }

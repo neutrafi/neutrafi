@@ -53,7 +53,7 @@ pub(super) fn live_chain_steady_state_does_not_allocate_or_free() {
             chain.process(block, &mut output, 512);
         }
     });
-    assert!(chain.limiter.gain < 1.0, "burst should drive the limiter");
+    assert!(chain.limiter_gain() < 1.0, "burst should drive the limiter");
     assert!(output.iter().all(|sample| sample.is_finite()));
 }
 
@@ -61,7 +61,7 @@ pub(super) fn live_chain_steady_state_does_not_allocate_or_free() {
 pub(super) fn correction_bank_published_mid_stream_does_not_allocate_or_free() {
     let (mut control, mut chain) = setup(GlobalEq::default());
     warm_chain(&mut chain);
-    let initial_build = chain.correction.bank().build_id();
+    let initial_build = chain.correction().bank().build_id();
     control
         .set_settings(CorrectionSettings {
             enabled: true,
@@ -94,8 +94,8 @@ pub(super) fn correction_bank_published_mid_stream_does_not_allocate_or_free() {
             chain.process(block, &mut output, 512);
         }
     });
-    assert_ne!(chain.correction.bank().build_id(), initial_build);
-    assert_eq!(chain.correction.bank().stage_count(), 2);
+    assert_ne!(chain.correction().bank().build_id(), initial_build);
+    assert_eq!(chain.correction().bank().stage_count(), 2);
 }
 
 #[test]
@@ -127,9 +127,9 @@ pub(super) fn eq_layout_change_and_handback_do_not_allocate_or_free() {
     assert_no_alloc(|| {
         chain.process(&first_blocks[0], &mut output, 512);
     });
-    assert_eq!(chain.eq.stage_count(), 2);
-    assert!(chain.eq_previous.is_some());
-    assert_eq!(chain.eq_mix, 1.0);
+    assert_eq!(chain.eq().stage_count(), 2);
+    assert!(chain.eq_parked());
+    assert_eq!(chain.eq_mix(), 1.0);
 
     let mut same_layout = GlobalEq::default();
     same_layout.parametric.bands = vec![
@@ -158,10 +158,10 @@ pub(super) fn eq_layout_change_and_handback_do_not_allocate_or_free() {
             chain.process(block, &mut output, 512);
         }
     });
-    assert_eq!(chain.eq.settings().parametric.bands[0].gain_db, 9.0);
-    assert!(chain.eq_previous.is_some());
+    assert_eq!(chain.eq().settings().parametric.bands[0].gain_db, 9.0);
+    assert!(chain.eq_parked());
     assert!(
-        chain.eq_consumer.read().engine.is_some(),
+        chain.handback_slot_holds_engine(),
         "the parked engine should be handed back through the next packet"
     );
 }
@@ -178,9 +178,9 @@ pub(super) fn same_layout_eq_update_does_not_allocate_or_free() {
             chain.process(block, &mut output, 512);
         }
     });
-    assert_eq!(chain.eq.settings().parametric.bands[0].gain_db, 6.0);
-    assert_eq!(chain.eq_mix, 1.0);
-    assert!(chain.eq_previous.is_some());
+    assert_eq!(chain.eq().settings().parametric.bands[0].gain_db, 6.0);
+    assert_eq!(chain.eq_mix(), 1.0);
+    assert!(chain.eq_parked());
 }
 
 #[test]
@@ -206,7 +206,7 @@ pub(super) fn limiter_ceiling_change_does_not_allocate_or_free() {
             .all(|sample| sample.is_finite() && sample.abs() <= limit + 1e-5),
         "a -6 dB ceiling must bound the output"
     );
-    assert!(chain.limiter.gain < 1.0);
+    assert!(chain.limiter_gain() < 1.0);
 }
 
 #[test]
@@ -227,47 +227,14 @@ pub(super) fn oversized_fail_open_path_does_not_allocate_or_free() {
         input[frame * 2 + 1] = right;
     }
     let mut output = vec![0.0_f32; frames * 2];
-    assert!(frames * 2 > chain.scratch.len());
+    assert!(frames * 2 > chain.scratch_len());
     assert_no_alloc(|| {
         for _ in 0..2 {
             chain.process(&input, &mut output, frames);
         }
     });
-    assert!(chain.limiter.gain < 1.0);
+    assert!(chain.limiter_gain() < 1.0);
     assert!(output
         .iter()
         .all(|sample| sample.is_finite() && sample.abs() <= 1.0 + 1e-5));
-}
-
-#[test]
-pub(super) fn true_peak_limiter_process_does_not_allocate_or_free() {
-    let mut limiter = TruePeakLimiter::new(f64::from(RATE));
-    limiter.set_ceiling_dbfs(-3.0);
-    let ceiling = limiter_ceiling_gain(-3.0);
-    let mut warm = vec![2.0_f32; 1024];
-    for _ in 0..2 {
-        limiter.process(&mut warm);
-    }
-    let mut blocks: Vec<Vec<f32>> = (0..4)
-        .map(|block| {
-            let mut samples = vec![0.0_f32; 1024];
-            for frame in 0..512 {
-                let index = block * 512 + frame;
-                let t = index as f32 / RATE as f32;
-                samples[frame * 2] = 2.0 * (2.0 * std::f32::consts::PI * 997.0 * t).sin();
-                samples[frame * 2 + 1] = 2.0 * (2.0 * std::f32::consts::PI * 1499.0 * t).sin();
-            }
-            samples
-        })
-        .collect();
-    assert_no_alloc(|| {
-        for block in &mut blocks {
-            limiter.process(block);
-        }
-    });
-    assert!(limiter.gain < 1.0);
-    assert!(blocks
-        .iter()
-        .flatten()
-        .all(|sample| { sample.is_finite() && sample.abs() <= ceiling + 1e-5 }));
 }

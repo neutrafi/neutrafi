@@ -391,8 +391,8 @@ mod check {
         let runtime = control.prepare_session(44_100).expect("session");
         let mut chain = LiveChain::new(runtime);
         chain.prepare(96_000.0, 512);
-        let rate = chain.check.engine.as_ref().map(|e| e.sample_rate());
+        let rate = chain.check().engine().map(|e| e.sample_rate());
         assert_eq!(rate, Some(96_000.0));
-        assert_eq!(chain.check.wet, 1.0);
+        assert_eq!(chain.check().wet(), 1.0);
     }
 }

@@ -68,7 +68,7 @@ truth for CI.
 
 - **Scope:** audio and plug-in code that must not allocate or free on the
   audio thread. Each crate with such code has a test-only counting allocator
-  (`test_alloc.rs` in `nf-eq`, `nf-correction`, `nf-plugin`,
+  (`test_alloc.rs` in `nf-eq`, `nf-correction`, `nf-live`, `nf-plugin`,
   `nf-audio-macos` and `apps/desktop`) and an `assert_no_alloc` helper.
 - **Lock-free triple buffer (`nf-correction`):** Miri runs the triple-buffer
   tests for undefined behaviour, and a `loom` model check explores its

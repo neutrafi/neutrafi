@@ -19,8 +19,8 @@ mod glass;
 mod host_commands;
 mod issue_link;
 mod launch_at_login;
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-mod live_chain;
+#[cfg(test)]
+mod live_chain_tests;
 mod local_ipc;
 mod logging;
 mod measure_commands;

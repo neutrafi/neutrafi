@@ -16,11 +16,11 @@
 //! fixed-size copy. Bypass is a single atomic load per block, so holding the
 //! A/B key never blocks the audio callback.
 
-use crate::check_commands::{CheckControl, CheckPacket};
+use crate::check_commands::CheckControl;
 use crate::profile_store::ProfileStore;
 use crate::{AppState, CommandError};
 use nf_correction::{
-    chain_headroom, triple_buffer, ChainHeadroom, Consumer, CorrectionBank, CorrectionSettings,
+    chain_headroom, triple_buffer, ChainHeadroom, CorrectionBank, CorrectionSettings,
     CorrectionStage, Producer,
 };
 use nf_eq::{EqEngine, GlobalEq};

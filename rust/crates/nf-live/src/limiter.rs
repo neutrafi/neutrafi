@@ -153,7 +153,6 @@ impl TruePeakLimiter {
     }
 
     /// Total latency added by the lookahead line, in samples.
-    #[cfg(test)]
     pub fn lookahead_samples(&self) -> usize {
         self.lookahead
     }
