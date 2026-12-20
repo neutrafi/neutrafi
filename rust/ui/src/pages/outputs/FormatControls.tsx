@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { SampleRateDialog } from '@/components/outputs/SampleRateDialog'
+import { FormatChangeDialog, rateOptions } from '@/components/outputs/FormatChangeDialog'
 import { Button } from '@/components/ui/button'
 import { hostOpenSystemSettings } from '@/lib/hostApi'
 import {
@@ -100,7 +100,7 @@ export function FormatControls({
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
 }) {
-  const [rateDialog, setRateDialog] = useState<number | null>(null)
+  const [dialog, setDialog] = useState<{ kind: 'rate' | 'bitDepth'; value: number } | null>(null)
   const { format, error } = model
   const rateEditable =
     supportsSampleRateChange(platform) && device.capabilities?.sampleRate !== false
@@ -131,7 +131,7 @@ export function FormatControls({
               choices={rates}
               selected={currentRate}
               onPick={(rate) => {
-                if (rate !== currentRate) setRateDialog(rate)
+                if (rate !== currentRate) setDialog({ kind: 'rate', value: rate })
               }}
             />
           ) : (
@@ -173,7 +173,9 @@ export function FormatControls({
               label="Bit depth"
               choices={depths}
               selected={format.bitDepth}
-              onPick={(bits) => void model.apply(setBitDepth(device.id, bits))}
+              onPick={(bits) => {
+                if (bits !== format.bitDepth) setDialog({ kind: 'bitDepth', value: bits })
+              }}
             />
           ) : (
             <p className="text-[13px] tabular-nums">
@@ -211,17 +213,32 @@ export function FormatControls({
         </Button>
       )}
 
-      {rateDialog !== null && (
-        <SampleRateDialog
+      {dialog?.kind === 'rate' && (
+        <FormatChangeDialog
+          kind="rate"
           device={device}
           surveyActive={surveyActive}
-          initialRate={rateDialog}
-          onClose={() => setRateDialog(null)}
+          current={device.sampleRate}
+          options={rateOptions(device)}
+          initial={dialog.value}
+          onClose={() => setDialog(null)}
           onConfirm={async (rate) => {
             const next = await changeSampleRate(device.id, rate)
             onState(next)
             onNotice(`${device.name} is now ${kHz(rate)}. Every app using it changed.`)
           }}
+        />
+      )}
+      {dialog?.kind === 'bitDepth' && (
+        <FormatChangeDialog
+          kind="bitDepth"
+          device={device}
+          surveyActive={surveyActive}
+          current={format.bitDepth}
+          options={depths.filter((choice) => choice.disabledReason === null).map((c) => c.value)}
+          initial={dialog.value}
+          onClose={() => setDialog(null)}
+          onConfirm={(bits) => model.apply(setBitDepth(device.id, bits))}
         />
       )}
     </div>

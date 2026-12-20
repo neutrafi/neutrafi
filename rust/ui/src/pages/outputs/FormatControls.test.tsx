@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AudioDevice, OutputFormat, OutputsState } from '@/lib/outputsApi'
-import { changeSampleRate, getOutputFormat, setBufferFrames } from '@/lib/outputsApi'
+import { changeSampleRate, getOutputFormat, setBitDepth, setBufferFrames } from '@/lib/outputsApi'
 import { hostOpenSystemSettings } from '@/lib/hostApi'
 import type { Platform } from '@/lib/platform'
 import { FormatControls, FormatDisclosure } from './FormatControls'
@@ -111,6 +111,39 @@ describe('FormatControls on macOS', () => {
     expect(onNotice).toHaveBeenCalledWith(
       'Main Output is now 96.0 kHz. Every app using it changed.',
     )
+  })
+
+  it('asks before a bit-depth change and says the depth stays on the device', async () => {
+    const { state } = renderControls({})
+    fireEvent.click(screen.getByRole('button', { name: 'Bit depth 16-bit' }))
+    expect(state.apply).not.toHaveBeenCalled()
+    expect(setBitDepth).not.toHaveBeenCalled()
+    const dialog = await screen.findByTestId('bit-depth-dialog')
+    expect(within(dialog).getByText('Change Main Output from 24-bit to 16-bit?')).toBeVisible()
+    expect(
+      within(dialog).getByText(
+        /The bit depth stays on the device for every app after Neutrafi quits/,
+      ),
+    ).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(setBitDepth).toHaveBeenCalledWith('out-main', 16))
+    await waitFor(() => expect(state.apply).toHaveBeenCalledTimes(1))
+  })
+
+  it('cancelling a bit-depth change writes nothing', async () => {
+    const { state } = renderControls({})
+    fireEvent.click(screen.getByRole('button', { name: 'Bit depth 32-bit' }))
+    const dialog = await screen.findByTestId('bit-depth-dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('bit-depth-dialog')).not.toBeInTheDocument()
+    expect(setBitDepth).not.toHaveBeenCalled()
+    expect(state.apply).not.toHaveBeenCalled()
+  })
+
+  it('does not ask when the chosen bit depth is already in use', () => {
+    renderControls({})
+    fireEvent.click(screen.getByRole('button', { name: 'Bit depth 24-bit' }))
+    expect(screen.queryByTestId('bit-depth-dialog')).not.toBeInTheDocument()
   })
 
   it('applies a buffer size through the model', () => {

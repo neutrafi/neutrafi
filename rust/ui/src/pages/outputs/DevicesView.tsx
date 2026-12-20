@@ -4,7 +4,7 @@ import { PlatformNote } from '@/components/apps/PlatformNote'
 import { DeviceRow } from '@/components/outputs/DeviceRow'
 import { DeviceLostDialog } from '@/components/outputs/OutputDialogs'
 import { PriorityList } from '@/components/outputs/PriorityList'
-import { SampleRateDialog } from '@/components/outputs/SampleRateDialog'
+import { FormatChangeDialog, rateOptions } from '@/components/outputs/FormatChangeDialog'
 import { SignalPathCard } from '@/pages/outputs/SignalPathCard'
 import { EmptyState } from '@/components/EmptyState'
 import { Button } from '@/components/ui/button'
@@ -267,9 +267,12 @@ export function DevicesView({
       )}
 
       {sampleRateDevice && (
-        <SampleRateDialog
+        <FormatChangeDialog
+          kind="rate"
           device={sampleRateDevice}
           surveyActive={state.surveyActive}
+          current={sampleRateDevice.sampleRate}
+          options={rateOptions(sampleRateDevice)}
           onClose={() => setSampleRateDevice(null)}
           onConfirm={async (rate) => {
             const next = await changeSampleRate(sampleRateDevice.id, rate)
