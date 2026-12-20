@@ -1,5 +1,5 @@
 export const SITE_NAME = 'Neutrafi';
-export const DEFAULT_PRODUCTION_SITE_URL = 'https://neutrafi.com';
+const DEFAULT_PRODUCTION_SITE_URL = 'https://neutrafi.com';
 export const GITHUB_URL = 'https://github.com/neutrafi/neutrafi';
 export const SPONSORS_URL = 'https://github.com/sponsors/Kallz02';
 export const OG_IMAGE_PATH = '/og-image.png';
