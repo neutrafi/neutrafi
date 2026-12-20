@@ -41,7 +41,7 @@ jobs:
             fi
           fi
           changed="$(git diff --name-only "$base" "${{ github.sha }}")"
-          if grep -Eq '(^|/)(rust/apps/desktop/|rust/crates/nf-audio-macos/|rust/crates/nf-devices/src/macos|rust/plugin-wrapper/)|\.(m|mm|plist|entitlements)$' <<< "$changed"; then
+          if grep -Eq '(^|/)(rust/apps/desktop/|rust/crates/nf-audio-macos/|rust/crates/nf-measure/|rust/crates/nf-devices/src/macos|rust/plugin-wrapper/)|\.(m|mm|plist|entitlements)$' <<< "$changed"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
