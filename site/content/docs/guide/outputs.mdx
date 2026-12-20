@@ -1,0 +1,114 @@
+---
+title: Outputs
+description: Choose the output, read the signal path card, change the sample rate, buffer and bit depth, and use Bit-perfect when Correction is off.
+---
+
+The Outputs page chooses the device that plays your sound. The card at the top shows the output in use, from the app to the device. Below it, each connected output lists its own controls. Sample rate, buffer and bit depth change the device for every app that uses it. Only macOS lets Neutrafi change them. On Linux and Windows they are read-only.
+
+<Clip name="outputs-choose" caption="On Outputs, press Use this output on a device row to make it the output in use. The page confirms the change above the list." />
+
+## Choose an output
+
+<Steps>
+
+<Step>
+
+**Open Outputs.** Open the <Ui>Outputs</Ui> tab and keep the <Ui>Devices</Ui> view selected.
+
+</Step>
+
+<Step>
+
+**Choose the device.** Press <Ui>Use this output</Ui> on the device row. The row shows <Ui>In use</Ui> when it is the output in use. A device that is disconnected cannot be chosen.
+
+</Step>
+
+<Step>
+
+**Keep the choice.** With <Ui>Follow system output</Ui> on, Neutrafi follows the system when it changes the output. With it off, Neutrafi keeps the output you chose and switches back if the system changes it.
+
+</Step>
+
+</Steps>
+
+Only stereo outputs are listed. Press <Ui>Scan again</Ui> after you connect a device that does not appear. The fallback rules for a disconnected output are in [config file](/docs/guide/config-file).
+
+## The signal path card
+
+The card at the top of Devices describes the output in use. It has five steps, from left to right:
+
+- **Source** shows <Ui>Unknown</Ui>. Neutrafi does not read an app's own sample rate, so it never guesses it.
+- **System mixer** shows the rate the system mixes at. Every app is mixed here, and apps at another rate are converted.
+- **Correction** shows <Ui>Off</Ui>, <Ui>On</Ui> or <Ui>Bypassed</Ui>, with the number of filters and the headroom when it is on.
+- **Volume** shows the level and whether it is set on the device or by Neutrafi.
+- **Output** shows the rate and bit depth the device receives, with the buffer size.
+
+A step with a warning edge changes the samples. The card's status reads <Ui>Corrected</Ui> while Correction is on. With Correction off it reads <Ui>Direct to device</Ui>, even when the Bit-perfect switch below is off and Neutrafi is still in the audio path.
+
+<Clip name="outputs-path" caption="The signal path card lists each step from the app to the device. The Bit-perfect when Correction is off switch sits below it; the clip turns it on and off." />
+
+## Bit-perfect when Correction is off
+
+On macOS, Bit-perfect when Correction is off lets apps play straight to the output while Correction is off. The switch sits in the signal path card, under the steps. It is saved as `bit_perfect_when_off` under `[outputs]` in `config.toml`.
+
+With the switch on and Correction off, Neutrafi leaves the audio path. It stops its system-audio tap, so no processing sits between the app and the device.
+
+- The status reads <Ui>Direct to device</Ui>. The same word shows on the card and in the Correction control.
+- App controls pause. Per-app levels, mutes and exclusions cannot change until you turn Correction on. The Apps tab in the tray window and the Apps page say so.
+- On an output without hardware volume, the volume keys change nothing, and the volume display, when it is on, says why: the output has no volume control while Neutrafi is out of the audio path. Use the app's volume or your amplifier. On an output with hardware volume, the keys change the device.
+- Turning Correction on, or turning the switch off, sets the path up again. Turning Correction on also starts system audio if it was stopped.
+
+Neutrafi does not call this state Bit-perfect. It cannot read each app's sample rate yet, so it cannot tell that the path is bit-exact. The status word is Direct to device until that changes.
+
+<Callout type="info" title="Other platforms">
+Live correction runs on macOS in this build. On Linux and Windows the switch is disabled and says why.
+</Callout>
+
+## Format controls
+
+The Format section sits under the signal path card for the output in use. Each other output has a <Ui>Format</Ui> disclosure on its row. The disclosure reads the format only when you open it.
+
+<Clip name="outputs-format" caption="The Format section changes the sample rate, buffer and bit depth. A rate or bit depth change asks first in a dialog with Cancel and Change. The buffer changes at once." />
+
+- **Sample rate** offers the standard rates. A rate the device does not offer is shown and disabled, with the reason.
+- **Buffer** offers 32 to 2048 frames. Sizes outside the device's range are disabled. The buffer shows its length in milliseconds.
+- **Bit depth** offers 16, 24 and 32 bits. A depth the device does not offer is disabled.
+- **Channels** is read-only. It shows Mono, Stereo or the number of channels.
+
+<Steps>
+
+<Step>
+
+**Change the sample rate or bit depth.** Choose the value. The dialog names the device and the change. It warns that every app using the device changes, and that playback may be interrupted. Press <Ui>Change</Ui> to confirm, or <Ui>Cancel</Ui> to keep the current value.
+
+</Step>
+
+<Step>
+
+**Change the buffer.** Choose the size. It takes effect at once, without a dialog.
+
+</Step>
+
+</Steps>
+
+Sample rate and bit depth changes are disabled while a measurement runs. The control says so: finish or exit the measurement first.
+
+### What each platform allows
+
+| | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Sample rate | Changed here, after the dialog | Read-only. Change it in the OS sound settings | Read-only. Change it in the OS sound settings |
+| Buffer | Changed here | Read-only. PipeWire chooses the size | Read-only. Windows sets the size in the device's Sound settings (Advanced) |
+| Bit depth | Changed here, after the dialog | Read-only. PipeWire chooses the format | Read-only. Windows sets the format in the device's Sound settings (Advanced) |
+
+On macOS a device can still refuse a control, and then the control says that this device does not let Neutrafi change it.
+
+On Windows the Format section has an <Ui>Open Sound settings</Ui> button. It opens the system's Sound settings. Use it to change the rate, buffer or bit depth there.
+
+## Routes and Groups
+
+The Routes & Compare and Groups views sit beside Devices. You can leave them unused.
+
+- **Routes** map channels of one device. Press <Ui>New route</Ui> to add one. A route with a left-only or right-only mode silences the other channel.
+- **Compare pair** picks exactly two routes. Press <Ui>Switch</Ui> to move between them. Each keeps its own level, the switch fades through silence for 30 ms, and Correction does not change.
+- **Groups** play one mix on several devices. This is experimental and macOS only, and the devices must share a sample rate. Groups can be created and saved, but this build has no multi-device engine. Play and Pause stay disabled, so the page never shows a mix that reached every output.

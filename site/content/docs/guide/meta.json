@@ -11,6 +11,8 @@
     "eq",
     "profiles",
     "apps",
+    "outputs",
+    "tray",
     "settings",
     "config-file",
     "shortcuts",
