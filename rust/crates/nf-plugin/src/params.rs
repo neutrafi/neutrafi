@@ -35,6 +35,8 @@ mod tests {
         let params = PluginParams::default();
         assert!(params.correction_enabled.value());
         assert!(!params.bypass.value());
+        // Hosts drive this switch from their own bypass button.
+        assert!(params.bypass.flags().contains(ParamFlags::BYPASS));
         assert_eq!(params.output_trim_db.value(), 0.0);
         assert_eq!(params.preamp_db.value(), 0.0);
         assert_eq!(params.dry_wet.value(), 100.0);

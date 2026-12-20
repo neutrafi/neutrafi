@@ -108,7 +108,7 @@ impl Default for PluginParams {
     fn default() -> Self {
         Self {
             correction_enabled: BoolParam::new("Correction enabled", true),
-            bypass: BoolParam::new("Bypass", false),
+            bypass: BoolParam::new("Bypass", false).make_bypass(),
             output_trim_db: FloatParam::new(
                 "Output trim",
                 0.0,
