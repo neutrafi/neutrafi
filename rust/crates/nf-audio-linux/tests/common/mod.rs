@@ -4,5 +4,6 @@
 #![allow(dead_code)]
 
 pub mod client;
+pub mod loopback;
 pub mod pipe;
 pub mod session;

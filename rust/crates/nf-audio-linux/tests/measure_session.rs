@@ -1,0 +1,280 @@
+//! Full measurement sessions and sweep playback with the Linux backend on a
+//! private PipeWire. A virtual source carries the output back to the input, so
+//! the capture can be checked for its delay and level. Each test starts its own
+//! instance and installs the platform, which is process-wide.
+#![allow(clippy::panic)] // the tests report failures with panics
+#![cfg(target_os = "linux")]
+
+mod common;
+
+use common::client;
+use common::loopback::{self, Loopback};
+use common::pipe::{self, wait_for, Pipe};
+use nf_audio_linux::measurement::PLATFORM;
+use nf_measure::{
+    install_platform, play_noise_burst, play_sweep, CancelToken, MeasureConfig, MeasureError,
+    MeasureWarning, MeasurementSession, NoiseBurstConfig, PlaybackOptions, PlaybackPlan,
+    SweepPlaybackConfig,
+};
+use std::time::{Duration, Instant};
+
+const SAMPLE_RATE: f64 = 48_000.0;
+const WAIT: Duration = Duration::from_secs(5);
+
+/// Sets up a private graph with a virtual microphone that carries the
+/// output back. Returns `None` when the tools are missing.
+fn setup() -> Option<(Pipe, Loopback)> {
+    let pipe = pipe::start()?;
+    loopback::wait_for_sinks();
+    let mic = loopback::start("fake-mic", "fake-speakers")?;
+    mic.await_node("fake-mic");
+    install_platform(&PLATFORM);
+    Some((pipe, mic))
+}
+
+/// A measurement of `input` through the fake speakers, with a short sweep.
+fn config(input: &str) -> MeasureConfig {
+    let mut config = MeasureConfig {
+        output_uid: "fake-speakers".to_string(),
+        input_uid: input.to_string(),
+        ..MeasureConfig::default()
+    };
+    config.sweep_spec.duration_s = 1.0;
+    config
+}
+
+/// Waits until no node of a measurement or a playback remains in the graph.
+fn no_measurement_nodes_left() {
+    let left = |snap: &client::Snapshot| {
+        snap.nodes
+            .values()
+            .filter(|name| name.starts_with("neutrafi-measure"))
+            .cloned()
+            .collect::<Vec<String>>()
+    };
+    if wait_for(WAIT, || left(&client::snapshot()).is_empty()).is_none() {
+        panic!(
+            "measurement nodes left behind: {:?}",
+            left(&client::snapshot())
+        );
+    }
+}
+
+#[test]
+fn a_session_finds_the_loopback_delay_and_the_played_level() {
+    let Some((pipe, mic)) = setup() else { return };
+    let pre_roll = config("fake-mic").pre_roll_s * SAMPLE_RATE;
+    let mut delays = Vec::new();
+    for _ in 0..3 {
+        let result = MeasurementSession::start(config("fake-mic"))
+            .expect("start the session")
+            .wait()
+            .expect("the measurement finishes");
+        let take = &result.takes[0];
+        let latency_ms = (take.direct_delay_samples - pre_roll) * 1000.0 / SAMPLE_RATE;
+        let peak = result
+            .recorded_input
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        let peak_dbfs = 20.0 * f64::from(peak).log10();
+        eprintln!(
+            "loopback latency {latency_ms:.2} ms, recorded peak {peak_dbfs:.2} dBFS, IR peak {:.2} dB",
+            take.analysis.peak_db
+        );
+        // The sweep is played after the pre-roll, so the direct sound comes
+        // that many samples later, plus the graph's latency.
+        assert!(
+            (0.0..200.0).contains(&latency_ms),
+            "direct sound arrived {latency_ms:.2} ms after the pre-roll"
+        );
+        assert!(
+            (peak_dbfs - -20.0).abs() < 1.0,
+            "recorded peak {peak_dbfs:.2} dBFS, played at -20 dBFS"
+        );
+        // nf-room scales the IR to the played level, so a unity path reads -20 dB.
+        assert!(
+            (take.analysis.peak_db - -20.0).abs() < 1.0,
+            "IR peak {:.2} dB, expected the played -20 dB through a unity loopback",
+            take.analysis.peak_db
+        );
+        // Different devices, no loopback reference: the existing warning stays.
+        assert!(
+            result
+                .warnings
+                .iter()
+                .any(|warning| matches!(warning, MeasureWarning::DriftWithoutReference)),
+            "warnings were {:?}",
+            result.warnings
+        );
+        delays.push(latency_ms);
+    }
+    let spread = delays.iter().fold(0.0_f64, |spread, delay| {
+        spread.max((delay - delays[0]).abs())
+    });
+    // The two streams start on their own drivers, so the delay moves by whole
+    // graph quanta (21 or 43 ms at 1024 frames) between runs. The analysis
+    // finds the direct sound in the data, so the bound is one quantum and a half.
+    assert!(spread < 32.0, "latency moved {spread:.2} ms between runs");
+    no_measurement_nodes_left();
+    drop(mic);
+    drop(pipe);
+}
+
+#[test]
+fn cancel_stops_the_capture_and_leaves_no_nodes_behind() {
+    let Some((pipe, mic)) = setup() else { return };
+    let mut long = config("fake-mic");
+    long.sweep_spec.duration_s = 4.0;
+    let session = MeasurementSession::start(long).expect("start the session");
+    std::thread::sleep(Duration::from_millis(800));
+    let cancelled_at = Instant::now();
+    session.cancel();
+    match session.wait() {
+        Err(MeasureError::Cancelled) => {}
+        Err(other) => panic!("cancel gave {other:?}"),
+        Ok(_) => panic!("the cancelled measurement finished"),
+    }
+    assert!(
+        cancelled_at.elapsed() < Duration::from_secs(1),
+        "cancel took {:?}",
+        cancelled_at.elapsed()
+    );
+    no_measurement_nodes_left();
+    drop(mic);
+    drop(pipe);
+}
+
+#[test]
+fn a_missing_input_device_is_an_error_and_leaves_no_nodes_behind() {
+    let Some((pipe, mic)) = setup() else { return };
+    match MeasurementSession::start(config("no-such-mic"))
+        .expect("start the session")
+        .wait()
+    {
+        Err(MeasureError::Backend(message)) if message.contains("no-such-mic") => {}
+        Err(other) => panic!("a missing input gave {other:?}"),
+        Ok(_) => panic!("a missing input measured"),
+    }
+    no_measurement_nodes_left();
+    drop(mic);
+    drop(pipe);
+}
+
+#[test]
+fn a_channel_the_device_lacks_is_an_invalid_config() {
+    let Some((pipe, mic)) = setup() else { return };
+    let mut wrong = config("fake-mic");
+    wrong.input_channel = 5;
+    match MeasurementSession::start(wrong)
+        .expect("start the session")
+        .wait()
+    {
+        Err(MeasureError::InvalidConfig(message)) => {
+            assert!(message.contains("out of range"), "{message}");
+        }
+        Err(other) => panic!("channel 5 gave {other:?}"),
+        Ok(_) => panic!("channel 5 measured"),
+    }
+    no_measurement_nodes_left();
+    drop(mic);
+    drop(pipe);
+}
+
+#[test]
+fn a_device_that_goes_away_during_capture_fails_the_measurement() {
+    let Some((pipe, mut mic)) = setup() else {
+        return;
+    };
+    let mut long = config("fake-mic");
+    long.sweep_spec.duration_s = 3.0;
+    let session = MeasurementSession::start(long).expect("start the session");
+    std::thread::sleep(Duration::from_millis(800));
+    mic.kill();
+    match session.wait() {
+        Err(MeasureError::Backend(message)) => eprintln!("device removed: {message}"),
+        Err(other) => panic!("a removed device gave {other:?}"),
+        Ok(_) => panic!("a removed device still measured"),
+    }
+    no_measurement_nodes_left();
+    drop(pipe);
+}
+
+#[test]
+fn sweep_and_noise_play_on_the_linux_output() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    install_platform(&PLATFORM);
+    let mut sweep = SweepPlaybackConfig {
+        output_uid: "fake-speakers".to_string(),
+        ..SweepPlaybackConfig::default()
+    };
+    sweep.sweep_spec.duration_s = 1.0;
+    let played = play_sweep(&sweep, PlaybackOptions::new()).expect("play the sweep");
+    assert_eq!(
+        played.total_frames,
+        played.pre_roll_frames + played.sweep_frames + played.tail_frames
+    );
+    assert!(
+        played.start_host_time_ns.is_some(),
+        "no first callback time"
+    );
+    let burst = NoiseBurstConfig {
+        output_uid: "fake-speakers".to_string(),
+        sample_rate: 48_000,
+        level_dbfs: -20.0,
+        burst_s: 0.5,
+        pad_s: 0.1,
+    };
+    play_noise_burst(&burst, PlaybackOptions::new()).expect("play the noise burst");
+    no_measurement_nodes_left();
+    drop(pipe);
+}
+
+#[test]
+fn playback_to_a_missing_output_is_an_error() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    install_platform(&PLATFORM);
+    let mut sweep = SweepPlaybackConfig {
+        output_uid: "no-such-sink".to_string(),
+        ..SweepPlaybackConfig::default()
+    };
+    sweep.sweep_spec.duration_s = 1.0;
+    match play_sweep(&sweep, PlaybackOptions::new()) {
+        Err(MeasureError::Backend(message)) if message.contains("no-such-sink") => {}
+        Err(other) => panic!("a missing output gave {other:?}"),
+        Ok(_) => panic!("a missing output played"),
+    }
+    drop(pipe);
+}
+
+#[test]
+fn looping_playback_is_refused_and_stop_is_idempotent() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    let mut backend = (PLATFORM.playback_backend)();
+    let plan = PlaybackPlan {
+        output_uid: "fake-speakers".to_string(),
+        output_channel: 0,
+        output_route: nf_measure::OutputRoute::Channel(0),
+        sample_rate: 48_000,
+        total_frames: 4_800,
+        pre_roll_frames: 0,
+        sweep_frames: 4_800,
+        tail_frames: 0,
+        playback: vec![0.0; 4_800],
+        second_playback: None,
+        second_channel: 0,
+        looping: true,
+    };
+    match backend.play(&plan, &CancelToken::new()) {
+        Err(MeasureError::Unsupported(_)) => {}
+        other => panic!("a looping plan gave {other:?}"),
+    }
+    backend.stop();
+    backend.stop();
+    let mut capture = (PLATFORM.measurement_backend)();
+    capture.stop();
+    capture.stop();
+    drop(pipe);
+}
