@@ -11,7 +11,10 @@ import sys
 from pathlib import Path
 
 MAX_LINES = 700
-EXTENSIONS = {".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".m", ".mm", ".h", ".c", ".py", ".sh"}
+EXTENSIONS = {
+    ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".m", ".mm", ".h", ".c", ".py", ".sh",
+    ".swift", ".kt", ".kts", ".java",
+}
 EXEMPT_PREFIXES = ("rust/third_party/",)
 
 
@@ -28,11 +31,12 @@ def self_test():
     long_text = "x\n" * (MAX_LINES + 1)
     files = {
         "rust/a.rs": long_text,
+        "mobile/ios/M.swift": long_text,
         "rust/ok.rs": "x\n" * MAX_LINES,
         "rust/third_party/v.rs": long_text,
         "README.md": long_text,
     }
-    assert too_long(files) == [("rust/a.rs", MAX_LINES + 1)], too_long(files)
+    assert too_long(files) == [("rust/a.rs", MAX_LINES + 1), ("mobile/ios/M.swift", MAX_LINES + 1)], too_long(files)
     print("file size self-test passed")
 
 
