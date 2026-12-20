@@ -38,6 +38,21 @@ describe('HeadphonesRoute headphone import', () => {
     expect(screen.queryByTestId('import-preview')).not.toBeInTheDocument()
   })
 
+  it('states the headphone caps and names the limit in a line error', async () => {
+    render(
+      <AppearanceProvider>
+        <HeadphonesRoute onBack={vi.fn()} onSaveAsProfile={vi.fn()} />
+      </AppearanceProvider>,
+    )
+
+    expect(screen.getByText('Boost is limited to +20 dB and cut to −20 dB.')).toBeInTheDocument()
+    upload('Filter 1: ON PK Fc 1000 Hz Gain 21.0 dB Q 1.0', 'too-loud.txt')
+
+    const errors = await screen.findByTestId('import-errors')
+    expect(errors).toHaveTextContent('Line 1')
+    expect(errors).toHaveTextContent('headphone correction range -20..+20 dB')
+  })
+
   it('previews a valid import and saves it as a profile', async () => {
     const onSaveAsProfile = vi.fn(async (correction: HeadphoneCorrection): Promise<Profile> => ({
       ...seedProfiles()[0],

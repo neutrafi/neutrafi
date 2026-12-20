@@ -137,10 +137,10 @@ export function parseHeadphoneCorrection(text: string, name: string): HeadphoneC
         if (points.length > 0 && hz <= points[points.length - 1].hz) {
           mockError('headphone.import.line', 'frequencies must be strictly increasing', lineNumber)
         }
-        if (gain < -12 || gain > 6) {
+        if (gain < -20 || gain > 20) {
           mockError(
             'headphone.import.line',
-            `gain ${gain} dB is outside the correction range -12..+6 dB`,
+            `gain ${gain} dB is outside the headphone correction range -20..+20 dB`,
             lineNumber,
           )
         }
@@ -187,10 +187,10 @@ export function parseHeadphoneCorrection(text: string, name: string): HeadphoneC
       const gain = /gain\s+(-?\d+(?:\.\d+)?)/i.exec(rest)
       const q = /q\s+(-?\d+(?:\.\d+)?)/i.exec(rest)
       const gainDb = gain ? Number(gain[1]) : 0
-      if (gainDb < -12 || gainDb > 6) {
+      if (gainDb < -20 || gainDb > 20) {
         mockError(
           'headphone.import.line',
-          `gain ${gainDb} dB is outside the correction range -12..+6 dB`,
+          `gain ${gainDb} dB is outside the headphone correction range -20..+20 dB`,
           lineNumber,
         )
       }
@@ -213,10 +213,10 @@ export function parseHeadphoneCorrection(text: string, name: string): HeadphoneC
       if (points.length > 0 && hz <= points[points.length - 1].hz) {
         mockError('headphone.import.line', 'frequencies must be strictly increasing', lineNumber)
       }
-      if (db < -12 || db > 6) {
+      if (db < -20 || db > 20) {
         mockError(
           'headphone.import.line',
-          `gain ${db} dB is outside the correction range -12..+6 dB`,
+          `gain ${db} dB is outside the headphone correction range -20..+20 dB`,
           lineNumber,
         )
       }

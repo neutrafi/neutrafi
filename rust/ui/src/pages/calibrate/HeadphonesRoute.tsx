@@ -323,7 +323,7 @@ export function HeadphonesRoute({ onBack, onSaveAsProfile }: HeadphonesRouteProp
             </h2>
             <ul className="mt-3 space-y-2 text-[11px] leading-4 text-[var(--nf-color-text-secondary)]">
               <li>AutoEQ ParametricEQ or GraphicEQ files, or a text file of frequency and gain.</li>
-              <li>Boost is limited to +6 dB and cut to −12 dB.</li>
+              <li>Boost is limited to +20 dB and cut to −20 dB.</li>
               <li>A bad line is reported with its line number.</li>
             </ul>
             <details className="mt-3">

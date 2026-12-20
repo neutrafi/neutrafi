@@ -37,7 +37,8 @@ const TARGETS: ReadonlyArray<{ id: ImportTarget; title: string; detail: string }
   {
     id: 'correction',
     title: 'Correction for this output',
-    detail: 'Saves a headphone-correction profile and switches to it. Caps +6 / −12 dB apply.',
+    detail:
+      'Saves a headphone-correction profile and switches to it. Headphone imports: up to ±20 dB. Room correction: +6 / −12 dB.',
   },
 ]
 

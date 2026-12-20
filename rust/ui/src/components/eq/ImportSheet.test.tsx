@@ -107,6 +107,18 @@ describe('ImportSheet', () => {
     expect(api.setSettings).not.toHaveBeenCalled()
   })
 
+  it('states the caps for each kind: headphone imports ±20 dB, room correction +6 / −12 dB', async () => {
+    vi.mocked(api.eqImportPreview).mockResolvedValue(previewWith({ correction }))
+    renderSheet({ initial: source, onClose: vi.fn(), onImport: vi.fn(async () => undefined) })
+
+    await screen.findByRole('radio', { name: /EQ/ })
+    expect(
+      screen.getByText(
+        'Saves a headphone-correction profile and switches to it. Headphone imports: up to ±20 dB. Room correction: +6 / −12 dB.',
+      ),
+    ).toBeInTheDocument()
+  })
+
   it('disables Correction when the file has no correction', async () => {
     vi.mocked(api.eqImportPreview).mockResolvedValue(previewWith({}))
     renderSheet({ initial: source, onClose: vi.fn(), onImport: vi.fn() })

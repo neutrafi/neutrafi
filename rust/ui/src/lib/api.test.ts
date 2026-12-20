@@ -75,12 +75,16 @@ Filter 2: ON PK Fc 3000 Hz Gain 3.0 dB Q 1.200`
     })
   })
 
-  it('rejects a gain outside the correction caps', async () => {
+  it('accepts a headphone gain up to ±20 dB and rejects one past it', async () => {
     await expect(
-      api.headphoneImportText('Filter 1: ON PK Fc 1000 Hz Gain 9 dB Q 1.0', 'Too loud'),
+      api.headphoneImportText('Filter 1: ON PK Fc 1000 Hz Gain 20 dB Q 1.0', 'At the cap'),
+    ).resolves.toMatchObject({ modelName: 'At the cap' })
+    await expect(
+      api.headphoneImportText('Filter 1: ON PK Fc 1000 Hz Gain 21 dB Q 1.0', 'Too loud'),
     ).rejects.toMatchObject({
       code: 'headphone.import.line',
       line: 1,
+      message: expect.stringContaining('headphone correction range -20..+20 dB'),
     })
   })
 })
