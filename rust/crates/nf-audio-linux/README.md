@@ -5,10 +5,11 @@ PipeWire sink that applications play into and the real output device. The
 crate compiles only on Linux (`#![cfg(target_os = "linux")]`); macOS and
 Windows builds never load libpipewire.
 
-Status: the engine, the takeover and restore contract and the tests are in
-place, and the processing test checks the corrected signal on a private
-PipeWire. Not measured on real hardware yet. The desktop app does not use
-this crate yet; wiring it in is a separate change.
+Status: the engine, the takeover and restore contract, the sink volume, the
+application moves, the restart recovery and the tests are in place. The
+processing test checks the corrected signal on a private PipeWire. Not measured
+on real hardware yet. The desktop app does not use this crate yet; wiring it in
+is a separate change.
 
 ## Signal path
 
@@ -116,6 +117,62 @@ While running:
 `probe()` reports the target and rate without changing anything. `available()`
 says whether a PipeWire server answers.
 
+## Sink volume
+
+The `neutrafi` sink shows the system volume, the way macOS does. The engine
+never applies it to the audio, so the level moves only on the device.
+
+- At start the device's channel volumes and mute are copied onto the sink
+  (`initial_volume` is the fallback when the device's Props cannot be read).
+  The copy waits until the capture stream streams: PipeWire ignores a Props
+  write made before that, and the device value would be lost.
+- The sink's software volume (`softVolumes`, `softMute`) stays at unity, the
+  same arrangement as PipeWire's filter-chain `capture.volumes`. Mute on the
+  sink is silence through the engine.
+- A change the user makes on the sink (`pactl set-sink-volume neutrafi`, or
+  the sink's own volume control) is reported to `SessionOptions::on_sink_volume`
+  once, and the caller applies it to the device. The engine sets the sink's
+  software volume back to unity first, so the level never reaches the audio
+  twice. The device is never set to 100 % by the engine.
+- `LinuxAudioSession::set_sink_volume` shows a new value on the sink without
+  calling back, for the caller's own changes.
+- The loop guard is `volume::Level`. It writes only a value that differs by
+  more than 1e-4 from what the sink holds, and it reports only a change the
+  sink made itself. A report before the sink is known is ignored.
+
+## Application streams
+
+While the session runs, playback streams that PipeWire connects to a real sink
+are moved to `neutrafi`, including streams pinned to a device. This uses the
+same `default` metadata key as `pipewire-pulse`: `target.object` holds the
+sink's object serial with type `Spa:Id` on the stream's node id (`src/graph.rs`
+`KEY_TARGET_OBJECT`, `src/engine/apps.rs`). On stop each stream gets back its
+previous value (or is unpinned when it had none). A stream that goes away
+is forgotten, so its move is not written again.
+
+- Streams whose negotiated format is encoded (IEC958 or DSD) stay on their
+  device and are not corrected. The classifier is `format::kind_of`. Float PCM
+  ports are negotiated as subtype `dsp`, not `raw`, so `dsp` counts as PCM.
+- Unlinked streams advertise the adapter's generic PCM format list, so only the
+  negotiated `Format` param is used for the decision.
+- `LiveInfo::moved_streams` and `passthrough_streams` count the two groups.
+- Passthrough is not tested end to end. A null sink refuses IEC958
+  ("no target node available"), so the classifier and the move decision are
+  unit tested only. Verify on an IEC958 device before relying on it.
+
+## WirePlumber restart
+
+The engine survives a WirePlumber restart, which publishes a new `default`
+metadata object.
+
+- `Conn` reports `DefaultsGone` when the metadata global is removed (the
+  engine clears its defaults and moves) and `DefaultsBack` when a metadata
+  global is bound again.
+- On `DefaultsBack` the engine syncs, waits for the values, then reclaims:
+  it writes `default.configured.audio.sink` to `neutrafi` if it is not, writes
+  the moves again with the same values, and reconciles the streams. The restore
+  file keeps the output the user had before the takeover.
+
 ## Running the tests
 
 ```sh
@@ -123,8 +180,9 @@ cd rust
 cargo test -p nf-audio-linux
 ```
 
-Unit tests need no PipeWire. Integration tests (`tests/engine.rs`) start a
-**private** PipeWire and WirePlumber for each test:
+Unit tests need no PipeWire. Integration tests (`tests/engine.rs`,
+`tests/volume.rs`, `tests/apps.rs`, `tests/recovery.rs`) start a **private**
+PipeWire and WirePlumber for each test:
 
 - A new temp folder holds the runtime, state and config directories. The
   harness sets `XDG_RUNTIME_DIR`, `PIPEWIRE_RUNTIME_DIR`, `XDG_STATE_HOME` and
@@ -138,8 +196,18 @@ Unit tests need no PipeWire. Integration tests (`tests/engine.rs`) start a
 - If `pipewire` or `wireplumber` is missing, each test prints why and passes.
   Set `NF_PIPEWIRE_TESTS=require` to make that a failure (CI does this).
 - Tests share a process-wide lock, so they run one at a time.
+- `tests/recovery.rs` kills the private WirePlumber and starts a new one
+  (`Pipe::restart_wireplumber`) while the session is live.
 
-Coverage: `cargo llvm-cov --workspace --summary-only`.
+WirePlumber 0.4 (Ubuntu 24.04, `wireplumber` 0.4.17 with PipeWire 1.0.5):
+the harness starts a private session D-Bus (WirePlumber 0.4 exits without
+one) and writes the monitor switches as Lua. Measured in a local
+`ubuntu:24.04` container: the volume tests pass; the application move,
+default-change and restart tests fail. Not diagnosed yet, so 0.4 is not
+supported by the engine.
+
+Coverage: `cargo llvm-cov -p nf-audio-linux --summary-only` (line 88.39 %
+with PipeWire installed). The workspace figure needs `rust/ui/dist`.
 
 ## Scheduling
 

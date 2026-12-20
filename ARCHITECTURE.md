@@ -12,7 +12,7 @@ React UI (rust/ui)  ⇄  Tauri commands (rust/apps/desktop)
    nf-eq                                               (filter engine, shared with the plugin)
    nf-devices                                          (device and per-app audio service)
    nf-audio-macos                                      (Core Audio tap and measurement backend)
-   nf-audio-linux                                      (PipeWire live engine, Linux)
+   nf-audio-linux                                      (PipeWire live engine, Linux: takeover, sink volume, app moves, restart recovery)
    nf-remote-server ⇄ nf-remote-proto ⇄ mobile/        (phone companion, local network)
    nf-plugin → plugin-wrapper (VST3, AUv2)             (DAW monitor correction)
 ```
@@ -49,4 +49,4 @@ One private tap, one private aggregate and one IOProc, so Core Audio keeps captu
 
 ## Live Linux audio path
 
-`nf-audio-linux` takes over the default output through the PipeWire session manager. A `neutrafi` Audio/Sink receives the applications' audio, and a `neutrafi-output` stream, triggered by that sink's capture callback, plays the processed signal into the real device. The engine writes the previous default to a restore file before it changes anything, follows user default changes and device removal, and restores the default on stop or after a crash. Both streams share one node group, as PipeWire's module-loopback does, so they run in the output device's cycle. A processing test checks the corrected signal on a private PipeWire; it is not measured on hardware yet, and the desktop app does not use the engine until the app wiring lands.
+`nf-audio-linux` takes over the default output through the PipeWire session manager. A `neutrafi` Audio/Sink receives the applications' audio, and a `neutrafi-output` stream, triggered by that sink's capture callback, plays the processed signal into the real device. The engine writes the previous default to a restore file before it changes anything, follows user default changes and device removal, and restores the default on stop or after a crash. The `neutrafi` sink shows the device volume: a change made on it goes back to the caller, which sets the device, and the sink adds no gain of its own. While running, applications' playback streams are pinned to `neutrafi` through the `default` metadata (encoded streams stay on their device), and the engine takes the default back after a WirePlumber restart. Both streams share one node group, as PipeWire's module-loopback does, so they run in the output device's cycle. A processing test checks the corrected signal on a private PipeWire; it is not measured on hardware yet, and the desktop app does not use the engine until the app wiring lands.
