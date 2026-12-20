@@ -245,12 +245,14 @@ yet; that is a separate change.
   simply be missing from the list. Not tested under Flatpak.
 - **Capture and playback.** One PipeWire thread per measurement. It holds a
   playback stream on the output and a capture stream on the input, both at the
-  plan's rate, both `target.object` on the named node with
+  plan's rate, in one `node.group`, both `target.object` on the named node with
   `node.dont-reconnect` and `node.dont-fallback`. Both ask for F32 with one
-  channel per device channel, without remixing. The capture stream starts
-  first, so the sweep is never played before recording has begun. Callbacks use
-  no allocation, lock, log or panic; the capture callback only copies into the
-  `CaptureSink`.
+  channel per device channel, without remixing. The playback stream has the
+  `TRIGGER` flag: it plays only when the capture callback triggers it. That
+  callback triggers playback before it copies a block, and drops the block if
+  the trigger fails, so the sweep is never played before recording has begun.
+  Callbacks use no allocation, lock, log or panic; the capture callback only
+  triggers and copies into the `CaptureSink`.
 - **Start, cancel, failure.** Streams must come up within 5 s. A cancel stops the
   streams and joins the thread. A stream error, including a device removed
   during the capture, fails the measurement with the PipeWire message. A capture
@@ -259,10 +261,10 @@ yet; that is a separate change.
   (`CLOCK_MONOTONIC`, nanoseconds) at the first callback. It is not Mach time.
   The survey ingest locates the sweep by peak picking and does not compare it.
 - **Not supported.** Looping plans (the click train) return `Unsupported`.
-- **Start alignment.** The capture stream starts first, then the playback
-  stream. They run on their own drivers, so the sweep lands one or two quanta
-  later or earlier relative to the capture start from run to run. Nothing here
-  ties the two streams to one cycle.
+- **Start alignment.** Each sweep block plays in the graph cycle that records
+  its matching block, so the sweep and the recording start together. Both
+  streams share one driver through the group. This holds on the private graph;
+  it is not measured on hardware, where the two devices have separate clocks.
 - **Clock drift.** Input and output on different devices run on different
   clocks. This crate does not correct drift, and it does not measure it on
   hardware. The `measure.no_drift_reference` warning is unchanged. The private
@@ -275,11 +277,10 @@ PipeWire of the test harness. `pw-loopback` makes a virtual source
 (`fake-mic`) that carries the `fake-speakers` output, so a full
 `MeasurementSession` records its own sweep. The session test checks:
 
-- the direct sound arrives 21 or 43 ms (one or two 1024-frame quanta) after the
-  pre-roll on this graph, within 0 to 200 ms. It moves by whole quanta between
-  runs because the playback and capture streams start on their own drivers.
-  The analysis finds the direct sound in the data, so the impulse response is
-  still right, but the delay is not a fixed latency;
+- the direct sound arrives 21.33 ms (one 1024-frame quantum) after the pre-roll
+  on this graph, within 0 to 200 ms, and five runs agree within 1 ms. Each run
+  is a new session with new streams. The analysis finds the direct sound in the
+  data, so the impulse response is still right;
 - the recorded peak is the played -20 dBFS within 1 dB, and the impulse
   response peak is -20 dB, which is the played level through a unity path;
 - cancel, a missing input, a channel the device lacks, a device removed during
