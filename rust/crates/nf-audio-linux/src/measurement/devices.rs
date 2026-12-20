@@ -17,11 +17,14 @@ use pipewire::registry::{GlobalObject, RegistryRc};
 use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 /// Metadata key of the source the graph uses by default.
 const KEY_DEFAULT_SOURCE: &str = "default.audio.source";
+/// Longest a listing waits for the info of the nodes it bound.
+const NODE_INFO_WAIT: Duration = Duration::from_secs(2);
 
 /// Everything one query reads from the graph.
 #[derive(Debug, Default)]
@@ -44,8 +47,18 @@ struct Keep {
 #[derive(Default)]
 struct Collected {
     nodes: BTreeMap<u32, NodeProps>,
+    /// Node proxies bound, and the ones whose info has arrived.
+    bound: HashSet<u32>,
+    described: HashSet<u32>,
     defaults: HashMap<String, String>,
     settings: HashMap<String, String>,
+}
+
+impl Collected {
+    /// Bound nodes whose info has not arrived yet.
+    fn missing(&self) -> usize {
+        self.bound.difference(&self.described).count()
+    }
 }
 
 /// Reads the graph once.
@@ -67,6 +80,12 @@ pub(super) fn list() -> Result<Listing, MeasureError> {
     // The registry first, then the node info and metadata values it sends.
     settle(&core, &ml)?;
     settle(&core, &ml)?;
+    // A node's info can arrive after the sync that answers its bind, so keep
+    // syncing until every bound node has described itself, for at most 2 s.
+    let deadline = Instant::now() + NODE_INFO_WAIT;
+    while collected.borrow().missing() > 0 && Instant::now() < deadline {
+        settle(&core, &ml)?;
+    }
     let collected = collected.borrow();
     Ok(Listing {
         nodes: collected.nodes.values().cloned().collect(),
@@ -103,10 +122,12 @@ fn on_global(
             let Ok(node) = registry.bind::<Node, _>(global) else {
                 return;
             };
+            collected.borrow_mut().bound.insert(global.id);
             let collected = collected.clone();
             let listener = node
                 .add_listener_local()
                 .info(move |info| {
+                    collected.borrow_mut().described.insert(info.id());
                     if let Some(props) = info.props() {
                         let entry = node_props(info.id(), props);
                         collected.borrow_mut().nodes.insert(info.id(), entry);
