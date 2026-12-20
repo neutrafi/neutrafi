@@ -112,7 +112,7 @@ From [rust/README.md](https://github.com/neutrafi/neutrafi/blob/main/rust/README
 
 - A Profile is versioned JSON with `schemaVersion: 1`. Newer versions are rejected, not reinterpreted.
 - Room data is a relative path plus SHA-256. Profiles never store absolute paths or audio blobs.
-- Correction gains are capped at +6 dB boost and −12 dB cut.
+- Headphone correction gains are capped at ±20 dB. Room correction gains are capped at +6 dB boost and −12 dB cut.
 - Unknown top-level fields are preserved on save.
 - Profiles persist under the app data directory as `profiles/<id>.json` plus `active.json`.
 
