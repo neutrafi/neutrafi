@@ -52,7 +52,13 @@ impl From<ClientError> for CliError {
                     std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
                 ) =>
             {
-                Self::new("timeout", error.to_string())
+                Self::new(
+                    "timeout",
+                    format!(
+                        "Neutrafi did not answer in time ({error}). If the computer shows a \
+                         permission or confirmation dialog, answer it and try again."
+                    ),
+                )
             }
             other => Self::new("control_error", other.to_string()),
         }
