@@ -1,8 +1,7 @@
 use super::{
-    chain_headroom, triple_buffer, Arc, AtomicBool, AtomicU32, ChainHeadroom, CheckControl,
-    CorrectionBank, CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage,
-    CrossfadeSelfTest, EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile,
-    CROSSFADE_TOLERANCE,
+    triple_buffer, Arc, AtomicBool, AtomicU32, ChainHeadroom, CheckControl, CorrectionBank,
+    CorrectionRuntime, CorrectionSettings, CorrectionSnapshot, CorrectionStage, CrossfadeSelfTest,
+    EqEngine, EqPacket, GlobalEq, Ordering, Producer, Profile, CROSSFADE_TOLERANCE,
 };
 
 /// Control-thread state for the Correction stage.
@@ -85,26 +84,6 @@ impl Default for CorrectionControl {
             night_amount: 0.0,
             night_volume: 1.0,
         }
-    }
-}
-
-/// Fold the Listen-step compare offset into one branch gain. `offset_db` is
-/// the gain the bypass (uncorrected) branch needs to play as loud as the
-/// active (corrected) one. Both branch gains must stay <= 0 dB, so the louder
-/// branch is turned down instead of boosting the quieter one.
-pub(super) fn with_compare_offset(headroom: ChainHeadroom, offset_db: f32) -> ChainHeadroom {
-    if offset_db < 0.0 {
-        ChainHeadroom {
-            bypass_db: headroom.bypass_db + offset_db,
-            ..headroom
-        }
-    } else if offset_db > 0.0 {
-        ChainHeadroom {
-            active_db: headroom.active_db - offset_db,
-            ..headroom
-        }
-    } else {
-        headroom
     }
 }
 
@@ -275,11 +254,12 @@ impl CorrectionControl {
     /// `safety.autoGain` is off. Control thread only.
     pub(super) fn refresh_headroom(&mut self) {
         let engine = EqEngine::new(self.sample_rate, 2, self.eq.clone()).ok();
-        let applied = match (&engine, self.auto_headroom) {
-            (Some(engine), true) => chain_headroom(&self.bank, engine),
-            _ => ChainHeadroom::default(),
-        };
-        let applied = with_compare_offset(applied, self.compare_offset_db);
+        let applied = nf_live::applied_headroom(
+            &self.bank,
+            engine.as_ref(),
+            self.auto_headroom,
+            self.compare_offset_db,
+        );
         self.applied_headroom = applied;
         self.publish_eq(engine, applied);
     }
@@ -378,13 +358,8 @@ impl CorrectionControl {
         settings: &CorrectionSettings,
         night_amount: f32,
     ) -> Result<CorrectionBank, String> {
-        let night = if settings.source == nf_correction::CorrectionSource::Room {
-            nf_correction::night_bands(night_amount, self.night_volume)
-        } else {
-            None
-        };
-        CorrectionBank::from_settings_with_night(sample_rate, settings, night)
-            .map_err(|error| error.to_string())
+        let night = nf_live::night_bands_for(settings, night_amount, self.night_volume);
+        nf_live::build_bank(sample_rate, settings, night)
     }
 
     /// Follow the listening volume for the Night add-on. Rebuilds and publishes

@@ -35,6 +35,12 @@ use nf_eq::EqEngine;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
+mod build;
+pub use build::*;
+
+mod check_fit;
+pub use check_fit::*;
+
 mod gain;
 pub use gain::*;
 

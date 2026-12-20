@@ -24,11 +24,8 @@
 use crate::{AppState, CommandError};
 use nf_apo::ApoError;
 use nf_correction::{triple_buffer, Consumer, Producer};
-use nf_eq::headroom::{composite_peak, headroom_gain_db};
-use nf_eq::{
-    response_frequencies, EqEngine, FilterKind, GlobalEq, ParametricBand, MAX_PREAMP_DB,
-    MIN_PREAMP_DB,
-};
+use nf_eq::{FilterKind, GlobalEq, ParametricBand};
+use nf_live::{check_packet, fit_emulation};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -48,11 +45,6 @@ const DEVICE_EVENT: &str = "device://changed";
 pub const MIN_CHECK_OFFSET_DB: f32 = -40.0;
 /// Loudest level offset, in dB. Any boost is bounded by the safety clip.
 pub const MAX_CHECK_OFFSET_DB: f32 = 6.0;
-/// Correction cap for an emulation: its filters plus the automatic level
-/// match never boost any frequency past +6 dB, and the match never cuts more
-/// than 12 dB.
-const MAX_BOOST_DB: f32 = 6.0;
-const MAX_CUT_DB: f32 = 12.0;
 /// A filter list is a few lines; anything bigger is not one.
 const MAX_FILE_BYTES: usize = 64 * 1024;
 const FALLBACK_RATE: u32 = 48_000;
@@ -300,30 +292,12 @@ fn compile(settings: &CheckSettings, rate: u32) -> Result<Compiled, CommandError
     let mut match_db = 0.0;
     let curve = match curve {
         None => None,
-        Some(mut eq) => {
-            let engine = EqEngine::new(rate, 2, eq.clone())
+        Some(eq) => {
+            let fit = fit_emulation(eq, rate)
                 .map_err(|error| CommandError::new("check.device", error.to_string()))?;
-            let response = |channel: usize, hz: f32| engine.channel_response_db(channel, hz);
-            // Level match on the average response where every device plays,
-            // as far as the boost cap allows: a thin device plays quieter
-            // rather than with a peak past +6 dB.
-            let grid = response_frequencies(100.0, 10_000.0, 64);
-            let mean = grid
-                .iter()
-                .map(|hz| (response(0, *hz) + response(1, *hz)) / 2.0)
-                .sum::<f32>()
-                / grid.len() as f32;
-            let (peak_db, _) = composite_peak(rate, response);
-            match_db = (-mean)
-                .min(MAX_BOOST_DB - peak_db)
-                .clamp(-MAX_CUT_DB, MAX_BOOST_DB);
-            // Headroom inside the engine so its own clip never engages before
-            // the match gain; the gain after the filters gives it back.
-            let preamp_db =
-                (eq.preamp_db + headroom_gain_db(peak_db)).clamp(MIN_PREAMP_DB, MAX_PREAMP_DB);
-            gain_db += match_db + (eq.preamp_db - preamp_db);
-            eq.preamp_db = preamp_db;
-            Some(eq)
+            match_db = fit.match_db;
+            gain_db += fit.gain_db;
+            Some(fit.curve)
         }
     };
     Ok(Compiled {
@@ -425,17 +399,13 @@ impl CheckControl {
     }
 
     fn packet(&self) -> CheckPacket {
-        let engine = self.compiled.curve.as_ref().and_then(|curve| {
-            EqEngine::new(self.compiled.rate, 2, curve.clone())
-                .ok()
-                .map(Box::new)
-        });
-        CheckPacket {
-            seq: self.seq,
-            engine,
-            matrix: self.compiled.matrix,
-            gain: self.compiled.gain,
-        }
+        check_packet(
+            self.seq,
+            self.compiled.curve.as_ref(),
+            self.compiled.rate,
+            self.compiled.matrix,
+            self.compiled.gain,
+        )
     }
 
     /// Hand the current packet to the audio thread. Every packet carries its

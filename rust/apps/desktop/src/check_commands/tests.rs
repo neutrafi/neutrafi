@@ -1,5 +1,7 @@
 use super::*;
 use crate::correction_commands::CorrectionControl;
+use nf_eq::headroom::composite_peak;
+use nf_eq::EqEngine;
 
 pub(super) fn built_in(id: &str) -> CheckSettings {
     CheckSettings {
@@ -29,7 +31,7 @@ pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
         for device in &BUILT_IN_DEVICES {
             let compiled = compile(&built_in(device.id), rate).expect(device.id);
             assert!(
-                (-MAX_CUT_DB..=MAX_BOOST_DB).contains(&compiled.match_db),
+                (-nf_live::MAX_CUT_DB..=nf_live::MAX_BOOST_DB).contains(&compiled.match_db),
                 "{}",
                 device.id
             );
@@ -45,7 +47,11 @@ pub(super) fn every_built_in_compiles_with_a_bounded_match_at_common_rates() {
             let (peak_db, _) =
                 composite_peak(rate, |channel, hz| engine.channel_response_db(channel, hz));
             let net_db = peak_db + 20.0 * compiled.gain.log10();
-            assert!(net_db <= MAX_BOOST_DB + 0.01, "{}: {net_db} dB", device.id);
+            assert!(
+                net_db <= nf_live::MAX_BOOST_DB + 0.01,
+                "{}: {net_db} dB",
+                device.id
+            );
         }
     }
 }

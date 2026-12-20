@@ -20,8 +20,7 @@ use crate::check_commands::CheckControl;
 use crate::profile_store::ProfileStore;
 use crate::{AppState, CommandError};
 use nf_correction::{
-    chain_headroom, triple_buffer, ChainHeadroom, CorrectionBank, CorrectionSettings,
-    CorrectionStage, Producer,
+    triple_buffer, ChainHeadroom, CorrectionBank, CorrectionSettings, CorrectionStage, Producer,
 };
 use nf_eq::{EqEngine, GlobalEq};
 use nf_profile::Profile;

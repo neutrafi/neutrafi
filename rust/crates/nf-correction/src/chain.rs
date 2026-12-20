@@ -64,6 +64,26 @@ pub fn chain_headroom(correction: &CorrectionBank, eq: &EqEngine) -> ChainHeadro
     }
 }
 
+/// Fold the Listen-step compare offset into one branch gain. `offset_db` is
+/// the gain the bypass (uncorrected) branch needs to play as loud as the
+/// active (corrected) one. Both branch gains must stay <= 0 dB, so the louder
+/// branch is turned down instead of boosting the quieter one.
+pub fn with_compare_offset(headroom: ChainHeadroom, offset_db: f32) -> ChainHeadroom {
+    if offset_db < 0.0 {
+        ChainHeadroom {
+            bypass_db: headroom.bypass_db + offset_db,
+            ..headroom
+        }
+    } else if offset_db > 0.0 {
+        ChainHeadroom {
+            active_db: headroom.active_db - offset_db,
+            ..headroom
+        }
+    } else {
+        headroom
+    }
+}
+
 /// One audio block through the desktop chain, in the product order:
 /// Correction (with per-branch headroom) -> EQ engine. `samples` is
 /// interleaved stereo and is processed in place.

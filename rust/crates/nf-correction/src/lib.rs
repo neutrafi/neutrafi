@@ -42,7 +42,7 @@ pub const MAX_SAMPLE_RATE: u32 = 384_000;
 pub use bank::{
     CorrectionBank, CorrectionPeak, FRACTIONAL_DELAY_LATENCY_SAMPLES, MAX_CORRECTION_STAGES,
 };
-pub use chain::{chain_headroom, process_chain, ChainHeadroom};
+pub use chain::{chain_headroom, process_chain, with_compare_offset, ChainHeadroom};
 pub use night::{night_bands, night_strength, NIGHT_FULL_AT_DB, NIGHT_STAGES};
 pub use settings::{
     CorrectionError, CorrectionGainCap, CorrectionSettings, CorrectionSource, MAX_CORRECTION_BANDS,
