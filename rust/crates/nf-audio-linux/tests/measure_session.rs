@@ -249,12 +249,10 @@ fn playback_to_a_missing_output_is_an_error() {
     drop(pipe);
 }
 
-#[test]
-fn looping_playback_is_refused_and_stop_is_idempotent() {
-    let Some(pipe) = pipe::start() else { return };
-    loopback::wait_for_sinks();
-    let mut backend = (PLATFORM.playback_backend)();
-    let plan = PlaybackPlan {
+/// A looping click-train plan on `fake-speakers`: one 100 ms period, the
+/// first timeline on channel 0 and the second on channel 1.
+fn click_plan(second_channel: u16) -> PlaybackPlan {
+    PlaybackPlan {
         output_uid: "fake-speakers".to_string(),
         output_channel: 0,
         output_route: nf_measure::OutputRoute::Channel(0),
@@ -263,19 +261,57 @@ fn looping_playback_is_refused_and_stop_is_idempotent() {
         pre_roll_frames: 0,
         sweep_frames: 4_800,
         tail_frames: 0,
-        playback: vec![0.0; 4_800],
-        second_playback: None,
-        second_channel: 0,
+        playback: vec![0.5; 4_800],
+        second_playback: Some(vec![0.5; 4_800]),
+        second_channel,
         looping: true,
-    };
-    match backend.play(&plan, &CancelToken::new()) {
-        Err(MeasureError::Unsupported(_)) => {}
-        other => panic!("a looping plan gave {other:?}"),
+    }
+}
+
+#[test]
+fn a_looping_plan_plays_past_its_period_until_it_is_cancelled() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    let cancel = CancelToken::new();
+    let worker_cancel = cancel.clone();
+    let plan = click_plan(1);
+    // Six periods of 100 ms: a one-shot plan would have finished by now.
+    let player = std::thread::spawn(move || {
+        let mut backend = (PLATFORM.playback_backend)();
+        let outcome = backend.play(&plan, &worker_cancel);
+        backend.stop();
+        backend.stop();
+        outcome
+    });
+    std::thread::sleep(Duration::from_millis(600));
+    assert!(
+        !player.is_finished(),
+        "the loop stopped before it was cancelled"
+    );
+    cancel.cancel();
+    match player.join().expect("playback thread") {
+        Ok(first) => assert!(first.is_some(), "the loop reported no first callback"),
+        Err(other) => panic!("cancelling the loop gave {other:?}"),
+    }
+    no_measurement_nodes_left();
+    drop(pipe);
+}
+
+#[test]
+fn a_second_channel_the_device_lacks_is_an_invalid_config() {
+    let Some(pipe) = pipe::start() else { return };
+    loopback::wait_for_sinks();
+    let mut backend = (PLATFORM.playback_backend)();
+    match backend.play(&click_plan(7), &CancelToken::new()) {
+        Err(MeasureError::InvalidConfig(_)) => {}
+        other => panic!("a missing second channel gave {other:?}"),
+    }
+    let mut one_shot = click_plan(1);
+    one_shot.looping = false;
+    match backend.play(&one_shot, &CancelToken::new()) {
+        Err(MeasureError::InvalidConfig(_)) => {}
+        other => panic!("a second timeline without a loop gave {other:?}"),
     }
     backend.stop();
-    backend.stop();
-    let mut capture = (PLATFORM.measurement_backend)();
-    capture.stop();
-    capture.stop();
     drop(pipe);
 }

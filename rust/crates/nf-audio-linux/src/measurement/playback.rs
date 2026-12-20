@@ -1,13 +1,17 @@
-//! Output-only playback (the phone survey's sweep and noise burst) and the
-//! timeline renderer that the capture backend shares. The renderer runs on
-//! the PipeWire data thread: it reads a preallocated timeline and writes
-//! through `nf-measure`'s channel renderer. It never allocates or locks.
+//! Output-only playback (the phone survey's sweep and noise burst, and the
+//! looping click train) and the timeline renderer that the capture backend
+//! shares. The renderer runs on the PipeWire data thread: it reads a
+//! preallocated timeline and writes through `nf-measure`'s channel renderers.
+//! It never allocates or locks.
 
 use super::devices;
 use super::stream::{check_channels, connect, flags, listen, props, stream};
 use super::worker::Worker;
 use crate::rt::{write_f32le, CallbackGuard, MAX_FRAMES};
-use nf_measure::{render_output, CancelToken, MeasureError, PlaybackBackend, PlaybackPlan};
+use nf_measure::{
+    render_loop, render_output, CancelToken, LoopRoute, LoopSignal, MeasureError, PlaybackBackend,
+    PlaybackPlan,
+};
 use pipewire::core::CoreRc;
 use pipewire::spa::utils::Direction;
 use pipewire::stream::{Stream, StreamListener, StreamRc};
@@ -31,13 +35,22 @@ pub(super) struct Counters {
     pub(super) first_ns: Arc<AtomicU64>,
 }
 
+/// The second timeline of a looping plan, and the device channel it plays on.
+pub(super) struct Second {
+    samples: Vec<f32>,
+    channel: usize,
+}
+
 /// A timeline on fixed output channels, and the position playback has reached.
+/// A looping timeline repeats its `total` frames until it is dropped.
 pub(super) struct Timeline {
     samples: Vec<f32>,
     total: usize,
     position: usize,
     mask: Vec<u8>,
     channels: usize,
+    looping: bool,
+    second: Option<Second>,
     /// One block of interleaved output, preallocated.
     scratch: Box<[f32]>,
     counters: Counters,
@@ -57,9 +70,61 @@ impl Timeline {
             position: 0,
             mask,
             channels,
+            looping: false,
+            second: None,
             scratch: vec![0.0; MAX_FRAMES * channels].into_boxed_slice(),
             counters,
         }
+    }
+
+    /// Makes the timeline repeat, with `second` on its own device channel.
+    pub(super) fn looped(mut self, second: Option<Second>) -> Self {
+        self.looping = true;
+        self.second = second;
+        self
+    }
+
+    /// Renders the next `out.len() / channels` frames at the position.
+    fn render(&self, out: &mut [f32]) {
+        if !self.looping {
+            render_output(
+                &self.samples,
+                self.position,
+                out,
+                self.channels,
+                0,
+                &self.mask,
+            );
+            return;
+        }
+        let (second, second_channel) = match &self.second {
+            Some(second) => (second.samples.as_slice(), second.channel),
+            None => (&[][..], usize::MAX),
+        };
+        render_loop(
+            LoopSignal {
+                first: &self.samples,
+                second,
+                position: self.position,
+            },
+            out,
+            LoopRoute {
+                channels: self.channels,
+                base: 0,
+                mask: &self.mask,
+                second_channel,
+            },
+        );
+    }
+
+    /// Moves past `frames` rendered frames. A loop wraps at its period.
+    fn advance(&mut self, frames: usize) {
+        let next = self.position.saturating_add(frames);
+        self.position = if self.looping && self.total > 0 {
+            next % self.total
+        } else {
+            next
+        };
     }
 
     /// Records the stream clock at the first callback.
@@ -77,7 +142,7 @@ impl Timeline {
 }
 
 /// Output callback: renders the timeline into each block, silence past its
-/// end. Realtime path.
+/// end unless it loops. Realtime path.
 pub(super) fn render_process(stream: &Stream, timeline: &mut Timeline) {
     let _guard = CallbackGuard::enter();
     let Some(mut buffer) = stream.dequeue_buffer() else {
@@ -99,25 +164,22 @@ pub(super) fn render_process(stream: &Stream, timeline: &mut Timeline) {
     } else {
         requested.min(capacity)
     };
+    // Taken out so the timeline can be read while a block renders. An empty
+    // box does not allocate.
+    let mut scratch = std::mem::take(&mut timeline.scratch);
     let mut done = 0;
     while done < frames {
         let block = (frames - done).min(MAX_FRAMES);
-        let out = &mut timeline.scratch[..block * channels];
-        render_output(
-            &timeline.samples,
-            timeline.position,
-            out,
-            channels,
-            0,
-            &timeline.mask,
-        );
+        let out = &mut scratch[..block * channels];
+        timeline.render(out);
         let Some(dst) = bytes.get_mut(done * stride..(done + block) * stride) else {
             break;
         };
         write_f32le(out, dst);
-        timeline.position = timeline.position.saturating_add(block);
+        timeline.advance(block);
         done += block;
     }
+    timeline.scratch = scratch;
     timeline
         .counters
         .played
@@ -128,7 +190,7 @@ pub(super) fn render_process(stream: &Stream, timeline: &mut Timeline) {
     *chunk.size_mut() = (done * stride) as u32;
 }
 
-/// The PipeWire playback backend for sweep and noise playback.
+/// The PipeWire playback backend for sweep, noise and click-train playback.
 pub(super) struct PipeWirePlayback;
 
 impl PipeWirePlayback {
@@ -143,15 +205,35 @@ impl PlaybackBackend for PipeWirePlayback {
         plan: &PlaybackPlan,
         cancel: &CancelToken,
     ) -> Result<Option<u64>, MeasureError> {
-        if plan.looping || plan.second_playback.is_some() {
-            return Err(MeasureError::Unsupported(
-                "Looping click playback is not available on this system yet.".to_string(),
+        plan.check_lengths()?;
+        if plan.total_frames == 0 {
+            return Err(MeasureError::InvalidConfig(
+                "playback has no frames".to_string(),
             ));
         }
-        plan.check_lengths()?;
+        if plan.second_playback.is_some() && !plan.looping {
+            return Err(MeasureError::InvalidConfig(
+                "a second timeline needs a looping plan".to_string(),
+            ));
+        }
         let output = devices::output_node(&plan.output_uid)?;
         check_channels(output.channels)?;
         plan.output_route.validate(output.channels)?;
+        let second = match &plan.second_playback {
+            Some(samples) => {
+                if u32::from(plan.second_channel) >= output.channels {
+                    return Err(MeasureError::InvalidConfig(format!(
+                        "second channel {} is out of range for a device with {} channels",
+                        plan.second_channel, output.channels
+                    )));
+                }
+                Some(Second {
+                    samples: samples.clone(),
+                    channel: usize::from(plan.second_channel),
+                })
+            }
+            None => None,
+        };
         let channels = output.channels as usize;
         let mut mask = vec![0_u8; channels];
         for &channel in plan.output_route.channels() {
@@ -167,6 +249,11 @@ impl PlaybackBackend for PipeWirePlayback {
             channels,
             counters.clone(),
         );
+        let timeline = if plan.looping {
+            timeline.looped(second)
+        } else {
+            timeline
+        };
         let job = Job {
             output_uid: plan.output_uid.clone(),
             channels: output.channels,
@@ -176,19 +263,25 @@ impl PlaybackBackend for PipeWirePlayback {
         let mut worker = Worker::start(1, move |core, status| build(core, job, status.clone()))?;
         let status = worker.status();
         let total = plan.total_frames;
+        let looping = plan.looping;
         let deadline =
             Instant::now() + Duration::from_millis(u64::from(plan.duration_ms())) + FINISH_MARGIN;
         let outcome = loop {
             if cancel.is_cancelled() {
-                break Err(MeasureError::Cancelled);
+                // A loop runs until it is cancelled, which is its normal end.
+                break if looping {
+                    Ok(())
+                } else {
+                    Err(MeasureError::Cancelled)
+                };
             }
-            if counters.played.load(Ordering::Acquire) >= total {
+            if !looping && counters.played.load(Ordering::Acquire) >= total {
                 break Ok(());
             }
             if let Some(message) = status.failure() {
                 break Err(MeasureError::Backend(message));
             }
-            if Instant::now() > deadline {
+            if !looping && Instant::now() > deadline {
                 break Err(MeasureError::Backend(
                     "sweep playback did not finish in time".to_string(),
                 ));
@@ -248,3 +341,6 @@ fn build(
         playback,
     })
 }
+
+#[cfg(test)]
+mod tests;
