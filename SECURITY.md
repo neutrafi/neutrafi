@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go to <https://github.com/neutrafi/neutrafi/security/advisories/new>. If GitHub reporting is unavailable, email akshay@akshayk.dev.
+Report vulnerabilities privately through GitHub: open the repository's **Security** tab and choose **Report a vulnerability**, or go to <https://github.com/neutrafi/neutrafi/security/advisories/new>. If GitHub reporting is unavailable, email security@neutrafi.com.
 
 Do not open a public issue, discussion or pull request for a vulnerability. Do not publish exploit details or private logs in public device reports.
 
