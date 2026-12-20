@@ -57,6 +57,7 @@ fn plan_lengths_must_match_the_frame_count_the_shim_reads() {
     ));
     plan.playback.push(0.0);
 
+    plan.looping = true;
     plan.second_playback = Some(vec![0.0; plan.total_frames - 1]);
     assert!(matches!(
         plan.check_lengths(),
@@ -64,6 +65,12 @@ fn plan_lengths_must_match_the_frame_count_the_shim_reads() {
     ));
     plan.second_playback = Some(vec![0.0; plan.total_frames]);
     assert!(plan.check_lengths().is_ok());
+    // A second timeline only has a meaning while the playback repeats.
+    plan.looping = false;
+    assert!(matches!(
+        plan.check_lengths(),
+        Err(MeasureError::InvalidConfig(_))
+    ));
 }
 
 #[test]

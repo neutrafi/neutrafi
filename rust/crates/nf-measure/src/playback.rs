@@ -162,6 +162,11 @@ impl PlaybackPlan {
                 "second timeline length differs from the first".to_string(),
             ));
         }
+        if self.second_playback.is_some() && !self.looping {
+            return Err(MeasureError::InvalidConfig(
+                "a second timeline needs a looping playback".to_string(),
+            ));
+        }
         Ok(())
     }
 
