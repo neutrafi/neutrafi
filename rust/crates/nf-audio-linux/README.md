@@ -260,7 +260,10 @@ yet; that is a separate change.
 - **Playback clock.** `start_host_time_ns` is the PipeWire monotonic clock
   (`CLOCK_MONOTONIC`, nanoseconds) at the first callback. It is not Mach time.
   The survey ingest locates the sweep by peak picking and does not compare it.
-- **Not supported.** Looping plans (the click train) return `Unsupported`.
+- **Looping.** A looping plan (the click train) repeats its timeline with the
+  wrap at its period, and the second timeline goes on its own device channel.
+  It plays until cancelled, which returns `Ok`, as on macOS. A second timeline
+  on a one-shot plan, or a second channel the device lacks, is `InvalidConfig`.
 - **Start alignment.** Each sweep block plays in the graph cycle that records
   its matching block, so the sweep and the recording start together. Both
   streams share one driver through the group. This holds on the private graph;
@@ -284,8 +287,9 @@ PipeWire of the test harness. `pw-loopback` makes a virtual source
 - the recorded peak is the played -20 dBFS within 1 dB, and the impulse
   response peak is -20 dB, which is the played level through a unity path;
 - cancel, a missing input, a channel the device lacks, a device removed during
-  the capture, a missing output and a looping plan give the right errors, and
-  no `neutrafi-measure*` node is left behind.
+  the capture, a missing output and a second channel the device lacks give the
+  right errors, a loop runs past its period until cancelled, and no
+  `neutrafi-measure*` node is left behind.
 
 These tests show the Linux path works on a private graph. They do not show
 latency, level or deadlines on real hardware. Not verified on hardware.
