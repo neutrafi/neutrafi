@@ -66,6 +66,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- The plugin's Bypass is now the host's bypass parameter, so a DAW's own bypass button uses Neutrafi's bit-exact pass-through.
 - Headphone correction files may boost and cut up to ±20 dB, was +6 / −12 dB. Room correction limits are unchanged.
 - The phone feature is called Remote everywhere.
 - Remote refuses to start when the computer has no local network address and says so, instead of listening where no phone can reach it. It stays on and starts by itself once a network appears.
@@ -107,6 +108,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A `neutrafi` command that gets no answer within 30 s says to answer any dialog on the computer and try again, instead of printing a raw socket error.
 - Settings › Privacy says a measurement keeps each position's impulse response, not the raw microphone recording, and for how long.
 - Errors that were hidden now show, with Retry where it helps: an EQ that fails to load blocks the editor, and EQ library loads, Compare, the startup profile load, the shortcuts list, the app picker, the popover profile switch, volume changes and Correction faults say what went wrong. Permissions and Privacy show Unknown or Unavailable instead of Checking forever.
 - A status message that repeats shows again, and long errors wrap and can be dismissed.
