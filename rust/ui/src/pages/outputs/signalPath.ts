@@ -20,13 +20,19 @@ export interface SignalInputs {
   volume: VolumeChange | null
 }
 
-export function correctionOn(snapshot: CorrectionSnapshot | null): boolean {
-  return snapshot?.settings.enabled ?? false
+/** Whether Correction is on, or null while its status is not loaded. */
+export function correctionOn(snapshot: CorrectionSnapshot | null): boolean | null {
+  return snapshot ? snapshot.settings.enabled : null
 }
 
-/** The card's status line: "Corrected" only while Correction is on. */
-export function pathStatus(correctionEnabled: boolean): string {
-  return correctionEnabled ? 'Corrected' : 'Direct to device'
+/**
+ * The card's status line. "Direct to device" only while Neutrafi is out of the
+ * audio path; with Correction off but the path still running it is "Correction off".
+ */
+export function pathStatus(correctionEnabled: boolean | null, steppedAside: boolean): string {
+  if (correctionEnabled === null) return 'Status unknown'
+  if (correctionEnabled) return 'Corrected'
+  return steppedAside ? 'Direct to device' : 'Correction off'
 }
 
 /**

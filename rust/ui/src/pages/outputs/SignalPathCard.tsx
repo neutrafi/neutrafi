@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { FormatControls } from './FormatControls'
 import { pathStatus, correctionOn, signalSteps } from './signalPath'
 import { useOutputFormat } from './useOutputFormat'
-import { useCorrectionStatus, useVolumeStatus } from './useSignalInputs'
+import { useBitPerfectSetting, useCorrectionStatus, useVolumeStatus } from './useSignalInputs'
 
 /**
  * The output in use, from the app to the device: what each step does to the
@@ -30,6 +30,9 @@ export function SignalPathCard({
   const volume = useVolumeStatus()
   const steps = signalSteps({ device, format: model.format, correction, volume })
   const corrected = correctionOn(correction)
+  const bitPerfect = useBitPerfectSetting()
+  // The same rule as the desktop's step-aside: macOS only, setting on, Correction off.
+  const steppedAside = corrected === false && bitPerfect && platform === 'mac'
 
   return (
     <section
@@ -44,7 +47,10 @@ export function SignalPathCard({
           </h2>
           <p className="nf-meta mt-0.5">In use</p>
         </div>
-        <StatusBadge label={pathStatus(corrected)} tone={corrected ? 'warning' : 'live'} />
+        <StatusBadge
+          label={pathStatus(corrected, steppedAside)}
+          tone={corrected ? 'warning' : steppedAside ? 'live' : 'bypassed'}
+        />
       </div>
 
       <ol aria-label="Signal path" className="mt-3 grid gap-2 sm:grid-cols-5">

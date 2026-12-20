@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCorrection, subscribe } from '@/lib/api'
 import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
-import { getOutputFormat } from '@/lib/outputsApi'
+import { getOutputFormat, setBitPerfectWhenOff } from '@/lib/outputsApi'
 import { getVolume, subscribeVolumeChanges } from '@/lib/volumeApi'
 import type { CorrectionSnapshot } from '@/types'
 import { SignalPathCard } from './SignalPathCard'
@@ -106,12 +106,24 @@ describe('SignalPathCard', () => {
     expect(within(step('correction')).getByText('On')).toBeInTheDocument()
   })
 
-  it('shows Direct to device and untouched sound when Correction is off', async () => {
+  it('shows Correction off and untouched sound when Correction is off', async () => {
     renderCard(false)
-    expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+    expect(await screen.findByText('Correction off')).toBeInTheDocument()
+    expect(screen.queryByText('Direct to device')).not.toBeInTheDocument()
     expect(await within(step('correction')).findByText('Sound is not changed.')).toBeInTheDocument()
     expect(step('correction')).toHaveAttribute('data-changes', 'false')
     expect(screen.queryByText('Corrected')).not.toBeInTheDocument()
+  })
+
+  it('shows Direct to device only when bit-perfect takes Neutrafi out of the path', async () => {
+    await setBitPerfectWhenOff(true)
+    try {
+      renderCard(false)
+      expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+      expect(screen.queryByText('Correction off')).not.toBeInTheDocument()
+    } finally {
+      await setBitPerfectWhenOff(false)
+    }
   })
 
   it('shows the device volume and output format it has read', async () => {
@@ -124,7 +136,7 @@ describe('SignalPathCard', () => {
 
   it('marks every fact it cannot read as Unknown and never guesses the source rate', async () => {
     renderCard(null, false)
-    expect(await screen.findByText('Direct to device')).toBeInTheDocument()
+    expect(await screen.findByText('Status unknown')).toBeInTheDocument()
     expect(within(step('source')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('correction')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('volume')).getByText('Unknown')).toBeInTheDocument()

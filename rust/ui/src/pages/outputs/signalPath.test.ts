@@ -115,10 +115,12 @@ describe('signal path steps', () => {
 })
 
 describe('status line', () => {
-  it('reads Corrected only while Correction is on', () => {
-    expect(pathStatus(true)).toBe('Corrected')
-    expect(pathStatus(false)).toBe('Direct to device')
-    expect(correctionOn(null)).toBe(false)
+  it('reads Corrected while Correction is on and Direct to device only when stepped aside', () => {
+    expect(pathStatus(true, false)).toBe('Corrected')
+    expect(pathStatus(false, false)).toBe('Correction off')
+    expect(pathStatus(false, true)).toBe('Direct to device')
+    expect(pathStatus(null, false)).toBe('Status unknown')
+    expect(correctionOn(null)).toBeNull()
     expect(correctionOn(correction(true))).toBe(true)
   })
 })
