@@ -51,6 +51,8 @@ jobs:
             libssl-dev \
             libpipewire-0.3-dev \
             libclang-dev \
+            pipewire \
+            wireplumber \
             patchelf
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -72,6 +74,9 @@ jobs:
         run: npm ci && npm run build
       - name: Run workspace tests under coverage
         working-directory: rust
+        env:
+          # The Linux engine tests start a private PipeWire and must not skip.
+          NF_PIPEWIRE_TESTS: require
         run: cargo llvm-cov --workspace --locked --no-report
       - name: Write Rust coverage reports
         working-directory: rust
