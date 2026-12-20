@@ -8,6 +8,7 @@ import {
   disabledNote,
   formatDb,
   rateChoices,
+  withSystemDefault,
 } from './formatModel'
 
 const device = {
@@ -31,6 +32,7 @@ const format: OutputFormat = {
   bitDepth: 24,
   availableBitDepths: [16, 24],
   bitDepthWritable: true,
+  readOnlyReason: null,
 }
 
 describe('format model', () => {
@@ -92,5 +94,21 @@ describe('format model', () => {
     expect(channelLabel(8)).toBe('8 channels')
     expect(formatDb(-4)).toBe('−4.0 dB')
     expect(formatDb(0)).toBe('0.0 dB')
+  })
+})
+
+describe('withSystemDefault', () => {
+  const base = [{ value: 48_000, label: '48.0 kHz', disabledReason: null }]
+
+  it('adds a Default choice that is enabled outside a measurement', () => {
+    expect(withSystemDefault(base, false)).toEqual([
+      ...base,
+      { value: 0, label: 'Default', disabledReason: null },
+    ])
+  })
+
+  it('disables Default while a measurement runs, and says why', () => {
+    const choices = withSystemDefault(base, true)
+    expect(choices.at(-1)?.disabledReason).toMatch(/measurement/)
   })
 })

@@ -56,7 +56,7 @@ describe('platform gating', () => {
   it('only enables tap-dependent features on macOS', () => {
     for (const platform of ['mac', 'win', 'linux'] as const) {
       expect(supportsExclusions(platform)).toBe(platform === 'mac')
-      expect(supportsSampleRateChange(platform)).toBe(platform === 'mac')
+      expect(supportsSampleRateChange(platform)).toBe(platform === 'mac' || platform === 'linux')
       expect(supportsGroups(platform)).toBe(platform === 'mac')
     }
   })
@@ -82,7 +82,7 @@ describe('platform gating', () => {
   it('sends non-macOS rate changes to the OS settings', () => {
     expect(sampleRateNote('mac')).toMatch(/affects every app/)
     expect(sampleRateNote('win')).toMatch(/OS sound settings/)
-    expect(sampleRateNote('linux')).toMatch(/OS sound settings/)
+    expect(sampleRateNote('linux')).toMatch(/does not report the rates/)
     expect(platformLabel('mac')).toBe('macOS')
     expect(platformLabel('linux')).toBe('Linux')
   })

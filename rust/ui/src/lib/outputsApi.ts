@@ -56,6 +56,8 @@ export interface AudioDevice {
   muteWritable?: boolean
   muted?: boolean
   sampleRates?: number[]
+  /** Why the sample rate cannot be changed here. Null or absent when it can. */
+  sampleRateReason?: string | null
   defaultOutput?: boolean
   capabilities?: DeviceCapabilities
 }
@@ -182,6 +184,12 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
   return call<OutputsState>('outputs_change_sample_rate', { deviceId, rate })
 }
 
+/**
+ * On Linux, a rate, buffer or bit depth of zero means "the system's choice":
+ * Neutrafi removes its own setting for that value.
+ */
+export const SYSTEM_DEFAULT = 0
+
 /** Buffer size and bit depth of one output. Null fields are not readable here. */
 export interface OutputFormat {
   channels: number
@@ -192,6 +200,8 @@ export interface OutputFormat {
   bitDepth: number | null
   availableBitDepths: number[]
   bitDepthWritable: boolean
+  /** Why the backend refuses writes to this output, or null when it allows them. */
+  readOnlyReason: string | null
 }
 
 export async function getOutputFormat(deviceId: string): Promise<OutputFormat> {

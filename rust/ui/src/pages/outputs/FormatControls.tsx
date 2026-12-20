@@ -1,12 +1,17 @@
 import { ChevronRight } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { FormatChangeDialog, rateOptions } from '@/components/outputs/FormatChangeDialog'
+import {
+  FormatChangeDialog,
+  rateOptions,
+  type FormatChangeKind,
+} from '@/components/outputs/FormatChangeDialog'
 import { Button } from '@/components/ui/button'
 import { hostOpenSystemSettings } from '@/lib/hostApi'
 import {
   changeSampleRate,
   setBitDepth,
   setBufferFrames,
+  SYSTEM_DEFAULT,
   type AudioDevice,
   type OutputsState,
 } from '@/lib/outputsApi'
@@ -24,6 +29,7 @@ import {
   disabledNote,
   kHz,
   rateChoices,
+  withSystemDefault,
   type Choice,
 } from './formatModel'
 import { useOutputFormat, type OutputFormatModel } from './useOutputFormat'
@@ -100,10 +106,9 @@ export function FormatControls({
   onState: (state: OutputsState) => void
   onNotice: (message: string) => void
 }) {
-  const [dialog, setDialog] = useState<{ kind: 'rate' | 'bitDepth'; value: number } | null>(null)
+  const [dialog, setDialog] = useState<{ kind: FormatChangeKind; value: number } | null>(null)
   const { format, error } = model
-  const rateEditable =
-    supportsSampleRateChange(platform) && device.capabilities?.sampleRate !== false
+  const linux = platform === 'linux'
   const rates = rateChoices(device, surveyActive)
   const currentRate = Math.round(device.sampleRate)
 
@@ -115,11 +120,23 @@ export function FormatControls({
     )
   }
 
+  // Linux writes the sound server's settings, so each control also offers Default:
+  // it removes Neutrafi's setting for that value.
+  const withDefault = (choices: Choice[]) =>
+    linux ? withSystemDefault(choices, surveyActive) : choices
+  const rateEditable =
+    supportsSampleRateChange(platform) &&
+    device.capabilities?.sampleRate !== false &&
+    format.readOnlyReason === null
+  const rateList = withDefault(rates)
   const bufferWritable = format.bufferWritable
   const depthWritable = format.bitDepthWritable
-  const buffers = bufferChoices(format, surveyActive)
-  const depths = depthChoices(format, surveyActive)
-  const bufferLabel = format.bufferFrames === null ? 'Unknown' : `${format.bufferFrames} frames`
+  const buffers = withDefault(bufferChoices(format, surveyActive))
+  const depths = withDefault(depthChoices(format, surveyActive))
+  const unknown = linux ? 'Default' : 'Unknown'
+  const bufferLabel = format.bufferFrames === null ? unknown : `${format.bufferFrames} frames`
+  const enabled = (choices: Choice[]) =>
+    choices.filter((choice) => choice.disabledReason === null).map((choice) => choice.value)
 
   return (
     <div data-testid="format-controls" className="space-y-3.5">
@@ -128,7 +145,7 @@ export function FormatControls({
           {rateEditable ? (
             <ChoiceGroup
               label="Sample rate"
-              choices={rates}
+              choices={rateList}
               selected={currentRate}
               onPick={(rate) => {
                 if (rate !== currentRate) setDialog({ kind: 'rate', value: rate })
@@ -137,7 +154,9 @@ export function FormatControls({
           ) : (
             <p className="text-[13px] tabular-nums">
               {kHz(device.sampleRate)}{' '}
-              <span className="nf-meta block leading-4">{sampleRateNote(platform)}</span>
+              <span className="nf-meta block leading-4">
+                {format.readOnlyReason ?? sampleRateNote(platform)}
+              </span>
             </p>
           )}
         </Field>
@@ -146,7 +165,7 @@ export function FormatControls({
           label="Buffer"
           meta={
             format.bufferFrames === null
-              ? 'Unknown'
+              ? unknown
               : bufferMs(format.bufferFrames, device.sampleRate)
           }
         >
@@ -155,13 +174,16 @@ export function FormatControls({
               label="Buffer"
               choices={buffers}
               selected={format.bufferFrames}
-              onPick={(frames) => void model.apply(setBufferFrames(device.id, frames))}
+              onPick={(frames) => {
+                if (linux) setDialog({ kind: 'buffer', value: frames })
+                else void model.apply(setBufferFrames(device.id, frames))
+              }}
             />
           ) : (
             <p className="text-[13px] tabular-nums">
               {bufferLabel}
               <span className="nf-meta block leading-4">
-                {formatReadOnlyNote(platform, 'buffer')}
+                {format.readOnlyReason ?? formatReadOnlyNote(platform, 'buffer')}
               </span>
             </p>
           )}
@@ -181,7 +203,7 @@ export function FormatControls({
             <p className="text-[13px] tabular-nums">
               {format.bitDepth === null ? 'Unknown' : `${format.bitDepth}-bit`}
               <span className="nf-meta block leading-4">
-                {formatReadOnlyNote(platform, 'bitDepth')}
+                {format.readOnlyReason ?? formatReadOnlyNote(platform, 'bitDepth')}
               </span>
             </p>
           )}
@@ -217,15 +239,20 @@ export function FormatControls({
         <FormatChangeDialog
           kind="rate"
           device={device}
+          platform={platform}
           surveyActive={surveyActive}
           current={device.sampleRate}
-          options={rateOptions(device)}
+          options={linux ? [...rateOptions(device), SYSTEM_DEFAULT] : rateOptions(device)}
           initial={dialog.value}
           onClose={() => setDialog(null)}
           onConfirm={async (rate) => {
             const next = await changeSampleRate(device.id, rate)
             onState(next)
-            onNotice(`${device.name} is now ${kHz(rate)}. Every app using it changed.`)
+            onNotice(
+              rate === SYSTEM_DEFAULT
+                ? `${device.name} uses the system rate again.`
+                : `${device.name} is now ${kHz(rate)}. Every app using it changed.`,
+            )
           }}
         />
       )}
@@ -233,12 +260,26 @@ export function FormatControls({
         <FormatChangeDialog
           kind="bitDepth"
           device={device}
+          platform={platform}
           surveyActive={surveyActive}
           current={format.bitDepth}
-          options={depths.filter((choice) => choice.disabledReason === null).map((c) => c.value)}
+          options={enabled(depths)}
           initial={dialog.value}
           onClose={() => setDialog(null)}
           onConfirm={(bits) => model.apply(setBitDepth(device.id, bits))}
+        />
+      )}
+      {dialog?.kind === 'buffer' && (
+        <FormatChangeDialog
+          kind="buffer"
+          device={device}
+          platform={platform}
+          surveyActive={surveyActive}
+          current={format.bufferFrames}
+          options={enabled(buffers)}
+          initial={dialog.value}
+          onClose={() => setDialog(null)}
+          onConfirm={(frames) => model.apply(setBufferFrames(device.id, frames))}
         />
       )}
     </div>

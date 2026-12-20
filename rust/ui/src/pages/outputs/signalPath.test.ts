@@ -13,6 +13,7 @@ const format: OutputFormat = {
   bitDepth: 24,
   availableBitDepths: [16, 24, 32],
   bitDepthWritable: true,
+  readOnlyReason: null,
 }
 
 function correction(enabled: boolean, extra: Partial<CorrectionSnapshot> = {}): CorrectionSnapshot {

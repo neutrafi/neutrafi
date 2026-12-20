@@ -80,13 +80,14 @@ export function DeviceRow({
     !supportsSampleRateChange(platform) || device.capabilities?.sampleRate === false
   const rateDisabled = rateUnsupported || surveyActive
   const rateLabel =
-    device.capabilities?.sampleRate === false
+    device.sampleRateReason ??
+    (device.capabilities?.sampleRate === false
       ? 'The device reports its sample rate read-only.'
       : rateUnsupported
         ? sampleRateNote(platform)
         : surveyActive
           ? 'Finish or exit the measurement first.'
-          : 'Change sample rate'
+          : 'Change sample rate')
   const volumeUnsupported =
     input || device.volume === 'none' || device.capabilities?.volume === false
   const volumeWritable =

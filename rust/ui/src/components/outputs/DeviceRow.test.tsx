@@ -91,3 +91,38 @@ describe('DeviceRow volume drag', () => {
     expect(row.onVolumeSettled).toHaveBeenCalled()
   })
 })
+
+describe('DeviceRow sample rate', () => {
+  it('disables the rate button up front and says why', () => {
+    const reason =
+      'This output is not an ALSA device. PipeWire chooses its rate and format, so Neutrafi cannot write them.'
+    const base = device(0.5)
+    render(
+      <ul>
+        <DeviceRow
+          device={{
+            ...base,
+            sampleRateReason: reason,
+            capabilities: { volume: true, mute: true, sampleRate: false, defaultOutput: true },
+          }}
+          selected
+          platform="linux"
+          surveyActive={false}
+          profiles={[]}
+          onUse={vi.fn()}
+          onProfileChange={vi.fn()}
+          onSampleRate={vi.fn()}
+          onVolumeInput={vi.fn()}
+          onVolumeSettled={vi.fn()}
+          onMuteChange={vi.fn()}
+          onState={vi.fn()}
+          onNotice={vi.fn()}
+        />
+      </ul>,
+    )
+    const button = screen.getByRole('button', { name: /Change sample rate for Main Output/ })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('title', reason)
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(0)
+  })
+})

@@ -41,6 +41,7 @@ const macFormat: OutputFormat = {
   bitDepth: 24,
   availableBitDepths: [16, 24, 32],
   bitDepthWritable: true,
+  readOnlyReason: null,
 }
 
 const unreported: OutputFormat = {
@@ -51,6 +52,7 @@ const unreported: OutputFormat = {
   bitDepth: null,
   availableBitDepths: [],
   bitDepthWritable: false,
+  readOnlyReason: null,
 }
 
 function model(
@@ -206,22 +208,94 @@ describe('FormatControls on platforms that cannot set the format', () => {
     vi.clearAllMocks()
   })
 
-  it('shows the Linux controls read-only with the engine reason', () => {
+  it('says why a Linux output that is not ALSA cannot be written', () => {
     renderControls({
       platform: 'linux',
-      format: unreported,
-      dev: {
-        ...device,
-        capabilities: { volume: false, mute: false, sampleRate: false, defaultOutput: true },
+      format: {
+        ...unreported,
+        bitDepth: 16,
+        availableBitDepths: [16, 32],
+        readOnlyReason:
+          'This output is not an ALSA device. PipeWire chooses its rate and format, so Neutrafi cannot write them.',
       },
     })
-    expect(screen.getAllByText('Unknown').length).toBeGreaterThanOrEqual(2)
-    expect(
-      screen.getByText('PipeWire chooses the buffer size. Setting it comes with the Linux engine.'),
-    ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Buffer \d+/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Sample rate/ })).not.toBeInTheDocument()
+    // Sample rate, buffer and bit depth each say why they cannot be written.
+    expect(screen.getAllByText(/This output is not an ALSA device/)).toHaveLength(3)
+    expect(screen.queryByRole('button', { name: /Buffer/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Bit depth/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Open Sound settings' })).not.toBeInTheDocument()
+  })
+
+  it('writes the Linux controls and offers Default on each', () => {
+    renderControls({
+      platform: 'linux',
+      format: {
+        ...macFormat,
+        bufferFramesRange: null,
+        bufferFrames: null,
+        bitDepth: 16,
+        availableBitDepths: [16, 32],
+      },
+    })
+    expect(screen.getByRole('button', { name: 'Sample rate 96.0 kHz' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Sample rate Default' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Buffer 256' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Buffer Default' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Bit depth 32-bit' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Bit depth Default' })).toBeEnabled()
+  })
+
+  it('confirms a Linux sample rate change with the restart warning, then applies it', async () => {
+    const { onState, onNotice } = renderControls({ platform: 'linux' })
+    vi.mocked(changeSampleRate).mockResolvedValue({ devices: [] } as unknown as OutputsState)
+    fireEvent.click(screen.getByRole('button', { name: 'Sample rate 96.0 kHz' }))
+    const dialog = await screen.findByTestId('sample-rate-dialog')
+    expect(
+      within(dialog).getByText(
+        'Changing this restarts the sound server. All sound stops for a moment.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(
+        "Neutrafi saves this in the sound server's settings, so it stays after Neutrafi quits.",
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(changeSampleRate).toHaveBeenCalledWith('out-main', 96_000))
+    await waitFor(() => expect(onState).toHaveBeenCalled())
+    expect(onNotice).toHaveBeenCalledWith(
+      'Main Output is now 96.0 kHz. Every app using it changed.',
+    )
+  })
+
+  it("removes Neutrafi's Linux rate setting when Default is chosen", async () => {
+    const { onNotice } = renderControls({ platform: 'linux' })
+    vi.mocked(changeSampleRate).mockResolvedValue({ devices: [] } as unknown as OutputsState)
+    fireEvent.click(screen.getByRole('button', { name: 'Sample rate Default' }))
+    const dialog = await screen.findByTestId('sample-rate-dialog')
+    expect(
+      within(dialog).getByText("Default removes Neutrafi's setting for this output."),
+    ).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(changeSampleRate).toHaveBeenCalledWith('out-main', 0))
+    await waitFor(() =>
+      expect(onNotice).toHaveBeenCalledWith('Main Output uses the system rate again.'),
+    )
+  })
+
+  it('confirms a Linux buffer change before it is applied', async () => {
+    vi.mocked(setBufferFrames).mockResolvedValue({ ...macFormat, bufferFrames: 512 })
+    renderControls({ platform: 'linux', format: { ...macFormat, bufferFramesRange: null } })
+    fireEvent.click(screen.getByRole('button', { name: 'Buffer 512' }))
+    const dialog = await screen.findByTestId('buffer-dialog')
+    expect(
+      within(dialog).getByText(
+        'Changing this restarts the sound server. All sound stops for a moment.',
+      ),
+    ).toBeInTheDocument()
+    expect(setBufferFrames).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Change' }))
+    await waitFor(() => expect(setBufferFrames).toHaveBeenCalledWith('out-main', 512))
   })
 
   it('shows the Windows formats read-only and opens the Sound settings page', () => {

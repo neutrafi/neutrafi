@@ -110,7 +110,7 @@ export function OutputsPage() {
           <h1 className="text-[28px] font-semibold leading-9 tracking-[-0.03em]">Outputs</h1>
           <p className="mt-1 max-w-[72ch] text-[13px] leading-5 text-[var(--nf-color-text-secondary)]">
             Pick the device, map channels to routes, and keep a Compare pair for monitoring. Sample
-            rates stay read-only except on macOS.
+            rates change on macOS and Linux; Windows keeps them in the OS.
           </p>
         </div>
         <div

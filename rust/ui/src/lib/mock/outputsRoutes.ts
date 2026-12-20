@@ -115,14 +115,16 @@ export async function changeSampleRate(deviceId: string, rate: number): Promise<
   if (state.surveyActive) {
     throw new OutputsApiError('outputs.survey_active', 'Finish or exit the measurement first.')
   }
-  if (!SAMPLE_RATES.includes(rate as (typeof SAMPLE_RATES)[number])) {
+  // Linux: zero is the system's choice (SYSTEM_DEFAULT), which removes Neutrafi's setting.
+  const systemDefault = state.platform === 'linux' && rate === 0
+  if (!systemDefault && !SAMPLE_RATES.includes(rate as (typeof SAMPLE_RATES)[number])) {
     throw new OutputsApiError('outputs.sample_rate_invalid', 'That sample rate is not supported.')
   }
   const device = outputDevice(state, deviceId)
   if (!device.connected) {
     throw new OutputsApiError('outputs.device_missing', 'That output is disconnected.')
   }
-  device.sampleRate = rate
+  if (!systemDefault) device.sampleRate = rate
   return clone(state)
 }
 

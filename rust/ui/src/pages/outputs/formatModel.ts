@@ -1,4 +1,4 @@
-import type { AudioDevice, OutputFormat } from '@/lib/outputsApi'
+import { SYSTEM_DEFAULT, type AudioDevice, type OutputFormat } from '@/lib/outputsApi'
 
 /** Buffer sizes offered in frames; a device range disables the ones outside it. */
 const BUFFER_CHOICES = [32, 64, 128, 256, 512, 1024, 2048] as const
@@ -13,6 +13,12 @@ export interface Choice {
   label: string
   /** Why the choice is unavailable, or null when it can be chosen. */
   disabledReason: string | null
+}
+
+/** The Default choice a Linux control adds: it removes Neutrafi's setting. */
+export function withSystemDefault(choices: Choice[], surveyActive: boolean): Choice[] {
+  const disabledReason = surveyActive ? MEASURING_REASON : null
+  return [...choices, { value: SYSTEM_DEFAULT, label: 'Default', disabledReason }]
 }
 
 export function kHz(rate: number): string {

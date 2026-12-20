@@ -44,6 +44,7 @@ const format: OutputFormat = {
   bitDepth: 24,
   availableBitDepths: [16, 24, 32],
   bitDepthWritable: true,
+  readOnlyReason: null,
 }
 
 function snapshot(enabled: boolean): CorrectionSnapshot {

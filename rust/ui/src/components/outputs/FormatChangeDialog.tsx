@@ -2,7 +2,10 @@ import { AlertTriangle, CircleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
 import { Button } from '@/components/ui/button'
-import { SAMPLE_RATES, type AudioDevice } from '@/lib/outputsApi'
+import { SAMPLE_RATES, SYSTEM_DEFAULT, type AudioDevice } from '@/lib/outputsApi'
+import type { Platform } from '@/lib/platform'
+
+export type FormatChangeKind = 'rate' | 'bitDepth' | 'buffer'
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -15,17 +18,63 @@ export function rateOptions(device: AudioDevice): number[] {
     : [...SAMPLE_RATES]
 }
 
-function label(kind: 'rate' | 'bitDepth', value: number): string {
-  return kind === 'rate' ? `${(value / 1000).toFixed(1)} kHz` : `${value}-bit`
+function label(kind: FormatChangeKind, value: number): string {
+  if (value === SYSTEM_DEFAULT) return 'Default'
+  if (kind === 'rate') return `${(value / 1000).toFixed(1)} kHz`
+  if (kind === 'buffer') return `${value} frames`
+  return `${value}-bit`
+}
+
+const NOUN: Record<FormatChangeKind, string> = {
+  rate: 'Sample rate',
+  bitDepth: 'Bit depth',
+  buffer: 'Buffer',
+}
+
+const TITLE: Record<FormatChangeKind, string> = {
+  rate: 'Change output sample rate?',
+  bitDepth: 'Change output bit depth?',
+  buffer: 'Change output buffer?',
+}
+
+const TEST_ID: Record<FormatChangeKind, string> = {
+  rate: 'sample-rate-dialog',
+  bitDepth: 'bit-depth-dialog',
+  buffer: 'buffer-dialog',
+}
+
+/** The warning lines for a change, by platform and kind. */
+function notes(kind: FormatChangeKind, platform: Platform, value: number): string[] {
+  if (platform === 'linux') {
+    const lines = [
+      'Changing this restarts the sound server. All sound stops for a moment.',
+      "Neutrafi saves this in the sound server's settings, so it stays after Neutrafi quits.",
+    ]
+    if (value === SYSTEM_DEFAULT) lines.push("Default removes Neutrafi's setting for this output.")
+    return lines
+  }
+  if (kind === 'rate') {
+    return [
+      'This affects every app using this device and may interrupt playback. Neutrafi does not keep a private rate; the OS device changes for everyone.',
+    ]
+  }
+  if (kind === 'bitDepth') {
+    return [
+      'This affects every app using this device and may interrupt playback. The bit depth stays on the device for every app after Neutrafi quits.',
+    ]
+  }
+  return ['This affects every app using this device and may interrupt playback.']
 }
 
 /**
- * Confirms a sample rate or bit depth change: both affect every app using the
- * device, so both ask first.
+ * Confirms a sample rate, bit depth or buffer change: each affects every app
+ * using the device, so each asks first. On Linux the change restarts the sound
+ * server, and the dialog says so.
  */
 export function FormatChangeDialog({
   kind,
   device,
+  platform,
   surveyActive,
   current,
   options,
@@ -33,8 +82,9 @@ export function FormatChangeDialog({
   onClose,
   onConfirm,
 }: {
-  kind: 'rate' | 'bitDepth'
+  kind: FormatChangeKind
   device: AudioDevice
+  platform: Platform
   surveyActive: boolean
   /** The value now in use, or null when the device does not report it. */
   current: number | null
@@ -45,15 +95,14 @@ export function FormatChangeDialog({
   onClose: () => void
   onConfirm: (value: number) => Promise<void>
 }) {
-  const isRate = kind === 'rate'
-  const preferred = isRate ? (current === 96_000 ? 48_000 : 96_000) : undefined
+  const preferred = kind === 'rate' ? (current === 96_000 ? 48_000 : 96_000) : undefined
   const fallback = options.find((value) => value !== current) ?? options[0]
   const [value, setValue] = useState<number>(
     initial ?? (preferred !== undefined && options.includes(preferred) ? preferred : fallback),
   )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const noun = isRate ? 'Sample rate' : 'Bit depth'
+  const noun = NOUN[kind]
   const from = current === null ? '' : ` from ${label(kind, current)}`
 
   const submit = async () => {
@@ -71,11 +120,11 @@ export function FormatChangeDialog({
 
   return (
     <AccessibleDialog
-      title={isRate ? 'Change output sample rate?' : 'Change output bit depth?'}
+      title={TITLE[kind]}
       description={`Change ${device.name}${from} to ${label(kind, value)}?`}
       eyebrow="Outputs"
       onClose={onClose}
-      testId={isRate ? 'sample-rate-dialog' : 'bit-depth-dialog'}
+      testId={TEST_ID[kind]}
       closeLabel={`Close ${noun.toLowerCase()}`}
       widthClass="max-w-[440px]"
       footer={
@@ -91,11 +140,11 @@ export function FormatChangeDialog({
     >
       <div className="nf-note" data-tone="warning">
         <AlertTriangle aria-hidden="true" />
-        <p>
-          {isRate
-            ? 'This affects every app using this device and may interrupt playback. Neutrafi does not keep a private rate; the OS device changes for everyone.'
-            : 'This affects every app using this device and may interrupt playback. The bit depth stays on the device for every app after Neutrafi quits.'}
-        </p>
+        <div className="space-y-1.5">
+          {notes(kind, platform, value).map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </div>
       </div>
 
       <label className="mt-4 flex items-center justify-between gap-3 text-[13px] font-medium">

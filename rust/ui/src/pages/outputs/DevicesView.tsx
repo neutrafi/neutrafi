@@ -19,6 +19,7 @@ import {
   setFollowSystemOutput,
   setPriority,
   setReturnWhenReappears,
+  SYSTEM_DEFAULT,
   type AudioDevice,
   type FallbackPolicy,
   type OutputsState,
@@ -254,8 +255,8 @@ export function DevicesView({
 
       {!supportsSampleRateChange(state.platform) && (
         <PlatformNote className="mt-3" title="Sample rate is read-only here">
-          Windows and Linux change the device rate in the OS. Neutrafi still reports it here so
-          every route shows the truth.
+          Windows changes the device rate in the OS. Neutrafi still reports it here so every route
+          shows the truth.
         </PlatformNote>
       )}
 
@@ -270,15 +271,22 @@ export function DevicesView({
         <FormatChangeDialog
           kind="rate"
           device={sampleRateDevice}
+          platform={state.platform}
           surveyActive={state.surveyActive}
           current={sampleRateDevice.sampleRate}
-          options={rateOptions(sampleRateDevice)}
+          options={
+            state.platform === 'linux'
+              ? [...rateOptions(sampleRateDevice), SYSTEM_DEFAULT]
+              : rateOptions(sampleRateDevice)
+          }
           onClose={() => setSampleRateDevice(null)}
           onConfirm={async (rate) => {
             const next = await changeSampleRate(sampleRateDevice.id, rate)
             onState(next)
             onNotice(
-              `${sampleRateDevice.name} is now ${(rate / 1000).toFixed(1)} kHz. Every app using it changed.`,
+              rate === SYSTEM_DEFAULT
+                ? `${sampleRateDevice.name} uses the system rate again.`
+                : `${sampleRateDevice.name} is now ${(rate / 1000).toFixed(1)} kHz. Every app using it changed.`,
             )
           }}
         />
