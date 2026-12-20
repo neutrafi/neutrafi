@@ -22,6 +22,7 @@ fn format_with_range() -> OutputFormat {
         bit_depth: Some(24),
         available_bit_depths: vec![16, 24],
         bit_depth_writable: true,
+        read_only_reason: None,
     }
 }
 

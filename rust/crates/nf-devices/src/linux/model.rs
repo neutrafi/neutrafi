@@ -86,9 +86,9 @@ impl Sink {
     pub(super) fn into_device(self, default: Option<&str>) -> AudioDevice {
         let (channels, rate) = parse_sample_spec(&self.sample_specification);
         AudioDevice {
-            uid: self.name.clone(),
+            uid: super::pw_format::base_name(&self.name).to_string(),
             name: if self.description.is_empty() {
-                self.name.clone()
+                super::pw_format::base_name(&self.name).to_string()
             } else {
                 self.description.clone()
             },
@@ -99,7 +99,9 @@ impl Sink {
             input_channels: 0,
             nominal_sample_rate: rate,
             available_sample_rates: Vec::new(),
-            is_default_output: default == Some(self.name.as_str()),
+            sample_rate_reason: None,
+            is_default_output: default
+                .is_some_and(|uid| uid == super::pw_format::base_name(&self.name)),
             is_default_input: false,
             alive: true,
             volume: self.device_volume(),

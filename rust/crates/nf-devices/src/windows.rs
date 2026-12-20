@@ -429,6 +429,7 @@ impl DeviceBackend for WindowsBackend {
                     input_channels: 0,
                     nominal_sample_rate: rate,
                     available_sample_rates: Vec::new(),
+                    sample_rate_reason: None,
                     is_default_output: default.as_deref() == Some(uid.as_str()),
                     is_default_input: false,
                     alive: true,

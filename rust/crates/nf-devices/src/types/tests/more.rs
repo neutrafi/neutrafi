@@ -213,6 +213,7 @@ fn device_kind_helpers_follow_channel_counts() {
         input_channels: 0,
         nominal_sample_rate: 48_000.0,
         available_sample_rates: vec![],
+        sample_rate_reason: None,
         is_default_output: false,
         is_default_input: false,
         alive: true,

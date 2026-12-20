@@ -7,8 +7,13 @@
 //! Parsing is pure so the host tests cover it with fixture JSON.
 
 use crate::service::{AppMixer, DeviceBackend, DeviceMonitor};
+mod format_config;
+mod format_env;
+mod format_write;
 mod model;
+mod pw_format;
 
+use format_env::FormatEnv;
 use model::{parse_sink_inputs, parse_sinks, scaled_volumes, scaled_volumes_to, Sink, SinkInput};
 
 use crate::types::{
@@ -118,6 +123,7 @@ fn wait_for_stop(stop: &Arc<(Mutex<bool>, Condvar)>, delay: Duration) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct LinuxBackend {
     mixer_seen: OnceLock<()>,
+    format: FormatEnv,
 }
 
 impl LinuxBackend {
@@ -125,10 +131,12 @@ impl LinuxBackend {
         parse_sinks(&pactl(&["-f", "json", "list", "sinks"])?)
     }
 
+    /// The sink with this uid (its base name) or its full `node.name`, as
+    /// `pactl` names it now. A suffix such as `.99` can change across restarts.
     fn sink(&self, uid: &str) -> Result<Sink, DeviceError> {
         self.sinks()?
             .into_iter()
-            .find(|sink| sink.name == uid)
+            .find(|sink| sink.name == uid || pw_format::base_name(&sink.name) == uid)
             .ok_or_else(|| DeviceError::NotFound(uid.to_string()))
     }
 
@@ -162,15 +170,26 @@ impl DeviceBackend for LinuxBackend {
     fn list_devices(&self) -> Result<Vec<AudioDevice>, DeviceError> {
         let sinks = self.sinks()?;
         let default = self.default_output_uid()?;
+        // The rates an output offers come from `pw-dump`; the list still loads without it.
+        let formats = self.pw_sinks().unwrap_or_default();
         Ok(sinks
             .into_iter()
-            .map(|sink| sink.into_device(default.as_deref()))
+            .map(|sink| {
+                let format = formats.get(pw_format::base_name(&sink.name));
+                let rates = format
+                    .map(|format| format.rates.clone())
+                    .unwrap_or_default();
+                let mut device = sink.into_device(default.as_deref());
+                device.available_sample_rates = rates;
+                device.sample_rate_reason = format_write::rate_reason(format);
+                device
+            })
             .collect())
     }
 
     fn default_output_uid(&self) -> Result<Option<String>, DeviceError> {
         let name = pactl(&["get-default-sink"])?.trim().to_string();
-        Ok((!name.is_empty()).then_some(name))
+        Ok((!name.is_empty()).then(|| pw_format::base_name(&name).to_string()))
     }
 
     fn set_default_output(&self, uid: &str) -> Result<(), DeviceError> {
@@ -210,24 +229,20 @@ impl DeviceBackend for LinuxBackend {
         Ok(self.sink(uid)?.device_mute())
     }
 
-    fn set_sample_rate(&self, _uid: &str, _rate: f64) -> Result<AudioDevice, DeviceError> {
-        Err(DeviceError::Unsupported(
-            "PipeWire and PulseAudio choose the output sample rate; Neutrafi cannot set it on Linux."
-                .to_string(),
-        ))
+    fn set_sample_rate(&self, uid: &str, rate: f64) -> Result<AudioDevice, DeviceError> {
+        self.set_rate(uid, rate)
     }
 
-    fn set_buffer_frames(&self, _uid: &str, _frames: u32) -> Result<OutputFormat, DeviceError> {
-        Err(DeviceError::Unsupported(
-            "PipeWire chooses the buffer size. Setting it comes with the Linux engine.".to_string(),
-        ))
+    fn output_format(&self, uid: &str) -> Result<OutputFormat, DeviceError> {
+        self.read_format(uid)
     }
 
-    fn set_bit_depth(&self, _uid: &str, _bits: u32) -> Result<OutputFormat, DeviceError> {
-        Err(DeviceError::Unsupported(
-            "PipeWire chooses the format the device receives. Setting it comes with the Linux engine."
-                .to_string(),
-        ))
+    fn set_buffer_frames(&self, uid: &str, frames: u32) -> Result<OutputFormat, DeviceError> {
+        self.set_period(uid, frames)
+    }
+
+    fn set_bit_depth(&self, uid: &str, bits: u32) -> Result<OutputFormat, DeviceError> {
+        self.set_depth(uid, bits)
     }
 
     fn list_audio_processes(&self) -> Result<Vec<AudioProcess>, DeviceError> {

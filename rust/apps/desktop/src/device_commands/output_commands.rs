@@ -236,7 +236,7 @@ pub async fn outputs_change_sample_rate(
     rate: f64,
 ) -> Result<OutputsState, CommandError> {
     output_command(app, profiles, move |service, _, _| {
-        if !cfg!(target_os = "macos") {
+        if !cfg!(any(target_os = "macos", target_os = "linux")) {
             return Err(CommandError::new(
                 "outputs.sample_rate_unsupported",
                 "Change this in the OS sound settings.",
@@ -252,10 +252,13 @@ pub async fn outputs_change_sample_rate(
                 "That output is disconnected.",
             ));
         }
-        if !device
-            .available_sample_rates
-            .iter()
-            .any(|candidate| (candidate - rate).abs() < 0.5)
+        // On Linux, zero removes Neutrafi's rate and so needs no offered rate.
+        let system_default = cfg!(target_os = "linux") && rate == 0.0;
+        if !system_default
+            && !device
+                .available_sample_rates
+                .iter()
+                .any(|candidate| (candidate - rate).abs() < 0.5)
         {
             return Err(CommandError::new(
                 "outputs.sample_rate_invalid",

@@ -64,9 +64,10 @@ pub(super) fn build_outputs_state(
             let capabilities = DeviceCapabilities {
                 volume: device.volume.as_ref().is_some_and(|volume| volume.writable),
                 mute: device.mute.as_ref().is_some_and(|mute| mute.writable),
-                sample_rate: cfg!(target_os = "macos")
+                sample_rate: cfg!(any(target_os = "macos", target_os = "linux"))
                     && device.is_output()
-                    && !device.available_sample_rates.is_empty(),
+                    && !device.available_sample_rates.is_empty()
+                    && device.sample_rate_reason.is_none(),
                 default_output: device.is_output() && device.alive,
             };
             UiDevice {
@@ -92,6 +93,7 @@ pub(super) fn build_outputs_state(
                 mute_writable: device.mute.as_ref().is_some_and(|mute| mute.writable),
                 muted: device.mute.as_ref().is_some_and(|mute| mute.muted),
                 sample_rates: device.available_sample_rates.clone(),
+                sample_rate_reason: device.sample_rate_reason.clone(),
                 default_output: default_output.as_deref() == Some(device.uid.as_str()),
                 capabilities,
             }
@@ -156,7 +158,7 @@ pub(super) fn build_outputs_state(
 
     let capabilities = OutputCapabilities {
         default_output: true,
-        sample_rate_change: cfg!(target_os = "macos"),
+        sample_rate_change: cfg!(any(target_os = "macos", target_os = "linux")),
         volume: devices
             .iter()
             .any(|device| device.volume.as_ref().is_some_and(|volume| volume.writable)),

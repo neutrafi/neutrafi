@@ -41,6 +41,7 @@ impl FfiFormat {
             bit_depth: (self.has_bit_depth != 0).then_some(self.bit_depth),
             available_bit_depths,
             bit_depth_writable: self.bit_depth_settable != 0,
+            read_only_reason: None,
         }
     }
 }

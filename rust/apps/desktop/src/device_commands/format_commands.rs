@@ -36,8 +36,13 @@ pub(crate) fn check_buffer_frames(format: &OutputFormat, frames: u32) -> Result<
     }
 }
 
+/// On Linux, zero is the system's own choice: Neutrafi removes its setting.
 pub(crate) fn check_bit_depth(format: &OutputFormat, bits: u32) -> Result<(), CommandError> {
-    if format.available_bit_depths.is_empty() || format.available_bit_depths.contains(&bits) {
+    let system_default = cfg!(target_os = "linux") && bits == 0;
+    if system_default
+        || format.available_bit_depths.is_empty()
+        || format.available_bit_depths.contains(&bits)
+    {
         Ok(())
     } else {
         Err(CommandError::new(

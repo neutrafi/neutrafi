@@ -407,9 +407,5 @@ fn malfunctioning_or_old_pactl_is_not_reported_as_a_mixer() {
         assert!(!capability.list_processes);
         assert!(capability.detail.is_some());
     }
-    assert!(backend
-        .set_sample_rate("any", 48_000.0)
-        .unwrap_err()
-        .is_unsupported());
 }
 mod model_edges;

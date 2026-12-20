@@ -125,6 +125,9 @@ pub struct OutputFormat {
     pub bit_depth: Option<u32>,
     pub available_bit_depths: Vec<u32>,
     pub bit_depth_writable: bool,
+    /// Why the buffer and bit depth cannot be written, when a backend that can
+    /// read them still refuses writes for this output. `None` when they can be written.
+    pub read_only_reason: Option<String>,
 }
 
 impl OutputFormat {
@@ -138,6 +141,7 @@ impl OutputFormat {
             bit_depth: None,
             available_bit_depths: Vec::new(),
             bit_depth_writable: false,
+            read_only_reason: None,
         }
     }
 }
@@ -153,6 +157,9 @@ pub struct AudioDevice {
     pub input_channels: u32,
     pub nominal_sample_rate: f64,
     pub available_sample_rates: Vec<f64>,
+    /// Why Neutrafi cannot change this device's sample rate. `None` when it can.
+    #[serde(default)]
+    pub sample_rate_reason: Option<String>,
     pub is_default_output: bool,
     pub is_default_input: bool,
     pub alive: bool,
