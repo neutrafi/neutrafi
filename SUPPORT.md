@@ -6,3 +6,5 @@
 - **Security vulnerabilities:** report them privately as described in [SECURITY.md](SECURITY.md). Never in a public issue.
 
 Neutrafi is an alpha maintained by volunteers. There is no paid support and no guaranteed response time.
+
+If Neutrafi is useful to you, you can support development via [GitHub Sponsors](https://github.com/sponsors/Kallz02).
