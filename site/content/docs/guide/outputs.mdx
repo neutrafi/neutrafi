@@ -43,7 +43,7 @@ The card at the top of Devices describes the output in use. It has five steps, f
 - **Volume** shows the level and whether it is set on the device or by Neutrafi.
 - **Output** shows the rate and bit depth the device receives, with the buffer size.
 
-A step with a warning edge changes the samples. The card's status reads <Ui>Corrected</Ui> while Correction is on. With Correction off it reads <Ui>Direct to device</Ui>, even when the Bit-perfect switch below is off and Neutrafi is still in the audio path.
+A step with a warning edge changes the samples. The card's status reads <Ui>Corrected</Ui> while Correction is on. With Correction off it reads <Ui>Correction off</Ui>, because Neutrafi is still in the audio path. It reads <Ui>Direct to device</Ui> only when the Bit-perfect switch below takes Neutrafi out of the path.
 
 <Clip name="outputs-path" caption="The signal path card lists each step from the app to the device. The Bit-perfect when Correction is off switch sits below it; the clip turns it on and off." />
 
