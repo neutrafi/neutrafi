@@ -1,5 +1,9 @@
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import { vi } from 'vitest'
+
+// The default 1 s wait times out under the instrumented, parallel coverage run.
+configure({ asyncUtilTimeout: 5000 })
 
 class ResizeObserverMock {
   observe = vi.fn()
