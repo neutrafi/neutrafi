@@ -3,7 +3,8 @@
 Platform-neutral room-measurement core for Neutrafi. It has no Core Audio code,
 builds on every OS and runs its tests without hardware. A platform backend
 supplies the device I/O through [`Platform`](#platform-hooks). The macOS backend
-is in `nf-audio-macos`; the Linux backend is in `nf-audio-linux`.
+is in `nf-audio-macos`, the Linux backend in `nf-audio-linux` and the Windows
+backend (WASAPI) in `nf-audio-windows`.
 
 ## What is here
 
@@ -50,6 +51,16 @@ With nothing installed, every query gives the answer a platform without a
 backend gives: `Unsupported` errors for devices, capture and playback, and
 `PermissionStatus::Unknown` for permission. `tests/platform_install.rs` checks
 both states.
+
+## Platforms
+
+- macOS 14.2 and later: Core Audio, in `nf-audio-macos`. Device listing,
+  measurement, sweep and click-train playback, and microphone TCC.
+- Windows: WASAPI, in `nf-audio-windows` (`measurement`). Device listing,
+  measurement, and sweep and noise playback. Click trains are macOS only. The
+  microphone status comes from the privacy switches. The WASAPI code has been
+  compiled for Windows but not yet run on Windows hardware.
+- Other systems: no backend, so each query gives its Unsupported error.
 
 ## Realtime rules
 
