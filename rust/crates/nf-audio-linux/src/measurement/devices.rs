@@ -12,19 +12,19 @@ use pipewire::context::ContextRc;
 use pipewire::core::{CoreRc, PW_ID_CORE};
 use pipewire::main_loop::MainLoopRc;
 use pipewire::metadata::{Metadata, MetadataListener};
-use pipewire::node::{Node, NodeListener};
+use pipewire::node::{Node, NodeChangeMask, NodeListener};
 use pipewire::registry::{GlobalObject, RegistryRc};
 use pipewire::spa::utils::dict::DictRef;
 use pipewire::types::ObjectType;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 /// Metadata key of the source the graph uses by default.
 const KEY_DEFAULT_SOURCE: &str = "default.audio.source";
-/// Longest a listing waits for the info of the nodes it bound.
-const NODE_INFO_WAIT: Duration = Duration::from_secs(2);
+/// Most sync rounds one listing may take. A round is a round trip to the
+/// server, so this bounds the work, not the time.
+const MAX_SYNC_ROUNDS: u32 = 1000;
 
 /// Everything one query reads from the graph.
 #[derive(Debug, Default)]
@@ -50,6 +50,8 @@ struct Collected {
     /// Node proxies bound, and the ones whose info has arrived.
     bound: HashSet<u32>,
     described: HashSet<u32>,
+    /// Info and property events received so far.
+    events: u64,
     defaults: HashMap<String, String>,
     settings: HashMap<String, String>,
 }
@@ -77,15 +79,7 @@ pub(super) fn list() -> Result<Listing, MeasureError> {
             .global(move |global| on_global(&reg, &collected, &keep, global))
             .register()
     };
-    // The registry first, then the node info and metadata values it sends.
-    settle(&core, &ml)?;
-    settle(&core, &ml)?;
-    // A node's info can arrive after the sync that answers its bind, so keep
-    // syncing until every bound node has described itself, for at most 2 s.
-    let deadline = Instant::now() + NODE_INFO_WAIT;
-    while collected.borrow().missing() > 0 && Instant::now() < deadline {
-        settle(&core, &ml)?;
-    }
+    settle_all(&core, &ml, &collected)?;
     let collected = collected.borrow();
     Ok(Listing {
         nodes: collected.nodes.values().cloned().collect(),
@@ -127,10 +121,15 @@ fn on_global(
             let listener = node
                 .add_listener_local()
                 .info(move |info| {
-                    collected.borrow_mut().described.insert(info.id());
-                    if let Some(props) = info.props() {
-                        let entry = node_props(info.id(), props);
-                        collected.borrow_mut().nodes.insert(info.id(), entry);
+                    let mut collected = collected.borrow_mut();
+                    collected.described.insert(info.id());
+                    collected.events += 1;
+                    // Later events may carry no props: keep the last full set.
+                    if info.change_mask().contains(NodeChangeMask::PROPS) {
+                        if let Some(props) = info.props() {
+                            let entry = node_props(info.id(), props);
+                            collected.nodes.insert(info.id(), entry);
+                        }
                     }
                 })
                 .register();
@@ -150,6 +149,7 @@ fn on_global(
                 .add_listener_local()
                 .property(move |_subject, key, _type, value| {
                     let mut collected = collected.borrow_mut();
+                    collected.events += 1;
                     let map = if is_default {
                         &mut collected.defaults
                     } else {
@@ -220,6 +220,28 @@ fn settle(core: &CoreRc, ml: &MainLoopRc) -> Result<(), MeasureError> {
         }
     }
     Ok(())
+}
+
+/// Syncs until the server has sent everything for the globals bound so far:
+/// every bound node has described itself, and a round brings no new event.
+/// A node's info can arrive after the sync that answers its bind, so one
+/// round is not enough under load.
+fn settle_all(
+    core: &CoreRc,
+    ml: &MainLoopRc,
+    collected: &Rc<RefCell<Collected>>,
+) -> Result<(), MeasureError> {
+    for _ in 0..MAX_SYNC_ROUNDS {
+        let before = collected.borrow().events;
+        settle(core, ml)?;
+        let collected = collected.borrow();
+        if collected.missing() == 0 && collected.events == before {
+            return Ok(());
+        }
+    }
+    Err(MeasureError::Backend(
+        "PipeWire did not finish describing the graph".into(),
+    ))
 }
 
 /// Every input device, in registry order.
