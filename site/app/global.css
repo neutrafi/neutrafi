@@ -155,8 +155,6 @@ html.light #nd-docs-layout {
   background: var(--glass);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
 }
 
 #nd-docs-layout :focus-visible {
@@ -191,8 +189,6 @@ html.light #nd-docs-layout {
   border: 1px solid var(--rim) !important;
   border-radius: 28px;
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   padding: 16px;
   gap: 14px;
   color: var(--text);
@@ -274,12 +270,10 @@ html.light #nd-docs-layout {
   background: var(--glass);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   color: var(--text2);
   font-size: 14.5px;
   width: 100%;
-  transition: color 0.2s;
+  transition: color 0.15s ease;
 }
 
 #nd-sidebar [data-search-full]:hover {
@@ -546,8 +540,6 @@ html.light #nd-sidebar [data-theme-toggle] svg:last-child {
   background: var(--calm);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(40px) saturate(120%);
-  backdrop-filter: blur(40px) saturate(120%);
   border-radius: 32px;
   padding: 44px 64px 56px !important;
   gap: 0 !important;
@@ -827,9 +819,12 @@ html.light #nd-docs-layout .ui {
 
 #nd-page .frame .clip-bar i {
   display: block;
+  width: 100%;
   height: 100%;
   background: #fff;
-  transition: width 0.1s linear;
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 0.12s linear;
 }
 
 #nd-page .frame .clip-play-big {
@@ -897,8 +892,6 @@ html.light #nd-docs-layout .ui {
   background: var(--glass);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   position: relative;
 }
 
@@ -956,8 +949,6 @@ html.light #nd-docs-layout .ui {
   background: var(--glass);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   font-size: 15px;
   color: var(--text);
 }
@@ -1019,15 +1010,13 @@ html.light #nd-docs-layout .ui {
   border: 1px solid var(--rim);
   background: var(--glass);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   color: var(--text);
   text-decoration: none;
-  transition: background 0.2s;
+  transition: background-color 0.16s ease;
 }
 
 #nd-page .glass-cards [data-card]:hover {
@@ -1114,7 +1103,7 @@ html.light #nd-docs-layout .glass {
 
 #nd-docs-layout .flow .dot {
   fill: var(--good);
-  filter: drop-shadow(0 0 6px var(--good));
+  will-change: transform, opacity;
 }
 
 #nd-docs-layout .flow .flow-v {
@@ -1122,106 +1111,79 @@ html.light #nd-docs-layout .glass {
 }
 
 #nd-docs-layout .flow .dot-1 {
-  animation: flow-dot-1 1.8s linear infinite;
+  animation: flow-dot-x 1.8s linear infinite;
 }
 
 #nd-docs-layout .flow .dot-2 {
-  animation: flow-dot-2 1.8s linear 0.45s infinite;
+  animation: flow-dot-x 1.8s linear 0.45s infinite;
 }
 
 #nd-docs-layout .flow .dot-3 {
-  animation: flow-dot-3 1.8s linear 0.9s infinite;
+  animation: flow-dot-x 1.8s linear 0.9s infinite;
 }
 
 #nd-docs-layout .flow .dot-4 {
-  animation: flow-dot-4 1.8s linear 1.35s infinite;
+  animation: flow-dot-x-short 1.8s linear 1.35s infinite;
 }
 
 #nd-docs-layout .flow .dot-v-1 {
-  animation: flow-dot-v-1 1.8s linear infinite;
+  animation: flow-dot-y 1.8s linear infinite;
 }
 
 #nd-docs-layout .flow .dot-v-2 {
-  animation: flow-dot-v-2 1.8s linear 0.45s infinite;
+  animation: flow-dot-y 1.8s linear 0.45s infinite;
 }
 
 #nd-docs-layout .flow .dot-v-3 {
-  animation: flow-dot-v-3 1.8s linear 0.9s infinite;
+  animation: flow-dot-y 1.8s linear 0.9s infinite;
 }
 
 #nd-docs-layout .flow .dot-v-4 {
-  animation: flow-dot-v-4 1.8s linear 1.35s infinite;
+  animation: flow-dot-y 1.8s linear 1.35s infinite;
 }
 
-@keyframes flow-dot-1 {
-  from {
-    cx: 110px;
+@keyframes flow-dot-x {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
   }
-  to {
-    cx: 150px;
+  15%,
+  85% {
+    opacity: 1;
   }
-}
-
-@keyframes flow-dot-2 {
-  from {
-    cx: 270px;
-  }
-  to {
-    cx: 310px;
+  100% {
+    transform: translate3d(40px, 0, 0);
+    opacity: 0;
   }
 }
 
-@keyframes flow-dot-3 {
-  from {
-    cx: 410px;
+@keyframes flow-dot-x-short {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
   }
-  to {
-    cx: 450px;
+  15%,
+  85% {
+    opacity: 1;
   }
-}
-
-@keyframes flow-dot-4 {
-  from {
-    cx: 550px;
-  }
-  to {
-    cx: 580px;
+  100% {
+    transform: translate3d(30px, 0, 0);
+    opacity: 0;
   }
 }
 
-@keyframes flow-dot-v-1 {
-  from {
-    cy: 44px;
+@keyframes flow-dot-y {
+  0% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0;
   }
-  to {
-    cy: 78px;
+  15%,
+  85% {
+    opacity: 1;
   }
-}
-
-@keyframes flow-dot-v-2 {
-  from {
-    cy: 112px;
-  }
-  to {
-    cy: 146px;
-  }
-}
-
-@keyframes flow-dot-v-3 {
-  from {
-    cy: 180px;
-  }
-  to {
-    cy: 214px;
-  }
-}
-
-@keyframes flow-dot-v-4 {
-  from {
-    cy: 248px;
-  }
-  to {
-    cy: 282px;
+  100% {
+    transform: translate3d(0, 34px, 0);
+    opacity: 0;
   }
 }
 
@@ -1280,8 +1242,6 @@ html.light #nd-docs-layout .flow .node.hot rect {
   display: flex;
   align-items: center;
   gap: 8px;
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
 }
 
 #nd-toc > h3 svg {
@@ -1294,8 +1254,6 @@ html.light #nd-docs-layout .flow .node.hot rect {
   border-top: 0;
   border-radius: 0 0 24px 24px;
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   padding: 0 18px 16px !important;
   margin: 0 !important;
   overflow: visible !important;
@@ -1372,15 +1330,13 @@ html.light #nd-docs-layout .flow .node.hot rect {
   border: 1px solid var(--rim);
   background: var(--glass);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
   gap: 2px;
   color: var(--text);
   text-decoration: none;
-  transition: background 0.2s;
+  transition: background-color 0.16s ease;
 }
 
 #nd-page > div.grid > a:hover {
@@ -1409,8 +1365,8 @@ html.light #nd-docs-layout .flow .node.hot rect {
 
 #nd-sidebar-mobile {
   background: var(--calm) !important;
-  -webkit-backdrop-filter: blur(40px) saturate(120%);
-  backdrop-filter: blur(40px) saturate(120%);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
   border-left: 1px solid var(--rim);
   color: var(--text);
 }
@@ -1455,8 +1411,8 @@ html.light #nd-docs-layout .flow .node.hot rect {
     border-radius: 999px;
     background: var(--glass) !important;
     box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(30px) saturate(160%);
-    backdrop-filter: blur(30px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
     color: var(--text);
   }
 

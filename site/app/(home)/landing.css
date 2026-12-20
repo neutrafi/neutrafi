@@ -9,7 +9,7 @@
   --pillfg: #111;
   --good: #30d158;
   --warn: #ffd60a;
-  --imgshadow: 0 50px 140px rgba(0, 0, 0, 0.55);
+  --imgshadow: 0 32px 84px rgba(0, 0, 0, 0.52);
   /* Black: true black with a soft neutral glow at the top and fainter ones down the page. */
   --wall: radial-gradient(1200px 760px at 50% -60px, rgba(255, 255, 255, 0.19), transparent 68%),
     radial-gradient(900px 800px at 92% 30%, rgba(255, 255, 255, 0.07), transparent 65%),
@@ -35,7 +35,7 @@ html.light .landing {
   --pillfg: #fff;
   --good: #248a3d;
   --warn: #8a5a00;
-  --imgshadow: 0 40px 120px rgba(0, 0, 0, 0.25);
+  --imgshadow: 0 28px 72px rgba(0, 0, 0, 0.22);
   --wall: radial-gradient(1300px 900px at 50% -60px, rgba(0, 0, 0, 0.13), transparent 68%),
     linear-gradient(#f6f6f6, #f6f6f6);
 }
@@ -89,8 +89,6 @@ html.light .landing .only-dark {
   background: var(--glass);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
 }
 
 .landing .i {
@@ -111,11 +109,15 @@ html.light .landing .only-dark {
   position: sticky;
   top: 0;
   z-index: 20;
-  transition: padding 0.3s;
+  transition: padding-top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .landing header .bar {
-  transition: all 0.3s;
+  transition:
+    padding 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .landing header.scrolled {
@@ -126,11 +128,15 @@ html.light .landing .only-dark {
   max-width: 1100px;
   padding: 6px;
   border-radius: 999px;
-  background: var(--glass);
+  background: rgba(14, 14, 14, 0.78);
   border: 1px solid var(--rim);
   box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(30px) saturate(160%);
-  backdrop-filter: blur(30px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+html.light .landing header.scrolled .bar {
+  background: rgba(246, 246, 246, 0.8);
 }
 
 .landing header.scrolled .brand,
@@ -284,9 +290,10 @@ html.light .landing .only-dark {
   inset: -80px 10% auto;
   height: 620px;
   z-index: -1;
+  pointer-events: none;
   background: radial-gradient(closest-side, rgba(119, 119, 119, 0.22), transparent);
-  filter: blur(20px);
-  animation: landing-glow-breathe 8s ease-in-out infinite;
+  will-change: transform, opacity;
+  animation: landing-glow-breathe 9s ease-in-out infinite;
   transform-origin: center;
 }
 
@@ -1227,7 +1234,7 @@ html.light .landing .faqA .help a {
   font-size: 24px;
   line-height: 1;
   color: var(--text2);
-  transition: transform 0.2s;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   flex: none;
 }
 
@@ -1281,15 +1288,17 @@ html.light .landing .faqA .help a {
 /* Motion (fade and rise): only hide after the inline script sets <html class="js">. */
 .js .landing .rise {
   opacity: 0;
-  transform: translateY(24px);
+  transform: translate3d(0, 16px, 0);
+  will-change: opacity, transform;
   transition:
-    opacity 0.7s ease,
-    transform 0.7s ease;
+    opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.48s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .js .landing .rise.in {
   opacity: 1;
   transform: none;
+  will-change: auto;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1345,6 +1354,13 @@ html.light .landing .faqA .help a {
     right: 20px;
     padding: 8px;
     border-radius: 20px;
+    background: rgba(14, 14, 14, 0.88);
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+  }
+
+  html.light .landing .mobile-panel {
+    background: rgba(246, 246, 246, 0.9);
   }
 
   .landing .mobile-panel a {

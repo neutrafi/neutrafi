@@ -16,6 +16,18 @@ export function LandingMotion() {
       return;
     }
 
+    // Reveal anything already visible or above the fold without waiting on observer callbacks.
+    const vh = window.innerHeight;
+    const pending: HTMLElement[] = [];
+    for (const element of elements) {
+      if (element.getBoundingClientRect().top < vh * 0.94) {
+        element.classList.add('in');
+      } else {
+        pending.push(element);
+      }
+    }
+    if (pending.length === 0) return;
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -25,10 +37,10 @@ export function LandingMotion() {
           }
         }
       },
-      { rootMargin: '0px 0px -8% 0px', threshold: 0.05 },
+      { rootMargin: '0px 0px -4% 0px', threshold: 0.01 },
     );
 
-    elements.forEach((element) => observer.observe(element));
+    pending.forEach((element) => observer.observe(element));
     return () => observer.disconnect();
   }, []);
 

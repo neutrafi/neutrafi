@@ -15,10 +15,10 @@ const horizontal = [
 ];
 
 const horizontalWires = [
-  { x1: 110, x2: 150, cx: 128 },
-  { x1: 270, x2: 310, cx: 290 },
-  { x1: 410, x2: 450, cx: 432 },
-  { x1: 550, x2: 580, cx: 565 },
+  { x1: 110, x2: 150, cx: 110 },
+  { x1: 270, x2: 310, cx: 270 },
+  { x1: 410, x2: 450, cx: 410 },
+  { x1: 550, x2: 580, cx: 550 },
 ];
 
 const captions: Record<string, string> = {
@@ -66,7 +66,7 @@ export function SignalFlow({ active, caption }: { active?: string; caption?: str
             <circle
               className={`dot dot-v-${index + 1}`}
               cx="100"
-              cy={52 + index * 68}
+              cy={44 + index * 68}
               r="4"
             />
           </g>

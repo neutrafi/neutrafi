@@ -149,7 +149,7 @@ export function Clip({ name, caption }: { name: string; caption?: string }) {
             </button>
           </div>
           <div className="clip-bar" aria-hidden="true">
-            <i style={{ width: `${progress}%` }} />
+            <i style={{ transform: `scaleX(${progress / 100})` }} />
           </div>
         </div>
       </div>
