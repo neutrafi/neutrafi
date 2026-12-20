@@ -128,12 +128,16 @@ describe('SignalPathCard', () => {
     expect(within(step('source')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('correction')).getByText('Unknown')).toBeInTheDocument()
     expect(within(step('volume')).getByText('Unknown')).toBeInTheDocument()
-    expect(screen.queryByText(/bit-perfect/i)).not.toBeInTheDocument()
+    expect(
+      within(screen.getByRole('list', { name: 'Signal path' })).queryByText(/bit-perfect/i),
+    ).toBeNull()
   })
 
-  it('keeps a clear slot for the bit-perfect control and the format controls below the path', async () => {
+  it('shows the bit-perfect switch in the slot under the path, above the format controls', async () => {
     renderCard(true)
-    expect(screen.getByTestId('signal-path-bit-perfect-slot')).toBeInTheDocument()
+    const slot = screen.getByTestId('signal-path-bit-perfect-slot')
+    expect(within(slot).getByTestId('bit-perfect-switch')).toBeInTheDocument()
+    expect(within(slot).getByText('Bit-perfect when Correction is off')).toBeInTheDocument()
     expect(await screen.findByTestId('format-controls')).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'Signal path' }).children).toHaveLength(5)
   })

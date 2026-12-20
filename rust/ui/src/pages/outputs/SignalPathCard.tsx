@@ -1,4 +1,5 @@
 import { StatusBadge } from '@/components/StatusBadge'
+import { BitPerfectToggle } from '@/components/outputs/BitPerfectToggle'
 import type { AudioDevice, OutputsState } from '@/lib/outputsApi'
 import type { Platform } from '@/lib/platform'
 import { cn } from '@/lib/utils'
@@ -67,8 +68,9 @@ export function SignalPathCard({
       </ol>
       <p className="nf-meta mt-3">Steps with a warning edge change the samples.</p>
 
-      {/* Slot: the "Bit-perfect when Correction is off" control goes here. It is a separate component. */}
-      <div data-testid="signal-path-bit-perfect-slot" />
+      <div data-testid="signal-path-bit-perfect-slot" className="mt-3">
+        <BitPerfectToggle />
+      </div>
 
       <div className="mt-4 border-t border-[var(--nf-ink-line)] pt-4">
         <FormatControls
