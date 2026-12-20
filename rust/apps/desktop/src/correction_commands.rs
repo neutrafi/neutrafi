@@ -39,4 +39,4 @@ mod commands;
 pub use commands::*;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

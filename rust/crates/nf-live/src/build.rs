@@ -2,11 +2,17 @@
 //! rebuilds the chain from [`crate::LiveParams`]: the Correction bank with its
 //! Night shelves, and the whole-chain headroom of both branches.
 
-use nf_correction::{
-    chain_headroom, with_compare_offset, ChainHeadroom, CorrectionBank, CorrectionSettings,
-    CorrectionSource, NIGHT_STAGES,
+use crate::{
+    check_packet, sanitize_limiter_ceiling_dbfs, CheckPacket, CorrectionRuntime, EqPacket,
+    LiveChain, LiveParams,
 };
-use nf_eq::{EqEngine, ParametricBand};
+use nf_correction::{
+    chain_headroom, triple_buffer, with_compare_offset, ChainHeadroom, CorrectionBank,
+    CorrectionSettings, CorrectionSource, CorrectionStage, Producer, NIGHT_STAGES,
+};
+use nf_eq::{EqEngine, GlobalEq, ParametricBand};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::Arc;
 
 /// The Night shelves for `settings` at the user's Night `amount` and the
 /// listening `night_volume`. Night only applies to a room correction.
@@ -45,4 +51,141 @@ pub fn applied_headroom(
         _ => ChainHeadroom::default(),
     };
     with_compare_offset(applied, compare_offset_db)
+}
+
+/// Plays the Check stage's params as (curve, matrix, gain); none is the plain path.
+fn check_parts(params: &LiveParams) -> (Option<&GlobalEq>, [f32; 4], f32) {
+    match &params.check {
+        Some(check) => (check.curve.as_ref(), check.matrix, check.gain),
+        None => (None, CheckPacket::IDENTITY, 1.0),
+    }
+}
+
+/// The Correction bank the params play at `sample_rate`, with channel delay.
+fn params_bank(params: &LiveParams, sample_rate: u32) -> Result<CorrectionBank, String> {
+    build_bank(sample_rate, &params.correction, params.night.clone())?
+        .with_channel_delay_ms(params.channel_delay_ms)
+        .map_err(str::to_string)
+}
+
+/// Control-side handles of a chain built by [`build_live_chain`]. Publishing
+/// allocates, so it runs on a control thread; the audio thread only adopts.
+pub struct LiveChainPublisher {
+    sample_rate: u32,
+    bank: Producer<CorrectionBank>,
+    eq: Producer<EqPacket>,
+    check: Producer<CheckPacket>,
+    bypassed: Arc<AtomicBool>,
+    limiter_ceiling_dbfs: Arc<AtomicU32>,
+    process: Arc<AtomicBool>,
+    eq_seq: u64,
+    check_seq: u64,
+    check_curve: Option<GlobalEq>,
+}
+
+impl LiveChainPublisher {
+    /// Publish `params` to the running chain. Everything is computed before the
+    /// first write, so params that fail to build publish nothing.
+    pub fn publish(&mut self, params: &LiveParams) -> Result<(), String> {
+        let rate = self.sample_rate;
+        let bank = params_bank(params, rate)?;
+        let engine =
+            EqEngine::new(rate, 2, params.eq.clone()).map_err(|error| error.to_string())?;
+        let headroom = applied_headroom(
+            &bank,
+            Some(&engine),
+            params.auto_headroom,
+            params.compare_offset_db,
+        );
+        let (curve, matrix, gain) = check_parts(params);
+        // Only a new emulation bumps the sequence, so a gain change never
+        // makes the audio thread fade the filters out and in.
+        if self.check_curve.as_ref() != curve {
+            self.check_seq += 1;
+            self.check_curve = curve.cloned();
+        }
+        let check = check_packet(self.check_seq, curve, rate, matrix, gain);
+        self.eq_seq += 1;
+        let eq = EqPacket {
+            seq: self.eq_seq,
+            engine: Some(Box::new(engine)),
+            headroom,
+        };
+        // The values the triple buffers hand back are retired engines and
+        // banks; they are dropped here, on the control thread.
+        let _ = self.bank.write(bank);
+        self.bypassed.store(params.bypassed, Ordering::Release);
+        self.limiter_ceiling_dbfs.store(
+            sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
+            Ordering::Relaxed,
+        );
+        self.process.store(params.process, Ordering::Relaxed);
+        drop(self.eq.write(eq));
+        drop(self.check.write(check));
+        Ok(())
+    }
+}
+
+/// Build a live chain that plays `params` at `sample_rate`, with the producer
+/// side to publish later params. The chain is not prepared: call
+/// `LiveChain::prepare` before the first block, as for any chain. Software
+/// volume and mute are left to the system: the chain applies no level here.
+pub fn build_live_chain(
+    params: &LiveParams,
+    sample_rate: u32,
+) -> Result<(LiveChain, LiveChainPublisher), String> {
+    let bank = params_bank(params, sample_rate)?;
+    let engine =
+        EqEngine::new(sample_rate, 2, params.eq.clone()).map_err(|error| error.to_string())?;
+    let headroom = applied_headroom(
+        &bank,
+        Some(&engine),
+        params.auto_headroom,
+        params.compare_offset_db,
+    );
+    let (curve, matrix, gain) = check_parts(params);
+    let (bank_producer, bank_consumer) = triple_buffer(bank);
+    let (eq_producer, eq_consumer) = triple_buffer(EqPacket {
+        seq: 0,
+        engine: None,
+        headroom,
+    });
+    let (check_producer, check_consumer) =
+        triple_buffer(check_packet(0, curve, sample_rate, matrix, gain));
+    let bypassed = Arc::new(AtomicBool::new(params.bypassed));
+    let limiter_ceiling_dbfs = Arc::new(AtomicU32::new(
+        sanitize_limiter_ceiling_dbfs(params.limiter_ceiling_dbfs).to_bits(),
+    ));
+    let runtime = CorrectionRuntime {
+        stage: CorrectionStage::with_bank(bank),
+        consumer: bank_consumer,
+        bypassed: Arc::clone(&bypassed),
+        eq: Box::new(engine),
+        headroom,
+        eq_consumer,
+        live_rate: Arc::new(AtomicU32::new(0)),
+        software_volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
+        software_muted: Arc::new(AtomicBool::new(false)),
+        hardware_volume: Arc::new(AtomicBool::new(true)),
+        hardware_mute: Arc::new(AtomicBool::new(true)),
+        limiter_ceiling_dbfs: Arc::clone(&limiter_ceiling_dbfs),
+        clip_blocks: Arc::new(AtomicU32::new(0)),
+        check: check_consumer,
+    };
+    let chain = LiveChain::new(runtime);
+    let process = chain.process_flag();
+    process.store(params.process, Ordering::Relaxed);
+    let publisher = LiveChainPublisher {
+        sample_rate,
+        bank: bank_producer,
+        eq: eq_producer,
+        check: check_producer,
+        bypassed,
+        limiter_ceiling_dbfs,
+        process,
+        eq_seq: 0,
+        check_seq: 0,
+        check_curve: curve.cloned(),
+    };
+    Ok((chain, publisher))
 }

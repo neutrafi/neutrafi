@@ -158,6 +158,25 @@ impl CorrectionControl {
         )
     }
 
+    /// Everything the live chain plays, as plain params the engine rebuilds
+    /// the chain from. Nothing calls it in production yet.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn live_params(&self) -> nf_live::LiveParams {
+        nf_live::LiveParams {
+            version: nf_live::LIVE_PARAMS_VERSION,
+            process: true,
+            correction: self.settings.clone(),
+            night: nf_live::night_bands_for(&self.settings, self.night_amount, self.night_volume),
+            channel_delay_ms: self.delay_ms,
+            bypassed: self.bypassed.load(Ordering::Relaxed),
+            auto_headroom: self.auto_headroom,
+            eq: self.eq.clone(),
+            compare_offset_db: self.compare_offset_db,
+            check: self.check.live_params(),
+            limiter_ceiling_dbfs: f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed)),
+        }
+    }
+
     /// Current snapshot for the UI and tests.
     pub fn snapshot(&self) -> CorrectionSnapshot {
         CorrectionSnapshot {

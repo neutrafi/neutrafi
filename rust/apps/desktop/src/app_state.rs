@@ -27,6 +27,19 @@ impl Default for AppState {
     }
 }
 
+impl AppState {
+    /// The live chain as plain params, for the engine that rebuilds it. Reading
+    /// a poisoned lock is safe here: nothing is written.
+    // No production caller until the Windows engine task; tests call it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn live_params(&self) -> nf_live::LiveParams {
+        self.correction
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .live_params()
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) struct LiveEqProcessor(nf_live::LiveChain);
 

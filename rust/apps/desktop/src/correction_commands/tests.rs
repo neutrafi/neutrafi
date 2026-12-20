@@ -337,7 +337,7 @@ pub(super) fn compare_offset_db_is_the_pink_loudness_difference() {
     );
 }
 
-pub(super) fn night_room_profile(night_amount: f64) -> Profile {
+pub(crate) fn night_room_profile(night_amount: f64) -> Profile {
     let mut profile = room_profile("Night");
     if let Correction::Room(room) = &mut profile.correction {
         room.target = Some(nf_target::room::RoomTarget {

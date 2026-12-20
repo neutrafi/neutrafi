@@ -25,7 +25,7 @@ use crate::{AppState, CommandError};
 use nf_apo::ApoError;
 use nf_correction::{triple_buffer, Consumer, Producer};
 use nf_eq::{FilterKind, GlobalEq, ParametricBand};
-use nf_live::{check_packet, fit_emulation};
+use nf_live::{check_packet, fit_emulation, CheckParams};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -330,6 +330,15 @@ impl CheckControl {
             live: self.producer.is_some(),
             match_db: self.compiled.match_db,
         }
+    }
+
+    /// The override as plain params for the live chain; none while idle.
+    pub fn live_params(&self) -> Option<CheckParams> {
+        self.settings.is_active().then(|| CheckParams {
+            curve: self.compiled.curve.clone(),
+            matrix: self.compiled.matrix,
+            gain: self.compiled.gain,
+        })
     }
 
     /// Validate, compile and publish a new override. On error nothing changes.

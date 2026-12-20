@@ -129,3 +129,5 @@ pub(super) fn warm_chain(chain: &mut LiveChain) {
 mod limiter;
 
 mod clipping;
+
+mod params;

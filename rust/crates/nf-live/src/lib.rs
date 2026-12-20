@@ -38,6 +38,9 @@ use std::sync::Arc;
 mod build;
 pub use build::*;
 
+mod params;
+pub use params::*;
+
 mod check_fit;
 pub use check_fit::*;
 
@@ -75,6 +78,8 @@ pub struct LiveChain {
     limiter_ceiling_dbfs: Arc<AtomicU32>,
     volume: SoftwareVolume,
     clip_blocks: Arc<AtomicU32>,
+    /// False passes the input through unchanged. Shared with the publisher.
+    process_enabled: Arc<AtomicBool>,
 }
 
 /// True when any sample is at or past 0 dBFS, the level the output clips at.
@@ -108,6 +113,7 @@ impl LiveChain {
                 runtime.hardware_mute,
             ),
             clip_blocks: runtime.clip_blocks,
+            process_enabled: Arc::new(AtomicBool::new(true)),
         };
         chain
             .correction
@@ -177,11 +183,21 @@ impl LiveChain {
         }
     }
 
+    /// Shared switch the publisher writes: false passes sound through unchanged.
+    pub fn process_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.process_enabled)
+    }
+
     /// Apps -> Correction (with per-branch headroom) -> EQ -> Check ->
     /// limiter -> software volume -> output. An oversized scratch fails open,
     /// passing through the limiter and software volume. Either way the output
     /// is metered for clipping.
     pub fn process(&mut self, input: &[f32], output: &mut [f32], frames: usize) {
+        if !self.process_enabled.load(Ordering::Relaxed) {
+            let count = frames * 2;
+            output[..count].copy_from_slice(&input[..count]);
+            return;
+        }
         let ceiling_dbfs = f32::from_bits(self.limiter_ceiling_dbfs.load(Ordering::Relaxed));
         self.limiter.set_ceiling_dbfs(ceiling_dbfs);
         let count = frames * 2;

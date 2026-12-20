@@ -3078,6 +3078,7 @@ dependencies = [
  "nf-correction",
  "nf-eq",
  "nf-test-support",
+ "serde",
 ]
 
 [[package]]

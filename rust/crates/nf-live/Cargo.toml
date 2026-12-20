@@ -9,6 +9,7 @@ description = "Neutrafi live audio chain: Correction, headroom, EQ, Check, safet
 [dependencies]
 nf-correction.workspace = true
 nf-eq.workspace = true
+serde.workspace = true
 
 [dev-dependencies]
 nf-test-support.workspace = true
