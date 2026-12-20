@@ -1,6 +1,7 @@
 //! The WASAPI output backend for the sweep and noise playback of the phone
-//! survey. Click trains loop on two channels and are not supported on Windows.
+//! survey, and for the looping click train used by live locating.
 
+use super::align::to_nanoseconds;
 use super::render::{self, RenderJob};
 use super::route::run_deadline;
 use super::threads::{spawn, AudioThread, Shared};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(5);
 
-/// Plays one timeline and reports when the device started it.
+/// Plays one timeline and reports when it started at the device.
 pub(super) struct WasapiPlaybackBackend {
     shared: Arc<Shared>,
     thread: Option<AudioThread>,
@@ -27,17 +28,14 @@ impl WasapiPlaybackBackend {
 }
 
 impl PlaybackBackend for WasapiPlaybackBackend {
+    /// A single playback returns when the device has played the timeline. A looping
+    /// one plays until `cancel`, and a cancel then returns `Ok`, as on macOS.
     fn play(
         &mut self,
         plan: &PlaybackPlan,
         cancel: &CancelToken,
     ) -> Result<Option<u64>, MeasureError> {
         self.stop();
-        if plan.looping || plan.second_playback.is_some() {
-            return Err(MeasureError::Unsupported(
-                "click trains are implemented for macOS 14.2+ only".to_string(),
-            ));
-        }
         plan.check_lengths()?;
         self.shared = Arc::new(Shared::default());
         let job = RenderJob {
@@ -45,7 +43,10 @@ impl PlaybackBackend for WasapiPlaybackBackend {
             sample_rate: plan.sample_rate,
             route: plan.output_route.clone(),
             timeline: plan.playback.clone(),
-            drain: true,
+            second: plan.second_playback.clone(),
+            second_channel: plan.second_channel,
+            looping: plan.looping,
+            drain: !plan.looping,
         };
         let shared = Arc::clone(&self.shared);
         let thread = spawn("nf-playback", move |ready| render::run(job, shared, ready))?;
@@ -56,11 +57,16 @@ impl PlaybackBackend for WasapiPlaybackBackend {
             return Err(error);
         }
         self.shared.release();
-        let deadline = Instant::now() + run_deadline(plan.total_frames, plan.sample_rate);
+        let deadline = (!plan.looping)
+            .then(|| Instant::now() + run_deadline(plan.total_frames, plan.sample_rate));
         loop {
             if cancel.is_cancelled() {
                 self.stop();
-                return Err(MeasureError::Cancelled);
+                return if plan.looping {
+                    Ok(self.start_ns())
+                } else {
+                    Err(MeasureError::Cancelled)
+                };
             }
             if let Some(error) = self.shared.failure() {
                 self.stop();
@@ -69,7 +75,7 @@ impl PlaybackBackend for WasapiPlaybackBackend {
             if self.shared.drained() {
                 break;
             }
-            if Instant::now() > deadline {
+            if deadline.is_some_and(|deadline| Instant::now() > deadline) {
                 self.stop();
                 return Err(MeasureError::Backend(
                     "sweep playback did not finish in time".to_string(),
@@ -77,7 +83,7 @@ impl PlaybackBackend for WasapiPlaybackBackend {
             }
             thread::sleep(POLL);
         }
-        let start = self.shared.first_callback_ns();
+        let start = self.start_ns();
         self.stop();
         Ok(start)
     }
@@ -87,6 +93,13 @@ impl PlaybackBackend for WasapiPlaybackBackend {
         if let Some(mut thread) = self.thread.take() {
             thread.join();
         }
+    }
+}
+
+impl WasapiPlaybackBackend {
+    /// When frame 0 reached the device, in nanoseconds of the QPC clock.
+    fn start_ns(&self) -> Option<u64> {
+        self.shared.render_start().map(to_nanoseconds)
     }
 }
 

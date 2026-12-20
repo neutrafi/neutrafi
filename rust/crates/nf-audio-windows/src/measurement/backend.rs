@@ -61,6 +61,9 @@ impl MeasurementBackend for WasapiMeasurementBackend {
             sample_rate: plan.sample_rate,
             route: plan.output_route.clone(),
             timeline: plan.playback.clone(),
+            second: None,
+            second_channel: 0,
+            looping: false,
             drain: false,
         };
         let shared = Arc::clone(&self.shared);

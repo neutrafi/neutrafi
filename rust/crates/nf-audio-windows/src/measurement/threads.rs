@@ -24,8 +24,9 @@ pub(super) struct Shared {
     failure_in_capture: AtomicBool,
     /// Set by the playback loop once the device has played the whole timeline.
     drained: AtomicBool,
-    /// Clock time of the first render callback, in nanoseconds; 0 when unknown.
-    first_callback_ns: AtomicU64,
+    /// QPC time (100 ns units) at which the render timeline's frame 0 reached the
+    /// device; 0 when unknown. Capture starts only after this is set.
+    render_start: AtomicU64,
 }
 
 impl Shared {
@@ -78,15 +79,28 @@ impl Shared {
         self.drained.load(Ordering::SeqCst)
     }
 
-    pub(super) fn set_first_callback_ns(&self, nanoseconds: u64) {
-        self.first_callback_ns.store(nanoseconds, Ordering::SeqCst);
+    pub(super) fn set_render_start(&self, hns: u64) {
+        self.render_start.store(hns, Ordering::SeqCst);
     }
 
-    /// The first render callback's clock time, or `None` when it was not reported.
-    pub(super) fn first_callback_ns(&self) -> Option<u64> {
-        match self.first_callback_ns.load(Ordering::SeqCst) {
+    /// The render start time, or `None` when it is not known yet.
+    pub(super) fn render_start(&self) -> Option<u64> {
+        match self.render_start.load(Ordering::SeqCst) {
             0 => None,
-            nanoseconds => Some(nanoseconds),
+            hns => Some(hns),
+        }
+    }
+
+    /// Blocks until the render start is known. `None` when stopped or failed first.
+    pub(super) fn wait_for_render_start(&self) -> Option<u64> {
+        loop {
+            if let Some(hns) = self.render_start() {
+                return Some(hns);
+            }
+            if self.stopped() || self.failure.load(Ordering::SeqCst) != 0 {
+                return None;
+            }
+            std::thread::sleep(GO_POLL);
         }
     }
 }

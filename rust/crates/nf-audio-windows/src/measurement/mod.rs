@@ -10,6 +10,7 @@
 //! Each audio thread owns its COM objects, registers with MMCSS as "Pro Audio"
 //! and reports its setup result before the loops start.
 
+pub mod align;
 pub mod devices;
 pub mod errors;
 pub mod privacy;
