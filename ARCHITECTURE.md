@@ -12,6 +12,7 @@ React UI (rust/ui)  ⇄  Tauri commands (rust/apps/desktop)
    nf-eq                                               (filter engine, shared with the plugin)
    nf-devices                                          (device and per-app audio service)
    nf-audio-macos                                      (Core Audio tap and measurement backend)
+   nf-audio-linux                                      (PipeWire live engine, Linux)
    nf-remote-server ⇄ nf-remote-proto ⇄ mobile/        (phone companion, local network)
    nf-plugin → plugin-wrapper (VST3, AUv2)             (DAW monitor correction)
 ```
@@ -44,4 +45,8 @@ Tauri commands return `{ code, message, line? }` errors. User preferences live i
 
 ## Live macOS audio path
 
-One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. The processor the IOProc calls wraps `LiveChain` from `nf-live`. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows and Linux graph engine is a planned backend, not implemented.
+One private tap, one private aggregate and one IOProc, so Core Audio keeps capture and render on one clock. The processor the IOProc calls wraps `LiveChain` from `nf-live`. Stopping the tap restores unprocessed system playback, which can be louder than the attenuated signal. System Audio Recording permission is required. The Windows graph engine is a planned backend, not implemented.
+
+## Live Linux audio path
+
+`nf-audio-linux` takes over the default output through the PipeWire session manager. A `neutrafi` Audio/Sink receives the applications' audio, and a `neutrafi-output` stream, triggered by that sink's capture callback, plays the processed signal into the real device. The engine writes the previous default to a restore file before it changes anything, follows user default changes and device removal, and restores the default on stop or after a crash. The audio path is not verified yet: its processing test is ignored (see `rust/crates/nf-audio-linux/README.md`), and the desktop app does not use the engine until the app wiring lands.
