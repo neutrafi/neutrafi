@@ -8,3 +8,6 @@ __pycache__/
 
 # Local hardware test captures (large WAV and log files), kept out of git.
 /TestResults/
+
+# Windows effect DLL staged for the installer; built by the effect build step, never committed.
+/rust/apps/desktop/effect/

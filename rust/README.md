@@ -246,3 +246,10 @@ which is embedded by the Tauri build.
 The full local gate is `rust/scripts/test-all.sh` (Rust, TypeScript, component,
 Playwright and Tauri build). Install the browser once with
 `cd rust/ui && npx playwright install chromium`.
+
+The Windows installer is built on Windows with
+`powershell -ExecutionPolicy Bypass -File rust\scripts\build-windows-installer.ps1`.
+It builds the effect DLL (`nf-windows-effect`, added by a later task), stages it
+in the gitignored `apps/desktop/effect/`, builds the UI and runs
+`tauri build --config tauri.windows.installer.conf.json` (NSIS only). Plain
+`cargo check` and CI do not need the DLL.
