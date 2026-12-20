@@ -1,13 +1,13 @@
 //! The room-measurement backend. One PipeWire thread runs a playback stream on
-//! the plan's output and a capture stream on its input, both at the plan rate.
-//! The playback callback renders the timeline; the capture callback copies the
-//! selected input channels into the [`CaptureSink`]. Neither allocates, locks,
-//! logs or panics. The capture stream starts first, so the sweep is never
-//! played before recording has begun.
+//! the plan's output and a capture stream on its input, both at the plan rate
+//! and in one node group. The capture callback triggers the playback stream
+//! and records the selected input channels into the [`CaptureSink`], so each
+//! sweep block plays in the same graph cycle as the block that records it.
+//! Neither callback allocates, locks, logs or panics.
 
 use super::devices;
 use super::playback::{render_process, Counters, Timeline};
-use super::stream::{check_channels, connect, listen, props, stream};
+use super::stream::{check_channels, connect, flags, listen, props, stream, triggered_flags};
 use super::worker::{Status, Worker};
 use crate::rt::{CallbackGuard, MAX_FRAMES};
 use nf_measure::{CancelToken, CapturePlan, CaptureSink, MeasureError, MeasurementBackend};
@@ -79,6 +79,8 @@ impl Drop for Keep {
 /// User data of the capture callback.
 struct CaptureState {
     sink: Arc<CaptureSink>,
+    /// The sweep stream, triggered once per captured block.
+    playback: StreamRc,
     total: usize,
     stride: usize,
     mic: usize,
@@ -190,28 +192,6 @@ fn check_channel(channel: u32, channels: u32, what: &str) -> Result<(), MeasureE
 
 /// Creates and connects both streams on the PipeWire thread.
 fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureError> {
-    let capture_name = "neutrafi-measure-input";
-    let capture = stream(
-        core,
-        capture_name,
-        props(
-            capture_name,
-            "Neutrafi room measurement input",
-            &job.input_uid,
-        ),
-    )?;
-    let record = job.sink.channels();
-    let capture_state = CaptureState {
-        sink: job.sink,
-        total: job.total,
-        stride: job.input_channels as usize,
-        mic: job.mic,
-        loopback: job.loopback,
-        scratch: vec![0.0; MAX_FRAMES * record].into_boxed_slice(),
-    };
-    let capture_listener = listen(&capture, capture_state, status.clone(), capture_process)?;
-    connect(&capture, Direction::Input, job.input_channels, job.rate)?;
-
     let playback_name = "neutrafi-measure-output";
     let playback = stream(
         core,
@@ -230,7 +210,42 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
         Counters::default(),
     );
     let playback_listener = listen(&playback, timeline, status.clone(), render_process)?;
-    connect(&playback, Direction::Output, job.output_channels, job.rate)?;
+
+    let capture_name = "neutrafi-measure-input";
+    let capture = stream(
+        core,
+        capture_name,
+        props(
+            capture_name,
+            "Neutrafi room measurement input",
+            &job.input_uid,
+        ),
+    )?;
+    let record = job.sink.channels();
+    let capture_state = CaptureState {
+        sink: job.sink,
+        playback: playback.clone(),
+        total: job.total,
+        stride: job.input_channels as usize,
+        mic: job.mic,
+        loopback: job.loopback,
+        scratch: vec![0.0; MAX_FRAMES * record].into_boxed_slice(),
+    };
+    let capture_listener = listen(&capture, capture_state, status.clone(), capture_process)?;
+    connect(
+        &playback,
+        Direction::Output,
+        triggered_flags(),
+        job.output_channels,
+        job.rate,
+    )?;
+    connect(
+        &capture,
+        Direction::Input,
+        flags(),
+        job.input_channels,
+        job.rate,
+    )?;
 
     Ok(Keep {
         _capture_listener: capture_listener,
@@ -240,13 +255,18 @@ fn build(core: &CoreRc, status: &Arc<Status>, job: Job) -> Result<Keep, MeasureE
     })
 }
 
-/// Capture callback: copies the selected channels of each device frame into
-/// the sink, up to the planned length. Realtime path.
+/// Capture callback: triggers the sweep for this cycle, then copies the
+/// selected channels of the device frame into the sink, up to the planned
+/// length. A block whose trigger fails is dropped, so the recording starts
+/// exactly when the sweep does. Realtime path.
 fn capture_process(stream: &Stream, state: &mut CaptureState) {
     let _guard = CallbackGuard::enter();
     let Some(mut buffer) = stream.dequeue_buffer() else {
         return;
     };
+    if state.playback.trigger_process().is_err() {
+        return;
+    }
     let Some(data) = buffer.datas_mut().first_mut() else {
         return;
     };

@@ -4,7 +4,7 @@
 //! through `nf-measure`'s channel renderer. It never allocates or locks.
 
 use super::devices;
-use super::stream::{check_channels, connect, listen, props, stream};
+use super::stream::{check_channels, connect, flags, listen, props, stream};
 use super::worker::Worker;
 use crate::rt::{write_f32le, CallbackGuard, MAX_FRAMES};
 use nf_measure::{render_output, CancelToken, MeasureError, PlaybackBackend, PlaybackPlan};
@@ -236,7 +236,13 @@ fn build(
         props(name, "Neutrafi sweep playback", &job.output_uid),
     )?;
     let listener = listen(&playback, job.timeline, status, render_process)?;
-    connect(&playback, Direction::Output, job.channels, job.rate)?;
+    connect(
+        &playback,
+        Direction::Output,
+        flags(),
+        job.channels,
+        job.rate,
+    )?;
     Ok(Keep {
         _listener: listener,
         playback,

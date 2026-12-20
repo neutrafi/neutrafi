@@ -65,7 +65,7 @@ fn a_session_finds_the_loopback_delay_and_the_played_level() {
     let Some((pipe, mic)) = setup() else { return };
     let pre_roll = config("fake-mic").pre_roll_s * SAMPLE_RATE;
     let mut delays = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         let result = MeasurementSession::start(config("fake-mic"))
             .expect("start the session")
             .wait()
@@ -111,10 +111,11 @@ fn a_session_finds_the_loopback_delay_and_the_played_level() {
     let spread = delays.iter().fold(0.0_f64, |spread, delay| {
         spread.max((delay - delays[0]).abs())
     });
-    // The two streams start on their own drivers, so the delay moves by whole
-    // graph quanta (21 or 43 ms at 1024 frames) between runs. The analysis
-    // finds the direct sound in the data, so the bound is one quantum and a half.
-    assert!(spread < 32.0, "latency moved {spread:.2} ms between runs");
+    // The playback stream is triggered by the capture callback and both share
+    // one node group, so the sweep and the recording start in one cycle. Before
+    // the trigger, one run in five moved by one quantum (21.33 ms).
+    eprintln!("latency spread over 5 runs: {spread:.3} ms");
+    assert!(spread <= 1.0, "latency moved {spread:.3} ms between runs");
     no_measurement_nodes_left();
     drop(mic);
     drop(pipe);

@@ -27,11 +27,16 @@ pub(super) fn stream(
 
 /// Properties of a stream bound to one device. It never reconnects or falls
 /// back to another device: a missing device is an error, not a silent swap.
+/// Both streams of a measurement share one group, so PipeWire schedules them
+/// on one driver and the sweep and the recording start on the same cycle.
 pub(super) fn props(name: &str, description: &str, target: &str) -> PropertiesBox {
+    let group = format!("neutrafi-measure-{}", std::process::id());
     properties! {
         *keys::MEDIA_TYPE => "Audio",
         *keys::NODE_NAME => name,
         *keys::NODE_DESCRIPTION => description,
+        *keys::NODE_GROUP => group.as_str(),
+        *keys::NODE_LINK_GROUP => group.as_str(),
         *keys::TARGET_OBJECT => target,
         *keys::NODE_DONT_RECONNECT => "true",
         "node.dont-fallback" => "true",
@@ -41,22 +46,30 @@ pub(super) fn props(name: &str, description: &str, target: &str) -> PropertiesBo
 
 /// Realtime streams that the graph schedules without a trigger: each one runs
 /// on the driver of the device it is bound to.
-fn flags() -> StreamFlags {
+pub(super) fn flags() -> StreamFlags {
     StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS
 }
 
-/// Connects `stream` in `direction` as F32 at `rate`, with `channels`
-/// channels that keep the device's own channel order.
+/// Flags of the playback stream in a capture: it runs only when the capture
+/// callback triggers it, so each sweep block plays in the cycle that records
+/// the matching block.
+pub(super) fn triggered_flags() -> StreamFlags {
+    flags() | StreamFlags::TRIGGER
+}
+
+/// Connects `stream` in `direction` as F32 at `rate` with `flags`, and
+/// `channels` channels that keep the device's own channel order.
 pub(super) fn connect(
     stream: &StreamRc,
     direction: Direction,
+    flags: StreamFlags,
     channels: u32,
     rate: u32,
 ) -> Result<(), MeasureError> {
     let bytes = format_pod(channels, rate)?;
     let pod = Pod::from_bytes(&bytes).ok_or_else(|| backend("the format pod is malformed"))?;
     stream
-        .connect(direction, None, flags(), &mut [pod])
+        .connect(direction, None, flags, &mut [pod])
         .map_err(backend)
 }
 
