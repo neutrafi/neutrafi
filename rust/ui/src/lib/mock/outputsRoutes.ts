@@ -8,7 +8,7 @@ import type {
 } from '../outputsApi'
 import type { FallbackPolicy } from '../outputsApi'
 import { clone, ensureStore } from './outputsState'
-import { SAMPLE_RATES } from './outputs'
+import { SAMPLE_RATES } from '../outputsApi'
 
 export function outputDevice(state: OutputsState, id: string): AudioDevice {
   const device = state.devices.find((entry) => entry.id === id)

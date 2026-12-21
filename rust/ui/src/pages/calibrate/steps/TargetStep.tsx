@@ -5,7 +5,6 @@ import { TargetLibrary } from '@/components/target/TargetLibrary'
 import { useRoomTargetCatalog } from '@/components/target/useRoomTargetCatalog'
 import { useActiveSavedTargets } from '@/components/target/useActiveSavedTargets'
 import { roomPresetName, saveRoomTargetAs } from '@/lib/roomTargets'
-import { mockRoomCurve } from '@/lib/survey'
 
 /* ------------------------------------------------------------------ */
 /* Step 7 — Target                                                    */
@@ -24,7 +23,7 @@ export function TargetStep({ state, engine }: StepProps) {
     return list
   }, [activeSaved, draftSaved])
   const [editing, setEditing] = useState(false)
-  const measured = state.analysis?.average ?? mockRoomCurve('average', state.draft.targetValues)
+  const measured = state.analysis?.average
   const target = state.draft.roomTarget
   if (editing) {
     return (

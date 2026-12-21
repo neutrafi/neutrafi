@@ -1,8 +1,5 @@
 import { call, subscribe } from './api'
-import { RUNNING_APPS } from './mock/apps'
 import type { Platform } from './platform'
-
-export { resetAppsMock } from './mock/apps'
 
 type AppStatus = 'active' | 'waiting' | 'excluded' | 'no-tap'
 type AppsPermission = 'granted' | 'denied'
@@ -112,13 +109,9 @@ export async function subscribeAppsChanges(onChange: () => void): Promise<() => 
   }
 }
 
-export function runningAppCandidates(platform: Platform): RunningApp[] {
-  return RUNNING_APPS[platform].map((entry) => ({ ...entry }))
-}
-
 /** Running-process candidates for the add dialog, host-aware. */
 export function runningAppsFor(state: AppsState): RunningApp[] {
-  return state.runningApps ?? runningAppCandidates(state.platform)
+  return state.runningApps ?? []
 }
 
 export async function setAppLevel(id: string, level: number): Promise<AppsState> {

@@ -1,12 +1,12 @@
+import { saveMockCapture, MOCK_INPUT_DEVICES, createMockSurveyEngine } from '@/lib/mock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { releaseRefine, saveMockCapture, restoreSurvey } from '@/lib/capturePersistence'
-import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
+import { releaseRefine, restoreSurvey } from '@/lib/capturePersistence'
+
 import {
   DRAFT_STORAGE_KEY,
   REFINE_OUTPUT_CHANGED,
   STEP_INDEX,
   createDraft,
-  createMockSurveyEngine,
   loadRefineRecord,
   saveRefineRecord,
   type AnalysisResult,

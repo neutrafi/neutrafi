@@ -1,6 +1,7 @@
+import { resetOutputsMock } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getOutputFormat, getOutputsState, resetOutputsMock } from '@/lib/outputsApi'
+import { getOutputFormat, getOutputsState } from '@/lib/outputsApi'
 import { openMain } from '@/popover/trayApi'
 import type { AudioStatus } from '@/types'
 import { DeviceTab, formatLine } from './DeviceTab'

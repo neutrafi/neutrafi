@@ -1,10 +1,6 @@
 import { afterTest, micGainKind, micSensitivityDb, seatSplDb } from '@/lib/levelPrompts'
 import { loadMicLibrary } from '@/lib/micLibrary'
-import {
-  MOCK_INPUT_DEVICES,
-  ROOM_MEASUREMENT_UNAVAILABLE,
-  isLiveMeasurementAvailable,
-} from '@/lib/measureApi'
+import { ROOM_MEASUREMENT_UNAVAILABLE, isLiveMeasurementAvailable } from '@/lib/measureApi'
 import type { RoomAnalysis } from '@/lib/roomApi'
 import { SURVEY_STEPS } from './types'
 import type { SurveyChannel, SurveyDraft, SurveyPoint, SurveyState } from './types'
@@ -13,6 +9,7 @@ import {
   MAX_SPOTS,
   MIN_POINTS,
   MIN_SPOTS,
+  PREVIEW_INPUT_DEVICES,
   clamp,
   createDraft,
   normalizeDraft,
@@ -79,7 +76,9 @@ export function createInitialState(draft: SurveyDraft = createDraft()): SurveySt
     // TCC status and Core Audio device list before Setup can continue.
     permission: isLiveMeasurementAvailable() ? 'unknown' : 'authorized',
     permissionBusy: false,
-    inputs: isLiveMeasurementAvailable() ? [] : MOCK_INPUT_DEVICES.map((device) => ({ ...device })),
+    inputs: isLiveMeasurementAvailable()
+      ? []
+      : PREVIEW_INPUT_DEVICES.map((device) => ({ ...device })),
     devicesBusy: false,
     devicesError: null,
     levelLive: null,

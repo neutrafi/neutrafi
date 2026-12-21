@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { mockInvoke } from './mock'
+import { mockInvoke, resetOutputsMock } from './mock'
 import type { VolumeChange } from './volumeApi'
 import {
   changeSampleRate,
@@ -7,7 +7,6 @@ import {
   deleteGroup,
   deleteRoute,
   getOutputsState,
-  resetOutputsMock,
   saveRoute,
   selectOutput,
   setAbPair,

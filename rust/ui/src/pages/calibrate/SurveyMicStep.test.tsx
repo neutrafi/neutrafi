@@ -1,3 +1,4 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
@@ -5,7 +6,6 @@ import { saveMicLibrary } from '@/lib/micLibrary'
 import {
   createDraft,
   createInitialState,
-  createMockSurveyEngine,
   STEP_INDEX,
   type ImportedMicInfo,
   type SurveyState,

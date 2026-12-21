@@ -1,9 +1,9 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createDraft,
   createInitialState,
-  createMockSurveyEngine,
   STEP_INDEX,
   type ImportedMicInfo,
   type SurveyDraft,

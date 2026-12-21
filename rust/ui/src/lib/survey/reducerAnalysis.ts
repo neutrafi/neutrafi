@@ -2,7 +2,6 @@ import { presetById } from '@/lib/target'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import type { SurveyState } from './types'
 import { clamp } from './draft'
-import { buildAnalysis, buildDesign } from './curves'
 import { type ActionGroup, type ActionOf, withDraft } from './reducerShared'
 
 /** Analysis, the correction design and the target and its settings. */
@@ -14,7 +13,7 @@ function analysisProgress(state: SurveyState, action: ActionOf<'analysisProgress
 function analysisDone(state: SurveyState, action: ActionOf<'analysisDone'>): SurveyState {
   return {
     ...state,
-    analysis: action.analysis ?? buildAnalysis(state.draft),
+    analysis: action.analysis ?? state.analysis,
     busy: null,
     progress: 100,
   }
@@ -34,11 +33,9 @@ function designProgress(state: SurveyState, action: ActionOf<'designProgress'>):
 }
 
 function designDone(state: SurveyState, action: ActionOf<'designDone'>): SurveyState {
-  const analysis = state.analysis ?? buildAnalysis(state.draft)
   return {
     ...state,
-    analysis,
-    design: action.design ?? buildDesign(state.draft, analysis),
+    design: action.design ?? state.design,
     busy: null,
     progress: 100,
   }

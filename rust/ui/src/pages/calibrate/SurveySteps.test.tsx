@@ -1,6 +1,7 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { createMockSurveyEngine, STEP_INDEX } from '@/lib/survey'
+import { STEP_INDEX } from '@/lib/survey'
 import { SurveyStepBody, filterApplied, footerNote, stepContext } from './SurveySteps'
 
 describe('survey output routing', () => {

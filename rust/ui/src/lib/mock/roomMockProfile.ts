@@ -4,7 +4,7 @@ import { ApiError } from '../api'
 import { interpolateDb, isValidCustomCurve } from '../customCurve'
 import { defaultSettings } from '../eq'
 import { parseMicCalibration, micFileSha256 } from '../micFile'
-import { mockRoomCurve } from '../survey'
+import { mockRoomCurve } from './curves'
 import type {
   RoomCurveInfo,
   RoomDesignResult,
@@ -255,10 +255,7 @@ export function browserRedesign(profileId: string, roomTarget: RoomTargetSpec): 
   }
 }
 
-export async function mockRestoreProfile(
-  profileId: string,
-  version: string,
-): Promise<Profile> {
+export async function mockRestoreProfile(profileId: string, version: string): Promise<Profile> {
   if (version !== 'previous' && version !== 'refined') {
     throw new ApiError({
       code: 'room.restore.version',

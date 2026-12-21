@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as api from '@/lib/api'
-import { mockInvoke, mockSetCorrectionFault, resetMockBackend } from '@/lib/mock'
-import { resetOutputsMock } from '@/lib/outputsApi'
+import { mockInvoke, mockSetCorrectionFault, resetMockBackend, resetOutputsMock } from '@/lib/mock'
 import { PopoverPage } from '../PopoverPage'
 import { outputLine } from './SoundTab'
 

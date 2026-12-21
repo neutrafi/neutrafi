@@ -35,7 +35,6 @@ import {
 } from './outputsGroups'
 import { getOutputsState, setDeviceMute, setDeviceVolume } from './outputsState'
 
-export const SAMPLE_RATES = [44_100, 48_000, 88_200, 96_000, 192_000] as const
 const PROFILES: ProfileChoice[] = [
   { id: 'studio', name: 'Studio room' },
   { id: 'flat', name: 'Flat' },

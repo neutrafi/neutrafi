@@ -25,7 +25,7 @@ export function filterRows(state: SurveyState): Array<[string, string]> {
     ['Strength', strengthName(state)],
     ['Range', rangeText(correctionRange(state.draft))],
     ['Bands', design ? String(design.bands) : '—'],
-    ['Latency', design ? `${design.latencyMs.toFixed(1)} ms` : '—'],
+    ['Latency', design?.latencyMs != null ? `${design.latencyMs.toFixed(1)} ms` : '—'],
     ['Safety gain', design ? `${formatTargetDb(design.safetyGainDb)} dB` : '—'],
   ]
 }

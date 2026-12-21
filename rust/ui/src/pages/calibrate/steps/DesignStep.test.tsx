@@ -1,3 +1,4 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
@@ -5,7 +6,6 @@ import { DesignStep } from './DesignStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import {
   createDraft,
-  createMockSurveyEngine,
   strengthCorrection,
   STEP_INDEX,
   type CorrectionDesign,

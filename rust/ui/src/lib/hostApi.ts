@@ -6,8 +6,6 @@
  */
 import { call, isTauri } from './api'
 
-export { resetHostMock } from './mock/host'
-
 export type PermissionState =
   'authorized' | 'denied' | 'restricted' | 'notDetermined' | 'unknown' | 'unsupported'
 

@@ -20,7 +20,7 @@ import {
   saveRoomProfile,
   writeJson,
 } from './storage'
-import { createDemoDraft, createDraft } from './draft'
+import { createDraft } from './draft'
 import {
   canGoToStep,
   capturedPoints,
@@ -32,7 +32,6 @@ import {
   requiredChannels,
   suggestedPoint,
 } from './selectors'
-import { buildAnalysis, buildDesign } from './curves'
 import { normalizePermission, surveyReducer } from './reducer'
 import {
   captureKey,
@@ -52,7 +51,7 @@ const DEVICE_GONE_CODES = new Set(['measure.core_audio', 'measure.backend'])
  * value on a timer, then resolves into the same state the real engine will
  * produce. `tickMs` is injectable so tests stay fast.
  */
-export function createMockSurveyEngine(options: SurveyEngineOptions = {}): SurveyEngine {
+export function createSurveyEngineCore(options: SurveyEngineOptions = {}): SurveyEngine {
   const tickMs = Math.max(1, options.tickMs ?? 70)
   const ticks = Math.max(2, options.ticks ?? 10)
   const persist = options.persist ?? true
@@ -442,28 +441,21 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       clearTimer()
       captures.clear()
       commit({ type: 'start' })
-      if (providers?.demo) {
-        await runProvider(
-          'analysis',
-          () => providers.demo!(state.draft),
-          (result) =>
-            commit({
-              type: 'demoLoaded',
-              draft: result.draft,
-              analysis: result.analysis,
-              design: result.design,
-            }),
-        )
+      if (!providers?.demo) {
+        commit({ type: 'error', message: 'The demo room is unavailable.' })
         return
       }
-      const draft = createDemoDraft(state.draft)
-      const analysis = buildAnalysis(draft)
-      commit({
-        type: 'demoLoaded',
-        draft,
-        analysis,
-        design: buildDesign(draft, analysis),
-      })
+      await runProvider(
+        'analysis',
+        () => providers.demo!(state.draft),
+        (result) =>
+          commit({
+            type: 'demoLoaded',
+            draft: result.draft,
+            analysis: result.analysis,
+            design: result.design,
+          }),
+      )
     },
     exitSurvey(keepDraft) {
       clearTimer()
@@ -594,7 +586,11 @@ export function createMockSurveyEngine(options: SurveyEngineOptions = {}): Surve
       }
       const design = (): Promise<void> => {
         const draft = state.draft
-        const analysis = state.analysis ?? buildAnalysis(draft)
+        const analysis = state.analysis
+        if (!analysis) {
+          commit({ type: 'error', message: 'Analyse the spots before designing the correction.' })
+          return Promise.resolve()
+        }
         return runProvider(
           'design',
           () => providers.design!(draft, analysis),

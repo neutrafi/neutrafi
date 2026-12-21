@@ -5,11 +5,9 @@ import { ApplyStep } from './ApplyStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import { loadReminderMonths } from '@/lib/reminder'
-import { resetMockBackend } from '@/lib/mock'
+import { resetMockBackend, buildVerification, createMockSurveyEngine } from '@/lib/mock'
 import {
-  buildVerification,
   createDraft,
-  createMockSurveyEngine,
   saveRefineRecord,
   STEP_INDEX,
   type SavedRoomProfile,

@@ -4,7 +4,7 @@ import type {
   SurveyRoomChannelAnalysis,
   SurveyRoomChannelSummary,
 } from '../survey'
-import { mockRoomCurve, mockSpotCurves } from '../survey'
+import { mockRoomCurve, mockSpotCurves } from './curves'
 import type { RoomAnalysis, RoomAnalyzeInput, RoomConvergence, RoomPoint } from '../roomApi'
 
 export function nextId(prefix: string): string {

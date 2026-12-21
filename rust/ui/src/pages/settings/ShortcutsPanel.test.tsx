@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getConfig, setConfigSection } from '@/lib/configApi'
-import { resetHostMock } from '@/lib/hostApi'
-import { mockSetShortcutError, resetMockBackend } from '@/lib/mock'
+
+import { mockSetShortcutError, resetMockBackend, resetHostMock } from '@/lib/mock'
 import { ShortcutsPanel } from './ShortcutsPanel'
 
 describe('ShortcutsPanel', () => {

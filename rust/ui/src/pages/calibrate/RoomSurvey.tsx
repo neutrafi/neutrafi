@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AccessibleDialog } from '@/components/apps/AccessibleDialog'
@@ -132,11 +132,14 @@ export function RoomSurvey({
   // Phone calibration takes on Setup are lost when Setup is left, so leaving asks first.
   const [takesUnsaved, setTakesUnsaved] = useState(false)
   const [leaveAsk, setLeaveAsk] = useState<(() => void) | null>(null)
-  const leaveStep = (go: () => void) => {
-    if (takesUnsaved && engine.getState().stepIndex === STEP_INDEX.setup) setLeaveAsk(() => go)
-    else go()
-  }
-  const requestExit = () => leaveStep(() => setCancelOpen(true))
+  const leaveStep = useCallback(
+    (go: () => void) => {
+      if (takesUnsaved && engine.getState().stepIndex === STEP_INDEX.setup) setLeaveAsk(() => go)
+      else go()
+    },
+    [engine, takesUnsaved],
+  )
+  const requestExit = useCallback(() => leaveStep(() => setCancelOpen(true)), [leaveStep])
   const [phoneOpen, setPhoneOpen] = useState(false)
   const [phoneNotice, setPhoneNotice] = useState<PhoneResumeNotice | null>(null)
   const phoneAutoRef = useRef(false)
@@ -190,7 +193,7 @@ export function RoomSurvey({
     // Permission, inputs and the default output come from the live commands
     // in Tauri and from the deterministic mock client in the browser.
     void engine.loadDevices()
-  }, [engine, mode])
+  }, [engine, mode, verifyMode])
 
   useEffect(() => () => engine.dispose(), [engine])
 
@@ -272,7 +275,7 @@ export function RoomSurvey({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [cancelOpen, engine, takesUnsaved])
+  }, [cancelOpen, engine, requestExit])
   // Each step's heading takes focus so a keyboard or screen-reader user hears the change.
   const shownHeadingRef = useRef(state.stepIndex)
   useEffect(() => {
@@ -295,8 +298,7 @@ export function RoomSurvey({
     verifyStep === 'setup'
       ? {
           label: 'Continue',
-          disabled:
-            state.busy !== null || !canContinue(state) || !measurementAvailable,
+          disabled: state.busy !== null || !canContinue(state) || !measurementAvailable,
           action: 'verify-next' as const,
           hint: continueHint(state, measurementAvailable),
         }
@@ -341,7 +343,7 @@ export function RoomSurvey({
           ? 'Do not move the mic.'
           : verifyCheck.result
             ? 'The saved room was updated.'
-            : verifyCheck.error ?? 'Nothing is saved during this check.'))
+            : (verifyCheck.error ?? 'Nothing is saved during this check.')))
     : (primary.hint ?? hint ?? footerNote(state))
   const phoneTile =
     phoneMic &&
@@ -447,9 +449,7 @@ export function RoomSurvey({
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <p className="nf-eyebrow">
-                {state.accepted && !verifyMode
-                  ? 'Done'
-                  : `Step ${stepNumber} of ${totalSteps}`}
+                {state.accepted && !verifyMode ? 'Done' : `Step ${stepNumber} of ${totalSteps}`}
               </p>
               <h1
                 ref={headingRef}

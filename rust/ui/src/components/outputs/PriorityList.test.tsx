@@ -1,8 +1,9 @@
+import { resetOutputsMock } from '@/lib/mock'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { OutputsPage } from '@/pages/outputs/OutputsPage'
-import { resetOutputsMock, setFallback, setPriority } from '@/lib/outputsApi'
+import { setFallback, setPriority } from '@/lib/outputsApi'
 
 describe('Priority list', () => {
   beforeEach(() => {

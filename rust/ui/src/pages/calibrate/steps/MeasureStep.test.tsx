@@ -1,3 +1,4 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
@@ -5,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { LiveTrackingProvider, type LiveTracking } from '@/hooks/useLiveTracking'
 import {
   createDraft,
-  createMockSurveyEngine,
   type SurveyEngine,
   type SurveyProviders,
   type SurveyState,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { transport } from '@/lib/transport'
 import type { SurveyCapture } from './types'
 import { createDraft } from './draft'
-import { createMockSurveyEngine } from './engine'
+import { createMockSurveyEngine } from '@/lib/mock'
 
 const invoke = vi.spyOn(transport, 'invoke').mockResolvedValue(0)
 afterEach(() => invoke.mockClear())

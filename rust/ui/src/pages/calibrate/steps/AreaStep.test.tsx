@@ -1,8 +1,9 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
 import { describe, expect, it } from 'vitest'
-import { createDraft, createMockSurveyEngine, type SurveyEngine } from '@/lib/survey'
+import { createDraft, type SurveyEngine } from '@/lib/survey'
 import { AreaStep } from './AreaStep'
 
 function Harness({ engine }: { engine: SurveyEngine }) {

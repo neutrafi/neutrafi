@@ -2,8 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { getConfig } from '@/lib/configApi'
-import { resetHostMock } from '@/lib/hostApi'
-import { mockSetLaunchAtLoginError, resetMockBackend } from '@/lib/mock'
+
+import { mockSetLaunchAtLoginError, resetMockBackend, resetHostMock } from '@/lib/mock'
 import { LaunchAtLoginRow } from './LaunchAtLoginRow'
 
 describe('LaunchAtLoginRow', () => {

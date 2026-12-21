@@ -256,7 +256,7 @@ export function surveyRemoteView(
         const modes = analysis.modes.slice(0, 3).map((mode) => String(Math.round(mode.hz)))
         lines.push(`Room modes at ${listText(modes)} Hz`)
       }
-      if (analysis) lines.push(`RT60 ${analysis.rt60S.toFixed(2)} s`)
+      if (analysis && analysis.rt60S !== null) lines.push(`RT60 ${analysis.rt60S.toFixed(2)} s`)
       const match = analysis?.levelMatchDb
       if (match !== undefined && match !== null && Math.abs(match) >= 0.05) {
         lines.push(

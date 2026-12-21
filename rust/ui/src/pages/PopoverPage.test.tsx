@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import type { AppsState } from '@/lib/appsApi'
 import { defaultBand, defaultSettings } from '@/lib/eq'
-import { resetMockBackend } from '@/lib/mock'
-import { resetOutputsMock } from '@/lib/outputsApi'
+import { resetMockBackend, resetOutputsMock } from '@/lib/mock'
+
 import type { GlobalEq } from '@/types'
 import {
   PopoverPage,

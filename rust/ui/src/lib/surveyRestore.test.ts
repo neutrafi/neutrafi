@@ -1,7 +1,7 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { describe, expect, it } from 'vitest'
 import {
   createDraft,
-  createMockSurveyEngine,
   type AnalysisResult,
   type SurveyCapture,
   type SurveyChannel,

@@ -116,9 +116,7 @@ export function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisR
     captured: draft.points.filter((point) => point.captured).length,
     excluded: draft.points.filter((point) => point.captured && !point.active).length,
     active,
-    coverage: Math.min(0.94, 0.55 + active * 0.05),
-    uncertaintyHighDb: 1.1,
-    rt60S: room.rt60?.rt60S ?? 0.31,
+    rt60S: room.rt60?.rt60S ?? null,
     modes: room.modes.map((mode) => ({ hz: mode.hz, gainDb: mode.gainDb, q: mode.q })),
     measuredLeft: left,
     measuredRight: right,
@@ -135,7 +133,7 @@ export function adaptAnalysis(room: RoomAnalysis, draft: SurveyDraft): AnalysisR
 export function adaptDesign(room: RoomDesignResult, draft: SurveyDraft): CorrectionDesign {
   return {
     bands: room.bands.length,
-    latencyMs: 2.1,
+    latencyMs: null,
     safetyGainDb: Number(room.preampDb.toFixed(1)),
     maxBoostDb: Number(
       room.bands.reduce((peak, band) => Math.max(peak, band.gainDb), 0).toFixed(1),
@@ -217,7 +215,7 @@ export function savedFromResult(
     points: analysis.room?.magnitude.length ?? analysis.captured,
     activePoints: analysis.active,
     verifiedAt: Date.now(),
-    rmsDb: design.room?.deviationAfter.rms100To300Db ?? design.safetyGainDb,
+    rmsDb: design.room?.deviationAfter.rms100To300Db ?? null,
     rt60S: analysis.rt60S,
     safetyGainDb: design.safetyGainDb,
     latencyMs: design.latencyMs,

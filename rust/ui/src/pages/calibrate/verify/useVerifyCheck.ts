@@ -96,7 +96,10 @@ function failure(error: unknown): { message: string; needsNewMeasurement: boolea
       }
     }
     if (error.code === 'measure.cancelled') {
-      return { message: 'Check cancelled. Nothing was saved or changed.', needsNewMeasurement: false }
+      return {
+        message: 'Check cancelled. Nothing was saved or changed.',
+        needsNewMeasurement: false,
+      }
     }
     if (
       error.code.startsWith('measure.') ||
@@ -161,14 +164,22 @@ export function useVerifyCheck({
     }
   }, [enabled, profileId])
 
-  useEffect(() => {
+  const [seenProfile, setSeenProfile] = useState(profileId)
+  if (seenProfile !== profileId) {
+    setSeenProfile(profileId)
     setResult(null)
     setError(null)
     setProgress(0)
     setNeedsNewMeasurement(false)
     setBlockersLoaded(false)
-    void refresh()
-  }, [profileId, refresh])
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void refresh()
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [refresh])
 
   useEffect(
     () => () => {

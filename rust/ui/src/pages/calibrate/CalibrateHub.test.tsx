@@ -202,4 +202,27 @@ describe('CalibrateHub Re-verify', () => {
     expect(screen.getByRole('button', { name: 'Re-verify' })).toBeDisabled()
     window.history.replaceState({}, '', '/')
   })
+
+  it('shows a missing measured value as missing instead of a number', () => {
+    saveRoomProfile({
+      version: 1,
+      name: 'Den',
+      points: 7,
+      activePoints: 7,
+      verifiedAt: Date.now(),
+      rmsDb: null,
+      rt60S: null,
+      latencyMs: null,
+      safetyGainDb: null,
+      stale: false,
+      profileId: 'room-den',
+    })
+    render(<CalibrateHub onNavigate={vi.fn()} onDiscardDraft={async () => undefined} />)
+    const card = screen.getByTestId('hub-room')
+    expect(card).toHaveTextContent('RMS error')
+    expect(card).not.toHaveTextContent('1.4 dB')
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Verified')).toBeNull()
+    expect(screen.getAllByText('Not measured').length).toBeGreaterThan(0)
+  })
 })

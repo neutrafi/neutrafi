@@ -1,10 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetHostMock } from '@/lib/hostApi'
+
 import * as volumeApi from '@/lib/volumeApi'
-import { resetMockBackend } from '@/lib/mock'
-import { resetOutputsMock } from '@/lib/outputsApi'
+import { resetMockBackend, resetHostMock, resetOutputsMock } from '@/lib/mock'
+
 import { HomeSetupChecklist, stepStates } from './HomeSetupChecklist'
 import { NAVIGATE_EVENT } from './navigation'
 import { OnboardingHost } from './OnboardingHost'

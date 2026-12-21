@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { save } from '@tauri-apps/plugin-dialog'
 import { AlertTriangle, ArrowLeft, Check, FileAudio, Info, Upload } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ResponseCurve } from '@/components/ResponseCurve'
 import { DEFAULT_ROOM_TARGET } from '@/lib/roomTargets'
-import { mockRoomCurve } from '@/lib/survey'
 import { DEFAULT_TARGET_VALUES, targetParams } from '@/lib/target'
 import { strengthCaps } from '@/lib/strength'
 import { ApiError, isTauri, profileActivate, profileExport, profileGet } from '@/lib/api'
@@ -73,8 +72,6 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
   const [exporting, setExporting] = useState(false)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  const preview = useMemo(() => mockRoomCurve('corrected'), [])
 
   const runDesign = async (
     nextAnalysis: RoomAnalysis,
@@ -253,7 +250,7 @@ export function IrImportPage({ onBack }: { onBack: () => void }) {
       ? analysis.channels.left.magnitude
       : channels === 'R' && analysis?.channels?.right
         ? analysis.channels.right.magnitude
-        : (analysis?.magnitude ?? preview)
+        : (analysis?.magnitude ?? [])
 
   const graphTarget = design?.target ?? (fileKind === 'measurement' ? [] : fileCurve)
   const graphResult = fileKind === 'measurement' ? (design?.corrected ?? []) : []

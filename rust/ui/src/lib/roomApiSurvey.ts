@@ -1,6 +1,7 @@
 import { call, ApiError, isTauri } from './api'
 import * as api from './api'
-import { saveMockCapture } from './capturePersistence'
+// eslint-disable-next-line no-restricted-imports -- browser preview keeps its recordings in local storage
+import { saveMockCapture } from './mock/capture'
 import { followPhoneSweep } from './phoneSweep'
 import type { MeasureBandSnr, MeasureLevelCheck, MeasureTake } from './measureApi'
 import { measurementClient } from './measureApi'
@@ -18,6 +19,7 @@ import type {
   SurveyDraft,
   SurveyPoint,
   SurveyVerificationOutcome,
+  VerificationResult,
 } from './survey'
 import { curveDeviation } from './survey'
 import type { RoomMicSummary, RoomSaveInput } from './roomApiTypes'
@@ -300,8 +302,7 @@ export async function verifyPosition(
         verifyPoint,
         channel,
         undefined,
-        (fraction) =>
-          onProgress?.(Math.round(((index + fraction) / channels.length) * 100)),
+        (fraction) => onProgress?.(Math.round(((index + fraction) / channels.length) * 100)),
         true,
       )
       const handle = outcome.capture?.handle
@@ -328,6 +329,8 @@ export async function verifyPosition(
     const after = curveDeviation(measured, target)
     const predicted = design.room.deviationAfter
     const result = verificationOutcome(after, before)
+    const rt60S = analysis.rt60?.rt60S ?? null
+    const latencyMs = design.latencyMs
     const channelCurves =
       design.room.channels && analysis.channels
         ? {
@@ -349,6 +352,48 @@ export async function verifyPosition(
                 : undefined,
           }
         : undefined
+    const rows: VerificationResult['rows'] = [
+      {
+        label: 'RMS 100–300 Hz',
+        before: `${before.rms100To300Db.toFixed(2)} dB`,
+        after: `${after.rms100To300Db.toFixed(2)} dB`,
+        state: rowState(result === 'pass', result === 'marginal'),
+      },
+      {
+        label: 'RMS 20–200 Hz',
+        before: `${before.rms20To200Db.toFixed(2)} dB`,
+        after: `${after.rms20To200Db.toFixed(2)} dB`,
+        state: rowState(
+          after.rms20To200Db <= before.rms20To200Db,
+          after.rms20To200Db <= before.rms20To200Db * 1.25,
+        ),
+      },
+      {
+        label: 'RMS 200 Hz–10 kHz',
+        before: `${before.rms200To10kDb.toFixed(2)} dB`,
+        after: `${after.rms200To10kDb.toFixed(2)} dB`,
+        state: rowState(
+          after.rms200To10kDb <= before.rms200To10kDb,
+          after.rms200To10kDb <= before.rms200To10kDb * 1.25,
+        ),
+      },
+    ]
+    if (rt60S !== null) {
+      rows.push({
+        label: 'RT60',
+        before: 'not corrected',
+        after: `${rt60S.toFixed(2)} s`,
+        state: 'pass',
+      })
+    }
+    if (latencyMs !== null) {
+      rows.push({
+        label: 'Latency',
+        before: `${latencyMs.toFixed(1)} ms`,
+        after: `${latencyMs.toFixed(1)} ms`,
+        state: 'pass',
+      })
+    }
     return {
       verification: {
         outcome: result,
@@ -356,8 +401,8 @@ export async function verifyPosition(
         rmsAfterDb: after.rms100To300Db,
         spatialBeforeDb: before.rms200To10kDb,
         spatialAfterDb: after.rms200To10kDb,
-        rt60S: analysis.rt60?.rt60S ?? 0.31,
-        latencyMs: design.latencyMs,
+        rt60S,
+        latencyMs,
         clipping: 'none',
         note:
           result === 'pass'
@@ -365,44 +410,7 @@ export async function verifyPosition(
             : result === 'marginal'
               ? `Measured with the saved correction active. 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB; the predicted ${predicted.rms100To300Db.toFixed(2)} dB was not fully reached. Check the mic position and room changes.`
               : `Measured with the saved correction active, but 100–300 Hz deviation is ${after.rms100To300Db.toFixed(2)} dB against ${before.rms100To300Db.toFixed(2)} dB before. Keep the previous filter and re-run the survey.`,
-        rows: [
-          {
-            label: 'RMS 100–300 Hz',
-            before: `${before.rms100To300Db.toFixed(2)} dB`,
-            after: `${after.rms100To300Db.toFixed(2)} dB`,
-            state: rowState(result === 'pass', result === 'marginal'),
-          },
-          {
-            label: 'RMS 20–200 Hz',
-            before: `${before.rms20To200Db.toFixed(2)} dB`,
-            after: `${after.rms20To200Db.toFixed(2)} dB`,
-            state: rowState(
-              after.rms20To200Db <= before.rms20To200Db,
-              after.rms20To200Db <= before.rms20To200Db * 1.25,
-            ),
-          },
-          {
-            label: 'RMS 200 Hz–10 kHz',
-            before: `${before.rms200To10kDb.toFixed(2)} dB`,
-            after: `${after.rms200To10kDb.toFixed(2)} dB`,
-            state: rowState(
-              after.rms200To10kDb <= before.rms200To10kDb,
-              after.rms200To10kDb <= before.rms200To10kDb * 1.25,
-            ),
-          },
-          {
-            label: 'RT60',
-            before: 'not corrected',
-            after: `${(analysis.rt60?.rt60S ?? 0.31).toFixed(2)} s`,
-            state: 'pass',
-          },
-          {
-            label: 'Latency',
-            before: `${design.latencyMs.toFixed(1)} ms`,
-            after: `${design.latencyMs.toFixed(1)} ms`,
-            state: 'pass',
-          },
-        ],
+        rows,
         curves: {
           before: design.room.measured.length > 0 ? design.room.measured : measured,
           after: measured,

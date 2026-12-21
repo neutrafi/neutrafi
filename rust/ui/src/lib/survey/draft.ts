@@ -1,4 +1,4 @@
-import { MOCK_INPUT_DEVICES, isLiveMeasurementAvailable } from '@/lib/measureApi'
+import { isLiveMeasurementAvailable, type MeasureInputDevice } from '@/lib/measureApi'
 import { DEFAULT_TARGET_VALUES } from '@/lib/target'
 import { normalizeRoomTarget } from '@/lib/roomTargets'
 import { DEFAULT_STRENGTH, STRENGTH_PRESETS, type StrengthPreset } from '@/lib/strength'
@@ -20,6 +20,40 @@ export const MIN_POINTS = 3
 export const MIN_SPOTS = 5
 /** The survey offers no more spots after this many. */
 export const MAX_SPOTS = 15
+
+/** Browser-preview inputs before the preview backend answers `measure_list_inputs`. */
+export const PREVIEW_INPUT_DEVICES: ReadonlyArray<MeasureInputDevice> = [
+  {
+    uid: 'mock-umik-1',
+    name: 'UMIK-1',
+    inputChannels: 1,
+    outputChannels: 0,
+    transport: 'usb',
+    nominalSampleRate: 48_000,
+    availableSampleRates: [44_100, 48_000, 96_000],
+    isDefault: true,
+  },
+  {
+    uid: 'mock-volt-2',
+    name: 'Volt 2',
+    inputChannels: 2,
+    outputChannels: 2,
+    transport: 'usb',
+    nominalSampleRate: 48_000,
+    availableSampleRates: [44_100, 48_000, 96_000],
+    isDefault: false,
+  },
+  {
+    uid: 'mock-built-in',
+    name: 'Built-in microphone',
+    inputChannels: 1,
+    outputChannels: 0,
+    transport: 'builtIn',
+    nominalSampleRate: 48_000,
+    availableSampleRates: [48_000],
+    isDefault: false,
+  },
+]
 
 function defaultBands(levelDb: number, noiseFloorDb: number) {
   return {
@@ -181,14 +215,14 @@ export function createDraft(overrides: Partial<SurveyDraft> = {}): SurveyDraft {
           timingMessage: '',
         }
       : {
-          input: MOCK_INPUT_DEVICES[0].name,
+          input: PREVIEW_INPUT_DEVICES[0].name,
           output: 'System output',
-          inputUid: MOCK_INPUT_DEVICES[0].uid,
+          inputUid: PREVIEW_INPUT_DEVICES[0].uid,
           outputUid: 'mock-system-output',
           outputChannels: 2,
           outputPair: 0,
-          sampleRate: MOCK_INPUT_DEVICES[0].nominalSampleRate,
-          inputChannels: MOCK_INPUT_DEVICES[0].inputChannels,
+          sampleRate: PREVIEW_INPUT_DEVICES[0].nominalSampleRate,
+          inputChannels: PREVIEW_INPUT_DEVICES[0].inputChannels,
           channelMode: 'stereo',
           timing: 'loopback',
           timingTested: true,

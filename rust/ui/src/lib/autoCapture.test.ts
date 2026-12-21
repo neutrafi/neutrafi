@@ -1,3 +1,4 @@
+import { buildAnalysis, createMockSurveyEngine } from '@/lib/mock'
 import { describe, expect, it, vi } from 'vitest'
 import {
   RING_RADIUS_M,
@@ -10,9 +11,7 @@ import {
   type AutoCaptureInput,
 } from './autoCapture'
 import {
-  buildAnalysis,
   createDraft,
-  createMockSurveyEngine,
   type CaptureSummary,
   type SurveyCapture,
   type SurveyChannel,

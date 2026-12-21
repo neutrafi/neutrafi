@@ -16,6 +16,32 @@ export default tseslint.config(
     rules: { '@eslint-react/no-leaked-conditional-rendering': 'error' },
   },
   {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/lib/mock/**', 'src/lib/transport.ts', '**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@/lib/mock',
+                '@/lib/mock/*',
+                './mock',
+                './mock/*',
+                '../mock',
+                '../mock/*',
+                '../../mock',
+                '../../mock/*',
+              ],
+              message: 'Import mock data only inside lib/mock, tests or the transport layer.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['**/*.{ts,tsx}'],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {

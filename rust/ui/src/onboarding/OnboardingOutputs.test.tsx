@@ -1,9 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetHostMock } from '@/lib/hostApi'
-import { resetMockBackend } from '@/lib/mock'
-import * as outputsApi from '@/lib/outputsApi'
+
+import { resetMockBackend, resetHostMock, resetOutputsMock } from '@/lib/mock'
 import { OnboardingHost } from './OnboardingHost'
 import { openWizard, resetOnboarding } from './onboardingStore'
 
@@ -25,7 +24,7 @@ describe('onboarding output step', () => {
     resetMockBackend()
     resetHostMock()
     resetOnboarding()
-    outputsApi.resetOutputsMock()
+    resetOutputsMock()
     store.none = false
   })
 

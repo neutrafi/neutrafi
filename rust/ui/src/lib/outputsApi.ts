@@ -3,7 +3,7 @@ import type { PriorityOutput } from './configTypes'
 import type { Platform } from './platform'
 
 export type { PriorityOutput }
-export { resetOutputsMock, SAMPLE_RATES } from './mock/outputs'
+export const SAMPLE_RATES = [44_100, 48_000, 88_200, 96_000, 192_000] as const
 
 /**
  * Browser mock for S-OUT-DEVICES / S-OUT-ROUTES / S-OUT-GROUPS plus the

@@ -145,7 +145,10 @@ export function AnalysisStep({ state, engine }: StepProps) {
             <dl>
               <KV
                 label="RT60 (500 Hz–2 kHz)"
-                value={`${(room?.rt60?.rt60S ?? analysis.rt60S).toFixed(2)} s`}
+                value={(() => {
+                  const rt60 = room?.rt60?.rt60S ?? analysis.rt60S
+                  return rt60 === null ? '—' : `${rt60.toFixed(2)} s`
+                })()}
               />
               <KV label="Arrival difference" value={arrivalText(analysis.delayMatchMs)} />
               <KV label="Level difference" value={levelText(analysis.levelMatchDb)} />

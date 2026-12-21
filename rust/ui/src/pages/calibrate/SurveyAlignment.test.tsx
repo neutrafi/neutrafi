@@ -1,12 +1,7 @@
+import { buildAnalysis, createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  buildAnalysis,
-  createDraft,
-  createInitialState,
-  createMockSurveyEngine,
-  STEP_INDEX,
-} from '@/lib/survey'
+import { createDraft, createInitialState, STEP_INDEX } from '@/lib/survey'
 import { SurveyStepBody } from './SurveySteps'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 

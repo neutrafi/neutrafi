@@ -1,16 +1,10 @@
+import { buildAnalysis, createMockSurveyEngine } from '@/lib/mock'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AnalysisStep } from './AnalysisStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
-import {
-  buildAnalysis,
-  createDraft,
-  createInitialState,
-  createMockSurveyEngine,
-  STEP_INDEX,
-  type SurveyState,
-} from '@/lib/survey'
+import { createDraft, createInitialState, STEP_INDEX, type SurveyState } from '@/lib/survey'
 
 function draftWithSpots(count = 5) {
   const draft = createDraft()

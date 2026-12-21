@@ -1,11 +1,7 @@
+import { buildVerification, createMockSurveyEngine } from '@/lib/mock'
 import { describe, expect, it } from 'vitest'
 import { applyPhase, seatOutcome, WORSE_RMS_MARGIN_DB } from './applyOutcome'
-import {
-  buildVerification,
-  createMockSurveyEngine,
-  type SavedRoomProfile,
-  type SurveyState,
-} from '@/lib/survey'
+import { type SavedRoomProfile, type SurveyState } from '@/lib/survey'
 
 function baseState(patch: Partial<SurveyState> = {}): SurveyState {
   const engine = createMockSurveyEngine({ persist: false })

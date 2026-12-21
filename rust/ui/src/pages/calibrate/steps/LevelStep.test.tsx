@@ -1,9 +1,10 @@
+import { MOCK_INPUT_DEVICES } from '@/lib/mock'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LevelStep } from './LevelStep'
 import { MIC_LIBRARY_KEY, type MicLibrary } from '@/lib/micLibrary'
-import { MOCK_INPUT_DEVICES } from '@/lib/measureApi'
+
 import {
   LEVEL_READINGS,
   createDraft,

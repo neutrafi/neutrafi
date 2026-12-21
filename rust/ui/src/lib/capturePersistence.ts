@@ -2,8 +2,6 @@ import { call } from './api'
 import type { SurveyCapture } from './survey'
 import { removeRefineRecord } from './survey/storage'
 
-export { saveMockCapture } from './mock/capture'
-
 export interface CaptureRestoreResult {
   restored: SurveyCapture[]
   failures: Array<{ position: string; channel: string; reason: string }>

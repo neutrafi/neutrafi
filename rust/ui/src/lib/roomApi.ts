@@ -3,7 +3,7 @@ import { deleteSurvey, restoreSurvey } from './capturePersistence'
 import { measurementClient } from './measureApi'
 import { testLevelDbfs } from './levelPrompts'
 import type { SurveyEngine, SurveyEngineOptions, SurveyProviders } from './survey'
-import { createDemoDraft, createMockSurveyEngine } from './survey'
+import { createDemoDraft, createSurveyEngineCore } from './survey'
 import {
   adaptAnalysis,
   adaptDesign,
@@ -21,12 +21,7 @@ import {
   roomPhoneLevelCheck,
   verifyPosition,
 } from './roomApiSurvey'
-import {
-  roomAnalyzeCaptures,
-  roomMicImport,
-  roomSaveProfile,
-  roomSimulate,
-} from './roomApiRoom'
+import { roomAnalyzeCaptures, roomMicImport, roomSaveProfile, roomSimulate } from './roomApiRoom'
 
 /**
  * Engine used by the survey. Browser mode is the mock; Tauri mode wraps the
@@ -124,7 +119,7 @@ export function createSurveyEngine(options: SurveyEngineOptions = {}): SurveyEng
       return savedFromResult({ ...result, profile }, draft, analysis, design)
     },
   }
-  return createMockSurveyEngine({ ...options, providers })
+  return createSurveyEngineCore({ ...options, providers })
 }
 
 export {

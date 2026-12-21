@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { RUNNING_APPS, resetAppsMock } from '@/lib/mock'
 import {
   addApp,
   addExclusion,
@@ -7,8 +8,6 @@ import {
   pinApp,
   removeApp,
   removeExclusion,
-  resetAppsMock,
-  runningAppCandidates,
   setAppLevel,
   setAppMuted,
   setDuckLevel,
@@ -66,7 +65,7 @@ describe('apps mock', () => {
   })
 
   it('adds a running app and an unknown identifier as pinned waiting', async () => {
-    const candidates = runningAppCandidates('mac')
+    const candidates = RUNNING_APPS.mac
     const safari = candidates.find((entry) => entry.name === 'Safari')
     expect(safari).toBeDefined()
     if (!safari) return

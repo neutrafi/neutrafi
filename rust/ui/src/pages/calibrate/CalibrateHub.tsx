@@ -32,6 +32,10 @@ import { useHeadphoneProfiles } from '@/pages/calibrate/useHeadphoneProfiles'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
 import { RoomUnavailableNote, StatePill, TextButton } from '@/pages/calibrate/HubParts'
 
+function dbValue(value: number | null, digits = 1): string {
+  return value === null ? '—' : `${value.toFixed(digits)} dB`
+}
+
 export type CalibrateRoute =
   | 'hub'
   | 'survey'
@@ -80,26 +84,22 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
   const headphoneCount = headphones?.length ?? 0
   const profile = room.profile
   const measured = profile !== null
-  const stale = measured && room.stale
+  const showMeasuredResult = profile !== null && profile.rmsDb !== null
+  const stale = measured && (room.stale || !showMeasuredResult)
   const curves = profile?.curves ?? null
   // Refine stays on the profile while its survey is kept.
   const refineRecord = profile?.profileId ? loadRefineRecord(profile.profileId) : null
   const refinable = refineRecord !== null
-  const baseVerifyBlocked = profile
-    ? verifyBlockReason(profile, refineRecord, canMeasure)
-    : null
+  const baseVerifyBlocked = profile ? verifyBlockReason(profile, refineRecord, canMeasure) : null
   const verifyProfileId = profile?.profileId ?? null
-  const [designInputMissing, setDesignInputMissing] = useState(false)
+  const [missingDesignFor, setMissingDesignFor] = useState<string | null>(null)
   useEffect(() => {
     let cancelled = false
-    if (!verifyProfileId || baseVerifyBlocked) {
-      setDesignInputMissing(false)
-      return
-    }
+    if (!verifyProfileId || baseVerifyBlocked) return
     void api
       .roomHasDesignInput(verifyProfileId)
       .then((available) => {
-        if (!cancelled) setDesignInputMissing(!available)
+        if (!cancelled) setMissingDesignFor(available ? null : verifyProfileId)
       })
       .catch(() => {
         // A profile that cannot be read is reported when the check opens.
@@ -108,6 +108,8 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
       cancelled = true
     }
   }, [baseVerifyBlocked, revision, verifyProfileId])
+  const designInputMissing =
+    !baseVerifyBlocked && missingDesignFor === verifyProfileId && verifyProfileId !== null
   const verifyBlocked =
     baseVerifyBlocked ??
     (designInputMissing ? { code: 'no-design' as const, reason: NO_DESIGN_INPUT_REASON } : null)
@@ -121,7 +123,13 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
       : 'Your room is measured and verified. Measure again after you move speakers or furniture.'
 
   const roomTone: HubStateTone = !measured ? 'stale' : stale ? 'stale' : 'done'
-  const roomLabel = !measured ? 'Not measured' : stale ? 'Check failed' : 'Verified'
+  const roomLabel = !measured
+    ? 'Not measured'
+    : profile.rmsDb === null
+      ? 'Not measured'
+      : stale
+        ? 'Check failed'
+        : 'Verified'
 
   return (
     <div className="nf-page" data-revision={revision}>
@@ -280,26 +288,26 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
               )}
               <div className="mt-auto flex flex-wrap items-end gap-x-10 gap-y-3 border-t border-[var(--nf-color-border-subtle)] px-6 py-4">
                 <div>
-                  <p className="text-[17px] font-semibold tabular-nums">
-                    {profile.rmsDb.toFixed(1)} dB
-                  </p>
+                  <p className="text-[17px] font-semibold tabular-nums">{dbValue(profile.rmsDb)}</p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">RMS error</p>
                 </div>
                 <div>
                   <p className="text-[17px] font-semibold tabular-nums">
-                    {profile.rt60S.toFixed(2)} s
+                    {profile.rt60S === null ? '—' : `${profile.rt60S.toFixed(2)} s`}
                   </p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">RT60</p>
                 </div>
                 <div>
                   <p className="text-[17px] font-semibold tabular-nums">
-                    {profile.latencyMs.toFixed(1)} ms
+                    {profile.latencyMs === null ? '—' : `${profile.latencyMs.toFixed(1)} ms`}
                   </p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">Latency</p>
                 </div>
                 <div>
                   <p className="text-[17px] font-semibold tabular-nums">
-                    {profile.safetyGainDb.toFixed(1).replace('-', '−')} dB
+                    {profile.safetyGainDb === null
+                      ? '—'
+                      : `${profile.safetyGainDb.toFixed(1).replace('-', '−')} dB`}
                   </p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)]">Safety gain</p>
                 </div>
@@ -413,8 +421,10 @@ export function CalibrateHub({ onNavigate, onDiscardDraft, revision = 0 }: Calib
                   <p className="text-[13px] font-semibold">{stale ? 'Verify' : 'Verified'}</p>
                   <p className="text-[11.5px] text-[var(--nf-color-text-tertiary)] tabular-nums">
                     {stale
-                      ? `Last check didn’t pass · ${profile.rmsDb.toFixed(1)} dB RMS`
-                      : `${profile.rmsDb.toFixed(1)} dB RMS from a new seat`}
+                      ? profile.rmsDb === null
+                        ? 'No seat check is recorded yet.'
+                        : `Last check didn’t pass · ${dbValue(profile.rmsDb)} RMS`
+                      : `${dbValue(profile.rmsDb)} RMS from a new seat`}
                   </p>
                   {verifyBlocked && (
                     <p

@@ -1,6 +1,5 @@
-import type { SurveyState, VerificationResult } from './types'
+import type { SurveyState } from './types'
 import { clamp } from './draft'
-import { buildVerification } from './curves'
 import { type ActionGroup, type ActionOf, makeProfile, withCurves } from './reducerShared'
 
 /** Saving the profile, verifying it, the phone pairing and the end of the survey. */
@@ -22,10 +21,6 @@ function verifyProgress(state: SurveyState, action: ActionOf<'verifyProgress'>):
 function verifyDone(state: SurveyState): SurveyState {
   return {
     ...state,
-    verification: buildVerification(state.verificationOutcome, {
-      latencyMs: state.design?.latencyMs,
-      rt60S: state.analysis?.rt60S,
-    }),
     busy: null,
     progress: 100,
   }
@@ -58,18 +53,16 @@ function skipVerification(state: SurveyState): SurveyState {
 }
 
 function acceptVerification(state: SurveyState): SurveyState {
-  const verification: VerificationResult =
-    state.verification ??
-    buildVerification(state.verificationOutcome, {
-      latencyMs: state.design?.latencyMs,
-      rt60S: state.analysis?.rt60S,
-    })
-  const profile = {
-    ...(state.savedProfile ?? makeProfile({ ...state, verification })),
-    verifiedAt: Date.now(),
-    rmsDb: verification.rmsAfterDb,
-    stale: verification.outcome === 'fail',
-  }
+  const verification = state.verification
+  const base = state.savedProfile ?? makeProfile(state)
+  const profile = verification
+    ? {
+        ...base,
+        verifiedAt: Date.now(),
+        rmsDb: verification.rmsAfterDb,
+        stale: verification.outcome === 'fail',
+      }
+    : base
   return {
     ...state,
     accepted: true,

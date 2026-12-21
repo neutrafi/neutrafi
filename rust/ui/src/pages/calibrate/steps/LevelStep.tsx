@@ -26,7 +26,8 @@ import {
   type LevelPromptId,
 } from '@/lib/levelPrompts'
 import { loadMicLibrary } from '@/lib/micLibrary'
-import { setMockLevelScenario } from '@/lib/measureApi'
+// eslint-disable-next-line no-restricted-imports -- browser preview level scenario selector
+import { setMockLevelScenario } from '@/lib/mock'
 import { type LevelReading, type LevelState } from '@/lib/survey'
 import { isTauri } from '@/lib/api'
 import { cn } from '@/lib/utils'

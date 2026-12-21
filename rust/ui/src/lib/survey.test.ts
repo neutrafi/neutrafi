@@ -1,11 +1,16 @@
+import {
+  buildAnalysis,
+  buildDesign,
+  buildVerification,
+  createMockSurveyEngine,
+  mockRoomCurve,
+  mockSpotCurves,
+} from '@/lib/mock'
 import { describe, expect, it, vi } from 'vitest'
 import {
   MAX_SPOTS,
   STEP_INDEX,
   activePoints,
-  buildAnalysis,
-  buildDesign,
-  buildVerification,
   canContinue,
   capturedPoints,
   continueHint,
@@ -13,9 +18,6 @@ import {
   channelDelayFor,
   createDraft,
   createInitialState,
-  createMockSurveyEngine,
-  mockRoomCurve,
-  mockSpotCurves,
   spotSpread,
   suggestedPoint,
   surveyReducer,
@@ -166,7 +168,8 @@ describe('survey state machine', () => {
       { type: 'finishEarly' },
     )
     expect(state.stepIndex).toBe(STEP_INDEX.results)
-    state = surveyReducer(state, { type: 'analysisDone' })
+    const analysis = buildAnalysis(state.draft)
+    state = surveyReducer(state, { type: 'analysisDone', analysis })
     expect(state.analysis?.captured).toBe(5)
     expect(canContinue(state)).toBe(true)
 
@@ -179,7 +182,8 @@ describe('survey state machine', () => {
     expect(state.draft.correction.strength).toBe('normal')
     expect(canContinue(state)).toBe(false)
 
-    state = surveyReducer(state, { type: 'designDone' })
+    const design = buildDesign(state.draft, analysis)
+    state = surveyReducer(state, { type: 'designDone', design })
     expect(state.design?.bands).toBeGreaterThan(0)
     expect(canContinue(state)).toBe(true)
     state = surveyReducer(state, { type: 'next' })
@@ -192,7 +196,13 @@ describe('survey state machine', () => {
     expect(state.savedProfile?.points).toBe(5)
     expect(state.savedProfile?.curves?.after.length).toBeGreaterThan(0)
     expect(canContinue(state)).toBe(false)
-    state = surveyReducer(state, { type: 'verifyDone' })
+    state = surveyReducer(state, {
+      type: 'verificationMeasured',
+      verification: buildVerification('pass', {
+        latencyMs: design.latencyMs,
+        rt60S: analysis.rt60S,
+      }),
+    })
     expect(state.stepIndex).toBe(STEP_INDEX.apply)
     expect(state.verification?.outcome).toBe('pass')
     state = surveyReducer(state, { type: 'acceptVerification' })
@@ -229,7 +239,7 @@ describe('survey mock data', () => {
     const analysis = buildAnalysis(draft)
     const design = buildDesign(draft, analysis)
     expect(design.bands).toBeGreaterThanOrEqual(10)
-    expect(design.latencyMs).toBeCloseTo(2.1, 1)
+    expect(design.latencyMs).toBe(2.1)
     expect(design.safetyGainDb).toBeLessThan(0)
     expect(design.target.length).toBeGreaterThan(10)
     expect(design.after.length).toBe(design.before.length)

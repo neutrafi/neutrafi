@@ -38,3 +38,17 @@ export {
 } from './mockConfig'
 export { mockSetCorrectionFault, resetMockBackend } from './mockCorrection'
 export { mockWriteProfileFile } from './mockProfiles'
+export { resetHostMock } from './host'
+export { resetAppsMock, RUNNING_APPS } from './apps'
+export { resetOutputsMock } from './outputs'
+export { SAMPLE_RATES } from '../outputsApi'
+export { MOCK_INPUT_DEVICES, setMockLevelScenario } from './measure'
+export { saveMockCapture } from './capture'
+export {
+  buildAnalysis,
+  buildDesign,
+  buildVerification,
+  mockRoomCurve,
+  mockSpotCurves,
+} from './curves'
+export { createMockSurveyEngine } from './engine'

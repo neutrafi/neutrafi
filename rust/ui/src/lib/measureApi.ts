@@ -1,8 +1,7 @@
 import { ApiError, call, subscribe } from './api'
 import { isTauri } from './shell'
+// eslint-disable-next-line no-restricted-imports -- browser preview measurement client
 import { BrowserMeasurementClient } from './mock/measure'
-
-export { MOCK_INPUT_DEVICES, setMockLevelScenario } from './mock/measure'
 
 export interface MeasureInputDevice {
   uid: string

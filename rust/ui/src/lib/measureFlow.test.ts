@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
-import { mockInvoke } from '@/lib/mock'
-import { buildAnalysis } from '@/lib/survey/curves'
+import { mockInvoke, buildAnalysis, createMockSurveyEngine } from '@/lib/mock'
 import { testLevelDbfs } from '@/lib/levelPrompts'
 import {
   STEP_INDEX,
@@ -10,7 +9,6 @@ import {
   capturedPoints,
   stopRule,
   type AnalysisResult,
-  createMockSurveyEngine,
   createDraft,
   type CaptureSummary,
   type LevelReading,

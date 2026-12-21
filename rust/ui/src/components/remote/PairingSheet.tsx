@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import * as api from '@/lib/api'
 import { isTauri } from '@/lib/api'
 import { useHostPermissions } from '@/hooks/useHostPermissions'
+// eslint-disable-next-line no-restricted-imports -- browser preview simulates the paired phone joining
 import { simulateRemotePhoneJoin } from '@/lib/mock'
 import type { RemotePairing, RemoteSurveyStatus } from '@/types'
 import { cn } from '@/lib/utils'

@@ -1,3 +1,4 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useSyncExternalStore } from 'react'
@@ -6,7 +7,7 @@ import { TargetStep } from './TargetStep'
 import { AppearanceProvider } from '@/components/AppearanceProvider'
 import * as api from '@/lib/api'
 import * as roomApi from '@/lib/roomApi'
-import { createMockSurveyEngine, type SurveyEngine } from '@/lib/survey'
+import { type SurveyEngine } from '@/lib/survey'
 import { buildRoomTarget } from '@/lib/roomTargets'
 import type { Profile } from '@/types'
 

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { NumberInput } from '@/components/ui/number-input'
 import { Slider } from '@/components/ui/slider'
 import { ResponseCurve } from '@/components/ResponseCurve'
-import { channelDelayFor, curveSummary, mockRoomCurve, strengthCorrection } from '@/lib/survey'
+import { channelDelayFor, curveSummary, strengthCorrection } from '@/lib/survey'
 import {
   MIC_RANGE_HZ,
   STRENGTH_PRESETS,
@@ -163,8 +163,8 @@ export function DesignStep({ state, engine }: StepProps) {
             </div>
           ) : (
             <ResponseCurve
-              measured={design?.before ?? mockRoomCurve('before', state.draft.targetValues)}
-              target={design?.target ?? mockRoomCurve('target', state.draft.targetValues)}
+              measured={design?.before ?? []}
+              target={design?.target ?? []}
               response={design?.after ?? []}
               height={224}
               showLegend={false}
@@ -305,7 +305,10 @@ export function DesignStep({ state, engine }: StepProps) {
                   options={[
                     {
                       value: 'minimum',
-                      label: design ? `Minimum ${design.latencyMs.toFixed(1)} ms` : 'Minimum',
+                      label:
+                        design?.latencyMs != null
+                          ? `Minimum ${design.latencyMs.toFixed(1)} ms`
+                          : 'Minimum',
                     },
                     {
                       value: 'mixed',
@@ -387,7 +390,7 @@ export function DesignStep({ state, engine }: StepProps) {
       <Panel title="Result" right={design ? `${design.bands} bands · IIR` : 'not designed'}>
         <div className="flex items-baseline gap-2">
           <span className="font-mono text-[24px] font-medium tabular-nums">
-            {design ? design.latencyMs.toFixed(1) : '—'}
+            {design?.latencyMs != null ? design.latencyMs.toFixed(1) : '—'}
           </span>
           <span className="font-mono text-[11px] text-[var(--nf-color-text-tertiary)]">
             ms latency

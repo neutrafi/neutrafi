@@ -406,9 +406,7 @@ export interface AnalysisResult {
   captured: number
   excluded: number
   active: number
-  coverage: number
-  uncertaintyHighDb: number
-  rt60S: number
+  rt60S: number | null
   modes: SoundingMode[]
   measuredLeft: ResponsePoint[]
   measuredRight: ResponsePoint[]
@@ -426,7 +424,7 @@ export interface AnalysisResult {
 
 export interface CorrectionDesign {
   bands: number
-  latencyMs: number
+  latencyMs: number | null
   safetyGainDb: number
   maxBoostDb: number
   amount: number
@@ -452,8 +450,8 @@ export interface VerificationResult {
   rmsAfterDb: number
   spatialBeforeDb: number
   spatialAfterDb: number
-  rt60S: number
-  latencyMs: number
+  rt60S: number | null
+  latencyMs: number | null
   clipping: string
   rows: VerificationRow[]
   note: string
@@ -475,10 +473,10 @@ export interface SavedRoomProfile {
   points: number
   activePoints: number
   verifiedAt: number
-  rmsDb: number
-  rt60S: number
-  latencyMs: number
-  safetyGainDb: number
+  rmsDb: number | null
+  rt60S: number | null
+  latencyMs: number | null
+  safetyGainDb: number | null
   stale: boolean
   profileId?: string
   roomPath?: string

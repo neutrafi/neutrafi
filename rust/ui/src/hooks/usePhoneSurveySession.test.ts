@@ -1,9 +1,14 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as api from '@/lib/api'
-import { resetMockBackend, simulateRemotePhoneJoin, simulateRemotePhoneLeave } from '@/lib/mock'
+import {
+  resetMockBackend,
+  simulateRemotePhoneJoin,
+  simulateRemotePhoneLeave,
+  createMockSurveyEngine,
+} from '@/lib/mock'
 import { liveLocating, wiredMic } from '@/lib/remoteView'
-import { createMockSurveyEngine, STEP_INDEX } from '@/lib/survey'
+import { STEP_INDEX } from '@/lib/survey'
 import type { RemoteSurveyStatus } from '@/types'
 import { followPhone, usePhoneSurveySession } from './usePhoneSurveySession'
 

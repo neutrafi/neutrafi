@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { resetHostMock } from '@/lib/hostApi'
-import { resetMockBackend } from '@/lib/mock'
+
+import { resetMockBackend, resetHostMock } from '@/lib/mock'
 import { ShortcutsPanel } from './ShortcutsPanel'
 
 const store = vi.hoisted(() => ({ stateFails: false, pauseFails: false }))

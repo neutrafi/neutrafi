@@ -1,11 +1,7 @@
+import { createMockSurveyEngine } from '@/lib/mock'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import {
-  createDraft,
-  createInitialState,
-  createMockSurveyEngine,
-  type SurveyState,
-} from '@/lib/survey'
+import { createDraft, createInitialState, type SurveyState } from '@/lib/survey'
 import { MIC_BY_DEVICE_KEY } from '@/lib/deviceHints'
 import type { MicImport } from './MicStep'
 import { ChangeSetupSheet } from './ChangeSetupSheet'

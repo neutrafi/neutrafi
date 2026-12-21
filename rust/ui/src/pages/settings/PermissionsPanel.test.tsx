@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hostPermissions, resetHostMock } from '@/lib/hostApi'
-import { resetMockBackend } from '@/lib/mock'
+import { hostPermissions } from '@/lib/hostApi'
+import { resetMockBackend, resetHostMock } from '@/lib/mock'
 import { PermissionsPanel } from './PermissionsPanel'
 
 vi.mock('@/lib/hostApi', async (importOriginal) => {
