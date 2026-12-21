@@ -226,22 +226,21 @@ pub fn publish_live(params: LiveParams) {
     let _ = global_sender().send(Command::Publish(params));
 }
 
-/// Starts the writer for one session output and returns its status.
+/// Starts the writer for one session output, reporting into `status`.
 pub fn start(
     paths: OutputPaths,
     params: LiveParams,
     written: Option<Vec<u8>>,
+    status: Arc<Mutex<WriterStatus>>,
     notify: Notify,
-) -> Arc<Mutex<WriterStatus>> {
-    let status = Arc::new(Mutex::new(WriterStatus::default()));
+) {
     let _ = global_sender().send(Command::Start {
         paths,
         params,
         written,
-        status: Arc::clone(&status),
+        status,
         notify,
     });
-    status
 }
 
 /// Stops writing; the lock is being released.

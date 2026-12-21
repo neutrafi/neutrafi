@@ -168,7 +168,14 @@ impl WindowsLiveSession {
         platform.write_file(&paths.settings, &bytes)?;
         let lock = platform::acquire_lock(platform.as_ref(), &paths.lock)
             .map_err(|error| format!("Could not start live correction: {}", error.message()))?;
-        let writer_status = writer::start(paths.clone(), params, Some(bytes), Arc::clone(&notify));
+        let writer_status = Arc::new(Mutex::new(WriterStatus::default()));
+        writer::start(
+            paths.clone(),
+            params,
+            Some(bytes),
+            Arc::clone(&writer_status),
+            Arc::clone(&notify),
+        );
         let shared = Arc::new(Shared {
             core: Mutex::new(Core {
                 active: true,
@@ -348,10 +355,11 @@ impl WindowsLiveSession {
                                     None
                                 }
                             };
-                            let status = writer::start(
+                            writer::start(
                                 paths.clone(),
                                 params,
                                 written,
+                                Arc::clone(&self.shared.writer),
                                 Arc::clone(&self.shared.notify),
                             );
                             let lock = platform::acquire_lock(platform.as_ref(), &paths.lock);
@@ -369,7 +377,6 @@ impl WindowsLiveSession {
                                     core.state_error = None;
                                     core.not_loaded = false;
                                     core.activity_since = None;
-                                    let _ = &status;
                                 }
                                 Err(error) => {
                                     writer::stop();

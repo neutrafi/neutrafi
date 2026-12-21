@@ -575,6 +575,45 @@ fn settings_of_a_large_legal_profile_pass_the_real_dll_parser() {
     let _ = read_state_file(Path::new("missing-state.json"));
 }
 
+#[test]
+fn a_writer_error_after_an_output_change_shows_in_the_session_state() {
+    let _guard = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+    let dir = temp("switch-writer-error");
+    let platform = Arc::new(FakePlatform::new(&dir));
+    platform.set_setup(OUT_B, SetupState::SetUp);
+    let session = WindowsLiveSession::start_on(
+        platform.clone(),
+        params(-3.0),
+        platform.notify(),
+        Duration::from_secs(2),
+    )
+    .expect("start");
+    platform.set_output(Some(output(OUT_B, "USB DAC")));
+    session.refresh_output(params(-8.0));
+    assert_eq!(session.info().state, LiveState::Ready);
+    let new_paths = paths_for(&dir, OUT_B);
+    // Block the new output's settings path so the next write fails.
+    fs::remove_file(&new_paths.settings).expect("remove settings");
+    fs::create_dir(&new_paths.settings).expect("block settings");
+    super::writer::publish_live(params(-12.0));
+    assert!(
+        wait_for(1500, || session.info().state.code() == "fault"),
+        "writer error after output change must show: {:?}",
+        session.info().state
+    );
+    match session.info().state {
+        LiveState::Fault { detail } => assert!(
+            detail.contains("Could not write the correction settings"),
+            "{detail}"
+        ),
+        other => panic!("expected fault, got {other:?}"),
+    }
+    fs::remove_dir(&new_paths.settings).expect("unblock");
+    assert!(wait_for(1500, || session.info().state == LiveState::Ready));
+    session.stop();
+    let _ = fs::remove_dir_all(dir);
+}
+
 #[cfg(windows)]
 mod windows_platform {
     use super::*;
